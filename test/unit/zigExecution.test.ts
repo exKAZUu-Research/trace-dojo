@@ -9,6 +9,216 @@ import { runProgram } from '../../src/zig/execute';
 import { parseZig } from '../../src/zig/parse';
 import { Runtime } from '../../src/zig/runtime';
 
+test('contextual builtin and comparison operands run their comptime effects once', () => {
+  const program = `const std = @import("std");
+const Tag = enum { a, b };
+pub fn main() void {
+    comptime var count: u32 = 0;
+    var number: u32 = 2;
+    var float: f32 = 3;
+    var tag: Tag = .a;
+    _ = .{ &number, &float, &tag };
+    const min = @min(blk: { comptime { count += 1; } break :blk 2.0; }, float);
+    const quotient = @divTrunc(blk: { comptime { count += 1; } break :blk 8; }, number);
+    const equal = (blk: { comptime { count += 1; } break :blk .a; }) == tag;
+    std.debug.print("{} {d} {} {}", .{ count, min, quotient, equal });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '3 2 4 true' });
+});
+
+test('a terminal native argument preserves receiver effects and unwinds the caller', () => {
+  const program = `const std = @import("std");
+fn file() std.Io.File {
+    std.debug.print("receiver|", .{});
+    return std.Io.File.stdout();
+}
+fn check() error{Bad}!void {
+    const missing: error{Bad}!std.Io = error.Bad;
+    errdefer std.debug.print("cleanup|", .{});
+    file().close(try missing);
+    @compileError("unreached");
+}
+pub fn main() void {
+    check() catch |err| std.debug.print("{s}", .{@errorName(err)});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'receiver|cleanup|Bad' });
+});
+
+test('prefetch options cannot return from a runtime function during compilation', () => {
+  const program = `const std = @import("std");
+fn check() error{Missing}!void {
+    const missing: error{Missing}!std.lang.PrefetchOptions = error.Missing;
+    var value: u8 = 0;
+    @prefetch(&value, try missing);
+}
+pub fn main() void {
+    check() catch |err| std.debug.print("{s}", .{@errorName(err)});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  ['[]const u8', '@compileError(try missing);'],
+  ['[]const u8', 'std.debug.print(try missing, .{});'],
+  ['[]const u8', '_ = @hasField(42, try missing);'],
+  ['type', '_ = @typeInfo(try missing);'],
+  ['type', '_ = @TypeOf(&@as(try missing, 1));'],
+  ['type', 'const value: (try missing) = 1; _ = value;'],
+])('a terminal comptime operand returns only from a compiler-executed function (%s, %s)', (payload, body) => {
+  const program = `const std = @import("std");
+fn check() error{Missing}!void {
+    const missing: error{Missing}!${payload} = error.Missing;
+    ${body}
+}
+pub fn main() void {
+    const name = comptime result: {
+        check() catch |err| break :result @errorName(err);
+        unreachable;
+    };
+    std.debug.print("{s}", .{name});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+  expect(executeProgram('zig', program.replace('comptime result:', 'result:'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('an alias cannot query the length of a closed file', () => {
+  const program = `const std = @import("std");
+pub fn main(init: std.process.Init) !void {
+    const file = try std.Io.Dir.cwd().openFile(init.io, "input.txt", .{});
+    const alias = file;
+    std.debug.print("{d}|", .{try alias.length(init.io)});
+    file.close(init.io);
+    std.debug.print("{d}", .{try alias.length(init.io)});
+}`;
+  expect(executeProgram('zig', program, { files: { 'input.txt': 'abc' } })).toMatchObject({
+    kind: 'executed',
+    stderr: '3|',
+    uncaughtException: 'panic: programmer bug caused syscall error: BADF',
+  });
+});
+
+test('a terminal initializer runs compiler-executed cleanup once with its local state', () => {
+  const program = `const std = @import("std");
+fn check(tally: *u8) error{Missing}!void {
+    const missing: error{Missing}!u8 = error.Missing;
+    errdefer {
+        var change: u8 = 1;
+        change += 1;
+        tally.* += change;
+    }
+    comptime var count: u8 = try missing;
+    count += 1;
+}
+pub fn main() void {
+    const result = comptime value: {
+        var tally: u8 = 0;
+        check(&tally) catch |err| break :value .{ @errorName(err), tally };
+        unreachable;
+    };
+    std.debug.print("{s} {d}", result);
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing 2' });
+});
+
+test('@typeName preserves ordinary operand effects and transfers', () => {
+  const program = `const std = @import("std");
+fn check() error{Missing}!void {
+    const missing: error{Missing}!type = error.Missing;
+    _ = @typeName(try missing);
+}
+pub fn main() void {
+    check() catch |err| std.debug.print("{s}|", .{@errorName(err)});
+    const name = @typeName(kind: { std.debug.print("source|", .{}); break :kind u8; });
+    std.debug.print("{s}", .{name});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing|source|u8' });
+});
+
+test('a discarded array checks each reached element while an addressed array converts as a value', () => {
+  const literal = '[2]*u8{ raw(), try missing }';
+  const program = `const std = @import("std");
+fn raw() [*c]u8 { return null; }
+fn check() error{Missing}!void {
+    const missing: error{Missing}!*u8 = error.Missing;
+    _ = ${literal};
+}
+pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  const discarded = [literal, `.{ .element = .{ ${literal} } }`];
+  for (const expression of discarded) {
+    expect(executeProgram('zig', program.replace(literal, expression))).toMatchObject({
+      kind: 'executed',
+      stderr: '',
+      uncaughtException: 'panic: cast causes pointer to be null',
+    });
+  }
+  expect(executeProgram('zig', program.replace(literal, `&${literal}`))).toMatchObject({
+    kind: 'executed',
+    stderr: 'Missing',
+    uncaughtException: undefined,
+  });
+  expect(executeProgram('zig', program.replace(literal, `&${literal.replace('[2]', '[3]')}`))).toMatchObject({
+    kind: 'compileError',
+  });
+  const conditional = program
+    .replace('fn check()', 'fn check(flag: bool)')
+    .replace(literal, `if (flag) ${literal}`)
+    .replace('check() catch', 'check(true) catch');
+  expect(executeProgram('zig', conditional)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'panic: cast causes pointer to be null',
+  });
+  expect(executeProgram('zig', conditional.replace('check(true)', 'check(false)'))).toMatchObject({
+    kind: 'executed',
+    stderr: '',
+    uncaughtException: undefined,
+  });
+});
+
+test.each([
+  ['struct { u8, u8 }', '.{ "invalid", try missing }'],
+  ['struct { struct { u8, u8 }, u8 }', '.{ .{ "invalid", try missing }, 0 }'],
+  [
+    'struct { struct { pair: [2]u8 }, u8 }',
+    '.{ .{ .pair = [2]u8{ "invalid", try missing } }, 0 }',
+    '.{ .{ .pair = .{ "invalid", try missing } }, 0 }',
+  ],
+])(
+  '@as converts a completed tuple while a destination checks each reached element (%s)',
+  (type, literal, initializer = literal) => {
+    const program = `const std = @import("std");
+const Pair = ${type};
+fn check() error{Missing}!void {
+    const missing: error{Missing}!u8 = error.Missing;
+    _ = @as(Pair, result: { break :result ${literal}; });
+}
+pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+    expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+    const declaration = program.replace(
+      `_ = @as(Pair, result: { break :result ${literal}; });`,
+      `const pair: Pair = ${initializer}; _ = pair;`
+    );
+    expect(executeProgram('zig', declaration)).toMatchObject({ kind: 'compileError' });
+  }
+);
+
+test('slice equality checks the comparison domain of a nested union', () => {
+  const program = `const std = @import("std");
+const Value = union { number: u8, flag: bool };
+const Element = struct { value: Value };
+pub fn main() !void {
+    const entries = [_]Element{.{ .value = .{ .number = 1 } }};
+    try std.testing.expectEqualSlices(Element, &entries, &entries);
+    std.debug.print("pass", .{});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('zig', program.replace('union {', 'union(enum) {'))).toMatchObject({
+    kind: 'executed',
+    stderr: 'pass',
+  });
+});
+
 test('std.debug.print writes to standard error and a stdout writer only what it flushed', () => {
   const program = `const std = @import("std");
 pub fn main(init: std.process.Init) !void {
@@ -26,6 +236,23 @@ pub fn main(init: std.process.Init) !void {
     stderr: '  -42|+7   |0000+7|-ff\n',
     uncaughtException: undefined,
   });
+});
+
+test('async callbacks require a concrete function and supply context to its argument tuple', () => {
+  const program = `const std = @import("std");
+fn double(value: u8) u8 { return value * 2; }
+pub fn main(init: std.process.Init) void {
+    var value: u16 = 6;
+    _ = &value;
+    var future = init.io.async(double, .{@intCast(value)});
+    std.debug.print("{d}", .{future.await(init.io)});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '12' });
+  expect(executeProgram('zig', program.replace('async(double', 'async(&double'))).toMatchObject({
+    kind: 'compileError',
+  });
+  const generic = program.replace('value: u8)', 'value: anytype)').replace('@intCast(value)', '@as(u8, 6)');
+  expect(executeProgram('zig', generic)).toMatchObject({ kind: 'compileError' });
 });
 
 test('floats print as std.fmt renders their shortest digits, a comptime_float with f128 precision', () => {
@@ -245,19 +472,16 @@ pub fn main() !void {
     const t = try std.Thread.spawn(.{}, work, .{});
     t.join();
 }`;
-  const comptimeParameter = `fn zero(comptime T: type) T {
-    return 0;
-}
-pub fn main() void {
-    _ = zero(i32);
+  const assembly = `pub fn main() void {
+    asm volatile ("nop");
 }`;
   expect(executeProgram('zig', thread)).toEqual({
     kind: 'compileError',
     diagnostics: [{ row: 3, message: 'スレッド（std.Thread）は、この採点環境では使えません。' }],
   });
-  expect(executeProgram('zig', comptimeParameter)).toEqual({
+  expect(executeProgram('zig', assembly)).toEqual({
     kind: 'compileError',
-    diagnostics: [{ row: 0, message: 'comptime の引数は、この採点環境では使えません。' }],
+    diagnostics: [{ row: 1, message: 'インラインアセンブリ（asm）は、この採点環境では使えません。' }],
   });
 });
 
@@ -813,6 +1037,28 @@ pub fn main() void {
   });
 });
 
+test('slice pointer fields can move or rebind a window without changing its length', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    var data = [_]u8{ 10, 20, 30 };
+    var other = [_]u8{ 40, 50, 60 };
+    var window: []const u8 = data[0..2];
+    const first = &window.ptr;
+    const second = &window.ptr;
+    first.* += 1;
+    std.debug.print("{} {} {any}|", .{ first == second, window.len, window });
+    const replacement: []const u8 = other[1..2];
+    window.ptr = replacement.ptr;
+    std.debug.print("{} {any}", .{ window.len, window });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'executed',
+    stderr: 'true 2 { 20, 30 }|2 { 50, 60 }',
+    uncaughtException: undefined,
+  });
+  expect(executeProgram('zig', program.replace('var window', 'const window'))).toMatchObject({ kind: 'compileError' });
+});
+
 test.each([
   ['std.mem.reverse(P, &values)', 2],
   ['std.mem.rotate(P, &values, 1)', 1],
@@ -962,6 +1208,46 @@ test('evaluates receivers, indices, comparisons, fields, and assignment location
       `const std = @import("std");var n:u8=0;fn idx()usize{n=n*10+1;return 0;}fn val()u8{n=n*10+2;return 8;}pub fn main()void{var a=[_]u8{0};a[idx()]=val();std.debug.print("{} {}",.{n,a[0]});}`
     )
   ).toMatchObject({ kind: 'executed', stderr: '12 8', uncaughtException: undefined });
+});
+
+test('inline loop break and else results use destructuring destination types', () => {
+  const source = `const std = @import("std");
+  fn run(flag: bool) void {
+    var a: u8 = 0;
+    var b: bool = false;
+    a, b = outer: inline for (0..1) |_| {
+      for (0..1) |_| { break; }
+      if (check: {
+        if (flag) break :outer .{1, true};
+        break :check false;
+      }) {}
+    } else .{2, false};
+    std.debug.print("{d} {}|", .{a, b});
+  }
+  pub fn main() void { run(true); run(false); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '1 true|2 false|' });
+});
+
+test('a one-branch if can supply a destructuring value only when its branch is known to be reached', () => {
+  const source = `const std = @import("std");
+fn next() u16 {
+    std.debug.print("next|", .{});
+    return 3;
+}
+fn run(flag: bool) void {
+    var a: u8 = 0;
+    var b: u8 = 0;
+    a, b = if (flag) .{@intCast(next()), a};
+    std.debug.print("{d} {d}", .{a, b});
+}
+pub fn main() void { run(true); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'compileError' });
+  expect(
+    executeProgram('zig', source.replace('flag: bool', '_: bool').replace('if (flag)', 'if (false)'))
+  ).toMatchObject({ kind: 'compileError' });
+  expect(
+    executeProgram('zig', source.replace('flag: bool', '_: bool').replace('if (flag)', 'if (true)'))
+  ).toMatchObject({ kind: 'executed', stderr: 'next|3 3' });
 });
 
 test('copies destructured arrays, inline loop values, and optional return payloads', () => {
@@ -1175,6 +1461,19 @@ test('rejects statically unequal copy lengths before executing earlier output', 
     }`;
     expect(executeProgram('zig', source).kind).toBe('compileError');
   }
+});
+
+test.each(['@memcpy', '@memmove'])('%s rejects a nonempty runtime copy from comptime storage', (builtin) => {
+  const source = `const std = @import("std");
+pub fn main() void {
+    comptime var a = [_]u8{1, 2};
+    a[0] = 5;
+    var b = [_]u8{0, 0};
+    ${builtin}(b[0..n], a[0..n]);
+    std.debug.print("{d}", .{b[0]});
+}`;
+  expect(executeProgram('zig', source.replaceAll('..n', '..2'))).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('zig', source.replaceAll('..n', '..0'))).toMatchObject({ kind: 'executed', stderr: '0' });
 });
 
 test('multiline literals preserve empty lines, UTF-8, and literal backslashes', () => {
@@ -2100,6 +2399,185 @@ pub fn main()!void{var b:[2]u8=undefined;var w=std.Io.Writer.fixed(&b);const n=t
     kind: 'executed',
     stderr: '1 2 true',
     uncaughtException: undefined,
+  });
+});
+
+test('indexing, pointer arithmetic, and inline captures preserve the alignment of their offsets', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    var data: [2]u8 align(8) = .{ 1, 2 };
+    const array: *allowzero align(8) volatile [2]u8 = &data;
+    std.debug.print("{s}|{s}|{s}\\n", .{
+        @typeName(@TypeOf(array.ptr)), @typeName(@TypeOf(array.ptr + 1)), @typeName(@TypeOf(&array[1])),
+    });
+    inline for (array) |*item| std.debug.print("{s}\\n", .{@typeName(@TypeOf(item))});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'executed',
+    stderr:
+      '[*]allowzero align(8) volatile u8|[*]align(1) volatile u8|*align(1) volatile u8\n' +
+      '*allowzero align(8) volatile u8\n*align(1) volatile u8\n',
+  });
+});
+
+test('bounded C pointer slices can be used as ordinary slices and array pointers', () => {
+  const source = `const std = @import("std");
+fn show(p: [*c]const u8, first: usize, last: usize) void {
+    const window: []const u8 = p[first..last];
+    const prefix: *const [2]u8 = p[0..2];
+    std.debug.print("{s}|{s}", .{window, prefix});
+}
+pub fn main() void { show("abcd", 1, 3); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'bc|ab' });
+});
+
+test.each([
+  ['[*:0]const u8', 'std.mem.span(p)', '"abc"'],
+  ['[]const u8', "std.mem.sliceTo(p, ':')", '"abc:def"'],
+])('%s conversions preserve the level of null in nested optional results', (type, operation, text) => {
+  const source = `const std = @import("std");
+fn show(p: ??${type}) void {
+    if (${operation}) |inner| {
+        if (inner) |s| std.debug.print("{s}|", .{s}) else std.debug.print("inner null|", .{});
+    } else std.debug.print("outer null|", .{});
+}
+pub fn main() void {
+    show(${text});
+    show(@as(?${type}, null));
+    show(null);
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'abc|inner null|outer null|' });
+});
+
+test('bounded C pointer slices diagnose null at compile time or during execution', () => {
+  const knownNull = `pub fn main() void {
+    const p: [*c]const u8 = null;
+    _ = p[0..0];
+}`;
+  expect(executeProgram('zig', knownNull)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('ヌルポインタ') }],
+  });
+  const dynamic = `fn prefix(p: [*c]const u8, length: usize) []const u8 { return p[0..length]; }
+pub fn main() void { _ = prefix(null, LENGTH); }`;
+  for (const length of [0, 2]) {
+    expect(executeProgram('zig', dynamic.replace('LENGTH', String(length)))).toMatchObject({
+      kind: 'executed',
+      uncaughtException: 'panic: attempt to use null value',
+    });
+  }
+});
+
+test.each(['0..(length orelse return)', '(length orelse return)..0'])(
+  'a terminal slice bound prevents slicing a null C pointer (%s)',
+  (bounds) => {
+    const source = `const std = @import("std");
+fn skip() void {
+    const p: [*c]const u8 = null;
+    const length: ?usize = null;
+    _ = p[${bounds}];
+}
+pub fn main() void { skip(); std.debug.print("done", .{}); }`;
+    expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'done' });
+  }
+);
+
+test.each([
+  ['0..(try length)', 'usize'],
+  ['(try length)..0', 'usize'],
+  ['(try length)..', 'usize'],
+  ['0..@as(usize, try length)', 'usize'],
+  ['0..(try (try length))', '(error{Other}!usize)'],
+  ['0..((try length) catch 0)', '(error{Other}!usize)'],
+  ['0..((try length) orelse 0)', '?usize'],
+])('a slice bound propagates an exact error before inspecting the pointer (%s)', (bounds, payload) => {
+  const source = `const std = @import("std");
+fn run() error{Missing,Other}!void {
+    const p: [*c]const u8 = null;
+    const length: error{Missing}!${payload} = error.Missing;
+    _ = p[${bounds}];
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+});
+
+test.each([
+  ['?usize', 'const p: [*c]const u8 = null; _ = p[0..(try value).?];'],
+  ['?[*c]const u8', '_ = (try value).?[0..0];'],
+])('optional projection preserves error propagation and cleanup from %s', (type, operation) => {
+  const source = `const std = @import("std");
+fn run() error{Missing}!void {
+    const value: error{Missing}!${type} = error.Missing;
+    errdefer std.debug.print("cleanup|", .{});
+    ${operation}
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'cleanup|Missing' });
+});
+
+test.each([
+  '_ = (return)[@as(usize, @compileError("unreached"))..0];',
+  'while (true) { const p: [*c]const u8 = null; _ = p[(continue)..@as(usize, @compileError("unreached"))]; }',
+])('lexical cast diagnostics still apply after a terminal slice operand (%s)', (statement) => {
+  const source = `pub fn main() void { ${statement} }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('実行がたどり着きません') }],
+  });
+});
+
+test('a zero-offset C pointer suffix preserves runtime null after evaluating the offset', () => {
+  const source = `const std = @import("std");
+fn suffix(p: [*c]const u8, n: usize) [*c]const u8 {
+    return p[begin: { std.debug.print("start|", .{}); break :begin n; }..];
+}
+pub fn main() void { std.debug.print("{}", .{suffix(null, 0) == null}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'start|true' });
+  const knownNull = 'pub fn main() void { const p: [*c]const u8 = null; _ = p[0..]; }';
+  expect(executeProgram('zig', knownNull)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('ヌルポインタ') }],
+  });
+});
+
+test('an optional C pointer distinguishes a present null pointer from absence', () => {
+  const program = `const std = @import("std");
+noinline fn asOptional(ptr: [*c]u8) ?[*c]u8 { return ptr; }
+pub fn main() void {
+    const ptr: [*c]u8 = null;
+    const value = asOptional(ptr);
+    const address: *allowzero u8 = ptr;
+    const optional_address: ?*allowzero u8 = address;
+    if (ptr != null) @compileError("unexpected pointer");
+    std.debug.print("{} {} {} {}", .{
+        value == null, if (value) |p| p == null else false, value == value, optional_address == null,
+    });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'false true true false' });
+});
+
+test('a C pointer and null keep the C pointer type in either branch order', () => {
+  const source = `const std = @import("std");
+fn show(flag: bool, p: [*c]u8) void {
+    const a = if (flag) p else null;
+    const b = if (flag) null else p;
+    std.debug.print("{} {} {} {}", .{ @TypeOf(a) == [*c]u8, a == null, @TypeOf(b) == [*c]u8, b == null });
+}
+pub fn main() void { show(true, null); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'true true true true' });
+});
+
+test.each(['s', 'x'])('formatting a C pointer requires its zero terminator (%s)', (spec) => {
+  const source = `const std = @import("std");
+fn print(p: [*c]const u8) void { std.debug.print("{${spec}}", .{p}); }
+pub fn main() void {
+    var bytes = [_]u8{ 'o', 'k' };
+    print(&bytes);
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: '',
+    uncaughtException: 'Segmentation fault',
   });
 });
 
@@ -4455,6 +4933,48 @@ test('constant branch facts preserve short-circuit effects', () => {
   });
 });
 
+test('reached short-circuit operands can update compile-time variables after runtime effects', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    comptime var c: u8 = 0;
+    var n: u8 = 0;
+    const a = (blk: { n += 1; break :blk true; }) and blk: { c += 1; break :blk false; };
+    const b = (blk: { n += 1; break :blk false; }) or blk: { c += 2; break :blk true; };
+    std.debug.print("{d} {d} {} {}", .{n, c, a, b});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '2 3 false true' });
+});
+
+test('runtime tuple conditionals merge error sets throughout their payloads', () => {
+  const source = `const std = @import("std");
+  fn show(flag: bool) void {
+    const value = if (flag)
+      .{error.A, .{@as(?error{A}, error.A)}}
+    else
+      .{error.B, .{@as(?error{B}, error.B)}};
+    std.debug.print("{any}\\n", .{value});
+  }
+  pub fn main() void {
+    show(true);
+    show(false);
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: '.{ error.A, .{ error.A } }\n.{ error.B, .{ error.B } }\n',
+  });
+});
+
+test('orelse preserves effects before a statically selected operand', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    var count: u8 = 0;
+    const absent = (blk: { count += 1; break :blk @as(?u8, null); }) orelse false;
+    const present = (blk: { count += 1; break :blk @as(?u8, 7); }) orelse @compileError("unreachable fallback");
+    std.debug.print("{d} {} {d}", .{count, absent, present});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '2 false 7' });
+});
+
 test.each(['const u:T=t;_=u;', 'f(t);', 'const u=g();_=u;'])(
   'stored anonymous structs do not coerce to named structs: %s',
   (statement) => {
@@ -4470,6 +4990,73 @@ test('struct literals retain result locations while stored tuples coerce to arra
     stderr: '1 2|{ 3, 4 }',
     uncaughtException: undefined,
   });
+});
+
+test('numeric reads in compile-time functions can index arrays and determine types', () => {
+  const source = `const std = @import("std");
+fn choose() u8 {
+    comptime var index = 0;
+    index += 1;
+    const values = [_]u8{2, 4};
+    return values[index];
+}
+fn Shape() type {
+    comptime var length: u16 = 2;
+    length += 1;
+    const small: u8 = length;
+    return [small]u8;
+}
+fn half() f32 {
+    comptime var value = 3;
+    value += 1;
+    const exact: comptime_float = value;
+    const result: f32 = exact;
+    return result / 2;
+}
+const selected = choose();
+const fraction = half();
+pub fn main() void {
+    std.debug.print("{d} {d} {d} {d}", .{selected, comptime choose(), @typeInfo(Shape()).array.len, fraction});
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '4 4 3 2' });
+});
+
+test.each([
+  ['@floatCast', 'f32', 'f32'],
+  ['@floatFromInt', 'u8', 'f32'],
+  ['@enumFromInt', 'u8', 'E'],
+  ['@intFromBool', 'bool', 'u8'],
+  ['@constCast', '*const u8', '*u8'],
+])('%s propagates a terminal operand without converting it', (builtin, payload, result) => {
+  const source = `const std = @import("std");
+const E = enum(u8) { first };
+fn convert() error{Missing}!${result} {
+    const input: error{Missing}!${payload} = error.Missing;
+    return ${builtin}(try input);
+}
+pub fn main() void {
+    _ = convert() catch |err| { std.debug.print("{s}", .{@errorName(err)}); return; };
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+});
+
+test.each([
+  ['f32', '@sqrt(try missing)', 'Missing'],
+  ['u8', '~(try missing)', 'Missing'],
+  ['u8', '(try missing) + first()', 'Missing'],
+  ['u8', 'first() * (try missing)', 'first|Missing'],
+  ['u8', '@max(first(), try missing, 7)', 'first|Missing'],
+])('arithmetic preserves evaluation order when a known error propagates (%s, %s)', (type, operation, stderr) => {
+  const source = `const std = @import("std");
+fn first() u8 { std.debug.print("first|", .{}); return 7; }
+fn evaluate() error{Missing}!${type} {
+    const missing: error{Missing}!${type} = error.Missing;
+    return ${operation};
+}
+pub fn main() void {
+    _ = evaluate() catch |err| { std.debug.print("{s}", .{@errorName(err)}); return; };
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr });
 });
 
 test('known floats coerce exactly to narrower floats and integral destinations', () => {
@@ -4982,6 +5569,23 @@ test.each(['a.allocatedSlice(),a.unusedCapacitySlice()', '0..1844674407370955161
 
 test.each(['5..3', '1..0'])('descending inline ranges are compile errors: %s', (range) => {
   expect(executeProgram('zig', `pub fn main()void{inline for(${range})|_|{}}`)).toMatchObject({ kind: 'compileError' });
+});
+
+test('inline ranges evaluate statically known bounds once in operand order', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    var n: u8 = 0;
+    inline for ((blk: { n = n * 10 + 1; break :blk 0; })..(blk: { n = n * 10 + 2; break :blk 2; })) |i| {
+      std.debug.print("{d}", .{i});
+    }
+    std.debug.print(":{d}|", .{n});
+    n = 0;
+    inline for ((blk: { n = n * 10 + 1; break :blk 5; }).., (blk: { n = n * 10 + 2; break :blk 0; })..2) |i,j| {
+      std.debug.print("{d}/{d} ", .{i,j});
+    }
+    std.debug.print(":{d}", .{n});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '01:12|5/0 6/1 :12' });
 });
 
 test.each([false, true])('large disjoint switch cases compile with bounded indexing (ranges: %s)', (ranges) => {
@@ -5933,6 +6537,70 @@ test('shared format syntax binds each argument layout and backing view independe
   });
 });
 
+test.each(['std.debug.print', 'std.fmt.count'])('%s checks a format argument in compile-time evaluation', (print) => {
+  const discard = print === 'std.fmt.count' ? '_ = ' : '';
+  const source = `const std = @import("std");
+  pub fn main() void {
+    var n: u8 = 0;
+    ${discard}${print}((blk: { n += 1; break :blk "hello"; }), .{});
+    std.debug.print("{d}", .{n});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('コンパイルのときに値が決まりません') }],
+  });
+});
+
+test.each([
+  'std.debug.print("{s}", .{&bytes});',
+  '@call(.auto, std.debug.print, .{"{s}{d}", .{&bytes, n}});',
+  '_ = std.mem.eql(u8, &bytes, "xi");',
+])('runtime native calls reject references to compile-time storage (%s)', (operation) => {
+  const source = `const std = @import("std");
+fn log(n: u8) void {
+    _ = &n;
+    comptime var bytes = [_]u8{'h', 'i'};
+    bytes[0] = 'x';
+    ${operation}
+}
+pub fn main() void { log(3); }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('comptime var を指すポインタ') }],
+  });
+});
+
+test('native calls evaluated at compile time can read compile-time storage', () => {
+  const source = `const std = @import("std");
+pub fn main() void {
+    comptime var bytes = [_]u8{'h', 'i'};
+    bytes[0] = 'x';
+    const copy = std.fmt.comptimePrint("{s}", .{&bytes});
+    const equal = comptime std.mem.eql(u8, &bytes, "xi");
+    std.debug.print("{s} {}", .{copy, equal});
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'xi true' });
+});
+
+test('fmt.comptimePrint returns constant byte arrays and supplies compile diagnostics', () => {
+  const source = `const std = @import("std");
+  fn check(comptime n: u8) void {
+    if (n > 3) @compileError(std.fmt.comptimePrint("n is {d}", .{n}));
+  }
+  pub fn main() void {
+    check(2);
+    var calls: u8 = 0;
+    const bytes = std.fmt.comptimePrint("{d}{s}", .{blk: { calls += 1; break :blk 5; }, "\\xff"});
+    const empty = std.fmt.comptimePrint("", .{});
+    std.debug.print("{}|{d}|{d}|{d}|{d}", .{@TypeOf(bytes), bytes[1], bytes[2], empty[0], calls});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '*const [2:0]u8|255|0|0|1' });
+  expect(executeProgram('zig', source.replace('check(2)', 'check(4)'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'n is 4' }],
+  });
+});
+
 test.each(['std.debug.print(&format,.{});', '_=std.fmt.count(&format,.{});'])(
   'format-template compilation meters a constant byte array for %s',
   (body) => {
@@ -6435,6 +7103,25 @@ test('star formatting renders pointer types without dereferencing their data', (
   });
 });
 
+test('any formatting rejects width and precision for unbounded pointer addresses', () => {
+  for (const [pointer, format] of [
+    ['[*]u8', '{any:20}'],
+    ['[*c]u8', '{any:.2}'],
+  ]) {
+    const source = `const std = @import("std");
+pub fn main() void {
+    var values = [_]u8{ 1, 2 };
+    const ptr: ${pointer} = &values;
+    std.debug.print("${format}", .{ptr});
+}`;
+    expect(executeProgram('zig', source)).toMatchObject({
+      kind: 'executed',
+      stderr: '',
+      uncaughtException: 'panic: reached unreachable code',
+    });
+  }
+});
+
 test.each(['u8', 'u16'])('inline union else excludes all explicit %s cases independently of prong order', (integer) => {
   const inline = 'inline else=>|v,tag|{if(v)std.debug.print("{t}",.{tag});},';
   for (const prongs of [`${inline}.a=>{},.c=>{},`, `.a=>{},${inline}.c=>{},`, `.a=>{},.c=>{},${inline}`]) {
@@ -6653,7 +7340,7 @@ test('shared nested layouts reach storage limits without expanding the type grap
 });
 
 test('shared packed and ordinary nested layouts preserve allocator byte offsets', () => {
-  const source = `const std=@import("std");const A=packed struct{x:u3,y:u5};const B=extern struct{a:A,b:A};const C=extern struct{a:B,b:B};pub fn main()!void{var buf:[16]u8=undefined;var f=std.heap.FixedBufferAllocator.init(&buf);const p=try f.allocator().create(C);p.*=.{.a=.{.a=.{.x=1,.y=2},.b=.{.x=3,.y=4}},.b=.{.a=.{.x=5,.y=6},.b=.{.x=7,.y=8}}};std.debug.print("{} {} {} {}",.{buf[0],buf[1],buf[2],buf[3]});}`;
+  const source = `const std=@import("std");const A=packed struct(u8){x:u3,y:u5};const B=extern struct{a:A,b:A};const C=extern struct{a:B,b:B};pub fn main()!void{var buf:[16]u8=undefined;var f=std.heap.FixedBufferAllocator.init(&buf);const p=try f.allocator().create(C);p.*=.{.a=.{.a=.{.x=1,.y=2},.b=.{.x=3,.y=4}},.b=.{.a=.{.x=5,.y=6},.b=.{.x=7,.y=8}}};std.debug.print("{} {} {} {}",.{buf[0],buf[1],buf[2],buf[3]});}`;
   expect(executeProgram('zig', source)).toMatchObject({
     kind: 'executed',
     stderr: '17 35 53 71',
@@ -9761,6 +10448,23 @@ test('deferred turtle queries skip primitive pending return values', () => {
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '1', uncaughtException: undefined });
 });
 
+test('a defer reads the comptime value at whichever exit the program takes', () => {
+  const source = `const std = @import("std");
+fn printAtExit(stop: bool) void {
+    comptime var value: u8 = 4;
+    defer std.debug.print("{}", .{value});
+    if (stop) return;
+    value += 2;
+}
+pub fn main() void {
+    printAtExit(true);
+    printAtExit(false);
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '46' });
+  const conditionalStore = source.replace('std.debug.print("{}", .{value})', 'value += 1');
+  expect(rows(conditionalStore)).toEqual([3]);
+});
+
 test('deferred turtle queries retain turtle-containing pending return values', () => {
   const source = `const std=@import("std");fn make()[1]Turtle{defer{const t=Turtle.init(0,0);std.debug.print("{}",.{t.canMoveForward()});}return .{Turtle.init(0,1)};}pub fn main()void{const a=make();_=a;}`;
   expect(executeProgram('zig', source)).toMatchObject({
@@ -10013,5 +10717,1008 @@ test.each(['fixed', 'allocated'])('formatting keeps %s writer bytes separate fro
     kind: 'executed',
     stderr: `${length} a`,
     uncaughtException: undefined,
+  });
+});
+
+test('comptime parameters build generic types, and inline loops unroll over comptime variables', () => {
+  const program = `const std = @import("std");
+fn List(comptime T: type) type {
+    return struct {
+        items: [4]T = undefined,
+        len: usize = 0,
+        const Self = @This();
+        fn push(self: *Self, v: T) void {
+            self.items[self.len] = v;
+            self.len += 1;
+        }
+    };
+}
+fn rep(comptime n: usize, x: u8) [n]u8 {
+    return @splat(x);
+}
+pub fn main() void {
+    var l: List(i32) = .{};
+    l.push(5);
+    l.push(7);
+    comptime var i = 0;
+    const v = inline while (i < 5) : (i += 1) {
+        if (i == 3) break i * 10;
+    } else 0;
+    std.debug.print("{s} {} {s} {}\\n", .{ &rep(3, 'z'), l.items[1], @typeName(List(i32)), v });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ stderr: 'zzz 7 main.List(i32) 30\n' });
+  const runtimeStore = `pub fn main() void {
+    comptime var c = 0;
+    var r: bool = true;
+    _ = &r;
+    if (r) {
+        c += 1;
+    }
+}`;
+  const quota = `fn fib(n: u32) u32 {
+    return if (n < 2) n else fib(n - 1) + fib(n - 2);
+}
+pub fn main() void {
+    _ = comptime fib(14);
+}`;
+  expect(rows(runtimeStore)).toEqual([5]);
+  expect(rows(quota)).toEqual([1]);
+});
+
+test('implicit comptime type calls share their result across annotations and declarations', () => {
+  const program = `const std = @import("std");
+fn Box(n: usize) type { return struct { items: [n]u8 }; }
+fn Array(comptime T: type, n: usize) T { return [n]u8; }
+fn size() usize { return 2; }
+const Pair = Box(2);
+fn count(box: Box(size())) usize { return box.items.len; }
+pub fn main() void {
+    const pair: Pair = .{ .items = .{ 8, 9 } };
+    const ArrayType = Array(type, size());
+    const array: ArrayType = .{ 1, 2 };
+    std.debug.print("{}|{}|{}", .{count(pair), Pair == Box(2), array.len});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '2|true|2' });
+});
+
+test('a comptime break can supply the result of an enclosing labeled block', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    const result = outer: {
+        comptime {
+            var i: i32 = 40;
+            i += 2;
+            break :outer i;
+        }
+    };
+    std.debug.print("{}", .{result});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '42' });
+});
+
+test('inline while updates live locals in compile-time calls and type builders', () => {
+  const source = `const std = @import("std");
+  fn count() u32 {
+    comptime var i: u32 = 0;
+    inline while (i < 4) : (i += 1) {}
+    return i;
+  }
+  fn Array(comptime n: u32) type {
+    comptime var i: u32 = 0;
+    comptime var sum: u32 = 0;
+    inline while (i < n) : (i += 1) { sum += i; }
+    return [sum]u8;
+  }
+  pub fn main() void {
+    const a: Array(4) = undefined;
+    std.debug.print("{d} {d}", .{comptime count(), a.len});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '4 6' });
+});
+
+test('inline while captures optional payloads and the error that ends an error-union loop', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    comptime var i: u8 = 0;
+    inline while (if (i < 2) @as(?u8, i + 10) else null) |value| : (i += 1) {
+        std.debug.print("{}|", .{value});
+    }
+    i = 0;
+    inline while (@as(error{Done}!u8, if (i < 2) i else error.Done)) |value| : (i += 1) {
+        std.debug.print("{}|", .{value});
+    } else |err| std.debug.print("{s}", .{@errorName(err)});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '10|11|0|1|Done' });
+});
+
+test('an ordinary comptime for reads calculated bounds and evaluates each branch with its capture', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    const total = comptime blk: {
+        const numbers = [_]usize{ 2, 4, 5 };
+        var n: usize = 1;
+        n += 1;
+        var sum: usize = 0;
+        for (numbers[0..n], 2..) |value, index| {
+            if (value > 2) {
+                const bytes: [index]u8 = @splat(0);
+                sum += value * bytes.len;
+            } else {
+                sum += value;
+            }
+        }
+        break :blk sum;
+    };
+    std.debug.print("{}", .{total});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '14' });
+});
+
+test('an ordinary while reevaluates dependent types on each compile-time function iteration', () => {
+  const program = `const std = @import("std");
+fn total(end: usize) usize {
+    var i: usize = 1;
+    var sum: usize = 0;
+    while (i < end) : (i += 1) {
+        const bytes: [i]u8 = @splat(0);
+        sum += bytes.len;
+    }
+    return sum;
+}
+pub fn main() void {
+    const sum = comptime total(4);
+    std.debug.print("{}", .{sum});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '6' });
+});
+
+test('compile-time arithmetic loops can run up to the execution budget', () => {
+  const program = `const std = @import("std");
+const result = blk: {
+    @setEvalBranchQuota(100_000);
+    var x: u32 = 40;
+    var i: usize = 0;
+    while (i < 50_000) : (i += 1) x = if (x % 2 == 0) x / 2 else 3 * x + 1;
+    break :blk x;
+};
+pub fn main() void { std.debug.print("{}", .{result}); }`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '1' });
+});
+
+test('recursive comptime specializations are bounded by the call depth limit', () => {
+  const program = `fn depth(comptime n: u32) u32 {
+    if (n == 0) return 0;
+    return 1 + depth(n - 1);
+}
+pub fn main() void {
+    @setEvalBranchQuota(1_000_000);
+    const result = comptime depth(${LIMITS.maxCallDepth * 6});
+    _ = result;
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(`${LIMITS.maxCallDepth} 段の深さを超えました`) }],
+  });
+});
+
+test.each([
+  ['output[index("place|")] += (try missing).?;', 'place|cleanup|Missing'],
+  ['(try missing).? += index("rhs|");', 'cleanup|Missing'],
+  ['output[index("first|")], (try missing).? = .{ index("rhs|"), 0 };', 'first|cleanup|Missing'],
+  ['(try missing).?, output[index("later|")] = .{ index("rhs|"), 0 };', 'cleanup|Missing'],
+])('assignment preserves effects before a guaranteed error (%s)', (assignment, stderr) => {
+  const source = `const std = @import("std");
+fn index(comptime label: []const u8) usize { std.debug.print("{s}", .{label}); return 0; }
+fn run() error{Missing}!void {
+    const missing: error{Missing}!?usize = error.Missing;
+    var output = [_]usize{0};
+    _ = &output;
+    errdefer std.debug.print("cleanup|", .{});
+    ${assignment}
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr, uncaughtException: undefined });
+});
+
+test('destructuring evaluates destinations before sequential result stores', () => {
+  const source = `const std = @import("std");
+fn note(comptime label: []const u8, value: usize) usize {
+    std.debug.print("{s}|", .{label});
+    return value;
+}
+pub fn main() void {
+    var output = [_]usize{0, 0};
+    output[note("first", 0)], output[note("second", 1)] = .{ note("init1", 4), note("init2", output[0]) };
+    std.debug.print("{d} {d}", .{ output[0], output[1] });
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: 'first|second|init1|init2|4 4',
+    uncaughtException: undefined,
+  });
+});
+
+test('comptime destructuring evaluates the destination before a function initializer', () => {
+  const source = `const std = @import("std");
+fn values(order: *u32) struct {u32, u32} {
+    order.* = order.* * 10 + 2;
+    return .{4, 5};
+}
+pub fn main() void {
+    comptime var order: u32 = 0;
+    comptime var output = [_]u32{0};
+    comptime output[place: { order = 1; break :place 0; }], const next = values(&order);
+    std.debug.print("{d}|{d}|{d}", .{order, output[0], next});
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: '12|4|5',
+    uncaughtException: undefined,
+  });
+});
+
+test.each([
+  ['(try receiver).method(arg());', 'cleanup|Missing'],
+  ['(try callback)(arg());', 'cleanup|Missing'],
+  ['@call(.always_inline, try callback, .{arg()});', 'cleanup|Missing'],
+  ['@call(.compile_time, try callback, .{arg()});', 'cleanup|Missing'],
+  ['@call(.always_inline, noInline, try args);', 'cleanup|Missing'],
+  ['@call(.never_inline, mustInline, try args);', 'cleanup|Missing'],
+  ['@call(.always_tail, try callback, .{arg()});', 'cleanup|Missing'],
+  ['@call(.always_tail, noInline, .{arg(), try args});', 'arg|cleanup|Missing'],
+  [
+    '@call(.auto, callee: { std.debug.print("callee|", .{}); break :callee method; }, try args);',
+    'callee|cleanup|Missing',
+  ],
+])('calls preserve reached operand effects before a guaranteed error (%s)', (call, stderr) => {
+  const source = `const std = @import("std");
+const Receiver = struct { fn method(_: Receiver, _: usize) void {} };
+fn method(_: usize) void {}
+noinline fn noInline(_: usize) void {}
+inline fn mustInline(_: usize) void {}
+fn arg() usize { std.debug.print("arg|", .{}); return 1; }
+fn run() error{Missing}!void {
+    const receiver: error{Missing}!Receiver = error.Missing;
+    const callback: error{Missing}!*const fn (usize) void = error.Missing;
+    const args: error{Missing}!struct {usize} = error.Missing;
+    _ = .{ &receiver, &callback, &args };
+    errdefer std.debug.print("cleanup|", .{});
+    ${call}
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr, uncaughtException: undefined });
+});
+
+test.each(['try missing', 'absent orelse return'])(
+  'sliceTo diagnoses a return while evaluating its compile-time delimiter (%s)',
+  (delimiter) => {
+    const source = `const std = @import("std");
+fn run() error{Bad}!void {
+    const missing: error{Bad}!u8 = error.Bad;
+    const absent: ?u8 = null;
+    _ = .{&missing, &absent};
+    _ = std.mem.sliceTo("abc", ${delimiter});
+}
+pub fn main() void { run() catch {}; }`;
+    expect(executeProgram('zig', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('コンパイル') }],
+    });
+  }
+);
+
+test.each(['', 'var indirect: *const fn (u8, u8) error{Other}!void = work; _ = &indirect;'])(
+  'call arguments propagate before admitting the callee error set (%s)',
+  (functionPointer) => {
+    const source = `const std = @import("std");
+fn prefix() u8 { std.debug.print("prefix|", .{}); return 7; }
+fn work(_: u8, _: u8) error{Other}!void { return error.Other; }
+fn run() error{Bad}!void {
+    const missing: error{Bad}!u8 = error.Bad;
+    errdefer std.debug.print("cleanup|", .{});
+    ${functionPointer}
+    try ${functionPointer ? 'indirect' : 'work'}(prefix(), try missing);
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+    expect(executeProgram('zig', source)).toMatchObject({
+      kind: 'executed',
+      stderr: 'prefix|cleanup|Bad',
+      uncaughtException: undefined,
+    });
+  }
+);
+
+test('@call forwards compile-time and runtime tuple fields to supported library functions', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    var input = [_]u8{'a'};
+    const same = @call(.auto, std.mem.eql, .{ u8, &input, "a" });
+    const different = @call(.compile_time, std.mem.eql, .{ u8, "a", "b" });
+    std.debug.print("{} {}", .{ same, different });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'true false' });
+});
+
+test('@call compile_time keeps runtime effects of its known operands in source order', () => {
+  const source = `const std = @import("std");
+fn plus(n: usize) usize { var result = n; result += 1; return result; }
+pub fn main() void {
+    const result = @call(.compile_time, callee: {
+        std.debug.print("callee|", .{});
+        break :callee plus;
+    }, .{arg: { std.debug.print("arg|", .{}); break :arg @as(usize, 4); }});
+    std.debug.print("{d}", .{result});
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'callee|arg|5' });
+});
+
+test.each(['auto', 'always_inline', 'never_inline'])('@call .%s dispatches an effectful callee once', (mode) => {
+  const source = `const std = @import("std");
+fn callback(n: u8) u8 { std.debug.print("body|", .{}); return n; }
+fn input() u8 { std.debug.print("arg|", .{}); return 4; }
+pub fn main() void {
+    const result = @call(.${mode}, callee: {
+        std.debug.print("callee|", .{});
+        break :callee callback;
+    }, .{input()});
+    std.debug.print("{d}", .{result});
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'callee|arg|body|4' });
+});
+
+test.each(['@call(.compile_time, square, .{read()})', '@call(.compile_time, getSquare(), .{@as(u8, 3)})'])(
+  '@call compile_time requires known operands in runtime code (%s)',
+  (call) => {
+    const source = `fn square(n: u8) u8 { return n * n; }
+fn getSquare() *const fn (u8) u8 { return square; }
+fn read() u8 { return 3; }
+pub fn main() void { _ = ${call}; }`;
+    expect(executeProgram('zig', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('.compile_time') }],
+    });
+  }
+);
+
+test('enum fields cannot specify alignment', () => {
+  const source = `const E = enum { a align(4), b };
+pub fn main() void { _ = E.a; }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('enum') }],
+  });
+});
+
+test.each(['volatile', 'allowzero'])('a pointer qualifier may only appear once (%s)', (qualifier) => {
+  const source = `pub fn main() void {
+    var value: u32 = 9;
+    const pointer: *${qualifier} ${qualifier} u32 = &value;
+    _ = pointer.*;
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(qualifier) }],
+  });
+});
+
+test('a compile-time error return requires a caller executing at compile time', () => {
+  const source = `const std = @import("std");
+fn run() error{Bad}!void {
+    const missing: error{Bad}!u8 = error.Bad;
+    comptime { _ = try missing; }
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('コンパイル') }],
+  });
+  expect(executeProgram('zig', source.replace('run() catch', '(comptime run()) catch'))).toMatchObject({
+    kind: 'executed',
+    stderr: 'Bad',
+    uncaughtException: undefined,
+  });
+});
+
+test('a terminal inline while continuation runs after a reached body continue', () => {
+  const source = `const std = @import("std");
+fn run() error{Done}!void {
+    const done: error{Done}!void = error.Done;
+    inline while (true) : (try done) {
+        std.debug.print("once|", .{});
+        continue;
+    }
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'once|Done' });
+});
+
+test('inline for checks open-range indices only as it reaches them', () => {
+  const source = `const std = @import("std");
+pub fn main() void {
+    inline for (std.math.maxInt(usize).., [_]u8{1, 2}) |index, value| {
+        std.debug.print("{d}:{d}|", .{index, value});
+    }
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('usize') }],
+  });
+  expect(executeProgram('zig', source.replace('.{index, value});', '.{index, value}); break;'))).toMatchObject({
+    kind: 'executed',
+    stderr: '18446744073709551615:1|',
+    uncaughtException: undefined,
+  });
+});
+
+test('function pointers preserve alignment through dereference and address formation', () => {
+  const source = `const std = @import("std");
+fn aligned() align(32) void {}
+fn invoke(pointer: *align(32) const fn () void) void {
+    const explicit = &pointer.*;
+    explicit();
+    std.debug.print("{s}", .{@typeName(@TypeOf(explicit))});
+}
+pub fn main() void {
+    const pointer = &aligned;
+    const implicit: *align(32) const fn () void = pointer.*;
+    const weaker: *align(16) const fn () void = implicit;
+    const alias = weaker.*;
+    invoke(&alias);
+}
+`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: '*align(32) const fn () void',
+    uncaughtException: undefined,
+  });
+});
+
+test('nested compile-time expressions read ordinary locals from the enclosing evaluation', () => {
+  const program = `const std = @import("std");
+fn small(n: u8) bool { return n < 3; }
+pub fn main() void {
+    const result = comptime calculation: {
+        var n: u8 = 1;
+        n += 1;
+        const value: if (small(n)) u8 else u16 = @call(.compile_time, std.math.clamp, .{n, @as(u8, 0), @as(u8, 3)});
+        break :calculation .{ @typeName(@TypeOf(value)), value };
+    };
+    std.debug.print("{s} {d}", result);
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'u8 2' });
+});
+
+test.each([
+  ['u8', 'return @floatCast(try missing);', '', 'error{Bad}!u8'],
+  ['u8', 'return @as(u8, @errorCast(try missing));', '', 'error{Bad}!u8'],
+  ['u8', 'return @mulAdd(f32, floatOperand(), try missing, 1);', 'float|', 'error{Bad}!u8'],
+  ['u8', 'return @mulAdd(u8, 1, try missing, 1);', '', 'error{Bad}!u8'],
+  ['u8', 'return floatOperand() <<| (try missing);', 'float|', 'error{Bad}!u8'],
+  ['[]u8', '@memset(try missing, 0);', '', 'error{Bad}!void'],
+  ['u8', '@memset(buffer(), try missing); @compileError("unreached");', 'buffer|', 'error{Bad}!void'],
+  ['[:0]const u8', '_ = std.mem.span(try missing);', '', 'error{Bad}!void'],
+  ['u8', 'switch (try missing) { 0 => {}, else => {} }', '', 'error{Bad}!void'],
+  ['?u8', 'if (try missing) |value| { _ = value; }', '', 'error{Bad}!void'],
+  ['?u8', 'while (try missing) |value| { _ = value; }', '', 'error{Bad}!void'],
+  ['?u8', 'inline while (try missing) |value| { _ = value; }', '', 'error{Bad}!void'],
+  ['[1]u8', 'for (start()..1, try missing) |_, _| {}', 'start|', 'error{Bad}!void'],
+  ['u8', '_ = try std.fmt.bufPrint(buffer(), "{} {}", .{start(), try missing});', 'buffer|start|', 'anyerror!void'],
+  ['[]u8', '_ = try std.fmt.bufPrint(try missing, "{}", .{1});', '', 'error{Bad}!void'],
+  ['std.mem.Allocator', '_ = try std.fmt.allocPrint(try missing, "{}", .{1});', '', 'error{Bad}!void'],
+  ['bool', 'try std.testing.expect(try missing); @compileError("unreached");', '', 'error{Bad}!void'],
+  ['usize', 'try std.testing.expectEqual(start(), try missing);', 'start|', 'error{Bad}!void'],
+  ['std.lang.FloatMode', '@setFloatMode(try missing);', '', 'error{Bad}!void'],
+  [
+    '*struct { a: u8 }',
+    '@field(try missing, @compileError("unreached name")) = @compileError("unreached value");',
+    '',
+    'error{Bad}!void',
+  ],
+  ['u8', 'var x: u8 = 0; x = try missing; @compileError("unreached");', '', 'error{Bad}!void'],
+  ['u8', 'var x: u8 = 0; x <<= try missing; @compileError("unreached");', '', 'error{Bad}!void'],
+  ['u8', 'const x: u8 = try missing; _ = x; @compileError("unreached");', '', 'error{Bad}!void'],
+  ['u8', 'var x: [2]u8 = .{0, 0}; x = .{1, try missing}; @compileError("unreached");', '', 'error{Bad}!void'],
+  [
+    'u8',
+    'var x: struct { a: u8, b: u8 } = .{ .a = 0, .b = 0 }; x = .{ .a = try missing, .b = @compileError("unreached") };',
+    '',
+    'error{Bad}!void',
+  ],
+])(
+  'a known error skips validation and execution of its enclosing operation (%s, %s)',
+  (payload, body, prefix, type) => {
+    const source = `const std = @import("std");
+var data: [8]u8 = undefined;
+fn buffer() []u8 { std.debug.print("buffer|", .{}); return &data; }
+fn floatOperand() f64 { std.debug.print("float|", .{}); return 7.0; }
+fn start() usize { std.debug.print("start|", .{}); return 0; }
+fn run() ${type} {
+    const missing: error{Bad}!${payload} = error.Bad;
+    errdefer std.debug.print("cleanup|", .{});
+    ${body}
+}
+pub fn main() void { _ = run() catch |err| { std.debug.print("{s}", .{@errorName(err)}); return; }; }`;
+    expect(executeProgram('zig', source)).toMatchObject({
+      kind: 'executed',
+      stderr: `${prefix}cleanup|Bad`,
+      uncaughtException: undefined,
+    });
+  }
+);
+
+test.each([
+  'data[0] = value: { if (stop) break :outer 7; break :value 3; };',
+  'data[index: { if (stop) break :outer 7; break :index 0; }] = 3;',
+  'inline for (start: { if (stop) break :outer 7; break :start 0; }..1) |_| { comptime { data[0] = 3; } }',
+  'inline for (start: { if (stop) break :outer 7; break :start 0; }..end: { data[0] = 3; break :end 0; }) |_| {}',
+  'inline for (start: { if (stop) break :outer 7; break :start 0; }..1, items: { data[0] = 3; break :items .{1}; }) |_, _| {}',
+])('compile-time stores require their runtime operands to reach the store', (operation) => {
+  const source = `const std = @import("std");
+  fn choose(stop: bool) u8 {
+    comptime var data: [1]u8 = .{0};
+    return outer: {
+      ${operation}
+      break :outer data[0];
+    };
+  }
+  pub fn main() void { std.debug.print("{d}", .{choose(false)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('comptime var「data」への代入が、実行時に決まる条件') }],
+  });
+});
+
+test.each([
+  [0, '{}', { kind: 'executed', stderr: '9 7' }],
+  [1, '{ break; }', { kind: 'executed', stderr: '9 7' }],
+  [
+    1,
+    '{}',
+    {
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('inline for の反復が、実行時に決まる条件') }],
+    },
+  ],
+])(
+  'a conditional exit from an inline for operand only prevents a reached iteration advance (%s.., %s)',
+  (end, body, expected) => {
+    const source = `const std = @import("std");
+  fn choose(stop: bool) u8 {
+    return outer: {
+      inline for (start: { if (stop) break :outer 7; break :start 0; }..${end}) |_| ${body}
+      break :outer 9;
+    };
+  }
+  pub fn main() void { std.debug.print("{d} {d}", .{choose(false), choose(true)}); }`;
+    expect(executeProgram('zig', source)).toMatchObject(expected);
+  }
+);
+
+test.each([
+  ['for (0..2) |i|', 'continue', { kind: 'executed', stderr: '1:1|0:1|1:1|' }],
+  ['while (i < 2) : (i += 1)', 'break', { kind: 'executed', stderr: '0:1|1:1|' }],
+  ['while (i < 2) : (i += 1)', 'continue', { kind: 'compileError' }],
+])('inline for bounds respect comptime reachability across %s with %s', (loop, jump, expected) => {
+  const index = loop.startsWith('while') ? 'var i: usize = 0;' : '';
+  const source = `const std = @import("std");
+  fn run(stop: bool) void {
+    ${index}
+    outer: ${loop} {
+      comptime var n: u8 = 0;
+      inline for (lo: { if (stop and i == 0) ${jump} :outer; break :lo 0; }..1) |_| { n += 1; }
+      std.debug.print("{d}:{d}|", .{i, n});
+    }
+  }
+  pub fn main() void { run(true); run(false); }`;
+  expect(executeProgram('zig', source)).toMatchObject(expected);
+});
+
+test.each(['always_inline', 'auto'])('@call(.%s) keeps comptime pointers out of runtime tuples', (modifier) => {
+  const source = `const std = @import("std");
+inline fn bump(p: *u8, k: u8) u8 { p.* += 1; return p.* + k; }
+pub fn main() void {
+    comptime var n: u8 = 1;
+    var m: u8 = 3;
+    const chosen = @call(.${modifier}, bump, .{ &n, k: { m += 1; break :k VALUE; } });
+    std.debug.print("{} {} {}", .{ n, m, chosen });
+}`;
+  expect(executeProgram('zig', source.replace('VALUE', 'm'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('comptime var を指すポインタ') }],
+  });
+  expect(executeProgram('zig', source.replace('VALUE', '@as(u8, 2)'))).toMatchObject({
+    kind: 'executed',
+    stderr: '2 4 4',
+  });
+});
+
+test('an inline call can forward a comptime pointer to the caller without allowing runtime-controlled writes', () => {
+  const source = `const std = @import("std");
+inline fn forward(p: *u8) *u8 { return p; }
+inline fn bump(p: *u8) void { p.* += 1; }
+fn run(flag: bool) u8 {
+    _ = &flag;
+    comptime var n: u8 = 3;
+    const p = forward(&n);
+    bump(p);
+    return n;
+}
+pub fn main() void { std.debug.print("{d}", .{run(true)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '4' });
+  expect(executeProgram('zig', source.replace('bump(p);', 'if (flag) bump(p);'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('実行時に決まる条件') }],
+  });
+  expect(executeProgram('zig', source.replace('inline fn bump', 'noinline fn bump'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('comptime var を指すポインタ') }],
+  });
+});
+
+test('error propagation and function returns coexist with compile-time stores', () => {
+  const source = `const std = @import("std");
+  fn check(fail: bool) error{Fail}!void { if (fail) return error.Fail; }
+  fn run(fail: bool, explicit: bool) !void {
+    comptime var n: u8 = 0;
+    n = blk: {
+      if (fail and explicit) return error.Fail;
+      try check(fail);
+      break :blk 5;
+    };
+    inline for ((bound: { try check(fail); break :bound 0; })..1) |_| { n += 1; }
+    std.debug.print("{d}", .{n});
+  }
+  pub fn main() void {
+    run(true, false) catch {};
+    run(true, true) catch {};
+    run(false, false) catch {};
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '6' });
+});
+
+test.each([
+  ['test "task" { suspend { _ = misspelled; } }', 'misspelled'],
+  ['fn task() void { suspend { const unused: u8 = 7; } }', 'unused'],
+  ['test "task" { const frame: anyframe->Misspelled = undefined; _ = frame; }', 'Misspelled'],
+])('checks names and local uses inside dormant async syntax (%s)', (declaration, name) => {
+  const source = `${declaration}\npub fn main() void {}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(name) }],
+  });
+});
+
+test('compile-time stores preserve runtime address and operand effects in order', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    comptime var a: [2]u8 = .{2, 0};
+    var n: u8 = 0;
+    const p: [*]u8 = &a;
+    (p + blk: { n = n * 10 + 1; break :blk 0; })[0] += blk: { n = n * 10 + 2; break :blk 5; };
+    const past = a[blk: { n = n * 10 + 3; break :blk 0; }];
+    a[0] = 9;
+    const len = a[(blk: { n += 1; break :blk 0; })..2].len;
+    std.debug.print("{d}/{d}/{d}/{d}", .{past, a[0], n, len});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '7/9/124/2' });
+});
+
+test('pointers into a comptime var read its value where they stand and store as the variable does', () => {
+  const program = `const std = @import("std");
+const S = struct { a: i32, b: [3]u8 };
+pub fn main() void {
+    comptime var s: S = .{ .a = 1, .b = .{ 1, 2, 3 } };
+    const p = &s;
+    const x = p.a;
+    p.a += 10;
+    const q = &s.b;
+    q[1] = 9;
+    p.b[0] += 4;
+    const sl = s.b[0..2];
+    comptime var a: i32 = 0;
+    var y: i32 = 0;
+    y, a = .{ 7, 8 };
+    std.debug.print("{d} {d} {d} {d} {d} {d} {d}\\n", .{ x, p.a, s.a, sl[0], sl[1], a, y });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ stderr: '1 11 11 5 9 8 7\n' });
+  const runtimeArgument = `fn f(p: *i32) void {
+    p.* += 1;
+}
+pub fn main() void {
+    comptime var c: i32 = 1;
+    f(&c);
+}`;
+  const runtimeStore = `pub fn main() void {
+    comptime var c: i32 = 1;
+    const p = &c;
+    var r: i32 = 0;
+    r += 1;
+    if (r > 0) p.* = 3;
+}`;
+  expect(rows(runtimeArgument)).toEqual([5]);
+  expect(rows(runtimeStore)).toEqual([5]);
+});
+
+test.each([
+  ['comptime var array: [2]u32 = .{ 4, 5 }; comptime var items: []u32 = array[0..];', { kind: 'compileError' }],
+  ['comptime var items: []const u32 = &.{ 4, 5 };', { kind: 'executed', stderr: '45' }],
+])('reslicing a comptime slice keeps the ownership of its backing storage (%s)', (declarations, expected) => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    ${declarations}
+    items = items[0..];
+    for (items) |item| std.debug.print("{d}", .{item});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject(expected);
+});
+
+test('inline for reads each value of a mutable comptime slice when its iteration is analyzed', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    comptime var data: [2]u8 = .{ 4, 5 };
+    comptime var view: []u8 = &data;
+    view = view[0..];
+    inline for (view, 0..) |value, index| {
+        if (index == 0) data[1] = 9;
+        std.debug.print("{}", .{value});
+    }
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '49' });
+});
+
+test('a nested comptime pointer cannot escape to a runtime argument', () => {
+  const program = `const Box = struct { items: [1]*i32 };
+noinline fn read(box: Box) i32 { return box.items[0].*; }
+pub fn main() void {
+    comptime var n: i32 = 1;
+    const box: Box = .{ .items = .{ &n } };
+    _ = read(box);
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 5, message: expect.stringContaining('comptime var') }],
+  });
+});
+
+test('standard input and files are read through std.Io.Reader into the reader buffer', () => {
+  const program = `const std = @import("std");
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    var buf: [8]u8 = undefined;
+    var r = std.Io.File.stdin().reader(io, &buf);
+    const in = &r.interface;
+    var sum: i64 = 0;
+    while (in.takeDelimiter('\\n')) |line| {
+        sum += try std.fmt.parseInt(i64, line orelse break, 10);
+    } else |err| std.debug.print("{s} {}\\n", .{ @errorName(err), sum });
+    const cwd = std.Io.Dir.cwd();
+    try cwd.writeFile(io, .{ .sub_path = "sum.txt", .data = "total" });
+    const file = try cwd.createFile(io, "out/sum.txt", .{});
+    defer file.close(io);
+}`;
+  expect(executeProgram('zig', program, { stdin: '10\n20\n123456789\n' })).toMatchObject({
+    stderr: 'StreamTooLong 30\n',
+    uncaughtException: 'error: FileNotFound',
+    finalFiles: { 'sum.txt': 'total' },
+  });
+});
+
+test('Zig streaming file I/O shares a byte offset and positional I/O keeps its own', () => {
+  const program = `const std = @import("std");
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    const dir = std.Io.Dir.cwd();
+    try dir.writeFile(io, .{ .sub_path = "records.txt", .data = "abcdef\\ntwo\\nthird\\n" });
+    const file = try dir.openFile(io, "records.txt", .{ .mode = .read_write });
+    defer file.close(io);
+    try file.writeStreamingAll(io, "日本\\n");
+    var positional_buf: [8]u8 = undefined;
+    var positional = file.reader(io, &positional_buf);
+    std.debug.print("{s}|", .{ (try positional.interface.takeDelimiter('\\n')).? });
+    var streaming_buf: [6]u8 = undefined;
+    var streaming = file.readerStreaming(io, &streaming_buf);
+    std.debug.print("{s}|", .{ (try streaming.interface.takeDelimiter('\\n')).? });
+    var write_buf: [8]u8 = undefined;
+    var writer = file.writer(io, &write_buf);
+    try writer.interface.writeAll("漢");
+    try writer.interface.flush();
+    try file.writeStreamingAll(io, "XY");
+    std.debug.print("{s}\\n", .{ (try streaming.interface.takeDelimiter('\\n')).? });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'executed',
+    stderr: '日本|two|thd\n',
+    uncaughtException: undefined,
+    finalFiles: { 'records.txt': '漢本\ntwo\nthXYd\n' },
+  });
+});
+
+test('repeated statFile queries reuse the virtual file byte length', () => {
+  const source = `const std = @import("std");
+pub fn main(init: std.process.Init) !void {
+    const cwd = std.Io.Dir.cwd();
+    var total: u64 = 0;
+    for (0..128) |_| {
+        const stat = try cwd.statFile(init.io, "input", .{});
+        total += stat.size;
+    }
+    std.debug.print("{d}", .{total});
+}`;
+  expect(executeProgram('zig', source, { files: { input: 'a'.repeat(600_000) } })).toMatchObject({
+    kind: 'executed',
+    stderr: '76800000',
+    uncaughtException: undefined,
+  });
+});
+
+test('a directory reads a whole file into a buffer or an allocation', () => {
+  const program = `const std = @import("std");
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    const cwd = std.Io.Dir.cwd();
+    var buf: [16]u8 = undefined;
+    const text = try cwd.readFile(io, "in.txt", &buf);
+    const all = try cwd.readFileAlloc(io, "in.txt", init.gpa, .unlimited);
+    defer init.gpa.free(all);
+    std.debug.print("{s}|{s}", .{ text, all });
+}`;
+  expect(executeProgram('zig', program, { files: { 'in.txt': 'hi\n' } })).toMatchObject({
+    stderr: 'hi\n|hi\n',
+    uncaughtException: undefined,
+  });
+});
+
+test.each([
+  ['expectEqualStrings', '"x", actual', 150_000],
+  ['expectEqualSlices', '[]const u8, &.{actual}, &.{"x"}', 50_000],
+])('a large std.testing.%s mismatch reaches the output limit', (method, args, inputLength) => {
+  const program = `const std = @import("std");
+pub fn main(init: std.process.Init) !void {
+    const actual = try std.Io.Dir.cwd().readFileAlloc(init.io, "input", init.gpa, .unlimited);
+    defer init.gpa.free(actual);
+    try std.testing.${method}(${args});
+}`;
+  expect(executeProgram('zig', program, { files: { input: 'a'.repeat(inputLength) } })).toEqual({
+    kind: 'limitExceeded',
+    limit: 'output',
+  });
+});
+
+test('std.testing checks values outside tests and reports a failure as Zig does', () => {
+  const program = `const std = @import("std");
+const P = struct { x: i32, y: ?u8 };
+fn div(a: i32, b: i32) !i32 {
+    if (b == 0) return error.DivisionByZero;
+    return @divTrunc(a, b);
+}
+pub fn main() !void {
+    try std.testing.expectEqual(P{ .x = 1, .y = 2 }, P{ .x = 1, .y = 2 });
+    try std.testing.expectError(error.DivisionByZero, div(1, 0));
+    std.debug.print("{any}\\n", .{std.testing.expectError(error.Overflow, div(7, 0))});
+    try std.testing.expectEqualSlices(i32, &.{ 1, 2, 3 }, &.{ 1, 5 });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    stderr: [
+      'expected error.Overflow, found error.DivisionByZero',
+      'error.TestUnexpectedError',
+      'slices differ. first difference occurs at index 1 (0x1)',
+      '',
+      '============ expected this output: =============  len: 3 (0x3)',
+      '',
+      '[0]: 1',
+      '[1]: 2',
+      '[2]: 3',
+      '',
+      '============= instead found this: ==============  len: 2 (0x2)',
+      '',
+      '[0]: 1',
+      '[1]: 5',
+      '',
+      '================================================',
+      '',
+      '',
+    ].join('\n'),
+    uncaughtException: 'error: TestExpectedEqual',
+  });
+});
+
+test('a failing slice comparison includes pointer addresses with the element values', () => {
+  const program = `const std = @import("std");
+pub fn main() !void {
+    const expected = [_][]const u8{ "red", "blue" };
+    const actual = [_][]const u8{ "red", "green" };
+    try std.testing.expectEqualSlices([]const u8, &expected, &actual);
+}`;
+  const result = executeProgram('zig', program);
+  expect(result).toMatchObject({
+    kind: 'executed',
+    stderr: expect.stringContaining('[0]u8@0: { 114, 101, 100 }\n[1]u8@0: { 98, 108, 117, 101 }'),
+    uncaughtException: 'error: TestExpectedEqual',
+  });
+});
+
+test('bounded views of unbounded pointers validate the effective start against backing storage', () => {
+  for (const pointer of ['[*]u8', '[*c]u8']) {
+    const program = `const std = @import("std");
+fn show(ptr: ${pointer}, adjustment: usize, start: usize) void {
+    const view = (ptr - adjustment)[start..start + 1];
+    std.debug.print("{}", .{view[0]});
+}
+pub fn main() void {
+    var data = [_]u8{ 10, 20, 30 };
+    show(&data, 1, 0);
+}`;
+    expect(executeProgram('zig', program)).toMatchObject({
+      kind: 'executed',
+      stderr: '',
+      uncaughtException: 'Segmentation fault',
+    });
+    expect(executeProgram('zig', program.replace('show(&data, 1, 0)', 'show(&data, 1, 1)'))).toMatchObject({
+      kind: 'executed',
+      stderr: '10',
+      uncaughtException: undefined,
+    });
+  }
+});
+
+describe('pointers coerce between sizes as Zig 0.17.1 allows', () => {
+  const sources: [name: string, declarations: string, operand: string][] = [
+    ['*u8', 'var x: u8 = 65;', '&x'],
+    ['*const u8', 'const x: u8 = 65;', '&x'],
+    ['*[2:0]u8', 'var a = [_:0]u8{ 65, 66 };', '&a'],
+    ['*[2]u8', 'var a = [_]u8{ 65, 66 };', '&a'],
+    ['[*]u8', 'var a = [_]u8{ 65, 66 }; const m: [*]u8 = &a;', 'm'],
+    ['[*:0]u8', 'var a = [_:0]u8{ 65, 66 }; const m: [*:0]u8 = &a;', 'm'],
+    ['[]u8', 'var a = [_]u8{ 65, 66 }; const sl: []u8 = &a;', 'sl'],
+    ['[:0]u8', 'var a = [_:0]u8{ 65, 66 }; const sl: [:0]u8 = &a;', 'sl'],
+    ['[*c]u8', 'var a = [_]u8{ 65, 66 }; const cp: [*c]u8 = &a;', 'cp'],
+    ['?*u8', 'var x: u8 = 65; const o: ?*u8 = &x;', 'o'],
+    ['?*[2]u8', 'var a = [_]u8{ 65, 66 }; const o: ?*[2]u8 = &a;', 'o'],
+    ['?[*]u8', 'var a = [_]u8{ 65, 66 }; const o: ?[*]u8 = &a;', 'o'],
+    ['*const [0]u8', '', '&[_]u8{}'],
+  ];
+  const targets = [
+    '*u8',
+    '*const u8',
+    '[*]u8',
+    '[*:0]u8',
+    '[]u8',
+    '[:0]u8',
+    '[]const u8',
+    '[*c]u8',
+    '*[2]u8',
+    '[*c][2]u8',
+    '[*]const u8',
+  ];
+  // Whether a source converts to each of `targets`, as `zig run` reports.
+  const allowed: Record<string, string> = {
+    '*u8': '11000001000',
+    '*const u8': '01000000000',
+    '*[2:0]u8': '00111111111',
+    '*[2]u8': '00101011111',
+    '[*]u8': '00100001001',
+    '[*:0]u8': '00110001001',
+    '[]u8': '00001010000',
+    '[:0]u8': '00011111000',
+    '[*c]u8': '11110001001',
+    '?*u8': '00000001000',
+    '?*[2]u8': '00000000010',
+    '?[*]u8': '00000001000',
+    '*const [0]u8': '00101011001',
+  };
+  test.each(
+    sources.flatMap(([name, declarations, operand]) =>
+      targets.map((target, index) => ({ name, declarations, operand, target, converts: allowed[name][index] === '1' }))
+    )
+  )('$name to $target', ({ declarations, operand, target, converts }) => {
+    const program = `const std = @import("std");
+pub fn main() void {
+    ${declarations}
+    const y: ${target} = ${operand};
+    std.debug.print("{s}", .{@typeName(@TypeOf(y))});
+}`;
+    expect(executeProgram('zig', program)).toMatchObject(
+      converts ? { kind: 'executed', stderr: target } : { kind: 'compileError' }
+    );
   });
 });

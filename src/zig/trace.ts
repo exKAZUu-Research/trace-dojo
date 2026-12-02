@@ -19,7 +19,7 @@ import {
 } from './floats';
 import { sizeOf } from './layout';
 import { MemoryFault } from './memoryFault';
-import { type Frame, Runtime } from './runtime';
+import { type Frame, Runtime, TRACE_REFERENCE_DEPTH } from './runtime';
 import { UNASSIGNED, undefinedValue } from './semaBase';
 import { isScalarType, type Type } from './types';
 import { decodeUtf8 } from './utf8';
@@ -128,7 +128,7 @@ const TRUNCATED: DisplayNode = { kind: 'value', value: '…', verbatim: true };
 function addVariable(variables: TraceVariables, name: string, value: Value, type: Type, pool: PreviewPool): void {
   if (isHiddenType(type)) return;
   spendPreview(pool, name.length);
-  const scalar = scalarOf(value, type, previewBudget(MAX_SCALAR_EXPANSION, pool));
+  const scalar = previewScalar(value, type, previewBudget(MAX_SCALAR_EXPANSION, pool));
   if (scalar !== NOT_SCALAR) variables.vars[name] = scalar;
   // Arrays and slices also appear as references so that learners can expand their elements.
   if (scalar !== NOT_SCALAR && !isSequence(type)) return;
@@ -163,7 +163,7 @@ function addReceiverFields(variables: TraceVariables, name: string, value: Value
   if (structType.kind !== 'struct' || !(struct instanceof ZStruct)) return;
   for (const [index, field] of (structType.fields ?? []).entries()) {
     spendPreview(pool, name.length + field.name.length + 1);
-    const scalar = scalarOf(struct.slots[index], field.type, previewBudget(MAX_SCALAR_EXPANSION, pool));
+    const scalar = previewScalar(struct.slots[index], field.type, previewBudget(MAX_SCALAR_EXPANSION, pool));
     if (scalar !== NOT_SCALAR) variables.vars[`${name}.${field.name}`] = scalar;
   }
 }
@@ -180,13 +180,26 @@ function isString(type: Type): boolean {
 
 // code-gauge-allow functionCognitiveComplexity -- Dispatches scalar conversion while sharing one expansion budget.
 // code-gauge-allow functionNcss -- Keeps supported scalar type cases together.
+/**
+ * A value's scalar preview; a pointer outside its allocation, which the program may hold without accessing, has none,
+ * and its display node shows it as undefined instead of the trace faulting.
+ */
+function previewScalar(value: Value, type: Type, budget: PreviewBudget): Scalar | typeof NOT_SCALAR {
+  try {
+    return scalarOf(value, type, budget);
+  } catch (error) {
+    if (error instanceof MemoryFault) return NOT_SCALAR;
+    throw error;
+  }
+}
+
 function scalarOf(
   value: Value,
   type: Type,
   budget: PreviewBudget = previewBudget(MAX_SCALAR_EXPANSION),
   depth = 0
 ): Scalar | typeof NOT_SCALAR {
-  if (!budget.spend() || depth >= 128) return NOT_SCALAR;
+  if (!budget.spend() || depth >= TRACE_REFERENCE_DEPTH) return NOT_SCALAR;
   if (value === UNASSIGNED) return NOT_SCALAR;
   if (unreadableSnapshot(value, type)) return 'undefined';
   if (value instanceof BigFloat && !budget.spend(1 + Math.ceil(Math.abs(value.exponent) / 64))) return NOT_SCALAR;
@@ -339,7 +352,7 @@ function displayNodeOf(
   seen: Set<unknown>,
   budget: PreviewBudget = previewBudget(MAX_DISPLAY_EXPANSION)
 ): DisplayNode | undefined {
-  if (!budget.spend() || seen.size >= 128) return TRUNCATED;
+  if (!budget.spend() || seen.size >= TRACE_REFERENCE_DEPTH) return TRUNCATED;
   try {
     return guardedDisplayNode(value, type, seen, budget);
   } catch (error) {
@@ -380,6 +393,7 @@ function displayValue(value: Value, type: Type, seen: Set<unknown>, budget: Prev
       entries: { x: { kind: 'value', value: turtle.x }, y: { kind: 'value', value: turtle.y } },
     };
   }
+  if (type.kind === 'pointer' && value === NULL) return NULL_NODE;
   const scalar = scalarNodeOf(value, type, budget);
   if (scalar) return scalar;
   switch (type.kind) {
@@ -415,7 +429,7 @@ function displayValue(value: Value, type: Type, seen: Set<unknown>, budget: Prev
 }
 
 function scalarNodeOf(value: Value, type: Type, budget: PreviewBudget): DisplayNode | undefined {
-  const scalar = isSequence(type) && !isString(type) ? NOT_SCALAR : scalarOf(value, type, budget);
+  const scalar = isSequence(type) && !isString(type) ? NOT_SCALAR : previewScalar(value, type, budget);
   if (scalar !== NOT_SCALAR && !Array.isArray(scalar)) {
     return {
       kind: 'value',
@@ -505,11 +519,11 @@ function spendPreview(pool: PreviewPool, cost: number): void {
 }
 
 function unreadableSnapshot(value: Value, type: Type): boolean {
-  if (type.kind === 'optional' || type.kind === 'error_union' || !isUndefinedMemory(value)) return false;
+  if (type.kind === 'optional' || type.kind === 'error_union') return false;
   if (value instanceof Slice && type.kind === 'pointer' && type.size === 'slice') {
-    return value.undefinedHeader || (value.lengthValue !== 0n && sizeOf(type.child) !== 0);
+    return value.undefinedHeader || (sizeOf(type.child) !== 0 && !value.hasBackingRange(0, value.length));
   }
-  return true;
+  return isUndefinedMemory(value);
 }
 
 function sequenceItem(value: ZArray | Slice, child: Type, index: number): Value {
