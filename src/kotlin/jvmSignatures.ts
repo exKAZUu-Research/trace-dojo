@@ -1,6 +1,14 @@
 import type { Core } from './compilerBase';
 import type { FunctionSymbol, MemberSymbol, ParameterSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
-import { type ClassType, isNonNullClass, type KType, resolved, substitute, type Substitution } from './types';
+import {
+  type ClassType,
+  type FunctionType,
+  isNonNullClass,
+  type KType,
+  resolved,
+  substitute,
+  type Substitution,
+} from './types';
 
 interface PropertyAccessors {
   constant: boolean;
@@ -197,7 +205,7 @@ function typeDescriptor(core: Core, input: KType | undefined, boxed = false): st
       return classDescriptor(core, type, boxed);
     }
     case 'function': {
-      const arity = type.params.length + Number(type.receiver !== undefined);
+      const arity = jvmFunctionArity(type);
       return arity > 22 ? 'Lkotlin/jvm/functions/FunctionN;' : `Lkotlin/jvm/functions/Function${arity};`;
     }
     case 'nothing': {
@@ -210,6 +218,10 @@ function typeDescriptor(core: Core, input: KType | undefined, boxed = false): st
       return OBJECT;
     }
   }
+}
+
+export function jvmFunctionArity(type: FunctionType): number {
+  return type.params.length + Number(type.receiver !== undefined) + Number(type.isSuspend === true);
 }
 
 function classDescriptor(core: Core, type: ClassType, boxed: boolean): string {

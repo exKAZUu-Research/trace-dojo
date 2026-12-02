@@ -1,5 +1,6 @@
 import { convertRepr, type Core, type Eval, reprOf } from './compilerBase';
 import { callFunction, runtimeClassOf } from './dispatch';
+import { jvmFunctionArity } from './jvmSignatures';
 import type { Frame } from './runtime';
 import type { ClassSymbol } from './symbols';
 import { functionInterfaceForArity } from './typeRelations';
@@ -54,7 +55,7 @@ export function hasFunctionArity(value: Value, type: FunctionType, iface: ClassS
 
 export function hasJvmFunctionArity(value: Value, type: FunctionType): boolean {
   if (!(value instanceof KObject)) return false;
-  const arity = type.params.length + Number(type.receiver !== undefined) + Number(type.isSuspend === true);
+  const arity = jvmFunctionArity(type);
   if (value.function?.arity === arity || value.suspendFunction?.arity === arity - 1) return true;
   const iface = functionInterfaceForArity(arity);
   return iface !== undefined && value.cls.isSubclassOf(iface);

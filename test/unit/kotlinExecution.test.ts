@@ -10067,6 +10067,21 @@ suspend fun main() {
   });
 });
 
+test('counts continuations in the erased signatures of Kotlin suspend function parameters', () => {
+  const source = `fun pick(f: () -> Unit) = "ordinary"
+fun pick(f: suspend () -> Unit) = "suspend"
+fun main() {
+    val a: () -> Unit = {}
+    val b: suspend () -> Unit = {}
+    println(pick(a))
+    println(pick(b))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ordinary\nsuspend\n' });
+  expect(
+    executeProgram('kotlin', source.replaceAll('() -> Unit', '(Int) -> Unit').replace('suspend (Int)', 'suspend ()'))
+  ).toMatchObject({ kind: 'compileError' });
+});
+
 test('preserves Kotlin reference argument bindings alongside default and suspend adaptations', () => {
   const source = `fun count(vararg values: Any, extra: Int = 0): Int = values.size + extra
 fun writes(vararg values: Any): Int { println(values.size); return 1 }
