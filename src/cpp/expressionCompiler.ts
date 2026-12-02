@@ -2697,7 +2697,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /** What `decltype` gives for an expression other than a name: a reference to an lvalue's or an xvalue's type. */
-  protected decltypeOfValue(expr: Expr): Type {
+  decltypeOfValue(expr: Expr): Type {
     if (expr.isXvalue) return referenceTo(expr.type, true);
     return expr.isLvalue ? referenceTo(expr.type) : expr.type;
   }

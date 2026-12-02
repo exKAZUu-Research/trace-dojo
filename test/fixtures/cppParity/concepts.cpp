@@ -5,6 +5,7 @@
 #include <string>
 template <class T> concept Small = sizeof(T) <= 2;
 template <class T> concept Addable = requires (T a, T b) { a + b; { a * b } -> std::convertible_to<T>; };
+template <class T> concept Movable = requires (T t) { { std::move(t) } -> std::same_as<T&&>; { t } -> std::same_as<T&>; };
 template <class T> concept HasSize = requires (const T& t) { t.size(); typename T::value_type; };
 template <std::integral T> T half(T x) { return x / 2; }
 template <class T> requires std::floating_point<T> T half(T x) { return x / 2; }
@@ -52,4 +53,5 @@ int main() {
   std::cout << sizeKind(std::optional<int>{}) << sizeKind(std::string("ab")) << "\n";
   std::cout << std::invocable<int, int> << std::predicate<int, int> << "\n";
   std::cout << width(2) << " " << width('x') << "\n";
+  std::cout << Movable<std::string> << "\n";
 }

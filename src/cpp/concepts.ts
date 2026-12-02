@@ -318,8 +318,7 @@ function compoundRequirementHolds(compiler: Compiler, requirement: Syntax): bool
   if (!trailing || !expr) return true;
   const constraint = fieldOf(trailing.children[0], 'type') as Syntax;
   // `{ e } -> C<Args>` checks `C<decltype((e)), Args>`.
-  const type = expr.isLvalue && !expr.isXvalue ? ({ kind: 'reference', to: expr.type } as Type) : expr.type;
-  return satisfiesTypeConstraint(compiler, constraint, type);
+  return satisfiesTypeConstraint(compiler, constraint, compiler.decltypeOfValue(expr));
 }
 
 /** The type parameters of a template that its parameter list constrains with a concept (`template <std::integral T>`). */
