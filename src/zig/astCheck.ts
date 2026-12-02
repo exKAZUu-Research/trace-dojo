@@ -299,6 +299,8 @@ class AstChecker {
       this.error(declaration, '変数は初期化してください（値が決まらないときは = undefined と書きます）。');
     }
     if (declaration.type) this.expression(declaration.type, 'value');
+    for (const attribute of [declaration.alignment, declaration.addressSpace])
+      if (attribute) this.typeExpression(attribute);
     if (declaration.value) this.expression(declaration.value, 'value');
     if (!declaration.type && declaration.value?.kind === 'undefined') {
       this.error(declaration, 'undefined で初期化する変数には、型を書いてください。');
@@ -872,7 +874,11 @@ class AstChecker {
       }
       return;
     }
-    for (const arg of expression.args) this.expression(arg, 'value');
+    for (const [index, arg] of expression.args.entries()) {
+      // AstGen analyzes @as's type and @branchHint's hint as compile-time operands.
+      if ((expression.name === '@as' && index === 0) || expression.name === '@branchHint') this.typeExpression(arg);
+      else this.expression(arg, 'value');
+    }
     if (expression.name === '@as' && expression.args.length === 2)
       this.checkReachableOperand(expression.args[1], expression);
   }
