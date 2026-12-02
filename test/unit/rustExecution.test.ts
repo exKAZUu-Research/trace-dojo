@@ -9742,6 +9742,25 @@ test('a locally ambiguous macro repetition reports the competing binding before 
   expect(executeProgram('rust', separate)).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
+test('literal fragment ambiguity is detected for direct and forwarded macro arguments', () => {
+  for (const [matcher, invocation] of [
+    ['$($a:literal)* $b:literal', 'choose!(7)'],
+    ['$($a:literal)? 7', 'choose!(7)'],
+    ['$($a:literal)* $b:tt', 'choose!(-2)'],
+    ['$($a:literal)* $b:literal', 'forward!(7)'],
+  ]) {
+    const program = rustMain(
+      `let _ = ${invocation};`,
+      `macro_rules! choose { (${matcher}) => {1}; ($($t:tt)*) => {2}; }
+       macro_rules! forward { ($v:literal) => { choose!($v) }; }`
+    );
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('曖昧') })],
+    });
+  }
+});
+
 test('matching a forwarded Rust macro fragment preserves its captured syntax', () => {
   const program = `macro_rules! number { (3) => { 0 }; ($n:literal) => { $n }; }
 macro_rules! relay { ($n:literal) => { number!($n) }; }

@@ -42,10 +42,15 @@ function matchesSingleToken(part: Part | string, token: Token): boolean {
   if (typeof part === 'string') return !token.at?.fragment && leafText(token) === part;
   if (part.kind === 'token') return !token.at?.fragment && leafText(token) === part.token.text;
   if (part.kind === 'group') return !token.at?.fragment && token.kind === 'group' && token.open === part.open;
-  if (part.kind !== 'var') return false;
-  if (part.fragment === 'tt') return true;
-  const matches = SINGLE_TOKEN_FRAGMENTS[part.fragment ?? ''];
-  return !token.at?.fragment && matches?.(token) === true;
+  return part.kind === 'var' && startsSimpleFragment(part.fragment, token);
+}
+
+function startsSimpleFragment(fragment: string | undefined, token: Token): boolean {
+  if (fragment === 'tt') return true;
+  if (token.at?.fragment) return fragment === 'literal' && token.at.fragment.kind === 'literal';
+  if (fragment === 'literal') return literalStart(token);
+  const matches = SINGLE_TOKEN_FRAGMENTS[fragment ?? ''];
+  return matches?.(token) === true;
 }
 
 /** Where a fragment that starts at `start` ends, or -1 if none does. */
@@ -174,7 +179,11 @@ function startsWithLiteral(token: Token, budget?: ExecutionBudget): boolean {
     budget?.spend();
     first = first.tokens[0];
   }
-  return leafText(first) === '-' || matchLiteral([first], 0) !== -1;
+  return literalStart(first);
+}
+
+function literalStart(token: Token): boolean {
+  return leafText(token) === '-' || matchLiteral([token], 0) !== -1;
 }
 
 function forwardedEnd(tokens: Token[], start: number, budget?: ExecutionBudget): number {
