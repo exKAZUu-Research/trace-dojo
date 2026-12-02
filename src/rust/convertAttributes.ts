@@ -89,44 +89,17 @@ const UNAVAILABLE_ATTRIBUTES: Record<string, string> = {
   track_caller: '呼び出し元の位置で panic を報告する属性（#[track_caller]）',
 };
 
-const REPR_NAMES = new Set(['C', 'Rust', 'transparent', 'packed', 'align', ...INT_NAMES]);
+const REPR_NAMES = new Set(['C', 'Rust', 'transparent', ...INT_NAMES]);
 
-/** Requires `#[repr(..)]` to name known representations, `align` and `packed` alone taking `(N)` (E0539, E0565). */
-function checkReprArgs(args: Node | null, span: Span): void {
-  // A bare `#[repr]` is malformed; an empty `#[repr()]` asks for nothing, which rustc accepts.
-  if (!args) syntaxError(span, '#[repr] には、表現（C や u8 など）を書いてください（E0539）。');
-  const parts = argumentNodes(args.namedChildren);
-  for (const [index, part] of parts.entries()) {
-    const before = parts[index - 1]?.text ?? '';
-    if (part.type === 'token_tree' && (before === 'align' || before === 'packed')) {
-      checkAlignment(part, before, span);
-      continue;
-    }
-    if (!['identifier', 'primitive_type'].includes(part.type) || !REPR_NAMES.has(part.text)) {
-      syntaxError(span, `#[repr] の ${part.text} は、表現の名前ではありません（E0539）。`);
-    }
-  }
-}
-
-/** `align(N)` and `packed(N)` take a power of two up to 2^29 (E0589). */
-function checkAlignment(args: Node, hint: string, span: Span): void {
-  const tokens = argumentTokens(args);
-  if (tokens.at(-1)?.type === ',') tokens.pop();
-  const [first, extra] = tokens;
-  const literal = first?.type === 'integer_literal' && !extra ? first.text : '';
-  // An unsuffixed integer literal, which `Number` would also read from a float (`2.0`, `2e0`).
-  const integer = /^(?:0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*)$/.test(literal);
-  const value = integer ? Number(literal.replaceAll('_', '')) : Number.NaN;
-  if (!Number.isInteger(value) || value < 1 || value > 2 ** 29 || (value & (value - 1)) !== 0) {
-    syntaxError(span, `#[repr(${hint})] には、2 の累乗（1, 2, 4, 8, ...）を書いてください（E0589）。`);
-  }
-}
-
-/** Records the representations of `#[repr(..)]`, of which an item takes at most one integer (E0566). */
+/** Records the supported representations and checks that at most one specifies an integer tag. */
 function readRepr(args: Node | null, attrs: Attributes, span: Span): void {
+  if (!args) syntaxError(span, '#[repr] には、表現（C や u8 など）を書いてください（E0539）。');
   attrs.reprHints ??= [];
-  for (const child of argumentNodes(args?.namedChildren ?? [])) {
-    if (child.type === 'token_tree') continue;
+  for (const child of argumentNodes(args.namedChildren)) {
+    if (child.text === 'align' || child.text === 'packed') unavailable(span, `#[repr] の ${child.text}`);
+    if (!['identifier', 'primitive_type'].includes(child.type) || !REPR_NAMES.has(child.text)) {
+      syntaxError(span, `#[repr] の ${child.text} は、表現の名前ではありません（E0539）。`);
+    }
     attrs.reprHints.push(child.text);
     if (!INT_NAMES.includes(child.text as IntName)) continue;
     if (attrs.repr) syntaxError(span, '#[repr] に、整数の表現が二つあり、矛盾しています（E0566）。');
@@ -134,25 +107,12 @@ function readRepr(args: Node | null, attrs: Attributes, span: Span): void {
   }
 }
 
-/**
- * Checks the representations of an enum: never `packed` (E0517), `transparent` with one variant (E0731), nor `C` with
- * an integer when no variant has fields (E0566).
- */
 export function checkEnumRepr(attrs: Attributes, isFieldless: boolean, variants: number, span: Span): void {
-  if (attrs.reprHints?.includes('packed')) syntaxError(span, '#[repr(packed)] は、列挙型には付けられません（E0517）。');
   if (attrs.reprHints?.includes('transparent') && variants !== 1) {
     syntaxError(span, '#[repr(transparent)] の列挙型には、列挙子を一つだけ書いてください（E0731）。');
   }
   if (isFieldless && attrs.repr && attrs.reprHints?.includes('C')) {
     syntaxError(span, '#[repr] の C と整数の表現は、フィールドのない列挙型には一緒に書けません（E0566）。');
-  }
-}
-
-/** Checks the representations of a struct: `packed` and `align` are not written together (E0587). */
-export function checkStructRepr(attrs: Attributes, span: Span): void {
-  const hints = attrs.reprHints ?? [];
-  if (hints.includes('packed') && hints.includes('align')) {
-    syntaxError(span, '#[repr] の packed と align は、一緒に書けません（E0587）。');
   }
 }
 
@@ -307,7 +267,6 @@ export class AttributeReader {
         return true;
       }
       case 'repr': {
-        checkReprArgs(args, span);
         readRepr(args, attrs, span);
         return true;
       }

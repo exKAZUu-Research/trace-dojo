@@ -2,21 +2,15 @@ import { compileError, type Module } from './items';
 import { builtinLayout, layoutOf } from './natives/layout';
 import { type AdtDef, childTypes, shallow, type Type, type TypeParam } from './types';
 
-/**
- * What an item's `#[repr]` hints tell its layout: `C` keeps a struct's fields in order, `transparent` allows one field
- * with a size, and `packed`, `align(N)` or an enum's `C` or integer tag change the layout in ways this environment does
- * not compute.
- */
 export function reprFlags(
   hints: readonly string[] | undefined,
   kind: AdtDef['kind']
-): Pick<AdtDef, 'isReprC' | 'isReprTransparent' | 'reprAdjustsLayout'> {
+): Pick<AdtDef, 'isReprC' | 'isReprTransparent' | 'hasExplicitEnumTag'> {
   const tagged = kind === 'enum' && hints?.some((hint) => hint === 'C' || /^[iu](?:8|16|32|64|128|size)$/.test(hint));
-  const alignment = hints?.some((hint) => hint === 'packed' || hint === 'align');
   return {
     isReprC: kind === 'struct' ? hints?.includes('C') : undefined,
     isReprTransparent: hints?.includes('transparent'),
-    reprAdjustsLayout: tagged ? 'enumTag' : alignment ? 'alignment' : undefined,
+    hasExplicitEnumTag: tagged,
   };
 }
 
@@ -42,7 +36,7 @@ function layoutUnknown(type: Type, seen: Set<AdtDef>, bound: readonly TypeParam[
   const t = shallow(type);
   if (t.kind === 'param') return !bound.includes(t.param);
   if (t.kind !== 'adt') return childTypes(t).some((child) => layoutUnknown(child, seen, bound));
-  if (t.def.reprAdjustsLayout) return true;
+  if (t.def.hasExplicitEnumTag) return true;
   if (t.args.some((arg) => layoutUnknown(arg, seen, bound))) return true;
   if ((t.def.module as Module | undefined)?.isStd) return builtinLayout(t.def.builtin, t.args) === undefined;
   if (seen.has(t.def)) return false;

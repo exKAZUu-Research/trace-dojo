@@ -92,7 +92,7 @@ export function checkedSizeOf(type: Type, ctx: NativeContext): number {
     ctx.runtime.spend();
     if (def && hasPrivateNativeLayout(def)) unsupportedAtRun(ctx, `${def.name} を含む型の大きさ（size_of）`);
     if (def?.isUnion) unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
-    if (def?.reprAdjustsLayout) unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
+    if (def?.hasExplicitEnumTag) unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
   }).size;
 }
 
@@ -100,7 +100,7 @@ export function isZeroSized(type: Type, ctx: NativeContext): boolean {
   const layout = layoutOf(type, (def) => {
     ctx.runtime.spend();
     // An explicit discriminant occupies storage even on a single fieldless variant. Its width cannot affect zero size.
-    if (def?.reprAdjustsLayout === 'enumTag') return scalar(1);
+    if (def?.hasExplicitEnumTag) return scalar(1);
   });
   return layout.size === 0;
 }

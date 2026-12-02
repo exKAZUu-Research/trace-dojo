@@ -9646,17 +9646,21 @@ fn main() { let a = 1; let g; { let w = 2; g = f(&a, &w); } println!("{}", g(&3)
   else expect(execution).toMatchObject({ kind: 'executed', stdout: `${stdout}\n` });
 });
 
-test('repr align and packed accept comments surrounding a single integer token', () => {
+test('active Rust alignment and packing hints report unsupported layout at the declaration', () => {
+  for (const attr of ['repr(align(/* cache line */ 64))', 'repr(C, packed)', 'cfg_attr(all(), repr(packed(2)))']) {
+    expect(executeProgram('rust', rustMain('', `#[${attr}] struct S(u8);`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
   const program = rustMain(
-    'let _ = Aligned(1); let _ = Packed(2); println!("ok");',
-    '#[repr(align(/* cache line */ 64,))] struct Aligned(u8); #[repr(packed(2 /* alignment */,))] struct Packed(u8);'
+    'let bits = Bits { signed: -1 }; println!("{} {} {}", Kept(7).0, unsafe { bits.byte }, Tag::Two as u8);',
+    `#[repr(align(16))] #[cfg(any())] struct Removed;
+     #[cfg_attr(any(), repr(packed))] #[repr(transparent)] struct Kept(u8);
+     #[repr(C)] union Bits { signed: i8, byte: u8 }
+     #[repr(u8)] enum Tag { Two = 2 }`
   );
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
-  const invalid = rustMain('', '#[repr(align(1 /* separator */ 2))] struct Invalid;');
-  expect(executeProgram('rust', invalid)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0589') })],
-  });
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 255 2\n' });
 });
 
 test('comments spelled like macro fragment markers keep their ordinary Rust meaning', () => {

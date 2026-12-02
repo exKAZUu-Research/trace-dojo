@@ -45,7 +45,7 @@ export interface Attributes {
   derives: { name: string; span: Span }[];
   isDefault?: boolean;
   repr?: IntName;
-  /** The representations `#[repr(..)]` names (`C`, `packed`, `u8`, ...), or undefined when none is written. */
+  /** The representations `#[repr(..)]` names (`C`, `transparent`, `u8`, ...), or undefined when none is written. */
   reprHints?: string[];
   /** Whether `#[inline]` is written, which only functions take. */
   inlineSpan?: Span;

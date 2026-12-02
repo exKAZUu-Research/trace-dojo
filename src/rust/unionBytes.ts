@@ -73,7 +73,7 @@ function preservedBytes(
 function unionFieldWidth(type: Type, runtime: Runtime, span: Span): number {
   return layoutOf(type, (def) => {
     runtime.spend();
-    if (def?.reprAdjustsLayout)
+    if (def?.hasExplicitEnumTag)
       throw new UnsupportedAtRun(
         '#[repr] で配置を変えた型を含む共用体の読み替えは、この採点環境では使えません。',
         span

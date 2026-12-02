@@ -27,7 +27,7 @@ import type {
   VariantAst,
   Visibility,
 } from './ast';
-import { checkEnumRepr, checkStructRepr, isDocComment, rejectLateInnerAttributes } from './convertAttributes';
+import { checkEnumRepr, isDocComment, rejectLateInnerAttributes } from './convertAttributes';
 import { captureAsyncInputs, ExpressionConverter } from './convertExpressions';
 import { crossModule } from './convertMacroScope';
 import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
@@ -520,7 +520,6 @@ export class Converter extends ExpressionConverter {
       shape = 'tuple';
       fields = this.orderedFields(body);
     }
-    checkStructRepr(attrs, span);
     if (node.namedChildren.some((child) => child.type === 'where_clause') && this.generics(node).where.length > 0) {
       // Bounds on a struct only restrict its uses, which the impl blocks repeat.
     }
