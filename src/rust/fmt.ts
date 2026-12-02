@@ -436,7 +436,9 @@ export class Formatter {
         throw new UnsupportedFormat('生ポインタの {:?} による表示');
       }
       case 'Duration': {
-        const text = durationDebug(v, spec.precision, spec.sign === '+', (length) => this.hooks.allocateString(length));
+        const text = durationDebug(v, spec.precision, spec.sign === '+', (length) =>
+          this.hooks.allocateString(length, 0)
+        );
         return pad(text, spec, '<', write);
       }
       case 'CStr': {
