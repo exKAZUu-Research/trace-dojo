@@ -34,8 +34,19 @@ function scriptSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagn
   let node: Node | undefined = root;
   while (node && !node.isError) node = node.children.find((child) => child.hasError);
   const keyword = node?.firstChild?.text;
-  if (node && (keyword === 'import' || keyword === 'export')) {
+  if (node && (keyword === 'import' || keyword === 'export') && isStatementPosition(node)) {
     return [{ row: node.startPosition.row, message: 'import や export は、この採点環境では使えません。' }];
   }
   return errors;
+}
+
+function isStatementPosition(node: Node): boolean {
+  const parent = node.parent?.type;
+  return (
+    parent === 'program' ||
+    parent === 'statement_block' ||
+    parent === 'switch_case' ||
+    parent === 'switch_default' ||
+    node.nextNamedSibling?.type.endsWith('_statement') === true
+  );
 }
