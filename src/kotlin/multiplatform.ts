@@ -82,6 +82,7 @@ export function matchExpectedDeclarations(
   }
 }
 
+// code-gauge-allow functionParameterCount -- Matching needs the expected syntax, actual classifier, and the two scopes and their binding state.
 function matchClass(
   declaration: ClassDecl,
   cls: ClassSymbol | undefined,
@@ -116,6 +117,8 @@ function matchClass(
   matchClassContract(declaration, type, scope, matched, resolver, !expansion && !implicitlyActual);
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Methods, nested members, and supertypes share the matched classifier and alias substitution.
+// code-gauge-allow functionNcss -- Methods, nested members, and supertypes share the matched classifier and alias substitution.
 function matchClassContract(
   declaration: ClassDecl,
   type: ClassType,
@@ -189,6 +192,8 @@ function matchClassContract(
   }
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Candidate selection compares one signature across the expected and implementation contexts.
+// code-gauge-allow functionParameterCount -- Candidate selection compares one signature across the expected and implementation contexts.
 function matchFunction(
   declaration: FunctionDecl,
   functions: FunctionSymbol[],
@@ -223,6 +228,8 @@ function matchFunction(
   noActual(declaration);
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Candidate selection compares property type, receiver, and access in the expected and implementation contexts.
+// code-gauge-allow functionParameterCount -- Candidate selection compares property type, receiver, and access in the expected and implementation contexts.
 function matchProperty(
   declaration: PropertyDecl,
   properties: PropertySymbol[],
@@ -263,6 +270,7 @@ function matchProperty(
   noActual(declaration);
 }
 
+// code-gauge-allow functionParameterCount -- Expected parameters and the actual candidate list are resolved in their separate scopes.
 function matchConstructor(
   declaration: { row: number; params: ParameterDecl[]; modifiers: Modifiers },
   type: ClassType,

@@ -356,7 +356,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     });
   }
 
-  // code-gauge-allow functionParameterCount -- binding and adaptation are determined by the selected reference.
+  // code-gauge-allow functionCognitiveComplexity -- Reference identity, receiver capture, and callable type share the selected declaration.
   private withReferenceIdentity(
     scope: Scope,
     context: FunctionContext,
@@ -578,6 +578,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
+  // code-gauge-allow functionCognitiveComplexity -- Access and receiver checks share the property being tested.
   protected compileIsInitialized(
     scope: Scope,
     context: FunctionContext,
@@ -623,6 +624,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   /** `X::class` and `value::class`, which tell a class's names. */
+  // code-gauge-allow functionCognitiveComplexity -- Class qualifiers and values share class-reference construction and literal checks.
+  // code-gauge-allow functionNcss -- Class qualifiers and values share class-reference construction and literal checks.
   private compileClassReference(
     scope: Scope,
     context: FunctionContext,
@@ -872,6 +875,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
+  // code-gauge-allow functionCognitiveComplexity -- The local declaration, return inference, and capture frame share compilation state.
   private compileLocalFunctionOpted(
     scope: Scope,
     context: FunctionContext,
@@ -907,7 +911,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (decl.returnType) symbol.returnType = this.resolveType(functionScope, decl.returnType);
     else if (decl.body?.kind !== 'expression') symbol.returnType = this.unitType;
     if (!decl.body) this.error(decl.row, `関数 ${decl.name} に本体を書いてください。`);
-    if (symbol.isTailrec && decl.body)
+    if (symbol.isTailrec)
       functionContext.tailrec = {
         symbol,
         calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)),
@@ -922,14 +926,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       decl.row,
       false
     );
-    const envSlot = envVariable.slot;
     symbol.localEnv = envVariable;
     const outerFlow = this.flow;
     this.flow = outerFlow.copy();
-    this.forgetAssignedIn(
-      scope,
-      decl.body?.kind === 'block' ? decl.body.block.statements : (decl.body?.expression as Expression)
-    );
+    this.forgetAssignedIn(scope, decl.body.kind === 'block' ? decl.body.block.statements : decl.body.expression);
     let run: Eval | undefined;
     let suspendRun: ((frame: Frame) => Suspension) | undefined;
     if (!symbol.returnType) this.inferringLocalFunctions.add(symbol);
@@ -951,7 +951,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       run,
       suspendRun
     );
-    return storeLocalEnv(envSlot, build);
+    return storeLocalEnv(envVariable.slot, build);
   }
 
   private registerLocalFunction(scope: Scope, symbol: FunctionSymbol, row: number): void {
@@ -1184,6 +1184,7 @@ function parameterName(index: number): string {
 }
 
 /** The lambda a reference stands for, which calls or reads its target with the lambda's parameters. */
+// code-gauge-allow functionParameterCount -- The receiver, argument and return types, and call body are independently needed to construct the adapter.
 function referenceLambda(
   target: ReferenceTarget,
   name: string,

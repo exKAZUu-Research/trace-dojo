@@ -326,10 +326,11 @@ function findListValue(frame: Frame, list: KObject, element: Value, fromEnd = fa
   const from = view?.from ?? 0;
   const size = indexedSize(list);
   const chargeEvery = values && !(element instanceof KObject) ? 64 : 1;
+  const valueAt = values ? (index: number) => values[from + index] : (index: number) => indexedItem(list, index);
   return frame.runtime.withNativeRoots([values], () => {
     for (let offset = 0; offset < size; offset++) {
       const index = fromEnd ? size - 1 - offset : offset;
-      const value = values ? values[from + index] : indexedItem(list, index);
+      const value = valueAt(index);
       if (offset % chargeEvery === 0) frame.runtime.spend();
       if (valueEquals(frame, element, value)) return index;
     }

@@ -69,6 +69,7 @@ export function forAsWhile(statement: ForStatement): {
  * `when` as the statements it stands for: its subject held in a variable, then the `if` chain that tests it, which a
  * scope of their own must hold so that the variable ends with the `when`.
  */
+// code-gauge-allow functionCognitiveComplexity -- Guards and entry conditions share the rewritten subject and branch order.
 export function whenAsIf(expression: Extract<Expression, { kind: 'when' }>): Statement[] {
   const { row } = expression;
   // `when (val x = ...)` reads its subject through its own variable, which its branches see.

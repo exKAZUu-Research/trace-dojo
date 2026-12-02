@@ -213,7 +213,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   // code-gauge-allow functionNcss -- One flag per modifier of a class.
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private declareClass(
     decl: ClassDecl,
     file: FileContext,
@@ -221,9 +220,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     kindOverride?: ClassSymbolKind,
     parentScope?: Scope
   ): ClassEntry {
-    const kind: ClassSymbolKind = kindOverride ?? (decl.classKind === 'enum' ? 'enum' : decl.classKind);
-    const prefix = outer ? `${outer.symbol.qualifiedName}$` : file.packageName ? `${file.packageName}.` : '';
-    const kotlinPrefix = outer ? `${outer.symbol.kotlinName}.` : file.packageName ? `${file.packageName}.` : '';
+    const kind = kindOverride ?? decl.classKind;
+    const packagePrefix = file.packageName ? `${file.packageName}.` : '';
+    const prefix = outer ? `${outer.symbol.qualifiedName}$` : packagePrefix;
+    const kotlinPrefix = outer ? `${outer.symbol.kotlinName}.` : packagePrefix;
     const symbol = new ClassSymbol(kind, decl.name, `${prefix}${decl.name}`, outer?.symbol);
     symbol.kotlinName = `${kotlinPrefix}${decl.name}`;
     const { keywords } = decl.modifiers;
@@ -261,6 +261,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     };
     this.classEntries.push(entry);
     this.entryOfClass.set(symbol, entry);
+    this.declareNestedClassifiers(entry);
+    return entry;
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- Nested classes and aliases share the declaration namespace and duplicate check.
+  private declareNestedClassifiers(entry: ClassEntry): void {
+    const { decl, file, symbol } = entry;
     for (const member of decl.members) {
       if (member.kind === 'typeAlias') {
         if (symbol.nested.has(member.name) || symbol.typeAliases.has(member.name))
@@ -282,7 +289,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       const entryClass = this.declareClass(enumEntryClassDecl(decl, enumEntry), file, entry, 'enumEntry');
       symbol.enumEntryClasses.set(enumEntry.name, entryClass.symbol);
     }
-    return entry;
   }
 
   /** Whether the classes' members are declared, which imports of the program's own classes' members need. */
@@ -366,6 +372,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.commonActuals = matched;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Expected signature binding shares the scope and alias substitution across all declarations.
+  // code-gauge-allow functionNcss -- Expected signature binding shares the scope and alias substitution across all declarations.
   private commonDeclarationBindings(): ExpectedDeclarationBindings {
     const scopes = new WeakMap<Scope, { contract: CommonClassContract; aliasParameters: Substitution }>();
     const enclosing = (scope: Scope): CommonClassContract | undefined =>
@@ -620,6 +628,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   /** Imports a nested class or the members of an object, or a class by its qualified name. */
+  // code-gauge-allow functionCognitiveComplexity -- Classifier, enum entry, and object member imports share the resolved owner and its common contract.
   private importFromClass(context: FileContext, name: string, source: Import, allowsAliasOwners: boolean): void {
     const { path, row } = source;
     const resolved = this.findQualifiedClassifier(path.slice(0, -1), allowsAliasOwners);
@@ -1055,14 +1064,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const { symbol, decl, scope } = entry;
     const primary = decl.primaryConstructor;
     if (primary) this.validateAnnotations(scope, primary.modifiers, annotationSite(['CONSTRUCTOR']));
-    const constructorSymbol = new FunctionSymbol(symbol.name);
-    constructorSymbol.isConstructor = true;
-    constructorSymbol.owner = symbol;
-    constructorSymbol.row = primary?.row ?? decl.row;
-    constructorSymbol.isLibrary = entry.file.isLibrary;
-    constructorSymbol.isAtomic = !entry.file.isLibrary && this.claimAtomicRange(decl.row, decl.headerEndRow);
-    constructorSymbol.returnType = this.unitTypeOrUndefined();
-    constructorSymbol.visibility = this.constructorVisibility(symbol, primary?.modifiers, constructorSymbol.row);
+    const constructorSymbol = this.newConstructor(entry, primary?.row ?? decl.row, decl, primary?.modifiers);
     const ctorScope = new Scope(scope, undefined);
     if (primary) this.recordDeclarationAnnotations(constructorSymbol, ctorScope, primary.modifiers);
     constructorSymbol.params = (primary?.params ?? []).map((param) => {
@@ -1154,10 +1156,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!type && !this.file.isLibrary) this.inferredPropertyNames.add(property.name);
   }
 
-  private unitTypeOrUndefined(): KType {
-    return this.core.unit.type;
-  }
-
   private declareMember(entry: ClassEntry, member: MemberDecl): void {
     switch (member.kind) {
       case 'function': {
@@ -1207,14 +1205,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (cls.isInterface || cls.isObject) this.error(member.row, `${cls.name} にはコンストラクタを書けません。`);
     if (cls.isAnnotation) this.error(member.row, 'アノテーションクラスにはコンストラクタを書けません。');
     this.validateAnnotations(entry.scope, member.modifiers, annotationSite(['CONSTRUCTOR']));
-    const ctor = new FunctionSymbol(cls.name);
-    ctor.isConstructor = true;
-    ctor.owner = cls;
-    ctor.row = member.row;
-    ctor.isLibrary = entry.file.isLibrary;
-    ctor.returnType = this.core.unit.type;
-    ctor.isAtomic = !entry.file.isLibrary && this.claimAtomicRange(member.row, member.headerEndRow);
-    ctor.visibility = this.constructorVisibility(cls, member.modifiers, member.row);
+    const ctor = this.newConstructor(entry, member.row, member, member.modifiers);
     const scope = new Scope(entry.scope, undefined);
     this.recordDeclarationAnnotations(ctor, scope, member.modifiers);
     this.rejectDuplicateNames(member.params);
@@ -1234,6 +1225,23 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(member.row, '主コンストラクタがあるクラスでは、: this(...) で委譲してください。');
     cls.constructors.push(ctor);
     entry.secondaryConstructors.push({ decl: member, symbol: ctor });
+  }
+
+  private newConstructor(
+    { symbol, file }: ClassEntry,
+    row: number,
+    header: Pick<ClassDecl, 'row' | 'headerEndRow'>,
+    modifiers: Modifiers | undefined
+  ): FunctionSymbol {
+    const constructor = new FunctionSymbol(symbol.name);
+    constructor.isConstructor = true;
+    constructor.owner = symbol;
+    constructor.row = row;
+    constructor.isLibrary = file.isLibrary;
+    constructor.isAtomic = !file.isLibrary && this.claimAtomicRange(header.row, header.headerEndRow);
+    constructor.returnType = this.core.unit.type;
+    constructor.visibility = this.constructorVisibility(symbol, modifiers, row);
+    return constructor;
   }
 
   /** A constructor of a library class that a native implements, which initializes the instance `invoke` creates. */
@@ -1706,6 +1714,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.builtinAnnotation(scope, modifiers.annotations, 'kotlin.PublishedApi') !== undefined;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Interacting property modifiers are checked in one place.
   private checkPropertyModifiers(
     decl: PropertyDecl,
     symbol: PropertySymbol,
@@ -2160,18 +2169,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       for (const { symbol: candidate, substitution } of candidates) {
         if (candidate.visibility === 'private') continue;
         // The function's own type parameters correspond by position, as `fun <T> map(x: T)` overrides its parent's.
-        const paired = new Map(memberTypes);
-        if (member.kind === 'function' && candidate.kind === 'function') {
-          if (candidate.params.length !== member.params.length) continue;
-          if (candidate.typeParameters.length !== member.typeParameters.length) continue;
-          for (const [index, param] of member.typeParameters.entries())
-            paired.set(param, { kind: 'param', param: candidate.typeParameters[index], nullable: false });
-          if (!sameTypeParameterBounds(candidate.typeParameters, substitution, member.typeParameters, paired)) continue;
-          const matches = candidate.params.every((param, index) =>
-            isSameType(substitute(param.type, substitution), substitute(member.params[index].type, paired))
-          );
-          if (!matches) continue;
-        }
+        const paired =
+          member.kind === 'function' && candidate.kind === 'function'
+            ? this.matchOverrideParameters(member, candidate, memberTypes, substitution)
+            : memberTypes;
+        if (!paired) continue;
         if ((member.extensionReceiver === undefined) !== (candidate.extensionReceiver === undefined)) continue;
         if (
           member.extensionReceiver &&
@@ -2189,6 +2191,26 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       }
     }
     return found;
+  }
+
+  private matchOverrideParameters(
+    member: FunctionSymbol,
+    candidate: FunctionSymbol,
+    memberTypes: Substitution,
+    substitution: Substitution
+  ): Substitution | undefined {
+    if (candidate.params.length !== member.params.length) return undefined;
+    if (candidate.typeParameters.length !== member.typeParameters.length) return undefined;
+    const paired = new Map(memberTypes);
+    for (const [index, param] of member.typeParameters.entries())
+      paired.set(param, { kind: 'param', param: candidate.typeParameters[index], nullable: false });
+    if (!sameTypeParameterBounds(candidate.typeParameters, substitution, member.typeParameters, paired))
+      return undefined;
+    return candidate.params.every((param, index) =>
+      isSameType(substitute(param.type, substitution), substitute(member.params[index].type, paired))
+    )
+      ? paired
+      : undefined;
   }
 
   protected validateOverrideTypes(): void {

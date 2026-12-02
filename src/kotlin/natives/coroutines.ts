@@ -47,6 +47,7 @@ defineNative('kotlin.sequences.iterator(SequenceScope<T>.() -> Unit)', (_frame, 
 });
 
 /** Resumes the builder's block until it yields an element or ends, as `hasNext` does. */
+// code-gauge-allow functionNcss -- One resumable loop owns coroutine frame transitions and exception propagation.
 function advance(frame: Frame, receiver: Value): boolean {
   const state = stateOf(receiver);
   switch (state.phase.kind) {

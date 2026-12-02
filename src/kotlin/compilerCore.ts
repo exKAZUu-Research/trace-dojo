@@ -338,6 +338,7 @@ export abstract class CompilerCore {
     }
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The two source views preserve the identity and signatures of the same symbol.
   protected memberInSource<T extends MemberSymbol>(symbol: T): T {
     if (this.file.sourceSet === 'common') return (this.commonMemberViews.get(symbol) as T | undefined) ?? symbol;
     if (this.file.sourceSet !== 'jvm' || this.declarationOrigins.get(symbol)?.file.sourceSet !== 'common')
@@ -478,6 +479,7 @@ export abstract class CompilerCore {
     return this.resolveClassType(scope, ref, cls, consumed, allowsBareClass, contract);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Type parameters, Nothing, and aliases share precedence over the remaining lookup.
   private resolveSimpleType(scope: Scope, ref: NamedTypeRef, first: NamedTypeRef['parts'][number]): KType | undefined {
     const param = this.findTypeParameter(scope, first.name);
     if (param) {
@@ -510,6 +512,7 @@ export abstract class CompilerCore {
     });
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The qualified type walk tracks outer arguments and the common declaration together.
   private resolveClassType(
     scope: Scope,
     ref: NamedTypeRef,
@@ -711,7 +714,6 @@ export abstract class CompilerCore {
    * The type alias a simple name stands for, when no class of the name is nearer: in the classes around the scope, then
    * the file's explicit imports, its package, and its star imports.
    */
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   protected findTypeAlias(scope: Scope | undefined, name: string): TypeAliasSymbol | undefined {
     const classifier = this.findClassifier(scope, name)?.symbol;
     return classifier instanceof TypeAliasSymbol ? classifier : undefined;
@@ -735,6 +737,7 @@ export abstract class CompilerCore {
     return expansion.kind === 'class' ? { cls: expansion.cls, contract } : undefined;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The order of local, explicit, package, and wildcard lookup controls precedence.
   private findClassifier(scope: Scope | undefined, name: string): ClassifierBinding | undefined {
     const local = findClassInScope(scope, name);
     if (local && !this.isHidden(local)) return { symbol: local };
@@ -962,6 +965,7 @@ export abstract class CompilerCore {
 
   /** The members of a name on a receiver type, those of subclasses hiding the ones they override. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
+  // code-gauge-allow functionNcss -- Member selection follows the same inherited type and substitution through the whole traversal.
   protected membersOf<T extends MemberSymbol>(type: KType, name: string, kind: T['kind']): MemberRef<T>[] {
     const actual = resolved(type);
     if (actual.kind === 'param') {

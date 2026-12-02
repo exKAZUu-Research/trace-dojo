@@ -24,6 +24,7 @@ const ONE_ARGUMENT = new Set([
 ]);
 const DELEGATE_OPERATORS = new Set(['getValue', 'setValue', 'provideDelegate']);
 
+// code-gauge-allow functionCognitiveComplexity -- Each operator family has its own signature constraints.
 export function operatorParameterError(decl: FunctionDecl, isMember: boolean): string | undefined {
   const { name, params } = decl;
   if (!isMember && !decl.receiver) return 'operator は、メンバー関数か拡張関数にだけ付けられます。';

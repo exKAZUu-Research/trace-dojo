@@ -237,39 +237,13 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   // code-gauge-allow functionNcss -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   // code-gauge-allow duplicateLines -- the copies compile the same Kotlin construct in different contexts, whose differences sit between the shared lines.
+  // code-gauge-allow functionCognitiveComplexity -- Default arguments, body evaluation, and file initialization share the prepared function frame.
   private ensureFunctionCompiled(entry: FunctionEntry): void {
     if (entry.state !== 'pending') return;
     entry.state = 'compiling';
     this.withSavedState(entry, () => {
       const { decl, symbol } = entry;
-      const context = new FunctionContext(
-        this.captureParentOf(entry.cls?.symbol),
-        false,
-        symbol.name,
-        entry.file.isLibrary,
-        undefined
-      );
-      Object.defineProperty(context, 'returnTarget', { value: context });
-      context.label = symbol.name;
-      if (symbol.isInline) context.inlineDeclaration = { symbol, visibility: symbol.visibility };
-      if (symbol.isTailrec && decl.body)
-        context.tailrec = { symbol, calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)) };
-      context.info.isAtomic = symbol.isAtomic;
-      // An extension declared in a class sees the class's instance, which calls pass, around its extension receiver.
-      const dispatch =
-        entry.cls && symbol.extensionReceiver && !(entry.cls.symbol.isObject && entry.cls.file.isLibrary)
-          ? new ReceiverSymbol(this.thisTypeOf(entry.cls.symbol), context, entry.cls.symbol, entry.cls.symbol.name)
-          : undefined;
-      let base = this.withOuterReceivers(entry.scope, entry.cls?.symbol, context, dispatch);
-      if (dispatch) {
-        base = new Scope(base, context);
-        base.receiver = dispatch;
-      }
-      const scope = new Scope(base, context);
-      const thisType = this.addReceivers(scope, context, entry.cls, symbol.extensionReceiver, symbol.name);
-      // An object's members show its properties as `Name.x`, as Java's static members do, rather than as `this.x`.
-      context.info.showsThis =
-        thisType !== undefined && entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;
+      const { context, scope, dispatch } = this.functionScope(entry);
       const variables = symbol.params.map((param, index) =>
         this.newParameter(
           scope,
@@ -340,6 +314,43 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       if (!entry.cls) symbol.invoke = initializeFileBefore(entry.file, symbol.invoke);
       entry.state = 'done';
     });
+  }
+
+  private functionScope(entry: FunctionEntry): {
+    context: FunctionContext;
+    scope: Scope;
+    dispatch: ReceiverSymbol | undefined;
+  } {
+    const { decl, symbol } = entry;
+    const context = new FunctionContext(
+      this.captureParentOf(entry.cls?.symbol),
+      false,
+      symbol.name,
+      entry.file.isLibrary,
+      undefined
+    );
+    Object.defineProperty(context, 'returnTarget', { value: context });
+    context.label = symbol.name;
+    if (symbol.isInline) context.inlineDeclaration = { symbol, visibility: symbol.visibility };
+    if (symbol.isTailrec && decl.body)
+      context.tailrec = { symbol, calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)) };
+    context.info.isAtomic = symbol.isAtomic;
+    // An extension declared in a class sees the class's instance, which calls pass, around its extension receiver.
+    const dispatch =
+      entry.cls && symbol.extensionReceiver && !(entry.cls.symbol.isObject && entry.cls.file.isLibrary)
+        ? new ReceiverSymbol(this.thisTypeOf(entry.cls.symbol), context, entry.cls.symbol, entry.cls.symbol.name)
+        : undefined;
+    let base = this.withOuterReceivers(entry.scope, entry.cls?.symbol, context, dispatch);
+    if (dispatch) {
+      base = new Scope(base, context);
+      base.receiver = dispatch;
+    }
+    const scope = new Scope(base, context);
+    const thisType = this.addReceivers(scope, context, entry.cls, symbol.extensionReceiver, symbol.name);
+    // An object's members show its properties as `Name.x`, as Java's static members do, rather than as `this.x`.
+    context.info.showsThis =
+      thisType !== undefined && entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;
+    return { context, scope, dispatch };
   }
 
   /** The compiler of the standard library, whose declarations a program's compiler has no entries for. */
@@ -505,6 +516,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     );
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The property initializer and delegated or custom accessors share declaration state.
   private ensurePropertyCompiled(entry: PropertyEntry): void {
     if (entry.state !== 'pending') return;
     entry.state = 'compiling';
@@ -971,6 +983,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
    * a primary constructor, a delegation to the superclass then runs the class's property initializers and `init`
    * blocks, as `classSteps` does, before the body: in their own frame, whose slots their code was given.
    */
+  // code-gauge-allow functionCognitiveComplexity -- Constructor delegation and body evaluation share frame setup and initialization state.
+  // code-gauge-allow functionNcss -- Constructor delegation and body evaluation share frame setup and initialization state.
   private compileSecondaryConstructors(
     entry: ClassEntry,
     classSteps: { initialize: (frame: Frame, instance: Value) => void; flow: Flow } | undefined
@@ -1333,6 +1347,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     return isQuiet ? store : this.withStep(member.row, store, compiled.isCreation === true);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- One pass reconciles assignment and narrowing from initializer flow.
   private applyInitializerFlow(entry: PropertyEntry, context: FunctionContext): void {
     const effects = entry.initializerFlow;
     if (!effects) return;

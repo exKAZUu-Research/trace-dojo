@@ -53,7 +53,6 @@ function checkSize(frame: Frame, size: number): void {
   frame.runtime.allocate(frame, size + 1);
 }
 
-// code-gauge-allow functionNcss -- registers the natives of one class together, in the order the prelude declares them.
 function defineArrays(): void {
   defineNative('kotlin.Array.clone()', cloneArray);
   for (const [name, kind, zero] of PRIMITIVE_ARRAYS) {

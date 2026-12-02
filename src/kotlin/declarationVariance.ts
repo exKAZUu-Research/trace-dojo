@@ -3,6 +3,7 @@ import type { KType } from './types';
 
 type Position = TypeParameterSymbol['variance'];
 
+// code-gauge-allow functionCognitiveComplexity -- Each kind of type determines how variance reaches its children.
 export function findVarianceConflict(
   type: KType,
   position: Position,

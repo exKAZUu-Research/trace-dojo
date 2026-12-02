@@ -420,6 +420,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return this.compileDelegateCall(scope, context, source, name, args, row);
   }
 
+  // code-gauge-allow functionParameterCount -- The delegate, synthetic arguments, call kind, and lexical and function scopes are independently needed.
   protected compileDelegateCall(
     scope: Scope,
     context: FunctionContext,
@@ -1209,6 +1210,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   /** The kind of the numbers a range or progression of the standard library steps through. */
   protected abstract progressionOf(type: KType): 'Int' | 'Long' | 'Char' | undefined;
 
+  // code-gauge-allow functionNcss -- The loop binding and destructured slots belong to the same iteration scope.
   protected compileLoopBinding(
     scope: Scope,
     context: FunctionContext,

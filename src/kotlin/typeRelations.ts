@@ -169,14 +169,7 @@ export function isSubtype(subType: KType, superType: KType): boolean {
     return classBoundsOf(withNullability(sub, false)).some((bound) => isSubtype(bound, withNullability(sup, true)));
   }
   if (sup.kind === 'param') return false;
-  if (sub.kind === 'function') {
-    if (sup.kind === 'function') return isFunctionSubtype(sub, sup);
-    if (sup.cls === coreClasses().function) return true;
-    if (sub.reflectiveInterface && isSubtype(classType(sub.reflectiveInterface, [sub.returnType], sub.nullable), sup))
-      return true;
-    const asInterface = functionInterfaceOf(sub);
-    return asInterface !== undefined && isSubtype(asInterface, sup);
-  }
+  if (sub.kind === 'function') return isFunctionSubtypeOf(sub, sup);
   if (sup.kind === 'function') {
     const asInterface = functionInterfaceOf(sup);
     return asInterface !== undefined && isSubtype(sub, asInterface);
@@ -185,6 +178,15 @@ export function isSubtype(subType: KType, superType: KType): boolean {
   if (!supertype) return false;
   if (sup.outer && (!supertype.outer || !isSubtype(supertype.outer, sup.outer))) return false;
   return sup.args.every((argument, index) => isArgumentSubtype(supertype, argument, index));
+}
+
+function isFunctionSubtypeOf(sub: FunctionType, sup: ClassType | FunctionType): boolean {
+  if (sup.kind === 'function') return isFunctionSubtype(sub, sup);
+  if (sup.cls === coreClasses().function) return true;
+  if (sub.reflectiveInterface && isSubtype(classType(sub.reflectiveInterface, [sub.returnType], sub.nullable), sup))
+    return true;
+  const asInterface = functionInterfaceOf(sub);
+  return asInterface !== undefined && isSubtype(asInterface, sup);
 }
 
 /**
@@ -389,6 +391,7 @@ function mostSpecific(types: KType[]): KType | undefined {
   return types.find((candidate) => types.every((type) => isSubtype(candidate, type)));
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Projection rules depend on variance at the same generic parameter.
 function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undefined {
   const supers = types.map((type) => (type.kind === 'class' ? asSuper(type, candidate.cls) : undefined));
   if (supers.some((type) => !type)) return undefined;

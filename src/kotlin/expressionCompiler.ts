@@ -575,6 +575,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
   }
 
+  // code-gauge-allow functionNcss -- Name precedence is visible in the order of the lookup branches.
   protected compileName(scope: Scope, context: FunctionContext, name: string, row: number): Compiled {
     const variable = this.findVariable(scope, name);
     if (variable) return this.readVariable(scope, context, variable, row);
@@ -994,6 +995,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected abstract compileEnumEntries(cls: ClassSymbol): Compiled;
 
   /** What a qualifier such as `Color` in `Color.RED` or `kotlin.math` in `kotlin.math.PI` names, if not a value. */
+  // code-gauge-allow functionCognitiveComplexity -- Package and class qualification have different visibility and alias rules.
   protected compileQualifier(scope: Scope, expression: Expression): Qualifier | undefined {
     if (expression.kind === 'name') return this.nameQualifier(scope, expression.name, expression.row);
     if (expression.kind !== 'member' || expression.isSafe) return undefined;
@@ -1519,6 +1521,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** The reified enumValues<E>() and enumValueOf<E>(name), which are the enum's own values() and valueOf(name). */
+  // code-gauge-allow functionCognitiveComplexity -- Reified parameter bounds and concrete enum types both choose enum operations.
   private reifiedEnumCall(
     scope: Scope,
     context: FunctionContext,
@@ -1704,6 +1707,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected abstract constructorCandidates(cls: ClassSymbol, row: number, contract?: CommonClassContract): Candidate[];
 
   /** Calls a resolved function on its receiver, checking that a receiver that may be `null` is accepted. */
+  // code-gauge-allow functionCognitiveComplexity -- Virtual dispatch and result handling use the same prepared call and receiver.
   protected finishCall(call: ResolvedCall, receiver: Compiled | undefined, row: number): Compiled {
     const { symbol } = call;
     if (call.candidate.isSamConstructor) {
@@ -2013,6 +2017,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
+  // code-gauge-allow functionCognitiveComplexity -- Package functions, values, and classifiers share overload precedence.
   private compilePackageCall(
     scope: Scope,
     context: FunctionContext,
@@ -2149,60 +2154,27 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     const explicitReceiver = receiverSyntax === 'invoke' ? undefined : receiverSyntax;
     const type = resolved(functionValue.type);
-    if (type.kind === 'class' && !type.nullable && this.hasInvokeOperator(scope, type, row)) {
+    if ((type.kind === 'class' || type.kind === 'function') && type.nullable)
+      this.error(row, 'null かもしれない関数は、?.invoke() か !! を使って呼び出してください。');
+    if (type.kind === 'class' && this.hasInvokeOperator(scope, type, row)) {
       if (explicitReceiver) return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
-      const levels = this.syntaxCandidateLevels(scope, functionValue, 'invoke', row, '()', 'isOperator');
-      const call = this.resolveCall(
-        scope,
-        context,
-        levels,
-        args,
-        hasTrailingLambda,
-        [],
-        undefined,
-        functionValue,
-        row,
-        'invoke'
-      );
-      const compiled = this.finishCall(call, functionValue, row);
-      if (!compiled.isCall) return compiled;
-      const capture = convertRepr(functionValue.eval, functionValue.repr, call.receiverRepr);
-      return { ...compiled, functionInvocation: { capture, invoke: call.call } };
+      return this.compileOperatorInvocation(scope, context, functionValue, args, hasTrailingLambda, row);
     }
-    if (type.kind !== 'function') {
-      if (type.kind === 'class' && type.nullable)
-        this.error(row, 'null かもしれない関数は、?.invoke() か !! を使って呼び出してください。');
-      return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
-    }
-    if (type.nullable) this.error(row, 'null かもしれない関数は、?.invoke() か !! を使って呼び出してください。');
+    if (type.kind !== 'function') return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
     if (args.some((argument) => argument.name !== undefined))
       this.error(row, '関数型の値の呼び出しには、引数の名前を書けません。');
     // A function type with a receiver takes it before its arguments: written as `r.f(x)`, or implicit as `f(x)`.
-    let receiverEval: Eval | undefined;
-    let receiverBinding: ReceiverSymbol | undefined;
-    if (type.receiver) {
-      const receiverType = type.receiver;
-      const receiver =
-        explicitReceiver ??
+    const receiverType = type.receiver;
+    const receiver =
+      receiverType &&
+      (explicitReceiver ??
         (receiverSyntax !== 'invoke' && args.length === type.params.length
-          ? this.receiversOf(scope)
-              .map((candidate): Compiled => ({
-                type: this.flow.narrowed.get(keyOf(candidate)) ?? candidate.type,
-                repr: reprOf(this.core, candidate.type),
-                eval: this.receiverAccess(context, candidate),
-                thisOf: candidate,
-              }))
-              .find((candidate) => isSubtype(candidate.type, receiverType))
-          : undefined);
-      if (receiver) {
-        receiverBinding = receiver.thisOf;
-        receiverEval = convertRepr(
-          this.expectType(receiver, receiverType, row),
-          reprOf(this.core, receiverType),
-          'ref'
-        );
-      }
-    }
+          ? this.implicitFunctionReceiver(scope, context, receiverType)
+          : undefined));
+    const receiverEval =
+      receiverType && receiver
+        ? convertRepr(this.expectType(receiver, receiverType, row), reprOf(this.core, receiverType), 'ref')
+        : undefined;
     const params = type.receiver && !receiverEval ? [type.receiver, ...type.params] : type.params;
     if (args.length !== params.length) this.error(row, `引数の数が違います。${params.length} 個必要です。`);
     const argumentEvals = args.map((argument, index) => {
@@ -2223,14 +2195,76 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const evals = receiverEval ? [receiverEval, ...argumentEvals] : argumentEvals;
     const target = functionValue.eval;
     const suspends = type.isSuspend === true || functionValue.suspending === true;
-    if (type.isSuspend && !this.file.isLibrary) {
-      if (!allowsSuspendCalls(context))
-        this.error(row, 'suspend 関数型の値は、suspend 関数かコルーチンの中でだけ呼べます。');
-      const receiverArgumentType = !receiverEval && receiverSyntax !== 'invoke' ? type.receiver : undefined;
-      this.checkRestrictedSuspension(context, row, [receiverBinding], receiverArgumentType);
-    }
+    const receiverArgumentType = !receiverEval && receiverSyntax !== 'invoke' ? receiverType : undefined;
+    if (type.isSuspend) this.checkSuspendFunctionInvocation(context, row, receiver?.thisOf, receiverArgumentType);
     if (suspends) this.noteSuspendCall(context);
-    const invoke = (frame: Frame, value: Value): Value => {
+    const invoke = this.functionValueInvoker(evals, suspends, type.isSuspend === true);
+    return {
+      type: type.returnType,
+      repr: 'ref',
+      eval: (frame) => invoke(frame, target(frame)),
+      functionInvocation: { capture: target, invoke, precedesReceiver: explicitReceiver ? true : undefined },
+      isCall: true,
+      callArgumentTypes: params,
+    };
+  }
+
+  private checkSuspendFunctionInvocation(
+    context: FunctionContext,
+    row: number,
+    receiver: ReceiverSymbol | undefined,
+    receiverArgumentType: KType | undefined
+  ): void {
+    if (this.file.isLibrary) return;
+    if (!allowsSuspendCalls(context))
+      this.error(row, 'suspend 関数型の値は、suspend 関数かコルーチンの中でだけ呼べます。');
+    this.checkRestrictedSuspension(context, row, [receiver], receiverArgumentType);
+  }
+
+  private implicitFunctionReceiver(scope: Scope, context: FunctionContext, expected: KType): Compiled | undefined {
+    return this.receiversOf(scope)
+      .map((candidate): Compiled => ({
+        type: this.flow.narrowed.get(keyOf(candidate)) ?? candidate.type,
+        repr: reprOf(this.core, candidate.type),
+        eval: this.receiverAccess(context, candidate),
+        thisOf: candidate,
+      }))
+      .find((candidate) => isSubtype(candidate.type, expected));
+  }
+
+  private compileOperatorInvocation(
+    scope: Scope,
+    context: FunctionContext,
+    receiver: Compiled,
+    args: ArgumentSyntax[],
+    hasTrailingLambda: boolean,
+    row: number
+  ): Compiled {
+    const levels = this.syntaxCandidateLevels(scope, receiver, 'invoke', row, '()', 'isOperator');
+    const call = this.resolveCall(
+      scope,
+      context,
+      levels,
+      args,
+      hasTrailingLambda,
+      [],
+      undefined,
+      receiver,
+      row,
+      'invoke'
+    );
+    const compiled = this.finishCall(call, receiver, row);
+    if (!compiled.isCall) return compiled;
+    const capture = convertRepr(receiver.eval, receiver.repr, call.receiverRepr);
+    return { ...compiled, functionInvocation: { capture, invoke: call.call } };
+  }
+
+  private functionValueInvoker(
+    evals: Eval[],
+    suspends: boolean,
+    requiresSuspend: boolean
+  ): (frame: Frame, value: Value) => Value {
+    return (frame, value) => {
       const fn = value as KObject;
       const { temporaries } = frame;
       const mark = temporaries.length;
@@ -2246,7 +2280,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
             const run = fn.suspendFunction;
             if (run) return run.call(caller, values);
             // An inline function's suspend version also receives lambdas that do not suspend.
-            if (!type.isSuspend) return invokedAsStep(caller, fn, values);
+            if (!requiresSuspend) return invokedAsStep(caller, fn, values);
             throw new Error('A suspend function value without its function');
           }) as unknown as Value;
         }
@@ -2254,14 +2288,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
       } finally {
         temporaries.length = mark;
       }
-    };
-    return {
-      type: type.returnType,
-      repr: 'ref',
-      eval: (frame) => invoke(frame, target(frame)),
-      functionInvocation: { capture: target, invoke, precedesReceiver: explicitReceiver ? true : undefined },
-      isCall: true,
-      callArgumentTypes: params,
     };
   }
 

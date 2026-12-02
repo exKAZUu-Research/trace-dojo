@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Pattern translation shares one scanner, flag state, and source position map.
 import { JVM_I_CASE_VARIANTS } from '../interpreter/jvmRegexCase';
 
 /** A Java regular expression rewritten for JavaScript's `RegExp`. */
@@ -234,6 +235,7 @@ class Translator {
   }
 
   /** Translates the next token outside a class. */
+  // code-gauge-allow functionNcss -- The token cases share the scanner cursor and Java escape rules.
   private atom(): string {
     const point = this.pattern.codePointAt(this.index) as number;
     const char = String.fromCodePoint(point);
@@ -386,6 +388,7 @@ class Translator {
     return `{${match[0]}${this.quantifierSuffix()}`;
   }
 
+  // code-gauge-allow functionNcss -- Group prefixes share the scanner and restore the same scoped flags.
   private openGroup(): string {
     const rest = this.rest();
     const group: Group = { ...this.current(), extraCloses: 0 };

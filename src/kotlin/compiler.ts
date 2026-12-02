@@ -193,6 +193,8 @@ export class Compiler extends SuspendCompiler {
     };
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Deferred and eager initializers share file order and constant initialization.
+  // code-gauge-allow functionNcss -- Deferred and eager initializers share file order and constant initialization.
   private compileTopLevelInitializers(): CompiledProgram['initializers'] {
     const initializers: CompiledProgram['initializers'] = [];
     const deferredFileConstants: CompiledProgram['initializers'] = [];

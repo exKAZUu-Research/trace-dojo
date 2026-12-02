@@ -5,11 +5,10 @@ import { jvmFunctionArity } from './jvmSignatures';
 import type { Frame } from './runtime';
 import type { ClassSymbol } from './symbols';
 import { functionInterfaceForArity } from './typeRelations';
-import { type FunctionType, type KType, nullable, resolved } from './types';
+import { type ClassType, type FunctionType, type KType, nullable, resolved } from './types';
 import { KObject, type Value } from './values';
 
 /** A test of whether a value is an instance of a type, as `is` checks it with type arguments erased. */
-// code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
 export function instanceTest(core: Core, type: KType): (value: Value) => boolean {
   const actual = resolved(type);
   const acceptsNull = actual.nullable;
@@ -23,28 +22,29 @@ export function instanceTest(core: Core, type: KType): (value: Value) => boolean
       return (value) => (value === undefined ? acceptsNull : hasFunctionArity(value, actual, iface));
     }
     case 'class': {
-      const target = actual.cls;
-      if (target === core.any) return (value) => value !== undefined || acceptsNull;
-      if (target === core.array)
-        return (value) => (value === undefined ? acceptsNull : matchesArrayType(core, actual, value));
-      if (target === core.function)
-        return (value) =>
-          value === undefined
-            ? acceptsNull
-            : value instanceof KObject &&
-              (value.function !== undefined || value.suspendFunction !== undefined || value.cls.isSubclassOf(target));
-      const checksMutability = isMutableCollectionType(target);
-      return (value) => {
-        if (value === undefined) return acceptsNull;
-        if (checksMutability && value instanceof KObject && value.readOnlyCollection) return false;
-        return runtimeClassOf(value).isSubclassOf(target);
-      };
+      const test = nonNullClassTest(core, actual);
+      return (value) => (value === undefined ? acceptsNull : test(value));
     }
     default: {
       // A type parameter's type is erased; only its bound can be checked, which the checker allows for reified ones.
       return (value) => value !== undefined || acceptsNull;
     }
   }
+}
+
+function nonNullClassTest(core: Core, type: ClassType): (value: Value) => boolean {
+  const target = type.cls;
+  if (target === core.any) return () => true;
+  if (target === core.array) return (value) => matchesArrayType(core, type, value);
+  if (target === core.function)
+    return (value) =>
+      value instanceof KObject &&
+      (value.function !== undefined || value.suspendFunction !== undefined || value.cls.isSubclassOf(target));
+  const checksMutability = isMutableCollectionType(target);
+  return (value) => {
+    if (checksMutability && value instanceof KObject && value.readOnlyCollection) return false;
+    return runtimeClassOf(value).isSubclassOf(target);
+  };
 }
 
 export function hasFunctionArity(value: Value, type: FunctionType, iface: ClassSymbol | undefined): boolean {

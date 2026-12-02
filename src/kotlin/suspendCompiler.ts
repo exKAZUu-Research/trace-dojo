@@ -155,6 +155,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
   // code-gauge-allow functionCognitiveComplexity -- an inline lambda and a suspend lambda differ only in a few of the parts a lambda has.
+  // code-gauge-allow functionParameterCount -- The expected type, contextual flags, and lexical and function scopes are independently needed.
   protected compileSuspendLambda(
     scope: Scope,
     context: FunctionContext,
@@ -199,47 +200,20 @@ export abstract class SuspendCompiler extends LocalCompiler {
       returnsUnit,
       returned: [],
     };
-    let body: Gen;
-    let resultType: KType = this.unitType;
-    let calledFunction: FunctionSymbol | undefined;
-    let referenceArguments: Compiled['referenceArguments'];
+    let compiledBody: ReturnType<SuspendCompiler['compileSuspendLambdaBody']>;
     try {
-      const statements = lambda.statements;
-      const last = statements.at(-1);
-      if ((!returnsUnit || isSynthetic) && last?.kind === 'expressionStatement') {
-        // The last expression sees what the statements before it declare.
-        const before = this.compileSuspendStatements(lambdaScope, lambdaContext, statements.slice(0, -1), 'shared');
-        const value = this.compileSuspendValue(
-          lambdaScope,
-          lambdaContext,
-          last.expression,
-          returnsUnit ? undefined : resolved(expected.returnType)
-        );
-        if (isSynthetic) {
-          calledFunction = value.calledFunction;
-          referenceArguments = value.referenceArguments;
-        }
-        const { returned } = lambdaContext.lambdaResult;
-        if (!returnsUnit)
-          resultType =
-            returned.length === 0 ? value.type : commonSupertype([value.type, ...returned.map(({ type }) => type)]);
-        const convert = this.reprConverter(value.repr, 'ref');
-        body = function* (frame) {
-          yield* before(frame);
-          const result = yield* value.gen(frame);
-          return returnsUnit ? UNIT : convert(frame, result);
-        };
-      } else {
-        const statements_ = this.compileSuspendStatements(lambdaScope, lambdaContext, statements);
-        body = function* (frame) {
-          yield* statements_(frame);
-          return UNIT;
-        };
-      }
+      compiledBody = this.compileSuspendLambdaBody(
+        lambdaScope,
+        lambdaContext,
+        lambda.statements,
+        expected.returnType,
+        isSynthetic
+      );
     } catch (error) {
       this.flow = outerFlow;
       throw error;
     }
+    const { body, resultType, value } = compiledBody;
     this.finishLambdaFlow(lambdaContext, outerFlow);
     const build = this.captureBuilder(context, lambdaContext);
     const { info } = lambdaContext;
@@ -258,8 +232,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return {
       type,
       repr: 'ref',
-      calledFunction,
-      referenceArguments,
+      calledFunction: isSynthetic ? value?.calledFunction : undefined,
+      referenceArguments: isSynthetic ? value?.referenceArguments : undefined,
       eval: (frame) => {
         const env = build(frame);
         return suspendLambdaValue(functionClass, env, params.length + (hasReceiver ? 1 : 0), (caller, args) => {
@@ -267,6 +241,51 @@ export abstract class SuspendCompiler extends LocalCompiler {
           const values = (hasReceiver ? args.slice(1) : args).map((value, index) => unboxers[index](caller, value));
           return caller.runtime.callSuspend(info, caller, env, receiver, values, undefined, body, frame);
         });
+      },
+    };
+  }
+
+  private compileSuspendLambdaBody(
+    scope: Scope,
+    context: FunctionContext,
+    statements: Statement[],
+    expectedReturn: KType,
+    isSynthetic: boolean
+  ): { body: Gen; resultType: KType; value?: SuspendValue } {
+    const result = context.lambdaResult;
+    if (!result) throw new Error('A suspend lambda needs its result context');
+    const { returnsUnit, returned } = result;
+    const last = statements.at(-1);
+    if ((returnsUnit && !isSynthetic) || last?.kind !== 'expressionStatement') {
+      const execute = this.compileSuspendStatements(scope, context, statements);
+      return {
+        resultType: this.unitType,
+        *body(frame) {
+          yield* execute(frame);
+          return UNIT;
+        },
+      };
+    }
+    const before = this.compileSuspendStatements(scope, context, statements.slice(0, -1), 'shared');
+    const value = this.compileSuspendValue(
+      scope,
+      context,
+      last.expression,
+      returnsUnit ? undefined : resolved(expectedReturn)
+    );
+    const resultType = returnsUnit
+      ? this.unitType
+      : returned.length === 0
+        ? value.type
+        : commonSupertype([value.type, ...returned.map(({ type }) => type)]);
+    const convert = this.reprConverter(value.repr, 'ref');
+    return {
+      resultType,
+      value,
+      *body(frame) {
+        yield* before(frame);
+        const produced = yield* value.gen(frame);
+        return returnsUnit ? UNIT : convert(frame, produced);
       },
     };
   }
@@ -557,6 +576,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
 
   // Expressions.
 
+  // code-gauge-allow functionCognitiveComplexity -- Short-circuit evaluation preserves flow and suspension order together.
   private compileSuspendCondition(
     scope: Scope,
     context: FunctionContext,
@@ -746,6 +766,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
    * An assignment whose value or target suspends, as the statements that give its target's receiver and indices,
    * then its value, to variables, in kotlinc's order, before the assignment itself.
    */
+  // code-gauge-allow functionNcss -- Target preparation, value evaluation, and tracing share the evaluation order.
   private compileSuspendAssignment(
     scope: Scope,
     context: FunctionContext,
@@ -921,32 +942,12 @@ export abstract class SuspendCompiler extends LocalCompiler {
     preparation?: { receiverSteps: number }
   ): Expression {
     const hold = (part: Expression, type?: KType): Expression => this.holdSuspendPart(part, before, type);
-    const hoist = (part: Expression, type?: KType): Expression => {
-      if (!this.mayYield(scope, part)) return part;
-      if (part.annotations?.length) return hold(part, type);
-      // A branch that suspends gives its value through its own statements.
-      if (this.isBranchValue(scope, part) || (part.kind === 'call' && this.mayYield(scope, part.args)))
-        return hold(part, type);
-      const inner = this.hoistParts(scope, part, before, type);
-      return this.isSuspendingCall(scope, part) ? hold(inner, type) : inner;
-    };
-    const holdIfRead = (part: Expression, type?: KType): Expression => (readsState(part) ? hold(part, type) : part);
+    const hoist = (part: Expression, type?: KType): Expression => this.hoistSuspendingPart(scope, part, before, type);
     const inOrder = (
       parts: Expression[],
       types?: readonly (KType | undefined)[],
       afterReceiver?: () => void
-    ): Expression[] => {
-      const last = parts.findLastIndex((part) => this.mayYield(scope, part));
-      return parts.map((part, index) => {
-        if (index > last) return part;
-        const prepared =
-          index < last && !this.mayYield(scope, part)
-            ? this.holdEarlyPart(scope, part, holdIfRead, types?.[index])
-            : hoist(part, types?.[index]);
-        if (index === 0) afterReceiver?.();
-        return prepared;
-      });
-    };
+    ): Expression[] => this.hoistPartsInOrder(scope, parts, before, types, afterReceiver);
     switch (expression.kind) {
       case 'call': {
         const operand = this.callOperand(scope, expression.callee);
@@ -1012,6 +1013,39 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.unsupportedSuspension(expression.row);
       }
     }
+  }
+
+  private hoistPartsInOrder(
+    scope: Scope,
+    parts: Expression[],
+    before: Statement[],
+    types?: readonly (KType | undefined)[],
+    afterReceiver?: () => void
+  ): Expression[] {
+    const holdIfRead = (part: Expression, type?: KType): Expression =>
+      readsState(part) ? this.holdSuspendPart(part, before, type) : part;
+    const last = parts.findLastIndex((part) => this.mayYield(scope, part));
+    return parts.map((part, index) => {
+      if (index > last) return part;
+      const prepared =
+        index < last && !this.mayYield(scope, part)
+          ? this.holdEarlyPart(scope, part, holdIfRead, types?.[index])
+          : this.hoistSuspendingPart(scope, part, before, types?.[index]);
+      if (index === 0) afterReceiver?.();
+      return prepared;
+    });
+  }
+
+  private hoistSuspendingPart(scope: Scope, part: Expression, before: Statement[], type?: KType): Expression {
+    if (!this.mayYield(scope, part)) return part;
+    if (
+      part.annotations?.length ||
+      this.isBranchValue(scope, part) ||
+      (part.kind === 'call' && this.mayYield(scope, part.args))
+    )
+      return this.holdSuspendPart(part, before, type);
+    const inner = this.hoistParts(scope, part, before, type);
+    return this.isSuspendingCall(scope, part) ? this.holdSuspendPart(inner, before, type) : inner;
   }
 
   private holdSuspendPart(part: Expression, before: Statement[], type: KType | undefined): Expression {
@@ -1093,6 +1127,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return expression.kind === 'call' && this.isYieldingSafeCall(scope, expression);
   }
 
+  // code-gauge-allow duplicateLines -- Suspend catch handlers yield through the body that owns the exception slot.
+  // code-gauge-allow functionCognitiveComplexity -- The generator preserves exception, return, and exit signals across finally.
+  // code-gauge-allow functionNcss -- The suspend try, catch, and finally handlers share the pending result lifetime.
   private compileSuspendTry(
     scope: Scope,
     context: FunctionContext,
@@ -1245,6 +1282,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     });
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The call shape and resolution context determine whether evaluation can suspend.
   private isSuspendCallee(scope: Scope, callee: Expression, unresolvedNamesMaySuspend = false): boolean {
     if (callee.kind === 'name' && unresolvedNamesMaySuspend) return true;
     const name = callee.kind === 'name' || callee.kind === 'member' ? callee.name : undefined;

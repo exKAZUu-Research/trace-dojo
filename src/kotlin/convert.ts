@@ -214,6 +214,7 @@ export class Converter extends ExpressionConverter {
     return parameters;
   }
 
+  // code-gauge-allow duplicateLines -- Named and anonymous function syntax produce the same declaration fields from different grammar nodes.
   private convertFunction(node: Node): FunctionDecl {
     const parts = named(node);
     const modifiers = this.convertModifiers(firstOfType(node, 'modifiers'), 'function');
@@ -261,6 +262,7 @@ export class Converter extends ExpressionConverter {
     }
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Initializer, delegate, and accessor syntax share the source property node.
   private convertProperty(node: Node, isTopLevel: boolean): PropertyDecl {
     const parts = named(node);
     const modifiers = this.convertModifiers(firstOfType(node, 'modifiers'), 'property');
@@ -381,6 +383,7 @@ export class Converter extends ExpressionConverter {
     };
   }
 
+  // code-gauge-allow duplicateLines -- Named and anonymous function syntax produce the same declaration fields from different grammar nodes.
   protected convertAnonymousFunction(node: Node): FunctionDecl {
     const parts = named(node);
     const parametersNode = required(firstOfType(node, 'function_value_parameters'));

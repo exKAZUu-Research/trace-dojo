@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The matcher and its instruction compiler share the pattern representation and budget.
 import { type AST, RegExpParser } from '@eslint-community/regexpp';
 
 import { JVM_I_CASE_VARIANTS } from './jvmRegexCase';
@@ -455,6 +456,7 @@ function atomTest(source: string, context: Context, codeUnits: boolean): CharTes
 }
 
 /** A test of one atom by a sticky host RegExp of that atom alone, which matches at most one character. */
+// code-gauge-allow functionCognitiveComplexity -- Bilateral character matching keeps anchors and UTF-16 cursor movement in the same place.
 function hostTest(source: string, flags: RegExpFlags, backward: boolean, codeUnits = false): CharTest {
   if (codeUnits) return codeUnitTest(source, flags, backward);
   const regex = new RegExp(source, `${flagsOf(flags)}y`);

@@ -172,6 +172,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     }
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Positional, named, and variadic bindings share the occupied-parameter map.
   private bindAnnotationArguments(
     cls: ClassSymbol,
     params: ParameterSymbol[],
@@ -246,6 +247,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
 
   /** Checks one value of an annotation's argument, which must be a constant of the parameter's type. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
+  // code-gauge-allow functionNcss -- Constant checking pairs each accepted expression shape with its annotation type.
   private checkAnnotationValue(
     scope: Scope,
     value: Expression,

@@ -54,6 +54,7 @@ export function runtimeType(type: KType, frame: Frame): KType {
   return substitute(actual, substitution);
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Class projections, function parts, and parameter bounds share the reified substitution walk.
 function collect(type: KType, frame: Frame, substitution: Map<TypeParameterSymbol, KType>): void {
   switch (type.kind) {
     case 'param': {

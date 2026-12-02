@@ -390,6 +390,7 @@ export abstract class ExpressionConverter {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
+  // code-gauge-allow functionNcss -- Trailing lambdas and ordinary arguments share the same call syntax.
   private convertCall(node: Node): Expression {
     const parts = named(node);
     const callee: Expression =

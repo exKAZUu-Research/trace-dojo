@@ -157,6 +157,8 @@ export interface ArgumentEvaluation {
  * Evaluates the arguments in the order they are written into the values the parameters receive, collecting a vararg's
  * values into its array, while the values are held as temporaries for the garbage collector.
  */
+// code-gauge-allow functionCognitiveComplexity -- Direct and spread arguments are evaluated and rooted in source order.
+// code-gauge-allow functionNcss -- The argument loop and its GC roots share one invocation lifetime.
 export function argumentEvaluator(
   symbol: FunctionSymbol,
   evaluations: ArgumentEvaluation[],

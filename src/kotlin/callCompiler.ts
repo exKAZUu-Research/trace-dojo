@@ -554,6 +554,8 @@ export abstract class CallCompiler extends CompilerCore {
     return { all, compiledArgs, chosen };
   }
 
+  // code-gauge-allow functionParameterCount -- Overload selection needs the reference target, arguments, and lexical and function scopes.
+  // code-gauge-allow functionCognitiveComplexity -- The projected probe and final compilation share candidate selection and forward the same argument binding.
   private chooseReferenceAttempt(
     scope: Scope,
     context: FunctionContext,
@@ -604,6 +606,7 @@ export abstract class CallCompiler extends CompilerCore {
     return this.implementationMemberOf(selected.symbol) === this.implementationMemberOf(candidate.symbol);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Whole-array and element bindings are tried in order using the candidate’s inference state.
   private referenceAttempt(
     candidate: Candidate,
     { args, explicitTypeArgs, row }: CallSyntax,
@@ -1614,6 +1617,7 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
+  // code-gauge-allow functionCognitiveComplexity -- Inference, bound arguments, and result metadata share the selected overload.
   private completeCall(
     scope: Scope,
     context: FunctionContext,
@@ -1662,33 +1666,14 @@ export abstract class CallCompiler extends CompilerCore {
     }
     const suspends = symbol.isInline && compiledArgs.some((compiled) => compiled?.suspending === true);
     const suspendVersion = suspends ? this.suspendVersionOf(symbol, row) : undefined;
-    // A virtual call dispatches on the instance's class; `super.f()` calls the function it resolved to itself.
-    const callOf =
-      (virtual: boolean) =>
-      (frame: Frame, receiver: Value, preparedDispatch?: Value): Value => {
-        const { temporaries } = frame;
-        const mark = temporaries.length;
-        temporaries.push(receiver);
-        try {
-          if (candidate.kind === 'constructor' && symbol.owner) this.ensureClassInitialized(frame, symbol.owner);
-          const values = evaluateArgs(frame);
-          const dispatchReceiver = dispatchEval ? (preparedDispatch ?? dispatchEval(frame)) : receiver;
-          if (dispatchEval) values.push(dispatchReceiver);
-          if (symbol.passesTypeArguments)
-            values.push(reifiedTypes.map((type) => runtimeType(resolved(type), frame)) as unknown as Value);
-          for (const value of values) temporaries.push(value);
-          return callOrSuspend(
-            suspendVersion ?? symbol,
-            frame,
-            receiver,
-            values,
-            callRow,
-            virtual ? dispatchReceiver : undefined
-          );
-        } finally {
-          temporaries.length = mark;
-        }
-      };
+    const callOf = this.resolvedCallInvoker(
+      candidate,
+      evaluateArgs,
+      dispatchEval,
+      reifiedTypes,
+      callRow,
+      suspendVersion
+    );
     const typeArguments = new Map<TypeParameterSymbol, KType>();
     for (const param of this.inferredTypeParameters(candidate))
       typeArguments.set(param, resolved(substitution.get(param) as KType));
@@ -1713,6 +1698,44 @@ export abstract class CallCompiler extends CompilerCore {
       receiverRepr: receiverRepr(symbol),
       typeArguments,
     };
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- Class initialization, argument evaluation, hidden arguments, and roots share a call frame.
+  private resolvedCallInvoker(
+    candidate: Candidate,
+    evaluateArgs: (frame: Frame) => Value[],
+    dispatchEval: Eval | undefined,
+    reifiedTypes: KType[],
+    callRow: number | undefined,
+    suspendVersion: FunctionSymbol | undefined
+  ): (virtual: boolean) => ResolvedCall['call'] {
+    const { symbol } = candidate;
+    // A virtual call dispatches on the instance's class; `super.f()` calls the function it resolved to itself.
+    return (virtual) =>
+      (frame: Frame, receiver: Value, preparedDispatch?: Value): Value => {
+        const { temporaries } = frame;
+        const mark = temporaries.length;
+        temporaries.push(receiver);
+        try {
+          if (candidate.kind === 'constructor' && symbol.owner) this.ensureClassInitialized(frame, symbol.owner);
+          const values = evaluateArgs(frame);
+          const dispatchReceiver = dispatchEval ? (preparedDispatch ?? dispatchEval(frame)) : receiver;
+          if (dispatchEval) values.push(dispatchReceiver);
+          if (symbol.passesTypeArguments)
+            values.push(reifiedTypes.map((type) => runtimeType(resolved(type), frame)) as unknown as Value);
+          for (const value of values) temporaries.push(value);
+          return callOrSuspend(
+            suspendVersion ?? symbol,
+            frame,
+            receiver,
+            values,
+            callRow,
+            virtual ? dispatchReceiver : undefined
+          );
+        } finally {
+          temporaries.length = mark;
+        }
+      };
   }
 
   private checkInlineArgumentForwarding(
