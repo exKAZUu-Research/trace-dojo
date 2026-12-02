@@ -105,46 +105,46 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return cls.ownAnnotations as Annotation[];
   }
 
-  /** Checks an annotation's arguments against its class's constructor, each of which must be a constant. */
   private checkAnnotationArguments(scope: Scope, cls: ClassSymbol, args: Argument[], row: number): void {
-    const constructor = cls.constructors[0];
-    const params = constructor?.params ?? [];
-    const given = new Map<ParameterSymbol, Argument[]>();
-    let position = 0;
-    for (const argument of args) {
-      const param =
-        argument.name === undefined
-          ? params[Math.min(position, params.length - 1)]
-          : params.find((each) => each.name === argument.name);
-      if (!param || (argument.name === undefined && position >= params.length && !params.at(-1)?.isVararg)) {
-        this.error(
-          argument.row,
-          argument.name === undefined
-            ? `@${cls.name} の引数が多すぎます。`
-            : `@${cls.name} に引数 ${argument.name} はありません。`
-        );
-      }
-      if (argument.name === undefined && !param.isVararg) position++;
-      if (argument.name !== undefined) position = params.length;
-      given.set(param, [...(given.get(param) ?? []), argument]);
-    }
+    const params = cls.constructors[0]?.params ?? [];
+    const given = this.bindAnnotationArguments(cls, params, args);
     for (const param of params) {
       const values = given.get(param) ?? [];
       if (values.length === 0 && !param.hasDefault && !param.isVararg)
         this.error(row, `@${cls.name} に引数 ${param.name} を書いてください。`);
-      for (const value of values) {
-        const named = value.name !== undefined;
-        const type =
-          param.isVararg && !value.isSpread && !named
-            ? param.type
-            : param.isVararg
-              ? this.varargType(param.type)
-              : param.type;
-        if (param.isVararg && named && value.value.kind !== 'collectionLiteral' && !isArrayCall(value.value))
-          this.error(value.row, `名前を付けた可変長の引数 ${param.name} には、[...] で配列を書いてください。`);
-        this.checkAnnotationValue(scope, value.value, type, value.row);
+      for (const { name, isSpread, value, row: argumentRow } of values) {
+        const arrayArgument = param.isVararg && (isSpread || name !== undefined);
+        if (param.isVararg && name !== undefined && value.kind !== 'collectionLiteral' && !isArrayCall(value))
+          this.error(argumentRow, `名前を付けた可変長の引数 ${param.name} には、[...] で配列を書いてください。`);
+        this.checkAnnotationValue(scope, value, arrayArgument ? this.varargType(param.type) : param.type, argumentRow);
       }
     }
+  }
+
+  private bindAnnotationArguments(
+    cls: ClassSymbol,
+    params: ParameterSymbol[],
+    args: Argument[]
+  ): Map<ParameterSymbol, Argument[]> {
+    const given = new Map<ParameterSymbol, Argument[]>();
+    let position = 0;
+    for (const argument of args) {
+      const { name, row } = argument;
+      const param =
+        name === undefined ? (params[position] ?? params.at(-1)) : params.find((each) => each.name === name);
+      if (!param || (name === undefined && position >= params.length && !param.isVararg))
+        this.error(
+          row,
+          name === undefined ? `@${cls.name} の引数が多すぎます。` : `@${cls.name} に引数 ${name} はありません。`
+        );
+      const previous = given.get(param) ?? [];
+      if (previous.length > 0 && (!param.isVararg || name !== undefined || previous[0].name !== undefined))
+        this.error(row, `@${cls.name} の引数 ${param.name} は、2回以上指定できません。`);
+      given.set(param, [...previous, argument]);
+      if (name !== undefined) position = params.length;
+      else if (!param.isVararg) position++;
+    }
+    return given;
   }
 
   protected optInMarkersOf(scope: Scope, annotations: Annotation[]): ClassSymbol[] {
