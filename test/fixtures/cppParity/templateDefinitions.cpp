@@ -22,7 +22,10 @@ class Box {
   T value;
 };
 template <class T> T Box<T>::get() const { return value; }
-template <class T> Box<T>::operator bool() const { return value != T(); }
+template <class U> Box<U>::operator bool() const {
+  U zero{};
+  return value != zero;
+}
 template <>
 std::string Box<std::string>::get() const {
   return value + "!";

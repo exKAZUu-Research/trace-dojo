@@ -2715,6 +2715,8 @@ export class Compiler extends CoroutineCompiler {
       fn.isDefined = true;
       fn.definition = node;
       fn.params = probe.params;
+      // The definition's template head may name the class template's parameters differently (`Box<U>::get`).
+      if (probe.templateScopes) fn.templateScopes = probe.templateScopes;
       if (probe.isInline) fn.isInline = true;
       this.claimAtomic(fn, node);
       if (cls === fn.owner && fn.isDestructor) {
