@@ -948,22 +948,25 @@ function asRef({ solver, t, ref }: Goal): Answer {
   if (t.kind === 'ref') return solver.implements(t.target, ref);
   const isString = t.kind === 'str' || (t.kind === 'adt' && t.def.builtin === 'String');
   // Strings and paths are paths, which std's file functions take as `AsRef<Path>`.
-  if (target.kind === 'adt' && target.def.builtin === 'Path') {
-    return isString || (t.kind === 'adt' && (t.def.builtin === 'Path' || t.def.builtin === 'PathBuf')) ? 'yes' : 'no';
-  }
+  if (target.kind === 'adt' && target.def.builtin === 'Path') return isString || isPathType(t) ? 'yes' : 'no';
   // Strings are also their UTF-8 bytes.
   const bytes: Type = { kind: 'slice', elem: { kind: 'int', name: 'u8' } };
   if (isString) {
     return solver.unifier.tryUnify(target, { kind: 'str' }) || solver.unifier.tryUnify(target, bytes) ? 'yes' : 'no';
   }
-  const elem =
-    t.kind === 'array' || t.kind === 'slice'
-      ? t.elem
-      : t.kind === 'adt' && t.def.builtin === 'Vec'
-        ? t.args[0]
-        : undefined;
+  const elem = sequenceElement(t);
   if (!elem) return 'no';
   return solver.unifier.tryUnify(target, { kind: 'slice', elem }) ? 'yes' : 'no';
+}
+
+function isPathType(t: Type): boolean {
+  return t.kind === 'adt' && (t.def.builtin === 'Path' || t.def.builtin === 'PathBuf');
+}
+
+/** The element of an array, a slice or a `Vec`, which is `AsRef` of a slice of it. */
+function sequenceElement(t: Type): Type | undefined {
+  if (t.kind === 'array' || t.kind === 'slice') return t.elem;
+  return t.kind === 'adt' && t.def.builtin === 'Vec' ? t.args[0] : undefined;
 }
 
 function sliceIndex({ solver, t }: Goal): Answer {
