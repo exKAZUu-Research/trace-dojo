@@ -226,7 +226,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     if (elements) return elements.flatMap((element) => this.optInMarkersInValue(scope, element.value));
     const receiver = value.kind === 'reference' && value.name === 'class' ? value.receiver : undefined;
     const path = receiver?.kind === 'expression' ? qualifiedPath(receiver.expression) : undefined;
-    const marker = path && (path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, path[0]));
+    const marker = path && this.annotationTypeAtPath(scope, path);
     return marker ? [marker] : [];
   }
 
@@ -496,8 +496,16 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     }
     if (value.kind !== 'member' || value.isSafe) return [];
     const path = qualifiedPath(value.receiver);
-    const owner = path && (path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, path[0]));
+    const owner = path && this.annotationTypeAtPath(scope, path);
     return owner === enumClass && owner.enumEntries.some(({ name }) => name === value.name) ? [value.name] : [];
+  }
+
+  private annotationTypeAtPath(scope: Scope, path: string[]): ClassSymbol | undefined {
+    const [first, ...nested] = path;
+    let current = this.findClass(scope, first);
+    if (!current) return this.findQualifiedClass(path);
+    for (const name of nested) current = current?.nested.get(name);
+    return current;
   }
 }
 

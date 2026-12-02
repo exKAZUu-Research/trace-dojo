@@ -672,8 +672,22 @@ export abstract class LocalCompiler extends AnnotationCompiler {
    * what the function reads, in a slot of the frame declaring it, which a call finds by following the frames that
    * created the caller's frame.
    */
-  // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
   protected compileLocalFunction(scope: Scope, context: FunctionContext, decl: FunctionDecl): Exec {
+    const { annotations } = decl.modifiers;
+    const symbol = new FunctionSymbol(decl.name);
+    symbol.optInMarkers = this.optInMarkersOf(scope, annotations);
+    return this.withOptIns(this.optInsOf(scope, annotations), () =>
+      this.compileLocalFunctionOpted(scope, context, decl, symbol)
+    );
+  }
+
+  // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
+  private compileLocalFunctionOpted(
+    scope: Scope,
+    context: FunctionContext,
+    decl: FunctionDecl,
+    symbol: FunctionSymbol
+  ): Exec {
     if (decl.modifiers.keywords.has('expect') || decl.modifiers.keywords.has('actual'))
       this.error(decl.row, 'expect・actual 修飾子はローカル関数には書けません。');
     this.checkJvmStaticPlacement(scope, decl.modifiers.annotations, undefined);
@@ -681,7 +695,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     this.rejectLocalModifiers(decl.modifiers.keywords, decl.row, 'ローカル関数');
     // kotlinc does not inline functions declared in function bodies, though it does their classes' members.
     if (decl.modifiers.keywords.has('inline')) this.error(decl.row, 'ローカル関数には inline 修飾子を付けられません。');
-    const symbol = new FunctionSymbol(decl.name);
     symbol.deprecation = this.deprecationLevel(scope, decl.modifiers);
     symbol.isSuspend = decl.modifiers.keywords.has('suspend');
     symbol.row = decl.row;

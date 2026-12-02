@@ -354,6 +354,31 @@ fun main() {
   });
 });
 
+test('honors a warning-level Kotlin opt-in marker through its scoped enum name', () => {
+  const source = `@RequiresOptIn(level = RequiresOptIn.Level.WARNING) annotation class Experimental
+@Experimental fun greeting() = "hi"
+fun main() { println(greeting()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'hi\n' });
+  expect(executeProgram('kotlin', source.replace('Level.WARNING', 'Level.ERROR'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('applies Kotlin nested opt-in markers and the annotations of local functions', () => {
+  const source = `class Outer { @RequiresOptIn annotation class Experimental }
+@Outer.Experimental fun greeting() = "hi"
+fun main() {
+    @OptIn(Outer.Experimental::class) fun helper() = greeting()
+    println(helper())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'hi\n' });
+  expect(
+    executeProgram('kotlin', source.replace('@OptIn(Outer.Experimental::class)', '@Outer.Experimental'))
+  ).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('requires type literals for Kotlin class-valued annotation arguments', () => {
   const source = `import kotlin.reflect.KClass
 annotation class Mark(val type: KClass<*>)
