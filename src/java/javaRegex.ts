@@ -151,6 +151,9 @@ class Translator {
   private capturingGroups = 0;
   private readonly groupNames = new Set<string>();
   private searchCodePoints: boolean;
+  private literalCount = 0;
+  private firstLiteralFolds = false;
+  private lastLiteralFolds = false;
 
   constructor(private readonly pattern: string) {
     // Pattern chooses its StartS search node for raw surrogates or a supplementary character predicate. Dot is special.
@@ -160,6 +163,7 @@ class Translator {
   translate(): TranslatedRegex {
     const flags = this.leadingFlags();
     while (this.index < this.pattern.length) this.parts.push(this.atom());
+    this.finishLiterals();
     if (this.groups.length > 1) this.fail('Unclosed group');
     return {
       source: this.parts.join('') + ')'.repeat(this.current().extraCloses),
@@ -198,6 +202,7 @@ class Translator {
     const char = String.fromCodePoint(point);
     this.index += char.length;
     if (this.skipsToken(char)) return '';
+    if ('[()*+?{$^.|'.includes(char)) this.finishLiterals('*+?{'.includes(char));
     switch (char) {
       case '\\': {
         return this.escape();
@@ -284,16 +289,28 @@ class Translator {
 
   /** A character outside a class, which ASCII-only case insensitivity matches in either case. */
   private literal(point: number): string {
-    this.searchCodePoints ||=
-      (point >= 0xd8_00 && point <= 0xdf_ff) || point > 0xff_ff || this.unicodeCasePredicate(point);
+    this.searchCodePoints ||= point > 0xff_ff || (point >= 0xd8_00 && point <= 0xdf_ff);
+    this.lastLiteralFolds = this.unicodeCasePredicate(point);
+    if (this.literalCount === 0) this.firstLiteralFolds = this.lastLiteralFolds;
+    this.literalCount++;
     const other = this.otherCase(point);
     return other === undefined ? literal(point) : `[${literal(point)}${literal(other)}]`;
+  }
+
+  private finishLiterals(repeatsLast = false): void {
+    // Pattern uses a BMP slice for adjacent literals. A quantifier makes the final literal a separate atom.
+    const sliceLength = this.literalCount - Number(repeatsLast && this.literalCount > 1);
+    this.searchCodePoints ||= (sliceLength === 1 && this.firstLiteralFolds) || (repeatsLast && this.lastLiteralFolds);
+    this.literalCount = 0;
+    this.lastLiteralFolds = false;
   }
 
   private unicodeCasePredicate(point: number): boolean {
     if (!foldsUnicodeCase(this.current())) return false;
     const character = String.fromCodePoint(point);
-    return character.toUpperCase() !== character.toLowerCase();
+    const upper = character.toUpperCase();
+    const simpleUpper = [...upper].length === 1 ? upper : character;
+    return simpleUpper !== simpleUpper.toLowerCase();
   }
 
   /** The other case of an ASCII letter while case is ignored for ASCII only, as Java's `i` without `u` does. */
@@ -406,6 +423,7 @@ class Translator {
   // code-gauge-allow functionNcss -- One case per anchor or reference, which only exist outside classes.
   private escape(): string {
     const char = this.pattern[this.index];
+    if (char !== undefined && /[bBAzZRk1-9]/.test(char)) this.finishLiterals();
     switch (char) {
       case 'b':
       case 'B': {
@@ -448,20 +466,24 @@ class Translator {
    * Translates an escape that stands for a set or a character, valid inside a class too: a predefined or property
    * class, or a character, which a range may use as an end.
    */
-  private classEscape(): string {
+  private classEscape(inClass = false): string {
     const char = this.pattern[this.index];
     if (char === undefined) this.fail('Unescaped trailing backslash');
     this.index++;
-    if (char === 'Q') return this.quoted();
-    if (char === 'p' || char === 'P') return this.property(char === 'P');
+    if (char === 'Q') return this.quoted(inClass);
+    if (char === 'p' || char === 'P') {
+      this.finishLiterals();
+      return this.property(char === 'P');
+    }
     const predefined = ESCAPED_CLASSES[char];
     if (predefined !== undefined) {
+      this.finishLiterals();
       this.searchCodePoints ||= 'DSWHV'.includes(char);
       return predefined;
     }
     const point = this.escapedCharacter(char);
     if (point === undefined) this.fail(`Illegal or unsupported escape sequence \\${char}`);
-    return this.literal(point);
+    return inClass ? this.classRange(point, point, false) : this.literal(point);
   }
 
   /** The character a character escape stands for, or `undefined` when `char` starts none. */
@@ -505,11 +527,16 @@ class Translator {
     return point;
   }
 
-  private quoted(): string {
+  private quoted(inClass: boolean): string {
     const end = this.pattern.indexOf(String.raw`\E`, this.index);
     const text = this.pattern.slice(this.index, end === -1 ? undefined : end);
     this.index = end === -1 ? this.pattern.length : end + 2;
-    return [...text].map((char) => this.literal(char.codePointAt(0) as number)).join('');
+    return [...text]
+      .map((char) => {
+        const point = char.codePointAt(0) as number;
+        return inClass ? this.classRange(point, point, false) : this.literal(point);
+      })
+      .join('');
   }
 
   /** Translates `\p{Name}`, `\pL`, or their negations, after the `p` or `P`. */
@@ -580,21 +607,21 @@ class Translator {
     const start = this.classCharacter();
     if (typeof start === 'string') return start;
     const isRange = this.pattern[this.index] === '-' && !/^-(?:\]|&&)/.test(this.rest());
-    if (!isRange) return this.classRange(start, start);
+    if (!isRange) return this.classRange(start, start, false);
     this.index++;
     // A range that the pattern ends before its end character is illegal, as `[a-` is.
     if (this.index >= this.pattern.length) this.fail('Illegal character range');
     const end = this.classCharacter();
     if (typeof end === 'string' || end < start) this.fail('Illegal character range', this.index - 1);
-    return this.classRange(start, end);
+    return this.classRange(start, end, true);
   }
 
   /** A range inside a class, with the other case of its ASCII letters while case is ignored for ASCII only. */
-  private classRange(start: number, end: number): string {
+  private classRange(start: number, end: number, isRange: boolean): string {
     this.searchCodePoints ||=
       end > 0xff_ff ||
       (start <= 0xdf_ff && end >= 0xd8_00) ||
-      (start === end ? this.unicodeCasePredicate(start) : foldsUnicodeCase(this.current()));
+      (isRange ? foldsUnicodeCase(this.current()) : this.singleClassCharacterFolds(start));
     const ranges = [rangeText(start, end)];
     for (const [low, high] of [
       [0x61, 0x7a],
@@ -607,6 +634,11 @@ class Translator {
     return ranges.join('');
   }
 
+  private singleClassCharacterFolds(point: number): boolean {
+    // Pattern's 256-bit class handles most Latin-1 literals, but case equivalents outside Latin-1 require a predicate.
+    return (point >= 256 || 'ÿµIiSsKkÅå'.includes(String.fromCodePoint(point))) && this.unicodeCasePredicate(point);
+  }
+
   /** The character at the cursor inside a class, or the translation of an escape that stands for a set. */
   private classCharacter(): number | string {
     const point = this.pattern.codePointAt(this.index) as number;
@@ -616,7 +648,8 @@ class Translator {
     }
     this.index++;
     const char = this.pattern[this.index] as string;
-    if (ESCAPED_CLASSES[char] !== undefined || char === 'p' || char === 'P' || char === 'Q') return this.classEscape();
+    if (ESCAPED_CLASSES[char] !== undefined || char === 'p' || char === 'P' || char === 'Q')
+      return this.classEscape(true);
     this.index++;
     const escaped = this.escapedCharacter(char);
     if (escaped === undefined) this.fail(`Illegal or unsupported escape sequence \\${char}`);

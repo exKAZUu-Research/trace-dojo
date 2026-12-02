@@ -7250,6 +7250,19 @@ test('advances zero-width regex matches by UTF-16 offsets', () => {
   });
 });
 
+test('uses the JVM search stride for Unicode-case literals and character classes', () => {
+  const source = `fun main() {
+    val alternatives = listOf("END", "ÉTÉ", "ß", "[a]", "[ab]", "[é]", "(?i:END)", "[0-0]", "A", "[K]", "A0?", "END?", "\\\\x45ND")
+    for (alt in alternatives) {
+        println(Regex("(?iu)(?<!.)|" + alt).findAll("🙂🙂").map { it.range.first }.toList())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[0, 1, 3]\n'.repeat(7) + '[0, 1]\n'.repeat(5) + '[0, 1, 3]\n',
+  });
+});
+
 test.each(['regex.containsMatchIn(input)', 'regex.replace(input, "x")'])(
   'charges backtracking to the execution budget for %s',
   (expression) => {
