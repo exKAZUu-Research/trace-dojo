@@ -10810,6 +10810,23 @@ impl<T> PartialEq for Record<T> {
   });
 });
 
+test('generic operator bounds can return a named static type independently of the operand', () => {
+  const program = `use std::ops::Neg;
+struct Wrap<'a>(&'a str);
+struct Input(String);
+impl<'a> Neg for &'a Input {
+    type Output = Wrap<'static>;
+    fn neg(self) -> Self::Output { Wrap("fixed") }
+}
+fn label<'a, T>(value: &'a T) -> Wrap<'static> where &'a T: Neg<Output = Wrap<'static>> { -value }
+fn main() {
+    let result;
+    { let input = Input(String::from("short")); result = label(&input); }
+    println!("{}", result.0);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'fixed\n' });
+});
+
 test('an overloaded unary operator preserves the lifetime of its returned borrow', () => {
   const program = `use std::ops::Neg;
 struct Wrap(String);

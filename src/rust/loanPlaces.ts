@@ -78,7 +78,7 @@ export function relateOperatorOperands(
   result: Layout
 ): void {
   if (isNone(result)) return;
-  const chosen = operator && userOperatorSignature(solver, operator);
+  const chosen = operator && (boundOperatorSignature(operator) ?? userOperatorSignature(solver, operator));
   const { outlives, fresh, staticRegion } = regions;
   if (chosen) {
     const signature = new SignatureInstance(chosen.fn, chosen.typeArgs, fresh, outlives, staticRegion);
@@ -90,10 +90,17 @@ export function relateOperatorOperands(
   const relateOperand: Outlives = (source, output) => {
     if (output !== staticOutput) outlives(source, output);
   };
-  const callBorrows = [operator?.callBorrows?.left, operator?.callBorrows?.right];
-  for (const [index, input] of inputs.entries()) {
-    relate(relateOperand, callBorrows[index] ? derefLayout(input) : input, result);
-  }
+  for (const input of inputs) relate(relateOperand, input, result);
+}
+
+function boundOperatorSignature(operator: OperatorRes): { fn: FnDef; typeArgs: Type[] } | undefined {
+  const bound = operator.boundSignature;
+  if (!bound) return undefined;
+  const { params, inputs, output } = bound;
+  return {
+    fn: { ...operator.fn, params, paramTypes: inputs, ret: output, trait: undefined, selfMode: undefined },
+    typeArgs: params.map((param) => ({ kind: 'param', param })),
+  };
 }
 
 function userOperatorSignature(

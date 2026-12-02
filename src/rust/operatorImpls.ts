@@ -1,7 +1,6 @@
 import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { projectionOf } from './assocTypes';
 import type { Expr, Span } from './ast';
-import { lifetimeNames } from './boundLifetimes';
 import type { Checker } from './checker';
 import { deepNormalize, normalize } from './infer';
 import { compileError } from './items';
@@ -155,10 +154,11 @@ export function overloadedOperator(
   c.annotations.operators.set(expr, {
     fn: trait.methods.get(method)!,
     typeArgs: [self, ...args],
-    callBorrows: assumption &&
+    boundSignature: assumption &&
       output && {
-        left: borrowEndsAtCall(assumption.type, assumption.bound, output),
-        right: borrowEndsAtCall(assumption.bound.args[0], assumption.bound, output),
+        params: [...c.body.typeParams.values()],
+        inputs: [assumption.type, ...assumption.bound.args],
+        output,
       },
   });
   return output ?? (trait.assocTypes.has('Output') ? projectionOf(trait, 'Output', self, args) : UNIT);
@@ -168,16 +168,6 @@ function operatorAssumption(c: Checker, self: Type, requested: TraitRef): { type
   const own = self.kind === 'param' ? self.param.bounds.map((bound) => ({ type: self, bound })) : [];
   return [...own, ...c.solver.assumptions].find(
     ({ type, bound }) => sameType(type, self) && sameTraitInputs(bound, requested) && bound.assoc?.has('Output')
-  );
-}
-
-/** A borrow quantified by the operator bound can end at the call if its output does not mention that lifetime. */
-function borrowEndsAtCall(type: Type | undefined, bound: TraitRef, output: Type): boolean {
-  return (
-    type?.kind === 'ref' &&
-    !!type.lifetime &&
-    !!bound.boundLifetimes?.includes(type.lifetime) &&
-    !lifetimeNames(output).includes(type.lifetime)
   );
 }
 

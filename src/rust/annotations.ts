@@ -114,7 +114,7 @@ export interface ClosureInfo {
 export interface OperatorRes {
   fn: FnDef;
   typeArgs: Type[];
-  callBorrows?: { left: boolean; right: boolean };
+  boundSignature?: { params: TypeParam[]; inputs: Type[]; output: Type };
 }
 
 /** What the type checker learned about a function body, which the borrow checker and the compiler read. */
