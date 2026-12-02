@@ -105,7 +105,7 @@ class IntervalState {
       return true;
     }
     if (name === 'f') {
-      this.relative.us = Math.round(toFloat(value) * 1_000_000);
+      this.relative.us = Math.trunc(toFloat(value) * 1_000_000);
       return true;
     }
     if (name === 'y' || name === 'm' || name === 'd' || name === 'h' || name === 'i' || name === 's') {
@@ -245,7 +245,7 @@ function intervalFields(object: PhpObject | IntervalCopy): IntervalFields {
     h: int('h'),
     i: int('i'),
     s: int('s'),
-    us: Math.round(toFloat(read('f')) * 1_000_000),
+    us: Math.trunc(toFloat(read('f')) * 1_000_000),
     invert: int('invert') !== 0,
   };
 }
