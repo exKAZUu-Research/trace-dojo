@@ -385,6 +385,11 @@ function* expandBraces(pattern: string): Generator<string> {
 
 /** The paths that a pattern matches, walking the directories that its names match one at a time. */
 function globMatches(pattern: string, escapes: boolean): string[] {
+  if (escapes)
+    pattern = pattern.replaceAll(
+      /(\\+)\//g,
+      (_, slashes: string) => `${slashes.slice(0, slashes.length & 1 ? -1 : undefined)}/`
+    );
   const names = pattern.split('/').filter((name) => name !== '');
   let prefixes = [pattern.startsWith('/') ? '/' : ''];
   for (const name of names) {
