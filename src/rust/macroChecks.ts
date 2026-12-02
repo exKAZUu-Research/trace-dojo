@@ -137,13 +137,13 @@ function acceptsFragment(root: Node, fragment: string): boolean {
   return !!type && (PATH_TYPES.has(type.type) || (type.type === 'function_type' && !!type.childForFieldName('trait')));
 }
 
-function singleMacroPattern(root: Node): Node | undefined {
+export function singleMacroPattern(root: Node, allowGuard = false): Node | undefined {
   const match = root.descendantsOfType('match_expression')[0];
   const arms = match?.childForFieldName('body')?.namedChildren.filter((child) => child.type === 'match_arm');
   if (arms?.length !== 1) return undefined;
   const arm = arms[0];
   const pattern = arm.childForFieldName('pattern');
-  if (!pattern || pattern.childForFieldName('condition')) return undefined;
+  if (!pattern || (!allowGuard && pattern.childForFieldName('condition'))) return undefined;
   const value = arm.childForFieldName('value');
   return arm.namedChildren.every((child) => child.id === pattern.id || child.id === value?.id || isComment(child))
     ? pattern

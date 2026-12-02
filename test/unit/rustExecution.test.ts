@@ -9940,6 +9940,15 @@ fn main() { println!("{}", read!(n, n == 1)); }`;
   expect(executeProgram('rust', caller)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
 });
 
+test('matches! rejects match arms and arm attributes in the pattern argument', () => {
+  for (const pattern of ['_ if true => (), 0', '#[cfg(any())] _ if true']) {
+    expect(executeProgram('rust', rustMain(`println!("{}", matches!(7, ${pattern}));`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('matches! の書き方に誤り') })],
+    });
+  }
+});
+
 test('macro guards accept caller-written bindings, named constants and ordinary guard expressions', () => {
   const program = `const ONE: i32 = 1;
 macro_rules! read { ($p:pat, $result:expr) => {

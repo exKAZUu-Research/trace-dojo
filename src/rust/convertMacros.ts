@@ -14,6 +14,7 @@ import {
   macroInvocationOf,
   macroPath,
   missingMacro,
+  singleMacroPattern,
 } from './macroChecks';
 import { expansionText } from './macroExpansions';
 import { expand, MacroError, tokensOf } from './macroRules';
@@ -449,9 +450,8 @@ export abstract class MacroConverter extends MacroScopeConverter {
       this.expansionRows.convertingFrom(
         tree,
         (root) => {
-          const arm = root.descendantsOfType('match_arm')[0];
-          if (!arm) syntaxError(span, 'matches! の書き方に誤りがあります。');
-          const matchPattern = this.field(arm, 'pattern');
+          const matchPattern = singleMacroPattern(root, true);
+          if (!matchPattern) syntaxError(span, 'matches! の書き方に誤りがあります。');
           const condition = matchPattern.childForFieldName('condition');
           return {
             pattern: this.matchPattern(matchPattern),
