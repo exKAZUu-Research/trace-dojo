@@ -564,7 +564,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const property = this.topLevelPlainProperty(name);
     if (property) return this.readTopLevelProperty(context, property, row);
     const imported = this.file.importedEnumEntries.get(name);
-    if (imported) return this.readEnumEntry(imported.owner, imported.entry);
+    if (imported) {
+      this.checkNestedAccessible(scope, imported.owner, row);
+      return this.readEnumEntry(imported.owner, imported.entry);
+    }
     const cls = this.findClass(scope, name);
     if (cls) this.checkNestedAccessible(scope, cls, row);
     const value = cls && this.classAsValue(cls, row);

@@ -868,6 +868,13 @@ fun main() { println(READY) }`;
     expect(executeProgram('kotlin', source.replace('enum class', 'private enum class'))).toMatchObject({
       kind: 'compileError',
     });
+    const inside = `${import_}
+class Owner {
+    private enum class Status { READY }
+    fun status() = READY.name
+}
+fun main() { println(Owner().status()) }`;
+    expect(executeProgram('kotlin', inside)).toMatchObject({ kind: 'executed', stdout: 'READY\n' });
   }
 );
 

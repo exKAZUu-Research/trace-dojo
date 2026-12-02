@@ -404,7 +404,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const owner = this.packages.has(name) ? undefined : this.findQualifiedClass(path);
         if (owner) {
           if (owner.isObject) this.error(row, `object ${owner.name} からは、* で import できません。`);
-          if (owner.kind === 'enum') this.checkNestedAccessible(undefined, owner, row);
           this.importClassMembers(context, owner);
           continue;
         }
@@ -475,7 +474,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       return;
     }
     if (owner?.kind === 'enum' && owner.enumEntries.some((entry) => entry.name === original)) {
-      this.checkNestedAccessible(undefined, owner, row);
       context.importedEnumEntries.set(name, { owner, entry: original });
       return;
     }
