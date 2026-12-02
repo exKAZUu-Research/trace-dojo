@@ -6549,6 +6549,11 @@ test('panic lints recognize named array and record patterns whose fields are all
       '({ let base = Point { x: 0, y: 2 }; Point { x: 1, ..base } })',
       '({ let base = Point { x: 0, y: 3 }; Point { x: 1, ..base } })',
     ],
+    [
+      '#[derive(PartialEq, Eq)] enum Token { Value { x: i32 }, End } const VALUE: Token = Token::Value { x: 1 };',
+      '(Token::Value { x: 1 })',
+      '(Token::Value { x: 2 })',
+    ],
   ]) {
     const arm = 'VALUE if { return; } => {}, _ => { let a = [0]; let _n = a[1]; }';
     expect(executeProgram('rust', rustMain(`match ${input} { ${arm} }`, items)).kind).toBe('executed');

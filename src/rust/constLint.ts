@@ -379,7 +379,6 @@ export class ConstLint {
     res: Extract<PathRes, { kind: 'ctor' }>,
     fields: Iterable<readonly [string, Known | undefined]>
   ): Aggregate {
-    if (!this.patternEvaluation && res.def.kind === 'enum') return aggregate([], `v${res.variant}`);
     const map = new Map(fields);
     const variant = res.def.variants[res.variant];
     return aggregate(
@@ -480,6 +479,7 @@ export class ConstLint {
       expr.kind === 'call' && expr.callee.kind === 'path' ? this.annotations.paths.get(expr.callee) : undefined;
     if (expr.kind === 'call' && res?.kind === 'ctor') {
       const fields = expr.args.map((arg, index) => [String(index), this.expr(arg)] as const);
+      if (!this.patternEvaluation && res.def.kind === 'enum') return aggregate([], `v${res.variant}`);
       return this.construct(res, fields);
     }
     const message = expr.kind === 'macro' ? assertionMessage(expr.macro) : [];
