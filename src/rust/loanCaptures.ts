@@ -1,6 +1,6 @@
 import type { Annotations, LocalVar } from './annotations';
 import type { Expr, Pattern } from './ast';
-import { forEachDirect, patternBindingParts } from './astWalk';
+import { forEachDirect, ignoresUnionField, patternBindingParts } from './astWalk';
 import { normalize } from './infer';
 import { derefProjection, isReference } from './loanPlaces';
 import { derefSteps, typeAfter } from './regions';
@@ -166,14 +166,17 @@ function builtinDeref(type: Type | undefined, step: DerefKind): boolean {
 
 export function projectedBindings(
   pattern: Pattern,
-  annotations: Annotations
+  annotations: Annotations,
+  preserveChoices = false
 ): ReturnType<typeof patternBindingParts> | undefined {
   if (pattern.kind === 'wild') return [];
   const aggregate = pattern.kind === 'tuple' || pattern.kind === 'struct' || pattern.kind === 'tupleStruct';
-  return aggregate && canProjectPattern(pattern, annotations) ? patternBindingParts(pattern, annotations) : undefined;
+  return aggregate && canProjectPattern(pattern, annotations, preserveChoices)
+    ? patternBindingParts(pattern, annotations)
+    : undefined;
 }
 
-function canProjectPattern(pattern: Pattern, annotations: Annotations): boolean {
+function canProjectPattern(pattern: Pattern, annotations: Annotations, preserveChoices: boolean): boolean {
   switch (pattern.kind) {
     case 'binding': {
       return !pattern.sub && !annotations.paths.has(pattern);
@@ -182,15 +185,18 @@ function canProjectPattern(pattern: Pattern, annotations: Annotations): boolean 
       return true;
     }
     case 'tuple': {
-      return pattern.elems.every((part) => canProjectPattern(part, annotations));
+      return pattern.elems.every((part) => canProjectPattern(part, annotations, preserveChoices));
     }
     case 'tupleStruct':
     case 'struct': {
       const type = pattern.ty && normalize(shallow(pattern.ty));
       if (type?.kind !== 'adt' || type.def.kind !== 'struct') return false;
-      if (type.def.isUnion) return pattern.kind === 'struct' && pattern.fields[0]?.pattern.kind === 'wild';
+      if (type.def.isUnion && pattern.kind === 'struct') {
+        const field = pattern.fields[0].pattern;
+        return preserveChoices ? field.kind === 'wild' : ignoresUnionField(field);
+      }
       const fields = pattern.kind === 'struct' ? pattern.fields.map((field) => field.pattern) : pattern.elems;
-      return fields.every((part) => canProjectPattern(part, annotations));
+      return fields.every((part) => canProjectPattern(part, annotations, preserveChoices));
     }
     default: {
       return false;

@@ -1,6 +1,6 @@
 import type { LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern, Span } from './ast';
-import { patternBindingParts, patternBindings } from './astWalk';
+import { ignoresUnionField, patternBindingParts, patternBindings } from './astWalk';
 import type { Checker } from './checker';
 import { checkConstPattern, pathPattern, patternBindingRes } from './checkerConstPatterns';
 import { resolveStructPath, resolveValuePath } from './checkerPaths';
@@ -593,7 +593,7 @@ function checkUnionPattern(c: Checker, pattern: Extract<Pattern, { kind: 'struct
     compileError(pattern.span, '共用体のパターンにはフィールドを一つだけ書いてください。');
   if (pattern.rest) compileError(pattern.span, '共用体のパターンには .. を書けません。');
   const field = pattern.fields[0];
-  if (field.pattern.kind === 'wild') return;
+  if (ignoresUnionField(field.pattern)) return;
   c.requireUnsafe(field.span, '共用体のフィールドを読むこと');
   if (patternBindingParts(field.pattern, c.annotations).some(({ local }) => local.patternRef || local.mode !== 'move'))
     compileError(field.span, '共用体のフィールドをパターンで参照として束縛することは、この採点環境では使えません。');

@@ -1,6 +1,6 @@
 import type { LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern } from './ast';
-import { patternBindingParts } from './astWalk';
+import { ignoresUnionField, patternBindingParts } from './astWalk';
 import type { Compiler } from './compiler';
 import { copyForType, derefAll, isPlaceExpr, isRefType, stripRefs } from './compilerCommon';
 import { compileUnionFields } from './compilerPlaces';
@@ -158,7 +158,7 @@ function probeBindings(
 }
 
 function compileProbe(c: Compiler, pattern: Pattern): PatternProbe {
-  if (projectedBindings(pattern, c.annotations)?.length === 0) return () => true;
+  if (projectedBindings(pattern, c.annotations, true)?.length === 0) return () => true;
   const type = resolve(pattern.ty ?? { kind: 'tuple', elems: [] }, true);
   switch (pattern.kind) {
     case 'wild': {
@@ -389,7 +389,7 @@ function unionMatcher(
   res: Extract<PathRes, { kind: 'ctor' }>
 ): PatternProbe {
   const field = pattern.fields[0];
-  if (field.pattern.kind === 'wild') return () => true;
+  if (ignoresUnionField(field.pattern)) return compileProbe(c, field.pattern);
   const [[index, sub]] = fieldMatchers(c, pattern, res);
   const types = compileUnionFields(res.def, res.typeArgs);
   return (frame, value, _place, bindings) => {
