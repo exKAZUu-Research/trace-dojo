@@ -6451,3 +6451,17 @@ test('iterates files with SplFileObject as its flags make PHP read lines', () =>
 SplFileObject::__construct(none.txt): Failed to open stream: No such file or directory`,
   });
 });
+
+test('tracks the current value of a delegated generator', () => {
+  const program = String.raw`<?php
+    class T { function __construct(public $n) {} function __destruct() { echo "~$this->n;"; } }
+    function inner() { yield new T(1); yield new T(2); }
+    function outer($source) { try { yield from $source; } finally { echo "outer;"; } }
+    $source = inner(); $generator = outer($source);
+    $generator->current(); $source->next(); echo "advanced;";
+    unset($generator); echo "closed;"; unset($source); echo "end;";`;
+  expect(executeProgram('php', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '~1;advanced;outer;closed;~2;end;',
+  });
+});

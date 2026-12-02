@@ -15,10 +15,10 @@ type GeneratorStatus = 'created' | 'suspended' | 'running' | 'finished';
 /** The state of a Generator object: the frame of its function's call and where the body stopped. */
 export class GeneratorState {
   status: GeneratorStatus = 'created';
-  key: Value = null;
-  value: Value | Ref = null;
-  private delegatedValue = false;
-  private releasingDelegated = false;
+  private keyValue: Value = null;
+  private valueSlot: Value | Ref = null;
+  private sourceGenerator?: PhpObject;
+  private previousSource?: PhpObject;
   /** The value the body returned, once it returned rather than threw. */
   returned?: { v: Value };
   private readonly exec: ExecState;
@@ -45,6 +45,16 @@ export class GeneratorState {
     // A generator that may stop inside `finally` has cleanup to run when PHP destroys it, as a destructor does.
     this.hasFinally = body.some(containsFinally);
     if (this.hasFinally) rt().destructibles++;
+  }
+
+  get key(): Value {
+    const source = this.sourceGenerator?.internal as GeneratorState | undefined;
+    return source ? (source.isFinished() ? null : source.key) : this.keyValue;
+  }
+
+  get value(): Value | Ref {
+    const source = this.sourceGenerator?.internal as GeneratorState | undefined;
+    return source ? source.value : this.valueSlot;
   }
 
   isFinished(): boolean {
@@ -99,8 +109,8 @@ export class GeneratorState {
     if (this.value instanceof Ref) return this.value;
     const ref = Ref.temporary(this.value);
     ref.rc++;
-    this.value = ref;
-    this.delegatedValue = false;
+    this.valueSlot = ref;
+    this.sourceGenerator = undefined;
     nativeOwnershipChanged(this.object);
     return ref;
   }
@@ -155,6 +165,12 @@ export class GeneratorState {
   resume(resumption?: Resumption): void {
     if (this.status === 'running') throwError('Error', 'Cannot resume an already running generator');
     if (this.status === 'finished') return;
+    const previousSource = this.previousSource;
+    this.previousSource = undefined;
+    if (previousSource) {
+      nativeOwnershipChanged(this.object);
+      rt().release([previousSource]);
+    }
     this.atFirstYield = false;
     this.status = 'running';
     nativeOwnershipChanged(this.object);
@@ -185,7 +201,8 @@ export class GeneratorState {
 
   /** The values the generator holds, which garbage collection reaches through the Generator object. */
   held(): unknown[] {
-    const values: unknown[] = this.releasingDelegated ? [this.key] : [this.key, this.value];
+    const values: unknown[] = this.sourceGenerator ? [this.sourceGenerator] : [this.keyValue, this.valueSlot];
+    if (this.previousSource) values.push(this.previousSource);
     if (this.returned) values.push(this.returned.v);
     // A running generator's frame is among the running frames, which hold its values themselves.
     if (this.status === 'running' || (this.status === 'finished' && !this.destroyed)) return values;
@@ -203,8 +220,7 @@ export class GeneratorState {
   beforeRelease(): boolean {
     if (this.status === 'finished' || this.status === 'running') return false;
     const runsFinally = this.status === 'suspended' && this.insideFinally();
-    this.releasingDelegated = this.delegatedValue;
-    if (this.releasingDelegated && this.value instanceof Ref) this.value.rc--;
+    this.sourceGenerator = undefined;
     this.markFinished();
     this.destroyed = !runsFinally;
     nativeOwnershipChanged(this.object);
@@ -231,25 +247,28 @@ export class GeneratorState {
   }
 
   private accept(request: YieldRequest): void {
-    const previous = [this.key, this.value];
+    const previous = this.sourceGenerator ? [this.sourceGenerator] : [this.keyValue, this.valueSlot];
     if (request.key === undefined) {
       this.largestKey++;
-      this.key = this.largestKey;
+      this.keyValue = this.largestKey;
     } else {
-      this.key = request.key;
+      this.keyValue = request.key;
       if (!request.delegated && typeof request.key === 'bigint' && request.key > this.largestKey)
         this.largestKey = request.key;
     }
-    if (request.value instanceof Ref) request.value.rc++;
-    if (!this.releasingDelegated && this.value instanceof Ref) this.value.rc--;
-    this.value = request.value;
-    this.delegatedValue = request.fromGenerator === true;
+    if (!request.sourceGenerator && request.value instanceof Ref) request.value.rc++;
+    if (!this.sourceGenerator && this.valueSlot instanceof Ref) this.valueSlot.rc--;
+    this.previousSource =
+      request.sourceGenerator && request.sourceGenerator !== this.sourceGenerator ? this.sourceGenerator : undefined;
+    this.sourceGenerator = request.sourceGenerator;
+    this.valueSlot = request.sourceGenerator ? null : request.value;
     this.hasYielded = true;
+    nativeOwnershipChanged(this.object);
     rt().release(previous);
   }
 
   close(): void {
-    if (!this.releasingDelegated && this.value instanceof Ref) this.value.rc--;
+    if (!this.sourceGenerator && this.valueSlot instanceof Ref) this.valueSlot.rc--;
   }
 
   /** Destroys the generator as PHP's shutdown destroys the objects that remain. */
@@ -264,6 +283,12 @@ export class GeneratorState {
   }
 
   private finish(returned?: { v: Value }, failure?: unknown): void {
+    const last = this.value;
+    if (this.sourceGenerator) {
+      if (last instanceof Ref) last.rc++;
+      this.valueSlot = last;
+      this.sourceGenerator = undefined;
+    }
     this.markFinished();
     this.returned = returned;
     nativeOwnershipChanged(this.object);

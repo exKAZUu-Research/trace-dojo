@@ -21,7 +21,7 @@ export interface YieldRequest {
   value: Value | Ref;
   /** Whether the value comes from `yield from`, whose keys leave the generator's own numbering alone. */
   delegated?: boolean;
-  fromGenerator?: boolean;
+  sourceGenerator?: PhpObject;
 }
 
 /** The evaluation of a generator's statement part that may suspend at a `yield` and resume with the sent value. */
@@ -391,7 +391,7 @@ function* yieldFromSteps(e: Extract<Expr, { k: 'yieldFrom' }>): Steps<Value> {
     return null;
   }
   if (subject instanceof PhpObject && subject.internal instanceof GeneratorState)
-    return yield* delegateSteps(subject.internal, e.row);
+    return yield* delegateSteps(subject, e.row);
   if (subject instanceof PhpObject && !subject.isResource) {
     const traversable = runtime.classes.get('traversable') as PhpClass;
     if (subject.cls.isSubclassOf(traversable)) return yield* traverseSteps(subject);
@@ -401,14 +401,15 @@ function* yieldFromSteps(e: Extract<Expr, { k: 'yieldFrom' }>): Steps<Value> {
 
 const ABORTED_DELEGATE = 'Generator passed to yield from was aborted without proper return and is unable to continue';
 
-function* delegateSteps(inner: GeneratorState, row: number): Steps<Value> {
+function* delegateSteps(subject: PhpObject, row: number): Steps<Value> {
+  const inner = subject.internal as GeneratorState;
   if (inner.status === 'running') throwError('Error', 'Impossible to yield from the Generator being currently run');
   if (inner.status === 'finished') throwError('Error', ABORTED_DELEGATE);
   inner.ensureInitialized();
   while (!inner.isFinished()) {
     let sent: Value;
     try {
-      sent = yield { key: inner.key, value: inner.value, delegated: true, fromGenerator: true };
+      sent = yield { key: inner.key, value: inner.value, delegated: true, sourceGenerator: subject };
     } catch (error) {
       if (!(error instanceof PhpThrow)) throw error;
       rt().row = row;
