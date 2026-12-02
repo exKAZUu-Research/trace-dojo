@@ -8,7 +8,7 @@ import { setIniZone } from './dateSupport';
 import { knownZoneId } from './dateZone';
 import { throwError, warn } from './errors';
 import { defineAlias, defineConstant, defineFunction } from './native';
-import { toStr } from './operators';
+import { toInt, toStr } from './operators';
 import { rt, type Runtime, SCRIPT_PATH } from './runtime';
 import { UnsupportedFeatureError } from './unsupported';
 import { PhpArray, type Value } from './values';
@@ -397,9 +397,8 @@ defineFunction('password_hash(string $password, string|int|null $algo, array $op
   }
   const options = (args[2] as PhpArray | undefined) ?? new PhpArray();
   const costOption = options.get('cost');
-  const cost = costOption === undefined ? DEFAULT_COST : Number(costOption);
-  if (!Number.isInteger(cost) || cost < 4 || cost > 31)
-    throwError('ValueError', `Invalid bcrypt cost parameter specified: ${toStr(costOption ?? null)}`);
+  const cost = costOption === undefined ? DEFAULT_COST : Number(toInt(costOption));
+  if (cost < 4 || cost > 31) throwError('ValueError', `Invalid bcrypt cost parameter specified: ${cost}`);
   if (options.get('salt') !== undefined)
     warn('password_hash(): The "salt" option has been ignored, since providing a custom salt is no longer supported');
   if (password.includes('\0')) throwError('ValueError', 'Bcrypt password must not contain null character');
@@ -435,5 +434,5 @@ defineFunction('password_needs_rehash(string $hash, string|int|null $algo, array
   const match = BCRYPT_HASH.exec(args[0] as string);
   if (!isBcrypt(args[1]) || !match) return true;
   const cost = (args[2] as PhpArray | undefined)?.get('cost');
-  return Number(match[1]) !== (cost === undefined ? DEFAULT_COST : Number(cost));
+  return Number(match[1]) !== (cost === undefined ? DEFAULT_COST : Number(toInt(cost)));
 });
