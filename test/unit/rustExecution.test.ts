@@ -11734,6 +11734,28 @@ test('write to a byte vector keeps the written prefix when formatting panics', (
   });
 });
 
+test('write to a guarded String preserves earlier chunks when custom formatting panics', () => {
+  const program = rustMain(
+    'let report = Report(RefCell::new(String::from("start "))); let _ = writeln!(report.0.borrow_mut(), "prefix {}", Fail);',
+    `use std::cell::RefCell;
+     use std::fmt::{self, Write};
+     struct Report(RefCell<String>);
+     impl Drop for Report { fn drop(&mut self) { println!("[{}]", self.0.get_mut()); } }
+     struct Fail;
+     impl fmt::Display for Fail {
+         fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+             out.write_str("inside")?;
+             panic!("format failed");
+         }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '[start prefix inside]\n',
+    uncaughtException: expect.stringContaining('format failed'),
+  });
+});
+
 test('standard stream locks enforce their Send and Sync bounds', () => {
   const items = 'fn send<T: Send>(_: T) {} fn sync<T: Sync>(_: &T) {}';
   for (const stream of ['stdin', 'stdout', 'stderr']) {

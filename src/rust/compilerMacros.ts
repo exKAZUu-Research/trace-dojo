@@ -13,7 +13,7 @@ import { appendByteValues, writeTarget, writeToStream, writtenType } from './nat
 import { sizeOf } from './natives/layout';
 import { dynHeld } from './natives/strings';
 import { cloneValue, valuesEqual, withPartialClone } from './ops';
-import { FmtFailure, type Frame, RustPanic, UnsupportedAtRun, writtenText } from './runtime';
+import { FmtFailure, type Frame, isProgramPanic, RustPanic, UnsupportedAtRun, writtenText } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { outputStream, resolve, shallow, type Type, typeToString } from './types';
 import { utf8Bytes, utf8Length } from './utf8';
@@ -293,13 +293,21 @@ function writeString(
 function writeIntoString(program: Program, p: Place, format: FormatEval, frame: Frame, newline: string): Value {
   const before = textOf(p);
   const growth = new StringGrowth(stringCapacity(p), stringByteLength(p));
-  const { text, failed } = formatPartly(format, frame, (chunk) => growth.write(chunk));
-  const suffix = failed ? '' : newline;
-  growth.write(suffix);
-  const written = text + suffix;
-  frame.runtime.allocateString(before.length + written.length, written.length);
-  growth.store(p, before + written);
-  return writeResult(program, failed);
+  let written = '';
+  const append = (chunk: string): void => {
+    frame.runtime.allocateString(before.length + written.length + chunk.length, chunk.length);
+    growth.write(chunk);
+    written += chunk;
+  };
+  try {
+    const { failed } = formatPartly(format, frame, append);
+    if (!failed && newline) append(newline);
+    growth.store(p, before + written);
+    return writeResult(program, failed);
+  } catch (error) {
+    if (isProgramPanic(error) && written) growth.store(p, before + written);
+    throw error;
+  }
 }
 
 /**
