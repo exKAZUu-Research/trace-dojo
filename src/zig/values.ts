@@ -151,6 +151,14 @@ export function markConstantStorage(storage: Slots, type?: Type): void {
   for (const value of storage.slots) markConstantValue(value, child);
 }
 
+/**
+ * Faults on an access outside a storage's slots, which pointer arithmetic can reach; an address there is valid until it
+ * is accessed. Zero-sized storage has no slots to be outside of.
+ */
+function requireAllocated(target: Slots, index: number): void {
+  if (index < 0 || (index >= target.slots.length && !zeroArrayValues.has(target.slots))) throw new MemoryFault();
+}
+
 export function isConstantStorage(storage: Slots): boolean {
   return immutableStorage.has(storage.slots);
 }
@@ -306,6 +314,7 @@ export class Pointer {
   ) {}
 
   load(): Value {
+    requireAllocated(this.target, this.index);
     return this.target.slots[this.index];
   }
 
@@ -641,6 +650,7 @@ export function storeInto(target: Slots, index: number, value: Value): void {
 // code-gauge-allow functionNcss -- Handles aggregate assignment and retained payloads at the storage boundary.
 function storeSnapshotInto(target: Slots, index: number, value: Value): void {
   if (immutableStorage.has(target.slots)) throw new MemoryFault();
+  requireAllocated(target, index);
   value = valueWithRetainedPayload(target, index, value);
   if (storageLocations.has(target.slots)) {
     target.slots[index] = value;

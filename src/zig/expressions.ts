@@ -867,13 +867,7 @@ export abstract class ExpressionCompiler extends SemaBase {
           return value;
         }
       );
-      const result = this.dereferenced(single, span, load);
-      const place = result.place;
-      if (!place || staticResultOf(result) || sizeOf(type.child) === 0) return result;
-      // Arithmetic can move a C pointer outside its allocation: an access there faults, as indexing through it does,
-      // while taking the address (as at a buffer's end) does not access it.
-      const locate = (frame: Frame): Pointer => withinAllocation(place.locate(frame));
-      return { ...result, eval: (frame) => locate(frame).load(), place: { ...place, locate } };
+      return this.dereferenced(single, span, load);
     }
     if (type.kind !== 'pointer' || type.size !== 'one') {
       if (type.kind === 'pointer' && type.size === 'many')
@@ -2760,10 +2754,4 @@ export { Constant, CONST_U8_SLICE, NativeFn };
 /** The type an operand compared with a value of `type` takes: the tag type for a tagged union. */
 function unionTag(type: Type): Type {
   return type.kind === 'union' && type.tagType ? type.tagType : type;
-}
-
-function withinAllocation(pointer: Pointer): Pointer {
-  const physical = !zeroArrayElement(pointer.target as ZArray);
-  if (pointer.index < 0 || (physical && pointer.index >= pointer.target.slots.length)) throw new MemoryFault();
-  return pointer;
 }
