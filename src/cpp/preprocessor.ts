@@ -132,33 +132,41 @@ class Preprocessor {
     for (const [index, line] of lines.entries()) {
       this.row = line.row;
       this.budget.spend(Math.ceil((line.text.length + 1) / 64));
-      // A line left out keeps the block comment that goes on across it, so that the lines kept around it stay in or out
-      // of the comment as written.
       const continuationRows = '\n'.repeat(line.rows - 1);
-      const blank = `${line.startsInComment ? '*/' : ''}${line.endsInComment ? '/*' : ''}${continuationRows}`;
       const directive = /^[ \t]*#[ \t]*([A-Za-z_]*)(.*)$/s.exec(line.code);
       try {
         if (directive && !line.startsInComment && line.rawContinuation === undefined) {
           const [, name, rest] = directive;
-          const kept = this.directive(name, rest.trim(), conditionals, isActive());
-          output.push(kept && isActive() ? line.text + continuationRows : blank);
+          const kept = this.directive(name, rest.trim(), conditionals, isActive()) && isActive();
+          if (!kept) this.rejectCommentLeftOpen(line);
+          output.push(kept ? line.text + continuationRows : continuationRows);
           continue;
         }
         if (!isActive()) {
-          output.push(blank);
+          this.rejectCommentLeftOpen(line);
+          output.push(continuationRows);
           continue;
         }
         output.push(this.expandLine(line, lines[index + 1]) + continuationRows);
       } catch (error) {
         if (!(error instanceof CompileError)) throw error;
         this.errors.push(...error.diagnostics);
-        output.push(blank);
+        output.push(continuationRows);
       }
     }
     const unterminated = conditionals.at(-1);
     if (unterminated) this.errors.push({ row: unterminated.row, message: '#if に対応する #endif がありません。' });
     if (this.errors.length > 0) throw new CompileError(this.errors.slice(0, 5));
     return output.join('\n');
+  }
+
+  /**
+   * Rejects a line left out of the output that opens a block comment going on past it, which the lines after it would
+   * no longer be in. A line left out that starts in a comment follows the line left out that opened it.
+   */
+  private rejectCommentLeftOpen(line: LogicalLine): void {
+    if (line.endsInComment && !line.startsInComment)
+      unsupported(this.row, 'プリプロセッサの指令の行や #if で除外される行から次の行へ続く /* */ コメント');
   }
 
   /** Handles a directive, telling whether its line stays for the compiler (an `#include`). */
@@ -531,22 +539,11 @@ function logicalLines(source: string): LogicalLine[] {
     const startsInComment = state.inComment;
     let text = physical[row];
     let rows = 1;
-    const join = (separator: string): void => {
-      text = `${text}${separator}${physical[row + rows]}`;
+    while (text.endsWith('\\') && row + rows < physical.length) {
+      text = `${text.slice(0, -1)}${physical[row + rows]}`;
       rows++;
-    };
-    let stripped: ReturnType<typeof stripComments>;
-    for (;;) {
-      while (text.endsWith('\\') && row + rows < physical.length) {
-        text = text.slice(0, -1);
-        join('');
-      }
-      stripped = stripComments(text, state);
-      // A block comment is white space inside a directive, which goes on to the line its comment closes on.
-      const isDirective = !startsInComment && /^[ \t]*#/.test(stripped.code);
-      if (!isDirective || !stripped.state.inComment || row + rows >= physical.length) break;
-      join(' ');
     }
+    const stripped = stripComments(text, state);
     state = stripped.state;
     // A line continued with backslashes keeps its rows: its text goes on the first, and the others stay empty.
     lines.push({

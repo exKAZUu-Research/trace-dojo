@@ -576,6 +576,7 @@ test.each([
   ['#define LOG(fmt, ...) std::printf(fmt __VA_OPT__(,) __VA_ARGS__)', 'LOG("%d", 1);'],
   ['#define CAT(a, b) a##b', 'int CAT(x, y) = 1;'],
   ['#if __has_include(<vector>)\n#endif', ''],
+  ['#define A 1 /* a comment that\n  continues */', 'return A;'],
 ])('rejects a narrowed preprocessor form: %s', (directives, body) => {
   expect(executeProgram('cpp', `#include <cstdio>\n${directives}\nint main() { ${body} }`)).toMatchObject({
     kind: 'compileError',

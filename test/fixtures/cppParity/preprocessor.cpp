@@ -29,22 +29,17 @@ int level = 1;
 int bad = 1;
 #endif
 #define SEPARATED 100'005  // digit separator
-#define COMMENTED 7 /* a comment that
-   continues */
-#if 0 /* disabled for now
-  because of a bug */
+#define COMMENTED 7 /* a comment */
+#if 0 /* disabled for now */
 int broken( {
-#define DISABLED /* open
-  close */
+#define DISABLED /* open close */
 #endif
 int traced(int a) {
   std::cout << __func__ << ' ' << __FUNCTION__ << ' ';
   return a;
 }
-#define SPLIT /* a comment
-  that ends here */ 3
-#define SPLIT_ADD(a, b) /* another
-  one */ ((a) + (b))
+#define SPLIT /* a comment */ 3
+#define SPLIT_ADD(a, b) /* another one */ ((a) + (b))
 int main() {
   int myVar = N;
   int arr[N] = {};
@@ -63,8 +58,7 @@ int main() {
   std::cout << "apple " << __APPLE__ << "\n";
 #endif
   std::cout << traced(4) << ' ' << __func__ << "\n";
-#if /* open
-  close */ 1
+#if /* open close */ 1
   std::cout << SPLIT << SPLIT_ADD(1, 2) << ' ' << __LINE__ << "\n";
 #endif
 }
