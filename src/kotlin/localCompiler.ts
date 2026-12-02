@@ -709,6 +709,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     try {
       if (symbol.isSuspend) suspendRun = this.compileLocalSuspendBody(functionScope, functionContext, decl, symbol);
       else run = this.compileLocalFunctionBody(functionScope, functionContext, decl, symbol);
+      this.validateOperatorResult(decl, symbol);
       // A local function has no slots besides its arguments that a call passes.
       if (run && functionContext.tailrec) run = restartingOnTailCalls(run, symbol.params.length);
     } finally {

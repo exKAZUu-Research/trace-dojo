@@ -41,6 +41,7 @@ import { arrayContentHash } from './natives/arrays';
 import { suspendNatives } from './natives/registry';
 import { type NativeFunction, type NativeProperty, typeRefText } from './nativeTypes';
 import { nonNullParameterIndexes, rejectNullArguments } from './nullArguments';
+import { operatorParameterError, operatorResultError } from './operatorDeclarations';
 import { toInt32 } from './operators';
 import { type Frame, MISSING } from './runtime';
 import { StatementCompiler } from './statementCompiler';
@@ -1071,6 +1072,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (decl.returnType) symbol.returnType = this.resolveType(scope, decl.returnType);
     else if (decl.body?.kind !== 'expression') symbol.returnType = this.core.unit.type;
     this.checkFunctionBody(decl, symbol, cls?.symbol);
+    this.validateOperatorResult(decl, symbol);
     if (keywords.has('external')) this.bindNativeFunction(symbol, decl, cls?.symbol, file);
     const entry: FunctionEntry = { kind: 'function', decl, symbol, file, scope, cls, state: 'pending' };
     this.functionEntries.push(entry);
@@ -1080,6 +1082,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   /** Checks the modifiers of a function and its parameters that kotlinc restricts. */
   protected checkFunctionModifiers(decl: FunctionDecl, symbol: FunctionSymbol, owner: ClassSymbol | undefined): void {
+    if (decl.modifiers.keywords.has('operator')) {
+      const error = operatorParameterError(decl, owner !== undefined);
+      if (error) this.error(decl.row, error);
+    }
     if (decl.typeParameters.some((param) => param.isReified) && !symbol.isInline)
       this.error(decl.row, 'reified な型引数は、インライン関数にだけ書けます。');
     if (decl.params.filter((param) => param.modifiers.keywords.has('vararg')).length > 1)
@@ -1096,6 +1102,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(decl.row, 'tailrec は、オーバーライドできない関数にだけ付けられます。');
     const misplaced = [...decl.modifiers.keywords].find((keyword) => PROPERTY_ONLY_MODIFIERS.has(keyword));
     if (misplaced) this.error(decl.row, `関数には ${misplaced} 修飾子を付けられません。`);
+  }
+
+  protected validateOperatorResult(decl: FunctionDecl, symbol: FunctionSymbol): void {
+    if (symbol.isLibrary || !decl.modifiers.keywords.has('operator')) return;
+    const error = operatorResultError(symbol, this.core);
+    if (error) this.error(decl.row, error);
   }
 
   private checkFunctionBody(decl: FunctionDecl, symbol: FunctionSymbol, owner: ClassSymbol | undefined): void {

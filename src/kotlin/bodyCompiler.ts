@@ -308,6 +308,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       if (symbol.isSuspend) {
         context.isSuspend = true;
         this.compileSuspendFunction(entry, scope, context, defaults, hiddenEnd);
+        this.validateOperatorResult(decl, symbol);
         entry.state = 'done';
         return;
       }
@@ -336,6 +337,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
           return UNIT;
         };
       }
+      this.validateOperatorResult(decl, symbol);
       this.finishFunction(symbol, context, defaults, body, hiddenEnd);
       entry.state = 'done';
     });

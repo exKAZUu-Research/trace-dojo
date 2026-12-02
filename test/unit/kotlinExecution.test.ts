@@ -6639,6 +6639,19 @@ fun main() { println(use(${reference})) }`;
   expect(executeProgram('kotlin', source).kind).toBe(compiles ? 'executed' : 'compileError');
 });
 
+test.each([
+  'foo() = 1',
+  'plus(a: Value, b: Value) = this',
+  'get() = 1',
+  'inc() = 1',
+  'contains(value: Int) = 1',
+  'compareTo(other: Value) = "wrong"',
+])('rejects an invalid operator declaration %s before it can be used', (declaration) => {
+  const source = `class Value { operator fun ${declaration} }
+fun main() { println("ran") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
 test('uses only operator overloads for implicit invoke syntax', () => {
   const source = `class Format {
     operator fun invoke(text: String) = "text: " + text
