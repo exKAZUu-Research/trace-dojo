@@ -794,16 +794,19 @@ int main() { int n = 0; pick(&n); }`;
 });
 
 test.each([
-  [
-    'S(int v) : i(v), f(1.0f), kind(0) {}',
-    'int main() { S s(9); }',
-    '共用体のメンバ i と f を両方とも初期化することはできません',
-  ],
-  ['', 'int main() { S s{.kind = 1, .i = 2, .f = 2.0f}; }', '共用体の2つ以上のメンバを'],
-  ['', 'int main() { S s{.f = 1.0f, .i = 2}; }', '共用体の2つ以上のメンバを'],
-])('rejects initializing two members of a union: %s %s', (constructor, main, message) => {
-  const program = `struct S { int kind; union { int i; float f; }; ${constructor} };
-${main}`;
+  'struct S { int kind; union { int i; float f; }; S(int v) : kind(0), i(v) {} };\nint main() { S s(9); }',
+  'struct S { int kind; union { int i; float f; }; };\nint main() { S s{.kind = 1, .i = 2}; }',
+])('rejects naming an anonymous union member in a constructor initializer or a designator: %s', (program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  ['union U { int i; float f; U() : i(1), f(2) {} };\nint main() { U u; }', '共用体のメンバ i と f を両方とも初期化'],
+  ['union U { int i; float f; };\nint main() { U u{.i = 1, .f = 2}; }', '共用体の2つ以上のメンバを'],
+])('rejects initializing two members of a union: %s', (program, message) => {
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ message: expect.stringContaining(message) }],

@@ -22,39 +22,11 @@ struct S {
   struct { int a, b; };
 };
 union U2 { int i; double d; };
-struct Shape {
-  int kind;
-  union { double radius; int side; };
-  struct { int w, h; };
-  Shape(double r) : kind(0), radius(r) {}
-  Shape(int s) : kind(1), side(s), w(2) {}
-};
 void show(const Tagged& t) {
   if (t.kind == Tagged::INT) std::cout << "int " << t.i << "\n";
   else std::cout << "double " << t.d << "\n";
 }
-struct Tail {
-  int kind;
-  union {
-    int i;
-    float f;
-  };
-  int tail;
-};
-struct TwoUnions {
-  union {
-    int a;
-    float b;
-  };
-  union {
-    int c;
-    float d;
-  };
-};
 int main() {
-  Tail tail{.tail = 3, .i = 2};
-  TwoUnions two{.c = 1, .a = 2};
-  std::cout << tail.tail << tail.i << " " << two.a << two.c << "\n";
   Value v;
   v.i = 42;
   std::cout << v.i << " " << sizeof(Value) << " " << alignof(Value) << "\n";
@@ -98,8 +70,4 @@ int main() {
   u2 = u;
   std::cout << u2.i << " " << sizeof u2 << "\n";
   }
-  Shape circle(1.5), square(4);
-  std::cout << circle.radius << " " << square.side << square.w << "\n";
-  Tagged e{.kind = Tagged::DOUBLE, .d = 0.75};
-  show(e);
 }
