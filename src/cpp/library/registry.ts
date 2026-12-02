@@ -301,7 +301,7 @@ export class Library {
 
   std(name: string): Entity | undefined {
     // The interpreter's own names, which only the library's C++ source uses, are not in the SDK's headers.
-    if (name.startsWith(INTERNAL_PREFIX)) return this.stdNames.get(name);
+    if (name.startsWith(INTERNAL_PREFIX)) return this.isCompilingLibrary ? this.stdNames.get(name) : undefined;
     if (!this.declaresStd(name)) return undefined;
     const entity = this.stdNames.get(name);
     if (entity?.kind === 'class') this.trackDefinition(name, classType(entity.cls));
