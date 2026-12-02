@@ -64,4 +64,8 @@ int main() {
   auto kept = odd.insert_after(odd.before_begin(), 0, 9);
   for (int x : odd) std::cout << x;
   std::cout << " " << (kept == odd.before_begin()) << *std::next(odd.cbefore_begin()) << "\n";
+  std::string word = "ab";
+  std::forward_list deduced(word.begin(), word.end());
+  std::forward_list counted(2, 5);
+  std::cout << deduced.front() << counted.front() << "\n";
 }
