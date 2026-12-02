@@ -3222,7 +3222,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    * parenthesized argument may give it through an explicit conversion function (`directInitializerArgument`).
    */
   constructObject(cls: ClassInfo, args: Expr[], row: number, isBraced: boolean): Expr {
-    if (!isBraced && args.length === 1) {
+    if (args.length === 1 && !args[0].braced) {
       const converted = this.directInitializerArgument(classType(cls), args[0], row);
       if (converted !== args[0]) return converted;
     }

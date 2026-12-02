@@ -17,11 +17,13 @@ void take(const double&) { std::cout << "const double& "; }
 void bind(int&) { std::cout << "int&\n"; }
 void bind(const int&) { std::cout << "const int&\n"; }
 struct Other { int k; };
+struct Made { int k; Made(int x) : k(x) {} };
 struct Val {
   int n;
   explicit operator int() const { return n * 3; }
   explicit operator std::string() const { return "v" + std::to_string(n); }
   explicit operator Other() const { return Other{n + 100}; }
+  explicit operator Made() const { return Made(n + 200); }
 };
 int main() {
   int x = 4; W<int> w{&x}; int& r = w; r = 5; std::cout << x << "\n";
@@ -32,5 +34,8 @@ int main() {
   Other p(v);
   int* q = new int(v);
   std::cout << i << static_cast<std::string>(v) << o.k << p.k << *q << int(v) << "\n";
+  Made braced{v};
+  Made copied = {v};
+  std::cout << braced.k << copied.k << Made{v}.k << "\n";
   delete q;
 }

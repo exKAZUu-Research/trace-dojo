@@ -4298,6 +4298,9 @@ export class Compiler extends CoroutineCompiler {
     if (elements.length === 0) return this.objectInitializer(this.defaultConstructed(type.cls, row, true, direct));
     // `T{other}` copies an object of the class as `T(other)` does.
     if (copy && this.copiesImplicitly(type.cls, copy)) return this.copyInitializer(type, copy, row, false);
+    // `T{v}` and `T t = {v}` take the class from an explicit conversion function of `v`'s class, as clang++ does.
+    const converted = single && this.directInitializerArgument(type, single, row);
+    if (converted && converted !== single) return this.copyInitializer(type, converted, row, false);
     const args = single ? [single] : elements.map((element) => this.argument(element));
     const resolved = this.resolveConstructor(type.cls, args, row, true);
     this.checkListConstructor(resolved.fn, direct, row);
