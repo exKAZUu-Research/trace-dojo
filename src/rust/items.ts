@@ -1550,14 +1550,14 @@ function lowerAliasPath(
   if (args.length !== binding.params.length) {
     compileError(path.span, `${path.segments.at(-1)!.name} には型引数を ${binding.params.length} 個書いてください。`);
   }
-  const type = instantiate(body, new Map(binding.params.map((param, index) => [param, args[index]])));
+  let type = instantiate(body, new Map(binding.params.map((param, index) => [param, args[index]])));
   if (type.kind === 'adt' && type.def.builtin === 'Iter' && !type.lifetimes?.length) {
     const inherited = args.flatMap((arg) =>
       arg.kind === 'adt' && arg.def.builtin === 'Iter' ? (arg.lifetimes ?? []) : []
     );
-    if (inherited.length > 0) return { ...type, lifetimes: [...new Set(inherited)] };
+    if (inherited.length > 0) type = { ...type, lifetimes: [...new Set(inherited)] };
   }
-  return binding.lifetimes.length > 0 ? withAliasArguments(type, [...lifetimes.values()], written) : type;
+  return withAliasArguments(type, [...lifetimes.values()], written);
 }
 
 function lowerAdtPath(path: PathAst, def: AdtDef, written: Type[], scope: TypeScope): Type {

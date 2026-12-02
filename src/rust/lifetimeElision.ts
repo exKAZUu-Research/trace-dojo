@@ -34,14 +34,19 @@ export function checkElidedReturnLifetime(fn: FnDef, ast: FnItem): void {
 
 function checkInputCapture(fn: FnDef, receiver: FnItem['selfParam'], span: Span): void {
   const elidedSelf = borrowsSelf(fn) && (!receiver?.lifetime || receiver.lifetime === "'_");
-  if (elidedSelf || fn.paramTypes.some((type) => lifetimePlaces(type, true) > 0)) {
+  if (elidedSelf || fn.paramTypes.some((type) => lifetimePlaces(type, true, false) > 0)) {
     compileError(span, '一部のライフタイムや型引数だけを捕まえる use<...> の境界は、この採点環境では使えません。');
   }
 }
 
 type CountLifetime = (name: string | undefined, boundNames: readonly string[]) => number;
 
-function lifetimePlaces(type: Type, onlyElided: boolean): number {
+interface LifetimeWalk {
+  count: CountLifetime;
+  aliasArguments?: typeof writtenAliasArguments;
+}
+
+function lifetimePlaces(type: Type, onlyElided: boolean, written = true): number {
   const named = new Set<string>();
   const count: CountLifetime = (name, bound) => {
     if (name === undefined || name === "'_") return 1;
@@ -49,41 +54,41 @@ function lifetimePlaces(type: Type, onlyElided: boolean): number {
     named.add(name);
     return 1;
   };
-  return countTypeLifetimes(type, count, []);
+  return countTypeLifetimes(type, { count, aliasArguments: written ? writtenAliasArguments : undefined }, []);
 }
 
-function countTypeLifetimes(type: Type, count: CountLifetime, bound: readonly string[]): number {
-  const alias = writtenAliasArguments(type);
+function countTypeLifetimes(type: Type, walk: LifetimeWalk, bound: readonly string[]): number {
+  const alias = walk.aliasArguments?.(type);
   if (alias) {
-    const own = alias.lifetimes.reduce((total, name) => total + count(name, bound), 0);
-    return alias.types.reduce((total, arg) => total + countTypeLifetimes(arg, count, bound), own);
+    const own = alias.lifetimes.reduce((total, name) => total + walk.count(name, bound), 0);
+    return alias.types.reduce((total, arg) => total + countTypeLifetimes(arg, walk, bound), own);
   }
   const t = shallow(type);
   if (t.kind === 'fn') return 0;
-  if (t.kind === 'dyn' || t.kind === 'opaque') return objectLifetimePlaces(t, count, bound);
-  let places = t.kind === 'ref' ? count(t.lifetime, bound) : 0;
+  if (t.kind === 'dyn' || t.kind === 'opaque') return objectLifetimePlaces(t, walk, bound);
+  let places = t.kind === 'ref' ? walk.count(t.lifetime, bound) : 0;
   if (t.kind === 'adt')
-    for (const [index] of (t.def.lifetimeParams ?? []).entries()) places += count(t.lifetimes?.[index], bound);
+    for (const [index] of (t.def.lifetimeParams ?? []).entries()) places += walk.count(t.lifetimes?.[index], bound);
   const parts = t.kind === 'ref' ? [t.target] : t.kind === 'adt' ? t.args : childTypesOf(t);
-  for (const part of parts) places += countTypeLifetimes(part, count, bound);
+  for (const part of parts) places += countTypeLifetimes(part, walk, bound);
   return places;
 }
 
 function objectLifetimePlaces(
   t: Extract<Type, { kind: 'dyn' | 'opaque' }>,
-  count: CountLifetime,
+  walk: LifetimeWalk,
   bound: readonly string[]
 ): number {
-  const object = t.kind === 'dyn' && t.lifetime !== undefined ? count(t.lifetime, bound) : 0;
+  const object = t.kind === 'dyn' && t.lifetime !== undefined ? walk.count(t.lifetime, bound) : 0;
   const bounds = t.kind === 'dyn' ? [t.trait] : t.opaque.bounds;
-  return bounds.reduce((total, trait) => total + traitLifetimePlaces(trait, count, bound), object);
+  return bounds.reduce((total, trait) => total + traitLifetimePlaces(trait, walk, bound), object);
 }
 
-function traitLifetimePlaces(trait: TraitRef, count: CountLifetime, outer: readonly string[]): number {
+function traitLifetimePlaces(trait: TraitRef, walk: LifetimeWalk, outer: readonly string[]): number {
   const bound = trait.boundLifetimes?.length ? [...outer, ...trait.boundLifetimes] : outer;
   let places = 0;
-  for (const [index] of trait.trait.lifetimes.entries()) places += count(trait.lifetimes?.[index], bound);
-  for (const part of traitArgumentTypes(trait)) places += countTypeLifetimes(part, count, bound);
+  for (const [index] of trait.trait.lifetimes.entries()) places += walk.count(trait.lifetimes?.[index], bound);
+  for (const part of traitArgumentTypes(trait)) places += countTypeLifetimes(part, walk, bound);
   return places;
 }
 

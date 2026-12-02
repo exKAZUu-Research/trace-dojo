@@ -11258,6 +11258,23 @@ function runTraitObjectFactory(signature: string): ReturnType<typeof executeProg
   return executeProgram('rust', rustMain('', `trait Label<'a> {} type Factory = ${signature};`));
 }
 
+test('callable elision counts the arguments written on type-only aliases', () => {
+  const program = rustMain(
+    '',
+    `trait Label<'a> {} type Twice<T> = (T, T); type Callback<T> = fn(T);
+type Static = &'static i32;
+type F = fn(Twice<&i32>) -> Box<dyn Label>;
+type G = fn(Callback<&'static i32>) -> Box<dyn Label>;`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const signature of ['fn() -> Callback<Box<dyn Label>>', 'fn(Static) -> Box<dyn Label>']) {
+    expect(executeProgram('rust', program.replace('fn(Twice<&i32>) -> Box<dyn Label>', signature))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+});
+
 test('one omitted alias lifetime can supply a callable result even if its definition repeats it', () => {
   const program = rustMain(
     '',
