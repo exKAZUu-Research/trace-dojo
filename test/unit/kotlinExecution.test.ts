@@ -6586,6 +6586,24 @@ test('looks keys up in sorted sets and maps within the operation limit', () => {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '5000\n' });
 });
 
+test('rejects reads after a buffered reader is closed by use', () => {
+  const source = `import java.io.File
+import java.io.IOException
+
+fun main() {
+    val file = File("input.txt")
+    file.writeText("first\\nsecond")
+    val reader = file.bufferedReader()
+    reader.use { println(it.readLine()) }
+    try {
+        println(reader.readLine())
+    } catch (error: IOException) {
+        println("closed")
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'first\nclosed\n' });
+});
+
 test("gives regexes Kotlin/JVM's options, escapes, and errors", () => {
   const source = `fun main() {
     println(Regex("É", RegexOption.IGNORE_CASE).matches("é"))
