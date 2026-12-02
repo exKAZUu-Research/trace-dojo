@@ -27,7 +27,7 @@ import { deepNormalize, isPseudo, normalize, normalizeSignature, Unifier } from 
 import { checkInherentItems } from './inherentItems';
 import { compileError, ItemCollector, lowerType, Module, type Program, resolveImports, type TypeScope } from './items';
 import { intoIterItem, intoIterShape, unavailableIteration } from './iterTypes';
-import { checkElidedReturnLifetime, checkFieldLifetimes, checkFnTypeElision } from './lifetimeElision';
+import { checkElidedReturnLifetime, checkFieldLifetimes, checkFnSugarElision } from './lifetimeElision';
 import type { MacroNames } from './macroNames';
 import { checkMethodTypeOutlives } from './methodOutlives';
 import { derefOnce } from './methods';
@@ -1210,8 +1210,12 @@ export class Checker {
    * type parameters make not dyn compatible (E0038), and an unsized type (`dyn T`, `str`) as a type argument (E0277).
    */
   private checkWrittenType(type: Type, span: Span): void {
+    checkFnSugarElision(type, span);
+    this.checkExpandedType(type, span);
+  }
+
+  private checkExpandedType(type: Type, span: Span): void {
     const t = shallow(type);
-    checkFnTypeElision(t, span);
     if (t.kind === 'dyn') {
       checkDynCompatible(t.trait.trait, span);
       checkDynAssocTypes(t, span);
@@ -1221,7 +1225,7 @@ export class Checker {
     }
     if (t.kind === 'array' || t.kind === 'slice') this.requireTrait(t.elem, 'Sized', span);
     if (t.kind === 'adt') this.checkAdtWrittenType(t, span);
-    for (const child of childTypes(t)) if (child.kind !== 'closure') this.checkWrittenType(child, span);
+    for (const child of childTypes(t)) if (child.kind !== 'closure') this.checkExpandedType(child, span);
   }
 
   private checkAdtWrittenType(t: Extract<Type, { kind: 'adt' }>, span: Span): void {

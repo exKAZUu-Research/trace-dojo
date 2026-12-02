@@ -11275,6 +11275,23 @@ type G = fn(Callback<&'static i32>) -> Box<dyn Label>;`
   }
 });
 
+test('an outer callable supplies lifetimes written in a callable alias argument', () => {
+  const program = rustMain(
+    '',
+    `trait Label<'a> {} type Reader<T> = fn() -> T;
+type Factory = fn(&i32) -> Reader<Box<dyn Label>>;`
+  );
+  for (const alias of ['fn() -> T', 'Box<dyn Fn() -> T>']) {
+    expect(executeProgram('rust', program.replace('fn() -> T', alias)).kind).toBe('executed');
+  }
+  expect(
+    executeProgram('rust', program.replace('Reader<Box<dyn Label>>', 'Reader<fn() -> Box<dyn Label>>'))
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+  });
+});
+
 test('one omitted alias lifetime can supply a callable result even if its definition repeats it', () => {
   const program = rustMain(
     '',

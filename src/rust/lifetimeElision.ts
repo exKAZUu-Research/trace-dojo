@@ -98,6 +98,11 @@ function traitLifetimePlaces(trait: TraitRef, walk: LifetimeWalk, outer: readonl
  * E0106.
  */
 export function checkFnSugarElision(type: Type, span: Span): void {
+  const alias = writtenAliasArguments(type);
+  if (alias) {
+    for (const arg of alias.types) checkFnSugarElision(arg, span);
+    return;
+  }
   const t = shallow(type);
   if (t.kind === 'fn') {
     checkOwnElision(t, span, 'fn');
@@ -110,16 +115,6 @@ export function checkFnSugarElision(type: Type, span: Span): void {
   }
   const parts = t.kind === 'ref' ? [t.target] : t.kind === 'adt' ? t.args : childTypesOf(t);
   for (const part of parts) checkFnSugarElision(part, span);
-}
-
-/**
- * Requires a written `fn(..) -> ..` pointer, `dyn Fn(..) -> ..` or `impl Fn(..) -> ..` to elide its output's lifetimes
- * from its own inputs, wherever the type is written (a `let`, a cast, a `static`, a field).
- */
-export function checkFnTypeElision(type: Type, span: Span): void {
-  const t = shallow(type);
-  if (t.kind === 'fn') checkOwnElision(t, span, 'fn');
-  if (t.kind === 'dyn' || t.kind === 'opaque') checkFnSugarBounds(t.kind === 'dyn' ? [t.trait] : t.opaque.bounds, span);
 }
 
 export function checkFnSugarBounds(bounds: readonly TraitRef[], span: Span): void {
