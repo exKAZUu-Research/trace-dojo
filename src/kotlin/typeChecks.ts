@@ -17,14 +17,18 @@ export function instanceTest(core: Core, type: KType): (value: Value) => boolean
     case 'function': {
       const arity = actual.params.length + (actual.receiver ? 1 : 0);
       return (value) =>
-        value === undefined ? acceptsNull : value instanceof KObject && value.function?.arity === arity;
+        value === undefined
+          ? acceptsNull
+          : value instanceof KObject && (actual.isSuspend ? value.suspendFunction : value.function)?.arity === arity;
     }
     case 'class': {
       const target = actual.cls;
       if (target === core.any) return (value) => value !== undefined || acceptsNull;
       if (target === core.function)
         return (value) =>
-          value === undefined ? acceptsNull : value instanceof KObject && value.function !== undefined;
+          value === undefined
+            ? acceptsNull
+            : value instanceof KObject && (value.function !== undefined || value.suspendFunction !== undefined);
       const checksMutability = isMutableCollectionType(target);
       return (value) => {
         if (value === undefined) return acceptsNull;

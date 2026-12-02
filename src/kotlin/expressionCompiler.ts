@@ -2052,7 +2052,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
         row,
         'invoke'
       );
-      return this.finishCall(call, functionValue, row);
+      const compiled = this.finishCall(call, functionValue, row);
+      if (!compiled.isCall) return compiled;
+      const capture = convertRepr(functionValue.eval, functionValue.repr, call.receiverRepr);
+      return { ...compiled, functionInvocation: { capture, invoke: call.call } };
     }
     if (type.kind !== 'function') {
       if (type.kind === 'class' && type.nullable)
@@ -2114,34 +2117,36 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const receiverArgumentType = !receiverEval && receiverSyntax !== 'invoke' ? type.receiver : undefined;
       this.checkRestrictedSuspension(context, row, [receiverBinding], receiverArgumentType);
     }
+    const invoke = (frame: Frame, value: Value): Value => {
+      const fn = value as KObject;
+      const { temporaries } = frame;
+      const mark = temporaries.length;
+      temporaries.push(fn);
+      try {
+        const values = evals.map((evaluate) => {
+          const value = evaluate(frame);
+          temporaries.push(value);
+          return value;
+        });
+        if (suspends) {
+          return new SuspendCall((caller) => {
+            const run = fn.suspendFunction;
+            if (run) return run.call(caller, values);
+            // An inline function's suspend version also receives lambdas that do not suspend.
+            if (!type.isSuspend) return invokedAsStep(caller, fn, values);
+            throw new Error('A suspend function value without its function');
+          }) as unknown as Value;
+        }
+        return invokeFunctionValue(frame, fn, values);
+      } finally {
+        temporaries.length = mark;
+      }
+    };
     return {
       type: type.returnType,
       repr: 'ref',
-      eval: (frame) => {
-        const fn = target(frame) as KObject;
-        const { temporaries } = frame;
-        const mark = temporaries.length;
-        temporaries.push(fn);
-        try {
-          const values = evals.map((evaluate) => {
-            const value = evaluate(frame);
-            temporaries.push(value);
-            return value;
-          });
-          if (suspends) {
-            return new SuspendCall((caller) => {
-              const run = fn.suspendFunction;
-              if (run) return run(caller as never, values);
-              // An inline function's suspend version also receives lambdas that do not suspend.
-              if (!type.isSuspend) return invokedAsStep(caller, fn, values);
-              throw new Error('A suspend function value without its function');
-            }) as unknown as Value;
-          }
-          return invokeFunctionValue(frame, fn, values);
-        } finally {
-          temporaries.length = mark;
-        }
-      },
+      eval: (frame) => invoke(frame, target(frame)),
+      functionInvocation: { capture: target, invoke, precedesReceiver: explicitReceiver ? true : undefined },
       isCall: true,
       callArgumentTypes: params,
     };

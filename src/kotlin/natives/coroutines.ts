@@ -63,7 +63,7 @@ function advance(frame: Frame, receiver: Value): boolean {
     if (!state.coroutine) {
       const run = state.block.suspendFunction;
       if (!run) throw new Error('A sequence builder without its block');
-      state.coroutine = run(frame as never, [receiver]);
+      state.coroutine = run.call(frame, [receiver]);
     }
     const step = state.coroutine.next();
     state.phase = step.done ? { kind: 'done' } : { kind: 'ready', value: step.value };

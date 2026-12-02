@@ -2,6 +2,81 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('retains Kotlin smart casts through short-circuit conditions that suspend', () => {
+  const source = `suspend fun SequenceScope<Int>.tick(n: Int): Boolean {
+    yield(n)
+    return true
+}
+
+fun main() {
+    val s: String? = "word"
+    val missing: String? = null
+    println(sequence<Int> {
+        if (s != null && tick(1)) yield(s.length)
+        if (!(s == null || !tick(2))) yield(s.length)
+        var once = true
+        while (once && s != null && tick(3)) { yield(s.length); once = false }
+        when {
+            missing != null && tick(100) -> yield(missing.length)
+            s != null && tick(4) -> yield(s.length)
+        }
+    }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 4, 2, 4, 3, 4, 4, 4]\n' });
+});
+
+test.each([
+  'fun builder(flag: Boolean) = sequence<Int> { when (flag) { true -> yield(1) } }',
+  `sealed interface Flag
+object Yes : Flag
+object No : Flag
+fun builder(flag: Flag) = sequence<Int> { when (flag) { Yes -> yield(1) } }`,
+])('checks exhaustiveness of a Kotlin when statement with a suspending branch in %s', (builder) => {
+  expect(executeProgram('kotlin', `${builder}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
+test('settles explicit suspend invocations and safe primitive calls in Kotlin', () => {
+  const source = `val callback: suspend () -> Int get() = { println("callback"); 42 }
+val nullable: (suspend () -> Int)? = callback
+class Receiver {
+    val callback: suspend () -> Int = { 1 }
+    suspend fun count(): Int { println("member"); return 2 }
+    suspend fun use() = callback.invoke()
+}
+suspend fun main() {
+    val receiver: Receiver? = Receiver()
+    val missing: Receiver? = null
+    println(callback.invoke())
+    println((callback).invoke())
+    println(nullable?.invoke())
+    println(receiver?.count())
+    println(receiver?.use())
+    println(missing?.count())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'callback\n42\ncallback\n42\ncallback\n42\nmember\n2\n1\nnull\n',
+  });
+});
+
+test('reads a Kotlin callback before evaluating arguments that suspend', () => {
+  const source = `var global: (Int) -> Int = { it + 1 }
+class Holder {
+    val callback: suspend (Int) -> Int
+        get() { println("getter"); return { it } }
+}
+suspend fun arg(): Int { global = { it + 10 }; println("arg"); return 7 }
+suspend fun main() {
+    println(Holder().callback(arg()))
+    global = { it + 1 }
+    println(global(arg()))
+    var local: (Int) -> Int = { it * 2 }
+    suspend fun change(): Int { local = { it * 3 }; return 7 }
+    println(local(change()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'getter\narg\n7\narg\n8\n14\n' });
+});
+
 test('checks Kotlin class deprecation after resolving a factory or a constructor', () => {
   const source = `@Deprecated("old", level = DeprecationLevel.ERROR) class Old
 fun Old(n: Int) = n * 2

@@ -41,6 +41,12 @@ import { KObject, UNIT, type Value } from './values';
 /** A step of a coroutine: what a statement or an expression does, suspending where a suspend call it makes suspends. */
 type Gen = (frame: Frame) => Suspension;
 
+interface SuspendCondition {
+  gen: Gen;
+  whenTrue: Flow;
+  whenFalse: Flow;
+}
+
 /** The code a suspension cannot reach through, as kotlinc allows suspend calls only outside it. */
 const OPAQUE_KINDS = new Set(['lambda', 'anonymousFunction', 'object', 'class', 'function']);
 
@@ -233,7 +239,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       repr: 'ref',
       eval: (frame) => {
         const env = build(frame);
-        return suspendLambdaValue(functionClass, env, (caller, args) => {
+        return suspendLambdaValue(functionClass, env, params.length + (hasReceiver ? 1 : 0), (caller, args) => {
           const receiver = unboxReceiver?.(caller, args[0]);
           const values = (hasReceiver ? args.slice(1) : args).map((value, index) => unboxers[index](caller, value));
           return caller.runtime.callSuspend(info, caller, env, receiver, values, undefined, body, frame);
@@ -387,23 +393,15 @@ export abstract class SuspendCompiler extends LocalCompiler {
   ): Gen {
     this.forgetAssignedIn(scope, [...statement.body.statements]);
     this.forgetAssignedIn(scope, statement.condition);
-    const before = this.flow.copy();
     const loop = this.newLoop(scope, statement.label);
     const isDoWhile = statement.kind === 'doWhile';
     const bodyScope = new Scope(scope, context);
-    const conditionYields = this.mayYield(scope, statement.condition);
-    // A condition that does not suspend narrows as an ordinary loop's does: its truth for the next run of the body,
-    // its falsity after the loop.
     const tests: { exit?: Flow } = {};
     const compileTest = (testScope: Scope): Gen => {
-      if (conditionYields)
-        return this.compileSuspendDestination(testScope, context, statement.condition, this.core.boolean.type).gen;
-      const tested = this.compileCondition(testScope, context, statement.condition);
-      tests.exit = this.withNarrowing(this.flow, tested.whenFalse);
-      tests.exit.isDead ||= tested.compiled.constant === true;
-      this.applyNarrowing(tested.whenTrue);
-      this.flow.isDead ||= tested.compiled.constant === false;
-      return synchronous(tested.compiled.eval);
+      const tested = this.compileSuspendCondition(testScope, context, statement.condition);
+      tests.exit = tested.whenFalse;
+      this.flow = tested.whenTrue;
+      return tested.gen;
     };
     let condition = isDoWhile ? undefined : compileTest(scope);
     context.loops.push(loop);
@@ -419,8 +417,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     this.checkLoopBackEdge(loop, this.flow);
     // The loop ends where its condition is false, as far as the flow can tell, or where it breaks.
     const { exit } = tests;
-    const ends = isDoWhile ? [exit ?? this.flow] : exit ? [exit] : [before, this.flow];
-    this.flow = Flow.merge([...ends, ...loop.breaks]);
+    this.flow = Flow.merge([exit ?? this.flow, ...loop.breaks]);
     const test = condition as Gen;
     const { identity } = loop;
     return function* (frame) {
@@ -440,6 +437,51 @@ export abstract class SuspendCompiler extends LocalCompiler {
   }
 
   // Expressions.
+
+  private compileSuspendCondition(scope: Scope, context: FunctionContext, expression: Expression): SuspendCondition {
+    if (!this.mayYield(scope, expression)) {
+      const tested = this.compileCondition(scope, context, expression);
+      const whenTrue = this.withNarrowing(this.flow, tested.whenTrue);
+      const whenFalse = this.withNarrowing(this.flow, tested.whenFalse);
+      whenTrue.isDead ||= tested.compiled.constant === false;
+      whenFalse.isDead ||= tested.compiled.constant === true;
+      return { gen: synchronous(tested.compiled.eval), whenTrue, whenFalse };
+    }
+    if (expression.kind === 'parenthesized') return this.compileSuspendCondition(scope, context, expression.expression);
+    if (
+      expression.kind === 'prefix' &&
+      expression.operator === '!' &&
+      isNonNullClass(
+        this.probeResultType(context, (probe) => this.compileExpression(scope, probe, expression.operand)),
+        this.core.boolean
+      )
+    ) {
+      const { gen, whenTrue, whenFalse } = this.compileSuspendCondition(scope, context, expression.operand);
+      return {
+        *gen(frame) {
+          return !(yield* gen(frame));
+        },
+        whenTrue: whenFalse,
+        whenFalse: whenTrue,
+      };
+    }
+    if (isShortCircuit(expression)) {
+      const left = this.compileSuspendCondition(scope, context, expression.left);
+      const isAnd = expression.operator === '&&';
+      this.flow = isAnd ? left.whenTrue : left.whenFalse;
+      const right = this.compileSuspendCondition(scope, context, expression.right);
+      return {
+        *gen(frame) {
+          const result = (yield* left.gen(frame)) as boolean;
+          return result === isAnd ? yield* right.gen(frame) : result;
+        },
+        whenTrue: isAnd ? right.whenTrue : Flow.merge([left.whenTrue, right.whenTrue]),
+        whenFalse: isAnd ? Flow.merge([left.whenFalse, right.whenFalse]) : right.whenFalse,
+      };
+    }
+    const { gen } = this.compileSuspendDestination(scope, context, expression, this.core.boolean.type);
+    return { gen, whenTrue: this.flow.copy(), whenFalse: this.flow.copy() };
+  }
 
   /**
    * An expression's value, which a suspend call that is the expression, or the result of its branches, may give. An
@@ -470,33 +512,19 @@ export abstract class SuspendCompiler extends LocalCompiler {
       }
       case 'if': {
         if (asValue && expression.elseBranch) return this.compileBranchValue(scope, context, expression, expected);
-        if (this.mayYield(scope, expression.condition)) {
-          // A condition that suspends gives its value first, without the smart casts a plain condition gives.
-          const held = hiddenName('condition');
-          const statements = [
-            propertyStatement(expression.row, held, expression.condition),
-            {
-              kind: 'expressionStatement' as const,
-              row: expression.row,
-              expression: { ...expression, condition: { kind: 'name' as const, row: expression.row, name: held } },
-            },
-          ];
-          return { gen: this.compileSuspendStatements(scope, context, statements), type: this.unitType, repr: 'ref' };
-        }
-        const condition = this.compileCondition(scope, context, expression.condition);
-        const before = this.flow;
-        this.flow = this.withNarrowing(before, condition.whenTrue);
+        const condition = this.compileSuspendCondition(scope, context, expression.condition);
+        this.flow = condition.whenTrue;
         const thenBranch = this.compileSuspendBlock(scope, context, expression.thenBranch);
         const afterThen = this.flow;
-        this.flow = this.withNarrowing(before, condition.whenFalse);
+        this.flow = condition.whenFalse;
         const elseBranch = expression.elseBranch
           ? this.compileSuspendBlock(scope, context, expression.elseBranch)
           : synchronous(() => UNIT);
         this.flow = Flow.merge([afterThen, this.flow]);
-        const test = condition.compiled.eval;
         return {
           *gen(frame) {
-            return yield* ((test(frame) as boolean) ? thenBranch : elseBranch)(frame);
+            const branch = (yield* condition.gen(frame)) as boolean;
+            return yield* (branch ? thenBranch : elseBranch)(frame);
           },
           type: this.unitType,
           repr: 'ref',
@@ -504,9 +532,12 @@ export abstract class SuspendCompiler extends LocalCompiler {
       }
       case 'when': {
         if (asValue) return this.compileBranchValue(scope, context, expression, expected);
-        // The rewrite keeps a branch's guard, whose placement the when itself must allow.
-        for (const entry of expression.entries)
-          if (entry.guard) this.checkGuardedEntry(expression.subject !== undefined, entry);
+        const error = this.probeApplicability(
+          context,
+          (probe) => this.compileForEffect(scope, probe, expression),
+          true
+        );
+        if (error) throw error;
         return {
           gen: this.compileSuspendStatements(scope, context, whenAsIf(expression)),
           type: this.unitType,
@@ -639,12 +670,14 @@ export abstract class SuspendCompiler extends LocalCompiler {
     };
   }
 
-  /** Whether a call is `a?.f(x)` whose arguments suspend, which run only when `a` is not null. */
+  /** A safe call settles its arguments and result only on the non-null path. */
   private isYieldingSafeCall(scope: Scope, call: Extract<Expression, { kind: 'call' }>): boolean {
     return (
       call.callee.kind === 'member' &&
       call.callee.isSafe &&
-      (this.mayYield(scope, call.args) || this.mayYield(scope, call.trailingLambda))
+      (this.isSuspendingCall(scope, call) ||
+        this.mayYield(scope, call.args) ||
+        this.mayYield(scope, call.trailingLambda))
     );
   }
 
@@ -659,11 +692,23 @@ export abstract class SuspendCompiler extends LocalCompiler {
     expected: KType | undefined
   ): SuspendValue {
     const before: Statement[] = [];
+    const preparation = { receiverSteps: 0 };
     const rewritten = this.hasNestedSuspension(scope, expression)
-      ? this.hoistParts(scope, expression, before, expected)
+      ? this.hoistParts(scope, expression, before, expected, preparation)
       : expression;
     const hoistScope = new Scope(scope, context);
-    const prior = this.compileSuspendStatements(hoistScope, context, before, true);
+    const prepareReceiver = this.compileSuspendStatements(
+      hoistScope,
+      context,
+      before.slice(0, preparation.receiverSteps),
+      true
+    );
+    const prepareArgs = this.compileSuspendStatements(
+      hoistScope,
+      context,
+      before.slice(preparation.receiverSteps),
+      true
+    );
     const tailrec = context.tailrec;
     if (rewritten !== expression && tailrec?.calls.has(expression))
       context.tailrec = { ...tailrec, calls: new Set([...tailrec.calls, rewritten]) };
@@ -674,15 +719,41 @@ export abstract class SuspendCompiler extends LocalCompiler {
       context.tailrec = tailrec;
     }
     const evaluate = compiled.eval;
+    const { functionInvocation } = compiled;
+    const gen: Gen =
+      functionInvocation && before.length > 0
+        ? this.compileHeldInvocation(functionInvocation, prepareReceiver, prepareArgs)
+        : function* (frame) {
+            yield* prepareReceiver(frame);
+            yield* prepareArgs(frame);
+            return yield* settle(frame, evaluate(frame));
+          };
     return {
-      *gen(frame) {
-        yield* prior(frame);
-        return yield* settle(frame, evaluate(frame));
-      },
+      gen,
       type: compiled.type,
       repr: compiled.repr,
       integerLiteral: compiled.integerLiteral,
       isCreation: compiled.isCreation,
+    };
+  }
+
+  private compileHeldInvocation(
+    invocation: NonNullable<Compiled['functionInvocation']>,
+    prepareReceiver: Gen,
+    prepareArgs: Gen
+  ): Gen {
+    return function* (frame) {
+      if (!invocation.precedesReceiver) yield* prepareReceiver(frame);
+      const target = invocation.capture(frame);
+      const mark = frame.temporaries.length;
+      frame.temporaries.push(target);
+      try {
+        if (invocation.precedesReceiver) yield* prepareReceiver(frame);
+        yield* prepareArgs(frame);
+        return yield* settle(frame, invocation.invoke(frame, target));
+      } finally {
+        frame.temporaries.length = mark;
+      }
     };
   }
 
@@ -693,36 +764,52 @@ export abstract class SuspendCompiler extends LocalCompiler {
    */
   // code-gauge-allow functionCognitiveComplexity -- one case per kind of expression whose parts may suspend.
   // code-gauge-allow functionNcss -- one case per kind of expression whose parts may suspend.
-  private hoistParts(scope: Scope, expression: Expression, before: Statement[], expected?: KType): Expression {
-    const hold = (part: Expression, type?: KType): Expression => {
-      const name = hiddenName('suspended');
-      const statement = propertyStatement(part.row, name, part);
-      if (type && !hasOpenVariables(type)) this.hoistedTypes.set(statement, type);
-      before.push(statement);
-      return { kind: 'name', row: part.row, name };
-    };
+  private hoistParts(
+    scope: Scope,
+    expression: Expression,
+    before: Statement[],
+    expected?: KType,
+    preparation?: { receiverSteps: number }
+  ): Expression {
+    const hold = (part: Expression, type?: KType): Expression => this.holdSuspendPart(part, before, type);
     const hoist = (part: Expression, type?: KType): Expression => {
       if (!this.mayYield(scope, part)) return part;
       // A branch that suspends gives its value through its own statements.
-      if (this.isBranchValue(scope, part)) return hold(part, type);
+      if (this.isBranchValue(scope, part) || (part.kind === 'call' && this.mayYield(scope, part.args)))
+        return hold(part, type);
       const inner = this.hoistParts(scope, part, before, type);
       return this.isSuspendingCall(scope, part) ? hold(inner, type) : inner;
     };
     const holdIfRead = (part: Expression, type?: KType): Expression => (readsState(part) ? hold(part, type) : part);
-    const inOrder = (parts: Expression[], types?: readonly (KType | undefined)[]): Expression[] => {
+    const inOrder = (
+      parts: Expression[],
+      types?: readonly (KType | undefined)[],
+      afterReceiver?: () => void
+    ): Expression[] => {
       const last = parts.findLastIndex((part) => this.mayYield(scope, part));
       return parts.map((part, index) => {
         if (index > last) return part;
-        if (index < last && !this.mayYield(scope, part))
-          return this.holdEarlyPart(scope, part, holdIfRead, types?.[index]);
-        return hoist(part, types?.[index]);
+        const prepared =
+          index < last && !this.mayYield(scope, part)
+            ? this.holdEarlyPart(scope, part, holdIfRead, types?.[index])
+            : hoist(part, types?.[index]);
+        if (index === 0) afterReceiver?.();
+        return prepared;
       });
     };
     switch (expression.kind) {
       case 'call': {
         const operand = this.callOperand(scope, expression.callee);
         const types = this.callArgumentTypes(scope, expression, expected);
-        return withCallParts(expression, operand, (parts) => inOrder(parts, operand ? [undefined, ...types] : types));
+        const afterReceiver =
+          operand && preparation
+            ? () => {
+                preparation.receiverSteps = before.length;
+              }
+            : undefined;
+        return withCallParts(expression, operand, (parts) =>
+          inOrder(parts, operand ? [undefined, ...types] : types, afterReceiver)
+        );
       }
       case 'member': {
         return { ...expression, receiver: hoist(expression.receiver) };
@@ -769,6 +856,14 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.unsupportedSuspension(expression.row);
       }
     }
+  }
+
+  private holdSuspendPart(part: Expression, before: Statement[], type: KType | undefined): Expression {
+    const name = hiddenName('suspended');
+    const statement = propertyStatement(part.row, name, part);
+    if (type && !hasOpenVariables(type)) this.hoistedTypes.set(statement, type);
+    before.push(statement);
+    return { kind: 'name', row: part.row, name };
   }
 
   private callArgumentTypes(
@@ -983,13 +1078,16 @@ export abstract class SuspendCompiler extends LocalCompiler {
 
   private isSuspendCallee(scope: Scope, callee: Expression): boolean {
     const name = callee.kind === 'name' || callee.kind === 'member' ? callee.name : undefined;
-    if (name === undefined) return this.isSuspendFunctionValue(scope, callee);
-    if (callee.kind === 'member' && name === 'invoke' && callee.receiver.kind !== 'name')
-      return this.isSuspendFunctionValue(scope, callee.receiver) || this.suspendFunctionNames.has(name);
-    // `x.f()` and `f.invoke(x)` call the value of `f` as `f(x)` does, when it is a variable in scope.
-    const valueName =
-      callee.kind === 'member' && name === 'invoke' && callee.receiver.kind === 'name' ? callee.receiver.name : name;
-    const variable = this.findVariable(scope, valueName);
+    if (name === undefined) return this.isSuspendFunctionValue(scope, callee) ?? true;
+    if (callee.kind === 'member' && name === 'invoke') {
+      const target = callee.receiver;
+      return (
+        this.suspendFunctionNames.has(name) ||
+        (target.kind === 'name' && this.findVariable(scope, target.name)?.suspendInvocable === true) ||
+        (this.isSuspendFunctionValue(scope, target) ?? true)
+      );
+    }
+    const variable = this.findVariable(scope, name);
     if (callee.kind === 'member' && (!variable || this.suspendFunctionNames.has(name)))
       return this.suspendFunctionNames.has(name);
     if (variable?.suspendInvocable) return true;
@@ -1005,12 +1103,13 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return this.suspendFunctionNames.has(name);
   }
 
-  private isSuspendFunctionValue(scope: Scope, expression: Expression): boolean {
-    if (!scope.context) return false;
+  private isSuspendFunctionValue(scope: Scope, expression: Expression): boolean | undefined {
+    if (!scope.context) return undefined;
     const inferred = this.probeResultType(scope.context, (probe) => this.compileExpression(scope, probe, expression));
-    const type = inferred && resolved(inferred);
-    if (type?.kind === 'function') return type.isSuspend === true;
-    return type?.kind === 'class' && this.suspendFunctionNames.has('invoke');
+    if (!inferred) return undefined;
+    const type = resolved(inferred);
+    if (type.kind === 'function') return type.isSuspend === true;
+    return type.kind === 'class' && this.suspendFunctionNames.has('invoke');
   }
 
   /** Whether a call's parts other than the call itself make suspend calls, which only its own call may make. */
@@ -1134,10 +1233,11 @@ function suspendOnly(name: string): NonNullable<FunctionSymbol['invoke']> {
 function suspendLambdaValue(
   functionClass: ClassSymbol,
   env: unknown[],
-  run: (caller: Frame, args: Value[]) => Suspension
+  arity: number,
+  call: (caller: Frame, args: Value[]) => Suspension
 ): Value {
   const value = new KObject(functionClass, 0);
   value.env = env;
-  value.suspendFunction = run as KObject['suspendFunction'];
+  value.suspendFunction = { arity, call };
   return value;
 }

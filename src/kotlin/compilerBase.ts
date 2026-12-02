@@ -34,6 +34,11 @@ export interface Compiled {
   isCall?: boolean;
   calledFunction?: FunctionSymbol;
   callArgumentTypes?: readonly KType[];
+  functionInvocation?: {
+    capture: Eval;
+    invoke: (frame: Frame, target: Value) => Value;
+    precedesReceiver?: true;
+  };
   isCreation?: boolean;
   floatRangeBounds?: (frame: Frame) => readonly [number, number];
   /** The value of an integer literal, which may also stand for a `Long`, `Short`, `Byte`, or unsigned value. */
