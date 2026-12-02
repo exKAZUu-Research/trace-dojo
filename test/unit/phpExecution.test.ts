@@ -6446,7 +6446,7 @@ test('iterates files with SplFileObject as its flags make PHP read lines', () =>
     try { new SplFileObject('none.txt'); } catch (RuntimeException $e) { echo "\n", $e->getMessage(); }`;
   expect(executeProgram('php', program, { files: { 'data.csv': 'id,name\n1,Al\n\n2,"B b"\n' } })).toMatchObject({
     kind: 'executed',
-    stdout: String.raw`0"id,name\n" 1"1,Al\n" 2"\n" 3"2,\"B b\"\n" 4"" 0["id","name"] 1["1","Al"] 3["2","B b"] 0"id,name\n" 1"1,Al\n" 2"\n" 3"2,\"B b\"\n" 4false 3"2,\"B b\"\n"
+    stdout: String.raw`0"id,name\n" 1"1,Al\n" 2"\n" 3"2,\"B b\"\n" 4false 0["id","name"] 1["1","Al"] 3["2","B b"] 0"id,name\n" 1"1,Al\n" 2"\n" 3"2,\"B b\"\n" 4false 3"2,\"B b\"\n"
 0"\"a b\",c\n"
 SplFileObject::__construct(none.txt): Failed to open stream: No such file or directory`,
   });

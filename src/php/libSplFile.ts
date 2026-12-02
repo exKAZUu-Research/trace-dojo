@@ -250,7 +250,8 @@ function readLineInto(state: FileInfoState, file: OpenFile, silent: boolean, lin
   }
   const limit = file.maxLineLength > 0 ? file.maxLineLength : Infinity;
   const read = readable(file.stream, 'SplFileObject::fgets') ? file.stream.readLine(limit) : undefined;
-  let line = read ?? '';
+  if (read === undefined) return false;
+  let line = read;
   if (!csv && (file.flags & DROP_NEW_LINE) !== 0 && line.endsWith('\n')) {
     line = line.slice(0, line.endsWith('\r\n') ? -2 : -1);
   }
