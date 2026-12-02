@@ -579,10 +579,10 @@ export abstract class CallCompiler extends CompilerCore {
     const { params } = candidate.symbol;
     const vararg = params.findIndex((param) => param.isVararg);
     const array = compiled[vararg]?.type;
+    const projectedVararg = array === this.projectedReferenceInput;
+    if (projectedVararg && candidate.symbol.typeParameters.length > 0) return undefined;
     const forwarded =
-      array &&
-      (array === this.projectedReferenceInput || this.arrayElementType(resolved(array))) &&
-      args.length <= params.length
+      (projectedVararg || (array && this.arrayElementType(resolved(array)))) && args.length <= params.length
         ? args.map((argument, index) => ({
             ...argument,
             name: index > vararg ? params[index].name : argument.name,
@@ -1286,12 +1286,18 @@ export abstract class CallCompiler extends CompilerCore {
     const aSubstitution = a.candidate.substitution;
     const { substitution: bSubstitution, variables } = this.freshSubstitution(b);
     for (const [index, compiled] of compiledArgs.entries()) {
-      const aType = this.specificityParameterType(a, index);
-      const bType = this.specificityParameterType(b, index);
+      const aParam = parameterOf(a, index);
+      const bParam = parameterOf(b, index);
+      if (!aParam || !bParam) continue;
+      if (compiled?.type === this.projectedReferenceInput && aParam.isVararg !== bParam.isVararg) {
+        if (aParam.isVararg) return false;
+        continue;
+      }
+      const aType = this.specificityParameterType(a, aParam, index);
+      const bType = this.specificityParameterType(b, bParam, index);
       // A lambda that declares a parameter's type compares as a value of either function type would, as
       // `(Number) -> Unit` is more specific than `(Int) -> Unit`; an untyped one is ranked by its result later.
       const comparesSam = a.candidate.isSamConstructor !== b.candidate.isSamConstructor;
-      if (!aType || !bType) continue;
       const expression = args[index]?.value;
       const comparesReference =
         expression?.kind === 'reference' && (this.isReflectionCallable(aType) || this.isReflectionCallable(bType));
@@ -1319,10 +1325,9 @@ export abstract class CallCompiler extends CompilerCore {
     return this.specificityBoundsHold(variables);
   }
 
-  private specificityParameterType(attempt: Attempt, index: number): KType | undefined {
-    const param = parameterOf(attempt, index);
+  private specificityParameterType(attempt: Attempt, param: ParameterSymbol, index: number): KType {
     const argument = attempt.referenceArguments?.[index];
-    return param && argument && passesArray(argument, param) ? this.varargArrayOf(param, param.type) : param?.type;
+    return argument && passesArray(argument, param) ? this.varargArrayOf(param, param.type) : param.type;
   }
 
   private freshSubstitution(attempt: Attempt): { substitution: Substitution; variables: InferenceVariable[] } {

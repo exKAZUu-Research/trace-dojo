@@ -10244,6 +10244,36 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n5\ntrue\n2\n' });
 });
 
+test('ranks Kotlin callable references without treating projected inputs as array constraints', () => {
+  const source = `import kotlin.reflect.KFunction1
+import kotlin.reflect.KFunction2
+fun pick(vararg values: String) = values.size
+fun pick(values: Any) = 0
+class Box { fun pick(vararg values: Int) = values.size; fun pick(values: Any) = 0 }
+fun <T : CharSequence> generic(first: T, second: Int) = first.length + second
+fun main() {
+    val projected: KFunction1<*, Int> = ::pick
+    val fixed: KFunction1<Any, Int> = ::pick
+    val varargArray: KFunction1<Array<out String>, Int> = ::pick
+    println(listOf(projected == fixed, projected == varargArray))
+    val member: KFunction2<*, *, Int> = Box::pick
+    val memberFixed: KFunction2<Box, Any, Int> = Box::pick
+    val memberArray: KFunction2<Box, IntArray, Int> = Box::pick
+    println(listOf(member == memberFixed, member == memberArray))
+    val function: KFunction2<String, *, Int> = ::generic
+    val typed: KFunction2<String, Int, Int> = ::generic
+    println(function == typed)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, false]\n[true, false]\ntrue\n',
+  });
+  const genericVararg = `import kotlin.reflect.KFunction2
+fun <T : CharSequence> pick(first: T, vararg values: T) = first.length + values.size
+fun main() { val projected: KFunction2<String, *, Int> = ::pick }`;
+  expect(executeProgram('kotlin', genericVararg)).toMatchObject({ kind: 'compileError' });
+});
+
 test('preserves KFunction identity for genuine Kotlin suspend references', () => {
   const source = `import kotlin.reflect.KFunction
 suspend fun f(): Int = 1
