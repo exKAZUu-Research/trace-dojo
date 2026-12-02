@@ -4795,7 +4795,7 @@ test('inline const inside a closure created by a constant receives an unsupporte
   }
 
   const program = rustMain(
-    'let local = || const { 3 }; println!("{} {} {}", RUN(), NUMBER, local());',
+    'let local = || const { const { 3 } }; println!("{} {} {}", RUN(), NUMBER, local());',
     'const RUN: fn() -> i32 = || 7; const NUMBER: i32 = const { 5 };'
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 5 3\n' });

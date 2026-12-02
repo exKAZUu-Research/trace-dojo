@@ -57,6 +57,7 @@ export function checkClosure(c: Checker, expr: Extract<Expr, { kind: 'closure' }
   c.body = {
     ...parentBody,
     fn,
+    constantContext: parentBody.constantContext ? 'closure' : undefined,
     retType,
     loops: parentBody.loops,
     scopes: [...parentBody.scopes, localScope()],
