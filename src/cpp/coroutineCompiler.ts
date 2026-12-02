@@ -1006,12 +1006,10 @@ export abstract class CoroutineCompiler extends StatementCompiler {
 }
 
 /**
- * The run of a coroutine's body after the setup: the initial suspend point, the body in a handler that gives every
- * exception to the promise (C++20 [dcl.fct.def.coroutine]p5), the final suspend point, and then the end of the frame.
- */
-/**
- * The run of a coroutine's body (C++20 [dcl.fct.def.coroutine]p5): an exception from the initial suspend point's
- * `await_resume` or from the statements goes to `unhandled_exception`, and one before that `await_resume` to the caller.
+ * The run of a coroutine's body after the setup: the initial suspend point and the body in a handler, the final suspend
+ * point, and then the end of the frame. The handler gives `unhandled_exception` an exception from the initial suspend
+ * point's `await_resume` or from the body, and passes one raised before that `await_resume` to the caller (C++20
+ * [dcl.fct.def.coroutine]p5).
  */
 function coroutineRun(parts: {
   initial: Resumable;
