@@ -18,6 +18,8 @@ void bind(int&) { std::cout << "int&\n"; }
 void bind(const int&) { std::cout << "const int&\n"; }
 struct Other { int k; };
 struct Made { int k; Made(int x) : k(x) {} };
+struct Plain { int k; Plain(int x) : k(x) {} };
+struct ToPlain { int n; operator Plain() const { return Plain(n + 1); } };
 struct Val {
   int n;
   explicit operator int() const { return n * 3; }
@@ -38,4 +40,8 @@ int main() {
   Made copied = {v};
   std::cout << braced.k << copied.k << Made{v}.k << "\n";
   delete q;
+  ToPlain tp{8};
+  Plain direct(tp);
+  Plain listed{tp};
+  std::cout << direct.k << listed.k << "\n";
 }

@@ -2298,7 +2298,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   /**
    * The argument a direct-initialization of a `type` object converts, which may be converted already: a direct
    * initialization may use an explicit conversion function of the argument's class (C++20 [over.match.conv],
-   * [over.match.copy]), which an object of a class takes when the function gives that class.
+   * [over.match.copy]), and an object of a class takes a conversion function that gives that class, as the copy and
+   * move constructors, implicit ones included, would.
    */
   directInitializerArgument(type: Type, expr: Expr, row = expr.row): Expr {
     const source = expr.type;
@@ -2307,7 +2308,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const isClassTarget = target.kind === 'class';
       const derivesTarget = isClassTarget && source.cls.isDerivedFrom(target.cls);
       const conversion = derivesTarget ? undefined : implicitConversion(this, expr, target, true, true);
-      if (conversion && (!isClassTarget || conversion.user?.isExplicit)) return conversion.apply(expr);
+      if (conversion && (!isClassTarget || conversion.user?.isConversion)) return conversion.apply(expr);
     }
     if (type.kind !== 'int' || type.name !== 'bool') return expr;
     if (expr.type.kind !== 'nullptr') return this.libraryBool(expr, row) ?? expr;
