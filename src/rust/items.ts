@@ -1353,7 +1353,7 @@ function checkAssocBinding(ref: TraitRef, assoc: { name: string; span: Span }, s
 function traitArguments(def: TraitDef, written: TypeAst[], scope: TypeScope, span: Span, self?: Type): Type[] {
   const args = defaultTraitArguments(
     def,
-    written.map((arg) => lowerType(arg, scope)),
+    written.map((arg, index) => lowerType(argumentFor(arg, def.params[index], scope), scope)),
     self
   );
   const omitted = def.params[args.length]?.defaultType;

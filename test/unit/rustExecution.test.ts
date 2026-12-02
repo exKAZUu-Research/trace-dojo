@@ -10596,6 +10596,17 @@ fn main() {
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('trait paths interpret const arguments using the declared parameter types', () => {
+  const program = rustMain(
+    'println!("{}", <A as Level<{ -1 }, ENABLED>>::level());',
+    `const ENABLED: bool = true;
+trait Level<const N: i32, const ON: bool> { fn level() -> i32; }
+struct A;
+impl Level<{ -1 }, ENABLED> for A { fn level() -> i32 { -1 } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '-1\n' });
+});
+
 test('generic parameters take const values, defaults, ?Sized, lifetime bounds, and self: Box<Self>', () => {
   const program = `use std::fmt::Display;
 fn show<T: ?Sized + Display>(t: &T) -> String { format!("<{}>", t) }
