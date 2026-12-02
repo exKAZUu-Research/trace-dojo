@@ -993,15 +993,19 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     const isDirect = target.isLvalue && !target.isBitField && isReferenceRelated(source, to);
     const isTemporaryClass =
       !target.isLvalue && source.kind === 'class' && to.kind === 'class' && source.cls.isDerivedFrom(to.cls);
-    if (type.isRvalue && target.isLvalue && !target.isXvalue)
-      return this.error(
-        row,
-        `右辺値参照（${typeName(type)}）は、左辺値（変数など）には束縛できません（std::move で xvalue にしてください）。`
-      );
     // A conversion function's lvalue of a related type binds directly, as an argument would (C++20 [dcl.init.ref]p5.1.2).
     const conversion = source.kind === 'class' && !isDirect ? implicitConversion(this, target, type) : undefined;
     const result = conversion?.user?.ret;
     const bindsResult = result?.kind === 'reference' && !result.isRvalue && isReferenceRelated(result.to, to);
+    // An lvalue of an unrelated type converts to a temporary, which an rvalue reference binds (C++20 [dcl.init.ref]p5.4).
+    if (type.isRvalue && target.isLvalue && !target.isXvalue && isReferenceRelated(source, to))
+      return this.error(
+        row,
+        `右辺値参照（${typeName(type)}）は、左辺値（変数など）には束縛できません（std::move で xvalue にしてください）。`
+      );
+    // No conversion function's lvalue binds an rvalue reference, even through a copy (C++20 [dcl.init.ref]p5.4.1).
+    if (type.isRvalue && source.kind === 'class' && !isDirect && !isTemporaryClass && !conversion)
+      return this.error(row, `${typeName(source)} を ${typeName(type)} には変換できません。`);
     if (
       !isDirect &&
       !bindsResult &&

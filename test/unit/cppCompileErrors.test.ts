@@ -1882,3 +1882,12 @@ int main() { P p{1}; }`;
     });
   }
 );
+
+test.each(['s', 'S()'])("rejects binding an rvalue reference to a conversion function's lvalue from %s", (source) => {
+  const program = `struct S { double v = 1.5; operator double&() { return v; } };
+int main() { S s; double&& d = ${source}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('S を double && には変換できません') }],
+  });
+});
