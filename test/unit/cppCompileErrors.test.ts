@@ -878,13 +878,6 @@ test.each(['[=](int x) { return x; }', '[&](auto x) { return x; }'])(
   }
 );
 
-test('rejects converting a generic lambda to a function pointer with reference parameters', () => {
-  expect(executeProgram('cpp', 'int main() {\n  void (*p)(int&) = [](auto x) { x++; };\n}')).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
-  });
-});
-
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

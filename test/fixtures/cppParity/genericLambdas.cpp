@@ -17,6 +17,8 @@ int main() {
   bool (*less)(const int&, const int&) = [](const auto& a, const auto& b) { return a < b; };
   int bumped = 1;
   bump(bumped);
+  void (*byValue)(int&) = [](auto x) { x++; };
+  byValue(bumped);
   std::cout << bumped << less(1, 2) << less(3, 2) << "\n";
   auto add = [](auto a, auto b) { return a + b; };
   std::cout << add(1, 2) << " " << add(1.5, 2) << " " << add(std::string("a"), "b") << "\n";

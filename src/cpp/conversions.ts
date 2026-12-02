@@ -335,9 +335,10 @@ function lambdaPointer(
 
 /**
  * The instance of a generic lambda's call operator whose function type is the pointee's, its `auto` return type
- * deduced. The arguments carry the pointee's value categories, so `auto&` and `const auto&` deduce as from a function
- * type ([temp.deduct.funcaddr]); a forwarding `auto&&` against an lvalue reference, which only a call deduces, matches
- * nothing, and a by-value `auto` against a reference, which a call cannot deduce, is reported as unsupported.
+ * deduced, or undefined when none is. The arguments carry the pointee's value categories, so `auto&` and `const auto&`
+ * deduce as from a function type ([temp.deduct.funcaddr]); a by-value `auto` against a reference, which a call cannot
+ * deduce, takes the pointee's parameter types as its template arguments; a forwarding `auto&&` against an lvalue
+ * reference, which only a call deduces, matches nothing.
  */
 function genericCallInstance(
   host: ConversionHost,
@@ -355,12 +356,16 @@ function genericCallInstance(
   const forwarding = forwardingParameters(pattern);
   if (pointee.params.some((param, index) => param.kind === 'reference' && !param.isRvalue && forwarding[index]))
     return undefined;
-  const instance = pattern.instantiate?.(args, undefined);
-  if (!instance) return undefined;
-  host.useFunction(instance, row);
-  if (!sameType(functionTypeOf(instance), pointee, false) && pointee.params.some((param) => param.kind === 'reference'))
-    return unsupported(row, '参照の引数を、値で受け取るジェネリックラムダの関数ポインタへの変換');
-  return instance;
+  const matching = (explicit: Type[] | undefined): FunctionInfo | undefined => {
+    const instance = pattern.instantiate?.(args, explicit);
+    if (!instance) return undefined;
+    host.useFunction(instance, row);
+    return sameType(functionTypeOf(instance), pointee, false) ? instance : undefined;
+  };
+  return (
+    matching(undefined) ??
+    (pointee.params.some((param) => param.kind === 'reference') ? matching([...pointee.params]) : undefined)
+  );
 }
 
 /**
