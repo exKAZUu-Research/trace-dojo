@@ -1,4 +1,5 @@
 #include <iostream>
+#include <string>
 template <class T>
 struct W {
   T* p;
@@ -10,7 +11,21 @@ void show(int) { std::cout << "int "; }
 void show(double) { std::cout << "double "; }
 void bind(int&) { std::cout << "int&\n"; }
 void bind(const int&) { std::cout << "const int&\n"; }
+struct Other { int k; };
+struct Val {
+  int n;
+  explicit operator int() const { return n * 3; }
+  explicit operator std::string() const { return "v" + std::to_string(n); }
+  explicit operator Other() const { return Other{n + 100}; }
+};
 int main() {
   int x = 4; W<int> w{&x}; int& r = w; r = 5; std::cout << x << "\n";
   Money m{2.5}; show(m); Ref f{1}; show(f); bind(f);
+  Val v{4};
+  int i(v);
+  Other o = static_cast<Other>(v);
+  Other p(v);
+  int* q = new int(v);
+  std::cout << i << static_cast<std::string>(v) << o.k << p.k << *q << int(v) << "\n";
+  delete q;
 }

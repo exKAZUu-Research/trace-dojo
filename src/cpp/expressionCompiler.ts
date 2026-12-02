@@ -2292,15 +2292,23 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       return this.error(row, `${typeName(expr.type)} を ${typeName(type)} には変換できません。`);
     }
     if (type.kind === 'class') return this.constructObject(type.cls, [expr], row, false);
-    if (expr.type.kind === 'class' && !expr.type.cls.library) {
-      // A cast is a direct-initialization, which may use an explicit conversion function.
-      const conversion = implicitConversion(this, expr, unqualified(type), true, true);
-      if (conversion) return conversion.apply(expr);
-    }
     return this.convert(expr, unqualified(type), row);
   }
 
+  /**
+   * The argument a direct-initialization of a `type` object converts, which may be converted already: a direct
+   * initialization may use an explicit conversion function of the argument's class (C++20 [over.match.conv],
+   * [over.match.copy]), which an object of a class takes when the function gives that class.
+   */
   directInitializerArgument(type: Type, expr: Expr, row = expr.row): Expr {
+    const source = expr.type;
+    if (source.kind === 'class' && !source.cls.library && type.kind !== 'reference') {
+      const target = unqualified(type);
+      const isClassTarget = target.kind === 'class';
+      const derivesTarget = isClassTarget && source.cls.isDerivedFrom(target.cls);
+      const conversion = derivesTarget ? undefined : implicitConversion(this, expr, target, true, true);
+      if (conversion && (!isClassTarget || conversion.user?.isExplicit)) return conversion.apply(expr);
+    }
     if (type.kind !== 'int' || type.name !== 'bool') return expr;
     if (expr.type.kind !== 'nullptr') return this.libraryBool(expr, row) ?? expr;
     const value = this.rvalue(expr);
@@ -3209,8 +3217,15 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** A prvalue object of a class made from constructor arguments, or by aggregate initialization when braced. */
+  /**
+   * A prvalue object of a class made from constructor arguments, or by aggregate initialization when braced; a
+   * parenthesized argument may give it through an explicit conversion function (`directInitializerArgument`).
+   */
   constructObject(cls: ClassInfo, args: Expr[], row: number, isBraced: boolean): Expr {
+    if (!isBraced && args.length === 1) {
+      const converted = this.directInitializerArgument(classType(cls), args[0], row);
+      if (converted !== args[0]) return converted;
+    }
     if (args.length === 0 || args[0].braced?.children.length === 0)
       return constantFunctor(classType(cls), this.constructArguments(cls, args, row, isBraced));
     return this.constructArguments(cls, args, row, isBraced);
