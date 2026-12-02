@@ -871,6 +871,7 @@ export abstract class CompilerCore {
       const alias = allowsAliases ? scope?.typeAliases.get(name) : undefined;
       if (!alias || !this.canNameTypeAlias(undefined, alias)) continue;
       const contract = this.commonContractOf(alias);
+      if (!contract && !visited) continue;
       const target = this.aliasImportClass(alias, visited ?? new Set());
       if (target) return this.classBindingUnder({ cls: target, contract }, path.slice(split + 1));
     }

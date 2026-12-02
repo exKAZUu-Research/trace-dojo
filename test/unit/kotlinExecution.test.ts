@@ -1419,6 +1419,24 @@ expect class Outer<T> { class Nested() { fun shared(): String } }`;
   expect(run('import sample.Token.Hidden', '"unused"')).toMatchObject({ kind: 'compileError' });
 });
 
+test('rejects ordinary Kotlin aliases as qualifiers for importing nested classes and enum entries', () => {
+  const declarations = `enum class Token { First }
+typealias TokenAlias = Token
+class Outer { class Nested }
+typealias OuterAlias = Outer`;
+  for (const [path, value] of [
+    ['sample.TokenAlias.First', 'First.name'],
+    ['sample.OuterAlias.Nested', 'Nested()'],
+    ['sample.OuterAlias.Nested as Item', 'Item()'],
+    ['sample.OuterAlias.*', 'Nested()'],
+  ]) {
+    const source = `package sample\nimport ${path}\n${declarations}\nfun main() { println(${value}) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
 test('validates qualified Kotlin annotation constructors inside annotation values', () => {
   const source = `package sample
 class Holder { annotation class Nested(val value: String) }

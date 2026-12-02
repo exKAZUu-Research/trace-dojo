@@ -154,11 +154,14 @@ export class Compiler extends SuspendCompiler {
       this.declareClasses(file, context);
     }
     afterClasses();
-    for (const allowsAliasOwners of [false, true]) {
-      for (const { file, context } of prepared) {
-        this.file = context;
-        this.resolveImports(file, context, allowsAliasOwners);
-      }
+    for (const { file, context } of prepared) {
+      this.file = context;
+      this.resolveImports(file, context, false);
+    }
+    for (const { file, context } of prepared) {
+      if (context.sourceSet !== 'common') continue;
+      this.file = context;
+      this.resolveImports(file, context);
     }
     for (const { file, context } of prepared) {
       this.file = context;
