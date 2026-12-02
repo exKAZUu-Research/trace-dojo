@@ -1037,17 +1037,42 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   /** Rejects two functions with the same parameter types, which Kotlin reports as a conflicting overload. */
-  private checkDuplicateFunction(existing: FunctionSymbol[], symbol: FunctionSymbol, row: number): void {
+  protected checkDuplicateFunction(existing: FunctionSymbol[], symbol: FunctionSymbol, row: number): void {
     for (const other of existing) {
-      if (other === symbol || other.params.length !== symbol.params.length) continue;
+      if (
+        other === symbol ||
+        other.params.length !== symbol.params.length ||
+        other.typeParameters.length !== symbol.typeParameters.length
+      )
+        continue;
+      const substitution = new Map<TypeParameterSymbol, KType>(
+        other.typeParameters.map((parameter, index) => [
+          parameter,
+          { kind: 'param', param: symbol.typeParameters[index], nullable: false },
+        ])
+      );
+      if (
+        !other.typeParameters.every((parameter, index) => {
+          const expected = symbol.typeParameters[index].bounds;
+          const bounds = parameter.bounds.length > 0 ? parameter.bounds : [anyType(true)];
+          const targets = expected.length > 0 ? expected : [anyType(true)];
+          return (
+            bounds.length === targets.length &&
+            bounds.every((bound) => targets.some((target) => isSameType(substitute(bound, substitution), target)))
+          );
+        })
+      )
+        continue;
       const sameReceiver =
         (other.extensionReceiver === undefined) === (symbol.extensionReceiver === undefined) &&
         (!other.extensionReceiver ||
           !symbol.extensionReceiver ||
-          isSameType(other.extensionReceiver, symbol.extensionReceiver));
+          isSameType(substitute(other.extensionReceiver, substitution), symbol.extensionReceiver));
       const sameParameters = other.params.every((param, index) => {
         const parameter = symbol.params[index];
-        return param.isVararg === parameter.isVararg && isSameType(param.type, parameter.type);
+        return (
+          param.isVararg === parameter.isVararg && isSameType(substitute(param.type, substitution), parameter.type)
+        );
       });
       if (sameReceiver && sameParameters) {
         this.error(row, `同じ引数の型の関数 ${symbol.name} が2回宣言されています。`);

@@ -30,7 +30,7 @@ import {
   type VariableSymbol,
 } from './symbols';
 import { tailCallsOf } from './tailCalls';
-import { isSameType, isSubtype } from './typeRelations';
+import { isSubtype } from './typeRelations';
 import {
   type ClassType,
   type FunctionType,
@@ -709,9 +709,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         symbol,
         calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)),
       };
-    const existing = scope.functions.get(decl.name) ?? [];
-    this.checkLocalOverload(existing, symbol, decl.row);
-    scope.functions.set(decl.name, [...existing, symbol]);
+    this.registerLocalFunction(scope, symbol, decl.row);
     const envVariable = this.newVariable(
       scope,
       context,
@@ -749,6 +747,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       suspendRun
     );
     return storeLocalEnv(envSlot, build);
+  }
+
+  private registerLocalFunction(scope: Scope, symbol: FunctionSymbol, row: number): void {
+    const existing = scope.functions.get(symbol.name) ?? [];
+    this.checkDuplicateFunction(existing, symbol, row);
+    scope.functions.set(symbol.name, [...existing, symbol]);
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
@@ -825,19 +829,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       isVararg: param.modifiers.keywords.has('vararg'),
       blocksNonlocalControl: false,
     };
-  }
-
-  private checkLocalOverload(existing: FunctionSymbol[], symbol: FunctionSymbol, row: number): void {
-    for (const other of existing) {
-      if (other.params.length !== symbol.params.length) continue;
-      const same = other.params.every((param, index) => isSameType(param.type, symbol.params[index].type));
-      const sameReceiver =
-        (other.extensionReceiver === undefined) === (symbol.extensionReceiver === undefined) &&
-        (!other.extensionReceiver ||
-          !symbol.extensionReceiver ||
-          isSameType(other.extensionReceiver, symbol.extensionReceiver));
-      if (same && sameReceiver) this.error(row, `同じ引数の型の関数 ${symbol.name} が2回宣言されています。`);
-    }
   }
 
   protected compileLocalClass(scope: Scope, context: FunctionContext, decl: ClassDecl): Exec {

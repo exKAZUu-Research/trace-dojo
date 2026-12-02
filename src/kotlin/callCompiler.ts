@@ -922,7 +922,15 @@ export abstract class CallCompiler extends CompilerCore {
       }
       if (!this.acceptsArgument(compiled, param.isVararg ? this.varargElementType(paramType) : paramType)) return false;
     }
-    for (const variable of attempt.variables) {
+    return this.inferenceCanApply(attempt);
+  }
+
+  private inferenceCanApply({ candidate, variables, substitution }: Attempt): boolean {
+    if (variables.length === 0)
+      return this.inferredTypeParameters(candidate).every((param) =>
+        this.fitsClosedBounds(param, substitution.get(param) as KType, substitution)
+      );
+    for (const variable of variables) {
       const copy: InferenceVariable = {
         ...variable,
         lower: [...variable.lower],
@@ -931,8 +939,16 @@ export abstract class CallCompiler extends CompilerCore {
       };
       fixVariable(copy);
       if (!fitsInferenceBounds(copy)) return false;
+      if (copy.fixed && !this.fitsClosedBounds(copy.param, copy.fixed, substitution)) return false;
     }
     return true;
+  }
+
+  private fitsClosedBounds(param: TypeParameterSymbol, type: KType, substitution: Substitution): boolean {
+    return param.bounds.every((declared) => {
+      const bound = substitute(declared, substitution);
+      return hasOpenVariables(bound) || isSubtype(type, bound);
+    });
   }
 
   protected abstract receiverTypeOf(receiver: ReceiverSymbol): KType;

@@ -20,6 +20,24 @@ fun main() { println(sequence<Int> { yield(pump()) }.take(3).toList()) }`;
   }
 });
 
+test('compares Kotlin generic overload signatures independently of type parameter names', () => {
+  const source = `fun main() {
+    fun <T : Number> choose(value: T) = "number"
+    fun <S : CharSequence> choose(value: S) = "text"
+    println(choose(4))
+    println(choose("x"))
+}`;
+  const result = executeProgram('kotlin', source);
+  expect(result, JSON.stringify(result)).toMatchObject({ kind: 'executed', stdout: 'number\ntext\n' });
+  for (const declarations of [
+    'fun <T> choose(value: T) = 1; fun <R> choose(value: R) = 2',
+    'fun <T> T?.choose() = 1; fun <R> R?.choose() = 2',
+    'fun <T : Number> choose(value: List<T>) = 1; fun <R : Number> choose(value: List<R>) = 2',
+  ]) {
+    expect(executeProgram('kotlin', `fun main() { ${declarations} }`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('retains the type arguments of Kotlin inner classes and their outer instances', () => {
   const source = `package sample
 class Outer<A>(val first: A) {
