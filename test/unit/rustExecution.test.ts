@@ -6609,6 +6609,21 @@ test('panic lints recognize named array and record patterns whose fields are all
   }
 });
 
+test('panic lints match rounded f32 literals in record patterns', () => {
+  const program = rustMain(
+    `match (Token::Value { x: 0.1 }) {
+        Token::Value { x: 0.1 } => { let a = [0]; let _n = a[1]; },
+        _ => {},
+    }`,
+    'enum Token { Value { x: f32 }, End }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+  });
+  expect(executeProgram('rust', program.replace('x: 0.1 } =>', 'x: 0.2 } =>')).kind).toBe('executed');
+});
+
 test('a successful match drops guard locals before the arm pattern bindings', () => {
   const program = rustMain(
     `match Probe("arm") {
