@@ -1,6 +1,60 @@
 import type { LibrarySource } from '../librarySources';
 import { TYPE_TRAITS } from './typeTraits';
 
+/** The iterator category tags and `std::iterator_traits` of `<iterator>`, as libc++ defines them. */
+export const ITERATOR_TRAITS: LibrarySource = {
+  names: [
+    'input_iterator_tag',
+    'output_iterator_tag',
+    'forward_iterator_tag',
+    'bidirectional_iterator_tag',
+    'random_access_iterator_tag',
+    'contiguous_iterator_tag',
+    'iterator_traits',
+  ],
+  uses: [TYPE_TRAITS],
+  source: String.raw`
+struct input_iterator_tag {};
+struct output_iterator_tag {};
+struct forward_iterator_tag : input_iterator_tag {};
+struct bidirectional_iterator_tag : forward_iterator_tag {};
+struct random_access_iterator_tag : bidirectional_iterator_tag {};
+struct contiguous_iterator_tag : random_access_iterator_tag {};
+
+template <class It, class = void>
+struct __iterator_members {};
+template <class It>
+struct __iterator_members<It, void_t<typename It::iterator_category, typename It::value_type, typename It::difference_type>> {
+  using iterator_category = typename It::iterator_category;
+  using value_type = typename It::value_type;
+  using difference_type = typename It::difference_type;
+  using pointer = typename It::pointer;
+  using reference = typename It::reference;
+};
+template <class It>
+struct iterator_traits : __iterator_members<It, void> {};
+template <class T>
+struct iterator_traits<T*> {
+  using iterator_category = random_access_iterator_tag;
+  using value_type = remove_cv_t<T>;
+  using difference_type = long;
+  using pointer = T*;
+  using reference = T&;
+};
+
+// The iterator_category of reverse_iterator and move_iterator, which libc++ declares only when the adapted iterator
+// has one, a contiguous iterator's being random_access_iterator_tag.
+template <class It, class = void>
+struct __adapted_iterator_category {};
+template <class It>
+struct __adapted_iterator_category<It, void_t<typename iterator_traits<It>::iterator_category>> {
+  using __base_category = typename iterator_traits<It>::iterator_category;
+  using iterator_category =
+      conditional_t<is_base_of_v<random_access_iterator_tag, __base_category>, random_access_iterator_tag, __base_category>;
+};
+`,
+};
+
 /**
  * The stream, insert, and move iterators of `<iterator>`, as libc++ defines them. The streams are `char` streams only,
  * as the wide streams are unavailable.
@@ -17,7 +71,7 @@ export const ITERATOR_ADAPTORS: LibrarySource = {
     'move_iterator',
     'make_move_iterator',
   ],
-  uses: [TYPE_TRAITS],
+  uses: [TYPE_TRAITS, ITERATOR_TRAITS],
   source: String.raw`
 template <class T, class CharT = char>
   requires is_same_v<CharT, char>
@@ -26,6 +80,7 @@ class ostream_iterator {
   const char* __delimiter;
 
 public:
+  using iterator_category = output_iterator_tag;
   using value_type = void;
   using difference_type = long;
   using pointer = void;
@@ -52,6 +107,7 @@ class istream_iterator {
   T __value{};
 
 public:
+  using iterator_category = input_iterator_tag;
   using value_type = T;
   using difference_type = long;
   using pointer = const T*;
@@ -94,6 +150,7 @@ class istreambuf_iterator {
   bool __at_end() const { return !__buffer || std::__builtin_streambuf_sgetc(__buffer) == -1; }
 
 public:
+  using iterator_category = input_iterator_tag;
   using value_type = char;
   using difference_type = long long;
   using pointer = char*;
@@ -124,6 +181,7 @@ protected:
   typename Container::iterator iter;
 
 public:
+  using iterator_category = output_iterator_tag;
   using container_type = Container;
   using value_type = void;
   using difference_type = long;
@@ -156,6 +214,7 @@ protected:
   Container* container;
 
 public:
+  using iterator_category = output_iterator_tag;
   using container_type = Container;
   using value_type = void;
   using difference_type = long;
@@ -181,7 +240,7 @@ front_insert_iterator<Container> front_inserter(Container& x) {
 }
 
 template <class It>
-class move_iterator {
+class move_iterator : public __adapted_iterator_category<It> {
   It current;
   using __base_reference = decltype(*declval<It&>());
 
@@ -265,48 +324,5 @@ template <class It>
 constexpr move_iterator<It> make_move_iterator(It it) {
   return move_iterator<It>(it);
 }
-`,
-};
-
-/** The iterator category tags and `std::iterator_traits` of `<iterator>`, as libc++ defines them. */
-export const ITERATOR_TRAITS: LibrarySource = {
-  names: [
-    'input_iterator_tag',
-    'output_iterator_tag',
-    'forward_iterator_tag',
-    'bidirectional_iterator_tag',
-    'random_access_iterator_tag',
-    'contiguous_iterator_tag',
-    'iterator_traits',
-  ],
-  uses: [TYPE_TRAITS],
-  source: String.raw`
-struct input_iterator_tag {};
-struct output_iterator_tag {};
-struct forward_iterator_tag : input_iterator_tag {};
-struct bidirectional_iterator_tag : forward_iterator_tag {};
-struct random_access_iterator_tag : bidirectional_iterator_tag {};
-struct contiguous_iterator_tag : random_access_iterator_tag {};
-
-template <class It, class = void>
-struct __iterator_members {};
-template <class It>
-struct __iterator_members<It, void_t<typename It::iterator_category, typename It::value_type, typename It::difference_type>> {
-  using iterator_category = typename It::iterator_category;
-  using value_type = typename It::value_type;
-  using difference_type = typename It::difference_type;
-  using pointer = typename It::pointer;
-  using reference = typename It::reference;
-};
-template <class It>
-struct iterator_traits : __iterator_members<It, void> {};
-template <class T>
-struct iterator_traits<T*> {
-  using iterator_category = random_access_iterator_tag;
-  using value_type = remove_cv_t<T>;
-  using difference_type = long;
-  using pointer = T*;
-  using reference = T&;
-};
 `,
 };

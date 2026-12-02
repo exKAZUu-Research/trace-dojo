@@ -1,13 +1,14 @@
 import type { LibrarySource } from '../librarySources';
+import { ITERATOR_TRAITS } from './iterator';
 import { TYPE_TRAITS } from './typeTraits';
 
 /** `std::reverse_iterator` of `<iterator>`, for iterators the library's C++ source and programs define. */
 export const REVERSE_ITERATOR: LibrarySource = {
   names: ['reverse_iterator', 'make_reverse_iterator'],
-  uses: [TYPE_TRAITS],
+  uses: [TYPE_TRAITS, ITERATOR_TRAITS],
   source: String.raw`
 template <class It>
-class reverse_iterator {
+class reverse_iterator : public __adapted_iterator_category<It> {
 protected:
   It current;
 
@@ -15,6 +16,7 @@ public:
   using iterator_type = It;
   using reference = decltype(*declval<It&>());
   using value_type = remove_cvref_t<reference>;
+  using pointer = conditional_t<is_pointer_v<It>, It, add_pointer_t<remove_reference_t<reference>>>;
   // std::ptrdiff_t, which every iterator's difference type is here; a bidirectional iterator has no operator-.
   using difference_type = long;
 
