@@ -463,7 +463,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     }
   }
 
-  private arrayElementType(type: KType): KType | undefined {
+  protected arrayElementType(type: KType): KType | undefined {
     if (type.kind !== 'class') return undefined;
     if (type.cls === this.core.array) {
       const [argument] = type.args;

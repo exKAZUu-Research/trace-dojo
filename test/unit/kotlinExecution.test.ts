@@ -8089,6 +8089,53 @@ fun main() { println(listOf(kind(::title), kind(::size))) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[property, function]\n' });
 });
 
+test('selects overloaded Kotlin function references using an expected reflective signature', () => {
+  const source = `import kotlin.reflect.KFunction1
+fun show(ref: KFunction1<Int, Int>) = ref(3)
+fun show(other: Any) = -1
+fun f(n: Int) = n + 1
+fun f(n: String) = n.length
+fun main() { println(show(::f)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n' });
+});
+
+test('preserves Kotlin suspend callable identity and distinguishes adaptation', () => {
+  const source = `suspend fun value() = 1
+fun ordinary() = 2
+data class Owner(val n: Int) { suspend fun read() = n }
+suspend fun main() {
+    val a: suspend () -> Int = ::value
+    val b: suspend () -> Int = ::value
+    val inferred = ::value
+    val owner = Owner(3)
+    val bound: suspend () -> Int = owner::read
+    val other: suspend () -> Int = Owner(3)::read
+    val adapted: suspend () -> Int = ::ordinary
+    val adaptedAgain: suspend () -> Int = ::ordinary
+    val plain = ::ordinary
+    println(listOf(a == b, a == inferred, bound == other, adapted == adaptedAgain, adapted.equals(plain)))
+    println(listOf(a(), b(), inferred(), bound(), adapted()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, true, true, true, false]\n[1, 1, 1, 3, 2]\n',
+  });
+});
+
+test('distinguishes whole-array and element adaptations of Kotlin vararg references', () => {
+  const source = `fun count(vararg values: Any): Int = values.size
+fun countInts(vararg values: Int): Int = values.size
+fun main() {
+    val inferred = ::count
+    val array: (Array<out Any>) -> Int = ::count
+    val item: (Any) -> Int = ::count
+    val integers: (IntArray) -> Int = ::countInts
+    println(listOf(inferred(arrayOf("a", "b")), array(arrayOf("a", "b")), item(arrayOf("a", "b")), integers(intArrayOf(1, 2))))
+    println(listOf(array == inferred, array.equals(item)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[2, 2, 1, 2]\n[true, false]\n' });
+});
+
 test('lets Kotlin property references write through setters visible at their creation site', () => {
   const source = `import kotlin.reflect.KMutableProperty0
 import kotlin.reflect.KMutableProperty1

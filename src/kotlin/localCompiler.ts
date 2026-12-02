@@ -49,6 +49,12 @@ interface ReferencedSignature {
   params: KType[];
   returnType: KType;
   isMutable: boolean;
+  spread?: ReferenceSpread;
+}
+
+interface ReferenceSpread {
+  index: number;
+  names: string[];
 }
 
 const REFERENCE_PARAMETER = '\0reference';
@@ -71,16 +77,32 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (name === 'class') return this.compileClassReference(scope, context, expression);
     const referenceScope = new Scope(scope, context);
     const target = this.referenceTarget(referenceScope, context, expression);
-    const expectedFunction = this.expectedFunctionType(expected);
-    if (expectedFunction && this.namesFunction(referenceScope, target, name, row))
-      return this.compileTypedFunctionReference(referenceScope, context, target, expression, expectedFunction);
+    const reflective = this.isReflectiveSignature(expected);
+    const expectedFunction = this.expectedFunctionType(expected, reflective);
+    if (expectedFunction && this.referenceFunctions(referenceScope, target, name, row).length > 0)
+      return this.compileTypedFunctionReference(
+        referenceScope,
+        context,
+        target,
+        expression,
+        expectedFunction,
+        reflective
+      );
     const signature = this.referencedSignature(referenceScope, target, name, row);
     const params = target.kind === 'unbound' ? [target.type, ...signature.params] : signature.params;
+    const suspendReference = signature.symbol.kind === 'function' && signature.symbol.isSuspend;
     const getter = this.compileLambda(
       referenceScope,
       context,
-      referenceLambda(target, name, params.length, row, signature.kind === 'property'),
-      { kind: 'function', receiver: undefined, params, returnType: signature.returnType, nullable: false },
+      referenceLambda(target, name, params.length, row, signature.kind === 'property', signature.spread),
+      {
+        kind: 'function',
+        receiver: undefined,
+        params,
+        returnType: signature.returnType,
+        nullable: false,
+        isSuspend: suspendReference,
+      },
       false,
       false,
       true
@@ -90,7 +112,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         referenceScope,
         context,
         target,
-        this.functionReferenceObject(getter, params, signature.returnType, name, row),
+        suspendReference
+          ? { ...getter, calledFunction: undefined }
+          : this.functionReferenceObject(getter, params, signature.returnType, name, row),
         signature.symbol
       );
     }
@@ -136,10 +160,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     context: FunctionContext,
     target: ReferenceTarget,
     { name, row }: Extract<Expression, { kind: 'reference' }>,
-    expected: FunctionType
+    expected: FunctionType,
+    reflective: boolean
   ): Compiled {
     const fitted = this.fitReferenceParameters(target, expected);
-    const lambda = referenceLambda(target, name, fitted.params.length, row, false);
+    const spreadLambda = this.spreadReferenceLambda(scope, context, target, { name, row }, fitted);
+    const lambda = spreadLambda ?? referenceLambda(target, name, fitted.params.length, row, false);
     const getter = this.compileLambda(scope, context, lambda, fitted, false, false, true);
     const { calledFunction: declaration, ...callable } = getter;
     if (!declaration) return this.withReferenceIdentity(scope, context, target, callable);
@@ -147,24 +173,53 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const coercesToUnit =
       isNonNullClass(fitted.returnType, this.core.unit) &&
       (declaration.isConstructor || !isNonNullClass(declaration.returnType, this.core.unit));
-    const adapted =
-      coercesToUnit || arity !== declaration.params.length || declaration.params.some((param) => param.isVararg);
-    const adaptation = adapted ? arity * 2 + Number(coercesToUnit) : undefined;
+    const adaptsToSuspend = fitted.isSuspend && !declaration.isSuspend;
+    const adaptsVararg = !spreadLambda && declaration.params.some((param) => param.isVararg);
+    const adapted = coercesToUnit || adaptsToSuspend || arity !== declaration.params.length || adaptsVararg;
+    const adaptation = adapted ? arity * 4 + Number(coercesToUnit) + Number(Boolean(adaptsToSuspend)) * 2 : undefined;
     const type = callable.type as FunctionType;
     const reference =
-      !adapted && type.params.length < this.core.functionInterfaces.length
-        ? { ...this.functionReferenceObject(callable, type.params, type.returnType, name, row), type }
-        : callable;
-    return this.withReferenceIdentity(scope, context, target, reference, declaration, adaptation);
+      !adapted && !type.isSuspend && type.params.length < this.core.functionInterfaces.length
+        ? this.functionReferenceObject(callable, type.params, type.returnType, name, row)
+        : undefined;
+    const result = reference && (reflective ? reference : { ...reference, type });
+    return this.withReferenceIdentity(scope, context, target, result ?? callable, declaration, adaptation);
   }
 
-  /** A reference's expected type as a function type: a function type, or a `FunctionN` interface. */
-  private expectedFunctionType(expected: KType | undefined): FunctionType | undefined {
+  private spreadReferenceLambda(
+    scope: Scope,
+    context: FunctionContext,
+    target: ReferenceTarget,
+    { name, row }: { name: string; row: number },
+    expected: FunctionType
+  ): LambdaExpression | undefined {
+    const receiverCount = Number(target.kind === 'unbound');
+    for (const { symbol } of this.referenceFunctions(scope, target, name, row)) {
+      const spread = referenceSpread(symbol);
+      if (!spread) continue;
+      const type = expected.params[receiverCount + spread.index];
+      if (!type || !this.arrayElementType(resolved(type))) continue;
+      const lambda = referenceLambda(target, name, expected.params.length, row, false, spread);
+      const error = this.probeApplicability(context, (probe) =>
+        this.compileLambda(scope, probe, lambda, expected, false, false, true)
+      );
+      if (!error) return lambda;
+    }
+    return undefined;
+  }
+
+  private isReflectiveSignature(type: KType | undefined): boolean {
+    const actual = type && resolved(type);
+    if (actual?.kind !== 'class' || !actual.cls.isLibrary) return false;
+    const arity = actual.cls.typeParameters.length - 1;
+    return this.findQualifiedClass(['kotlin', 'reflect', `KFunction${arity}`]) === actual.cls;
+  }
+
+  private expectedFunctionType(expected: KType | undefined, reflective = false): FunctionType | undefined {
     const actual = expected && resolved(expected);
     if (actual?.kind === 'function') return actual;
     if (actual?.kind !== 'class') return undefined;
-    const arity = this.core.functionInterfaces.indexOf(actual.cls);
-    if (arity === -1) return undefined;
+    if (!reflective && !this.core.functionInterfaces.includes(actual.cls)) return undefined;
     const types = actual.args.map((argument) => (argument.variance === 'star' ? this.anyNullableType : argument.type));
     return {
       kind: 'function',
@@ -362,11 +417,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     };
   }
 
-  /** Whether a reference names a function or a constructor, rather than a property. */
-  private namesFunction(scope: Scope, target: ReferenceTarget, name: string, row: number): boolean {
-    if (target.kind === 'free') return this.freeFunctions(scope, name, row).length > 0;
+  private referenceFunctions(scope: Scope, target: ReferenceTarget, name: string, row: number): Candidate[] {
+    if (target.kind === 'free') return this.freeFunctions(scope, name, row);
     const receiverType = target.kind === 'unbound' ? target.type : target.receiver.type;
-    return this.receiverFunctions(scope, receiverType, name).length > 0;
+    return this.receiverFunctions(scope, receiverType, name);
   }
 
   /** What a reference names without an expected function type: one function, or a property. */
@@ -374,9 +428,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private referencedSignature(scope: Scope, target: ReferenceTarget, name: string, row: number): ReferencedSignature {
     const receiverType =
       target.kind === 'free' ? undefined : target.kind === 'unbound' ? target.type : target.receiver.type;
-    const functions = receiverType
-      ? this.receiverFunctions(scope, receiverType, name)
-      : this.freeFunctions(scope, name, row);
+    const functions = this.referenceFunctions(scope, target, name, row);
     if (functions.length > 1)
       this.error(row, `${name} は多重定義されているので、参照の型を書いて、どれを使うかを決めてください。`);
     const [candidate] = functions;
@@ -390,9 +442,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       return {
         kind: 'function',
         symbol,
-        params: symbol.params.map((param) => substitute(param.type, substitution)),
+        params: symbol.params.map((param) => {
+          const type = substitute(param.type, substitution);
+          return param.isVararg ? this.varargType(type) : type;
+        }),
         returnType,
         isMutable: false,
+        spread: referenceSpread(symbol),
       };
     }
     const property = receiverType ? this.findProperty(receiverType, name, row) : this.freeProperty(scope, name);
@@ -1078,7 +1134,8 @@ function referenceLambda(
   name: string,
   arity: number,
   row: number,
-  isProperty: boolean
+  isProperty: boolean,
+  spread?: ReferenceSpread
 ): LambdaExpression {
   const names = Array.from({ length: arity }, (_, index) => parameterName(index));
   const argument = (parameter: string): Expression => ({ kind: 'name', row, name: parameter });
@@ -1094,10 +1151,20 @@ function referenceLambda(
         row,
         callee,
         typeArgs: [],
-        args: values.map((value) => ({ row, name: undefined, value: argument(value), isSpread: false })),
+        args: values.map((value, index) => ({
+          row,
+          name: spread && index > spread.index ? spread.names[index] : undefined,
+          value: argument(value),
+          isSpread: index === spread?.index,
+        })),
         trailingLambda: undefined,
       };
   return syntheticLambda(names, [{ kind: 'expressionStatement', row, expression: body }], row);
+}
+
+function referenceSpread(symbol: FunctionSymbol): ReferenceSpread | undefined {
+  const index = symbol.params.findIndex((param) => param.isVararg);
+  return index === -1 ? undefined : { index, names: symbol.params.map((param) => param.name) };
 }
 
 /** The lambda that assigns a mutable property's reference, as `set` of a `KMutableProperty` does. */

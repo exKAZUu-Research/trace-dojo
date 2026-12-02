@@ -160,11 +160,18 @@ export abstract class SuspendCompiler extends LocalCompiler {
     lambda: LambdaExpression,
     expected: FunctionType,
     inline = false,
-    invokesExactlyOnce = false
+    invokesExactlyOnce = false,
+    isSynthetic = false
   ): Compiled {
     // An inline lambda's `return` leaves the function around it, and its `break` the loops around it.
     const returnTarget = inline ? (context.returnTarget ?? (context.isLambda ? undefined : context)) : undefined;
-    const lambdaContext = new FunctionContext(context, true, 'lambda', context.info.isLibrary, returnTarget);
+    const lambdaContext = new FunctionContext(
+      context,
+      true,
+      'lambda',
+      context.info.isLibrary || isSynthetic,
+      returnTarget
+    );
     lambdaContext.isSuspend = true;
     lambdaContext.inlineLambda = inline;
     lambdaContext.invokesExactlyOnce = invokesExactlyOnce;
@@ -193,25 +200,29 @@ export abstract class SuspendCompiler extends LocalCompiler {
     };
     let body: Gen;
     let resultType: KType = this.unitType;
+    let calledFunction: FunctionSymbol | undefined;
     try {
       const statements = lambda.statements;
       const last = statements.at(-1);
-      if (!returnsUnit && last?.kind === 'expressionStatement') {
+      if ((!returnsUnit || isSynthetic) && last?.kind === 'expressionStatement') {
         // The last expression sees what the statements before it declare.
         const before = this.compileSuspendStatements(lambdaScope, lambdaContext, statements.slice(0, -1), 'shared');
         const value = this.compileSuspendValue(
           lambdaScope,
           lambdaContext,
           last.expression,
-          resolved(expected.returnType)
+          returnsUnit ? undefined : resolved(expected.returnType)
         );
+        if (isSynthetic) calledFunction = value.calledFunction;
         const { returned } = lambdaContext.lambdaResult;
-        resultType =
-          returned.length === 0 ? value.type : commonSupertype([value.type, ...returned.map(({ type }) => type)]);
+        if (!returnsUnit)
+          resultType =
+            returned.length === 0 ? value.type : commonSupertype([value.type, ...returned.map(({ type }) => type)]);
         const convert = this.reprConverter(value.repr, 'ref');
         body = function* (frame) {
           yield* before(frame);
-          return convert(frame, yield* value.gen(frame));
+          const result = yield* value.gen(frame);
+          return returnsUnit ? UNIT : convert(frame, result);
         };
       } else {
         const statements_ = this.compileSuspendStatements(lambdaScope, lambdaContext, statements);
@@ -242,6 +253,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return {
       type,
       repr: 'ref',
+      calledFunction,
       eval: (frame) => {
         const env = build(frame);
         return suspendLambdaValue(functionClass, env, params.length + (hasReceiver ? 1 : 0), (caller, args) => {
