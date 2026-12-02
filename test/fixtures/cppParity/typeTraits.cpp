@@ -67,4 +67,5 @@ int main() {
   std::cout << Bytes<double>::value << " " << Bytes<char>::twice << " "
             << std::is_same_v<decltype(Bytes<int>::value), const std::size_t> << "\n";
   std::cout << StaticLambda::next(2) << "\n";
+  std::cout << std::is_convertible_v<int, void> << std::is_convertible_v<void, void> << std::is_convertible_v<int&, void> << "\n";
 }

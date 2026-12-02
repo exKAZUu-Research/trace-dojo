@@ -53,8 +53,9 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
     base.kind === 'class' && derived.kind === 'class' && derived.cls.isDerivedFrom(base.cls),
   __is_convertible: (compiler, [from, to], row) =>
     rejectNonPublicBaseConversion(from, to, row) ||
-    to.kind === 'void' ||
+    (to.kind === 'void' && from.kind === 'void') ||
     (from.kind !== 'void' &&
+      to.kind !== 'void' &&
       compiles(compiler, () => implicitConversion(compiler, valueOf(from, row), to) ?? fail(row))),
   __is_constructible: (compiler, [type, ...args], row) =>
     type.kind !== 'void' &&
