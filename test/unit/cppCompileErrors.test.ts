@@ -358,6 +358,16 @@ int main() { D d; return f(d); }`;
   });
 });
 
+test('rejects an operator call that a declared operator and the built-in one take equally well', () => {
+  const program = `struct Money { int v; Money(int v) : v(v) {} operator int() const { return v; } };
+Money operator+(Money a, Money b) { return Money(a.v + b.v); }
+int main() { auto r = Money(1) + 5; return r; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: '演算子 + の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。' }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

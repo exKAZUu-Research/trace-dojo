@@ -27,7 +27,8 @@ interface Candidate {
 /**
  * Calls the operator function the program declares for `operands` (C++20 [over.match.oper]): a member of the first
  * operand's class or a non-member function. Undefined when no operand has a class or enumeration type, or when no
- * declared operator function takes the operands; `isExact` tells whether the call needs no user-defined conversion.
+ * declared operator function takes the operands; `convertsByUser` tells which operands the call converts with a
+ * user-defined conversion.
  */
 export function overloadedOperator(
   compiler: ExpressionCompiler,
@@ -35,7 +36,7 @@ export function overloadedOperator(
   operands: Expr[],
   row: number,
   isPostfix = false
-): { expr: Expr; isExact: boolean } | undefined {
+): { expr: Expr; convertsByUser: boolean[] } | undefined {
   if (!operands.some((operand) => hasUserType(operand.type))) return undefined;
   const name = `operator${symbol}`;
   const [first, ...rest] = operands;
@@ -62,15 +63,15 @@ export function overloadedOperator(
     return compiler.error(row, `演算子 ${symbol} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
   }
   const { fn } = best.match;
-  const isExact = best.sequences.every((sequence) => !sequence || sequence.rank < Rank.UserDefined);
+  const convertsByUser = operands.map((_, index) => (best.sequences[index]?.rank ?? Rank.Exact) >= Rank.UserDefined);
   if (fn.isDeleted) compiler.error(row, `削除された関数 ${fn.displayName} は呼び出せません。`);
   compiler.checkDefined(fn, row);
   if (best.isMember) {
     if (fn.owner && !fn.native)
       compiler.checkAccess(fn.access, fn.owner, memberClass as ClassInfo, row, fn.name, memberClass);
-    return { expr: compiler.callExpr(best.match, [...rest, ...extra], first, row), isExact };
+    return { expr: compiler.callExpr(best.match, [...rest, ...extra], first, row), convertsByUser };
   }
-  return { expr: compiler.callExpr(best.match, [...operands, ...extra], undefined, row), isExact };
+  return { expr: compiler.callExpr(best.match, [...operands, ...extra], undefined, row), convertsByUser };
 }
 
 /** The member operator functions named `name` that a class declares or inherits, as name lookup finds them. */
@@ -105,7 +106,8 @@ function compareCandidates(a: Candidate, b: Candidate): number {
 
 /**
  * Applies an operator with the operator functions the program declares and the library's or the built-in one,
- * preferring a declared function that takes the operands without a user-defined conversion.
+ * ranking a declared function against the built-in operator, which converts every operand of a program's class with a
+ * user-defined conversion (C++20 [over.match.oper]p3).
  */
 export function withOverloads(
   compiler: ExpressionCompiler,
@@ -117,11 +119,21 @@ export function withOverloads(
 ): Expr {
   const overloaded = overloadedOperator(compiler, symbol, operands, row, isPostfix);
   if (!overloaded) return builtin();
-  if (overloaded.isExact) return overloaded.expr;
+  const { expr, convertsByUser } = overloaded;
+  if (!convertsByUser.includes(true)) return expr;
+  let builtinExpr: Expr;
   try {
-    return builtin();
+    builtinExpr = builtin();
   } catch (error) {
-    if (error instanceof CompileError) return overloaded.expr;
+    if (error instanceof CompileError) return expr;
     throw error;
   }
+  const builtinConvertsByUser = operands.map(
+    ({ type }) => type.kind === 'class' && !type.cls.library && !type.cls.isLibrarySource
+  );
+  const isDeclaredBetter = convertsByUser.some((byUser, index) => !byUser && builtinConvertsByUser[index]);
+  const isBuiltinBetter = convertsByUser.some((byUser, index) => byUser && !builtinConvertsByUser[index]);
+  if (isDeclaredBetter && isBuiltinBetter)
+    return compiler.error(row, `演算子 ${symbol} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
+  return isDeclaredBetter ? expr : builtinExpr;
 }
