@@ -84,10 +84,41 @@ class ZoneState {
 
 /** What DateInterval keeps beside its properties: the relative time a date string gave. */
 class IntervalState {
+  invert = false;
+
   constructor(public relative?: Relative) {}
 
+  readDynamicProperty(name: string): Value | undefined {
+    if (!this.relative) return undefined;
+    if (name === 'days') return false;
+    if (name === 'invert') return this.invert ? 1n : 0n;
+    if (name === 'f') return this.relative.us / 1_000_000;
+    if (name === 'y' || name === 'm' || name === 'd' || name === 'h' || name === 'i' || name === 's')
+      return BigInt(this.relative[name]);
+    return undefined;
+  }
+
+  writeDynamicProperty(name: string, value: Value): boolean {
+    if (!this.relative) return false;
+    if (name === 'invert') {
+      this.invert = toInt(value) !== 0n;
+      return true;
+    }
+    if (name === 'f') {
+      this.relative.us = Math.round(toFloat(value) * 1_000_000);
+      return true;
+    }
+    if (name === 'y' || name === 'm' || name === 'd' || name === 'h' || name === 'i' || name === 's') {
+      this.relative[name] = Number(toInt(value));
+      return true;
+    }
+    return false;
+  }
+
   clone(): IntervalState {
-    return new IntervalState(this.relative && { ...this.relative });
+    const copy = new IntervalState(this.relative && { ...this.relative });
+    copy.invert = this.invert;
+    return copy;
   }
 }
 
@@ -228,13 +259,12 @@ function applyInterval(moment: Moment, interval: PhpObject, sign: 1 | -1, method
   const state = intervalState(interval);
   if (state.relative) {
     const relative = { ...state.relative };
-    if (sign < 0) {
-      if (relative.haveWeekday || relative.special) {
-        warn(`${method}(): Only non-special relative time specifications are supported for subtraction`);
-        return moment;
-      }
-      for (const key of ['y', 'm', 'd', 'h', 'i', 's', 'us'] as const) relative[key] = -relative[key];
+    if (sign < 0 && (relative.haveWeekday || relative.special)) {
+      warn(`${method}(): Only non-special relative time specifications are supported for subtraction`);
+      return moment;
     }
+    if (sign < 0 !== state.invert)
+      for (const key of ['y', 'm', 'd', 'h', 'i', 's', 'us'] as const) relative[key] = -relative[key];
     return updateMoment(localTime(moment), relative, true, moment.zone);
   }
   return addWall(moment, intervalFields(interval), sign);

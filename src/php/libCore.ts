@@ -474,6 +474,10 @@ defineFunction('property_exists(mixed $object_or_class, string $property): bool'
   const declaration = cls.propByName.get(name) ?? cls.findStatic(name)?.decl;
   if (declaration && (declaration.visibility !== 'private' || declaration.cls === cls)) return true;
   if (!(target instanceof PhpObject)) return false;
+  const native = (
+    target.internal as { readDynamicProperty?: (name: string) => Value | undefined } | undefined
+  )?.readDynamicProperty?.(name);
+  if (native !== undefined) return true;
   const scoped = classesModule.lookupProp(cls, name, rt().frame.scope);
   const storage = arrayObjectProperty(target, name, rt().frame.scope, scoped);
   if (storage) return storage.has('exists');

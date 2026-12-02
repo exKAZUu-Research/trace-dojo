@@ -6540,3 +6540,18 @@ test('reads DatePeriod boundaries and its current date during iteration', () => 
     echo $p->current->format('j');`;
   expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: '1;3;1;NULL\n1;2;3' });
 });
+
+test('reads and updates relative DateInterval fields', () => {
+  const program = String.raw`<?php
+    $i = DateInterval::createFromDateString('3 days');
+    echo $i->d, ';';
+    $i->d = 5;
+    $i->invert = 1;
+    echo (new DateTimeImmutable('2024-01-10'))->add($i)->format('Y-m-d'), ';';
+    var_dump(property_exists($i, 'd'), isset($i->d), get_object_vars($i));`;
+  expect(executeProgram('php', program)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '3;2024-01-05;bool(true)\nbool(true)\narray(2) {\n  ["from_string"]=>\n  bool(true)\n  ["date_string"]=>\n  string(6) "3 days"\n}\n',
+  });
+});

@@ -1459,6 +1459,10 @@ export function readProp(
     }
     return slot instanceof Ref ? slot.v : slot;
   }
+  const native = (
+    object.internal as { readDynamicProperty?: (name: string) => Value | undefined } | undefined
+  )?.readDynamicProperty?.(name);
+  if (native !== undefined) return native;
   const slot = object.props.get(name);
   if (slot !== undefined && slot !== UNINIT) return slot instanceof Ref ? slot.v : slot;
   const overloaded = readOverloadedProp(object, name, mode);
@@ -1569,6 +1573,10 @@ export function writeProp(
     dropped(slot);
     return coerced;
   }
+  const native = (
+    object.internal as { writeDynamicProperty?: (name: string, value: Value) => boolean } | undefined
+  )?.writeDynamicProperty?.(name, value);
+  if (native) return value;
   const slot = object.props.get(name);
   if (slot !== undefined) {
     if (slot instanceof Ref) return slot.assign(value);
@@ -1980,6 +1988,10 @@ export function issetProp(object: PhpObject, name: string, scope: PhpClass | und
     if (slot === UNINIT && !object.unsetProperties?.has(decl.key)) return false;
     if (slot !== undefined && slot !== UNINIT) return isSetSlot(slot);
   } else if (!decl || decl.isStatic) {
+    const native = (
+      object.internal as { readDynamicProperty?: (name: string) => Value | undefined } | undefined
+    )?.readDynamicProperty?.(name);
+    if (native !== undefined) return native !== null;
     const slot = object.props.get(name);
     if (slot !== undefined && slot !== UNINIT) return isSetSlot(slot);
   }
