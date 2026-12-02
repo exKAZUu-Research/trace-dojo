@@ -6480,6 +6480,18 @@ test('panic lints evaluate named range bounds in arms and guards', () => {
   }
 });
 
+test('panic lints compare character and float range bounds using their checked scalar type', () => {
+  for (const [input, pattern, items] of [
+    ["'b'", "LOW..='z'", "const LOW: char = 'a';"],
+    [String.raw`'\u{10000}'`, String.raw`'\u{e000}'..=HIGH`, String.raw`const HIGH: char = '\u{10000}';`],
+    ['1.0f32', 'LOW..=2.0', 'const LOW: f32 = 0.0;'],
+    ['0.1f32', '..=0.1', ''],
+  ]) {
+    const body = `match ${input} { ${pattern} if { return; } => {}, _ => { let a = [0]; let _n = a[1]; } }`;
+    expect(executeProgram('rust', rustMain(body, items)).kind).toBe('executed');
+  }
+});
+
 test('panic lints visit named aggregate patterns with partially known inputs', () => {
   const arm = 'VALUE => { let a = [0]; let _n = a[1]; }, _ => {}';
   const option = 'const VALUE: Option<i32> = Some(1);';
@@ -6494,6 +6506,24 @@ test('panic lints visit named aggregate patterns with partially known inputs', (
     });
   }
   expect(executeProgram('rust', rustMain(`match None::<i32> { ${arm} }`, option)).kind).toBe('executed');
+});
+
+test('panic lints recognize named array and record patterns whose fields are all known', () => {
+  for (const [items, input, different] of [
+    ['const VALUE: [i32; 1] = [1];', '[1]', '[2]'],
+    [
+      '#[derive(PartialEq, Eq)] struct Point { x: i32 } const VALUE: Point = Point { x: 1 };',
+      '(Point { x: 1 })',
+      '(Point { x: 2 })',
+    ],
+  ]) {
+    const arm = 'VALUE if { return; } => {}, _ => { let a = [0]; let _n = a[1]; }';
+    expect(executeProgram('rust', rustMain(`match ${input} { ${arm} }`, items)).kind).toBe('executed');
+    expect(executeProgram('rust', rustMain(`match ${different} { ${arm} }`, items))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
 });
 
 test('a successful match drops guard locals before the arm pattern bindings', () => {

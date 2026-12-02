@@ -222,12 +222,9 @@ export class ConstLint {
         return intTypeOf(expr.ty) ? expr.value : undefined;
       }
       case 'bool':
-      case 'char': {
-        return expr.value;
-      }
+      case 'char':
       case 'float': {
-        const type = expr.ty && normalize(shallow(resolve(expr.ty, true)));
-        return type?.kind === 'float' && type.name === 'f32' ? expr.f32 : expr.value;
+        return scalarLiteral(expr);
       }
       case 'path': {
         return this.path(expr);
@@ -423,9 +420,7 @@ export class ConstLint {
     const elems = expr.elems.map((elem, index) => [String(index), this.expr(elem)] as const);
     // rustc does not follow a tuple that holds an array, whose value is no immediate.
     const holdsArray = expr.kind === 'tuple' && expr.elems.some((elem) => isArrayType(elem.ty));
-    return holdsArray && !this.patternEvaluation
-      ? undefined
-      : aggregate(elems, expr.kind === 'tuple' ? 'tuple' : undefined);
+    return holdsArray && !this.patternEvaluation ? undefined : aggregate(elems, 'tuple');
   }
 
   private struct(expr: Extract<Expr, { kind: 'struct' }>): Known | undefined {
@@ -433,7 +428,7 @@ export class ConstLint {
     const res = this.annotations.paths.get(expr);
     if (!expr.base) {
       if (this.patternEvaluation && res?.kind === 'ctor') return this.construct(res, fields);
-      return aggregate(fields);
+      return aggregate(fields, res?.kind === 'ctor' ? `v${res.variant}` : undefined);
     }
     const base = this.expr(expr.base);
     if (this.patternEvaluation && res?.kind === 'ctor' && typeof base === 'object') {
@@ -489,7 +484,7 @@ export class ConstLint {
       expr.kind === 'call' && expr.callee.kind === 'path' ? this.annotations.paths.get(expr.callee) : undefined;
     if (expr.kind === 'call' && res?.kind === 'ctor') {
       const fields = expr.args.map((arg, index) => [String(index), this.expr(arg)] as const);
-      return this.patternEvaluation || res.def.kind === 'enum' ? this.construct(res, fields) : aggregate(fields);
+      return this.construct(res, fields);
     }
     const message = expr.kind === 'macro' ? assertionMessage(expr.macro) : [];
     // An assertion formats its message only where it fails, so what the message does decides nothing after it: a
@@ -934,6 +929,11 @@ function ordinal(value: Known | undefined): number | bigint | undefined {
   return typeof value === 'boolean' ? Number(value) : undefined;
 }
 
+function scalarLiteral(expr: Extract<Expr, { kind: 'bool' | 'char' | 'float' | 'int' }>): Known {
+  const type = expr.kind === 'float' ? checkedType(expr.ty) : undefined;
+  return expr.kind === 'float' && type?.kind === 'float' && type.name === 'f32' ? expr.f32 : expr.value;
+}
+
 function intTypeOf(type: Type | undefined): IntName | undefined {
   const checked = checkedType(type);
   return checked?.kind === 'int' ? checked.name : undefined;
@@ -1039,22 +1039,31 @@ function rangeMatches(
   annotations: Annotations,
   constant: ((def: ConstDef) => Known | undefined) | undefined
 ): boolean | undefined {
-  if (typeof value !== 'bigint') return undefined;
-  const end = (bound: Pattern | undefined): bigint | 'open' | undefined => {
-    if (!bound) return 'open';
-    if (bound.kind === 'lit') return bound.expr.kind === 'int' ? bound.expr.value : undefined;
-    const res = annotations.paths.get(bound);
-    const known =
-      annotations.constPatterns.get(bound) ??
-      (res?.kind === 'const' ? constant?.(res.def) : res?.kind === 'builtinConst' ? integerConst(res.name) : undefined);
-    return typeof known === 'bigint' ? known : undefined;
-  };
-  const start = end(pattern.start);
-  const stop = end(pattern.end);
-  if (start === undefined || stop === undefined) return undefined;
-  if (start !== 'open' && value < start) return false;
-  if (stop === 'open') return true;
-  return pattern.inclusive ? value <= stop : value < stop;
+  const target = ordinal(value);
+  if (target === undefined) return undefined;
+  const start = pattern.start && rangeOrdinal(pattern.start, annotations, constant);
+  const stop = pattern.end && rangeOrdinal(pattern.end, annotations, constant);
+  if (start !== undefined && !(target >= start)) return false;
+  if (stop !== undefined && !(pattern.inclusive ? target <= stop : target < stop)) return false;
+  return (!pattern.start || start !== undefined) && (!pattern.end || stop !== undefined) ? true : undefined;
+}
+
+function rangeOrdinal(
+  bound: Pattern,
+  annotations: Annotations,
+  constant: ((def: ConstDef) => Known | undefined) | undefined
+): number | bigint | undefined {
+  if (bound.kind === 'lit') {
+    const expr = bound.expr;
+    return expr.kind === 'int' || expr.kind === 'char' || expr.kind === 'float'
+      ? ordinal(scalarLiteral(expr))
+      : undefined;
+  }
+  const value = annotations.constPatterns.get(bound);
+  if (value !== undefined) return ordinal(value);
+  const res = annotations.paths.get(bound);
+  if (res?.kind === 'const') return ordinal(constant?.(res.def));
+  return res?.kind === 'builtinConst' ? (integerConst(res.name) ?? floatLimit(res.name)) : undefined;
 }
 
 function allKnownMatches(results: (boolean | undefined)[]): boolean | undefined {
