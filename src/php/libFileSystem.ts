@@ -11,6 +11,7 @@ import {
   currentDirectory,
   directoryStream,
   fileSystemFailure,
+  fileText,
   hostPath,
   isStream,
   newStreamResource,
@@ -108,7 +109,9 @@ defineFunction(
   ({ args }) => {
     const flags = args[2] === undefined ? 0n : (args[2] as bigint);
     const data = contentsOf(args[1]);
-    return withStream('file_put_contents', s(args[0]), (flags & 8n) === 0n ? 'wb' : 'ab', (stream) => {
+    const path = s(args[0]);
+    if (!/^php:\/\//i.test(path)) fileText(data);
+    return withStream('file_put_contents', path, (flags & 8n) === 0n ? 'wb' : 'ab', (stream) => {
       if (data !== '') stream.write(data);
       return BigInt(data.length);
     });

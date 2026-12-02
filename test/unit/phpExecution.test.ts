@@ -6502,4 +6502,15 @@ test('preserves a file when a byte edit cannot be represented as UTF-8', () => {
     uncaughtException: expect.any(String),
     finalFiles: { t: 'éclair' },
   });
+  const overwrite = `<?php file_put_contents('t', substr('éclair', 0, 1));`;
+  expect(executeProgram('php', overwrite, { files: { t: 'éclair' } })).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.any(String),
+    finalFiles: { t: 'éclair' },
+  });
+  expect(executeProgram('php', overwrite)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.any(String),
+    finalFiles: {},
+  });
 });
