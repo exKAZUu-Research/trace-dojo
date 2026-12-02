@@ -270,7 +270,14 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       context.info.showsThis =
         thisType !== undefined && entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;
       const variables = symbol.params.map((param, index) =>
-        this.newParameter(scope, context, param.name, this.parameterValueType(param), decl.params[index].row)
+        this.newParameter(
+          scope,
+          context,
+          param.name,
+          this.parameterValueType(param),
+          decl.params[index].row,
+          param.inlineMode
+        )
       );
       if (dispatch) {
         dispatch.slot = context.allocate('\0dispatchReceiver', dispatch.type, false);

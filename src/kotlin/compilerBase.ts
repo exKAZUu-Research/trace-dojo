@@ -32,6 +32,7 @@ export type Repr = 'ref' | PrimitiveKind;
 export type EnumFunctionName = 'values' | 'valueOf' | 'enumValues' | 'enumValueOf';
 
 export type ExpressionUse = boolean | 'inferUnit';
+export type InlineParameterUse = 'invoke' | 'argument';
 
 export interface Compiled {
   /** The static type, which a smart cast may have narrowed. */
@@ -42,6 +43,7 @@ export interface Compiled {
   /** Whether the expression only calls a function or creates an object, which the step rules read. */
   isCall?: boolean;
   calledFunction?: FunctionSymbol;
+  inlineArgument?: VariableSymbol;
   callArgumentTypes?: readonly KType[];
   functionInvocation?: {
     capture: Eval;

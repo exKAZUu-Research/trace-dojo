@@ -8939,6 +8939,39 @@ ${modifier}fun main() { println(7.total(1500)) }`;
   });
 });
 
+test('invokes and forwards Kotlin inline parameters by their selected binding', () => {
+  const source = `inline fun call(f: () -> Int) = f()
+inline fun twice(g: () -> Int) = call((g)) + g.invoke()
+inline fun later(crossinline g: () -> Int): () -> Int = { call(g) }
+inline fun keep(noinline g: () -> Int) = g
+inline fun combine(f: () -> Int, n: Int) = f() + n
+suspend fun count() = 2
+suspend inline fun forward(f: () -> Int) = combine(f, count())
+suspend fun main() { println(listOf(twice { 3 }, later { 5 }(), keep { 8 }(), forward { 10 })) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[6, 5, 8, 12]\n' });
+});
+
+test.each([
+  'inline fun trial(g: () -> Int) { val stored = g; stored() }',
+  'inline fun trial(g: () -> Int): () -> Int { return g }',
+  'inline fun trial(g: () -> Int) = listOf(g)',
+  'inline fun trial(g: () -> Int) = consume(g)',
+  'inline fun trial(g: () -> Int) = noInline(g)',
+  'inline fun trial(g: () -> Int) = cross(g)',
+  'inline fun trial(g: () -> Int): () -> Int = { g() }',
+  'inline fun trial(crossinline g: () -> Int) = (g) is Function0<*>',
+  'suspend inline fun trial(g: () -> Int) = consumeLater(g, count())',
+])('rejects an illegal Kotlin inline parameter use in %s', (declaration) => {
+  const source = `fun consume(f: () -> Int) = f()
+fun consumeLater(f: () -> Int, n: Int) = f() + n
+inline fun noInline(noinline f: () -> Int) = f()
+inline fun cross(crossinline f: () -> Int) = f()
+suspend fun count() = 2
+${declaration}
+fun main() {}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
 test('checks reified type arguments in both the ordinary and the suspend version of an inline function', () => {
   const source = `inline fun <reified T> isOf(x: Any, f: (Int) -> Unit): Boolean { f(1); return x is T }
 fun main() {

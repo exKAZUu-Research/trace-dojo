@@ -21,6 +21,7 @@ import {
   Flow,
   FunctionContext,
   Handoff,
+  type InlineParameterUse,
   nonNullFacts,
   nullableReceiverMessage,
   type PackageScope,
@@ -250,7 +251,23 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** Compiles an expression whose value is needed. */
-  compileExpression(scope: Scope, context: FunctionContext, expression: Expression, expected?: KType): Compiled {
+  compileExpression(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Expression,
+    expected?: KType,
+    inlineUse?: InlineParameterUse
+  ): Compiled {
+    const parameter = inlineUse && this.inlineParameterAt(scope, expression);
+    if (inlineUse && parameter) {
+      const read = (): Compiled =>
+        expression.kind === 'parenthesized'
+          ? this.compileExpression(scope, context, expression.expression, expected, inlineUse)
+          : this.readVariable(scope, context, parameter, expression.row, inlineUse);
+      return expression.annotations?.length
+        ? this.withExpressionAnnotations(scope, expression.annotations, read)
+        : read();
+    }
     return this.compileAny(scope, context, expression, expected, false);
   }
 
@@ -692,9 +709,21 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
   }
 
-  protected readVariable(scope: Scope, context: FunctionContext, variable: VariableSymbol, row: number): Compiled {
+  protected readVariable(
+    scope: Scope,
+    context: FunctionContext,
+    variable: VariableSymbol,
+    row: number,
+    inlineUse?: InlineParameterUse
+  ): Compiled {
+    const inlineMode = this.file.isLibrary ? undefined : variable.inlineMode;
+    if (inlineMode && !inlineUse) this.rejectInlineParameterValue(variable, row);
+    if (inlineMode === 'inline' && !context.isProbe && context.directExecutionContext() !== variable.owner)
+      this.error(row, `この場所でインライン引数 ${variable.name} を使うには、crossinline を付けてください。`);
     const read = this.readVariableValue(scope, context, variable, row);
-    return variable.suspendInvocable ? { ...read, suspending: true } : read;
+    if (variable.suspendInvocable) read.suspending = true;
+    if (inlineMode && inlineUse === 'argument') read.inlineArgument = variable;
+    return read;
   }
 
   private readVariableValue(scope: Scope, context: FunctionContext, variable: VariableSymbol, row: number): Compiled {
@@ -1230,12 +1259,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
             row
           )
         );
-      const receiver = this.compileExpression(scope, context, callee.receiver);
+      const receiver = this.compileExpression(
+        scope,
+        context,
+        callee.receiver,
+        undefined,
+        callee.name === 'invoke' ? 'invoke' : undefined
+      );
       return this.withSafeReceiver(receiver, callee.isSafe, row, (target) =>
         this.compileMethodCall(scope, context, target, callee.name, args, hasTrailingLambda, typeArgs, expected, row)
       );
     }
-    const functionValue = this.compileExpression(scope, context, callee);
+    const functionValue = this.compileExpression(scope, context, callee, undefined, 'invoke');
     return this.compileInvoke(scope, context, functionValue, args, hasTrailingLambda, row);
   }
 
@@ -1417,7 +1452,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
     });
     return (
       unavailable ??
-      this.compileInvoke(scope, context, this.readVariable(scope, context, variable, row), args, hasTrailingLambda, row)
+      this.compileInvoke(
+        scope,
+        context,
+        this.readVariable(scope, context, variable, row, 'invoke'),
+        args,
+        hasTrailingLambda,
+        row
+      )
     );
   }
 

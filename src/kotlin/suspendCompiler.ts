@@ -108,7 +108,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
         context,
         param.name,
         this.parameterValueType(param),
-        decl.params[index].row
+        decl.params[index].row,
+        param.inlineMode
       );
       this.flow.assigned.add(variable);
       return variable;
@@ -1020,6 +1021,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     hold: (expression: Expression, type?: KType) => Expression,
     type: KType | undefined
   ): Expression {
+    if (this.inlineParameterAt(scope, part)) return part;
     if (part.kind === 'reference') return this.mapReferenceReceiver(scope, part, hold);
     if (part.kind === 'parenthesized')
       return { ...part, expression: this.holdEarlyPart(scope, part.expression, hold, type) };

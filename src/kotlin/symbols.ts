@@ -162,12 +162,15 @@ export class ClassSymbol {
   }
 }
 
+export type InlineParameterMode = 'inline' | 'crossinline';
+
 export interface ParameterSymbol {
   name: string;
   type: KType;
   hasDefault: boolean;
   defaultOwner?: FunctionSymbol;
   isVararg: boolean;
+  inlineMode?: InlineParameterMode;
   blocksNonlocalControl?: boolean;
   invokesExactlyOnce?: boolean;
   /** Computes the default value in the callee's frame, where the earlier parameters are set. */
@@ -322,7 +325,7 @@ export class VariableSymbol {
   awaitsValue = false;
   /** Whether the variable is a `lateinit var`, whose read before its first assignment throws. */
   isLateinit = false;
-  /** Whether the variable is a context parameter, which calls needing a context of its type receive. */
+  inlineMode?: InlineParameterMode;
   /**
    * Whether the variable is a function parameter of an inline function's suspend version, whose calls suspend when
    * the lambda passed suspends.

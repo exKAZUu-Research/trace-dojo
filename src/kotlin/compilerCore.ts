@@ -23,6 +23,7 @@ import type {
   ClassSymbol,
   DeprecationLevel,
   FunctionSymbol,
+  InlineParameterMode,
   MemberSymbol,
   PropertySymbol,
   TypeAliasSymbol,
@@ -819,6 +820,21 @@ export abstract class CompilerCore {
     return undefined;
   }
 
+  protected inlineParameterAt(scope: Scope, expression: Expression): VariableSymbol | undefined {
+    if (this.file.isLibrary) return undefined;
+    let value = expression;
+    while (value.kind === 'parenthesized') value = value.expression;
+    const variable = value.kind === 'name' ? this.findVariable(scope, value.name) : undefined;
+    return variable?.inlineMode ? variable : undefined;
+  }
+
+  protected rejectInlineParameterValue(variable: VariableSymbol, row: number): never {
+    return this.error(
+      row,
+      `インライン引数 ${variable.name} は、呼び出すか別のインライン引数に渡してください。値として使うには noinline を付けてください。`
+    );
+  }
+
   /** Where a variable's value lives as `context` sees it: its own frame's slot, or what a lambda captured. */
   protected variableAccess(
     context: FunctionContext,
@@ -962,10 +978,12 @@ export abstract class CompilerCore {
     context: FunctionContext,
     name: string | undefined,
     type: KType,
-    row: number
+    row: number,
+    inlineMode?: InlineParameterMode
   ): VariableSymbol {
     const variable = this.newVariable(scope, context, name, type, false, row, name !== undefined);
     variable.isParameter = true;
+    variable.inlineMode = inlineMode;
     return variable;
   }
 

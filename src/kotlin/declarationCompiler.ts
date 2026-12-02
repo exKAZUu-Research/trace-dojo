@@ -1103,7 +1103,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
   }
 
-  private declareParameter(scope: Scope, param: ParameterDecl): ParameterSymbol {
+  protected declareParameter(scope: Scope, param: ParameterDecl, isInline = false): ParameterSymbol {
     const binding = 'binding' in param ? (param as ClassParameterDecl).binding : undefined;
     this.validateAnnotations(
       scope,
@@ -1117,11 +1117,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     );
     if (!param.type) this.error(param.row, `引数 ${param.name} の型を書いてください。`);
     const { keywords } = param.modifiers;
+    const type = this.resolveType(scope, param.type);
+    const isVararg = keywords.has('vararg');
+    const isInlinable = isInline && !isVararg && !keywords.has('noinline') && resolved(type).kind === 'function';
     return {
       name: param.name,
-      type: this.resolveType(scope, param.type),
+      type,
       hasDefault: param.defaultValue !== undefined,
-      isVararg: keywords.has('vararg'),
+      isVararg,
+      inlineMode: isInlinable ? (keywords.has('crossinline') ? 'crossinline' : 'inline') : undefined,
       blocksNonlocalControl: keywords.has('crossinline') || keywords.has('noinline'),
       invokesExactlyOnce:
         this.file.isLibrary && param.modifiers.annotations.some(({ name }) => name === 'CallsExactlyOnce'),
@@ -1203,7 +1207,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.isOperator = keywords.has('operator');
     symbol.isAtomic = !file.isLibrary && this.claimAtomicRange(decl.row, decl.headerEndRow);
     if (decl.receiver) symbol.extensionReceiver = this.resolveType(scope, decl.receiver);
-    symbol.params = decl.params.map((param) => this.declareParameter(scope, param));
+    symbol.params = decl.params.map((param) => this.declareParameter(scope, param, symbol.isInline));
     if (!file.isLibrary) this.checkFunctionModifiers(decl, symbol, cls?.symbol);
     this.rejectDuplicateNames(decl.params);
     if (decl.returnType) symbol.returnType = this.resolveType(scope, decl.returnType);

@@ -22,13 +22,7 @@ import { classReference } from './natives/reflection';
 import { mentionsReified, runtimeType } from './reified';
 import { type Frame, LocalEnv, localEnvOf, MISSING, type Suspension } from './runtime';
 import type { Exec } from './statementCompiler';
-import {
-  type ClassSymbol,
-  FunctionSymbol,
-  type ParameterSymbol,
-  type PropertySymbol,
-  type VariableSymbol,
-} from './symbols';
+import { type ClassSymbol, FunctionSymbol, type PropertySymbol, type VariableSymbol } from './symbols';
 import { tailCallsOf } from './tailCalls';
 import { isSubtype } from './typeRelations';
 import {
@@ -791,7 +785,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       symbol.extensionReceiver = this.resolveType(functionScope, decl.receiver);
       functionScope.receiver = new ReceiverSymbol(symbol.extensionReceiver, functionContext, undefined, decl.name);
     }
-    symbol.params = decl.params.map((param) => this.localParameter(functionScope, param));
+    symbol.params = decl.params.map((param) => this.declareParameter(functionScope, param, symbol.isInline));
     if (!symbol.isLibrary) this.checkFunctionModifiers(decl, symbol, undefined);
     this.rejectDuplicateNames(decl.params);
     if (decl.returnType) symbol.returnType = this.resolveType(functionScope, decl.returnType);
@@ -862,7 +856,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         context,
         param.name,
         this.parameterValueType(param),
-        decl.params[index].row
+        decl.params[index].row,
+        param.inlineMode
       );
       this.flow.assigned.add(variable);
       return variable;
@@ -909,18 +904,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         if (fill && frame.locals[index] === MISSING) frame.locals[index] = fill(frame);
       }
       return evaluate(frame);
-    };
-  }
-
-  private localParameter(scope: Scope, param: FunctionDecl['params'][number]): ParameterSymbol {
-    this.validateAnnotations(scope, param.modifiers, annotationSite(['VALUE_PARAMETER']));
-    if (!param.type) this.error(param.row, `引数 ${param.name} の型を書いてください。`);
-    return {
-      name: param.name,
-      type: this.resolveType(scope, param.type),
-      hasDefault: param.defaultValue !== undefined,
-      isVararg: param.modifiers.keywords.has('vararg'),
-      blocksNonlocalControl: false,
     };
   }
 

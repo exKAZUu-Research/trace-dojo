@@ -13,6 +13,7 @@ import {
   type Compiled,
   type Eval,
   FunctionContext,
+  type InlineParameterUse,
   isBareCallExpression,
   nullableReceiverMessage,
   ReceiverSymbol,
@@ -273,7 +274,8 @@ export abstract class CallCompiler extends CompilerCore {
     scope: Scope,
     context: FunctionContext,
     expression: Expression,
-    expected?: KType
+    expected?: KType,
+    inlineUse?: InlineParameterUse
   ): Compiled;
 
   abstract compileLambda(
@@ -574,11 +576,11 @@ export abstract class CallCompiler extends CompilerCore {
     if (
       isOverloaded &&
       expected &&
-      this.probeApplicability(context, (probe) => this.compileExpression(scope, probe, value, expected))
+      this.probeApplicability(context, (probe) => this.compileExpression(scope, probe, value, expected, 'argument'))
     ) {
-      return this.compileExpression(scope, context, value, undefined);
+      return this.compileExpression(scope, context, value, undefined, 'argument');
     }
-    return this.compileExpression(scope, context, value, expected);
+    return this.compileExpression(scope, context, value, expected, 'argument');
   }
 
   /** The arguments other than lambdas, which compile against the parameter types the attempts agree on. */
@@ -1463,6 +1465,7 @@ export abstract class CallCompiler extends CompilerCore {
         compiledArgs[index] ??= this.compileLambdaArgument(scope, context, attempt, paramIndex, args[index]);
       }
     }
+    this.checkInlineArgumentForwarding(attempt, args, compiledArgs);
     this.fixVariables(attempt, row, context.allowOpenCallTypes);
     const evaluations = this.argumentEvaluations(attempt, args, compiledArgs as Compiled[]);
     const evaluateArgs = argumentEvaluator(symbol, evaluations, (type) => this.varargArrayFactory(type));
@@ -1540,6 +1543,24 @@ export abstract class CallCompiler extends CompilerCore {
       receiverRepr: receiverRepr(symbol),
       typeArguments,
     };
+  }
+
+  private checkInlineArgumentForwarding(
+    { candidate, mapping }: Attempt,
+    args: ArgumentSyntax[],
+    compiledArgs: (Compiled | undefined)[]
+  ): void {
+    for (const [paramIndex, indexes] of mapping.entries()) {
+      const target = candidate.symbol.params[paramIndex];
+      for (const index of indexes) {
+        const source = compiledArgs[index]?.inlineArgument;
+        if (!source) continue;
+        const { row } = args[index];
+        if (!target.inlineMode) this.rejectInlineParameterValue(source, row);
+        if (source.inlineMode === 'inline' && target.inlineMode === 'crossinline')
+          this.error(row, `引数 ${target.name} に渡すには、${source.name} に crossinline を付けてください。`);
+      }
+    }
   }
 
   protected abstract ensureClassInitialized(frame: Frame, cls: ClassSymbol): void;
