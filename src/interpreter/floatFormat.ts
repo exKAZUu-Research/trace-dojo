@@ -89,7 +89,7 @@ export function formatFixed(value: number, precision: number): string {
   return precision > 0 ? `${integerPart}.${fraction}` : integerPart;
 }
 
-/** The digits and exponent of a finite non-negative double rounded to `significant` digits, as `%e` shows it. */
+/** The digits and exponent of a finite double's magnitude rounded to `significant` digits, as `%e` shows it. */
 export function scientificParts(value: number, significant: number): { digits: string; exponent: number } {
   if (value === 0) return { digits: '0'.repeat(significant), exponent: 0 };
   const { digits, point } = exactDecimal(value);
