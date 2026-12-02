@@ -15,7 +15,6 @@ import {
   lookupValue,
   lowerAliasPath,
   type Module,
-  reportUnavailableGlobs,
   resolveTraitPath,
   resolveTypePath,
   type TypeBinding,
@@ -25,7 +24,7 @@ import {
   visibleFrom,
 } from './items';
 import { boundsOf, lookupAssociated } from './methods';
-import { INTERNAL_STD_HELPERS, isInternalStdHelper, unavailableStdItem } from './stdNames';
+import { INTERNAL_STD_HELPERS, isInternalStdHelper, reportUnavailableGlobs, unavailableStdItem } from './stdNames';
 import {
   adt,
   type AdtDef,

@@ -42,11 +42,11 @@ import { reprFlags } from './reprFlags';
 import {
   BUILTIN_ENUMS,
   builtinStruct,
-  checkUnavailableStd,
   isInternalStdHelper,
   isStdMacroPath,
   PROVIDED_STD_METHODS,
   renderTypeKey,
+  reportUnavailableGlobs,
   STD_TRAITS_LEARNERS_IMPLEMENT,
   unavailableStdItem,
 } from './stdNames';
@@ -1089,7 +1089,7 @@ function sameGlobBinding(a: TypeBinding | ValueBinding, b: TypeBinding | ValueBi
   return a.kind === 'mod' && b.kind === 'mod' && a.module === b.module;
 }
 
-function globTarget(module: Module, glob: Module['globs'][number]): TypeBinding {
+export function globTarget(module: Module, glob: Module['globs'][number]): TypeBinding {
   resolvingGlobs.add(module);
   try {
     return resolveTypePath(glob.path, module, glob.span);
@@ -1262,70 +1262,6 @@ export function resolveTypePath(segments: string[], module: Module, span: Span):
 function parentBinding(module: Module, span: Span): TypeBinding {
   if (!module.parent) compileError(span, 'super の先のモジュールがありません。');
   return { kind: 'mod', module: module.parent };
-}
-
-/**
- * Reports a type or constant a program could have meant from a glob import of an std module whose other items are
- * unavailable (`Instant` and `UNIX_EPOCH` of `std::time::*`).
- */
-export function reportUnavailableGlobs(module: Module, name: string, span: Span): void {
-  // Resolving a glob's own path that is not found comes back here, which would recurse without end.
-  if (reportingGlobs) return;
-  reportingGlobs = true;
-  try {
-    for (let scope: Module | undefined = module; scope; scope = scope.lexicalParent) {
-      for (const glob of scope.globs) {
-        const target = resolveTypePath(glob.path, scope, glob.span);
-        if (target.kind === 'mod' && target.module.isStd) {
-          const path = unavailableGlobPath(target.module.path.split('::'), name);
-          if (path) checkUnavailableStd(path, span);
-        }
-      }
-    }
-  } finally {
-    reportingGlobs = false;
-  }
-}
-
-let reportingGlobs = false;
-
-/** The unavailable items of the std modules this environment declares in part, which a glob of one could mean. */
-const UNAVAILABLE_GLOB_ITEMS: Record<string, ReadonlySet<string>> = {
-  io: new Set([
-    'BorrowedBuf',
-    'BorrowedCursor',
-    'Bytes',
-    'Chain',
-    'Cursor',
-    'Empty',
-    'IntoInnerError',
-    'IoSlice',
-    'IoSliceMut',
-    'IsTerminal',
-    'Lines',
-    'LineWriter',
-    'PipeReader',
-    'PipeWriter',
-    'Repeat',
-    'Seek',
-    'SeekFrom',
-    'Sink',
-    'Split',
-    'Take',
-    'WriterPanicked',
-    'copy',
-    'empty',
-    'pipe',
-    'repeat',
-    'sink',
-  ]),
-  time: new Set(['Instant', 'SystemTime', 'SystemTimeError', 'UNIX_EPOCH', 'TryFromFloatSecsError']),
-};
-
-function unavailableGlobPath(path: string[], name: string): string[] | undefined {
-  const items = path.length === 2 ? UNAVAILABLE_GLOB_ITEMS[path[1]] : undefined;
-  if (items ? !items.has(name) : !/^\p{Lu}/u.test(name)) return undefined;
-  return path.length === 2 && path[1] === 'io' ? [...path, name] : path;
 }
 
 export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): TraitRef {

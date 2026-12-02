@@ -8133,16 +8133,12 @@ test('standard I/O glob imports diagnose known unsupported items and keep missin
     ['fn main() { let _ = snik(); }', 'snik が見つかりません。'],
     ['fn main() { let _: Curosr<Vec<u8>>; }', 'Curosr が見つかりません。'],
   ]) {
-    expect(
-      executeProgram(
-        'rust',
-        `use std::io::*;
-${source}`
-      )
-    ).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message })],
-    });
+    for (const imports of ['use std::io::*;', 'mod prelude { pub use std::io::*; } use prelude::*;']) {
+      expect(executeProgram('rust', `${imports}\n${source}`)).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [expect.objectContaining({ message })],
+      });
+    }
   }
 });
 

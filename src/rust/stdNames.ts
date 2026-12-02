@@ -1,5 +1,5 @@
 import type { Generics, Span, TypeAst } from './ast';
-import { compileError, type Module } from './items';
+import { compileError, globTarget, type Module, visibleFrom } from './items';
 import type { BuiltinAdt } from './types';
 
 export const STD_TRAITS_LEARNERS_IMPLEMENT = new Set([
@@ -232,6 +232,84 @@ export function stdMacroNames(path: readonly string[]): ReadonlySet<string> | un
 /** Whether a `use` path names a macro of the standard library (`use std::pin::pin;`), which needs no binding. */
 export function isStdMacroPath(path: readonly string[]): boolean {
   return stdMacroNames(path.slice(0, -1))?.has(path.at(-1) ?? '') ?? false;
+}
+
+let reportingGlobs = false;
+
+export function reportUnavailableGlobs(module: Module, name: string, span: Span): void {
+  // A missing segment in a glob's own path can reenter this fallback.
+  if (reportingGlobs) return;
+  reportingGlobs = true;
+  try {
+    for (const target of standardGlobTargets(module)) {
+      const path = unavailableGlobPath(target.path.split('::'), name);
+      if (path) checkUnavailableStd(path, span);
+    }
+  } finally {
+    reportingGlobs = false;
+  }
+}
+
+function* standardGlobTargets(requester: Module): Iterable<Module> {
+  const pending: Module[] = [];
+  for (let scope: Module | undefined = requester; scope; scope = scope.lexicalParent) pending.push(scope);
+  const seen = new Set<Module>();
+  for (const scope of pending) {
+    if (seen.has(scope)) continue;
+    seen.add(scope);
+    for (const target of visibleGlobTargets(scope, requester)) {
+      if (target.isStd) yield target;
+      else pending.push(target);
+    }
+  }
+}
+
+function* visibleGlobTargets(scope: Module, requester: Module): Iterable<Module> {
+  for (const glob of scope.globs) {
+    scope.program.budget.spend();
+    if (!visibleFrom(glob.visibleWithin, requester)) continue;
+    const target = globTarget(scope, glob);
+    if (target.kind === 'mod') yield target.module;
+  }
+}
+
+/** The unavailable items of the std modules this environment declares in part, which a glob of one could mean. */
+const UNAVAILABLE_GLOB_ITEMS: Record<string, ReadonlySet<string>> = {
+  io: new Set([
+    'BorrowedBuf',
+    'BorrowedCursor',
+    'Bytes',
+    'Chain',
+    'Cursor',
+    'Empty',
+    'IntoInnerError',
+    'IoSlice',
+    'IoSliceMut',
+    'IsTerminal',
+    'Lines',
+    'LineWriter',
+    'PipeReader',
+    'PipeWriter',
+    'Repeat',
+    'Seek',
+    'SeekFrom',
+    'Sink',
+    'Split',
+    'Take',
+    'WriterPanicked',
+    'copy',
+    'empty',
+    'pipe',
+    'repeat',
+    'sink',
+  ]),
+  time: new Set(['Instant', 'SystemTime', 'SystemTimeError', 'UNIX_EPOCH', 'TryFromFloatSecsError']),
+};
+
+function unavailableGlobPath(path: string[], name: string): string[] | undefined {
+  const items = path.length === 2 ? UNAVAILABLE_GLOB_ITEMS[path[1]] : undefined;
+  if (items ? !items.has(name) : !/^\p{Lu}/u.test(name)) return undefined;
+  return path.length === 2 && path[1] === 'io' ? [...path, name] : path;
 }
 
 export function unavailableStdItem(segments: string[], span: Span): never {
