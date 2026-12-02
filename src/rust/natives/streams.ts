@@ -51,7 +51,7 @@ function write(ctx: NativeContext, input: Value, writerValue: Value, written: Va
     const error = writeToStream(ctx.interp.program, target, data, ctx.span);
     return error ? err(ctx, error) : ok(ctx, written);
   }
-  const stream = outputStream(type);
+  const stream = outputStream(writtenType(type));
   if (!stream) throw new Error('Expected an output stream');
   ctx.runtime.writeBytes(stream, data);
   return ok(ctx, written);
