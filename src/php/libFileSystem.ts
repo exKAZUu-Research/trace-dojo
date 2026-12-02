@@ -1,5 +1,5 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
-import { resolvePath } from '../interpreter/programIo';
+import { FileSystemError, resolvePath } from '../interpreter/programIo';
 import { enc } from './bytes';
 import { throwError, warn } from './errors';
 import { openPath } from './libStream';
@@ -158,12 +158,13 @@ defineFunction('readfile(string $filename, bool $use_include_path = false, $cont
 defineFunction('copy(string $from, string $to, $context = null): bool', ({ args }) => {
   const from = s(args[0]);
   const to = s(args[1]);
+  if (from === '') throwError('ValueError', 'Path must not be empty');
   const files = rt().io.files;
   if (files.kindOf(hostPath(from)) === 'directory') {
     warn('copy(): The first argument to copy() function cannot be a directory');
     return false;
   }
-  if (files.isSameFile(hostPath(from), hostPath(to))) return true;
+  if (to !== '' && files.isSameFile(hostPath(from), hostPath(to))) return false;
   const source = withStream('copy', from, 'rb', (stream) => stream.readRest());
   if (source === false) return false;
   return withStream('copy', to, 'wb', (stream) => {
@@ -178,6 +179,11 @@ defineFunction('copy(string $from, string $to, $context = null): bool', ({ args 
 function kindOf(path: string): 'file' | 'directory' | undefined {
   if (path === '' || path.includes('\0')) return undefined;
   return rt().io.files.kindOf(hostPath(path));
+}
+
+function nonemptyPath(path: string): string {
+  if (path === '') throw new FileSystemError('ENOENT', path);
+  return hostPath(path);
 }
 
 defineFunction('file_exists(string $filename): bool', ({ args }) => kindOf(s(args[0])) !== undefined);
@@ -202,7 +208,7 @@ defineFunction('filesize(string $filename): int|false', ({ args }) => {
 defineFunction('touch(string $filename, ?int $mtime = null, ?int $atime = null): bool', ({ args }) => {
   const path = s(args[0]);
   const failure = fileSystemFailure(() => {
-    rt().io.files.open(hostPath(path), { create: 'always', truncate: false, append: true });
+    rt().io.files.open(nonemptyPath(path), { create: 'always', truncate: false, append: true });
   });
   if (failure) warn(`touch(): Unable to create file ${path} because ${failure}`);
   return failure === undefined;
@@ -210,7 +216,7 @@ defineFunction('touch(string $filename, ?int $mtime = null, ?int $atime = null):
 
 defineFunction('unlink(string $filename, $context = null): bool', ({ args }) => {
   const path = s(args[0]);
-  const failure = fileSystemFailure(() => rt().io.files.remove(hostPath(path), 'file'));
+  const failure = fileSystemFailure(() => rt().io.files.remove(nonemptyPath(path), 'file'));
   if (failure) warn(`unlink(${path}): ${failure}`);
   return failure === undefined;
 });
@@ -218,7 +224,15 @@ defineFunction('unlink(string $filename, $context = null): bool', ({ args }) => 
 defineFunction('rename(string $from, string $to, $context = null): bool', ({ args }) => {
   const from = s(args[0]);
   const to = s(args[1]);
-  const failure = fileSystemFailure(() => rt().io.files.rename(hostPath(from), hostPath(to)));
+  const failure = fileSystemFailure(() => {
+    const source = nonemptyPath(from);
+    const destination = nonemptyPath(to);
+    rt().io.files.rename(source, destination);
+    const oldPath = resolvePath(source);
+    const cwd = currentDirectory();
+    if (cwd === oldPath || cwd.startsWith(`${oldPath}/`))
+      changeDirectory(`${resolvePath(destination)}${cwd.slice(oldPath.length)}`);
+  });
   if (failure) warn(`rename(${from},${to}): ${failure}`);
   return failure === undefined;
 });
@@ -228,12 +242,13 @@ defineFunction('rename(string $from, string $to, $context = null): bool', ({ arg
 defineFunction(
   'mkdir(string $directory, int $permissions = 0777, bool $recursive = false, $context = null): bool',
   ({ args }) => {
-    const path = hostPath(s(args[0]));
+    const input = s(args[0]);
     const files = rt().io.files;
-    const failure =
-      args[2] === true && files.kindOf(path) !== undefined
-        ? 'File exists'
-        : fileSystemFailure(() => files.createDirectory(path, args[2] === true));
+    const failure = fileSystemFailure(() => {
+      const path = nonemptyPath(input);
+      if (args[2] === true && files.kindOf(path) !== undefined) throw new FileSystemError('EEXIST', path);
+      files.createDirectory(path, args[2] === true);
+    });
     if (failure) warn(`mkdir(): ${failure}`);
     return failure === undefined;
   }
@@ -241,7 +256,7 @@ defineFunction(
 
 defineFunction('rmdir(string $directory, $context = null): bool', ({ args }) => {
   const path = s(args[0]);
-  const failure = fileSystemFailure(() => rt().io.files.remove(hostPath(path), 'directory'));
+  const failure = fileSystemFailure(() => rt().io.files.remove(nonemptyPath(path), 'directory'));
   if (failure) warn(`rmdir(${path}): ${failure}`);
   return failure === undefined;
 });
@@ -250,7 +265,7 @@ defineFunction('rmdir(string $directory, $context = null): bool', ({ args }) => 
 function directoryEntries(functionName: string, path: string): string[] | undefined {
   let names: string[] = [];
   const failure = fileSystemFailure(() => {
-    names = rt().io.files.list(hostPath(path));
+    names = rt().io.files.list(nonemptyPath(path));
   });
   if (failure) {
     warn(`${functionName}(${path}): Failed to open directory: ${failure}`);
@@ -263,6 +278,7 @@ defineFunction(
   'scandir(string $directory, int $sorting_order = SCANDIR_SORT_ASCENDING, $context = null): array|false',
   ({ args }) => {
     const path = s(args[0]);
+    if (path === '') throwError('ValueError', 'scandir(): Argument #1 ($directory) must not be empty');
     const names = directoryEntries('scandir', path);
     if (!names) {
       const failure = fileSystemFailure(() => rt().io.files.list(hostPath(path))) as string;
@@ -316,8 +332,9 @@ defineFunction('closedir($dir_handle = null): void', ({ args }) => {
 
 defineFunction('getcwd(): string|false', () => enc(currentDirectory()));
 defineFunction('chdir(string $directory): bool', ({ args }) => {
-  const path = hostPath(s(args[0]));
-  const kind = rt().io.files.kindOf(path);
+  const input = s(args[0]);
+  const path = input === '' ? '' : hostPath(input);
+  const kind = input === '' ? undefined : rt().io.files.kindOf(path);
   if (kind !== 'directory') {
     const message = kind === 'file' ? 'Not a directory' : 'No such file or directory';
     warn(`chdir(): ${message} (errno ${ERRNO[message]})`);
