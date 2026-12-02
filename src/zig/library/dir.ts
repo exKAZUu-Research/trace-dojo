@@ -175,7 +175,7 @@ function dirPath(value: Value): string {
 
 function dirState(value: Value): DirState {
   const state = (value as NativeHandle).state as DirState;
-  if (state.directory?.isClosed) panic(PANIC.unreachable);
+  if (state.directory?.isClosed) panic('programmer bug caused syscall error: BADF');
   return state;
 }
 
@@ -272,8 +272,8 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       () => ({ type: fnType([], DIR) })
     ),
     close: receiverMethod('Dir.close', DIR, dirReceiver, [io], VOID, (_frame, receiver) => {
-      const { directory } = dirState(receiver);
-      if (!directory) panic(PANIC.unreachable);
+      const { directory } = (receiver as NativeHandle).state as DirState;
+      if (!directory || directory.isClosed) panic(PANIC.unreachable);
       directory.isClosed = true;
       return;
     }),
