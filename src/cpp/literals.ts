@@ -1,4 +1,4 @@
-import { roundBinary, roundDecimalToFloat } from '../c/library/binaryFloat';
+import { roundBinary, roundDecimalToFloat } from '../interpreter/binaryFloat';
 import { compileError } from './errors';
 import type { Syntax } from './syntax';
 import { type CharacterTypeName, type FloatType, intMax, type IntName, type IntType, sizeOf, UCHAR } from './types';

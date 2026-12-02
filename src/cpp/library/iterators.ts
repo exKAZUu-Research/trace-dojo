@@ -1,3 +1,4 @@
+import { holdsForOrder } from '../../interpreter/comparison';
 import { CompileError } from '../../interpreter/diagnostics';
 import { CppRuntimeError } from '../errors';
 import type { Expr } from '../expr';
@@ -347,20 +348,7 @@ function compareIterators(operator: string, a: Ptr, b: Ptr, isReverse: boolean, 
   }
   if (a.store !== b.store) throw new CppRuntimeError('invalidIterator');
   const difference = isReverse ? b.index - a.index : a.index - b.index;
-  switch (operator) {
-    case '<': {
-      return difference < 0 ? 1 : 0;
-    }
-    case '<=': {
-      return difference <= 0 ? 1 : 0;
-    }
-    case '>': {
-      return difference > 0 ? 1 : 0;
-    }
-    default: {
-      return difference >= 0 ? 1 : 0;
-    }
-  }
+  return Number(holdsForOrder(operator, difference));
 }
 
 /**

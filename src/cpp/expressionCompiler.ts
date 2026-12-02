@@ -1,7 +1,7 @@
 import { binaryOperation, complement, negate } from '../c/arith';
 import type { BinaryOperator } from '../c/ast';
-import { fma as binaryFma } from '../c/library/binaryFloat';
 import { commonType, promote } from '../c/types';
+import { fma as binaryFma } from '../interpreter/binaryFloat';
 import { CompileError } from '../interpreter/diagnostics';
 import { arithmeticOperation, convertNumeric, type NumericValue } from './arithmetic';
 import { byteAt } from './bytes';

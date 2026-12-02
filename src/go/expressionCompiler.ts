@@ -1,4 +1,5 @@
 // oxlint-disable unicorn/prefer-code-point -- Go strings hold UTF-8 bytes as code units 0–255, which charCodeAt and fromCharCode read and write as they are.
+import { fma } from '../interpreter/binaryFloat';
 import { LIMITS } from '../interpreter/limits';
 import { assignFailure, constantValue, convertible, represent } from './assignability';
 import { type CompositeLiteral, type Expression, type Span, stripParens, type TypeExpression } from './ast';
@@ -33,7 +34,6 @@ import {
   type VarEntity,
 } from './entities';
 import { checkKeyHashable, equalityOf, mapKeyOf } from './equality';
-import { fma } from './fma';
 import { containsTypeParam, inferFromConstraints, substitute, unify } from './generics';
 import { utf8Decode } from './literals';
 import { currentRuntime, libraryCell } from './native';

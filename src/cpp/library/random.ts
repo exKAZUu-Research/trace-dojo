@@ -1,4 +1,4 @@
-import { fma } from '../../c/library/binaryFloat';
+import { fma } from '../../interpreter/binaryFloat';
 import { CppRuntimeError } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';

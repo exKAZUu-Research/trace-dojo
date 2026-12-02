@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- One native per method of the standard library.
+import { fma } from '../../interpreter/binaryFloat';
 import { floatBits, floatFromBits, floatNumber as float, signedFloat } from '../floatBits';
 import { debugFloat, decimalToF32 } from '../floatFormat';
 import { F64_CONSTS, FLOAT_LIMITS, floatConstant } from '../floatLimits';
@@ -582,58 +583,6 @@ function powi(base: number, exponent: number, round: (value: number) => number):
     if (n > 0) factor = round(factor * factor);
   }
   return exponent < 0 ? round(1 / result) : result;
-}
-
-function fma(a: number, b: number, c: number, f32: boolean): number {
-  if (Number.isFinite(a) && Number.isFinite(b) && !Number.isFinite(c)) return c;
-  if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(c) || a === 0 || b === 0) {
-    const result = a * b + c;
-    return f32 ? Math.fround(result) : result;
-  }
-  const [ma, ea] = decompose(a);
-  const [mb, eb] = decompose(b);
-  let mantissa = ma * mb;
-  let exponent = ea + eb;
-  if (c !== 0) {
-    const [mc, ec] = decompose(c);
-    if (ec >= exponent) {
-      mantissa += mc << BigInt(ec - exponent);
-    } else {
-      mantissa = (mantissa << BigInt(exponent - ec)) + mc;
-      exponent = ec;
-    }
-  }
-  if (mantissa === 0n) return 0;
-  return roundBinary(mantissa, exponent, f32);
-}
-
-/** A finite double as an integer mantissa and a power of two. */
-function decompose(value: number): [bigint, number] {
-  const bits = floatBits(value, 64);
-  const sign = bits >> 63n ? -1n : 1n;
-  const exponentBits = Number((bits >> 52n) & 0x7_ffn);
-  let mantissa = bits & ((1n << 52n) - 1n);
-  if (exponentBits === 0) return [sign * mantissa, -1074];
-  mantissa |= 1n << 52n;
-  return [sign * mantissa, exponentBits - 1075];
-}
-
-function roundBinary(mantissa: bigint, exponent: number, f32: boolean): number {
-  const negative = mantissa < 0n;
-  let m = negative ? -mantissa : mantissa;
-  let e = exponent;
-  const length = m.toString(2).length;
-  const shift = Math.max(length - (f32 ? 24 : 53), (f32 ? -149 : -1074) - e);
-  if (shift > 0) {
-    const half = 1n << BigInt(shift - 1);
-    const remainder = m & ((1n << BigInt(shift)) - 1n);
-    m >>= BigInt(shift);
-    if (remainder > half || (remainder === half && (m & 1n) === 1n)) m++;
-    e += shift;
-  }
-  const magnitude = Number(m) * 2 ** e;
-  const result = f32 ? Math.fround(magnitude) : magnitude;
-  return negative ? -result : result;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each checked target has its own representation and error type.

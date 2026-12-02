@@ -1,9 +1,9 @@
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import { NOT_SCALAR, type Scalar, scalarItems } from '../interpreter/traceScalars';
-import type { DisplayNode, TraceItemVariable } from '../problems/trace';
+import type { DisplayNode } from '../problems/trace';
 import type { Program } from './ast';
 import { parseJavaScript } from './parse';
 import type { CollectionState } from './realmCollections';
@@ -36,22 +36,16 @@ export function traceJavaScriptProgram(program: string, trace: TraceOptions, inp
  *
  * @param showsStatics Shows the static fields of the program's classes after a step's variables, as Java does.
  */
-// code-gauge-allow duplicateLines -- Each language's trace entry point wires its own runtime and snapshotter into TraceRecorder.
 export function recordProgram(parsed: Program, input?: ProgramInput, showsStatics = false): ProgramRecording {
   const runtime = new Runtime(input);
   const snapshotter = new Snapshotter(runtime, showsStatics, parsed.hiddenNames);
-  const recorder = new TraceRecorder(runtime, {
+  return recordTrace(runtime, {
     isAtomic: (frame) => frame.isAtomic,
     hidesCallRow: (frame) => frame.callee?.behavior.kind === 'user' && frame.callee.behavior.node.hidesCallRow === true,
     variablesOf: (frame) => snapshotter.variablesOf(frame.scope, true),
+    run: (keepFinalVars) =>
+      runProgram(runtime, parsed, (scope) => keepFinalVars(snapshotter.variablesOf(scope, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with an uncaught exception to show how one stops the program.
-  const run = runProgram(runtime, parsed, (scope) => {
-    finalVars = snapshotter.variablesOf(scope, false).vars;
-  });
-  return { traceItems: recorder.traceItems, finalVars, ...run };
 }
 
 class Snapshotter {
