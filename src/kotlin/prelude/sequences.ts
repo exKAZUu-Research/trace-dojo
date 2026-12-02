@@ -75,9 +75,7 @@ internal class SequenceBuilderIterator<T> : SequenceScope<T>(), Iterator<T> {
     external override fun next(): T
     external override suspend fun yield(value: T)
 
-    override suspend fun yieldAll(iterator: Iterator<T>) {
-        while (iterator.hasNext()) yield(iterator.next())
-    }
+    external override suspend fun yieldAll(iterator: Iterator<T>)
 }
 
 external fun <T> iterator(block: suspend SequenceScope<T>.() -> Unit): Iterator<T>

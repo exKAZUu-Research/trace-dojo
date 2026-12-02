@@ -154,6 +154,41 @@ test('runs Kotlin sequence predicates and extrema selectors while pulling elemen
   });
 });
 
+test.each(['source', 'source.iterator()'])('checks Kotlin yieldAll(%s) without pulling a child value', (argument) => {
+  const source = `fun main() {
+    val source = sequenceOf(1, 2).onEach { println("read $it") }
+    val outer = sequence { yieldAll(${argument}); yield(3) }.iterator()
+    println(outer.hasNext())
+    println(outer.next())
+    println(outer.next())
+    println(outer.next())
+    println(outer.hasNext())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\nread 1\n1\nread 2\n2\n3\nfalse\n',
+  });
+});
+
+test('releases turtles captured only by a completed Kotlin sequence builder', () => {
+  const source = `fun make(): Iterator<Int> {
+    val turtle = Turtle(0, 1)
+    return iterator { println(turtle.canMoveForward()); yield(1) }
+}
+fun main() {
+    val held = make()
+    println(held.next())
+    println(held.hasNext())
+    val turtle = Turtle(0, 0)
+    println(turtle.canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n1\nfalse\ntrue\n',
+    finalTurtles: [{ x: 0, y: 0 }],
+  });
+});
+
 test('compares Kotlin sequence extrema before pulling the next element', () => {
   const source = `class Rank(val n: Int) : Comparable<Rank> {
     override fun compareTo(other: Rank): Int { println("compare"); return n.compareTo(other.n) }
