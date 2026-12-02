@@ -1620,22 +1620,38 @@ export abstract class StatementCompiler extends ExpressionCompiler {
 
   /**
    * Declares the names of a structured binding as references to the elements of the hidden variable: an array's
-   * elements, a pair's members, or a class's public data members.
+   * elements, a pair's members, a class's public data members, or what a tuple-like class's `get<i>` gives, whose
+   * value a prvalue gives lives as long as the name (C++20 [dcl.struct.bind]p4).
    */
   private bindElements(names: Syntax[], hidden: string, row: number): Exec {
     const source = this.entityExpr(this.lookupName(hidden, row), { ...names[0], text: hidden }, false);
     const elements = this.decompose(source, names.length, row);
-    const slots = names.map((name, index) => {
+    const binds = names.map((name, index): Exec => {
       this.checkRedeclaration(name.text, name.row);
       const element = elements[index];
-      const local = this.context.declareLocal(name.text, referenceTo(element.type), false);
+      const type: Extract<Type, { kind: 'reference' }> = element.isLvalue
+        ? referenceTo(element.type)
+        : { kind: 'reference', to: element.type, isRvalue: true };
+      const local = this.context.declareLocal(name.text, type, false);
       this.context.scope.names.set(name.text, { kind: 'local', local, isReference: true });
-      return { slot: local.slot, locate: element.run as Eval<Ptr> };
+      if (element.isLvalue) {
+        const locate = element.run as Eval<Ptr>;
+        return this.fullExpression<undefined>((frame) => {
+          frame.slots[local.slot] = locate(frame);
+          return;
+        });
+      }
+      const binding = this.referenceBinding(type, element, row);
+      if ('lifetime' in binding) return this.extendedReference(local.slot, name.text, binding.lifetime).exec;
+      return this.fullExpression<undefined>((frame) => {
+        frame.slots[local.slot] = binding.loc(frame);
+        return;
+      });
     });
-    return this.fullExpression<undefined>((frame) => {
-      for (const { slot, locate } of slots) frame.slots[slot] = locate(frame);
+    return (frame) => {
+      for (const bind of binds) bind(frame);
       return;
-    });
+    };
   }
 
   /** The elements a structured binding decomposes an object into. */

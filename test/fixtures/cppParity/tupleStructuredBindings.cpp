@@ -19,6 +19,10 @@ template <std::size_t I> double& get(P& p) { return I == 0 ? p.x : p.y; }
 }
 template <> struct std::tuple_size<geo::P> : std::integral_constant<std::size_t, 2> {};
 template <std::size_t I> struct std::tuple_element<I, geo::P> { using type = double; };
+struct Pixel { int r = 1; int g = 2; };
+template <std::size_t I> int get(const Pixel& p) { return I == 0 ? p.r : p.g * 10; }
+template <> struct std::tuple_size<Pixel> : std::integral_constant<std::size_t, 2> {};
+template <std::size_t I> struct std::tuple_element<I, Pixel> { using type = int; };
 int main() {
   auto [id, name, score] = record();
   std::cout << id << " " << name << " " << score << "\n";
@@ -41,4 +45,7 @@ int main() {
   auto& [px, py] = point;
   py = 9;
   std::cout << px << point.y << "\n";
+  Pixel pixel;
+  auto& [red, green] = pixel;
+  std::cout << red << green << "\n";
 }

@@ -4877,8 +4877,11 @@ export class Compiler extends CoroutineCompiler {
     }
     // The namespaces of the arguments' classes add their functions of that name (C++20 [basic.lookup.argdep]).
     for (const arg of args) {
-      const ns = namespaceOf(argumentClass(arg.type));
-      const member = ns?.member(name);
+      const cls = argumentClass(arg.type);
+      if (!cls) continue;
+      // A class without a namespace is declared in the global namespace.
+      const ns = namespaceOf(cls);
+      const member = ns ? ns.member(name) : this.globalScope.names.get(name);
       if (member?.kind === 'functions') for (const fn of member.functions) found.add(fn);
     }
     return [...found];
