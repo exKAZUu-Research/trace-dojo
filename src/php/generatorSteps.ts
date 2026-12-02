@@ -308,11 +308,11 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
   cast: hoistOperand,
   *silence(e) {
     const runtime = rt();
-    runtime.silence++;
+    const end = runtime.beginSilence();
     try {
-      return { ...e, e: yield* hoist(e.e, false) };
+      return held(ev(yield* hoist(e.e, false)), e.row);
     } finally {
-      runtime.silence--;
+      end();
     }
   },
   clone: hoistOperand,

@@ -195,9 +195,31 @@ export class Runtime {
   get diagnosticRow(): number {
     return this.constantAstRow ?? this.instructionRow;
   }
-  /** How many `@` operators are active. */
-  silence = 0;
-  errorReporting = 30_719n;
+  private reportingGeneration = 0;
+  private activeSilence = 0;
+  private reporting = 30_719n;
+
+  get silence(): number {
+    return this.activeSilence;
+  }
+
+  get errorReporting(): bigint {
+    return this.reporting;
+  }
+
+  set errorReporting(value: bigint) {
+    this.reporting = value;
+    this.reportingGeneration++;
+    this.activeSilence = 0;
+  }
+
+  beginSilence(): () => void {
+    const generation = this.reportingGeneration;
+    this.activeSilence++;
+    return () => {
+      if (this.reportingGeneration === generation) this.activeSilence--;
+    };
+  }
   nativeStringConversionPending = false;
   errorHandlers: { handler: Value; mask: bigint }[] = [];
   exceptionHandler: Value | undefined = null;

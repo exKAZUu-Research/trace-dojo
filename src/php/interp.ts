@@ -431,11 +431,11 @@ function keepResult(mark: number, result: Chain, allowsReference?: boolean): Cha
 }
 
 export function withSilence<T>(runtime: Runtime, evaluate: () => T): T {
-  runtime.silence++;
+  const end = runtime.beginSilence();
   try {
     return evaluate();
   } finally {
-    runtime.silence--;
+    end();
   }
 }
 
