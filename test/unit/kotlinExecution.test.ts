@@ -2,6 +2,23 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('uses nullability for Kotlin Elvis conditions with a suspending fallback', () => {
+  const source = `suspend fun fallback(): Boolean { println("fallback"); return true }
+suspend fun main() {
+    var flag: Boolean? = null
+    if (flag ?: fallback()) println("if")
+    while (flag ?: fallback()) {
+        println("while")
+        flag = false
+    }
+    do { println("do") } while (flag ?: fallback())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'fallback\nif\nfallback\nwhile\ndo\n',
+  });
+});
+
 test('requires returns after Kotlin loops whose full conditions can suspend', () => {
   const source = `suspend fun SequenceScope<Int>.step(): Boolean { yield(3); return false }
 suspend fun SequenceScope<Int>.pump(): Int { while (true) { yield(2) } }

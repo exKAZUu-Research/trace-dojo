@@ -513,7 +513,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         whenFalse: whenTrue,
       };
     }
-    if (isShortCircuit(expression)) {
+    if (isShortCircuit(expression) && expression.operator !== '?:') {
       const left = this.compileSuspendCondition(scope, context, expression.left);
       const isAnd = expression.operator === '&&';
       this.flow = isAnd ? left.whenTrue : left.whenFalse;
