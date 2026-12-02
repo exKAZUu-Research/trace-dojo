@@ -249,6 +249,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       );
       Object.defineProperty(context, 'returnTarget', { value: context });
       context.label = symbol.name;
+      if (symbol.isInline) context.inlineDeclaration = symbol;
       if (symbol.isTailrec && decl.body)
         context.tailrec = { symbol, calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)) };
       context.info.isAtomic = symbol.isAtomic;
@@ -486,6 +487,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     }
     const compiled = this.compileExpression(scope, context, expression, symbol.returnType);
     symbol.returnType ??= this.approximatedDeclarationType(this.inferredResultType(compiled), symbol.visibility);
+    if (!declared) this.checkResultVariance(symbol);
     // The returns of an inferred body must fit the type its value gives, as a declared one checks them as they compile.
     const returnType = symbol.returnType;
     const misfit = context.returnedTypes.find((type) => !isSubtype(type, returnType));
@@ -522,6 +524,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       }
       if (decl.getter?.body) this.withSavedState(entry, () => this.compileGetter(entry));
       if (decl.setter?.body) this.withSavedState(entry, () => this.compileSetter(entry));
+      if (!decl.type) this.checkPropertyVariance(symbol);
       this.validatePropertyStorage(entry);
       entry.state = 'done';
     });
@@ -1324,7 +1327,6 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       receiverType: undefined,
     }));
     if (candidates.length === 0) this.error(decl.row, `${superclass.cls.name} のコンストラクタを呼べません。`);
-    const savedRecords = this.recordsSteps;
     const call = this.resolveCall(
       scope,
       context,
@@ -1337,7 +1339,6 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       spec?.row ?? decl.row,
       superclass.cls.name
     );
-    this.recordsSteps = savedRecords;
     // A superclass constructor called without arguments, as in `: MyTurtle()`, is part of the step of the
     // constructor that calls it, as Java's implicit `super()` is.
     const isExplicit = spec?.kind === 'constructorCall' && spec.args.length > 0;
@@ -1439,8 +1440,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       substitution: new Map(),
       receiverType: undefined,
     }));
-    const savedRecords = this.recordsSteps;
-    this.recordsSteps = false;
+    const savedRecords = this.recordsProgramSteps;
+    this.recordsProgramSteps = false;
     try {
       const evaluators = entry.decl.enumEntries.map((enumEntry) => {
         const args: ArgumentSyntax[] = enumEntry.args.map((argument) => ({
@@ -1466,7 +1467,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       entry.symbol.initializeEnumEntries = (frame) =>
         this.createEnumEntries(frame, entry.symbol, { info: context.info, entries: evaluators }, createList);
     } finally {
-      this.recordsSteps = savedRecords;
+      this.recordsProgramSteps = savedRecords;
     }
   }
 

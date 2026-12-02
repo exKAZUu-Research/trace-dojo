@@ -1,0 +1,305 @@
+import type {
+  ClassDecl,
+  Declaration,
+  FunctionDecl,
+  ParameterDecl,
+  PropertyDecl,
+  TypeParameterDecl,
+  TypeRef,
+} from './ast';
+import { compileError, type PackageScope, Scope } from './compilerBase';
+import { unavailableMessage } from './convertSupport';
+import type { ClassSymbol, FunctionSymbol, PropertySymbol, TypeAliasSymbol, TypeParameterSymbol } from './symbols';
+import { asSuper, isSameType, substitutionOf } from './typeRelations';
+import { type ClassType, type KType, resolved, substitute, type Substitution } from './types';
+
+export type ActualDeclaration = ClassSymbol | FunctionSymbol | PropertySymbol | TypeAliasSymbol;
+
+interface ContractResolver {
+  isActual: (declaration: ActualDeclaration) => boolean;
+  resolveType: (scope: Scope, type: TypeRef) => KType;
+  expandAlias: (alias: TypeAliasSymbol, row: number) => KType;
+  unit: KType;
+}
+
+export function matchExpectedDeclarations(
+  expected: Declaration[],
+  declarations: PackageScope,
+  matched: Set<ActualDeclaration>,
+  resolver: ContractResolver
+): void {
+  const scope = new Scope(undefined, undefined);
+  for (const declaration of expected) {
+    switch (declaration.kind) {
+      case 'function': {
+        const functions = declarations.functions.get(declaration.name) ?? [];
+        matchFunction(declaration, functions, scope, new Map(), matched, resolver);
+        break;
+      }
+      case 'property': {
+        const properties = declarations.properties.get(declaration.name) ?? [];
+        matchProperty(declaration, properties, scope, new Map(), matched, resolver);
+        break;
+      }
+      case 'class': {
+        matchClass(
+          declaration,
+          declarations.classes.get(declaration.name),
+          declarations.typeAliases.get(declaration.name),
+          scope,
+          matched,
+          resolver
+        );
+        break;
+      }
+      default: {
+        throw compileError(declaration.row, 'この宣言には expect を付けられません。');
+      }
+    }
+  }
+}
+
+function matchClass(
+  declaration: ClassDecl,
+  cls: ClassSymbol | undefined,
+  alias: TypeAliasSymbol | undefined,
+  parent: Scope,
+  matched: Set<ActualDeclaration>,
+  resolver: ContractResolver,
+  implicitlyActual = false
+): void {
+  const expansion =
+    alias && resolver.isActual(alias) ? resolved(resolver.expandAlias(alias, declaration.row)) : undefined;
+  const type = expansion?.kind === 'class' ? expansion : cls?.selfType;
+  const actual = expansion ? alias : cls;
+  const scope = new Scope(parent, undefined);
+  const parameters = expansion ? alias?.typeParameters : cls?.typeParameters;
+  if (
+    !type ||
+    !actual ||
+    (!implicitlyActual && !resolver.isActual(actual)) ||
+    type.cls.kind !== declaration.classKind ||
+    (declaration.isFunInterface && !type.cls.isFunInterface) ||
+    !parameters ||
+    !matchTypeParameters(declaration.typeParameters, parameters, scope, resolver)
+  )
+    noActual(declaration);
+  scope.staticClass = type.cls;
+  if (!implicitlyActual) markMatched(declaration, actual, matched);
+  const substitution = substitutionOf(type);
+  const markerRequired = !expansion && !implicitlyActual;
+  for (const spec of declaration.supers) {
+    if (spec.kind === 'delegated' || spec.kind === 'constructorCall')
+      throw compileError(spec.row, 'expect 宣言の継承先には、型だけを書いてください。');
+    const expectedSupertype = resolver.resolveType(scope, spec.type);
+    if (expectedSupertype.kind !== 'class')
+      throw compileError(spec.row, unavailableMessage('expect クラスでの関数型の継承'));
+    const inherited = asSuper(type, expectedSupertype.cls);
+    if (!inherited || !isSameType(inherited, expectedSupertype)) noActual(declaration);
+  }
+  if (declaration.primaryConstructor) {
+    if (declaration.primaryConstructor.params.some((parameter) => parameter.binding))
+      throw compileError(declaration.primaryConstructor.row, 'expect の主コンストラクタには val・var を書けません。');
+    matchConstructor(declaration.primaryConstructor, type, scope, substitution, matched, resolver, markerRequired);
+  }
+  for (const member of declaration.members) {
+    if ('modifiers' in member && member.modifiers.keywords.has('expect'))
+      throw compileError(member.row, 'expect 修飾子はトップレベルにだけ書けます。');
+    switch (member.kind) {
+      case 'class': {
+        matchClass(
+          member,
+          type.cls.nested.get(member.name),
+          type.cls.typeAliases.get(member.name),
+          scope,
+          matched,
+          resolver,
+          !markerRequired
+        );
+        break;
+      }
+      case 'function': {
+        const functions = (type.cls.members.get(member.name) ?? []).filter(
+          (symbol): symbol is FunctionSymbol => symbol.kind === 'function'
+        );
+        matchFunction(member, functions, scope, substitution, matched, resolver, markerRequired);
+        break;
+      }
+      case 'property': {
+        const properties = (type.cls.members.get(member.name) ?? []).filter(
+          (symbol): symbol is PropertySymbol => symbol.kind === 'property'
+        );
+        matchProperty(member, properties, scope, substitution, matched, resolver, markerRequired);
+        break;
+      }
+      case 'constructor': {
+        if (member.body || member.delegation)
+          throw compileError(member.row, 'expect コンストラクタには本体や委譲を書けません。');
+        matchConstructor(member, type, scope, substitution, matched, resolver, markerRequired);
+        break;
+      }
+      default: {
+        throw compileError(member.row, 'expect クラスの中には、宣言の型だけを書いてください。');
+      }
+    }
+  }
+  for (const entry of declaration.enumEntries) {
+    if (entry.args.length > 0 || entry.members?.length)
+      throw compileError(entry.row, 'expect の enum エントリーには引数や本体を書けません。');
+    if (!type.cls.enumEntries.some((actualEntry) => actualEntry.name === entry.name)) noActual(entry);
+  }
+}
+
+function matchFunction(
+  declaration: FunctionDecl,
+  functions: FunctionSymbol[],
+  parent: Scope,
+  substitution: Substitution,
+  matched: Set<ActualDeclaration>,
+  resolver: ContractResolver,
+  markerRequired = true
+): void {
+  if (declaration.body) throw compileError(declaration.row, 'expect 関数には本体を書けません。');
+  rejectExpectedDefaults(declaration.params);
+  const match = functions.find((symbol) => {
+    if (markerRequired && !resolver.isActual(symbol)) return false;
+    const scope = new Scope(parent, undefined);
+    return (
+      matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
+      symbol.isSuspend === declaration.modifiers.keywords.has('suspend') &&
+      matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
+      matchParameters(declaration.params, symbol, scope, substitution, resolver) &&
+      (declaration.returnType
+        ? matchesType(declaration.returnType, symbol.returnType, scope, substitution, resolver)
+        : symbol.returnType !== undefined && isSameType(resolver.unit, substitute(symbol.returnType, substitution)))
+    );
+  });
+  if (!match) noActual(declaration);
+  if (markerRequired) markMatched(declaration, match, matched);
+}
+
+function matchProperty(
+  declaration: PropertyDecl,
+  properties: PropertySymbol[],
+  parent: Scope,
+  substitution: Substitution,
+  matched: Set<ActualDeclaration>,
+  resolver: ContractResolver,
+  markerRequired = true
+): void {
+  if (
+    !declaration.type ||
+    declaration.initializer ||
+    declaration.delegate ||
+    declaration.getter?.body ||
+    declaration.setter?.body
+  )
+    throw compileError(
+      declaration.row,
+      'expect プロパティには型を書き、初期値・委譲・アクセサの本体は書かないでください。'
+    );
+  const match = properties.find((symbol) => {
+    if (markerRequired && !resolver.isActual(symbol)) return false;
+    const scope = new Scope(parent, undefined);
+    return (
+      (!declaration.isVar || symbol.isVar) &&
+      matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
+      matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
+      matchesType(declaration.type, symbol.type, scope, substitution, resolver)
+    );
+  });
+  if (!match) noActual(declaration);
+  if (markerRequired) markMatched(declaration, match, matched);
+}
+
+function matchConstructor(
+  declaration: { row: number; params: ParameterDecl[] },
+  type: ClassType,
+  scope: Scope,
+  substitution: Substitution,
+  matched: Set<ActualDeclaration>,
+  resolver: ContractResolver,
+  markerRequired: boolean
+): void {
+  rejectExpectedDefaults(declaration.params);
+  const match = type.cls.constructors.find(
+    (symbol) =>
+      (!markerRequired || resolver.isActual(symbol)) &&
+      matchParameters(declaration.params, symbol, scope, substitution, resolver)
+  );
+  const named = { name: type.cls.name, row: declaration.row };
+  if (!match) noActual(named);
+  if (markerRequired) markMatched(named, match, matched);
+}
+
+function matchParameters(
+  params: ParameterDecl[],
+  symbol: FunctionSymbol,
+  scope: Scope,
+  substitution: Substitution,
+  resolver: ContractResolver
+): boolean {
+  return (
+    params.length === symbol.params.length &&
+    params.every((parameter, index) => {
+      const actual = symbol.params[index];
+      return (
+        parameter.name === actual.name &&
+        parameter.modifiers.keywords.has('vararg') === actual.isVararg &&
+        matchesType(parameter.type, actual.type, scope, substitution, resolver)
+      );
+    })
+  );
+}
+
+function matchTypeParameters(
+  expected: TypeParameterDecl[],
+  actual: TypeParameterSymbol[],
+  scope: Scope,
+  resolver: ContractResolver,
+  substitution: Substitution = new Map()
+): boolean {
+  if (expected.length !== actual.length) return false;
+  for (const [index, parameter] of expected.entries()) scope.typeParameters.set(parameter.name, actual[index]);
+  return expected.every((parameter, index) => {
+    const found = actual[index];
+    return (
+      parameter.name === found.name &&
+      (parameter.variance ?? 'inv') === found.variance &&
+      parameter.isReified === found.isReified &&
+      parameter.bounds.length === found.bounds.length &&
+      parameter.bounds.every((bound) =>
+        found.bounds.some((actualBound) => matchesType(bound, actualBound, scope, substitution, resolver))
+      )
+    );
+  });
+}
+
+function matchesType(
+  expected: TypeRef | undefined,
+  actual: KType | undefined,
+  scope: Scope,
+  substitution: Substitution,
+  resolver: ContractResolver
+): boolean {
+  if (!expected || !actual) return expected === undefined && actual === undefined;
+  return isSameType(resolver.resolveType(scope, expected), substitute(actual, substitution));
+}
+
+function rejectExpectedDefaults(params: ParameterDecl[]): void {
+  const parameter = params.find(({ defaultValue }) => defaultValue !== undefined);
+  if (parameter) throw compileError(parameter.row, unavailableMessage('expect 宣言のデフォルト引数'));
+}
+
+function markMatched(
+  expected: { name: string; row: number },
+  actual: ActualDeclaration,
+  matched: Set<ActualDeclaration>
+): void {
+  if (matched.has(actual)) throw compileError(expected.row, `expect ${expected.name} が2回宣言されています。`);
+  matched.add(actual);
+}
+
+function noActual({ row, name }: { row: number; name: string }): never {
+  throw compileError(row, `expect ${name} と一致する actual 宣言がありません。`);
+}

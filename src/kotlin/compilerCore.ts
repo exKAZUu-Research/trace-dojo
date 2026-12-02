@@ -21,6 +21,7 @@ import { isJavaTypeAlias, knownLibraryDeclaration } from './libraryApi';
 import type { Frame } from './runtime';
 import type {
   ClassSymbol,
+  DeprecationLevel,
   FunctionSymbol,
   MemberSymbol,
   PropertySymbol,
@@ -72,6 +73,7 @@ export const DEFAULT_IMPORTS = [
 export interface FileContext {
   packageName: string;
   isLibrary: boolean;
+  isPrimarySource: boolean;
   importedClasses: Map<string, ClassSymbol>;
   importedTypeAliases: Map<string, TypeAliasSymbol>;
   /**
@@ -103,7 +105,11 @@ export abstract class CompilerCore {
   protected atomicRows: ReadonlySet<number> = new Set();
   protected readonly claimedAtomicRows = new Set<number>();
   /** Whether the program records the steps of its statements, which only traces do. */
-  protected recordsSteps = false;
+  protected recordsProgramSteps = false;
+
+  protected get recordsSteps(): boolean {
+    return this.recordsProgramSteps && this.file.isPrimarySource;
+  }
   private pendingTypeBounds: { type: ClassType; row: number }[] | undefined;
 
   constructor(packages: Map<string, PackageScope>) {
@@ -183,7 +189,42 @@ export abstract class CompilerCore {
   }
 
   /** The level of a declaration's `@Deprecated`, whose `ERROR` and `HIDDEN` reject uses of the declaration. */
-  protected abstract deprecationLevel(scope: Scope, modifiers: Modifiers): 'WARNING' | 'ERROR' | 'HIDDEN' | undefined;
+  protected abstract deprecationLevel(scope: Scope, modifiers: Modifiers): DeprecationLevel | undefined;
+
+  protected isHidden(symbol: ClassSymbol | FunctionSymbol | PropertySymbol): boolean {
+    return !this.file.isLibrary && symbol.deprecation === 'HIDDEN';
+  }
+
+  protected checkDeprecated(symbol: ClassSymbol | FunctionSymbol | PropertySymbol, row: number): void {
+    if (this.file.isLibrary) return;
+    if (symbol.deprecation === 'HIDDEN') this.error(row, `${symbol.name} が見つかりません。`);
+    if (symbol.deprecation === 'ERROR')
+      this.error(
+        row,
+        symbol.isLibrary
+          ? `${symbol.name} は Kotlin で非推奨になり、使用できません。`
+          : `${symbol.name} は @Deprecated で使えなくされています。`
+      );
+  }
+
+  protected enclosingInlineDeclaration(context: FunctionContext | undefined): FunctionSymbol | undefined {
+    for (let current = context; current; current = current.parent) {
+      if (current.inlineDeclaration) return current.inlineDeclaration;
+    }
+    return undefined;
+  }
+
+  protected checkInlineVisibility(
+    context: FunctionContext | undefined,
+    symbol: ClassSymbol | FunctionSymbol | PropertySymbol,
+    row: number
+  ): void {
+    if (this.file.isLibrary) return;
+    const caller = this.enclosingInlineDeclaration(context);
+    if (!caller || !isPublishedDeclaration(caller)) return;
+    if (!isPublishedDeclaration(symbol) || (caller.visibility === 'public' && symbol.visibility === 'protected'))
+      this.error(row, `公開されたインライン関数から ${symbol.name} にはアクセスできません。`);
+  }
 
   protected packageScope(name: string): PackageScope {
     let scope = this.packages.get(name);
@@ -222,8 +263,16 @@ export abstract class CompilerCore {
       const param = this.findTypeParameter(scope, first.name);
       if (param) {
         if (first.args.length > 0) this.error(ref.row, `型引数 ${first.name} には型引数を書けません。`);
-        if (ref.definitelyNonNull) return { kind: 'param', param, nullable: false, definitelyNonNull: true };
-        return { kind: 'param', param, nullable: ref.nullable };
+        return {
+          kind: 'param',
+          param,
+          nullable: ref.nullable,
+          definitelyNonNull: ref.definitelyNonNull,
+          allowsUnsafeVariance:
+            ref.annotations && this.builtinAnnotation(scope, ref.annotations, 'kotlin.UnsafeVariance')
+              ? true
+              : undefined,
+        };
       }
       if (ref.definitelyNonNull) this.error(ref.row, '& Any の前には、型引数を書いてください。');
       if (first.name === 'Nothing' && !this.findClass(scope, 'Nothing')) {
@@ -234,6 +283,14 @@ export abstract class CompilerCore {
     }
     const local = this.findClass(scope, first.name);
     const names = ref.parts.map((part) => part.name);
+    const argumentPart = rest.at(-1);
+    if (!local && argumentPart) {
+      const qualifier = names.slice(0, -1);
+      const alias =
+        this.packages.get(qualifier.join('.'))?.typeAliases.get(argumentPart.name) ??
+        this.findQualifiedClass(qualifier)?.typeAliases.get(argumentPart.name);
+      if (alias) return this.expandTypeAlias(scope, alias, argumentPart.args, ref.nullable, ref.row);
+    }
     const found = local ? undefined : this.findQualifiedClass(names);
     const qualified = found && this.canName(found) ? found : undefined;
     let cls = local ?? qualified;
@@ -341,14 +398,63 @@ export abstract class CompilerCore {
   ): KType {
     const expansion = this.typeAliasExpansion(alias, row);
     if (refs.length !== alias.typeParameters.length) this.error(row, `型の別名 ${alias.name} の型引数の数が違います。`);
-    const substitution = new Map<TypeParameterSymbol, KType>();
-    for (const [index, projection] of refs.entries()) {
-      if (projection.star || projection.variance)
-        this.error(row, `型の別名 ${alias.name} の型引数には、* や in・out を書けません。`);
-      substitution.set(alias.typeParameters[index], this.resolveType(scope, projection.type));
-    }
-    const type = substitute(expansion, substitution);
+    const argumentsByParameter = new Map<TypeParameterSymbol, TypeArgument>();
+    for (const [index, projection] of refs.entries())
+      argumentsByParameter.set(
+        alias.typeParameters[index],
+        projection.star
+          ? { variance: 'star' }
+          : { variance: projection.variance ?? 'inv', type: this.resolveType(scope, projection.type) }
+      );
+    const type = this.substituteAliasType(expansion, argumentsByParameter, row);
     return isNullable ? nullable(type) : type;
+  }
+
+  private substituteAliasType(
+    type: KType,
+    argumentsByParameter: ReadonlyMap<TypeParameterSymbol, TypeArgument>,
+    row: number
+  ): KType {
+    const expand = (inner: KType): KType => this.substituteAliasType(inner, argumentsByParameter, row);
+    if (type.kind === 'class') {
+      return {
+        ...type,
+        args: type.args.map((argument) => this.substituteAliasArgument(argument, argumentsByParameter, row)),
+      };
+    }
+    if (type.kind === 'function') {
+      return {
+        ...type,
+        receiver: type.receiver && expand(type.receiver),
+        params: type.params.map(expand),
+        returnType: expand(type.returnType),
+        contextTypes: type.contextTypes?.map(expand),
+      };
+    }
+    if (type.kind !== 'param') return type;
+    const argument = argumentsByParameter.get(type.param);
+    if (!argument) return type;
+    if (argument.variance !== 'inv') this.unavailable(row, '関数型の別名での型投影');
+    return substitute(type, new Map([[type.param, argument.type]]));
+  }
+
+  private substituteAliasArgument(
+    argument: TypeArgument,
+    argumentsByParameter: ReadonlyMap<TypeParameterSymbol, TypeArgument>,
+    row: number
+  ): TypeArgument {
+    if (argument.variance === 'star') return argument;
+    const parameter = argument.type.kind === 'param' ? argument.type.param : undefined;
+    const replacement = parameter && argumentsByParameter.get(parameter);
+    if (!parameter || !replacement)
+      return { ...argument, type: this.substituteAliasType(argument.type, argumentsByParameter, row) };
+    if (replacement.variance === 'star') return replacement;
+    if (argument.variance !== 'inv' && replacement.variance !== 'inv' && argument.variance !== replacement.variance)
+      this.error(row, '型の別名の in・out が衝突しています。');
+    return {
+      variance: argument.variance === 'inv' ? replacement.variance : argument.variance,
+      type: substitute(argument.type, new Map([[parameter, replacement.type]])),
+    };
   }
 
   protected typeAliasExpansion(alias: TypeAliasSymbol, row: number): KType {
@@ -403,9 +509,9 @@ export abstract class CompilerCore {
       return expansion.kind === 'class' ? expansion.cls : undefined;
     }
     const local = findClassInScope(scope, name);
-    if (local) return local;
+    if (local && !this.isHidden(local)) return local;
     const imported = this.file.importedClasses.get(name);
-    if (imported) return imported;
+    if (imported && !this.isHidden(imported)) return imported;
     const own = this.packages.get(this.file.packageName)?.classes.get(name);
     if (own && this.canName(own)) return own;
     const fromWildcard = this.findClassInPackages(name, this.file.starPackages);
@@ -430,7 +536,7 @@ export abstract class CompilerCore {
    * module sees, so the internal classes that implement the library, as java.util.TreeMap, read as unknown to it.
    */
   protected canName(cls: ClassSymbol): boolean {
-    return this.file.isLibrary || !cls.isLibrary || cls.visibility === 'public';
+    return this.file.isLibrary || (!this.isHidden(cls) && (!cls.isLibrary || cls.visibility === 'public'));
   }
 
   /** The class a fully qualified name such as `kotlin.collections.List` stands for. */
@@ -460,7 +566,8 @@ export abstract class CompilerCore {
     for (const level of this.visiblePackageLevels().slice(1)) {
       levels.push(level.flatMap((packageName) => this.packages.get(packageName)?.functions.get(name) ?? []));
     }
-    return includeEmpty ? levels : levels.filter((level) => level.length > 0);
+    const visible = levels.map((level) => level.filter((symbol) => !this.isHidden(symbol)));
+    return includeEmpty ? visible : visible.filter((level) => level.length > 0);
   }
 
   protected topLevelProperties(name: string, includeEmpty = false): PropertySymbol[][] {
@@ -470,7 +577,8 @@ export abstract class CompilerCore {
     for (const level of this.visiblePackageLevels().slice(1)) {
       levels.push(level.flatMap((packageName) => this.packages.get(packageName)?.properties.get(name) ?? []));
     }
-    return includeEmpty ? levels : levels.filter((level) => level.length > 0);
+    const visible = levels.map((level) => level.filter((symbol) => !this.isHidden(symbol)));
+    return includeEmpty ? visible : visible.filter((level) => level.length > 0);
   }
 
   /** The nearest top-level property of a name that takes no receiver, which a bare name reads and assigns. */
@@ -601,7 +709,7 @@ export abstract class CompilerCore {
   /** The local functions of a name that a scope sees, innermost first, which hide the other functions of the name. */
   protected localFunctions(scope: Scope, name: string): FunctionSymbol[] {
     for (let current: Scope | undefined = scope; current; current = current.parent) {
-      const found = current.functions.get(name);
+      const found = current.functions.get(name)?.filter((symbol) => !this.isHidden(symbol));
       if (found && found.length > 0) return found;
     }
     return [];
@@ -775,6 +883,9 @@ export abstract class CompilerCore {
   }
 
   protected checkNestedAccessible(scope: Scope | undefined, nested: ClassSymbol, row: number): void {
+    for (let current: ClassSymbol | undefined = nested; current; current = current.outer)
+      this.checkDeprecated(current, row);
+    this.checkInlineVisibility(scope?.context, nested, row);
     for (let current = nested; current.outer; current = current.outer) {
       const { outer, visibility } = current;
       if (visibility !== 'private' && visibility !== 'protected') continue;
@@ -795,6 +906,12 @@ export abstract class CompilerCore {
     }
     return false;
   }
+}
+
+function isPublishedDeclaration(symbol: ClassSymbol | FunctionSymbol | PropertySymbol): boolean {
+  if (symbol.visibility === 'private' || (symbol.visibility === 'internal' && !symbol.isPublishedApi)) return false;
+  const owner = 'owner' in symbol ? symbol.owner : symbol.outer;
+  return !owner || isPublishedDeclaration(owner);
 }
 
 /** Whether `member` overrides `other`, directly or through members in between. */

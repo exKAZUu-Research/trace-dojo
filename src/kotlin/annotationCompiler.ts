@@ -3,7 +3,7 @@ import type { Annotation, Argument, Expression, Modifiers } from './ast';
 import { BodyCompiler } from './bodyCompiler';
 import { type Compiled, Flow, FunctionContext, Scope, typeMismatchMessage } from './compilerBase';
 import { isKnownLibraryAnnotation, knownLibraryDeclaration } from './libraryApi';
-import type { ClassSymbol, ParameterSymbol, PropertySymbol } from './symbols';
+import type { ClassSymbol, DeprecationLevel, ParameterSymbol, PropertySymbol } from './symbols';
 import { isSubtype } from './typeRelations';
 import { type KType, resolved } from './types';
 
@@ -32,8 +32,6 @@ const USE_SITE_TARGETS: Record<string, string> = {
   setparam: 'VALUE_PARAMETER',
   delegate: 'FIELD',
 };
-
-export type DeprecationLevel = 'WARNING' | 'ERROR' | 'HIDDEN';
 
 /**
  * Checks annotations as kotlinc does: each names an annotation class, which accepts the arguments and the element it

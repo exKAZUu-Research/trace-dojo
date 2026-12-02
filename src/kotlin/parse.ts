@@ -13,8 +13,10 @@ const MISSING_TOKEN_NAMES = { identifier: '名前' };
  * @param isLibrary Whether the source is the prelude of the standard library, which may use any syntax the
  * interpreter implements.
  */
-export function parseKotlin(source: string, isLibrary = false): KotlinFile {
-  return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => new Converter(isLibrary).convertFile(root));
+export function parseKotlin(source: string, isLibrary = false, sourceSet?: 'common' | 'jvm'): KotlinFile {
+  return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) =>
+    new Converter(isLibrary, sourceSet).convertFile(root)
+  );
 }
 
 /** The `// atomic` annotations of a file, read from its line comments. */

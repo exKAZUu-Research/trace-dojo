@@ -56,6 +56,7 @@ export type TypeRef = NamedTypeRef | FunctionTypeRef;
 export interface NamedTypeRef {
   kind: 'named';
   row: number;
+  annotations?: Annotation[];
   /** The segments of a qualified name such as `Map.Entry<K, V>`, each with its own type arguments. */
   parts: { name: string; args: TypeProjectionRef[] }[];
   nullable: boolean;

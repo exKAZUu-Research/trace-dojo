@@ -3,6 +3,8 @@ import { type ExecutionBudget, ExecutionLimitError, LIMITS } from './limits';
 
 export interface ProgramInput {
   stdin?: string;
+  /** Additional common and JVM Kotlin source files for a multiplatform program. */
+  kotlinSources?: { common: readonly string[]; jvm?: readonly string[] };
   /** The contents of the files that exist when the program starts, by path; their directories exist as well. */
   files?: Readonly<Record<string, string>>;
 }

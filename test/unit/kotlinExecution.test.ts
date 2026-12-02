@@ -2,6 +2,165 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('compiles a Kotlin common source against JVM implementations in their packages and class scopes', () => {
+  const source = `import sample.*
+fun main() { println(common()) }`;
+  const common = `package sample
+import kotlin.String as Text
+expect fun <T> pair(value: T): Pair<Text, T>
+expect val platform: Text
+expect class Box<T>(nominal: T) { fun value(): T }
+expect class Token
+fun common() = platform + pair(Box(3).value()).second`;
+  const jvm = `package sample
+actual fun <T> pair(value: T) = Pair("JVM", value)
+actual val platform = "jvm-"
+actual class Box<T> actual constructor(private val nominal: T) { actual fun value(): T = nominal }
+class JvmToken
+actual typealias Token = JvmToken`;
+  const result = executeProgram('kotlin', source, { kotlinSources: { common: [common], jvm: [jvm] } });
+  expect(result).toMatchObject({ kind: 'executed', stdout: 'jvm-3\n' });
+});
+
+test.each([
+  'package other\nactual fun platform(): Int = 2',
+  'package sample\nactual fun platform(): String = "wrong"',
+  'package sample\nfun platform(): Int = 2',
+])('requires a matching Kotlin actual declaration for %s', (implementation) => {
+  const common = 'package sample\nexpect fun platform(): Int';
+  const input = { kotlinSources: { common: [common], jvm: [implementation] } };
+  expect(executeProgram('kotlin', 'fun main() {}', input)).toMatchObject({ kind: 'compileError' });
+});
+
+test('resolves projected Kotlin aliases and infers constructor arguments through their expansion', () => {
+  const source = `package sample
+typealias Items<T> = MutableList<T>
+typealias Nested<T> = List<Items<T>>
+typealias Entry<T> = Pair<String, T>
+typealias Repeated<T> = Pair<List<T>, T>
+
+fun main() {
+    val items: sample.Items<*> = mutableListOf(1, 2)
+    val projected: Nested<out Number> = listOf(mutableListOf(3))
+    val entry: sample.Entry<Int>? = sample.Entry("mark", 4)
+    val repeated: Repeated<String> = Repeated(listOf("a"), "b")
+    println(items.size + projected.first().first().toInt() + (entry?.second ?: 0))
+    println(repeated.first.single() + repeated.second)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '9\nab\n' });
+});
+
+test('keeps a fixed class argument when resolving a Kotlin alias constructor without type arguments', () => {
+  const source = `typealias Entry<T> = Pair<String, T>
+fun main() { println(Entry(7, 2)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('dispatches a Kotlin SAM lambda through both inherited abstract contracts', () => {
+  const source = `interface Left<T> { fun value(x: T): Number }
+interface Right { fun value(x: Int): Int }
+fun interface First : Left<Int>, Right
+fun interface Second : Right
+fun left(x: Left<Int>): Number = x.value(4)
+fun right(x: Right): Int = x.value(5)
+
+fun main() {
+    val first = First { it * 2 }
+    val second = Second { it + 1 }
+    println(first.value(2))
+    println(left(first))
+    println(right(first))
+    println(right(second))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n8\n10\n6\n' });
+});
+
+test.each([
+  'fun interface F { fun first(); fun second() }',
+  'fun interface F { val count: Int; fun first() }',
+  'fun interface F {}',
+  'fun interface F { fun <T> first(x: T): T }',
+])('rejects an invalid Kotlin functional interface declaration %s', (declaration) => {
+  expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
+test('checks Kotlin variance through function types, while allowing private storage and UnsafeVariance', () => {
+  const source = `import kotlin.UnsafeVariance as AllowVariance
+class Producer<out T>(private var element: T) {
+    fun read(): T = element
+    fun visit(block: (T) -> Unit) { block(element) }
+    fun replace(value: @AllowVariance T) { element = value }
+}
+fun main() {
+    val words = Producer("first")
+    words.replace("second")
+    val values: Producer<Any> = words
+    values.visit { println(it) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'second\n' });
+});
+
+test.each([
+  'class Box<out T>(var value: T)',
+  'interface Consumer<in T> { fun value(): T }',
+  'interface Producer<out T> { fun set(value: Array<out T>) }',
+  'class Producer<out T>(private val element: T) { fun expose() = arrayListOf(element) }',
+])('rejects conflicting Kotlin declaration variance in %s', (declaration) => {
+  expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
+test('resolves Kotlin calls past hidden top-level and member overloads', () => {
+  const source = `package sample
+@Deprecated("old", level = DeprecationLevel.HIDDEN)
+fun show(x: Int) = "hidden"
+fun show(x: Number) = "top-level"
+
+class Printer {
+    @Deprecated("old", level = DeprecationLevel.HIDDEN)
+    fun show(x: Int) = "hidden"
+    fun show(x: Number) = "member"
+}
+
+fun main() {
+    println(show(1))
+    println(sample.show(2))
+    println(Printer().show(3))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'top-level\ntop-level\nmember\n',
+  });
+});
+
+test.each([
+  ['@Deprecated("old", level = DeprecationLevel.ERROR) var old = 1', 'old = 2'],
+  ['@Deprecated("old", level = DeprecationLevel.ERROR) val old = 1', 'println(sample.old)'],
+  ['class Box { @Deprecated("old", level = DeprecationLevel.ERROR) val old = 1 }', 'println(Box().old)'],
+  ['@Deprecated("old", level = DeprecationLevel.ERROR) class Old', 'sample.Old()'],
+  ['@Deprecated("old", level = DeprecationLevel.ERROR) class Old', 'val x: Old? = null'],
+])('rejects use of error-deprecated Kotlin declarations in %s', (declaration, use) => {
+  const source = `package sample\n${declaration}\nfun main() { ${use} }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('lets a public Kotlin inline function use an internal PublishedApi declaration', () => {
+  const source = `import kotlin.PublishedApi as Share
+@Share internal fun detail() = 3
+inline fun result(): Int = detail()
+fun main() { println(result()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test.each([
+  'class Box { private val item = 1; inline fun read() = item }',
+  'private val item = 1\ninline fun read() = item',
+  'inline fun repeat(n: Int): Int = if (n == 0) 0 else repeat(n - 1)',
+  'inline fun a(): Int = b()\ninline fun b(): Int = a()',
+  'open class Base { open inline fun read() = 3 }',
+])('rejects invalid Kotlin inline declarations in %s', (declarations) => {
+  expect(executeProgram('kotlin', `${declarations}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
 test.each([
   ['list', 'val items = mutableListOf<Ranked>()\n    for (i in 0 until 40) items.add(ranked(i))'],
   ['array', 'val items = Array(40) { ranked(it) }'],

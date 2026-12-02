@@ -615,7 +615,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (qualified?.kind === 'class')
       return this.classPropertyPlace(scope, context, qualified.cls, target.name, row, isCompound);
     if (qualified) {
-      const property = qualified.scope?.properties.get(target.name)?.find((candidate) => !candidate.extensionReceiver);
+      const property = qualified.scope?.properties
+        .get(target.name)
+        ?.find((candidate) => !candidate.extensionReceiver && !this.isHidden(candidate));
       if (!property) this.error(row, `${qualified.path}.${target.name} が見つかりません。`);
       return this.topLevelPlace(scope, context, property, row, isCompound);
     }

@@ -6,6 +6,7 @@ import type { ClassType, KType } from './types';
 import type { Value } from './values';
 
 export type Visibility = (typeof VISIBILITY_KEYWORDS)[number];
+export type DeprecationLevel = 'WARNING' | 'ERROR' | 'HIDDEN';
 
 export class TypeParameterSymbol {
   bounds: KType[] = [];
@@ -67,6 +68,7 @@ export class ClassSymbol {
   isNative = false;
   /** Whether the class is a `fun interface`, which a lambda converts to. */
   isFunInterface = false;
+  samMethod: FunctionSymbol | undefined;
   /** Whether the class is declared in a function body, which `KClass.qualifiedName` does not name. */
   isLocal = false;
   /** Whether the class is an object expression's, which has no name. */
@@ -84,6 +86,8 @@ export class ClassSymbol {
   /** The context in which an annotation class's metadata is resolved, including its imports. */
   annotationOrigin: { annotations: Annotation[]; file: FileContext; scope: Scope } | undefined;
   visibility: Visibility = 'public';
+  deprecation: DeprecationLevel | undefined;
+  isPublishedApi = false;
   /** The number of fields each instance holds, its superclasses' first. */
   fieldCount = 0;
   /** The value of each field before its initializer runs: the JVM's default of its type (0, false, or null). */
@@ -232,7 +236,8 @@ export class FunctionSymbol implements MemberBase {
   /** Whether the function is `tailrec`, whose calls of itself in tail position reuse its frame. */
   isTailrec = false;
   resolvesByLambdaResult = false;
-  isDeprecatedError = false;
+  deprecation: DeprecationLevel | undefined;
+  isPublishedApi = false;
   isInfix = false;
   isOperator = false;
   isConstructor = false;
@@ -262,6 +267,8 @@ export class PropertySymbol implements MemberBase {
   type: KType | undefined;
   isVar = false;
   visibility: Visibility = 'public';
+  deprecation: DeprecationLevel | undefined;
+  isPublishedApi = false;
   isAbstract = false;
   isOpen = false;
   isOverride = false;

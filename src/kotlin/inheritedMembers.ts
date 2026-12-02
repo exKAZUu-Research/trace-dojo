@@ -87,13 +87,17 @@ function hasConflictingDefaults(defaults: MemberRef[]): boolean {
   return false;
 }
 
-function sameInheritedSignature(first: MemberRef, second: MemberRef): boolean {
+export function sameInheritedSignature(first: MemberRef, second: MemberRef): boolean {
   const left = first.symbol;
   const right = second.symbol;
-  if (left.kind !== right.kind) return false;
+  if (left.kind !== right.kind || left.name !== right.name) return false;
   const rightTypes = new Map(second.substitution);
   if (left.kind === 'function' && right.kind === 'function') {
-    if (left.typeParameters.length !== right.typeParameters.length || left.params.length !== right.params.length)
+    if (
+      left.isSuspend !== right.isSuspend ||
+      left.typeParameters.length !== right.typeParameters.length ||
+      left.params.length !== right.params.length
+    )
       return false;
     for (const [index, param] of right.typeParameters.entries()) {
       rightTypes.set(param, { kind: 'param', param: left.typeParameters[index], nullable: false });

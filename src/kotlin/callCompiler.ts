@@ -89,6 +89,7 @@ export interface Candidate {
   kind: 'member' | 'extension' | 'function' | 'constructor';
   /** The type arguments supplied by a receiver or an explicitly declared superclass. */
   substitution: Substitution;
+  aliasParameters?: TypeParameterSymbol[];
   /** The receiver's static type, for a member or an extension. */
   receiverType: KType | undefined;
   /** For an extension declared in a class, the implicit receiver that is the class's instance the call passes. */
@@ -262,6 +263,7 @@ function hasTypedParameters(expression: Expression | undefined): boolean {
 
 /** Resolves calls: picks among overloads, infers type arguments, and evaluates arguments. */
 export abstract class CallCompiler extends CompilerCore {
+  private readonly inlineCalls = new Map<FunctionSymbol, Set<FunctionSymbol>>();
   protected readonly delegateCalls = new WeakMap<ArgumentSyntax[], DelegateContext>();
 
   abstract compileExpression(
@@ -476,14 +478,8 @@ export abstract class CallCompiler extends CompilerCore {
       );
     }
     this.checkAccessible(scope, chosen.candidate.symbol, row, chosen.candidate.receiverType);
-    if (!this.file.isLibrary && chosen.candidate.symbol.isDeprecatedError)
-      this.error(
-        row,
-        chosen.candidate.symbol.isLibrary
-          ? `${chosen.candidate.symbol.name} は Kotlin で非推奨になり、使用できません。`
-          : `${chosen.candidate.symbol.name} は @Deprecated で使えなくされています。`
-      );
     const { candidate } = chosen;
+    this.recordInlineCall(context, candidate.symbol, row);
     if (candidate.symbol.isSuspend && !this.file.isLibrary) {
       if (!allowsSuspendCalls(context))
         this.error(row, `suspend 関数 ${candidate.symbol.name} は、suspend 関数かコルーチンの中でだけ呼べます。`);
@@ -812,6 +808,7 @@ export abstract class CallCompiler extends CompilerCore {
         }
       }
     }
+    this.applyAliasParameters(candidate, substitution);
     const attempt = { candidate, variables, substitution, mapping };
     this.constrainDelegateResult(attempt, args);
     return attempt;
@@ -845,12 +842,18 @@ export abstract class CallCompiler extends CompilerCore {
   /** The type parameters a call infers: the function's, and for a constructor its class's. */
   private inferredTypeParameters(candidate: Candidate): TypeParameterSymbol[] {
     const { symbol } = candidate;
+    if (candidate.aliasParameters) return [...candidate.aliasParameters, ...symbol.typeParameters];
     if (candidate.kind === 'constructor' && symbol.owner)
       return [
         ...symbol.owner.typeParameters.filter((parameter) => !candidate.substitution.has(parameter)),
         ...symbol.typeParameters,
       ];
     return symbol.typeParameters;
+  }
+
+  private applyAliasParameters(candidate: Candidate, substitution: Map<TypeParameterSymbol, KType>): void {
+    if (!candidate.aliasParameters) return;
+    for (const [parameter, type] of candidate.substitution) substitution.set(parameter, substitute(type, substitution));
   }
 
   /** A candidate's attempt, which a lambda declaring a parameter type it cannot pass rules out. */
@@ -973,38 +976,24 @@ export abstract class CallCompiler extends CompilerCore {
    */
   protected samOf(type: KType): { functionType: FunctionType; method: FunctionSymbol; cls: ClassSymbol } | undefined {
     const actual = resolved(type);
-    if (actual.kind !== 'class' || !actual.cls.isFunInterface) return undefined;
-    // The abstract method may be declared by an interface the fun interface extends.
-    const classes: ClassSymbol[] = [];
-    const visit = (cls: ClassSymbol): void => {
-      if (classes.includes(cls)) return;
-      classes.push(cls);
-      for (const parent of cls.interfaces) visit(parent.cls);
+    if (actual.kind !== 'class') return undefined;
+    const method = actual.cls.samMethod;
+    if (!method) return undefined;
+    const { substitution } = this.membersOf<FunctionSymbol>(actual, method.name, 'function').find(
+      (candidate) => candidate.symbol === method
+    ) ?? { substitution: new Map() };
+    return {
+      functionType: {
+        kind: 'function',
+        receiver: method.extensionReceiver && substitute(method.extensionReceiver, substitution),
+        params: method.params.map((param) => substitute(param.type, substitution)),
+        returnType: substitute(method.returnType ?? this.core.unit.type, substitution),
+        nullable: false,
+        isSuspend: method.isSuspend || undefined,
+      },
+      method,
+      cls: actual.cls,
     };
-    visit(actual.cls);
-    for (const members of classes.flatMap((cls) => [...cls.members.values()])) {
-      for (const member of members) {
-        if (member.kind !== 'function' || !member.isAbstract) continue;
-        const found = this.membersOf<FunctionSymbol>(actual, member.name, 'function').find(
-          (candidate) => candidate.symbol === member
-        );
-        // A method that a nearer interface implements is not the abstract one.
-        if (!found) continue;
-        const substitution = found?.substitution ?? new Map();
-        return {
-          functionType: {
-            kind: 'function',
-            receiver: undefined,
-            params: member.params.map((param) => substitute(param.type, substitution)),
-            returnType: substitute(member.returnType ?? this.core.unit.type, substitution),
-            nullable: false,
-          },
-          method: member,
-          cls: actual.cls,
-        };
-      }
-    }
-    return undefined;
   }
 
   /** Wraps a lambda in an object of a `fun interface`, whose abstract method calls it. */
@@ -1177,6 +1166,7 @@ export abstract class CallCompiler extends CompilerCore {
       };
       substitution.set(param, { kind: 'variable', variable, nullable: false });
     }
+    this.applyAliasParameters(attempt.candidate, substitution);
     return substitution;
   }
 
@@ -1277,7 +1267,10 @@ export abstract class CallCompiler extends CompilerCore {
     receiverType: KType | undefined
   ): void {
     this.requireMemberOptIn(member, row);
+    this.checkDeprecated(member, row);
+    this.checkInlineVisibility(scope.context, member, row);
     const { owner, visibility } = member;
+    if (owner && member.kind === 'function' && member.isConstructor) this.checkDeprecated(owner, row);
     if (!this.file.isLibrary && member.kind === 'property' && member.name === 'name' && owner?.isLibrary) {
       const callable = this.findQualifiedClass(['kotlin', 'reflect', 'KCallable']);
       if (callable && owner.isSubclassOf(callable)) this.unavailable(row, '呼び出し可能な参照の名前');
@@ -1295,6 +1288,20 @@ export abstract class CallCompiler extends CompilerCore {
     if (visibility === 'private')
       this.error(row, `${member.name} は private なので、${owner.name} の外からは使えません。`);
     this.error(row, `${member.name} は protected なので、${owner.name} とそのサブクラスの外からは使えません。`);
+  }
+
+  private recordInlineCall(context: FunctionContext, target: FunctionSymbol, row: number): void {
+    if (context.isProbe || this.file.isLibrary || !target.isInline) return;
+    const caller = this.enclosingInlineDeclaration(context);
+    if (!caller) return;
+    const pending = new Set([target]);
+    for (const function_ of pending) {
+      if (function_ === caller) this.error(row, `インライン関数 ${caller.name} は再帰呼び出しできません。`);
+      for (const callee of this.inlineCalls.get(function_) ?? []) pending.add(callee);
+    }
+    const calls = this.inlineCalls.get(caller) ?? new Set<FunctionSymbol>();
+    calls.add(target);
+    this.inlineCalls.set(caller, calls);
   }
 
   /**
@@ -1472,7 +1479,7 @@ export abstract class CallCompiler extends CompilerCore {
     return {
       symbol,
       candidate,
-      type: this.callResultType(attempt, typeArguments, row),
+      type: this.callResultType(attempt, row),
       repr: candidate.kind === 'constructor' ? 'ref' : returnRepr(symbol),
       call: callOf(true),
       nonVirtualCall: callOf(false),
@@ -1632,24 +1639,12 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   /** The type of a call's result, which for a constructor is its class with the inferred type arguments. */
-  private callResultType(
-    { candidate, substitution }: Attempt,
-    typeArguments: Map<TypeParameterSymbol, KType>,
-    row: number
-  ): KType {
+  private callResultType({ candidate, substitution }: Attempt, row: number): KType {
     const { symbol } = candidate;
     if (candidate.kind !== 'constructor' || !symbol.owner) {
       return approximatedReadType(substitute(this.declaredReturnOf(candidate, row), substitution));
     }
-    return {
-      kind: 'class',
-      cls: symbol.owner,
-      args: symbol.owner.typeParameters.map((param) => ({
-        variance: 'inv' as const,
-        type: typeArguments.get(param) as KType,
-      })),
-      nullable: false,
-    };
+    return resolved(substitute(symbol.owner.selfType, substitution));
   }
 
   /** Makes sure a function without a declared result type has its result inferred from its body. */

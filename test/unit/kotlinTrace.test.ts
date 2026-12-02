@@ -4,6 +4,22 @@ import { traceProgram } from '../../src/interpreter/program';
 import { misplacedAtomicMessage } from '../../src/interpreter/traceAnnotations';
 import type { TraceItem } from '../../src/problems/trace';
 
+test('keeps Kotlin trace line numbers in the primary source when calling a JVM implementation', () => {
+  const source = 'fun main() {\n    println(platform())\n}';
+  const actual = `
+
+
+actual fun platform(): Int {
+    val value = 3
+    return value
+}`;
+  const result = traceProgram('kotlin', source, source, {
+    kotlinSources: { common: ['expect fun platform(): Int'], jvm: [actual] },
+  });
+  expect(result.stdout).toBe('3\n');
+  expect(result.traceItems.map(({ line }) => line)).toEqual([0, 2]);
+});
+
 /** The programs of the two languages place their statements on different lines, so their steps compare without them. */
 const withoutLines = (items: TraceItem[]): unknown[] =>
   items.map(({ line, callLines, ...item }) => ({ ...item, callDepth: callLines.length }));

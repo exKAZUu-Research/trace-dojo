@@ -40,14 +40,18 @@ import { decodeCharLiteral, decodeEscape, parseIntegerLiteral, parseRealLiteral 
  * programs may not.
  */
 export abstract class ExpressionConverter {
-  constructor(protected readonly isLibrary: boolean) {}
+  constructor(
+    protected readonly isLibrary: boolean,
+    private readonly sourceSet?: 'common' | 'jvm'
+  ) {}
 
   /** The annotations on what is not a declaration, which the compiler checks in the file's scope. */
   protected readonly looseAnnotations: { annotation: Annotation; target: string }[] = [];
 
-  protected looseAnnotation(node: Node, target: string): void {
+  protected looseAnnotation(node: Node, target: string): Annotation {
     const annotation = this.convertAnnotation(node);
     this.looseAnnotations.push({ annotation, target });
+    return annotation;
   }
 
   protected abstract convertStatement(node: Node): Statement;
@@ -632,10 +636,12 @@ export abstract class ExpressionConverter {
       }
       case 'nullable_type': {
         const parts = named(node);
-        this.collectTypeAnnotations(parts.find((child) => child.type === 'type_modifiers'));
+        const annotations = this.collectTypeAnnotations(parts.find((child) => child.type === 'type_modifiers'));
         const inner = this.convertType(required(parts.find((child) => child.type !== 'type_modifiers')));
         if (inner.kind === 'named' && inner.definitelyNonNull)
           throw syntaxError(node, '確実に null でない型（T & Any）には ? を付けられません。');
+        if (inner.kind === 'named' && annotations.length > 0)
+          return { ...inner, nullable: true, annotations: [...annotations, ...(inner.annotations ?? [])] };
         return { ...inner, nullable: true };
       }
       case 'parenthesized_type': {
@@ -689,6 +695,7 @@ export abstract class ExpressionConverter {
 
   convertUserType(node: Node, nullable: boolean): NamedTypeRef {
     const parts: NamedTypeRef['parts'] = [];
+    const annotations: Annotation[] = [];
     for (const child of named(node)) {
       if (child.type === 'identifier') parts.push({ name: identifierName(child), args: [] });
       else if (child.type === 'type_arguments') {
@@ -696,15 +703,21 @@ export abstract class ExpressionConverter {
           this.convertProjection(projection)
         );
       } else if (child.type === 'type_modifiers') {
-        this.collectTypeAnnotations(child);
+        annotations.push(...this.collectTypeAnnotations(child));
       } else throw syntaxError(child, '型の書き方に誤りがあります。');
     }
-    return { kind: 'named', row: rowOf(node), parts, nullable };
+    return {
+      kind: 'named',
+      row: rowOf(node),
+      parts,
+      nullable,
+      annotations: annotations.length > 0 ? annotations : undefined,
+    };
   }
 
   /** The annotations of a type's `type_modifiers`, as `@A` of `@A Int`, where `suspend` belongs to function types. */
-  private collectTypeAnnotations(node: Node | undefined): void {
-    if (!node) return;
+  private collectTypeAnnotations(node: Node | undefined): Annotation[] {
+    if (!node) return [];
     const owner = node.parent;
     const isFunctionReceiver =
       owner?.type === 'user_type' &&
@@ -713,7 +726,7 @@ export abstract class ExpressionConverter {
     for (const child of children(node))
       if (child.type === 'suspend' && owner?.type !== 'function_type' && !isFunctionReceiver)
         throw syntaxError(child, 'suspend は関数型にだけ付けられます。');
-    for (const annotation of namedOfType(node, 'annotation')) this.looseAnnotation(annotation, 'TYPE');
+    return namedOfType(node, 'annotation').map((annotation) => this.looseAnnotation(annotation, 'TYPE'));
   }
 
   private convertProjection(node: Node): TypeProjectionRef {
@@ -756,8 +769,10 @@ export abstract class ExpressionConverter {
       }
       const keyword = child.text;
       if (!this.isLibrary && keyword === 'external') throw unavailable(child, '外部の関数の宣言（external）');
-      if (keyword === 'expect' || keyword === 'actual')
+      if ((keyword === 'expect' || keyword === 'actual') && !this.sourceSet)
         throw syntaxError(child, `${keyword} 修飾子は、マルチプラットフォームのプロジェクトでだけ使えます。`);
+      if ((keyword === 'expect' && this.sourceSet !== 'common') || (keyword === 'actual' && this.sourceSet !== 'jvm'))
+        throw syntaxError(child, `${keyword} 修飾子は、このソースセットには書けません。`);
       const targets = MODIFIER_TARGETS[keyword];
       const isInlineClass = keyword === 'inline' && target === 'class' && allowsValueClass;
       if (!this.isLibrary && target && targets && !targets.includes(target) && !isInlineClass)
@@ -845,6 +860,8 @@ const MODIFIER_TARGETS: Record<string, ModifierTarget[]> = {
   vararg: ['parameter', 'classParameter'],
   const: ['property'],
   lateinit: ['property'],
+  expect: ['class', 'object', 'function', 'property'],
+  actual: ['class', 'object', 'companion', 'function', 'property', 'classParameter', 'constructor', 'typeAlias'],
 };
 
 /** Modifiers that contradict each other, which kotlinc rejects together. */

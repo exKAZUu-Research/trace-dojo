@@ -8,9 +8,8 @@ import type { DisplayNode, TraceItemVariable } from '../problems/trace';
 import type { CompiledProgram } from './compiler';
 import { runProgram } from './execute';
 import { charToString } from './format';
-import { compileKotlin, getLibrary, libraryExceptions } from './library';
+import { compileKotlinSource, getLibrary, libraryExceptions } from './library';
 import { traceShapeOf } from './natives/registry';
-import { parseKotlin } from './parse';
 import { UNSIGNED_ARRAYS } from './prelude/arrays';
 import { type Frame, Runtime, UNASSIGNED } from './runtime';
 import type { ClassSymbol, PropertySymbol } from './symbols';
@@ -19,7 +18,7 @@ import { Boxed, Cell, indexedItems, KObject, type PrimitiveKind, type Value } fr
 
 // code-gauge-allow duplicateLines -- the same trace setup as the other interpreters, adapted to Kotlin's values.
 export function traceKotlinProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
-  const compiled = compileKotlin(parseKotlin(program), {
+  const compiled = compileKotlinSource(program, input?.kotlinSources, {
     atomicRows: new Set(trace.atomicAnnotations.keys()),
     recordsSteps: true,
   });

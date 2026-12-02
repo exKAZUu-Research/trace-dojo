@@ -14,6 +14,7 @@ export interface ParameterType {
   kind: 'param';
   param: TypeParameterSymbol;
   nullable: boolean;
+  allowsUnsafeVariance?: true;
   /** Whether the type is `T & Any`, which no `null` is of, whatever `T` is. */
   definitelyNonNull?: boolean;
 }

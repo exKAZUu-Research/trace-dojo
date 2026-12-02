@@ -51,6 +51,7 @@ import {
   type ClassSymbol,
   type FunctionSymbol,
   type PropertySymbol,
+  type TypeAliasSymbol,
   type TypeParameterSymbol,
   type VariableSymbol,
 } from './symbols';
@@ -624,6 +625,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   /** An object, a companion object through its class's name, or an enum entry used as a value. */
   protected classAsValue(cls: ClassSymbol, row: number): Compiled | undefined {
+    if (!this.canName(cls)) return undefined;
+    this.checkDeprecated(cls, row);
     if (cls.isObject)
       return {
         type: cls.type,
@@ -639,7 +642,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
         stableKey: keyOf(cls.companion),
       };
     }
-    void row;
     return undefined;
   }
 
@@ -711,7 +713,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   protected findProperty(receiverType: KType, name: string, row: number): MemberRef<PropertySymbol> | undefined {
-    const member = this.membersOf<PropertySymbol>(receiverType, name, 'property')[0];
+    const member = this.membersOf<PropertySymbol>(receiverType, name, 'property').find(
+      ({ symbol }) => !this.isHidden(symbol)
+    );
     if (member && !isNullable(resolved(receiverType))) return member;
     for (const level of this.topLevelProperties(name)) {
       const matches = this.extensionPropertyCandidates(level, receiverType);
@@ -761,6 +765,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   protected readTopLevelProperty(context: FunctionContext, symbol: PropertySymbol, row: number): Compiled {
+    this.checkDeprecated(symbol, row);
+    this.checkInlineVisibility(context, symbol, row);
     this.requireMemberOptIn(symbol, row);
     this.checkGlobalInitialized(context, symbol, row);
     const type = this.ensurePropertyType(symbol, row);
@@ -860,7 +866,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     name: string,
     row: number
   ): Compiled {
-    const property = scope?.properties.get(name)?.find((candidate) => !candidate.extensionReceiver);
+    const property = scope?.properties
+      .get(name)
+      ?.find((candidate) => !candidate.extensionReceiver && !this.isHidden(candidate));
     if (property) return this.readTopLevelProperty(context, property, row);
     const cls = scope?.classes.get(name);
     const value = cls && this.classAsValue(cls, row);
@@ -939,7 +947,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     // A library package that the prelude lacks qualifies names too, which then report as unavailable.
     if (packageScope || isKnownLibraryPackage(path)) return { kind: 'package', path, scope: packageScope };
     const cls = outer.scope?.classes.get(expression.name);
-    if (cls && this.canName(cls)) return { kind: 'class', cls };
+    if (cls && this.canName(cls)) {
+      this.checkNestedAccessible(scope, cls, expression.row);
+      return { kind: 'class', cls };
+    }
     this.rejectUnavailableLibraryReference(path, expression.row);
     return undefined;
   }
@@ -1228,15 +1239,16 @@ export abstract class ExpressionCompiler extends CallCompiler {
     ];
     const packageLevels = this.topLevelCallLevels(scope, name, row);
     const cls = this.findClass(scope, name);
-    typeArgs = this.aliasConstructorTypeArguments(scope, name, typeArgs, row);
+    const alias = this.findTypeAlias(scope, name);
     if (cls) this.checkNestedAccessible(scope, cls, row);
-    const sam = cls && this.samConstructorCall(scope, context, cls, args, typeArgs, expected);
+    const sam =
+      cls && this.samConstructorCall(scope, context, cls, args, this.samAliasArguments(alias, typeArgs, row), expected);
     if (sam) return sam;
     if (cls?.isInner) {
       const outer = this.outerInstance(scope, context, cls, row);
       const levels: CallLevel[] = [
         ...receiverLevels,
-        { candidates: this.constructorCandidates(cls, row), receiver: outer },
+        { candidates: this.aliasConstructors(alias, this.constructorCandidates(cls, row), row), receiver: outer },
       ];
       return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
     }
@@ -1258,7 +1270,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const levels = [
       ...localLevels,
       ...receiverLevels,
-      ...(this.withConstructors(scope, name, cls, receiverLevels.length + packageLevels.length === 0, row) ??
+      ...(this.withConstructors(scope, name, cls, alias, receiverLevels.length + packageLevels.length === 0, row) ??
         packageLevels),
       ...(cls?.companion ? this.companionInvokeLevels(scope, cls.companion, row) : []),
     ];
@@ -1273,15 +1285,27 @@ export abstract class ExpressionCompiler extends CallCompiler {
    * The type arguments a constructor call through a type alias passes the class: those the alias fixes, as `ArrayList<Int>`
    * for `typealias Numbers = ArrayList<Int>`, with the call's own type arguments in place of the alias's parameters.
    */
-  private aliasConstructorTypeArguments(scope: Scope, name: string, typeArgs: KType[], row: number): KType[] {
-    const alias = this.findTypeAlias(scope, name);
+  private samAliasArguments(alias: TypeAliasSymbol | undefined, typeArgs: KType[], row: number): KType[] {
     if (!alias) return typeArgs;
     const expansion = resolved(this.typeAliasExpansion(alias, row));
-    if (expansion.kind !== 'class' || expansion.args.some((argument) => argument.variance !== 'inv')) return typeArgs;
-    if (alias.typeParameters.length === 0) return expansion.args.map((argument) => (argument as { type: KType }).type);
+    if (expansion.kind !== 'class' || !expansion.cls.isFunInterface) return typeArgs;
     if (typeArgs.length !== alias.typeParameters.length) return typeArgs;
     const substitution = new Map(alias.typeParameters.map((param, index) => [param, typeArgs[index]]));
-    return expansion.args.map((argument) => substitute((argument as { type: KType }).type, substitution));
+    return expansion.args.flatMap((argument) =>
+      argument.variance === 'inv' ? [substitute(argument.type, substitution)] : []
+    );
+  }
+
+  private aliasConstructors(alias: TypeAliasSymbol | undefined, candidates: Candidate[], row: number): Candidate[] {
+    if (!alias || candidates.length === 0) return candidates;
+    const expansion = resolved(this.typeAliasExpansion(alias, row));
+    if (expansion.kind !== 'class') return candidates;
+    const substitution = new Map<TypeParameterSymbol, KType>();
+    for (const [index, argument] of expansion.args.entries()) {
+      if (argument.variance !== 'inv') this.unavailable(row, '型投影を含む型の別名からのインスタンス生成');
+      substitution.set(expansion.cls.typeParameters[index], argument.type);
+    }
+    return candidates.map((candidate) => ({ ...candidate, substitution, aliasParameters: alias.typeParameters }));
   }
 
   /** The instance of the class around an inner class that an implicit receiver gives its constructor. */
@@ -1338,11 +1362,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
     scope: Scope,
     name: string,
     cls: ClassSymbol | undefined,
+    alias: TypeAliasSymbol | undefined,
     hasNoOtherLevel: boolean,
     row: number
   ): CallLevel[] | undefined {
     if (!cls) return undefined;
-    const candidates = this.callableConstructors(scope, cls, hasNoOtherLevel, row);
+    const candidates = this.aliasConstructors(alias, this.callableConstructors(scope, cls, hasNoOtherLevel, row), row);
     if (candidates.length === 0) return undefined;
     return this.topLevelCallLevels(scope, name, row, {
       candidates,
@@ -1481,7 +1506,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     row: number
   ): CallLevel[] {
     const candidates = functions
-      .filter((symbol) => !symbol.extensionReceiver)
+      .filter((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol))
       .map((symbol): Candidate => ({
         symbol,
         kind: 'function',
@@ -1489,7 +1514,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         receiverType: undefined,
       }));
     const levels: CallLevel[] = candidates.length > 0 ? [{ candidates, receiver: undefined }] : [];
-    const property = properties.find((symbol) => !symbol.extensionReceiver);
+    const property = properties.find((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol));
     // A property holding a function, or a value that an invoke operator calls, such as the KFunction1 of `val h = ::f`.
     const type = property?.type && resolved(property.type);
     if (property && (!type || type.kind === 'function' || this.hasInvokeOperator(scope, type, row))) {
@@ -1534,12 +1559,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected abstract reportUnknownFunction(name: string, row: number): never;
 
   protected memberCandidates(receiverType: KType, name: string): Candidate[] {
-    return this.membersOf<FunctionSymbol>(receiverType, name, 'function').map(({ symbol, substitution }) => ({
-      symbol,
-      kind: 'member',
-      substitution,
-      receiverType,
-    }));
+    return this.membersOf<FunctionSymbol>(receiverType, name, 'function')
+      .filter(({ symbol }) => !this.isHidden(symbol))
+      .map(({ symbol, substitution }) => ({
+        symbol,
+        kind: 'member',
+        substitution,
+        receiverType,
+      }));
   }
 
   protected extensionCandidateLevels(receiverType: KType, name: string): Candidate[][] {
@@ -1641,7 +1668,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     // A member extension takes the call's receiver as its extension receiver, and an implicit receiver as the instance
     // of its class, so it comes from the extensions in scope, not from the receiver's members.
     const members = this.memberCandidates(memberType, name).filter(({ symbol }) => !symbol.extensionReceiver);
-    const memberProperty = this.membersOf<PropertySymbol>(memberType, name, 'property')[0];
+    const memberProperty = this.membersOf<PropertySymbol>(memberType, name, 'property').find(
+      ({ symbol }) => !this.isHidden(symbol)
+    );
     const memberLevels: CallLevel[] = members.length === 0 ? [] : [{ candidates: members, receiver }];
     // Only the instance an initializer builds may be uninitialized: an implicit `this`, or an object, which is one.
     const building = this.uninitializedProperties?.context;
@@ -1867,9 +1896,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const functions = qualified.scope?.functions.get(name) ?? [];
     const properties = qualified.scope?.properties.get(name) ?? [];
     const levels = this.packageCallLevels(scope, functions, properties, row);
-    const declared = qualified.scope?.classes.get(name);
+    const alias = qualified.scope?.typeAliases.get(name);
+    const expanded = alias && resolved(this.typeAliasExpansion(alias, row));
+    const declared = expanded?.kind === 'class' ? expanded.cls : qualified.scope?.classes.get(name);
     const cls = declared && this.canName(declared) ? declared : undefined;
-    const sam = cls && this.samConstructorCall(scope, context, cls, args, typeArgs, expected);
+    const sam =
+      cls && this.samConstructorCall(scope, context, cls, args, this.samAliasArguments(alias, typeArgs, row), expected);
     if (sam) return sam;
     // A class a program cannot construct, as java.io.BufferedReader, which only the library makes, adds no level, so
     // that its name reports as the library's that is unavailable.
@@ -1881,7 +1913,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const invokes = cls?.companion ? this.companionInvokeLevels(scope, cls.companion, row) : [];
     const callable =
       cls && invokes.length > 0 ? this.callableConstructors(scope, cls, levels.length === 0, row) : constructors;
-    if (callable.length > 0) levels.push({ candidates: callable, receiver: undefined });
+    if (callable.length > 0)
+      levels.push({ candidates: this.aliasConstructors(alias, callable, row), receiver: undefined });
     levels.push(...invokes);
     if (levels.length === 0) {
       this.rejectUnavailableLibraryReference(`${qualified.path}.${name}`, row);

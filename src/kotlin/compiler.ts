@@ -1,5 +1,5 @@
 import { annotationSite } from './annotationSites';
-import type { Expression, KotlinFile } from './ast';
+import type { Declaration, Expression, KotlinFile } from './ast';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
 import {
   type Compiled,
@@ -47,11 +47,11 @@ const ROOT_DEFAULTS_INFO: FunctionInfo = {
 /** The prelude's `fun interface`s that stand for Java interfaces on the JVM, such as `java.util.Comparator`. */
 const JAVA_SAM_INTERFACES = new Set(['kotlin.Comparator']);
 
-const samImplementations = new WeakMap<FunctionSymbol, ClassSymbol>();
+const samImplementations = new WeakMap<ClassSymbol, ClassSymbol>();
 
 /** The class of the objects a lambda converts to for a `fun interface`, whose abstract method calls the lambda. */
 function samImplementation(core: Core, cls: ClassSymbol, method: FunctionSymbol): ClassSymbol {
-  const existing = samImplementations.get(method);
+  const existing = samImplementations.get(cls);
   if (existing) return existing;
   const implementation = new ClassSymbol('class', `${cls.name}$Lambda`, `${cls.qualifiedName}$$Lambda`, undefined);
   implementation.interfaces = [cls.type];
@@ -75,8 +75,10 @@ function samImplementation(core: Core, cls: ClassSymbol, method: FunctionSymbol)
     const result = wrapped.call(caller, boxedArgs);
     return convertRepr(() => result, 'ref', resultRepr)(caller);
   };
-  implementation.vtable.set(method.root, call);
-  samImplementations.set(method, implementation);
+  for (const [root, member] of cls.vtable) {
+    if (member === method) implementation.vtable.set(root, call);
+  }
+  samImplementations.set(cls, implementation);
   return implementation;
 }
 
@@ -105,6 +107,12 @@ export interface CompileOptions {
   recordsSteps?: boolean;
 }
 
+interface CompilationFile {
+  file: KotlinFile;
+  isLibrary: boolean;
+  isPrimarySource?: boolean;
+}
+
 export class Compiler extends SuspendCompiler {
   constructor(
     packages: Map<string, PackageScope>,
@@ -130,7 +138,7 @@ export class Compiler extends SuspendCompiler {
   // code-gauge-allow functionNcss -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   compileFiles(
-    files: { file: KotlinFile; isLibrary: boolean }[],
+    files: CompilationFile[],
     afterClasses: () => void,
     afterHeaders: () => void,
     options: CompileOptions = {}
@@ -140,11 +148,8 @@ export class Compiler extends SuspendCompiler {
   } {
     this.atomicRows = options.atomicRows ?? new Set();
     this.claimedAtomicRows.clear();
-    this.recordsSteps = options.recordsSteps ?? false;
-    const prepared = files.map(({ file, isLibrary }) => ({
-      file,
-      context: this.newFileContext(file.packageName ?? '', isLibrary),
-    }));
+    this.recordsProgramSteps = options.recordsSteps ?? false;
+    const prepared = files.map((source) => this.prepareFile(source));
     for (const { file, context } of prepared) {
       this.file = context;
       this.declareClasses(file, context);
@@ -176,8 +181,10 @@ export class Compiler extends SuspendCompiler {
     this.linkClasses(classOrder);
     afterHeaders();
     this.compileBodies();
+    this.validateMultiplatformDeclarations(prepared);
     const initializers: CompiledProgram['initializers'] = [];
     for (const entry of this.propertyEntries) {
+      this.file = entry.file;
       const { delegateGlobal } = entry;
       if (!entry.cls && delegateGlobal !== undefined && entry.initializer) {
         const evaluate = entry.initializer.eval;
@@ -195,7 +202,6 @@ export class Compiler extends SuspendCompiler {
       }
       const { initializer } = entry.decl;
       if (entry.cls || !initializer || entry.symbol.slot === undefined) continue;
-      this.file = entry.file;
       // Each initializer starts reachable, whatever the code compiled before it, as a class's throwing `init`, left.
       this.startFlow();
       const context = this.initializerContext(entry);
@@ -230,6 +236,25 @@ export class Compiler extends SuspendCompiler {
    * Runs a top-level property's initializer in a frame of its own, recording its step there, as a Java static field's
    * initializer records one in its class's initializer: the step shows the property's new value.
    */
+  private prepareFile({ file, isLibrary, isPrimarySource = false }: CompilationFile): {
+    file: KotlinFile;
+    context: FileContext;
+    expected: Declaration[];
+  } {
+    const context = this.newFileContext(file.packageName ?? '', isLibrary, isPrimarySource);
+    const expected = file.declarations.filter(
+      (declaration) => declaration.kind !== 'destructuring' && declaration.modifiers.keywords.has('expect')
+    );
+    const remaining =
+      expected.length === 0
+        ? file
+        : {
+            ...file,
+            declarations: file.declarations.filter((each) => !expected.includes(each)),
+          };
+    return { file: remaining, context, expected };
+  }
+
   private initializerRun(
     info: FunctionInfo,
     row: number,
@@ -417,6 +442,8 @@ export class Compiler extends SuspendCompiler {
   }
 
   protected samWrap(lambda: Compiled, sam: NonNullable<ReturnType<Compiler['samOf']>>, type: KType): Compiled {
+    if (sam.method.isSuspend || sam.method.extensionReceiver)
+      this.unavailable(sam.cls.row, 'suspend 関数や拡張関数を持つ fun interface へのラムダ式の変換');
     const implementation = samImplementation(this.core, sam.cls, sam.method);
     const evaluate = lambda.eval;
     const defersNull = JAVA_SAM_INTERFACES.has(sam.cls.qualifiedName);
@@ -473,16 +500,19 @@ export class Compiler extends SuspendCompiler {
   }
 
   protected constructorCandidates(cls: ClassSymbol, row: number): Candidate[] {
+    if (this.isHidden(cls)) return [];
     if (cls.isInterface) this.error(row, `インターフェース ${cls.name} のインスタンスは作れません。`);
     if (cls.isObject) return [];
     if (cls.kind === 'enum') this.error(row, `列挙型 ${cls.name} のインスタンスは作れません。`);
     if (cls.isAbstract) this.error(row, `abstract なクラス ${cls.name} のインスタンスは作れません。`);
-    return cls.constructors.map((symbol) => ({
-      symbol,
-      kind: 'constructor',
-      substitution: new Map(),
-      receiverType: undefined,
-    }));
+    return cls.constructors
+      .filter((symbol) => !this.isHidden(symbol))
+      .map((symbol) => ({
+        symbol,
+        kind: 'constructor',
+        substitution: new Map(),
+        receiverType: undefined,
+      }));
   }
 
   private readonly enumFunctions = new Map<ClassSymbol, Map<EnumFunctionName, FunctionSymbol>>();

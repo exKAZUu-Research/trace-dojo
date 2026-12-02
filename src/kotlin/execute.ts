@@ -4,16 +4,15 @@ import type { ProgramExecution, ProgramRun } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { CompiledProgram } from './compiler';
 import { stringOf } from './format';
-import { compileKotlin, libraryExceptions } from './library';
+import { compileKotlinSource, libraryExceptions } from './library';
 import { libraryClass } from './natives/registry';
-import { parseKotlin } from './parse';
 import { Frame, type FunctionInfo, KotlinThrow, ProgramExit, Runtime } from './runtime';
 import { KObject, startRunIdentities, type Value } from './values';
 
 export function executeKotlinProgram(source: string, input?: ProgramInput): ProgramExecution {
   let compiled: CompiledProgram;
   try {
-    compiled = compileKotlin(parseKotlin(source));
+    compiled = compileKotlinSource(source, input?.kotlinSources);
   } catch (error) {
     if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
     throw error;
