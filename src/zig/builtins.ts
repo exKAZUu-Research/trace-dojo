@@ -976,6 +976,9 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         conditionalExit: right.conditionalExit,
       },
       (frame, valuesOf) => {
+        // Zig unwraps a C pointer destination as an optional, even for an empty transfer; a C pointer source it does not.
+        if (destination.type.kind === 'pointer' && destination.type.size === 'c' && !(valuesOf[0] instanceof Pointer))
+          panic(PANIC.nullUnwrap);
         const out = target.isUnbounded
           ? target.view(valuesOf[0], from.view(valuesOf[1]).length)
           : target.view(valuesOf[0]);
@@ -1113,7 +1116,7 @@ function elementAccessor(type: Type):
       isConst: type.isConst,
       isUnbounded: true,
       view: (value, length = 0n) => {
-        // A zero address, which only allowzero and C pointers hold, has no storage, so only an empty transfer uses it.
+        // A zero address has no storage, so only an empty transfer uses it.
         if (!(value instanceof Pointer)) return { slots: { slots: [] }, start: 0, length, isBacked: length === 0n };
         const slice = new Slice(value.target, value.index, length);
         return {
