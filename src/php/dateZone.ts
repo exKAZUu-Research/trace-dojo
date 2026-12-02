@@ -4,7 +4,7 @@ import { UnsupportedFeatureError } from './unsupported';
 
 /**
  * A time zone as PHP's DateTimeZone keeps it: a UTC offset (type 1), an abbreviation with its offset (type 2), or an
- * IANA identifier (type 3), whose rules come from the host's `Intl` time zone data.
+ * IANA identifier (type 3), whose rules use bundled transition data with `Intl` as a fallback for offsets.
  */
 export type Zone =
   | { type: 1; offset: number }
