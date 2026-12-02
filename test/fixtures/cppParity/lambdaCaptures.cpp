@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <iostream>
 #include <string>
+#include <vector>
 struct Counter {
   int count = 0;
   int base = 100;
@@ -48,6 +50,12 @@ int main() {
   const int K = 9;
   auto useK = [] { return K; };
   std::cout << useK() << "\n";
+  std::vector<int> limits;
+  auto pushK = [&] { limits.push_back(K); };
+  pushK();
+  auto maxK = [=](int x) { return std::max(K, x); };
+  auto addressK = [&] { return &K; };
+  std::cout << limits[0] << " " << maxK(3) << " " << (addressK() == &K) << "\n";
   auto copyThenRef = [=] { auto in = [&] { return a + b; }; return in(); };
   auto mutableCopy = [=]() mutable { auto in = [&] { return ++a; }; in(); return a; };
   std::cout << copyThenRef() << " " << mutableCopy() << " " << a << "\n";

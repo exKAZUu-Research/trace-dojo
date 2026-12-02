@@ -586,7 +586,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           return this.error(row, `メンバ変数 ${name} を使うには、オブジェクトが要ります。`);
         const object = this.subobject(this.implicitThis(row, name, field.owner), field.owner, row);
         this.checkAccess(field.access, field.owner, this.namingClass(node, field.owner), row, name, this.context.cls);
-        return this.fieldAccess(object, field, row);
+        return { ...this.fieldAccess(object, field, row), ...entity.folded };
       }
       case 'staticField': {
         const { field } = entity;

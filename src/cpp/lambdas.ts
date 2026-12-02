@@ -1,6 +1,7 @@
 import type { Compiler } from './compiler';
 import { AUTO } from './compilerBase';
 import { constrainedParameters } from './concepts';
+import { CppRuntimeError } from './errors';
 import type { Expr, Initializer } from './expr';
 import { initializeAt, newObject } from './objectCompiler';
 import { packElements, withPackElement } from './packs';
@@ -109,14 +110,14 @@ class LambdaCaptures implements CaptureLookup {
     if (outer?.kind === 'pack') return this.lookupPack(name, outer);
     const variableType = outer && capturableType(outer, this.enclosing.captures);
     if (!outer || !variableType) return outer;
-    if (outer.kind === 'local') {
-      if (outer.staticStorage) return outer;
-      // A constant variable of literal type is usable without a capture, since reading it uses no object.
-      if (!outer.isReference && outer.constant !== undefined && isConstType(outer.local.type)) return outer;
-    }
+    if (outer.kind === 'local' && outer.staticStorage) return outer;
+    // Reading a constant variable of literal type uses no object, so it needs no capture, but binding a reference to
+    // it or taking its address does (C++20 [basic.def.odr]).
+    const folded = this.constantValue(outer, name);
     const implicit = this.implicitCaptures.get(name);
-    if (implicit) return { kind: 'field', field: implicit.field };
-    if (!this.defaultCapture) return uncaptured(this.compiler, name);
+    if (implicit) return { kind: 'field', field: implicit.field, folded };
+    if (!this.defaultCapture)
+      return folded ? uncapturedConstant(variableType, folded, name) : uncaptured(this.compiler, name);
     const added = this.addField(
       name,
       variableType,
@@ -125,7 +126,15 @@ class LambdaCaptures implements CaptureLookup {
       this.closure.row
     );
     this.implicitCaptures.set(name, added);
-    return { kind: 'field', field: added.field };
+    return { kind: 'field', field: added.field, folded };
+  }
+
+  private constantValue(outer: Entity, name: string): Pick<Expr, 'constant' | 'foldedValue'> | undefined {
+    if (outer.kind === 'field') return outer.folded;
+    if (outer.kind !== 'local' || outer.isReference || outer.constant === undefined || !isConstType(outer.local.type))
+      return undefined;
+    const { constant, foldedValue } = this.compiler.entityExpr(outer, this.implicitSource(name), false);
+    return { constant, foldedValue };
   }
 
   private readonly implicitCaptures = new Map<string, Capture>();
@@ -264,12 +273,28 @@ function capturedPack(captures: readonly Capture[]): Entity {
 function uncaptured(compiler: Compiler, name: string): Entity {
   return {
     kind: 'value',
-    make: (row) =>
-      compiler.error(
-        row,
-        `ラムダ式の中では、取り込んでいない変数 ${name} は使えません（[${name}] や [&] で取り込んでください）。`
-      ),
+    make: (row) => compiler.error(row, uncapturedMessage(name)),
   };
+}
+
+/** A constant that a lambda without a default capture reads without capturing it, which only its value may use. */
+function uncapturedConstant(type: Type, folded: Pick<Expr, 'constant' | 'foldedValue'>, name: string): Entity {
+  return {
+    kind: 'value',
+    make: (row) => ({
+      type,
+      isLvalue: true,
+      row,
+      ...folded,
+      run: () => {
+        throw new CppRuntimeError('custom', uncapturedMessage(name));
+      },
+    }),
+  };
+}
+
+function uncapturedMessage(name: string): string {
+  return `ラムダ式の中では、取り込んでいない変数 ${name} は使えません（[${name}] や [&] で取り込んでください）。`;
 }
 
 /** The syntax that opens a block scope, whose declarations hide outer names until it ends. */

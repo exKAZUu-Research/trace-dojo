@@ -34,7 +34,8 @@ export type Entity =
     }
   | { kind: 'global'; global: GlobalInfo; isReference: boolean; constant?: number | bigint }
   | { kind: 'functions'; functions: FunctionInfo[] }
-  | { kind: 'field'; field: FieldInfo }
+  /** A member; `folded` is the value of a lambda's capture of a constant, which reads use in place of the member. */
+  | { kind: 'field'; field: FieldInfo; folded?: Pick<Expr, 'constant' | 'foldedValue'> }
   | { kind: 'staticField'; field: StaticFieldInfo }
   /**
    * A name that declarations of several scopes give, which clang++ cannot choose between: the program's and
