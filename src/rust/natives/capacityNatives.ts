@@ -193,6 +193,7 @@ export function withCapacity(
         const items = vec(args[0]);
         const length = items.length;
         const count = BigInt(additional(args));
+        if (count === 0n) return native(args, ctx);
         const size = sizeOf(elemType(ctx), ctx);
         const element = VEC_GROWING_ELEMENT[name];
         if (element !== undefined) ctx.discardedArgs = [element];
