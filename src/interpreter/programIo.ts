@@ -493,13 +493,14 @@ export class VirtualFileSystem {
     };
   }
 
-  open(path: string, mode: OpenMode): FileHandle {
+  open(path: string, mode: OpenMode, beforeOpen?: () => void): FileHandle {
     const { parent, name, node: existing, namesDirectory } = this.locate(path);
     if (existing && mode.create === 'exclusive') throw new FileSystemError('EEXIST', path);
     if (existing?.kind === 'directory' || name === '' || namesDirectory) throw new FileSystemError('EISDIR', path);
     if (!existing && mode.create === 'never') throw new FileSystemError('ENOENT', path);
     const node = existing ?? new FileNode();
     node.rejectPendingByteWrite?.();
+    beforeOpen?.();
     parent.children.set(name, node);
     if (mode.truncate) {
       this.storedLength -= node.content.length;

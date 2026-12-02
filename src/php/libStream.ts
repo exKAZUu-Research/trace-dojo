@@ -62,15 +62,20 @@ const OPEN_MODES = {
 } as const;
 
 /** Opens a file or a `php://` stream as `fopen` does, warning and returning `undefined` when it cannot. */
-export function openPath(functionName: string, path: string, modeText: string): Stream | undefined {
-  const opened = openPathOrFailure(path, modeText);
+export function openPath(
+  functionName: string,
+  path: string,
+  modeText: string,
+  beforeOpen?: () => void
+): Stream | undefined {
+  const opened = openPathOrFailure(path, modeText, beforeOpen);
   if (typeof opened !== 'string') return opened;
   warn(`${functionName}(${path}): Failed to open stream: ${opened}`);
   return undefined;
 }
 
 /** Opens a file or a `php://` stream, or returns why it cannot, as PHP words it after "Failed to open stream: ". */
-export function openPathOrFailure(path: string, modeText: string): Stream | string {
+export function openPathOrFailure(path: string, modeText: string, beforeOpen?: () => void): Stream | string {
   if (path === '') throwError('ValueError', 'Path must not be empty');
   const special = phpStream(path, modeText);
   if (special) return special;
@@ -86,7 +91,7 @@ export function openPathOrFailure(path: string, modeText: string): Stream | stri
   let stream: Stream | undefined;
   const failure = fileSystemFailure(() => {
     if (files.resolveStreamPath(host)) throw new UnsupportedFeatureError('/dev/stdin などのデバイスファイル');
-    stream = fileStream(files.open(host, { ...OPEN_MODES[kind], append: false }), mode);
+    stream = fileStream(files.open(host, { ...OPEN_MODES[kind], append: false }, beforeOpen), mode);
   });
   return failure ?? (stream as Stream);
 }

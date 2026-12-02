@@ -43,8 +43,14 @@ defineConstant('GLOB_ONLYDIR', 8192n);
 defineConstant('GLOB_AVAILABLE_FLAGS', 9303n);
 
 /** Opens a stream for a function that reads or writes a whole file, which takes a resource id as PHP's does. */
-function withStream<T>(functionName: string, path: string, mode: string, use: (stream: Stream) => T): T | false {
-  const stream = openPath(functionName, path, mode);
+function withStream<T>(
+  functionName: string,
+  path: string,
+  mode: string,
+  use: (stream: Stream) => T,
+  beforeOpen?: () => void
+): T | false {
+  const stream = openPath(functionName, path, mode, beforeOpen);
   if (!stream) return false;
   takeResourceId();
   return use(stream);
@@ -109,12 +115,18 @@ defineFunction(
   ({ args }) => {
     const flags = args[2] === undefined ? 0n : (args[2] as bigint);
     const data = contentsOf(args[1]);
-    const path = s(args[0]);
-    if (!/^php:\/\//i.test(path)) fileText(data);
-    return withStream('file_put_contents', path, (flags & 8n) === 0n ? 'wb' : 'ab', (stream) => {
-      if (data !== '') stream.write(data);
-      return BigInt(data.length);
-    });
+    return withStream(
+      'file_put_contents',
+      s(args[0]),
+      (flags & 8n) === 0n ? 'wb' : 'ab',
+      (stream) => {
+        if (data !== '') stream.write(data);
+        return BigInt(data.length);
+      },
+      () => {
+        fileText(data);
+      }
+    );
   }
 );
 

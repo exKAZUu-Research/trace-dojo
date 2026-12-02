@@ -6513,4 +6513,7 @@ test('preserves a file when a byte edit cannot be represented as UTF-8', () => {
     uncaughtException: expect.any(String),
     finalFiles: {},
   });
+  const invalidPath = `<?php try { file_put_contents('', chr(195)); } catch (ValueError $e) { echo 'caught;'; }
+    var_dump(@file_put_contents('missing/t', chr(195)));`;
+  expect(executeProgram('php', invalidPath)).toMatchObject({ kind: 'executed', stdout: 'caught;bool(false)\n' });
 });
