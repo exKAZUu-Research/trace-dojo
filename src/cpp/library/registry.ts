@@ -2,7 +2,7 @@ import { FileSystemError } from '../../interpreter/programIo';
 import { byteArray } from '../bytes';
 import type { ConceptInfo } from '../concepts';
 import { coroutineFunctions } from '../coroutines';
-import { CppRuntimeError, ProgramAbort, ProgramExit } from '../errors';
+import { CppRuntimeError, ProgramAbort, ProgramExit, unsupportedMessage } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
 import { invoke } from '../objectCompiler';
@@ -493,6 +493,12 @@ export class Library {
     this.addFunctions(hashFunctions(), this.stdNames);
     this.addFunctions(bitCastFunctions(), this.stdNames);
     this.addFunctions(filesystemFunctions(this), this.stdNames);
+    // The library's C++ source rejects what it leaves out with this, which the program cannot catch as an exception.
+    const unsupported = native('__builtin_unsupported', [CONST_CHAR_PTR], VOID, ([feature], { frame }) => {
+      const text = new TextDecoder().decode(byteArray(readCString(feature as Ptr, frame.runtime)));
+      throw new CppRuntimeError('custom', unsupportedMessage(text));
+    });
+    this.addFunctions(new Map([['__builtin_unsupported', [unsupported]]]), this.stdNames);
     const exit = native('exit', [INT], VOID, ([status]) => {
       throw new ProgramExit(asNumber(status));
     });

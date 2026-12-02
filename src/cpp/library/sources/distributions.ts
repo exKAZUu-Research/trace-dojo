@@ -202,7 +202,7 @@ public:
   double mean() const { return __mean; }
   template <class G>
   I operator()(G& g) {
-    if (__mean >= 10) throw std::runtime_error("平均が 10 以上の poisson_distribution は、この採点環境では使えません。");
+    if (__mean >= 10) std::__builtin_unsupported("平均が 10 以上の poisson_distribution");
     std::uniform_real_distribution<double> uniform;
     I count = 0;
     for (double p = uniform(g); p > __limit; ++count) p *= uniform(g);
@@ -283,7 +283,7 @@ public:
   double p() const { return __p; }
   template <class G>
   I operator()(G& g) {
-    if (__k > 21 * __p) throw std::runtime_error("成功の確率が小さい negative_binomial_distribution・geometric_distribution は、この採点環境では使えません。");
+    if (__k > 21 * __p) std::__builtin_unsupported("成功の確率が小さい negative_binomial_distribution・geometric_distribution");
     bernoulli_distribution trial(__p);
     I failures = 0;
     I successes = 0;
