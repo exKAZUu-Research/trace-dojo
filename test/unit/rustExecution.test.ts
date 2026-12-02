@@ -6068,6 +6068,27 @@ test('lints only reachable let-condition and let-else bodies', () => {
   expect(executeProgram('rust', reached)).toMatchObject({ kind: 'compileError' });
 });
 
+test('a diverging match guard leaves the paths that skip it reachable to panic lints', () => {
+  const outOfBounds = 'let values = [0]; let _value = values[1];';
+  for (const body of [
+    `match flag { true if { return; } => {}, _ => { ${outOfBounds} } }`,
+    `loop { match flag { true if { break; } => {}, _ => { ${outOfBounds} } } }`,
+    `match true { true if flag && let Some(_) = Some({ return; }) => {}, _ => { ${outOfBounds} } }`,
+  ]) {
+    const program = rustMain('check(false);', `fn check(flag: bool) { ${body} }`);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
+
+  const unreachable = rustMain(
+    'check();',
+    `fn check() { match true { true if { return; } => {}, _ => { ${outOfBounds} } } }`
+  );
+  expect(executeProgram('rust', unreachable).kind).toBe('executed');
+});
+
 test('dispatches PartialEq inequality independently of equality', () => {
   const program = `struct Item(i32);
 impl PartialEq for Item {

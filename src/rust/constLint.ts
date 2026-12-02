@@ -579,37 +579,45 @@ export class ConstLint {
     for (const arm of arms) {
       const matches = this.matchesPattern(arm.pattern, scrutinee);
       if (matches === false) continue;
-      const value = matches === true && !afterGuard ? scrutinee : undefined;
+      const value = matches === true ? scrutinee : undefined;
       const guard = this.guardResult(arm, afterGuard);
       if (guard === false) continue;
-      allDiverge = this.matchArm(arm, value, afterGuard, scrutineeIsPlace) && allDiverge;
-      // An arm the scrutinee surely matches, with no guard or one that surely holds, leaves the arms after it unreached.
-      if (matches === true && guard === true) break;
-      afterGuard ||= arm.guard !== undefined;
+      if (guard !== 'diverges') {
+        allDiverge = this.matchArm(arm, value, afterGuard, scrutineeIsPlace) && allDiverge;
+        afterGuard ||= arm.guard !== undefined;
+      }
+      if (matches === true && guard !== undefined) break;
     }
     this.diverged = allDiverge && arms.length > 0;
   }
 
   /**
-   * Whether an arm's guard holds with what is known, true without a guard: false leaves the arm out, and its body unchecked. A guard sees the
-   * arm's variables through references, whose values rustc does not know.
+   * Whether an arm's guard holds or diverges on the matching path. The guard sees the arm's variables through
+   * references, whose values rustc does not know.
    */
-  private guardResult(arm: MatchArm, afterGuard: boolean): boolean | undefined {
+  private guardResult(arm: MatchArm, afterGuard: boolean): boolean | 'diverges' | undefined {
     if (!arm.guard) return true;
     const saved = afterGuard ? new Map(this.known) : undefined;
     if (saved) this.known.clear();
     this.bind(arm.pattern, undefined);
-    let result: boolean | undefined = true;
-    for (const cond of arm.guard) {
-      const value = this.condition(cond);
-      if (cond.kind === 'expr' && value === false) {
-        result = false;
-        break;
-      }
-      if (cond.kind !== 'expr' || value !== true) result = undefined;
-    }
+    const result = this.checkGuardConditions(arm.guard);
     if (saved) this.restoreKnown(saved);
     return result;
+  }
+
+  private checkGuardConditions(conditions: Condition[]): boolean | 'diverges' | undefined {
+    let earlierMayFail = false;
+    for (const cond of conditions) {
+      const value = this.condition(cond);
+      if (this.diverged) {
+        this.endBlock();
+        this.diverged = false;
+        return earlierMayFail ? false : 'diverges';
+      }
+      if (cond.kind === 'expr' && value === false) return false;
+      earlierMayFail ||= cond.kind !== 'expr' || value !== true;
+    }
+    return earlierMayFail ? undefined : true;
   }
 
   /**
@@ -621,7 +629,7 @@ export class ConstLint {
   private matchArm(arm: MatchArm, value: Known | undefined, afterGuard: boolean, scrutineeIsPlace: boolean): boolean {
     const saved = afterGuard ? new Map(this.known) : undefined;
     if (saved) this.known.clear();
-    this.bind(arm.pattern, arm.guard && scrutineeIsPlace ? undefined : value);
+    this.bind(arm.pattern, afterGuard || (arm.guard && scrutineeIsPlace) ? undefined : value);
     const diverges = this.branch(() => this.expr(arm.body));
     if (saved) this.restoreKnown(saved);
     return diverges;
