@@ -503,7 +503,8 @@ export class Compiler {
       if (!matched) elseBlock?.(frame);
       return UNIT_VALUE;
     };
-    return this.withStep(stmt.span, run, false);
+    // A hidden `let` (a destructuring assignment's) is part of its assignment's step.
+    return stmt.hidden ? run : this.withStep(stmt.span, run, false);
   }
 
   compileBinder(pattern: Pattern): (frame: Frame, value: Value) => void {
