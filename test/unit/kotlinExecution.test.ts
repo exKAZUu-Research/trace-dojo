@@ -992,10 +992,41 @@ test('resolves Kotlin nested annotations through package scope and classifier im
   const source = `package sample
 import sample.Markers as Alias
 class Markers { annotation class Mark }
-@Markers.Mark fun first() = 1
+@sample.Markers.Mark fun first() = 1
 @Alias.Mark fun second() = 2
 fun main() { println(first() + second()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test.each([
+  ['Mark', 'annotation class Mark'],
+  ['Middle.Mark', 'class Middle { annotation class Mark }'],
+])('looks past inaccessible Kotlin annotation qualifier Markers.%s', (path, declaration) => {
+  const owner = `class Owner {
+    class Markers { private ${declaration} }
+    @Markers.${path} fun marked() = 1
+}
+fun main() { println(Owner().marked()) }`;
+  const source = `package sample
+class Markers { ${declaration} }
+${owner}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+  expect(executeProgram('kotlin', owner)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('private') })],
+  });
+});
+
+test('looks past an inaccessible Kotlin annotation to an imported classifier alias', () => {
+  const source = `package sample
+import sample.Markers as Alias
+class Markers { annotation class Mark }
+class Owner {
+    class Alias { private annotation class Mark }
+    @Alias.Mark fun marked() = 2
+}
+fun main() { println(Owner().marked()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n' });
 });
 
 test('looks up a complete Kotlin annotation qualifier before choosing its classifier', () => {

@@ -607,18 +607,27 @@ export abstract class CompilerCore {
   protected findScopedClass(scope: Scope | undefined, path: string[]): ClassSymbol | undefined {
     const [first, ...nested] = path;
     if (nested.length === 0) return this.findClass(scope, first);
+    let inaccessible: ClassSymbol | undefined;
+    for (const match of this.scopedClassMatches(scope, first, nested)) {
+      if (!this.inaccessibleNestedClass(scope, match)) return match;
+      inaccessible ??= match;
+    }
+    const qualified = this.findQualifiedClass(path);
+    return qualified && !this.inaccessibleNestedClass(scope, qualified) ? qualified : (inaccessible ?? qualified);
+  }
+
+  private *scopedClassMatches(scope: Scope | undefined, first: string, nested: string[]): Iterable<ClassSymbol> {
     for (let current = scope; current; current = current.parent) {
       const match = this.classUnder(this.findClass(current, first), nested);
-      if (match) return match;
+      if (match) yield match;
     }
     const visible = this.classUnder(this.findClass(undefined, first), nested);
-    if (visible) return visible;
+    if (visible) yield visible;
     for (const packageName of this.visiblePackageLevels().flat()) {
       const root = this.packages.get(packageName)?.classes.get(first);
       const match = this.classUnder(root && this.canName(root) ? root : undefined, nested);
-      if (match) return match;
+      if (match) yield match;
     }
-    return this.findQualifiedClass(path);
   }
 
   private classUnder(root: ClassSymbol | undefined, path: string[]): ClassSymbol | undefined {
@@ -1002,12 +1011,22 @@ export abstract class CompilerCore {
       this.checkDeprecated(current, row);
     }
     this.checkInlineVisibility(scope?.context, nested, row);
+    const inaccessible = this.inaccessibleNestedClass(scope, nested);
+    if (inaccessible)
+      this.error(
+        row,
+        `${inaccessible.name} は ${inaccessible.visibility} なので、${inaccessible.outer?.name} の外からは使えません。`
+      );
+  }
+
+  private inaccessibleNestedClass(scope: Scope | undefined, nested: ClassSymbol): ClassSymbol | undefined {
     for (let current = nested; current.outer; current = current.outer) {
       const { outer, visibility } = current;
       if (visibility !== 'private' && visibility !== 'protected') continue;
       if (this.canSeeNestedClass(scope, outer, visibility)) continue;
-      this.error(row, `${current.name} は ${visibility} なので、${outer.name} の外からは使えません。`);
+      return current;
     }
+    return undefined;
   }
 
   private canSeeNestedClass(
