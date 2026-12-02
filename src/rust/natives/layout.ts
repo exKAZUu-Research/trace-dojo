@@ -69,6 +69,7 @@ const OPAQUE_LAYOUTS: Partial<Record<string, Layout>> = {
   // A lazily allocated condition variable and the address of its mutex.
   Condvar: { size: 16, align: 8 },
   Instant: { size: 16, align: 8 },
+  Waker: structLayout([scalar(8), POINTER]),
 };
 
 export function sizeOf(type: Type): number {

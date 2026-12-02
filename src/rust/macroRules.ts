@@ -469,8 +469,12 @@ function transcribeRepetition(
   if (counts.some((count) => count !== counts[0])) {
     throw new MacroError('マクロの繰り返しの中の変数の、繰り返す回数がそろっていません。');
   }
+  const count = counts[0];
+  if (count === 0 && part.op === '+') {
+    throw new MacroError('マクロの展開で + を使う繰り返しは、少なくとも一回必要です。');
+  }
   const rounds: Token[][] = [];
-  for (let round = 0; round < counts[0]; round++) {
+  for (let round = 0; round < count; round++) {
     budget?.spend(1 + bindings.size + (part.separator?.length ?? 0));
     const scope = new Map(bindings);
     for (const name of names) {

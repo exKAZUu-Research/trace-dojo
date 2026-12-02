@@ -1629,7 +1629,7 @@ pub mod future {
         type IntoFuture = F;
         fn into_future(self) -> F;
     }
-    pub struct Ready<T> { inner: () }
+    pub struct Ready<T> { inner: super::option::Option<T> }
     impl<T> Future for Ready<T> {
         type Output = T;
         fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T>;

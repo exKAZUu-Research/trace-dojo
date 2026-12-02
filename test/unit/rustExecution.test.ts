@@ -10098,6 +10098,19 @@ test('a repeated statement fragment forwards consecutive block statements', () =
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'a\nb\nc\n' });
 });
 
+test('a macro transcriber using + requires a nonempty repetition', () => {
+  for (const matcher of ['$($n:literal),*', '$($n:literal)?']) {
+    const items = `macro_rules! numbers { (${matcher}) => { [$($n),+] }; }`;
+    const valid = rustMain('println!("{:?}", numbers!(7));', items);
+    expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: '[7]\n' });
+    const empty = rustMain('let _: [i32; 0] = numbers!();', items);
+    expect(executeProgram('rust', empty)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('少なくとも一回必要') })],
+    });
+  }
+});
+
 test('a macro expression fragment can borrow a qualified constructor result mutably', () => {
   const program = `use std::collections::HashMap;
 macro_rules! take { ($e:expr) => { $e } }
@@ -11395,6 +11408,21 @@ test('task contexts cannot satisfy Send or Sync bounds', () => {
       diagnostics: [expect.objectContaining({ message: expect.stringContaining(trait) })],
     });
   }
+});
+
+test('vectors of ready futures and wakers grow from empty storage', () => {
+  const program = rustMain(
+    `let mut futures = Vec::<Ready<i32>>::new();
+    let mut wakers = Vec::<Waker>::new();
+    println!("{} {}", futures.capacity(), wakers.capacity());
+    futures.push(ready(7));
+    wakers.push(Waker::noop().clone());
+    let mut unit_futures = Vec::new();
+    unit_futures.push(ready(()));
+    println!("{} {} {}", futures.capacity(), wakers.capacity(), unit_futures.capacity());`,
+    'use std::{future::{ready, Ready}, task::Waker};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0\n4 4 8\n' });
 });
 
 test('an existing task context keeps its waker lifetime when moved or borrowed', () => {
