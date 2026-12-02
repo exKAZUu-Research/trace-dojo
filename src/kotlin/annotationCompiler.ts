@@ -351,8 +351,8 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const array = resolved(compiled.type);
     const element = this.arrayElementType(array);
     if (!element) return false;
-    for (const { isSpread, value, row } of call.args)
-      this.checkAnnotationValue(scope, value, isSpread ? array : element, row);
+    for (const { isSpread, name, value, row } of call.args)
+      this.checkAnnotationValue(scope, value, isSpread || name !== undefined ? array : element, row);
     return true;
   }
 

@@ -702,6 +702,19 @@ fun main() { println(spread() + named()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\n' });
 });
 
+test('validates the elements of named Kotlin varargs passed to annotation array factories', () => {
+  const definitions = `annotation class Values(val numbers: IntArray, val words: Array<String>)
+fun number() = 2
+fun word() = "b"`;
+  const source = `${definitions}
+@Values(intArrayOf(elements = intArrayOf(1, 2)), arrayOf(elements = arrayOf("a", "b")))
+fun main() { println("ran") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ran\n' });
+  for (const invalid of [source.replace('1, 2', '1, number()'), source.replace('"a", "b"', '"a", word()')]) {
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test.each([
   '@Target(AnnotationTarget.FUNCTION) annotation class Note(val x: Int)\n@Note(ExperimentalExtendedContracts::class)',
   '@OptIn(*arrayOf<Int>(ExperimentalExtendedContracts::class))',
