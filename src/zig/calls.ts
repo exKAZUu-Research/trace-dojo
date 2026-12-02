@@ -55,11 +55,6 @@ export interface FunctionCompilation {
   comptimeArgs: readonly (TExpr | undefined)[];
   returnType: Type;
   inferredErrors?: ErrorSetType;
-  /**
-   * Whether the body adds to the declaration's inferred error set without resolving it, as an analysis for one call's
-   * known arguments reaches only their branches; the declaration's own analysis resolves it.
-   */
-  leavesErrorsOpen?: boolean;
   isMethod: boolean;
   inlineCall?: InlineCallAnalysis;
 }
@@ -654,8 +649,23 @@ export abstract class CallCompiler extends ReflectionCompiler {
   private readonly resolvingSignatures = new Set<Decl>();
   private readonly inferredErrorSetOwners = new WeakMap<ErrorSetType, FnRef>();
 
+  /** The declaration of each specialized analysis's own inferred error set. */
+  private readonly specializedErrorSetSources = new WeakMap<ErrorSetType, FnRef>();
+
   protected resolveInferredErrorSet(type: ErrorSetType, span: Span): void {
     if (type.resolved !== false) return;
+    // A staged compile-time body is analyzed only when its call is evaluated, so a caller consuming its set earlier
+    // takes the errors of the declaration, which its ordinary analysis resolves, as the most the call can return.
+    const source = this.specializedErrorSetSources.get(type);
+    const sourceResult = source && this.declarationType(source.decl, span).returnType;
+    if (sourceResult?.kind === 'error_union') {
+      this.resolveInferredErrorSet(sourceResult.errorSet, span);
+      const names = sourceResult.errorSet.names;
+      if (names && type.names) for (const name of names) type.names.add(name);
+      else type.names = undefined;
+      type.resolved = true;
+      return;
+    }
     const owner = this.inferredErrorSetOwners.get(type);
     if (owner) this.instantiate(owner, this.declarationType(owner.decl, span).params, span);
     this.compilePendingBodies();
@@ -838,7 +848,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const { returnType, inferredErrors } = this.inParameterScope(
       decl,
       paramTypes,
-      () => this.instantiatedResultType(decl, signature),
+      () => this.instantiatedResultType(decl, signature, atCompileTime || inlineCall !== undefined),
       comptimeArgs
     );
     const instance = new FunctionInstance(syntax.name, paramTypes, returnType);
@@ -859,11 +869,6 @@ export abstract class CallCompiler extends ReflectionCompiler {
         comptimeArgs,
         returnType,
         inferredErrors,
-        leavesErrorsOpen:
-          atCompileTime &&
-          inferredErrors !== undefined &&
-          this.inferredErrorSetOwners.has(inferredErrors) &&
-          !this.requiresComptime(unwrapResult(returnType), syntax),
         isMethod,
         inlineCall,
       });
@@ -874,15 +879,20 @@ export abstract class CallCompiler extends ReflectionCompiler {
     return instance;
   }
 
+  /**
+   * The result type of an instance. An analysis for one call's known arguments, which reaches only their branches,
+   * infers into its own error set; only ordinary analysis completes the declaration's.
+   */
   private instantiatedResultType(
     decl: Extract<Decl, { kind: 'fn' }>,
-    signature: FnType | undefined
+    signature: FnType | undefined,
+    specialized: boolean
   ): { returnType: Type; inferredErrors?: ErrorSetType } {
     const { syntax } = decl;
     const declared = this.specializedReturnType(this.declarationTypes.get(decl), signature);
     const type = declared && declared !== ANYTYPE ? declared : this.compileType(syntax.returnType);
     if (!syntax.inferredErrorSet) return { returnType: type };
-    if (declared?.kind === 'error_union' && declared.errorSet.resolved === false)
+    if (declared?.kind === 'error_union' && declared.errorSet.resolved === false && !specialized)
       return { returnType: declared, inferredErrors: declared.errorSet };
     const payload = declared?.kind === 'error_union' ? declared.payload : type;
     const errors: ErrorSetType = {
@@ -891,6 +901,8 @@ export abstract class CallCompiler extends ReflectionCompiler {
       inferredFrom: syntax.name,
       resolved: false,
     };
+    if (specialized && declared?.kind === 'error_union' && this.inferredErrorSetOwners.has(declared.errorSet))
+      this.specializedErrorSetSources.set(errors, new FnRef(decl));
     return { returnType: errorUnionOf(errors, payload), inferredErrors: errors };
   }
 
