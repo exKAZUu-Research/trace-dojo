@@ -365,18 +365,29 @@ export abstract class CompilerBase {
     return ['value_type', 'difference_type'].every((name) => this.inheritedMember(cls, name, true) !== undefined);
   }
 
-  /** A member of a class or of its bases, the first base's before the others' (C++20 [class.member.lookup]). */
+  /** A member of a class or of its bases, a class's own name naming the class (C++20 [class.member.lookup]). */
   private inheritedMember(cls: ClassInfo, name: string, typeOnly: boolean): Entity | undefined {
-    for (let current: ClassInfo | undefined = cls; current; current = current.base) {
-      const member = this.memberEntity(current, name);
-      if (member && (!typeOnly || isTypeName(member))) return member;
-      if (name === current.name) return { kind: 'class', cls: current };
-      for (const secondary of current.secondaryBases) {
-        const inherited = this.inheritedMember(secondary.cls, name, typeOnly);
-        if (inherited) return inherited;
-      }
-    }
-    return undefined;
+    return this.lookupMember(cls, name, (current) => {
+      const member =
+        this.memberEntity(current, name) ?? (name === current.name ? { kind: 'class', cls: current } : undefined);
+      return member && (!typeOnly || isTypeName(member)) ? member : undefined;
+    });
+  }
+
+  /**
+   * What lookup of a member name in a class finds (C++20 [class.member.lookup]): the class's own member, or else what
+   * lookup in its bases finds, where a member hides those of the bases of its class, and members of different classes
+   * are ambiguous.
+   */
+  protected lookupMember(
+    cls: ClassInfo,
+    name: string,
+    declared: (cls: ClassInfo) => Entity | undefined = (current) => this.memberEntity(current, name)
+  ): Entity | undefined {
+    const found = declaringClasses(cls, declared);
+    if (found.length > 1)
+      return { kind: 'ambiguous', name, candidates: found.map((owner) => `${owner.name}::${name}`) };
+    return found.length === 1 ? declared(found[0]) : undefined;
   }
 
   /** Looks up `scope::name` for a qualified identifier, its scope being a namespace or a class. */
@@ -509,10 +520,9 @@ export abstract class CompilerBase {
     }
     const name =
       nameNode.type === 'destructor_name' ? `~${this.plainName(nameNode.children[0])}` : this.plainName(nameNode);
-    for (let current: ClassInfo | undefined = cls; current; current = current.base) {
-      const member = this.memberEntity(current, name);
-      if (member) return member;
-    }
+    const member = this.lookupMember(cls, name);
+    if (member?.kind === 'ambiguous') return this.ambiguityError(member, row);
+    if (member) return member;
     if (name === cls.name || name === cls.name.replace(/^std::/, '')) return { kind: 'class', cls };
     return this.missingMember(cls, name, row);
   }
@@ -1204,6 +1214,14 @@ export abstract class CompilerBase {
   describeType(type: Type): string {
     return typeName(type);
   }
+}
+
+function declaringClasses(cls: ClassInfo, declared: (cls: ClassInfo) => unknown): ClassInfo[] {
+  if (declared(cls)) return [cls];
+  const bases = [cls.base, ...[...cls.secondaryBases, ...cls.directVirtualBases].map((base) => base.cls)];
+  const found = new Set(bases.flatMap((base) => (base ? declaringClasses(base, declared) : [])));
+  // A member of a virtual base is hidden by a member of a class derived from it on another path.
+  return [...found].filter((owner) => ![...found].some((other) => other !== owner && other.isDerivedFrom(owner)));
 }
 
 /** The `using namespace` directives of a scope in the namespace `at`. */

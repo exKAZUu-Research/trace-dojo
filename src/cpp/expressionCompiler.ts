@@ -855,6 +855,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       return this.error(row, `クラス ${type.cls.name} はまだ定義されていません。`);
     this.checkLibraryLayout(type, row);
     const cls = naming ?? type.cls;
+    const found = this.lookupMember(cls, name);
+    if (found?.kind === 'ambiguous') return this.ambiguityError(found, row);
     for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
       const field =
         owner.ownFields.find((candidate) => candidate.name === name) ??

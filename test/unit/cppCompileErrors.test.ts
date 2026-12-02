@@ -356,6 +356,17 @@ int main() { D d; return d.hidden; }`;
   });
 });
 
+test.each(['c.k', 'c.f()', 'c.sum()'])('rejects a member name that two bases declare: %s', (use) => {
+  const program = `struct A { int k = 1; int f() { return 1; } };
+struct B { int k = 2; int f() { return 2; } };
+struct C : A, B { int sum() { return k; } };
+int main() { C c; return ${use}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringMatching(/^[kf] が、A::[kf] と B::[kf] のどちらを指すのか決まりません。$/) }],
+  });
+});
+
 test("rejects a derived class's friend reading a private member of the base", () => {
   const program = `struct B { private: int x = 1; };
 struct D : B { friend int f(D&); };
