@@ -399,13 +399,16 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     return this.comptimeValue(() => this.compileValueOperand(arg, type), arg);
   }
 
+  /** The elements of a compile-time operand, read where an undefined operand is a compile error. */
   private comptimeElements(operand: TExpr): Value[] {
     const { value } = operand;
-    if (value instanceof Slice) return value.values();
-    if (value instanceof Pointer && value.load() instanceof ZArray) return (value.load() as ZArray).values();
-    if (value instanceof ZArray) return value.values();
-    if (value instanceof ZStruct) return value.slots;
-    return this.error(operand.span, '配列が必要です。');
+    return this.runComptimeFrame(operand.span, () => {
+      if (value instanceof Slice) return value.values();
+      if (value instanceof Pointer && value.load() instanceof ZArray) return (value.load() as ZArray).values();
+      if (value instanceof ZArray) return value.values();
+      if (value instanceof ZStruct) return value.slots;
+      return this.error(operand.span, '配列が必要です。');
+    });
   }
 
   private logText(value: TExpr): string {
