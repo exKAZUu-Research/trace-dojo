@@ -685,6 +685,9 @@ export class Converter extends ExpressionConverter {
         else if (child.type === 'function_signature_item' && this.isStd) methods.push(this.fnItem(child, true));
         else if (child.type === 'const_item') consts.push(this.item(child) as ImplItem['consts'][number]);
         else if (child.type === 'type_item') {
+          if (!trait && !this.isStd) {
+            syntaxError(this.span(child), 'トレイトなしの impl の関連型は、不安定な機能なので使えません（E0658）。');
+          }
           assocTypes.push({
             name: this.identifier(this.field(child, 'name')),
             generics: this.generics(child),

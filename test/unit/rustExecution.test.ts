@@ -3378,6 +3378,18 @@ note: run with \`RUST_BACKTRACE=1\` environment variable to display a backtrace`
   });
 });
 
+test('unused inherent associated type declarations report the unstable feature', () => {
+  for (const declaration of [
+    'struct Item; impl Item { type Output = i32; }',
+    'struct Item<T>(T); impl<T> Item<T> { type Output = T; }',
+  ]) {
+    expect(executeProgram('rust', rustMain('', declaration))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0658') })],
+    });
+  }
+});
+
 test('format macros require Rust string literals without a C or byte prefix', () => {
   const forward = 'macro_rules! render { ($text:literal) => { println!($text) } }';
   for (const body of ['println!(c"hello");', 'let _ = format!(c"hello");', 'panic!(c"hello");', 'render!(c"hello");']) {
