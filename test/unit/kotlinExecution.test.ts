@@ -7916,7 +7916,8 @@ test('keeps what writers write until they flush or close, and loses what an uncl
 fun main() {
     val printed = File("printed.txt")
     val writer = printed.printWriter()
-    writer.println("x")
+    writer.print("x🙂".toCharArray())
+    writer.println(charArrayOf('y', '!'))
     println(printed.readText().length)
     writer.close()
     writer.println("after close")
@@ -7929,7 +7930,7 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
     stdout: '0\nStream closed\n',
-    finalFiles: { 'printed.txt': 'x\n', 'buffered.txt': 'hello', 'lost.txt': '' },
+    finalFiles: { 'printed.txt': 'x🙂y!\n', 'buffered.txt': 'hello', 'lost.txt': '' },
   });
 });
 

@@ -168,7 +168,9 @@ external class BufferedWriter : Closeable {
 
 external class PrintWriter : Closeable {
     external fun print(value: Any?)
+    fun print(value: CharArray) = print(value.concatToString())
     external fun println(value: Any?)
+    fun println(value: CharArray) = println(value.concatToString())
     external fun println()
     external fun flush()
     external override fun close()
