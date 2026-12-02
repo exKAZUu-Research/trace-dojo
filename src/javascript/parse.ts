@@ -44,6 +44,14 @@ function isStatementPosition(node: Node): boolean {
   const parent = node.parent;
   if (!parent) return false;
   if (['program', 'statement_block', 'switch_case', 'switch_default', 'else_clause'].includes(parent.type)) return true;
+  if (parent.type === 'switch_body') {
+    let clause = node.previousNamedSibling;
+    while (clause?.type === 'comment') clause = clause.previousNamedSibling;
+    return (
+      (clause?.type === 'switch_case' || clause?.type === 'switch_default') &&
+      clause.children.some((child) => child.type === ':' && !child.isMissing)
+    );
+  }
   if (!parent.type.endsWith('_statement')) return false;
   let next = node.nextNamedSibling;
   while (next?.type === 'comment') next = next.nextNamedSibling;
