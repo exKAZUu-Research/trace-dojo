@@ -1,7 +1,7 @@
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
 import { type CompiledProgram, compileProgram } from './compiler';
 import { runProgram } from './execute';
@@ -15,22 +15,16 @@ import { type Frame, Runtime, UNASSIGNED } from './runtime';
 import { lookupFieldOrMethod, type Type, typeString, underlying } from './types';
 import { Cell, Complex, GoArray, GoMap, GoStruct, Iface, Pointer, Slice, type Value } from './values';
 
-// code-gauge-allow duplicateLines -- Each language wires its own runtime into the shared TraceRecorder alike.
 export function traceGoProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const compiled = compileProgram(parseGo(program), { atomicRows: new Set(trace.atomicAnnotations.keys()) });
   const runtime = new Runtime(input);
   const snapshotter = new Snapshotter(runtime, compiled);
-  const recorder = new TraceRecorder(runtime, {
+  return recordTrace(runtime, {
     isAtomic: (frame) => frame.info.isAtomic,
     variablesOf: (frame) => snapshotter.variablesOf(frame, true),
+    run: (keepFinalVars) =>
+      runProgram(runtime, compiled, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with a panic to show how one stops the program.
-  const run = runProgram(runtime, compiled, (frame) => {
-    finalVars = snapshotter.variablesOf(frame, false).vars;
-  });
-  return { traceItems: recorder.traceItems, finalVars, ...run };
 }
 
 class Snapshotter {

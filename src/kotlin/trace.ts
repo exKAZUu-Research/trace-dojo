@@ -1,7 +1,7 @@
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { floatToShortestDouble } from '../java/values';
 import type { DisplayNode, TraceItemVariable } from '../problems/trace';
@@ -16,7 +16,6 @@ import type { ClassSymbol, PropertySymbol } from './symbols';
 import { type KType, resolved } from './types';
 import { Boxed, Cell, indexedItems, KObject, type PrimitiveKind, type Value } from './values';
 
-// code-gauge-allow duplicateLines -- the same trace setup as the other interpreters, adapted to Kotlin's values.
 export function traceKotlinProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const compiled = compileKotlin(parseKotlin(program), {
     atomicRows: new Set(trace.atomicAnnotations.keys()),
@@ -24,17 +23,12 @@ export function traceKotlinProgram(program: string, trace: TraceOptions, input?:
   });
   const runtime = new Runtime(libraryExceptions(), input);
   const snapshotter = new Snapshotter(runtime, compiled);
-  const recorder = new TraceRecorder(runtime, {
+  return recordTrace(runtime, {
     isAtomic: (frame) => frame.info.isAtomic,
     variablesOf: (frame) => snapshotter.variablesOf(frame, true),
+    run: (keepFinalVars) =>
+      runProgram(runtime, compiled, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with an uncaught exception to show how one stops the program.
-  const run = runProgram(runtime, compiled, (frame) => {
-    finalVars = snapshotter.variablesOf(frame, false).vars;
-  });
-  return { traceItems: recorder.traceItems, finalVars, ...run };
 }
 
 class Snapshotter {

@@ -1,3 +1,4 @@
+import { exactParts } from '../interpreter/floatFormat';
 import { UnsupportedFeatureError } from './runtime';
 
 /** The largest exponent computed exactly; larger ones overflow or underflow for every base not close to 1. */
@@ -31,16 +32,7 @@ export function exactFloatPower(base: number, exponent: number): number | undefi
 
 /** A positive finite Float as an odd integer mantissa times a power of two. */
 function decompose(value: number): { mantissa: bigint; scale: number } {
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, value);
-  const bits = view.getBigUint64(0);
-  const biased = Number((bits >> 52n) & 0x7_ffn);
-  let mantissa = bits & ((1n << 52n) - 1n);
-  let scale = -1074;
-  if (biased > 0) {
-    mantissa |= 1n << 52n;
-    scale = biased - 1075;
-  }
+  let { mantissa, exponent: scale } = exactParts(value);
   while ((mantissa & 1n) === 0n) {
     mantissa >>= 1n;
     scale++;

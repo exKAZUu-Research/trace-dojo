@@ -1,7 +1,7 @@
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { DisplayNode, TraceItemVariable } from '../problems/trace';
 import { dec } from './bytes';
 import { canAccessProp, declForKey, type LazyRef, lookupProp, propNameOf } from './classes';
@@ -14,20 +14,15 @@ import { isClosure, type Key, PhpArray, PhpObject, Ref, UNDEFINED_RESULT, UNINIT
 export function tracePhpProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const parsed = parsePhp(program, trace);
   const runtime = new Runtime(input);
-  const recorder = new TraceRecorder(runtime, {
+  return recordTrace(runtime, {
     isAtomic: (frame) => frame.isAtomic,
     variablesOf: (frame) => variablesOf(runtime, frame, true),
     stateVariables,
     ignoreStateVariable: (value, otherValue) =>
       value === DISPLAY_ONLY_ARRAY || (otherValue === DISPLAY_ONLY_ARRAY && Array.isArray(value)),
+    run: (keepFinalVars) =>
+      runProgram(runtime, parsed, (frame) => keepFinalVars(variablesOf(runtime, frame, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with an uncaught exception to show how one stops the program.
-  const run = runProgram(runtime, parsed, (frame) => {
-    finalVars = variablesOf(runtime, frame, false).vars;
-  });
-  return { traceItems: recorder.traceItems, finalVars, ...run };
 }
 
 const arraySnapshots = new WeakMap<DisplayNode, unknown>();

@@ -1,5 +1,5 @@
+import { fma } from '../../interpreter/binaryFloat';
 import { floatPower } from '../floatPower';
-import { fusedMultiplyAdd as fma } from './mathFma';
 
 /**
  * The gamma functions of CPython's mathmodule.c (m_tgamma, m_lgamma, and their helpers), which CPython computes itself

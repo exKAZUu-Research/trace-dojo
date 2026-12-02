@@ -4,7 +4,7 @@
  * Copyright The Go Authors, BSD license (see the Go distribution's LICENSE file).
  */
 
-import { fma } from '../fma';
+import { fma } from '../../interpreter/binaryFloat';
 import { exp, log } from './goMath';
 
 function float32s(bits: number[]): number[] {
