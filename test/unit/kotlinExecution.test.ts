@@ -6840,6 +6840,20 @@ test('applies sequence selectors in iteration order', () => {
   });
 });
 
+test('buffers encoded file writes by bytes without splitting a character', () => {
+  const source = `import java.io.File
+
+fun main() {
+    val file = File("output.txt")
+    val writer = file.bufferedWriter()
+    writer.write("あ".repeat(8192))
+    println(file.length())
+    writer.close()
+    println(file.length())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '24570\n24576\n' });
+});
+
 test('queries virtual file paths with the same rules as Java', () => {
   const source = `import java.io.File
 

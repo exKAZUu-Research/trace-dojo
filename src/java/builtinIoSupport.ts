@@ -441,11 +441,12 @@ export function javaFileLength(files: VirtualFileSystem, path: string): bigint {
 /** The number of bytes that a text takes in UTF-8, in which files hold it. */
 export function utf8Length(text: string): number {
   let length = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0) as number;
-    length += code < 0x80 ? 1 : code < 0x8_00 ? 2 : code < 0x1_00_00 ? 3 : 4;
-  }
+  for (const char of text) length += utf8CodePointWidth(char.codePointAt(0) as number);
   return length;
+}
+
+export function utf8CodePointWidth(code: number): number {
+  return code < 0x80 ? 1 : code < 0x8_00 ? 2 : code < 0x1_00_00 ? 3 : 4;
 }
 
 /**

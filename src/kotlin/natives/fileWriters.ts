@@ -1,9 +1,9 @@
 import { encodeJvmText, type FileHandle } from '../../interpreter/programIo';
+import { utf8CodePointWidth } from '../../java/builtinIoSupport';
 import type { Frame } from '../runtime';
 
 /**
- * The size of `BufferedWriter`'s buffer and the largest buffer of the encoder of `OutputStreamWriter`, as in the Java
- * interpreter's `java.io` writers, whose rules these follow for the text that Kotlin's writers write.
+ * The UTF-16 capacity of `BufferedWriter` and the maximum UTF-8 byte capacity of `OutputStreamWriter` on OpenJDK.
  */
 const BUFFER_SIZE = 8192;
 
@@ -18,6 +18,7 @@ const ENCODER_START = 512;
 export class BufferedFileWriter {
   private buffered = '';
   private encoded = '';
+  private encodedBytes = 0;
   private encoderCapacity = ENCODER_START;
   /** A high surrogate that ended the text passed on, which the encoder holds for the low one, as StreamEncoder does. */
   private pendingHighSurrogate = '';
@@ -79,12 +80,22 @@ export class BufferedFileWriter {
       this.passOnEncoded();
       this.encoderCapacity = wanted;
     }
+    this.bufferEncoded(frame, text);
+  }
+
+  private bufferEncoded(frame: Frame, text: string): void {
     for (let offset = 0; offset < text.length;) {
-      if (this.encoded.length >= this.encoderCapacity) this.passOnEncoded();
-      const end = offset + this.encoderCapacity - this.encoded.length;
-      frame.runtime.allocateString(frame, this.encoded.length + end - offset, end - offset);
-      this.encoded += text.slice(offset, end);
-      offset = end;
+      const start = offset;
+      while (offset < text.length) {
+        const point = text.codePointAt(offset) as number;
+        const bytes = utf8CodePointWidth(point);
+        if (this.encodedBytes + bytes > this.encoderCapacity) break;
+        this.encodedBytes += bytes;
+        offset += point > 0xff_ff ? 2 : 1;
+      }
+      frame.runtime.allocateString(frame, this.encoded.length + offset - start, offset - start);
+      this.encoded += text.slice(start, offset);
+      if (offset < text.length) this.passOnEncoded();
     }
   }
 
@@ -92,5 +103,6 @@ export class BufferedFileWriter {
     if (this.encoded === '') return;
     this.handle.write(this.encoded);
     this.encoded = '';
+    this.encodedBytes = 0;
   }
 }
