@@ -345,6 +345,8 @@ export abstract class ExpressionCompiler extends SemaBase {
   private pointerTypeExpression(expression: ExpressionOf<'pointerType' | 'sliceType'>): Type {
     const child = this.compileType(expression.child);
     const size = expression.kind === 'sliceType' ? 'slice' : expression.size;
+    if (child.kind === 'fn' && size !== 'one')
+      this.error(expression, '関数を指すポインタは、単一要素のポインタ（*const fn ...）にしてください。');
     if (expression.bitRange) this.error(expression, unavailableMessage('syntax:packedFieldPointer'));
     if (expression.addressSpace) this.addressSpace(expression.addressSpace);
     const sentinel = expression.sentinel ? this.sentinelValue(expression.sentinel, child) : undefined;
