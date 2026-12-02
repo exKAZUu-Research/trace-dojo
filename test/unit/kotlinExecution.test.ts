@@ -2,6 +2,43 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('checks Kotlin class deprecation after resolving a factory or a constructor', () => {
+  const source = `@Deprecated("old", level = DeprecationLevel.ERROR) class Old
+fun Old(n: Int) = n * 2
+
+@Deprecated("old", level = DeprecationLevel.ERROR) class WithFactory {
+    companion object { operator fun invoke(n: Int) = n * 3 }
+}
+
+@Deprecated("old", level = DeprecationLevel.ERROR) fun interface Action { fun run(): Int }
+
+fun main() {
+    println(Old(5))
+    println(WithFactory(2))
+    println(Action { 3 }.run())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '10\n6\n3\n' });
+  expect(executeProgram('kotlin', source.replace('println(Old(5))', 'Old()'))).toMatchObject({ kind: 'compileError' });
+});
+
+test('applies input and output bounds through projected Kotlin aliases', () => {
+  const source = `typealias Items<T> = MutableList<T>
+fun main() {
+    val originals = mutableListOf("one")
+    val readable: Items<out CharSequence> = originals
+    val writable: Items<in String> = mutableListOf<Any>()
+    writable.add("two")
+    println(readable[0].length)
+    println(writable[0])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\ntwo\n' });
+  for (const write of ['readable.add("two")', 'readable[0] = "two"', 'writable.add(5)']) {
+    expect(executeProgram('kotlin', source.replace('writable.add("two")', write))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
 test('infers a Kotlin comparator input from mixed types, a single candidate and spread arguments', () => {
   const source = `open class Animal(val name: String)
 class Dog(n: String) : Animal(n)

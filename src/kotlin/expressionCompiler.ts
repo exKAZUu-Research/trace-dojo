@@ -1263,7 +1263,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const packageLevels = this.topLevelCallLevels(scope, name, row);
     const cls = this.findClass(scope, name);
     const alias = this.findTypeAlias(scope, name);
-    if (cls) this.checkNestedAccessible(scope, cls, row);
     const sam =
       cls && this.samConstructorCall(scope, context, cls, args, this.samAliasArguments(alias, typeArgs, row), expected);
     if (sam) return sam;

@@ -51,6 +51,7 @@ import {
   soleLowerBound,
 } from './typeRelations';
 import {
+  type ClassType,
   type FunctionType,
   hasOpenVariables,
   type InferenceVariable,
@@ -969,7 +970,13 @@ export abstract class CallCompiler extends CompilerCore {
     if (actual.kind !== 'class') return undefined;
     const method = actual.cls.samMethod;
     if (!method) return undefined;
-    const { substitution } = this.membersOf<FunctionSymbol>(actual, method.name, 'function').find(
+    const constructed: ClassType = {
+      ...actual,
+      args: actual.args.map((argument) =>
+        argument.variance === 'star' ? argument : { variance: 'inv', type: argument.type }
+      ),
+    };
+    const { substitution } = this.membersOf<FunctionSymbol>(constructed, method.name, 'function').find(
       (candidate) => candidate.symbol === method
     ) ?? { substitution: new Map() };
     return {
@@ -1260,7 +1267,7 @@ export abstract class CallCompiler extends CompilerCore {
     this.checkDeprecated(member, row);
     this.checkInlineVisibility(scope.context, member, row);
     const { owner, visibility } = member;
-    if (owner && member.kind === 'function' && member.isConstructor) this.checkDeprecated(owner, row);
+    if (owner && member.kind === 'function' && member.isConstructor) this.checkNestedAccessible(scope, owner, row);
     if (!this.file.isLibrary && member.kind === 'property' && member.name === 'name' && owner?.isLibrary) {
       const callable = this.findQualifiedClass(['kotlin', 'reflect', 'KCallable']);
       if (callable && owner.isSubclassOf(callable)) this.unavailable(row, '呼び出し可能な参照の名前');

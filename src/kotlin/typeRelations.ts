@@ -53,20 +53,20 @@ export function substitutionOf(type: ClassType): Map<TypeParameterSymbol, KType>
   return map;
 }
 
-const starCaptures = new WeakMap<TypeArgument, Map<TypeParameterSymbol, TypeParameterSymbol>>();
+const capturesOfArgument = new WeakMap<TypeArgument, Map<TypeParameterSymbol, TypeParameterSymbol>>();
 
 export function memberSubstitutionOf(type: ClassType): Map<TypeParameterSymbol, KType> {
   const substitution = substitutionOf(type);
   for (const [index, param] of type.cls.typeParameters.entries()) {
     const argument = type.args[index];
-    if (argument?.variance !== 'star') continue;
-    let captures = starCaptures.get(argument);
-    if (!captures) starCaptures.set(argument, (captures = new Map()));
+    if (!argument || argument.variance === 'inv' || argument.variance === param.variance) continue;
+    let captures = capturesOfArgument.get(argument);
+    if (!captures) capturesOfArgument.set(argument, (captures = new Map()));
     let capture = captures.get(param);
     if (!capture) {
       capture = new TypeParameterSymbol(param.name, 'inv', false);
-      capture.bounds = [upperBoundOf(param)];
-      capture.projectionLowerBound = NOTHING;
+      capture.bounds = [argument.variance === 'out' ? argument.type : upperBoundOf(param)];
+      capture.projectionLowerBound = argument.variance === 'in' ? argument.type : NOTHING;
       captures.set(param, capture);
     }
     substitution.set(param, { kind: 'param', param: capture, nullable: false });
