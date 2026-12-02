@@ -623,6 +623,8 @@ export function storeInto(target: Slots, index: number, value: Value): void {
 // code-gauge-allow functionCognitiveComplexity -- Preserves existing aggregate locations when storing copied values.
 // code-gauge-allow functionNcss -- Handles aggregate assignment and retained payloads at the storage boundary.
 function storeSnapshotInto(target: Slots, index: number, value: Value): void {
+  // Constant storage is read-only memory in Zig, which a write through a mutable view (@constCast) faults on.
+  if (immutableStorage.has(target.slots)) throw new MemoryFault();
   value = valueWithRetainedPayload(target, index, value);
   if (storageLocations.has(target.slots)) {
     target.slots[index] = value;
