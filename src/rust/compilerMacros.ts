@@ -131,9 +131,9 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   if (stream) return writeStream(c, macro, target, format, stream, newline);
   const file = writeTarget(inner);
   if (file) return writeFile(c.program, target, format, newline, file, macro.target.span);
-  if (written.kind === 'dyn' || written.kind === 'param' || written.kind === 'opaque') {
+  if (written.kind === 'dyn' || written.kind === 'param') {
     const place = c.place(macro.target.kind === 'ref' ? macro.target.operand : macro.target);
-    return writeAbstract(c, place, written, { format, newline, span: macro.target.span });
+    return writeAbstract(c.program, place, written, { format, newline, span: macro.target.span });
   }
   return writeFormatter(c.program, target, format, newline);
 }
@@ -198,15 +198,14 @@ function fileSink(
     : (chunk: string) => writeToStream(program, writer, chunk, span);
 }
 
-function writeAbstract({ program, support }: Compiler, place: PlaceEval, writer: Type, text: WrittenText): Eval {
+function writeAbstract(program: Program, place: PlaceEval, writer: Type, text: WrittenText): Eval {
   const { format, newline, span } = text;
   const declared = writer.kind === 'dyn' ? undefined : runtimeType(writer);
   return (frame) => {
     const destination = place(frame);
     let value = writerOf(destination);
-    let type = declared?.(frame);
-    if (value instanceof DynValue) [type, value] = [value.type, writerOf(value.value)];
-    const t = writtenType(support.revealType(type!));
+    let t = declared ? writtenType(declared(frame)) : writer;
+    if (t.kind !== 'opaque' && value instanceof DynValue) [t, value] = [writtenType(value.type), writerOf(value.value)];
     if (t.kind === 'adt' && t.def.builtin === 'String') {
       return writeIntoString(program, stringPlace(destination), format, frame, newline);
     }

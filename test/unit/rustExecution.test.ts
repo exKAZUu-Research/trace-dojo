@@ -11621,32 +11621,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   });
 });
 
-test('write macros resolve opaque writers directly and through generic helpers', () => {
+test('write macros support generic and trait-object references to modeled writers', () => {
   const program = rustMain(
-    `write_line(output());
-     write_line(file("helper.txt"));
-     let mut out = output();
-     writeln!(out, "direct").unwrap();
-     let mut file = file("direct.txt");
-     writeln!(&mut file, "direct").unwrap();`,
+    `write_line(io::stdout());
+     write_line(std::fs::File::create("helper.txt").unwrap());
+     write_object(&mut io::stdout());`,
     `use std::io::{self, Write};
-     fn output() -> impl Write { io::stdout() }
-     fn file(name: &str) -> impl Write { std::fs::File::create(name).unwrap() }
-     fn write_line<W: Write>(mut out: W) { writeln!(out, "hello").unwrap(); }`
+     fn write_line<W: Write>(mut out: W) { writeln!(out, "hello").unwrap(); }
+     fn write_object(out: &mut dyn Write) { writeln!(out, "object").unwrap(); }`
   );
   expect(executeProgram('rust', program)).toMatchObject({
     kind: 'executed',
-    stdout: 'hello\ndirect\n',
-    finalFiles: { 'helper.txt': 'hello\n', 'direct.txt': 'direct\n' },
+    stdout: 'hello\nobject\n',
+    finalFiles: { 'helper.txt': 'hello\n' },
   });
-  const missingImport = rustMain(
-    'let mut out = output(); writeln!(out, "direct").unwrap();',
-    'fn output() -> impl std::io::Write { std::io::stdout() }'
-  );
-  expect(executeProgram('rust', missingImport)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('use std::io::Write') })],
-  });
+});
+
+test('write macros diagnose destinations hidden behind impl Write', () => {
+  const items = `use std::io::{self, Write};
+     fn output() -> impl Write { io::stdout() }
+     fn write_line<W: Write>(mut out: W) { writeln!(out, "hello").unwrap(); }`;
+  for (const body of ['let mut out = output(); write!(out, "direct").unwrap();', 'write_line(&mut output());']) {
+    expect(executeProgram('rust', rustMain(body, items))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
 });
 
 test('write to a byte vector keeps the written prefix when formatting panics', () => {

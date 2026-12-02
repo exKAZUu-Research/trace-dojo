@@ -109,7 +109,7 @@ function rejectWriteTarget(span: Span, target: Type, written: Type): never {
 }
 
 function abstractWriter(c: Checker, written: Type, span: Span): 'io' | 'fmt' | undefined {
-  if (written.kind !== 'dyn' && written.kind !== 'param' && written.kind !== 'opaque') return undefined;
+  if (written.kind !== 'dyn' && written.kind !== 'param') return undefined;
   return (['io', 'fmt'] as const).find((module) => {
     const write = resolveTypePath([module, 'Write'], c.program.std, span);
     if (write.kind !== 'trait') return false;
