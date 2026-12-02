@@ -6346,6 +6346,17 @@ test.each([
   });
 });
 
+test('preserves a type parameter in inferred generic return types', () => {
+  const source = `fun <T> wrap(value: T) = listOf(value)
+fun <T> pick(first: Boolean, left: T, right: T) = if (first) left else right
+fun main() {
+    println(wrap("one")[0].length)
+    println(pick(true, "four", "two").length)
+    println(wrap<String?>(null)[0])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n4\nnull\n' });
+});
+
 test('requires a nonnull merge operand for a nullable map value', () => {
   const source = `fun main() {
     val values = mutableMapOf<String, Int?>("key" to 5)

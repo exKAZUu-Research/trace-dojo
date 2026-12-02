@@ -231,6 +231,14 @@ function addBound(variable: InferenceVariable, side: 'lower' | 'upper', type: KT
 export function commonSupertype(types: KType[]): KType {
   const candidates = types.map(resolved).filter((type) => !isNothing(type));
   if (candidates.length === 0) return types.some((type) => type.nullable) ? nullable(NOTHING) : NOTHING;
+  const parameter = candidates.find((type) => type.kind === 'param');
+  if (
+    parameter &&
+    candidates.every((type) => type.kind === 'nothing' || (type.kind === 'param' && type.param === parameter.param))
+  ) {
+    if (candidates.some((type) => type.nullable)) return nullable(parameter);
+    return candidates.find((type) => type.kind === 'param' && !type.definitelyNonNull) ?? parameter;
+  }
   const isAnyNullable = types.some((type) => isNullable(resolved(type)));
   const nonNullTypes = candidates.filter((type) => !(type.kind === 'nothing')).map((type) => nonNull(type));
   if (nonNullTypes.length === 0) return nullable(NOTHING);
