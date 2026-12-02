@@ -688,7 +688,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.checkAnnotationAfterHeaders(
         entry.scope,
         enumEntry.modifiers.annotations,
-        annotationSite(['FIELD', 'PROPERTY', 'CLASS'])
+        annotationSite(['FIELD', 'PROPERTY'])
       );
     if (symbol.kind === 'enum') {
       symbol.superclass = {

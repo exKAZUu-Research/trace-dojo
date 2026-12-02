@@ -6741,6 +6741,15 @@ test('validates enum-entry annotations against constructors declared later', () 
 annotation class Label(val name: String)
 fun main() { println(Color.RED) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'RED\n' });
+  for (const target of ['PROPERTY', 'FIELD']) {
+    const targeted = source.replace(
+      'annotation class Label',
+      `@Target(AnnotationTarget.${target}) annotation class Label`
+    );
+    expect(executeProgram('kotlin', targeted)).toMatchObject({ kind: 'executed', stdout: 'RED\n' });
+  }
+  const classOnly = source.replace('annotation class Label', '@Target(AnnotationTarget.CLASS) annotation class Label');
+  expect(executeProgram('kotlin', classOnly)).toMatchObject({ kind: 'compileError' });
 });
 
 test('only object arrays support mapNotNull', () => {
