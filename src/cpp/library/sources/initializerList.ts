@@ -5,7 +5,7 @@ export const INITIALIZER_LIST: LibrarySource = {
   source: String.raw`
 template <class E>
 class initializer_list {
-  const E* __begin = nullptr;
+  const E* __data = nullptr;
   unsigned long __size = 0;
 
 public:
@@ -17,10 +17,10 @@ public:
   using const_iterator = const E*;
 
   constexpr initializer_list() noexcept {}
-  constexpr initializer_list(const E* first, unsigned long size) noexcept : __begin(first), __size(size) {}
+  constexpr initializer_list(const E* first, unsigned long size) noexcept : __data(first), __size(size) {}
   constexpr unsigned long size() const noexcept { return __size; }
-  constexpr const E* begin() const noexcept { return __begin; }
-  constexpr const E* end() const noexcept { return __begin + __size; }
+  constexpr const E* begin() const noexcept { return __data; }
+  constexpr const E* end() const noexcept { return __data + __size; }
 };
 `,
 };

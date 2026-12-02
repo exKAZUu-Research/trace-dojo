@@ -46,6 +46,15 @@ interface ShownField {
 }
 // oxlint-disable-next-line unicorn/no-null -- The trace format shows nullptr as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
+/** The library classes shown as one of their members: a smart pointer as its target, a list as its elements. */
+const WRAPPED_MEMBERS = new Map([
+  ['unique_ptr', '__ptr'],
+  ['shared_ptr', '__ptr'],
+  ['weak_ptr', '__ptr'],
+  ['reference_wrapper', '__pointer'],
+  ['forward_list', '__items'],
+  ['directory_entry', '__path'],
+]);
 
 /** Reads the program's variables as learners see them, leaving out values the program never wrote. */
 class Snapshotter {
@@ -234,18 +243,20 @@ class Snapshotter {
    */
   // code-gauge-allow functionCognitiveComplexity -- One case per library class.
   private libraryObjectNode(value: CObject, seen: Set<unknown>): DisplayNode {
+    const wrapped = WRAPPED_MEMBERS.get(value.cls.name);
+    if (wrapped) return this.heldNode(memberOf(value, wrapped), seen);
     switch (value.cls.name) {
       case 'optional': {
         if (!memberOf(value, '__engaged')?.value) return NULL_NODE;
         const storage = memberOf(value, '__storage');
         const held = storage?.value instanceof CObject ? memberOf(storage.value, '__value') : undefined;
-        return (held && this.nodeOf(held.value, held.type, seen)) ?? NULL_NODE;
+        return this.heldNode(held, seen);
       }
-      case 'unique_ptr':
-      case 'shared_ptr': {
-        const pointer = memberOf(value, '__ptr');
-        return (pointer && this.nodeOf(pointer.value, pointer.type, seen)) ?? NULL_NODE;
+      case 'complex': {
+        const real = this.heldNode(memberOf(value, '__re'), seen);
+        return { kind: 'object', entries: { real, imag: this.heldNode(memberOf(value, '__im'), seen) } };
       }
+      case 'initializer_list':
       case 'span': {
         const data = memberOf(value, '__data');
         if (!(data?.value instanceof Ptr) || data.type.kind !== 'pointer') break;
@@ -265,16 +276,20 @@ class Snapshotter {
         for (let index = Number(memberOf(value, '__index')?.value); index > 0 && storage; index--)
           storage = storage?.value instanceof CObject ? memberOf(storage.value, '__tail') : undefined;
         const held = storage?.value instanceof CObject ? memberOf(storage.value, '__head') : undefined;
-        return (held && this.nodeOf(held.value, held.type, seen)) ?? NULL_NODE;
+        return this.heldNode(held, seen);
       }
       case 'any': {
         const holder = memberOf(value, '__held')?.value;
         const object = holder instanceof Ptr && !holder.isNull ? readLocation(holder) : undefined;
         const held = object instanceof CObject ? memberOf(object, '__value') : undefined;
-        return (held && this.nodeOf(held.value, held.type, seen)) ?? NULL_NODE;
+        return this.heldNode(held, seen);
       }
     }
     return { kind: 'object', entries: this.messageEntries(value) };
+  }
+
+  private heldNode(held: { value: Value; type: Type } | undefined, seen: Set<unknown>): DisplayNode {
+    return (held && this.nodeOf(held.value, held.type, seen)) ?? NULL_NODE;
   }
 
   private arrayNode(items: readonly Value[], type: Type, seen: Set<unknown>): DisplayNode {
@@ -342,8 +357,9 @@ class Snapshotter {
     return NOT_SCALAR;
   }
 
-  /** The text a `std::string_view` or `std::filesystem::path` holds. */
+  /** The text a `std::string_view` or `std::filesystem::path` holds, or a `std::bitset`'s bits as `<<` writes them. */
   private libraryScalar(value: CObject): Scalar | typeof NOT_SCALAR | undefined {
+    if (value.cls.name === 'bitset') return this.bitsOf(value);
     if (value.cls.name === 'path') {
       const text = memberOf(value, '__p');
       return text ? this.scalarOf(text.value, text.type) : NOT_SCALAR;
@@ -354,6 +370,20 @@ class Snapshotter {
     const size = Number(memberOf(value, '__size')?.value ?? 0);
     this.take(size);
     return new TextDecoder().decode(Uint8Array.from(elementsFrom(data, size), (byte) => Number(byte) & 0xff));
+  }
+
+  private bitsOf(bitset: CObject): Scalar | typeof NOT_SCALAR {
+    const size = bitset.cls.templateArgs?.[0];
+    const words = memberOf(bitset, '__w')?.value;
+    if (size?.kind !== 'int' || size.templateValue === undefined || !(words instanceof ArrayStore)) return NOT_SCALAR;
+    const count = Number(size.templateValue);
+    this.take(count);
+    let bits = '';
+    for (let index = count - 1; index >= 0; index--) {
+      const word = words.values[Math.floor(index / 64)];
+      bits += typeof word === 'bigint' || typeof word === 'number' ? (BigInt(word) >> BigInt(index % 64)) & 1n : 0;
+    }
+    return bits;
   }
 
   private scalarArray(items: readonly Value[], type: Type): Scalar {
