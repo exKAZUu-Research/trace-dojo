@@ -6684,6 +6684,20 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('reads mutable text at the time a split sequence is consumed', () => {
+  const source = `fun main() {
+    val text = StringBuilder("a,b")
+    val parts = text.splitToSequence(",")
+    text[0] = 'x'
+    println(parts.first())
+    val iterator = text.splitToSequence(',').iterator()
+    println(iterator.hasNext())
+    text[0] = 'y'
+    println(iterator.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'x\ntrue\ny\n' });
+});
+
 test('checks a mapped prefix for availability without consuming elements', () => {
   const source = `fun main() {
     val source = listOf(7).iterator().asSequence()

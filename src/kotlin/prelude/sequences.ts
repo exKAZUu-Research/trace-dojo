@@ -628,12 +628,44 @@ fun <T> Sequence<T>.joinToString(separator: CharSequence = ", ", prefix: CharSeq
 fun <T, A : StringBuilder> Sequence<T>.joinTo(buffer: A, separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): A =
     asIterable().joinTo(buffer, separator, prefix, postfix, limit, truncated, transform)
 
-// The text's lines and parts as sequences, which hold the same strings that \`lines\` and \`split\` give.
-fun CharSequence.lineSequence(): Sequence<String> = lines().asSequence()
+fun CharSequence.lineSequence(): Sequence<String> = splitToSequence("\\r\\n", "\\n", "\\r")
 
-fun CharSequence.splitToSequence(vararg delimiters: String, ignoreCase: Boolean = false, limit: Int = 0): Sequence<String> =
-    split(*delimiters, ignoreCase = ignoreCase, limit = limit).asSequence()
+fun CharSequence.splitToSequence(vararg delimiters: String, ignoreCase: Boolean = false, limit: Int = 0): Sequence<String> {
+    val strings = delimiters.asList()
+    return splitRanges(limit) { start -> findAnyOf(strings, start, ignoreCase)?.let { it.first to it.second.length } }
+}
 
 fun CharSequence.splitToSequence(vararg delimiters: Char, ignoreCase: Boolean = false, limit: Int = 0): Sequence<String> =
-    split(*delimiters, ignoreCase = ignoreCase, limit = limit).asSequence()
+    splitRanges(limit) { start ->
+        val found = indexOfAny(delimiters, start, ignoreCase)
+        if (found < 0) null else found to 1
+    }
+
+private fun CharSequence.splitRanges(limit: Int, findDelimiter: (Int) -> Pair<Int, Int>?): Sequence<String> {
+    require(limit >= 0) { "Limit must be non-negative, but was $limit" }
+    val ranges = Sequence {
+        var start = 0
+        var searchFrom = 0
+        var emitted = 0
+        StepIterator<IntRange> { step ->
+            if (searchFrom < 0) {
+                step.finish()
+            } else {
+                val end = length
+                emitted++
+                val match = if ((limit > 0 && emitted >= limit) || searchFrom > end) null else findDelimiter(searchFrom)
+                if (match == null) {
+                    step.emit(start until end)
+                    searchFrom = -1
+                } else {
+                    val (index, size) = match
+                    step.emit(start until index)
+                    start = index + size
+                    searchFrom = if (size == 0) start + 1 else start
+                }
+            }
+        }
+    }
+    return ranges.map { substring(it) }
+}
 `;
