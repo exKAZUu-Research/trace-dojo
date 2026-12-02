@@ -50,6 +50,15 @@ function dropValue(ctx: NativeContext, value: Value, type: Type): void {
 
 /** `Rc`'s functions, which `Arc`'s share: both hold a `SharedBox`, as threads here run one at a time. */
 const SHARED_POINTER_NATIVES: Record<string, Native> = {
+  'Rc<str>::from': ([text], ctx) => {
+    ctx.interp.dropper.activate();
+    return new SharedBox(textOf(deref(text)));
+  },
+  // The slice a `Vec` holds, without its spare capacity, as `Rc<[T]>`'s.
+  'Rc<[_]>::from': ([items], ctx) => {
+    ctx.interp.dropper.activate();
+    return new SharedBox(exactCapacity([...(deref(items) as Value[])]));
+  },
   'Rc<_>::new': ([value], ctx) => {
     ctx.interp.dropper.activate();
     return new SharedBox(value);
@@ -134,15 +143,6 @@ define(Object.fromEntries(
 ));
 
 define({
-  'Rc<str>::from': ([text], ctx) => {
-    ctx.interp.dropper.activate();
-    return new SharedBox(textOf(deref(text)));
-  },
-  // The slice a `Vec` holds, without its spare capacity, as `Rc<[T]>`'s.
-  'Rc<[_]>::from': ([items], ctx) => {
-    ctx.interp.dropper.activate();
-    return new SharedBox(exactCapacity([...(deref(items) as Value[])]));
-  },
   'Weak<_>::new': () => new WeakRef(undefined),
   'Weak<_>::upgrade': ([weak], ctx) => {
     const { box } = deref(weak) as WeakRef;

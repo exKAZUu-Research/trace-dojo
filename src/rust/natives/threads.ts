@@ -1,4 +1,3 @@
-import { exactCapacity } from '../capacity';
 import { isProgramPanic, type Runtime, UnsupportedAtRun } from '../runtime';
 import {
   BorrowGuard,
@@ -9,9 +8,7 @@ import {
   EnumValue,
   IterValue,
   MAX_DURATION,
-  SharedBox,
   StructValue,
-  textOf,
   type ThreadHandle,
   UNIT_VALUE,
   type Value,
@@ -126,14 +123,15 @@ function lock(ctx: NativeContext, target: CellBox, mutable: boolean): Value {
     if (others.some((holder) => threads.waitsFor(holder, current))) {
       deadlock(ctx, 'デッドロックしました（ロックを持っているスレッドが、このスレッドを待っています）。');
     }
+    // A guard this thread holds is never let go while it waits, whatever other threads hold.
+    if (target.holders.includes(current)) {
+      deadlock(ctx, 'デッドロックしました（このスレッドが持っているロックを、もう一度取ろうとしています）。');
+    }
     if (others.length > 0) {
       throw new UnsupportedAtRun(
         '途中で待っているスレッドが持つロックを待つことは、この採点環境では使えません。',
         ctx.span
       );
-    }
-    if (target.holders.includes(current)) {
-      deadlock(ctx, 'デッドロックしました（このスレッドが持っているロックを、もう一度取ろうとしています）。');
     }
     deadlock(ctx, 'デッドロックしました（ロックを持っているスレッドが、このスレッドを待っています）。');
   }
@@ -385,15 +383,6 @@ define({
   'std::thread::current': (_args, ctx) => scheduler(ctx).running.at(-1) ?? 1,
   'Thread::id': ([thread], ctx) => threadId(ctx, Number(deref(thread))),
   'Thread::name': ([thread], ctx) => (deref(thread) === 1 ? some(ctx, 'main') : none(ctx)),
-  'Arc<str>::from': ([text], ctx) => {
-    ctx.interp.dropper.activate();
-    return new SharedBox(textOf(deref(text)));
-  },
-  // The slice a `Vec` holds, without its spare capacity, as `Arc<[T]>`'s.
-  'Arc<[_]>::from': ([items], ctx) => {
-    ctx.interp.dropper.activate();
-    return new SharedBox(exactCapacity([...(deref(items) as Value[])]));
-  },
   'Mutex<_>::new': ([value], ctx) => {
     ctx.interp.dropper.activate();
     return new CellBox(value);
