@@ -7,7 +7,7 @@ import {
   traitBoundTypes,
   writtenAliasArguments,
 } from './boundLifetimes';
-import { compileError } from './items';
+import { compileError, type Module } from './items';
 import { borrowsSelf, childTypes, type FnDef, shallow, type TraitRef, type Type } from './types';
 
 /**
@@ -222,8 +222,24 @@ function checkStoredTrait(trait: TraitRef, span: Span, declared: string[], what:
   if (trait.fnSig) for (const part of [...trait.fnSig.params, trait.fnSig.ret]) checkNamedLifetimes(part, span, known);
 }
 
+// The public arity differs for these wrappers whose modeled storage omits borrow lifetimes.
+const STD_STORED_LIFETIMES: Readonly<Record<string, number>> = {
+  'std::fmt::Formatter': 1,
+  'std::fmt::DebugStruct': 2,
+  'std::fmt::DebugTuple': 2,
+  'std::fmt::DebugList': 2,
+  'std::fmt::DebugSet': 2,
+  'std::fmt::DebugMap': 2,
+  'std::io::StdinLock': 1,
+  'std::io::StdoutLock': 1,
+  'std::io::StderrLock': 1,
+  'std::thread::Scope': 2,
+};
+
 function checkAdtLifetimes(t: Extract<Type, { kind: 'adt' }>, span: Span, declared: string[], what: string): void {
-  const expected = t.def.lifetimeParams?.length ?? 0;
+  const module = t.def.module as Module | undefined;
+  const publicCount = module?.isStd ? STD_STORED_LIFETIMES[`${module.path}::${t.def.name}`] : undefined;
+  const expected = publicCount ?? t.def.lifetimeParams?.length ?? 0;
   const lifetimes = t.lifetimes ?? [];
   // IterImpl also models owning iterators, which have no borrow lifetime at all.
   if (t.def.builtin === 'Iter' && lifetimes.length === 0) return;

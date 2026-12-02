@@ -11709,6 +11709,33 @@ test('stored standard types require their declared borrow lifetimes', () => {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'declared\n' });
 });
 
+test('stored standard wrappers use their public Rust lifetime arity', () => {
+  const imports = 'use std::{fmt::{DebugList, Formatter}, io::{StderrLock, StdinLock, StdoutLock}, thread::Scope};';
+  const program = rustMain(
+    'println!("declared");',
+    `${imports}
+    struct Stored<'a, 'b: 'a> {
+        formatter: Formatter<'a>,
+        builder: DebugList<'a, 'b>,
+        input: StdinLock<'static>,
+        output: StdoutLock<'static>,
+        error: StderrLock<'static>,
+        scope: Scope<'a, 'b>,
+    }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'declared\n' });
+  for (const declaration of [
+    "struct Stored<'a> { scope: Scope<'a> }",
+    'struct Stored { input: StdinLock }',
+    "struct Stored<'a> { builder: DebugList<'a> }",
+  ]) {
+    expect(executeProgram('rust', rustMain('', `${imports} ${declaration}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+});
+
 test('an existing task context keeps its waker lifetime when moved or borrowed', () => {
   const imports = `use std::task::{Context, Waker}; struct Wrapper<'a>(Context<'a>);`;
   const program = rustMain(
