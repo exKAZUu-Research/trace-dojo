@@ -222,8 +222,10 @@ defineFunction(
     if (callback === null) throw new UnsupportedFeatureError('ファイルを読み込む既定のオートローダー（spl_autoload）');
     const loaders = rt().autoloaders;
     if (loaders.some((loader) => sameCallable(loader, callback))) return true;
-    if (args[2] === true) loaders.unshift(callback);
-    else loaders.push(callback);
+    if (args[2] === true) {
+      loaders.unshift(callback);
+      for (const position of rt().autoloadPositions) position.index++;
+    } else loaders.push(callback);
     return true;
   }
 );
@@ -233,6 +235,7 @@ defineFunction('spl_autoload_unregister(callable $callback): bool', ({ args }) =
   const index = runtime.autoloaders.findIndex((loader) => sameCallable(loader, args[0]));
   if (index === -1) return false;
   const [removed] = runtime.autoloaders.splice(index, 1);
+  for (const position of runtime.autoloadPositions) if (index <= position.index) position.index--;
   runtime.releaseCallResult(removed);
   return true;
 });

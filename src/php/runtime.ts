@@ -536,6 +536,7 @@ export class Runtime {
 
   /** The autoloaders `spl_autoload_register` registered, in the order PHP calls them. */
   readonly autoloaders: Value[] = [];
+  readonly autoloadPositions = new Set<{ index: number }>();
 
   /** The functions `register_tick_function` registered, which `declare(ticks=N)` calls. */
   readonly tickFunctions: { callback: Value; args: Value[]; calling?: boolean }[] = [];

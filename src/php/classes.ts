@@ -101,10 +101,11 @@ export function autoloadClass(name: string): PhpClass | undefined {
   const key = lower(plain);
   if (runtime.autoloaders.length === 0 || autoloading.has(key)) return undefined;
   autoloading.add(key);
+  const position = { index: 0 };
+  runtime.autoloadPositions.add(position);
   try {
-    // An autoloader may register or unregister others, which PHP's loop then reaches or skips.
-    for (let index = 0; index < runtime.autoloaders.length; index++) {
-      const loader = runtime.autoloaders[index];
+    for (; position.index < runtime.autoloaders.length; position.index++) {
+      const loader = runtime.autoloaders[position.index];
       consumeInvokedResult(
         () => callValue(loader, [{ v: plain }], runtime.row),
         () => {}
@@ -114,6 +115,7 @@ export function autoloadClass(name: string): PhpClass | undefined {
     }
     return undefined;
   } finally {
+    runtime.autoloadPositions.delete(position);
     autoloading.delete(key);
   }
 }
