@@ -1406,6 +1406,15 @@ fun main() {
     kind: 'executed',
     stdout: 'A00\ntrue\n',
   });
+  for (const declaration of [
+    'actual class Marker actual constructor()',
+    'class Host\nactual typealias Marker = Host',
+  ]) {
+    const mismatched = jvm.replace('actual annotation class Marker actual constructor()', declaration);
+    expect(executeProgram('kotlin', mismatched, { kotlinSources: { common: [common] } })).toMatchObject({
+      kind: 'compileError',
+    });
+  }
 });
 
 test('initializes additional Kotlin source files on first top-level access', () => {

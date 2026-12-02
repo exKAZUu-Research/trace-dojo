@@ -102,6 +102,7 @@ function matchClass(
     !actual ||
     (!implicitlyActual && !resolver.isActual(actual)) ||
     type.cls.kind !== declaration.classKind ||
+    type.cls.isAnnotation !== declaration.modifiers.keywords.has('annotation') ||
     !matchesVisibility(visibilityOfKeywords(declaration.modifiers.keywords), actual.visibility) ||
     !matchesModality(declaration.modifiers, type.cls, declaration.classKind === 'interface') ||
     (declaration.isFunInterface && !type.cls.isFunInterface) ||
