@@ -244,14 +244,10 @@ export class GeneratorState {
   }
 
   private finish(returned?: { v: Value }, failure?: unknown): void {
-    const previous = [this.key, this.value];
     this.markFinished();
     this.returned = returned;
-    this.key = null;
-    this.value = null;
     nativeOwnershipChanged(this.object);
     releaseGeneratorFrame(this.frame, failure);
-    rt().release(previous);
   }
 }
 
