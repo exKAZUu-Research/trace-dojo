@@ -45,13 +45,16 @@ export class Coroutine {
 
   /** Runs the body from its start, in the frame of the call that made the coroutine, until it first suspends. */
   start(): void {
+    let next: Coroutine | undefined;
     try {
-      this.continueWith(this.runUntilSuspended(false));
+      next = this.runUntilSuspended(false);
     } catch (error) {
       // An exception the call that makes the coroutine throws destroys the coroutine, as clang++ does.
       if (error instanceof CppException) this.destroy();
       throw error;
     }
+    // An exception from a coroutine this one transfers control to leaves this one suspended.
+    this.continueWith(next);
   }
 
   resume(row: number, caller: Frame): void {
