@@ -1138,7 +1138,11 @@ function cloneExpression(e: Extract<Expr, { k: 'clone' }>): Value {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Keeps the ordered PHP cases together because each branch shares the same dispatch state.
-export function cloneObject(original: PhpObject, withValue?: Value): PhpObject {
+export function cloneObject(
+  original: PhpObject,
+  withValue?: Value,
+  prepareInternal?: (copy: PhpObject) => void
+): PhpObject {
   if (original.isResource)
     throwError('TypeError', 'clone(): Argument #1 ($object) must be of type object, resource given');
   if (!original.cls.isCloneable)
@@ -1146,7 +1150,7 @@ export function cloneObject(original: PhpObject, withValue?: Value): PhpObject {
   const runtime = rt();
   const scope = runtime.frame.scope;
   const cloneMethod = original.cls.findMethod('__clone');
-  if (cloneMethod && !canCall(cloneMethod, scope)) {
+  if (cloneMethod && !prepareInternal && !canCall(cloneMethod, scope)) {
     throwError(
       'Error',
       `Call to ${cloneMethod.visibility} method ${original.cls.name}::__clone() from ${scope ? `scope ${scope.name}` : 'global scope'}`
@@ -1154,7 +1158,7 @@ export function cloneObject(original: PhpObject, withValue?: Value): PhpObject {
   }
   const copy = runtime.newObject(original.cls);
   runtime.frame.temporaries.push(copy);
-  cloneObjectContents(original, copy);
+  cloneObjectContents(original, copy, prepareInternal);
   if (original.turtle) runtime.attachTurtle(copy, runtime.world.clone(original.turtle));
   copy.cloning = true;
   try {
@@ -1186,7 +1190,12 @@ export function cloneObject(original: PhpObject, withValue?: Value): PhpObject {
   return copy;
 }
 
-function cloneObjectContents(original: PhpObject, copy: PhpObject): void {
+function cloneObjectContents(original: PhpObject, copy: PhpObject, prepareInternal?: (copy: PhpObject) => void): void {
+  if (prepareInternal) {
+    copyCloneProperties(original, copy);
+    prepareInternal(copy);
+    return;
+  }
   const internal = original.internal as { cloneWithDefaults?: (copy: PhpObject) => unknown } | undefined;
   if (typeof internal?.cloneWithDefaults === 'function') {
     classesModule.initializeObjectProperties(copy);

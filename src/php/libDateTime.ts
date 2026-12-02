@@ -394,7 +394,9 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
       setMoment(thisObj, moment);
       return thisObj;
     }
-    const copy = cloneObject(thisObj);
+    const copy = cloneObject(thisObj, undefined, (object) => {
+      object.internal = new DateState();
+    });
     setMoment(copy, moment);
     return copy;
   };
