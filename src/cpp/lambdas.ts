@@ -172,7 +172,9 @@ class LambdaCaptures implements CaptureLookup {
     const scopes: Set<string>[] = [];
     const visit = (node: Syntax, parent: Syntax | undefined): void => {
       if (node.type === 'identifier') {
-        if (!scopes.some((scope) => scope.has(node.text))) this.lookup(node.text);
+        // `S::x` names a member of S or of a namespace, never a variable of the enclosing scopes.
+        if (parent?.type !== 'qualified_identifier' && !scopes.some((scope) => scope.has(node.text)))
+          this.lookup(node.text);
         return;
       }
       if (node.type === 'lambda_capture_initializer') {
