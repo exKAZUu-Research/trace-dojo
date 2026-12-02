@@ -330,7 +330,20 @@ function taggedLayout(def: AdtDef, variants: Layout[][], explicitSize?: number):
     align = Math.max(align, ...fields.map((field) => field.align));
   }
   const tagValues = 2n ** BigInt(8 * tagSize);
-  return { size: alignUp(size, align), align, niche: { size: tagSize, available: tagValues - (max - min + 1n) } };
+  const available = unusedTagRange(def, tagValues, min, max);
+  return { size: alignUp(size, align), align, niche: { size: tagSize, available } };
+}
+
+function unusedTagRange(def: AdtDef, tagValues: bigint, min: bigint, max: bigint): bigint {
+  const span = max - min + 1n;
+  let largest = tagValues - span;
+  if (largest >= span - BigInt(def.variants.length)) return largest;
+  const sorted = def.variants.map((v) => v.discriminant).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (let i = 1; i < sorted.length; i++) {
+    const gap = sorted[i] - sorted[i - 1] - 1n;
+    if (gap > largest) largest = gap;
+  }
+  return largest;
 }
 
 function fitsInt(min: bigint, max: bigint, bytes: number): boolean {
