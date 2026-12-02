@@ -998,6 +998,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const objectRun = this.objectOf(object);
       return {
         type: field.type.to,
+        memberType: field.type,
         isLvalue: true,
         memberConstant: object.isThis && isArithmetic(field.type.to) ? (members) => members.get(field) : undefined,
         row,
@@ -1012,6 +1013,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const { run, temporaryBinding } = object;
       return {
         type,
+        memberType: field.type,
         bitFieldPromotion,
         isBitField,
         isLvalue: true,
@@ -1029,6 +1031,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const materialized = this.temporaryLocation(object);
     return {
       type,
+      memberType: field.type,
       bitFieldPromotion,
       isBitField,
       isLvalue: true,
@@ -2714,7 +2717,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         if (entity.kind === 'staticField') return entity.field.type;
       }
       const expr = this.compileExpression(operand);
-      if (operand.type === 'field_expression' && expr.description !== undefined) return expr.type;
+      if (operand.type === 'field_expression' && expr.memberType) return expr.memberType;
       if (expr.functions) {
         const [fn, ...others] = expr.functions.candidates;
         if (others.length > 0) return this.error(operand.row, `${expr.functions.name} はオーバーロードされています。`);

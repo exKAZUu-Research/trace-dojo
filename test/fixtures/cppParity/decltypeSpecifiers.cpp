@@ -26,4 +26,8 @@ int main() {
   parenthesized = 50;
   copy = 60;
   std::cout << v[0] << " " << n << "\n";
+  const P cp{5, 1.5};
+  decltype(cp.x) member = cp.x;
+  member = 8;
+  std::cout << member << "\n";
 }

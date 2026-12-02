@@ -88,6 +88,8 @@ export interface Expr extends ConstantValue {
   braced?: Syntax;
   /** The member an expression names, for messages such as "assigning to a const member". */
   description?: string;
+  /** The type a data member that a member access names was declared with, which `decltype` gives (C++20 [dcl.type.decltype]). */
+  memberType?: Type;
   /**
    * Locates a temporary or its subobject and optionally retains its owner for a reference's lifetime.
    */
