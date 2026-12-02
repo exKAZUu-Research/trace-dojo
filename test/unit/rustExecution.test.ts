@@ -10803,6 +10803,11 @@ impl<T> PartialEq for Record<T> {
 }`
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true true\n' });
+  const mismatch = program.replace('a == b', 'a == 1i32');
+  expect(executeProgram('rust', mismatch)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('型をそろえてください') })],
+  });
   const pathComparison = rustMain('assert!(PathBuf::new() == PathBuf::new());', 'use std::path::PathBuf;');
   expect(executeProgram('rust', pathComparison)).toMatchObject({
     kind: 'compileError',

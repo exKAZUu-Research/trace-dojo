@@ -807,15 +807,18 @@ export function unsupportedStdHint(type: Type, trait: string): string | undefine
 /** The std type in `type`, at any depth, that this environment does not compare, if it holds one. */
 export function uncomparedStdType(type: Type): string | undefined {
   // One held in what compares its parts (`Vec<PathBuf>`, `[&CStr; 1]`) is not compared either.
-  return heldStdType(type, UNCOMPARED_STD_TYPES);
+  return heldStdType(type, UNCOMPARED_STD_TYPES, false);
 }
 
 /** The name of a std type among `builtins` that `type` holds at any depth (`Option<Metadata>`, `&Scope`), if any. */
-function heldStdType(type: Type, builtins: ReadonlySet<string>): string | undefined {
+function heldStdType(type: Type, builtins: ReadonlySet<string>, includeUserTypeArgs = true): string | undefined {
   const t = normalize(shallow(type));
-  if (t.kind === 'adt' && builtins.has(t.def.builtin ?? '')) return t.def.name;
+  if (t.kind === 'adt') {
+    if (builtins.has(t.def.builtin ?? '')) return t.def.name;
+    if (!t.def.builtin && !includeUserTypeArgs) return undefined;
+  }
   for (const part of childTypes(t)) {
-    const name = heldStdType(part, builtins);
+    const name = heldStdType(part, builtins, includeUserTypeArgs);
     if (name) return name;
   }
   return undefined;
