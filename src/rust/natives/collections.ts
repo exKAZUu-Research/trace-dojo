@@ -422,7 +422,13 @@ function entryValue(entry: Value): EntryValue {
   return deref(entry) as EntryValue;
 }
 
-function orInsertWith(ctx: NativeContext, entry: EntryValue, make: () => Value, given?: Value): Value {
+function orInsertWith(
+  ctx: NativeContext,
+  entry: EntryValue,
+  make: () => Value,
+  panicDiscards: number[],
+  given?: Value
+): Value {
   let existing = entry.map.entries.get(entry.lookup);
   if (existing) {
     // An occupied entry keeps the map's value, so a value given goes now.
@@ -434,10 +440,7 @@ function orInsertWith(ctx: NativeContext, entry: EntryValue, make: () => Value, 
       entry.map.entries.set(entry.lookup, existing);
       entry.ownsKey = false;
     } catch (error) {
-      if (isProgramPanic(error)) {
-        ctx.runtime.noteLeaving(error);
-        entry.releaseKey((key) => discard(ctx, key, ctx.typeArgs[0]));
-      }
+      if (isProgramPanic(error)) ctx.discardedArgs = panicDiscards;
       throw error;
     }
   }
@@ -445,13 +448,13 @@ function orInsertWith(ctx: NativeContext, entry: EntryValue, make: () => Value, 
 }
 
 const entryNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
-  or_insert: ([self, value], ctx) => orInsertWith(ctx, entryValue(self), () => value, value),
-  or_insert_with: ([self, f], ctx) => orInsertWith(ctx, entryValue(self), () => call(ctx, f, [])),
+  or_insert: ([self, value], ctx) => orInsertWith(ctx, entryValue(self), () => value, [0], value),
+  or_insert_with: ([self, f], ctx) => orInsertWith(ctx, entryValue(self), () => call(ctx, f, []), [1, 0]),
   or_insert_with_key: ([self, f], ctx) => {
     const entry = entryValue(self);
-    return orInsertWith(ctx, entry, () => call(ctx, f, [entry.key]));
+    return orInsertWith(ctx, entry, () => call(ctx, f, [entry.key]), [1, 0]);
   },
-  or_default: ([self], ctx) => orInsertWith(ctx, entryValue(self), () => defaultValue(ctx, ctx.typeArgs[1])),
+  or_default: ([self], ctx) => orInsertWith(ctx, entryValue(self), () => defaultValue(ctx, ctx.typeArgs[1]), [0]),
   and_modify: ([self, f], ctx) => {
     const entry = entryValue(self);
     const existing = entry.map.entries.get(entry.lookup);

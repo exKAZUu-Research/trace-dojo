@@ -11073,6 +11073,23 @@ test('iterating an owned Result drops its error when conversion starts', () => {
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('a panicking vacant entry callback drops its captures before the entry key', () => {
+  const program = rustMain(
+    `    let _ = std::thread::spawn(|| {
+        let mut map = std::collections::BTreeMap::<Key, i32>::new();
+        let probe = Probe;
+        map.entry(Key(1)).or_insert_with(move || { let _keep = &probe; panic!("callback"); });
+    }).join();`,
+    `#[derive(PartialEq, Eq, PartialOrd, Ord)] struct Key(i32);
+impl Drop for Key { fn drop(&mut self) { println!("key"); } }
+struct Probe;
+impl Drop for Probe { fn drop(&mut self) { println!("probe"); } }`
+  );
+  for (const source of [program, program.replace('or_insert_with(move ||', 'or_insert_with_key(move |_|')]) {
+    expect(executeProgram('rust', source)).toMatchObject({ kind: 'executed', stdout: 'probe\nkey\n' });
+  }
+});
+
 test('a folding iterator drops its accumulator once when fetching or folding panics', () => {
   const program = rustMain(
     `    let _ = std::thread::spawn(|| {
