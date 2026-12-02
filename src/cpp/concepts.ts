@@ -1,3 +1,4 @@
+import { isBaseAccessible } from './access';
 import type { Compiler } from './compiler';
 import { implicitConversion } from './conversions';
 import { UnsupportedFeatureError } from './errors';
@@ -25,7 +26,7 @@ function namedField(node: Syntax, name: string): Syntax {
 /** The concepts of `<concepts>` the interpreter evaluates, by their name in `std`. */
 const LIBRARY_CONCEPTS: Record<string, (compiler: Compiler, args: Type[], row: number) => boolean> = {
   same_as: (_, [a, b]) => sameType(a, b),
-  derived_from: (_, [a, b]) => unqualified(a).kind === 'class' && unqualified(b).kind === 'class' && isDerived(a, b),
+  derived_from: (_, [a, b]) => isPubliclyDerived(a, b),
   convertible_to: (compiler, [a, b], row) => convertible(compiler, a, b, row),
   integral: (_, [a]) => a.kind === 'int' && !a.enumeration,
   signed_integral: (_, [a]) => a.kind === 'int' && !a.enumeration && isSigned(a) && a.name !== 'bool',
@@ -57,10 +58,15 @@ const LIBRARY_CONCEPTS: Record<string, (compiler: Compiler, args: Type[], row: n
         ),
 };
 
-function isDerived(a: Type, b: Type): boolean {
+function isPubliclyDerived(a: Type, b: Type): boolean {
   const from = unqualified(a);
   const to = unqualified(b);
-  return from.kind === 'class' && to.kind === 'class' && from.cls.isDerivedFrom(to.cls);
+  return (
+    from.kind === 'class' &&
+    to.kind === 'class' &&
+    from.cls.isDerivedFrom(to.cls) &&
+    isBaseAccessible(from.cls, to.cls, undefined)
+  );
 }
 
 function value(type: Type, row: number): Expr {
