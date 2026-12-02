@@ -216,6 +216,11 @@ class NestingLimitError extends Error {
   }
 }
 
+interface Delimiter {
+  token: string;
+  row: number;
+}
+
 interface LineTokens {
   delimiterError?: SourceDiagnostic;
   lastToken: string;
@@ -288,7 +293,7 @@ class Scanner {
   readLogicalLine(): LineTokens {
     this.bracketLevel = 0;
     const tokens: LineTokens = { lastToken: '', end: this.index, endRow: this.row, hasColon: false };
-    const delimiters: { token: string; row: number }[] = [];
+    const delimiters: Delimiter[] = [];
     while (!this.done) {
       const ch = this.peek() as string;
       if (ch === '\n') {
@@ -300,16 +305,7 @@ class Scanner {
       if (this.skipStringLiteral()) {
         tokens.lastToken = 'string';
       } else {
-        if ('([{'.includes(ch)) {
-          delimiters.push({ token: ch, row: this.row });
-          this.openBracket();
-        }
-        if (')]}'.includes(ch)) {
-          const opener = delimiters.pop();
-          if (opener && '([{'.indexOf(opener.token) !== ')]}'.indexOf(ch))
-            tokens.delimiterError ??= { row: this.row, message: `「${ch}」は「${opener.token}」に対応していません。` };
-          this.bracketLevel = Math.max(0, this.bracketLevel - 1);
-        }
+        this.trackDelimiter(ch, delimiters, tokens);
         if (ch === ':' && delimiters.length === 0 && this.peek(1) !== '=') tokens.hasColon = true;
         this.index++;
         tokens.lastToken = ch;
@@ -320,6 +316,19 @@ class Scanner {
     const unclosed = delimiters.at(-1);
     if (unclosed) tokens.delimiterError ??= { row: unclosed.row, message: '括弧が閉じていません。' };
     return tokens;
+  }
+
+  private trackDelimiter(ch: string, delimiters: Delimiter[], tokens: LineTokens): void {
+    if ('([{'.includes(ch)) {
+      delimiters.push({ token: ch, row: this.row });
+      this.openBracket();
+    }
+    if (')]}'.includes(ch)) {
+      const opener = delimiters.pop();
+      if (opener && '([{'.indexOf(opener.token) !== ')]}'.indexOf(ch))
+        tokens.delimiterError ??= { row: this.row, message: `「${ch}」は「${opener.token}」に対応していません。` };
+      this.bracketLevel = Math.max(0, this.bracketLevel - 1);
+    }
   }
 
   private openBracket(): void {
