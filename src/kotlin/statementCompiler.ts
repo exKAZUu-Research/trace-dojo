@@ -285,13 +285,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
     // A suspend function's `when (v)` tests a variable holding `v`, whose tests smart-cast `v` as kotlinc's do.
     if (isHiddenSubject(name)) variable.subjectKey = initializer.stableKey;
     const write = this.variableAccess(context, variable).write;
-    return this.withStep(
-      row,
-      (frame) => {
-        write(frame, value(frame));
-      },
-      initializer.isCreation === true
-    );
+    const initialize: Exec = (frame) => write(frame, value(frame));
+    return name.startsWith('\0') ? initialize : this.withStep(row, initialize, initializer.isCreation === true);
   }
 
   /** The type of a variable declared without one, which `null` alone cannot give. */

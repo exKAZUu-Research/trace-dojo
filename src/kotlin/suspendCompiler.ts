@@ -323,10 +323,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
         this.flow.maybeAssigned.add(variable);
         const { write } = this.variableAccess(context, variable);
         const convert = this.reprConverter(value.repr, reprOf(this.core, type));
-        return function* (frame) {
+        return this.withSuspendWriteStep(statement.row, variable.name, value, function* (frame) {
           write(frame, convert(frame, yield* value.gen(frame)));
           return UNIT;
-        };
+        });
       }
       case 'assignment': {
         const variable = statement.target.kind === 'name' ? this.findVariable(scope, statement.target.name) : undefined;
@@ -335,10 +335,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
         this.recordAssignment(context, variable, statement.row);
         const { write } = this.variableAccess(context, variable);
         const convert = this.reprConverter(value.repr, reprOf(this.core, variable.type));
-        return function* (frame) {
+        return this.withSuspendWriteStep(statement.row, variable.name, value, function* (frame) {
           write(frame, convert(frame, yield* value.gen(frame)));
           return UNIT;
-        };
+        });
       }
       case 'while':
       case 'doWhile': {
@@ -364,6 +364,18 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.unsupportedSuspension(statement.row);
       }
     }
+  }
+
+  private withSuspendWriteStep(row: number, name: string, value: SuspendValue, run: Gen): Gen {
+    const traceRow = this.recordsSteps && !this.file.isLibrary && !name.startsWith('\0') ? row : undefined;
+    return function* (frame) {
+      frame.runtime.spend();
+      const { steps } = frame.runtime;
+      const mark = steps.statementMark();
+      const result = yield* run(frame);
+      if (traceRow !== undefined) steps.completeStatement(traceRow, value.isCreation === true, mark);
+      return result;
+    };
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
@@ -662,6 +674,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       type: compiled.type,
       repr: compiled.repr,
       integerLiteral: compiled.integerLiteral,
+      isCreation: compiled.isCreation,
     };
   }
 
@@ -833,6 +846,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return {
       type: expected,
       repr: reprOf(this.core, expected),
+      isCreation: value.isCreation,
       *gen(frame) {
         const evaluated = yield* value.gen(frame);
         return result.run(frame, evaluated, () => convert(frame));
@@ -953,6 +967,7 @@ interface SuspendValue {
   type: KType;
   repr: Compiled['repr'];
   integerLiteral?: Compiled['integerLiteral'];
+  isCreation?: boolean;
 }
 
 /** The parts of an expression whose value no later code can change: constants, and the code a lambda or reference is. */

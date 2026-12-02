@@ -500,3 +500,17 @@ test('cyclic reference arrays remain inspectable and do not interrupt execution'
     entries: { 0: { kind: 'array', entries: { 0: { kind: 'value', value: null } } } },
   });
 });
+
+test('shows writes on their source lines after suspending calls return', () => {
+  const program = `suspend fun readValue(): Int { println("read"); return 2 }
+suspend fun main() {
+    var value = readValue()
+    value = value + readValue()
+    println(value)
+}`;
+  const traces = traceProgram('kotlin', program, program).traceItems;
+  expect(traces.filter(({ line }) => line === 3 || line === 4).map(({ line, vars }) => [line, vars.value])).toEqual([
+    [3, 2],
+    [4, 4],
+  ]);
+});
