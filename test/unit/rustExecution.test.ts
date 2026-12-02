@@ -13665,6 +13665,26 @@ test('byte-oriented Rust writers can copy a UTF-8 character in separate writes',
   }
 });
 
+test('byte-oriented Rust overwrites can split an existing UTF-8 scalar', () => {
+  const program = rustMain(
+    `let mut first = OpenOptions::new().write(true).open("first.txt").unwrap();
+     first.write_all(b"a").unwrap();
+     println!("{} {:?}", std::fs::metadata("first.txt").unwrap().len(), std::fs::read("first.txt").unwrap());
+     first.write_all(b"b").unwrap();
+     let mut second = OpenOptions::new().read(true).write(true).open("second.txt").unwrap();
+     let mut byte = [0];
+     assert_eq!(second.read(&mut byte).unwrap(), 1);
+     second.write_all(&[0xaa]).unwrap();
+     println!("{}", std::fs::read_to_string("second.txt").unwrap());`,
+    'use std::{fs::OpenOptions, io::{Read, Write}};'
+  );
+  expect(executeProgram('rust', program, { files: { 'first.txt': 'é', 'second.txt': 'é' } })).toMatchObject({
+    kind: 'executed',
+    stdout: '2 [97, 169]\nê\n',
+    finalFiles: { 'first.txt': 'ab', 'second.txt': 'ê' },
+  });
+});
+
 test('an unfinished Rust file write receives a diagnostic when collecting the result', () => {
   const program = rustMain(
     'let mut file = std::fs::File::create("out.txt").unwrap(); file.write_all(&[0xc3]).unwrap();',

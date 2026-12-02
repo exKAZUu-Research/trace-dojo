@@ -588,11 +588,10 @@ define({
   // The length of a file's bytes; a directory's, which depends on the platform, is given as 0.
   'std::fs::metadata': ([path], ctx) =>
     attempt(ctx, () => {
-      const { files } = ctx.runtime.io;
       const name = fileSystemPath(path);
-      const file = files.kindOf(name) !== 'directory';
-      const len = file ? BigInt(new TextEncoder().encode(files.readFile(name)).length) : 0n;
-      return new StructValue(ctx.interp.program.adtDef('Metadata'), [len, file]);
+      const stat = ctx.runtime.io.files.stat(name, 'propagate');
+      if (!stat) throw new FileSystemError('ENOENT', name);
+      return new StructValue(ctx.interp.program.adtDef('Metadata'), [BigInt(stat.byteLength), stat.kind === 'file']);
     }),
   'Metadata::len': ([self]) => (deref(self) as StructValue).fields[0],
   'Metadata::is_file': ([self]) => (deref(self) as StructValue).fields[1],
@@ -649,13 +648,8 @@ export function writeToStream(
 ): Value | undefined {
   const { writer } = stream(target);
   if (!writer) return badDescriptor(program);
-  try {
-    const bytes = typeof data === 'string' ? fileEncoder.encode(data) : data;
-    writer.writeUtf8Chunk(bytes, () => rejectNonUtf8Write(span));
-  } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
-    rejectNonUtf8Write(span);
-  }
+  const bytes = typeof data === 'string' ? fileEncoder.encode(data) : data;
+  writer.writeRawBytes(bytes, () => rejectNonUtf8Write(span));
   return undefined;
 }
 
