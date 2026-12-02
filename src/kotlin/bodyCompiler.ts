@@ -60,15 +60,19 @@ export function restartingOnTailCalls(run: Eval, hiddenEnd: number): Eval {
       try {
         return run(frame);
       } catch (error) {
-        if (!(error instanceof TailCallSignal) || error.frame !== frame) throw error;
-        const hidden = frame.locals.slice(error.args.length, hiddenEnd);
-        frame.locals.fill(UNASSIGNED);
-        for (const [index, value] of error.args.entries()) frame.locals[index] = value;
-        for (const [index, value] of hidden.entries()) frame.locals[error.args.length + index] = value;
-        frame.runtime.spend();
+        restartTailCall(frame, error, hiddenEnd);
       }
     }
   };
+}
+
+export function restartTailCall(frame: Frame, error: unknown, hiddenEnd: number): void {
+  if (!(error instanceof TailCallSignal) || error.frame !== frame) throw error;
+  const hidden = frame.locals.slice(error.args.length, hiddenEnd);
+  frame.locals.fill(UNASSIGNED);
+  for (const [index, value] of error.args.entries()) frame.locals[index] = value;
+  for (const [index, value] of hidden.entries()) frame.locals[error.args.length + index] = value;
+  frame.runtime.spend();
 }
 
 /** Compiles the bodies of functions, the accessors and initializers of properties, and the initializers of classes and objects. */
@@ -245,8 +249,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       );
       Object.defineProperty(context, 'returnTarget', { value: context });
       context.label = symbol.name;
-      // A suspend function's calls of itself stay calls, as its body runs as a coroutine's steps.
-      if (symbol.isTailrec && decl.body && !symbol.isSuspend)
+      if (symbol.isTailrec && decl.body)
         context.tailrec = { symbol, calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)) };
       context.info.isAtomic = symbol.isAtomic;
       let base = this.withOuterReceivers(entry.scope, entry.cls?.symbol, context);
@@ -304,7 +307,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       }
       if (symbol.isSuspend) {
         context.isSuspend = true;
-        this.compileSuspendFunction(entry, scope, context, defaults);
+        this.compileSuspendFunction(entry, scope, context, defaults, hiddenEnd);
         entry.state = 'done';
         return;
       }
@@ -371,7 +374,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     entry: FunctionEntry,
     scope: Scope,
     context: FunctionContext,
-    defaults: (Eval | undefined)[]
+    defaults: (Eval | undefined)[],
+    hiddenEnd: number
   ): void;
 
   /**

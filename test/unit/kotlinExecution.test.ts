@@ -6950,7 +6950,7 @@ test.each([
   ],
   [
     'a suspend function',
-    'tailrec suspend fun loop(n: Int): Int = if (n == 0) 0 else loop(n - 1)\nsuspend fun main() { println(loop(3)) }',
+    'tailrec suspend fun loop(n: Int): Int = if (n == 0) 0 else loop(n - 1)\nsuspend fun main() { println(loop(1000)) }',
     '0\n',
   ],
 ])('runs a tailrec %s', (_kind, source, stdout) => {

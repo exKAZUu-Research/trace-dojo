@@ -1,5 +1,6 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
 import type { Block, Expression, FunctionDecl, LambdaExpression, Statement } from './ast';
+import { restartTailCall } from './bodyCompiler';
 import {
   type Compiled,
   convertRepr,
@@ -67,10 +68,12 @@ export abstract class SuspendCompiler extends LocalCompiler {
     entry: FunctionEntry,
     scope: Scope,
     context: FunctionContext,
-    defaults: (Eval | undefined)[]
+    defaults: (Eval | undefined)[],
+    hiddenEnd: number
   ): void {
     const { decl, symbol } = entry;
     const run = withDefaults(defaults, this.compileSuspendBody(scope, context, decl, symbol));
+    const body = context.tailrec ? restartSuspendTailCalls(run, hiddenEnd) : run;
     const { info } = context;
     const local = this.localCapture(symbol.owner, context);
     const none: unknown[] = [];
@@ -79,7 +82,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         captured: none,
         enclosing: undefined,
       };
-      return caller.runtime.callSuspend(info, caller, captured, receiver, args, callRow, run, enclosing);
+      return caller.runtime.callSuspend(info, caller, captured, receiver, args, callRow, body, enclosing);
     };
     symbol.invoke = suspendOnly(symbol.name);
   }
@@ -104,9 +107,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
       this.flow.assigned.add(variable);
       return variable;
     });
+    const hiddenEnd = context.info.slotCount;
     const defaults = this.compileParameterDefaults(decl.params, symbol.params, variables, scope, context);
     symbol.invoke = suspendOnly(symbol.name);
-    return withDefaults(defaults, this.compileSuspendBody(scope, context, decl, symbol));
+    const body = withDefaults(defaults, this.compileSuspendBody(scope, context, decl, symbol));
+    return context.tailrec ? restartSuspendTailCalls(body, hiddenEnd) : body;
   }
 
   /** A suspend function's body, which returns its value as the function's result representation. */
@@ -664,7 +669,15 @@ export abstract class SuspendCompiler extends LocalCompiler {
       : expression;
     const hoistScope = new Scope(scope, context);
     const prior = this.compileSuspendStatements(hoistScope, context, before, true);
-    const compiled = this.compileExpression(hoistScope, context, rewritten, expected);
+    const tailrec = context.tailrec;
+    if (rewritten !== expression && tailrec?.calls.has(expression))
+      context.tailrec = { ...tailrec, calls: new Set([...tailrec.calls, rewritten]) };
+    let compiled: Compiled;
+    try {
+      compiled = this.compileExpression(hoistScope, context, rewritten, expected);
+    } finally {
+      context.tailrec = tailrec;
+    }
     const evaluate = compiled.eval;
     return {
       *gen(frame) {
@@ -1002,6 +1015,18 @@ function suspendScopeOf(context: FunctionContext): ClassSymbol | undefined {
     if (!current.isLambda || !current.inlineLambda) return undefined;
   }
   return undefined;
+}
+
+function restartSuspendTailCalls(run: Gen, hiddenEnd: number): Gen {
+  return function* (frame) {
+    for (;;) {
+      try {
+        return yield* run(frame);
+      } catch (error) {
+        restartTailCall(frame, error, hiddenEnd);
+      }
+    }
+  };
 }
 
 /** Fills the defaults of the arguments a call leaves out before a function's body runs. */

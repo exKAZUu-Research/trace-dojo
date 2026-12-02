@@ -679,7 +679,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (decl.returnType) symbol.returnType = this.resolveType(functionScope, decl.returnType);
     else if (decl.body?.kind !== 'expression') symbol.returnType = this.unitType;
     if (!decl.body) this.error(decl.row, `関数 ${decl.name} に本体を書いてください。`);
-    if (symbol.isTailrec && decl.body && !symbol.isSuspend)
+    if (symbol.isTailrec && decl.body)
       functionContext.tailrec = {
         symbol,
         calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)),
