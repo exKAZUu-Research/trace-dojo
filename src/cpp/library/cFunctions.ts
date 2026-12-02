@@ -515,7 +515,7 @@ function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, str
       return stream.isOpen ? new Ptr(new Box(stream), 0) : NULL_PTR;
     })
   );
-  add(native('fclose', [streamType], INT, ([file]) => (fileOf(file).closeFile() ? 0 : -1)));
+  add(native('fclose', [streamType], INT, ([file]) => (fileOf(library, file).closeFile() ? 0 : -1)));
   add(
     native('feof', [streamType], INT, ([file], { frame }) =>
       (writtenFileOf(file) ?? library.inputStream(file as Ptr, frame)).state & IO_STATE.eofbit ? 1 : 0
@@ -580,7 +580,9 @@ function textOf(pointer: unknown, frame: Frame): string {
 }
 
 /** The stream of a file `fopen` opened. */
-function fileOf(pointer: unknown): StreamValue {
+function fileOf(library: Library, pointer: unknown): StreamValue {
+  if ((['stdin', 'stdout', 'stderr'] as const).some((name) => (pointer as Ptr).store === library.fileStore(name)))
+    throw new CppRuntimeError('custom', unsupportedMessage('fclose で標準入出力を閉じること'));
   const file = pointer instanceof Ptr && pointer.store instanceof Box ? pointer.store.value : undefined;
   if (!(file instanceof StreamValue)) throw new CppRuntimeError('custom', 'fopen で開いたファイルではありません。');
   return file;
