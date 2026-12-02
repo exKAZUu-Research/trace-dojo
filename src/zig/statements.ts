@@ -4854,8 +4854,9 @@ function breakValues(
   return values;
 }
 
+/** The expression inside parentheses and `nosuspend`, which pass the value and its destination through unchanged. */
 function unwrapParens(expression: Expression): Expression {
-  return expression.kind === 'paren' ? unwrapParens(expression.operand) : expression;
+  return expression.kind === 'paren' || expression.kind === 'nosuspend' ? unwrapParens(expression.operand) : expression;
 }
 
 function compoundOperandType(type: Type, operator: string): Type | undefined {
