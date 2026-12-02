@@ -750,7 +750,8 @@ function periodIterator(owner: PhpObject, exposed: boolean): PhpObject {
         const date = dates.at(position);
         if (!date) return;
         period.current = date;
-        return newDateObject(period.startClass, { ...date });
+        const immutable = period.startClass.isSubclassOf(classNamed('DateTimeImmutable'));
+        return newDateObject(classNamed(immutable ? 'DateTimeImmutable' : 'DateTime'), { ...date });
       },
     },
     exposed
