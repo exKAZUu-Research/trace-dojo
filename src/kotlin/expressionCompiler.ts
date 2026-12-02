@@ -2117,6 +2117,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const receiverArgumentType = !receiverEval && receiverSyntax !== 'invoke' ? type.receiver : undefined;
       this.checkRestrictedSuspension(context, row, [receiverBinding], receiverArgumentType);
     }
+    if (suspends) this.noteSuspendCall(context);
     const invoke = (frame: Frame, value: Value): Value => {
       const fn = value as KObject;
       const { temporaries } = frame;
@@ -2388,7 +2389,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (expected?.isSuspend) return this.compileSuspendLambda(scope, context, lambda, expected);
     // An inline function runs its lambda in place, so the lambda may suspend the coroutine that calls the function.
     if (isInline && expected && allowsSuspendCalls(context)) {
-      const suspending = this.compileSuspendingInlineLambda(scope, context, lambda, expected);
+      const suspending = this.compileSuspendingInlineLambda(scope, context, lambda, expected, invokesExactlyOnce);
       if (suspending) return suspending;
     }
     const lambdaContext = new FunctionContext(
@@ -2611,7 +2612,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     scope: Scope,
     context: FunctionContext,
     lambda: LambdaExpression,
-    expected: FunctionType
+    expected: FunctionType,
+    invokesExactlyOnce: boolean
   ): Compiled | undefined;
 
   /** `::x.isInitialized` and `this::x.isInitialized`, which tell whether a `lateinit` property has a value. */

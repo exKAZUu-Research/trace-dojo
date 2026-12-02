@@ -2,6 +2,38 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('keeps an inline Kotlin lambda synchronous when its resolved invoke is ordinary', () => {
+  const source = `suspend fun main() {
+    run {
+        val callback = { println("called") }
+        callback.invoke()
+        return
+    }
+    println("unreachable")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'called\n' });
+});
+
+test('resolves a suspend invoke declared inside an inline Kotlin lambda', () => {
+  const source = `suspend fun main() {
+    val result = run {
+        val callback: suspend () -> Int = { println("called"); 4 }
+        callback.invoke()
+    }
+    println(result)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'called\n4\n' });
+});
+
+test.each([
+  'if (true) { tick(); return 1 }',
+  'if (!false) { tick(); return 1 }',
+  'when { true -> { tick(); return 1 } }',
+])('requires an explicit return after a Kotlin suspend branch in %s', (branch) => {
+  const source = `suspend fun tick() {}\nsuspend fun value(): Int { ${branch} }\nfun main() {}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
 test('preserves constructor spreads in Kotlin enum entries and superclass calls', () => {
   const source = `enum class Entry {
     SUM(*intArrayOf(1, 2));

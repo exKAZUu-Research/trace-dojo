@@ -311,6 +311,8 @@ export abstract class CallCompiler extends CompilerCore {
 
   protected abstract finishCall(call: ResolvedCall, receiver: Compiled | undefined, row: number): Compiled;
 
+  protected abstract noteSuspendCall(context: FunctionContext): void;
+
   protected abstract compileInvoke(
     scope: Scope,
     context: FunctionContext,
@@ -486,6 +488,7 @@ export abstract class CallCompiler extends CompilerCore {
       const dispatch = candidate.dispatch instanceof ReceiverSymbol ? candidate.dispatch : undefined;
       this.checkRestrictedSuspension(context, row, [receiverOf(candidate)?.thisOf, dispatch]);
     }
+    if (candidate.symbol.isSuspend) this.noteSuspendCall(context);
     return this.completeCall(scope, context, chosen, args, compiledArgs, expected, row);
   }
 

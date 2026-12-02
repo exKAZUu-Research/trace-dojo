@@ -252,12 +252,43 @@ export abstract class SuspendCompiler extends LocalCompiler {
     scope: Scope,
     context: FunctionContext,
     lambda: LambdaExpression,
-    expected: FunctionType
+    expected: FunctionType,
+    invokesExactlyOnce: boolean
   ): Compiled | undefined {
-    if (!this.mayYield(scope, lambda.statements)) return undefined;
+    if (this.inlineSuspendProbe || !this.mayYield(scope, lambda.statements)) return undefined;
+    let suspends = false;
+    this.probeApplicability(
+      context,
+      (probe) => {
+        const observation = { context: probe, suspends: false };
+        this.inlineSuspendProbe = observation;
+        try {
+          this.compileLambda(scope, probe, lambda, expected, true, invokesExactlyOnce);
+        } finally {
+          suspends = observation.suspends;
+          this.inlineSuspendProbe = undefined;
+        }
+      },
+      true
+    );
+    if (!suspends) return undefined;
     const compiled = this.compileSuspendLambda(scope, context, lambda, { ...expected, isSuspend: true }, true);
     // Its type is the inline function's parameter type, which calls resolve against.
     return { ...compiled, type: { ...(compiled.type as FunctionType), isSuspend: undefined }, suspending: true };
+  }
+
+  private inlineSuspendProbe: { context: FunctionContext; suspends: boolean } | undefined;
+
+  protected noteSuspendCall(context: FunctionContext): void {
+    const observation = this.inlineSuspendProbe;
+    if (!observation) return;
+    for (let current: FunctionContext | undefined = context; current; current = current.parent) {
+      if (current === observation.context) {
+        observation.suspends = true;
+        return;
+      }
+      if (!current.inlineLambda || current.isProbeRoot) return;
+    }
   }
 
   /** The class of a sequence builder's scope that a suspend context's receiver is, which restricts its suspend calls. */
@@ -398,7 +429,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const bodyScope = new Scope(scope, context);
     const tests: { exit?: Flow } = {};
     const compileTest = (testScope: Scope): Gen => {
-      const tested = this.compileSuspendCondition(testScope, context, statement.condition);
+      const tested = this.compileSuspendCondition(testScope, context, statement.condition, true);
       tests.exit = tested.whenFalse;
       this.flow = tested.whenTrue;
       return tested.gen;
@@ -438,16 +469,22 @@ export abstract class SuspendCompiler extends LocalCompiler {
 
   // Expressions.
 
-  private compileSuspendCondition(scope: Scope, context: FunctionContext, expression: Expression): SuspendCondition {
+  private compileSuspendCondition(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Expression,
+    usesConstantReachability = false
+  ): SuspendCondition {
     if (!this.mayYield(scope, expression)) {
       const tested = this.compileCondition(scope, context, expression);
       const whenTrue = this.withNarrowing(this.flow, tested.whenTrue);
       const whenFalse = this.withNarrowing(this.flow, tested.whenFalse);
-      whenTrue.isDead ||= tested.compiled.constant === false;
-      whenFalse.isDead ||= tested.compiled.constant === true;
+      whenTrue.isDead ||= usesConstantReachability && tested.compiled.constant === false;
+      whenFalse.isDead ||= usesConstantReachability && tested.compiled.constant === true;
       return { gen: synchronous(tested.compiled.eval), whenTrue, whenFalse };
     }
-    if (expression.kind === 'parenthesized') return this.compileSuspendCondition(scope, context, expression.expression);
+    if (expression.kind === 'parenthesized')
+      return this.compileSuspendCondition(scope, context, expression.expression, usesConstantReachability);
     if (
       expression.kind === 'prefix' &&
       expression.operator === '!' &&
@@ -456,7 +493,12 @@ export abstract class SuspendCompiler extends LocalCompiler {
         this.core.boolean
       )
     ) {
-      const { gen, whenTrue, whenFalse } = this.compileSuspendCondition(scope, context, expression.operand);
+      const { gen, whenTrue, whenFalse } = this.compileSuspendCondition(
+        scope,
+        context,
+        expression.operand,
+        usesConstantReachability
+      );
       return {
         *gen(frame) {
           return !(yield* gen(frame));
@@ -466,10 +508,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
       };
     }
     if (isShortCircuit(expression)) {
-      const left = this.compileSuspendCondition(scope, context, expression.left);
+      const left = this.compileSuspendCondition(scope, context, expression.left, usesConstantReachability);
       const isAnd = expression.operator === '&&';
       this.flow = isAnd ? left.whenTrue : left.whenFalse;
-      const right = this.compileSuspendCondition(scope, context, expression.right);
+      const right = this.compileSuspendCondition(scope, context, expression.right, usesConstantReachability);
       return {
         *gen(frame) {
           const result = (yield* left.gen(frame)) as boolean;
