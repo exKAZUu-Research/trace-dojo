@@ -1712,7 +1712,9 @@ export class Compiler extends CoroutineCompiler {
     if (!specifier) return false;
     const condition = specifier.children[0];
     if (!condition) return true;
-    const value = this.constantValueOf(this.compileExpression(condition));
+    const value = this.constantValueOf(
+      this.withParameterNames(fieldOf(declarator, 'parameters'), () => this.compileExpression(condition))
+    );
     if (value === undefined) this.error(condition.row, 'noexcept(...) の条件は定数式でなければなりません。');
     return Number(value) !== 0;
   }
@@ -3588,7 +3590,7 @@ export class Compiler extends CoroutineCompiler {
       // A function template's trailing requires-clause sees the function's parameters (`requires (sizeof(a) > 1)`).
       const written = info.node && fieldOf(info.node, 'declarator');
       const declarator = written && functionDeclarator(written);
-      return this.withRequiresParameters(declarator && fieldOf(declarator, 'parameters'), () =>
+      return this.withParameterNames(declarator && fieldOf(declarator, 'parameters'), () =>
         constraints.every((constraint) => evaluateConstraint(this, constraint))
       );
     });
@@ -3610,8 +3612,11 @@ export class Compiler extends CoroutineCompiler {
     return this.inTemplate(template, bindings, run);
   }
 
-  /** Runs `run` where a requires expression's parameters are declared. */
-  withRequiresParameters<T>(list: Syntax | undefined, run: () => T): T {
+  /**
+   * Runs `run` where a parameter list's names are declared, as a requires expression, a trailing requires-clause and a
+   * noexcept-specifier see them.
+   */
+  withParameterNames<T>(list: Syntax | undefined, run: () => T): T {
     let result: T | undefined;
     this.withNames((declare) => {
       if (list) this.declareParameterNames(list, declare);

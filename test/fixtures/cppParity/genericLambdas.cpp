@@ -67,4 +67,7 @@ int main() {
   std::cout << CallableWith<decltype(integral), double> << CallableWith<decltype(leading), double>
             << CallableWith<decltype(integral), int> << CallableWith<decltype(floating), int> << floating(2.5)
             << noexcept(quiet(1)) << noexcept(floating(1.5)) << "\n";
+  auto plusOne = [](auto x) noexcept(noexcept(x + 1)) { return x + 1; };
+  auto wide = [](const auto& x) noexcept(sizeof(x) < 8) { return sizeof(x); };
+  std::cout << plusOne(1) << noexcept(plusOne(1)) << wide(1) << noexcept(wide(1)) << noexcept(wide(1.0)) << "\n";
 }

@@ -284,7 +284,7 @@ export function evaluateConstraint(compiler: Compiler, node: Syntax): boolean {
 export function requirementsHold(compiler: Compiler, node: Syntax): boolean {
   const parameters = fieldOf(node, 'parameters');
   const requirements = fieldOf(node, 'requirements')?.children ?? [];
-  return compiler.withRequiresParameters(parameters, () =>
+  return compiler.withParameterNames(parameters, () =>
     requirements.every((requirement) => requirementHolds(compiler, requirement))
   );
 }
