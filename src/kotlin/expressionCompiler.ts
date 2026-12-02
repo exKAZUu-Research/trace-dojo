@@ -1425,20 +1425,24 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   private companionLevels(scope: Scope, name: string, row: number): CallLevel[] {
-    const levels: CallLevel[] = [];
+    return this.implicitSingletons(scope).flatMap((holder) => {
+      const receiver: Compiled = {
+        type: holder.type,
+        repr: 'ref',
+        eval: this.objectInstance(holder),
+      };
+      return this.memberCallLevels(scope, receiver, name, row);
+    });
+  }
+
+  private implicitSingletons(scope: Scope): ClassSymbol[] {
+    const holders = new Set<ClassSymbol>();
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (let cls = current.staticClass; cls; cls = cls.outer) {
-        for (const holder of staticHolders(cls)) {
-          const receiver: Compiled = {
-            type: holder.type,
-            repr: 'ref',
-            eval: this.objectInstance(holder),
-          };
-          levels.push(...this.memberCallLevels(scope, receiver, name, row));
-        }
+        for (const holder of staticHolders(cls)) holders.add(holder);
       }
     }
-    return levels;
+    return [...holders];
   }
 
   /** @param constructors A class's constructors, which join the functions of the class's own level as one overload set. */
@@ -1674,7 +1678,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     const local = this.extensionFunctionCandidates(this.localFunctions(scope, name), receiver.type);
     if (local.length > 0) levels.push({ candidates: local, receiver });
-    for (const dispatch of this.receiversOf(scope)) {
+    for (const dispatch of [...this.receiversOf(scope), ...this.implicitSingletons(scope)]) {
       const candidates = this.memberExtensionCandidates(dispatch, name, receiver.type);
       if (candidates.length > 0) levels.push({ candidates, receiver });
     }
@@ -1694,8 +1698,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** The member extensions an implicit receiver's class declares for a receiver of the type, as `with(b) { 3.f() }` calls. */
-  private memberExtensionCandidates(dispatch: ReceiverSymbol, name: string, receiverType: KType): Candidate[] {
-    return this.memberCandidates(this.receiverTypeOf(dispatch), name)
+  private memberExtensionCandidates(
+    dispatch: ReceiverSymbol | ClassSymbol,
+    name: string,
+    receiverType: KType
+  ): Candidate[] {
+    const dispatchType = dispatch instanceof ReceiverSymbol ? this.receiverTypeOf(dispatch) : dispatch.type;
+    return this.memberCandidates(dispatchType, name)
       .filter(({ symbol, substitution }) => {
         const declared = symbol.extensionReceiver && substitute(symbol.extensionReceiver, substitution);
         return declared !== undefined && matchExtensionReceiver(symbol.typeParameters, declared, receiverType);

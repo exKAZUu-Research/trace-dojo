@@ -16,7 +16,7 @@ import {
   FunctionContext,
   isBareCallExpression,
   nullableReceiverMessage,
-  type ReceiverSymbol,
+  ReceiverSymbol,
   reprOf,
   type Scope,
   typeMismatchMessage,
@@ -92,7 +92,7 @@ export interface Candidate {
   /** The receiver's static type, for a member or an extension. */
   receiverType: KType | undefined;
   /** For an extension declared in a class, the implicit receiver that is the class's instance the call passes. */
-  dispatch?: ReceiverSymbol;
+  dispatch?: ReceiverSymbol | ClassSymbol;
 }
 
 interface DeclaredCallLevel {
@@ -487,7 +487,8 @@ export abstract class CallCompiler extends CompilerCore {
     if (candidate.symbol.isSuspend && !this.file.isLibrary) {
       if (!allowsSuspendCalls(context))
         this.error(row, `suspend 関数 ${candidate.symbol.name} は、suspend 関数かコルーチンの中でだけ呼べます。`);
-      this.checkRestrictedSuspension(context, row, [receiverOf(candidate)?.thisOf, candidate.dispatch]);
+      const dispatch = candidate.dispatch instanceof ReceiverSymbol ? candidate.dispatch : undefined;
+      this.checkRestrictedSuspension(context, row, [receiverOf(candidate)?.thisOf, dispatch]);
     }
     return this.completeCall(scope, context, chosen, args, compiledArgs, expected, row);
   }
@@ -1361,7 +1362,11 @@ export abstract class CallCompiler extends CompilerCore {
       const argument = this.contextArgument(scope, context, type, row);
       return convertRepr(argument.eval, argument.repr, reprOf(this.core, type));
     });
-    const dispatchEval = candidate.dispatch && this.receiverAccess(context, candidate.dispatch);
+    const { dispatch } = candidate;
+    const dispatchEval =
+      dispatch instanceof ReceiverSymbol
+        ? this.receiverAccess(context, dispatch)
+        : dispatch && this.objectInstance(dispatch);
     this.useLocalEnv(
       context,
       symbol.localEnv ?? (candidate.kind === 'constructor' ? symbol.owner?.localEnv : undefined)

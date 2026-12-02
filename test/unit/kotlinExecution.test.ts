@@ -7590,6 +7590,20 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('calls companion member extensions from the class and its nested scopes', () => {
+  const source = `class Example {
+    companion object {
+        private val factor = 4
+        fun Int.scale(): Int = this * factor
+        fun base(): Int = factor
+    }
+    class Nested { fun compute(): Int = 3.scale() }
+    fun compute(): Int = 2.scale() + base()
+}
+fun main() { println(listOf(Example().compute(), Example.Nested().compute(), with(Example) { 5.scale() })) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[12, 12, 20]\n' });
+});
+
 test('follows the owning inner instance to outer receivers in member extensions', () => {
   const source = `class Outer(val factor: Int) {
     inner class Middle(val add: Int) {
