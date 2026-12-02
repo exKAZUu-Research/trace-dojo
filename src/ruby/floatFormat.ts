@@ -1,17 +1,8 @@
+import { exactParts } from '../interpreter/floatFormat';
+
 /** The exact decimal value of a finite double's magnitude, as `digits / 10 ** scale`. */
 export function exactDecimal(value: number): { digits: bigint; scale: number } {
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, Math.abs(value));
-  const bits = view.getBigUint64(0);
-  const exponentBits = Number((bits >> 52n) & 0x7_ffn);
-  let mantissa = bits & 0xf_ff_ff_ff_ff_ff_ffn;
-  let exponent: number;
-  if (exponentBits === 0) {
-    exponent = -1074;
-  } else {
-    mantissa |= 1n << 52n;
-    exponent = exponentBits - 1075;
-  }
+  const { mantissa, exponent } = exactParts(value);
   if (exponent >= 0) return { digits: mantissa << BigInt(exponent), scale: 0 };
   return { digits: mantissa * 5n ** BigInt(-exponent), scale: -exponent };
 }

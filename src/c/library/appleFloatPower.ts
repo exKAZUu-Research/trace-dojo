@@ -1,4 +1,4 @@
-import { fma } from './binaryFloat';
+import { fma } from '../../interpreter/binaryFloat';
 import { FLOAT_POWER_EXP, FLOAT_POWER_LOG } from './floatPowerTables';
 
 export function appleFloatPower(x: number, y: number): number {

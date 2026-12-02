@@ -1,3 +1,4 @@
+import { exactDecimal, exactParts } from '../interpreter/floatFormat';
 import { currentRuntime } from './native';
 
 /** A finite non-negative number as significant decimal digits and the position of the decimal point. */
@@ -64,7 +65,7 @@ export function formatFloat(value: number, format: string, precision: number, bi
       }
     }
   } else {
-    const exact = exactDecimal(magnitude);
+    const exact = magnitude === 0 ? { digits: '', point: 0 } : exactDecimal(magnitude);
     switch (format) {
       case 'e':
       case 'E': {
@@ -150,32 +151,6 @@ function parseDecimal(exponential: string): Decimal {
   return { digits, point: Number(exponent) + 1 };
 }
 
-/** The exact decimal expansion of a finite non-negative double. */
-// code-gauge-allow duplicateLines -- Numeric conversions preserve their reference language's zero representation and coefficient normalization.
-function exactDecimal(value: number): Decimal {
-  if (value === 0) return { digits: '', point: 0 };
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, value);
-  const bits = view.getBigUint64(0);
-  const biased = Number(bits >> 52n);
-  let mantissa = bits & ((1n << 52n) - 1n);
-  let exponent = biased - 1075;
-  if (biased === 0) exponent = -1074;
-  else mantissa |= 1n << 52n;
-  let text: string;
-  let point: number;
-  if (exponent >= 0) {
-    text = (mantissa << BigInt(exponent)).toString();
-    point = text.length;
-  } else {
-    text = (mantissa * 5n ** BigInt(-exponent)).toString();
-    point = text.length + exponent;
-  }
-  const trimmed = text.replace(/0+$/, '');
-  const leading = trimmed.length - trimmed.replace(/^0+/, '').length;
-  return { digits: trimmed.slice(leading), point: point - leading };
-}
-
 /** Rounds to `count` significant digits, halves to even, dropping trailing zeros. */
 function roundDecimal({ digits, point }: Decimal, count: number): Decimal {
   if (digits === '' || count >= digits.length) return { digits, point };
@@ -206,12 +181,7 @@ function binaryExponent(value: number, bitSize: 32 | 64): string {
     const exponent = (biased === 0 ? 1 : biased) - 127 - 23;
     return `${mantissa}p${exponent >= 0 ? '+' : ''}${exponent}`;
   }
-  view.setFloat64(0, value);
-  const bits = view.getBigUint64(0);
-  const biased = Number(bits >> 52n) & 0x7_ff;
-  let mantissa = bits & ((1n << 52n) - 1n);
-  if (biased !== 0) mantissa |= 1n << 52n;
-  const exponent = (biased === 0 ? 1 : biased) - 1023 - 52;
+  const { mantissa, exponent } = exactParts(value);
   return `${mantissa}p${exponent >= 0 ? '+' : ''}${exponent}`;
 }
 

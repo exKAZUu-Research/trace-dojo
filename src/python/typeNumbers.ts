@@ -1,3 +1,4 @@
+import { exactDecimal } from '../interpreter/floatFormat';
 import { bytesLikeData, latin1Text } from './bytesValues';
 import { complexRepr, newComplex } from './complexNumbers';
 import { pyRepr } from './conversions';
@@ -6,7 +7,6 @@ import { formatComplex } from './formatComplex';
 import { frexp, hashFloat, hashInt } from './hashing';
 import { argument, checkArgs } from './nativeArgs';
 import {
-  exactDecimal,
   fixedText,
   floatRepr,
   floatToInt,

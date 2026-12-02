@@ -1,5 +1,5 @@
+import { fma } from '../../interpreter/binaryFloat';
 import type { Entity } from '../entities';
-import { fma } from '../fma';
 import { definePackage, fn, nativeFunction } from '../native';
 import { BASIC, type Type } from '../types';
 import { Complex, type Value } from '../values';

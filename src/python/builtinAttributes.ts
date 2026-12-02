@@ -1,3 +1,4 @@
+import { scaleToFloat } from '../interpreter/binaryFloat';
 import { implicitlyWrapped } from './annotations';
 import { defineAttribute } from './attributeDescriptors';
 import { builtinTextSignature } from './builtinDocs';
@@ -8,7 +9,7 @@ import { defineNew } from './instances';
 import { exactSliceBounds } from './items';
 import { defineProperty } from './modules/numberSupport';
 import { namespaceDict } from './namespaces';
-import { exactBinary, scaleToFloat, toIndex } from './numbers';
+import { exactBinary, toIndex } from './numbers';
 import { bindValue, callValue, getAttribute, isTruthy, setAttribute } from './objects';
 import { binaryOp, compareOp } from './operators';
 import { currentRuntime } from './runtimeContext';

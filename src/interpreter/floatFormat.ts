@@ -3,7 +3,7 @@
  * requested digits using macOS rounding rules.
  */
 
-/** The exact value of a finite non-negative double as `mantissa * 2^exponent`. */
+/** The exact magnitude of a finite double as `mantissa * 2^exponent`. */
 export function exactParts(value: number): { mantissa: bigint; exponent: number } {
   const view = new DataView(new ArrayBuffer(8));
   view.setFloat64(0, value);
@@ -15,24 +15,16 @@ export function exactParts(value: number): { mantissa: bigint; exponent: number 
     : { mantissa: fraction | (1n << 52n), exponent: biased - 1075 };
 }
 
-/** The exact decimal digits of a finite positive double, and the power of ten of the first digit. */
-// code-gauge-allow duplicateLines -- Numeric conversions preserve their reference language's zero representation and coefficient normalization.
-function exactDigits(value: number): { digits: string; exponent: number } {
+/**
+ * The exact decimal digits of a finite double's magnitude without leading or trailing zeros ("0" for zero), and where
+ * the decimal point goes: the value is 0.digits × 10^point.
+ */
+export function exactDecimal(value: number): { digits: string; point: number } {
+  if (value === 0) return { digits: '0', point: 1 };
   const { mantissa, exponent } = exactParts(value);
-  let digits: string;
-  let pointPosition: number;
-  if (exponent >= 0) {
-    digits = (mantissa << BigInt(exponent)).toString();
-    pointPosition = digits.length;
-  } else {
-    // mantissa / 2^k = mantissa * 5^k / 10^k
-    const scaled = mantissa * 5n ** BigInt(-exponent);
-    digits = scaled.toString();
-    pointPosition = digits.length + exponent;
-  }
-  const stripped = digits.replace(/^0+/, '');
-  const leadingZeros = digits.length - stripped.length;
-  return { digits: stripped.replace(/0+$/, '') || '0', exponent: pointPosition - leadingZeros - 1 };
+  // mantissa / 2^k = mantissa * 5^k / 10^k
+  const text = (exponent >= 0 ? mantissa << BigInt(exponent) : mantissa * 5n ** BigInt(-exponent)).toString();
+  return { digits: text.replace(/0+$/, ''), point: exponent >= 0 ? text.length : text.length + exponent };
 }
 
 /**
@@ -59,7 +51,8 @@ function roundDigits(digits: string, count: number): { digits: string; carried: 
 /** `%.<precision>f` of a finite non-negative double, without its sign. */
 export function formatFixed(value: number, precision: number): string {
   if (value === 0) return precision > 0 ? `0.${'0'.repeat(precision)}` : '0';
-  const { digits, exponent } = exactDigits(value);
+  const { digits, point } = exactDecimal(value);
+  const exponent = point - 1;
   // The number of digits kept: those before the point plus `precision` after it.
   const count = exponent + 1 + precision;
   let integerPart: string;
@@ -86,9 +79,9 @@ export function formatFixed(value: number, precision: number): string {
 /** The digits and exponent of a finite non-negative double rounded to `significant` digits, as `%e` shows it. */
 function scientificParts(value: number, significant: number): { digits: string; exponent: number } {
   if (value === 0) return { digits: '0'.repeat(significant), exponent: 0 };
-  const { digits, exponent } = exactDigits(value);
+  const { digits, point } = exactDecimal(value);
   const { digits: rounded, carried } = roundDigits(digits, significant);
-  return { digits: carried ? rounded.slice(0, significant) : rounded, exponent: exponent + (carried ? 1 : 0) };
+  return { digits: carried ? rounded.slice(0, significant) : rounded, exponent: point - (carried ? 0 : 1) };
 }
 
 function exponentText(exponent: number): string {

@@ -1,3 +1,5 @@
+import { roundBinary } from '../interpreter/binaryFloat';
+import { exactParts } from '../interpreter/floatFormat';
 import { bindValue, callValue, lookupSpecial } from './objects';
 import { currentRuntime } from './runtimeContext';
 import { iterStr, stripNumberSpace } from './strings';
@@ -206,40 +208,9 @@ export function trueDivideInt(a: bigint, b: bigint): number {
   const absB = b < 0n ? -b : b;
   if (absA <= limit && absB <= limit) return Number(a) / Number(b);
   const negative = a < 0n !== b < 0n;
-  // Scales the quotient to 55 or more significant bits, then lets the conversion of an exact ratio round it.
-  const shift = BigInt(absB.toString(2).length - absA.toString(2).length + 55);
-  const numerator = shift > 0n ? absA << shift : absA;
-  const denominator = shift < 0n ? absB << -shift : absB;
-  let quotient = numerator / denominator;
-  // A sticky bit keeps an inexact quotient from rounding as if it were exact.
-  if (numerator % denominator !== 0n) quotient |= 1n;
-  const exponent = -Number(shift);
-  const result = scaleByPowerOfTwo(quotient, exponent);
+  const result = roundBinary(absA, absB, 0);
   if (!Number.isFinite(result)) throw pyError('OverflowError', 'integer division result too large for a float');
   return negative ? -result : result;
-}
-
-/** Computes `mantissa * 2 ** exponent` rounded once to the nearest float, halves to even, handling subnormals. */
-export function scaleToFloat(mantissa: bigint, exponent: number): number {
-  if (mantissa < 0n) return -scaleToFloat(-mantissa, exponent);
-  if (mantissa === 0n) return 0;
-  return scaleByPowerOfTwo(mantissa, exponent);
-}
-
-function scaleByPowerOfTwo(mantissa: bigint, exponent: number): number {
-  const bits = mantissa.toString(2).length;
-  const lowestBit = Math.max(bits + exponent - 53, -1074);
-  const drop = lowestBit - exponent;
-  let value = mantissa;
-  if (drop > 0) {
-    const bigDrop = BigInt(drop);
-    const half = 1n << (bigDrop - 1n);
-    const remainder = value & ((1n << bigDrop) - 1n);
-    value >>= bigDrop;
-    if (remainder > half || (remainder === half && (value & 1n) === 1n)) value += 1n;
-    return Number(value) * 2 ** lowestBit;
-  }
-  return Number(value) * 2 ** exponent;
 }
 
 // Formatting --------------------------------------------------------------------------------------------------------
@@ -252,35 +223,9 @@ export interface Decimal {
   point: number;
 }
 
-/** The exact decimal expansion of a finite double's magnitude. */
-// code-gauge-allow duplicateLines -- Numeric conversions preserve their reference language's zero representation and coefficient normalization.
-export function exactDecimal(value: number): Decimal {
-  const magnitude = Math.abs(value);
-  if (magnitude === 0) return { digits: '0', point: 1 };
-  const { mantissa, exponent } = exactBinary(magnitude);
-  let text: string;
-  let point: number;
-  if (exponent >= 0) {
-    text = (mantissa << BigInt(exponent)).toString();
-    point = text.length;
-  } else {
-    text = (mantissa * 5n ** BigInt(-exponent)).toString();
-    point = text.length + exponent;
-  }
-  const stripped = text.replace(/0+$/, '');
-  const leading = stripped.length - stripped.replace(/^0+/, '').length;
-  return { digits: stripped.slice(leading) || '0', point: point - leading };
-}
-
 /** A finite double as an exact integer mantissa times a power of two. */
 export function exactBinary(value: number): { mantissa: bigint; exponent: number } {
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, Math.abs(value));
-  const bits = view.getBigUint64(0);
-  const biased = Number(bits >> 52n);
-  let mantissa = bits & ((1n << 52n) - 1n);
-  if (biased !== 0) mantissa |= 1n << 52n;
-  const exponent = biased === 0 ? -1074 : biased - 1075;
+  const { mantissa, exponent } = exactParts(value);
   return { mantissa: value < 0 ? -mantissa : mantissa, exponent };
 }
 
