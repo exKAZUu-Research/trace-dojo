@@ -118,7 +118,8 @@ defineFunction(
   'file_put_contents(string $filename, mixed $data, int $flags = 0, $context = null): int|false',
   ({ args }) => {
     const flags = args[2] === undefined ? 0n : (args[2] as bigint);
-    const data = contentsOf(args[1]);
+    // PHP reads the data only once the destination has opened, so a failed open leaves a source stream unread.
+    let data: string | undefined;
     const locked = (flags & 2n) !== 0n;
     const append = (flags & 8n) !== 0n;
     if (locked && /^php:\/\//i.test(s(args[0]))) {
@@ -136,6 +137,7 @@ defineFunction(
             return false;
           }
           if (locked && !append) stream.truncate(0);
+          data ??= contentsOf(args[1]);
           if (data !== '') stream.write(data);
           return BigInt(data.length);
         } finally {
@@ -143,6 +145,7 @@ defineFunction(
         }
       },
       () => {
+        data = contentsOf(args[1]);
         fileText(data);
       }
     );
