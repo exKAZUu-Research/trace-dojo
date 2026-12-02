@@ -498,12 +498,9 @@ export abstract class AnnotationCompiler extends BodyCompiler {
 }
 
 function isUnsupportedSuppression({ value, isSpread, name }: Argument): boolean {
+  if (isSpread || name !== undefined || value.kind !== 'string') return true;
   return (
-    isSpread ||
-    name !== undefined ||
-    value.kind !== 'string' ||
-    value.parts.some((part) => typeof part !== 'string') ||
-    value.parts.join('') === 'DEPRECATION_ERROR'
+    !value.parts.every((part) => typeof part === 'string') || value.parts.join('').toLowerCase() === 'deprecation_error'
   );
 }
 

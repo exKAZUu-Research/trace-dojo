@@ -380,6 +380,8 @@ test.each([
 
 test.each([
   '@Suppress("DEPRECATION_ERROR") fun main() {}',
+  '@Suppress("deprecation_error") fun main() {}',
+  '@Suppress("Deprecation_Error") fun main() {}',
   'const val IGNORE = "DEPRECATION_ERROR"\n@Suppress(IGNORE) fun main() {}',
   '@Suppress("DEPRECATION_" + "ERROR") fun main() {}',
   '@Suppress(*arrayOf("DEPRECATION_ERROR")) fun main() {}',
