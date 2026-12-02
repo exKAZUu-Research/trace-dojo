@@ -3,7 +3,7 @@ import { callValue, consumeInvokedResult } from './callables';
 import { callStack } from './calls';
 import { deprecated, notice } from './errors';
 import { toStr } from './operators';
-import { FatalError, PhpThrow, type Runtime, setOutputBuffering } from './runtime';
+import { ExitSignal, FatalError, PhpThrow, type Runtime, setOutputBuffering } from './runtime';
 import type { Value } from './values';
 
 // This module follows PHP's main/output.c, whose buffer stack decides when handlers run and where their output goes.
@@ -48,8 +48,8 @@ interface Context {
   output: string;
 }
 
-/** The exception an output handler threw, which PHP raises once the output operation that ran the handler ends. */
-let pendingThrow: PhpThrow | undefined;
+/** A handler's interruption, raised once the output operation that ran it ends. */
+let pendingThrow: PhpThrow | ExitSignal | undefined;
 /** Whether the buffers are closing at the end of the program, when PHP ends with a fatal error if a handler throws. */
 let closing = false;
 
@@ -60,11 +60,11 @@ class ClosingFailure {
 
 setOutputBuffering((runtime, bytes) => runOperation(() => outputOp(runtime, OUTPUT_WRITE, bytes)));
 
-/** Runs an operation that may call output handlers, then raises the exception one of them threw. */
+/** Runs an operation that may call output handlers, then propagates a handler's interruption. */
 export function runOperation<T>(operation: () => T): T {
   const outer = pendingThrow;
   pendingThrow = undefined;
-  let thrown: PhpThrow | undefined;
+  let thrown: PhpThrow | ExitSignal | undefined;
   let result: T;
   try {
     result = operation();
@@ -219,8 +219,11 @@ function callHandler(handler: Value, data: string, op: number): string | boolean
       (value) => (typeof value === 'boolean' ? value : toStr(value))
     );
   } catch (error) {
-    if (!(error instanceof PhpThrow)) throw error;
-    if (closing) throw new ClosingFailure(error);
+    if (!(error instanceof PhpThrow || error instanceof ExitSignal)) throw error;
+    if (closing) {
+      if (error instanceof PhpThrow) throw new ClosingFailure(error);
+      throw error;
+    }
     pendingThrow = error;
     return undefined;
   }
