@@ -5,6 +5,7 @@ import type { Checker } from './checker';
 import { deepNormalize, normalize } from './infer';
 import { compileError } from './items';
 import {
+  allSupertraits,
   F32,
   F64,
   freshVar,
@@ -166,9 +167,14 @@ export function overloadedOperator(
 
 function operatorAssumption(c: Checker, self: Type, requested: TraitRef): { type: Type; bound: TraitRef } | undefined {
   const own = self.kind === 'param' ? self.param.bounds.map((bound) => ({ type: self, bound })) : [];
-  return [...own, ...c.solver.assumptions].find(
-    ({ type, bound }) => sameType(type, self) && sameTraitInputs(bound, requested) && bound.assoc?.has('Output')
-  );
+  for (const { type, bound } of [...own, ...c.solver.assumptions]) {
+    if (!sameType(type, self)) continue;
+    const matched = allSupertraits([bound], type).find(
+      (candidate) => sameTraitInputs(candidate, requested) && candidate.assoc?.has('Output')
+    );
+    if (matched) return { type, bound: matched };
+  }
+  return undefined;
 }
 
 /**

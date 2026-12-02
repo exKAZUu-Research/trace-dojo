@@ -10839,6 +10839,25 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'fixed\n' });
 });
 
+test('inherited operator bounds keep the output signature from their supertrait', () => {
+  const program = `use std::ops::Add;
+struct Wrap<'a>(&'a str);
+struct Right<'a>(&'a str);
+trait Plus<R>: Add<R, Output = Wrap<'static>> {}
+impl<'a> Add<Right<'a>> for i32 {
+    type Output = Wrap<'static>;
+    fn add(self, _: Right<'a>) -> Self::Output { Wrap("fixed") }
+}
+impl<'a> Plus<Right<'a>> for i32 {}
+fn label<'a, T: Plus<Right<'a>>>(x: T, y: Right<'a>) -> Wrap<'static> { x + y }
+fn main() {
+    let result;
+    { let right = String::from("short"); result = label(1, Right(right.as_str())); }
+    println!("{}", result.0);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'fixed\n' });
+});
+
 test('an overloaded unary operator preserves the lifetime of its returned borrow', () => {
   const program = `use std::ops::Neg;
 struct Wrap(String);
