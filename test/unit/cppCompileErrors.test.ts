@@ -337,7 +337,7 @@ int main() { return f<int>(); }`;
 test('rejects a using-declaration that exposes a private member of a base', () => {
   const program = `struct B { private: int hidden = 9; };
 struct C { public: int hidden = 2; };
-struct D : B, C { public: using C::hidden; using B::hidden; };
+struct D : B, C { public: using B::hidden; };
 int main() { D d; return d.hidden; }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
@@ -383,9 +383,13 @@ test.each([
     'コンストラクタの初期化子でのパック展開',
   ],
   ['template <class... Ts> struct M : H<Ts>... {};', 'M<int> m;', '親クラスのパック展開 H<Ts>...'],
-  ['template <class... Ts> struct M : Ts... { using H<Ts>::f...; };', 'M<H<int>> m;', 'using 宣言のパック展開'],
+  [
+    'template <class... Ts> struct M : Ts... { using H<typename Ts::type>::f...; };',
+    'M<H<int>> m;',
+    'using 宣言のパック展開',
+  ],
 ])('rejects a class-context pack expansion other than Ts...: %s', (declaration, use, expected) => {
-  const program = `template <class T> struct H { int f() { return 1; } };
+  const program = `template <class T> struct H { using type = T; int f() { return 1; } };
 struct A {};
 ${declaration}
 int main() { ${use} }`;
