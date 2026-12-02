@@ -8012,6 +8012,20 @@ test('defers Kotlin Sequence.ifEmpty source probing and fallback until consumpti
   });
 });
 
+test.each([
+  ['zipWithNext()', 'yield(Turtle(2, 1)); yield(Turtle(0, 1))', 'iter.next()'],
+  ['windowed(2)', 'yield(Turtle(0, 1))', ''],
+])('releases unowned turtles after a Kotlin sequence %s finishes', (adapter, body, consume) => {
+  const source = `fun main() {
+    val iter = sequence { ${body} }.${adapter}.iterator()
+    ${consume}
+    println(iter.hasNext())
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
 test('applies ordinary assignment rules to Kotlin locals whose value suspends', () => {
   const source = `suspend fun seed(): Int = 4
 suspend fun main() {

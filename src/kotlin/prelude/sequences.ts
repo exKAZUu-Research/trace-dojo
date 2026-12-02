@@ -9,7 +9,8 @@ interface Sequence<out T> {
 }
 
 /** An iterator that computes its next element only when asked, as Kotlin's AbstractIterator does. */
-internal class StepIterator<T>(private val step: (StepIterator<T>) -> Unit) : Iterator<T> {
+internal class StepIterator<T>(step: (StepIterator<T>) -> Unit) : Iterator<T> {
+    private var step: ((StepIterator<T>) -> Unit)? = step
     private var state = 2
     private var nextValue: Any? = null
 
@@ -17,7 +18,7 @@ internal class StepIterator<T>(private val step: (StepIterator<T>) -> Unit) : It
         if (state == 1) return false
         if (state == 0) return true
         state = 3
-        step(this)
+        step?.invoke(this)
         return state == 0
     }
 
@@ -38,6 +39,7 @@ internal class StepIterator<T>(private val step: (StepIterator<T>) -> Unit) : It
     fun finish() {
         nextValue = null
         state = 1
+        step = null
     }
 }
 
