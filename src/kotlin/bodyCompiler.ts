@@ -941,8 +941,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       } finally {
         this.headerInstance = undefined;
       }
-      if (classSteps && decl.delegation?.kind !== 'this')
+      if (classSteps && decl.delegation?.kind !== 'this') {
         for (const assigned of classSteps.flow.assigned) this.flow.assigned.add(assigned);
+        for (const assigned of classSteps.flow.maybeAssigned) this.flow.maybeAssigned.add(assigned);
+      }
       // The constructor `this(...)` calls has initialized every property, which the body may not assign again.
       if (decl.delegation?.kind === 'this')
         for (const property of entry.symbol.ownFields) {

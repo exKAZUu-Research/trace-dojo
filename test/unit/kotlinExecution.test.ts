@@ -5977,6 +5977,22 @@ fun main() { println("started"); property = 2 }`,
 fun main() { println(A().n) }`,
   ],
   [
+    'a class val reassigned in a secondary constructor after an init block',
+    false,
+    'class A { val n: Int; init { n = 1 }; constructor(start: Int) { n = start } }\nfun main() { println(A(2).n) }',
+  ],
+  [
+    'a class val possibly assigned by an init block before a secondary constructor writes it',
+    false,
+    `fun matches() = true
+class A {
+    val n: Int
+    init { if (matches()) n = 1 }
+    constructor(start: Int) { n = start }
+}
+fun main() { println(A(2).n) }`,
+  ],
+  [
     'a class val reassigned after finally writes it',
     false,
     `class A {
