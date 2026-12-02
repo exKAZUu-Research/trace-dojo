@@ -51,7 +51,10 @@ export interface ConversionSequence {
    * whether the source is an rvalue, which overload resolution compares (C++20 [over.ics.rank]p3.2.3).
    */
   reference?: { toConst: boolean; isRvalue?: boolean; fromRvalue?: boolean };
-  /** The converting constructor of a user-defined conversion. */
+  /**
+   * The conversion function, or the converting constructor as the class declares it (a template rather than its
+   * instance), of a user-defined conversion, which tells whether two sequences use the same conversion.
+   */
   user?: FunctionInfo;
   scalarSource?: ClassInfo;
   trailingStandard?: ConversionSequence;
@@ -423,7 +426,12 @@ function classConversion(
       return sequence(Rank.Conversion, (e) => host.copyObject(e, cls, true), { baseDistance: distance });
   }
   if (!allowUser) return undefined;
-  const viable: { constructor: FunctionInfo; first: ConversionSequence; isTemplate: boolean }[] = [];
+  const viable: {
+    candidate: FunctionInfo;
+    constructor: FunctionInfo;
+    first: ConversionSequence;
+    isTemplate: boolean;
+  }[] = [];
   for (const candidate of cls.constructors) {
     const isTemplate = candidate.instantiate !== undefined;
     const constructor = isTemplate ? candidate.instantiate?.([expr], undefined) : candidate;
@@ -431,7 +439,7 @@ function classConversion(
     const [param, ...rest] = constructor.params;
     if (!param || rest.some((other) => other.defaultValue === undefined && !other.isOptional)) continue;
     const first = implicitConversion(host, expr, param.type, false);
-    if (first) viable.push({ constructor, first, isTemplate });
+    if (first) viable.push({ candidate, constructor, first, isTemplate });
   }
   // Of equally good conversions, a constructor that is no template specialization wins (C++20 [over.match.best]).
   const best = bestOf(
@@ -440,7 +448,7 @@ function classConversion(
   );
   if (!best) return undefined;
   return sequence(Rank.UserDefined, (e) => host.constructFrom(cls, best.constructor, e, e.row), {
-    user: best.constructor,
+    user: best.candidate,
   });
 }
 

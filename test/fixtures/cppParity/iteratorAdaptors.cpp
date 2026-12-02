@@ -3,6 +3,7 @@
 #include <iostream>
 #include <iterator>
 #include <list>
+#include <map>
 #include <numeric>
 #include <set>
 #include <sstream>
@@ -93,4 +94,8 @@ int main() {
   *appender = 4;
   for (int x : appended) std::cout << x;
   std::cout << "\n";
+  std::vector<std::pair<int, char>> pairs{{2, 'b'}, {1, 'a'}};
+  std::map<int, char> byKey;
+  std::copy(pairs.begin(), pairs.end(), std::inserter(byKey, byKey.end()));
+  std::cout << byKey.size() << byKey.begin()->second << "\n";
 }
