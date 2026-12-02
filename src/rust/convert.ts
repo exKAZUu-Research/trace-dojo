@@ -247,8 +247,8 @@ export class Converter extends ExpressionConverter {
     if (scope === 'self') return 'private';
     if (scope === 'super') return 'super';
     if (scope === 'crate') return 'pub';
-    if (scopeNode && /^pub\s*\(\s*in\b/.test(modifier.text)) {
-      return { in: scopeNode.text.split('::').map((part) => part.trim()) };
+    if (scopeNode && modifier.children.some((child) => child.type === 'in')) {
+      return { in: this.simplePath(scopeNode) };
     }
     return syntaxError(this.span(modifier), `公開の範囲の指定（${modifier.text}）の書き方に誤りがあります。`);
   }

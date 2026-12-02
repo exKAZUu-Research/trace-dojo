@@ -3602,9 +3602,11 @@ test('enforces Rust restricted visibility for paths and imports', () => {
     pub fn allowed() { alias(); }
 }
 fn main() { parent::allowed(); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'visible\n' });
-  for (const call of ['parent::child::message()', 'parent::child::hidden()', 'parent::alias()']) {
-    expect(executeProgram('rust', program.replace('parent::allowed()', call))).toMatchObject({ kind: 'compileError' });
+  for (const source of [program, program.replace('pub(super)', 'pub(/* scope */ in crate:: /* module */ parent)')]) {
+    expect(executeProgram('rust', source)).toMatchObject({ kind: 'executed', stdout: 'visible\n' });
+    for (const call of ['parent::child::message()', 'parent::child::hidden()', 'parent::alias()']) {
+      expect(executeProgram('rust', source.replace('parent::allowed()', call))).toMatchObject({ kind: 'compileError' });
+    }
   }
 });
 
