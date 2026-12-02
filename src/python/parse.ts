@@ -9,6 +9,8 @@ import { argumentContainerError, ArgumentOrder, namedChildren } from './convertN
 import { findFirstSyntaxError } from './headerColons';
 import { deepNestingError, isHostStackOverflow } from './hostStack';
 import { findIndentationError, logicalLines } from './indentation';
+import { lambdaOperandError } from './lambdaPositions';
+import { numberSyntaxError } from './numberLiterals';
 import { parameterSyntaxError } from './parameterSyntax';
 import { ProgramConverter } from './programConverter';
 import { currentRuntime, runningProgram } from './runtimeContext';
@@ -223,8 +225,11 @@ function syntaxErrorsOf(text: string): SourceDiagnostic[] {
       'generator_expression',
       'parameters',
       'lambda_parameters',
+      'integer',
+      'float',
+      'lambda',
     ])) {
-      const problem = listSyntaxError(args);
+      const problem = grammarSyntaxError(args);
       if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
     }
     if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
@@ -233,18 +238,22 @@ function syntaxErrorsOf(text: string): SourceDiagnostic[] {
   });
 }
 
-function listSyntaxError(args: Node): { node: Node; message: string } | undefined {
-  if (args.type.endsWith('parameters')) return parameterSyntaxError(args);
-  if (args.type === 'generator_expression' && args.parent?.childForFieldName('arguments')?.id !== args.id)
+function grammarSyntaxError(node: Node): { node: Node; message: string } | undefined {
+  if (node.type === 'integer' || node.type === 'float' || node.type === 'lambda') {
+    const message = node.type === 'lambda' ? lambdaOperandError(node) : numberSyntaxError(node.text);
+    return message ? { node, message } : undefined;
+  }
+  if (node.type.endsWith('parameters')) return parameterSyntaxError(node);
+  if (node.type === 'generator_expression' && node.parent?.childForFieldName('arguments')?.id !== node.id)
     return undefined;
-  const message = argumentContainerError(args);
-  if (message) return { node: args, message };
-  if (args.type !== 'argument_list') return undefined;
-  const nodes = namedChildren(args);
+  const message = argumentContainerError(node);
+  if (message) return { node, message };
+  if (node.type !== 'argument_list') return undefined;
+  const nodes = namedChildren(node);
   const order = new ArgumentOrder();
-  for (const node of nodes) {
-    const problem = order.accept(node, nodes.length);
-    if (problem) return { node, message: problem };
+  for (const argument of nodes) {
+    const problem = order.accept(argument, nodes.length);
+    if (problem) return { node: argument, message: problem };
   }
   return undefined;
 }

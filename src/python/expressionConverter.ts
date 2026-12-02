@@ -30,7 +30,7 @@ import {
   rowOf,
   unsupported,
 } from './convertNodes';
-import { hasUnbracketedLambda, isOperatorOperand } from './lambdaPositions';
+import { hasUnbracketedLambda, lambdaOperandError } from './lambdaPositions';
 import { parseNumber } from './numberLiterals';
 import { parameterSites } from './parameterSyntax';
 import { fail, ScopeBuilder } from './scopes';
@@ -374,7 +374,8 @@ export abstract class ExpressionConverter {
   }
 
   private lambdaExpression(node: Node, row: number): Expression {
-    if (isOperatorOperand(node)) fail(row, '演算子の前後に lambda を書くときは、( ) で囲んでください。');
+    const error = lambdaOperandError(node);
+    if (error) fail(row, error);
     return { kind: 'lambda', fn: this.lambda(node), row };
   }
 

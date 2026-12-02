@@ -14,11 +14,25 @@ const IMAGINARY_LITERAL = new RegExp(`^(?:${FLOAT_NUMBER}|${DIGIT_PART})[jJ]$`);
 /** Parses a number literal, rejecting the forms CPython's tokenizer rejects. */
 export function parseNumber(node: Node): Constant {
   const text = node.text;
-  const row = rowOf(node);
+  const kind = numberKind(text);
+  if (!kind) return fail(rowOf(node), invalidNumberMessage(text));
   const digits = text.replaceAll('_', '').toLowerCase();
-  if (INTEGER_LITERAL.test(text)) return { kind: 'int', value: BigInt(digits) };
-  if (FLOAT_LITERAL.test(text)) return { kind: 'float', value: Number(digits) };
-  if (IMAGINARY_LITERAL.test(text)) return { kind: 'imaginary', value: Number(digits.slice(0, -1)) };
+  if (kind === 'int') return { kind, value: BigInt(digits) };
+  return { kind, value: Number(kind === 'imaginary' ? digits.slice(0, -1) : digits) };
+}
+
+export function numberSyntaxError(text: string): string | undefined {
+  return numberKind(text) ? undefined : invalidNumberMessage(text);
+}
+
+function numberKind(text: string): 'int' | 'float' | 'imaginary' | undefined {
+  if (INTEGER_LITERAL.test(text)) return 'int';
+  if (FLOAT_LITERAL.test(text)) return 'float';
+  if (IMAGINARY_LITERAL.test(text)) return 'imaginary';
+  return undefined;
+}
+
+function invalidNumberMessage(text: string): string {
   const body = /[jJ]$/.test(text) ? text.slice(0, -1) : text;
   // Only report underscore placement when `_` is actually misplaced, such as `1__0`, `1_.0`, `1._0`, `1_`, `0x_`.
   if (
@@ -26,13 +40,13 @@ export function parseNumber(node: Node): Constant {
     !/[lL]$/.test(body) &&
     /__|_$|_\.|\._|[eE][+-]?_|_[eE]/.test(body)
   ) {
-    fail(row, `数値「${text}」の _ の位置に誤りがあります。`);
+    return `数値「${text}」の _ の位置に誤りがあります。`;
   }
   if (/^(?:0[xX][\da-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|[\d_.]+)[lL]$/.test(body)) {
-    fail(row, `数値「${text}」の末尾の L は Python 3 では使えません。L を消してください。`);
+    return `数値「${text}」の末尾の L は Python 3 では使えません。L を消してください。`;
   }
   if (/^0+_?[1-9]/.test(text) && /^[\d_]+$/.test(text)) {
-    fail(row, '0 で始まる整数は書けません（8進数は 0o を付けて書きます）。');
+    return '0 で始まる整数は書けません（8進数は 0o を付けて書きます）。';
   }
-  return fail(row, `数値「${text}」の書き方に誤りがあります。`);
+  return `数値「${text}」の書き方に誤りがあります。`;
 }
