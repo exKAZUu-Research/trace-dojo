@@ -403,7 +403,7 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
       captures
     );
   } else {
-    const ret = trailing ? compiler.typeDescriptor(trailing.children[0]) : AUTO;
+    const ret = trailing ? compiler.typeDescriptor(trailing.children[0], true) : AUTO;
     const call: FunctionInfo = {
       name: 'operator()',
       displayName: '(lambda)::operator()',

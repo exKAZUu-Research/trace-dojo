@@ -949,8 +949,8 @@ export abstract class CompilerBase {
     return entity.kind === 'type' ? entity.type : undefined;
   }
 
-  typeDescriptor(node: Syntax): Type {
-    const base = this.specifiedType(node);
+  typeDescriptor(node: Syntax, allowAuto = false): Type {
+    const base = this.specifiedType(node, allowAuto);
     const declarator = fieldOf(node, 'declarator');
     if (!declarator) return base;
     return this.applyDeclarator(base, declarator).type;
@@ -1055,7 +1055,7 @@ export abstract class CompilerBase {
           let trailingType: Type = base;
           this.withNames((declare) => {
             if (parameters) this.declareParameterNames(parameters, declare);
-            trailingType = this.typeDescriptor(trailing.children[0]);
+            trailingType = this.typeDescriptor(trailing.children[0], true);
           });
           base = trailingType;
         }
