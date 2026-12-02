@@ -24,8 +24,10 @@ internal class StepIterator<T>(private val step: (StepIterator<T>) -> Unit) : It
     @Suppress("UNCHECKED_CAST")
     override fun next(): T {
         if (!hasNext()) throw NoSuchElementException()
+        val value = nextValue as T
+        nextValue = null
         state = 2
-        return nextValue as T
+        return value
     }
 
     fun emit(value: T) {
@@ -34,6 +36,7 @@ internal class StepIterator<T>(private val step: (StepIterator<T>) -> Unit) : It
     }
 
     fun finish() {
+        nextValue = null
         state = 1
     }
 }

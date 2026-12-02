@@ -2,6 +2,25 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('keeps a filtered sequence turtle until the iterator hands it out', () => {
+  const source = `fun main() {
+    val it = sequence { yield(Turtle(0, 1)) }.filter { true }.iterator()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(it.hasNext())
+    println(probe.canMoveForward())
+    it.next()
+    println(probe.canMoveForward())
+    println(it.hasNext())
+    println(probe.canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\nfalse\ntrue\nfalse\ntrue\n',
+    finalTurtles: [{ x: 0, y: 0 }],
+  });
+});
+
 test('keeps an inline Kotlin lambda synchronous when its resolved invoke is ordinary', () => {
   const source = `suspend fun main() {
     run {
