@@ -10743,6 +10743,24 @@ test('Rust range patterns compare float endpoints in the inferred scrutinee type
   });
 });
 
+test('an overloaded operator can return a static reference independently of borrowed operands', () => {
+  const program = `use std::ops::Add;
+struct Wrap<'a>(&'a str);
+impl<'a> Add for Wrap<'a> {
+    type Output = (&'a str, &'static str);
+    fn add(self, _: Self) -> Self::Output { (self.0, "label") }
+}
+fn add<'a>(a: Wrap<'a>, b: Wrap<'a>) -> (&'a str, &'static str) { a + b }
+fn main() {
+    let data = String::from("short");
+    let pair = add(Wrap(data.as_str()), Wrap(data.as_str()));
+    println!("{} {}", pair.0, pair.1);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'short label\n' });
+  const invalid = program.replace("-> (&'a str, &'static str) { a + b }", "-> (&'static str, &'static str) { a + b }");
+  expect(executeProgram('rust', invalid)).toMatchObject({ kind: 'compileError' });
+});
+
 test('range patterns, #[cfg] on a tuple element, and an operator trait method run', () => {
   const program = `use std::ops::Add;
 fn main() {
@@ -10755,7 +10773,6 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'in\nneg\n(2,)\n3 4\n' });
 });
 
-// Rust would wait forever on these; the interpreter stops them as deadlocks rather than ending them early.
 test('a condition variable releases the mutex during a plain wait and diagnoses wait_while', () => {
   const program = `use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -10782,6 +10799,7 @@ fn main() {
   });
 });
 
+// Rust would wait forever on these; the interpreter stops them as deadlocks rather than ending them early.
 test('a receive that no thread can ever answer, or a lock taken twice, stops as a deadlock', () => {
   const waiting = `use std::sync::mpsc;
 fn main() {

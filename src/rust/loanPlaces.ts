@@ -12,6 +12,7 @@ import {
   ownedDerefLayout,
   relate,
   relateLoopItem,
+  type RVar,
 } from './regions';
 import { type Regions, SignatureInstance } from './signatureInstance';
 import { arrayTryFrom } from './traitConversions';
@@ -73,10 +74,14 @@ export function relateBinaryOperands(
   left: Layout,
   right: Layout,
   result: Layout,
-  callBorrows?: { left: boolean; right: boolean }
+  callBorrows?: { left: boolean; right: boolean },
+  staticOutput?: RVar
 ): void {
-  relate(outlives, callBorrows?.left ? derefLayout(left) : left, result);
-  relate(outlives, callBorrows?.right ? derefLayout(right) : right, result);
+  const relateOperand: Outlives = (source, output) => {
+    if (output !== staticOutput) outlives(source, output);
+  };
+  relate(relateOperand, callBorrows?.left ? derefLayout(left) : left, result);
+  relate(relateOperand, callBorrows?.right ? derefLayout(right) : right, result);
 }
 
 /**
