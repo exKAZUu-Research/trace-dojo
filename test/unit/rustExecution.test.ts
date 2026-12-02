@@ -5975,6 +5975,18 @@ fn main() { draw(&Square); }`;
   }
 });
 
+test('defaults cells to their contents and weak pointers to empty ones', () => {
+  const program = `use std::{cell::{Cell, RefCell}, rc::Weak};
+fn main() {
+    let c: Cell<i32> = Default::default();
+    c.set(c.get() + 1);
+    let r: RefCell<Vec<i32>> = Default::default();
+    let w: Weak<i32> = Default::default();
+    println!("{} {:?} {:?}", c.get(), r.borrow(), w.upgrade());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 [] None\n' });
+});
+
 test('defaults boxed strings and slices to empty values without an element bound', () => {
   const program = `struct NoDefault;
 fn main() {

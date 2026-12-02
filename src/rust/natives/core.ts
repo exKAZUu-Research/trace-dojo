@@ -237,10 +237,10 @@ function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
       ctx.interp.dropper.activate();
       return new SharedBox(inner);
     }
-    case 'Cell':
     case 'Weak': {
       return new WeakRef(undefined);
     }
+    case 'Cell':
     case 'RefCell':
     case 'Mutex':
     case 'RwLock': {
