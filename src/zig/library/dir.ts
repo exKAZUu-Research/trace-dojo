@@ -179,6 +179,16 @@ function dirPath(value: Value): string {
   return directory?.path() ?? '.';
 }
 
+/**
+ * Zig's `access` and `rename` leave a closed descriptor's EBADF to `posix.unexpectedErrno`, which reports it and returns
+ * `error.Unexpected`, where the other operations panic.
+ */
+function closedDirUnexpected(frame: Frame, ...dirs: Value[]): ErrorValue | undefined {
+  if (!dirs.some((dir) => ((dir as NativeHandle).state as DirState).directory?.isClosed)) return undefined;
+  frame.runtime.writeOutput(2, [...UTF8_ENCODER.encode('unexpected errno: 9\n')]);
+  return ErrorValue.of('Unexpected');
+}
+
 function dirState(value: Value): DirState {
   const state = (value as NativeHandle).state as DirState;
   if (state.directory?.isClosed) panic('programmer bug caused syscall error: BADF');
@@ -207,10 +217,19 @@ function dirMethod(
   name: string,
   params: readonly Type[],
   result: Type,
-  run: (frame: Frame, directory: string, values: Value[]) => Value
+  run: (frame: Frame, directory: string, values: Value[]) => Value,
+  /** The other directories of an operation that reports a closed directory as `error.Unexpected`. */
+  otherDirs?: (values: Value[]) => Value[]
 ): () => Member {
-  return receiverMethod(`Dir.${name}`, DIR, dirReceiver, params, result, (frame, directory, values) =>
-    run(frame, dirPath(directory), values)
+  return receiverMethod(
+    `Dir.${name}`,
+    DIR,
+    dirReceiver,
+    params,
+    result,
+    (frame, directory, values) =>
+      (otherDirs ? closedDirUnexpected(frame, directory, ...otherDirs(values)) : undefined) ??
+      run(frame, dirPath(directory), values)
   );
 }
 
@@ -399,7 +418,8 @@ function addDirectoryTraversal(io: Type): void {
         if (!kind) return ErrorValue.of('FileNotFound');
         if (kind === 'file' && (flags as ZStruct).slots[3] === true) return ErrorValue.of('AccessDenied');
         return;
-      }
+      },
+      () => []
     ),
     rename: dirMethod(
       'rename',
@@ -411,7 +431,8 @@ function addDirectoryTraversal(io: Type): void {
           joined(dirPath(newDir), pathText(newPath, frame))
         );
         return;
-      }
+      },
+      ([, newDir]) => [newDir]
     ),
     openDir: dirMethod(
       'openDir',
