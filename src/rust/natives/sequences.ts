@@ -527,6 +527,7 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
     const items = vec(self);
     const position = Number(index as bigint);
     if (position > items.length) {
+      ctx.discardedArgs = [2];
       panic(ctx, `insertion index (is ${index as bigint}) should be <= len (is ${items.length})`);
     }
     ctx.runtime.allocate(1);
@@ -724,6 +725,7 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
     const items = vec(self);
     const position = Number(index as bigint);
     if (position > items.length) {
+      ctx.discardedArgs = [2];
       libraryPanic(ctx, 'index out of bounds', 'alloc/src/collections/vec_deque/mod.rs:2564:9');
     }
     ctx.runtime.allocate(1);
