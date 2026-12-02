@@ -47,13 +47,5 @@ done:
     std::cout << "skipped\n";
     inner: std::cout << "inner\n";
   }
-  goto nested;
-  {
-    std::cout << "skipped\n";
-    int y;
-  nested:
-    y = 4;
-    std::cout << "nested " << y << "\n";
-  }
   static_assert(sizeof(Point) == 8, "pt");
 }

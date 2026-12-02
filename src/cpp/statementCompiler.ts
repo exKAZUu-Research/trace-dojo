@@ -173,26 +173,21 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   }
 
   compileBlock(node: Syntax): Exec {
-    const scope = new Scope();
-    let statements: LabeledExec | undefined;
-    const exec = this.inScope(() => {
-      statements = this.compileStatements(node.children);
-      return statements;
-    }, scope);
-    const enter = statements?.enter;
-    if (!enter) return exec;
-    // A `goto` may enter the block at one of its labels, which starts the block's scope there.
-    return Object.assign(exec, { enter: this.withScopeExit((frame) => enter(frame, frame.gotoLabel), scope) });
+    return this.inScope(() => this.compileStatements(node.children), new Scope());
   }
 
-  compileStatements(nodes: readonly Syntax[]): LabeledExec {
+  /**
+   * Compiles a statement list, which a `goto` to one of its own labels re-enters there; a label inside a nested
+   * statement is reported as unsupported by `endBody`.
+   */
+  compileStatements(nodes: readonly Syntax[]): Exec {
     const labels = new Map<string, number>();
     for (const [index, node] of nodes.entries()) {
       for (const label of labelsIn(node)) labels.set(label, index);
     }
     const { enclosingLabels, scope } = this.context;
     enclosingLabels.push(labels);
-    let compiled: LabeledExec[];
+    let compiled: Exec[];
     // The slots of the variables each statement declares in the block are `scope.slots` from its start to the next's.
     const slotStarts: number[] = [];
     const declarationStarts: number[] = [];
@@ -223,14 +218,10 @@ export abstract class StatementCompiler extends ExpressionCompiler {
         if (enter) enter(frame);
       }
     };
-    const run = (frame: Frame, label: string | undefined): Completion => {
-      let index = label === undefined ? 0 : (labels.get(label) as number);
-      makeBypassed(frame, 0, index);
-      let entering = label;
+    return (frame) => {
+      let index = 0;
       while (index < compiled.length) {
-        const exec = compiled[index];
-        const completion = entering !== undefined && exec.enter ? exec.enter(frame, entering) : exec(frame);
-        entering = undefined;
+        const completion = compiled[index](frame);
         if (completion === GOTO && labels.has(frame.gotoLabel)) {
           const target = labels.get(frame.gotoLabel) as number;
           // Jumping back past a declaration ends the lifetime of its variable (C++20 [stmt.jump]p2).
@@ -241,7 +232,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
             makeBypassed(frame, index + 1, target);
           }
           index = target;
-          entering = frame.gotoLabel;
           continue;
         }
         if (completion !== undefined) return completion;
@@ -249,7 +239,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       }
       return;
     };
-    return Object.assign((frame: Frame) => run(frame, undefined), { enter: run });
   }
 
   /**
@@ -273,24 +262,16 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     }
   }
 
-  compileStatement(node: Syntax): LabeledExec {
+  compileStatement(node: Syntax): Exec {
     if (node.row >= 0) this.userRow = node.row;
     return this.budgeted(this.compileStatementBody(node));
   }
 
-  private budgeted(exec: LabeledExec): LabeledExec {
-    const run = (frame: Frame): Completion => {
+  private budgeted(exec: Exec): Exec {
+    return (frame) => {
       frame.runtime.spend();
       return exec(frame);
     };
-    const { enter } = exec;
-    if (!enter) return run;
-    return Object.assign(run, {
-      enter: (frame: Frame, label: string) => {
-        frame.runtime.spend();
-        return enter(frame, label);
-      },
-    });
   }
 
   // code-gauge-allow functionNcss -- One case per statement kind, each delegating to its own compiler.
@@ -305,13 +286,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
         if (previous) this.error(node.row, `ラベル ${label} はすでに ${previous.row + 1} 行目にあります。`);
         this.context.labels.set(label, { row: node.row, declarations: this.context.declarationsInScope() });
         const statement = node.children.find((child) => child.field !== 'label');
-        if (!statement) return () => {};
-        const exec: LabeledExec = this.compileStatement(statement);
-        // The label names the statement; entering at a label inside it enters the statement there.
-        const enter = exec.enter;
-        return Object.assign((frame: Frame) => exec(frame), {
-          enter: (frame: Frame, target: string) => (target === label || !enter ? exec(frame) : enter(frame, target)),
-        });
+        return statement ? this.compileStatement(statement) : () => {};
       }
       case 'type_definition':
       case 'alias_declaration':
@@ -2361,17 +2336,11 @@ function withRethrow(clause: Syntax): Syntax {
   return { ...clause, all: parts, children: parts.filter((child) => child.isNamed) };
 }
 
-/** A statement that a `goto` may enter at one of the labels it contains. */
-export type LabeledExec = Exec & { enter?: (frame: Frame, label: string) => Completion };
-
-/** The labels a `goto` reaches by entering a statement: its own and those of the blocks it consists of. */
+/** The labels a statement of a list carries itself (`a: b: s;`), which a `goto` reaches in that list. */
 function labelsIn(node: Syntax): string[] {
-  if (node.type === 'labeled_statement') {
-    const label = (fieldOf(node, 'label') as Syntax).text;
-    return [label, ...node.children.filter((child) => child.field !== 'label').flatMap(labelsIn)];
-  }
-  if (node.type === 'compound_statement') return node.children.flatMap(labelsIn);
-  return [];
+  if (node.type !== 'labeled_statement') return [];
+  const label = (fieldOf(node, 'label') as Syntax).text;
+  return [label, ...node.children.filter((child) => child.field !== 'label').flatMap(labelsIn)];
 }
 
 /** Destroys automatic objects in reverse order and clears the local bindings. */

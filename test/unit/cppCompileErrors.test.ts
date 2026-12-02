@@ -433,6 +433,22 @@ int main() { int x = 1; (void)${call}; }`;
   }
 );
 
+test.each([
+  ['int main() { goto inner; { inner: return 0; } }', '内側のブロック'],
+  [
+    `#include <coroutine>
+struct Task { struct promise_type { Task get_return_object() { return {}; } std::suspend_never initial_suspend() { return {}; } std::suspend_never final_suspend() noexcept { return {}; } void return_void() {} void unhandled_exception() {} }; };
+Task run() { int i = 0; { again: i++; if (i < 2) goto again; } co_return; }
+int main() { run(); }`,
+    'コルーチンの中の goto',
+  ],
+])('rejects a goto the interpreter does not follow: %s', (program, expected) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(expected) }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

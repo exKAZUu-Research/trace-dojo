@@ -3756,7 +3756,7 @@ export class Compiler extends CoroutineCompiler {
       const statements = isTryBlock
         ? this.functionTryBlock(body, initialization, fn)
         : this.compileStatements(body.children);
-      this.endBody('ループや if・switch の中のラベルへ、その外から goto で移ること');
+      this.endBody('内側のブロックやループ、if・switch の中のラベルへ、その外から goto で移ること');
       // A function whose `auto` return type no `return` statement decided returns nothing.
       if (hasAuto(context.returnType)) {
         context.returnType = VOID;
