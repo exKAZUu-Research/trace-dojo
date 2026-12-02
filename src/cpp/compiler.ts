@@ -5586,7 +5586,9 @@ function classKey(node: Syntax): ClassInfo['key'] {
 /** The member of a union an aggregate initialization initializes: the one given a value, or else the first. */
 function unionMemberToInitialize(fields: readonly FieldInfo[], supplied: readonly unknown[]): number {
   const given = fields.findIndex((_, index) => supplied[index] !== undefined);
-  return given === -1 ? 0 : given;
+  // With no value given, the member a default member initializer names is the one made ([dcl.init.aggr]p5).
+  const defaulted = fields.findIndex((field) => field.initializer !== undefined);
+  return given === -1 ? Math.max(defaulted, 0) : given;
 }
 
 /** Whether a type may be a member of a union without the union declaring how to make and destroy it. */

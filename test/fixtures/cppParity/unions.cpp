@@ -34,7 +34,12 @@ union Chosen {
 int main() {
   Chosen chosen;
   U2 repeated{.i = 1, .i = 2};
-  std::cout << chosen.f << " " << repeated.i << "\n";
+  union Later {
+    int i;
+    float f = 2;
+  };
+  Later later{};
+  std::cout << chosen.f << " " << repeated.i << " " << later.f << "\n";
   Value v;
   v.i = 42;
   std::cout << v.i << " " << sizeof(Value) << " " << alignof(Value) << "\n";
