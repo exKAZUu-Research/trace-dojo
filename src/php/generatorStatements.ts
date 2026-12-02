@@ -3,11 +3,13 @@ import { unsetTarget } from './assignment';
 import type { Expr, Stmt } from './ast';
 import { toBool } from './conversions';
 import { evSteps, hoist, type Steps } from './generatorSteps';
+import { evOpcodeOperand, prepareOperand } from './interp';
 import { looseEquals, toStr } from './operators';
 import { share } from './places';
 import { type Frame, rt, type Runtime } from './runtime';
 import {
   type BlockFrame,
+  completeEcho,
   type Completion,
   declareStaticVar,
   enterForeach,
@@ -26,20 +28,25 @@ export function enterSuspendingStatement(
   runtime: Runtime,
   frame: Frame
 ): Completion {
-  const stepRow = (): Completion => {
-    runtime.steps.step(statement.row);
-    return undefined;
-  };
   const held = frame.temporaries.length;
   switch (statement.k) {
     case 'expr': {
-      return pushPending(stack, evSteps(statement.e), stepRow);
+      return pushPending(stack, evSteps(statement.e, true), (_, mark) => {
+        runtime.steps.completeStatement(statement.row, statement.onlyCalls, mark);
+        return;
+      });
     }
     case 'echo': {
-      return pushPending(stack, echoSteps(statement.args, frame, held), stepRow);
+      return pushPending(stack, echoSteps(statement.args, frame, held), (_, mark, resumed) => {
+        completeEcho(statement, frame, mark, resumed);
+        return;
+      });
     }
     case 'unset': {
-      return pushPending(stack, unsetSteps(statement.targets), stepRow);
+      return pushPending(stack, unsetSteps(statement.targets), (_, mark) => {
+        runtime.steps.completeStatement(statement.row, false, mark);
+        return;
+      });
     }
     case 'return': {
       const e = statement.e as Expr;
@@ -133,7 +140,11 @@ export function stepSuspendingLoop(
   }
 }
 
-function pushPending(stack: BlockFrame[], steps: Steps<Value>, after: (value: Value) => Completion): Completion {
+function pushPending(
+  stack: BlockFrame[],
+  steps: Steps<Value>,
+  after: (value: Value, mark: number, resumed: boolean) => Completion
+): Completion {
   stack.push({ k: 'pending', steps, after });
   return undefined;
 }
@@ -147,7 +158,7 @@ function continueLoop(stack: BlockFrame[], go: boolean, body: Stmt[]): Completio
 function* echoSteps(args: Expr[], frame: Frame, held: number): Steps<Value> {
   const runtime = rt();
   for (const arg of args) {
-    const value = yield* evSteps(arg);
+    const value = evOpcodeOperand(yield* hoist(arg, false));
     runtime.echo(toStr(value));
     runtime.dropTemporaries(frame, held);
   }
@@ -197,11 +208,12 @@ function* forHeaderSteps(top: SuspendingLoopFrame, stmt: Extract<Stmt, { k: 'for
 /** The index of the case a switch starts at, as a PHP integer, or -1 when none matches. */
 function* switchStartSteps(statement: Extract<Stmt, { k: 'switch' }>): Steps<Value> {
   const runtime = rt();
-  const subject = yield* evSteps(statement.subject);
+  const subject = prepareOperand(yield* hoist(statement.subject, false));
   for (const [index, item] of statement.cases.entries()) {
     if (item.test === undefined) continue;
     runtime.row = item.row;
-    if (looseEquals(subject, yield* evSteps(item.test))) return BigInt(index);
+    const value = yield* evSteps(item.test);
+    if (looseEquals(subject(item.test.row), value)) return BigInt(index);
   }
   return BigInt(statement.cases.findIndex((item) => item.test === undefined));
 }

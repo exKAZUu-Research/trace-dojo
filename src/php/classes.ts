@@ -1283,6 +1283,19 @@ export function instantiate(
   callRow: number,
   scope: PhpClass | undefined
 ): PhpObject {
+  const state = beginInstantiation(cls, scope);
+  try {
+    return finishInstantiation(state, args(), callRow);
+  } catch (error) {
+    abandonInstantiation(state.object);
+    throw error;
+  }
+}
+
+export function beginInstantiation(
+  cls: PhpClass,
+  scope: PhpClass | undefined
+): { object: PhpObject; constructor?: Method } {
   checkInstantiable(cls);
   const object = createObject(cls);
   rt().frame.temporaries.push(object);
@@ -1294,22 +1307,32 @@ export function instantiate(
         `Call to ${constructor.visibility} ${constructor.scope.name}::__construct() from ${scope ? `scope ${scope.name}` : 'global scope'}`
       );
     }
-    const values = args();
-    if (constructor) {
-      invoke(
-        { fn: constructor.fn, thisObj: object, scope: constructor.scope, staticClass: cls, method: constructor },
-        values,
-        callRow
-      );
-    }
+    return { object, constructor };
   } catch (error) {
-    if (!object.destructed) {
-      if (cls.findMethod('__destruct')) rt().destructibles--;
-      object.destructed = true;
-    }
+    abandonInstantiation(object);
     throw error;
   }
+}
+
+export function finishInstantiation(
+  state: { object: PhpObject; constructor?: Method },
+  values: ArgValue[],
+  callRow: number
+): PhpObject {
+  const { object, constructor } = state;
+  if (constructor)
+    invoke(
+      { fn: constructor.fn, thisObj: object, scope: constructor.scope, staticClass: object.cls, method: constructor },
+      values,
+      callRow
+    );
   return object;
+}
+
+export function abandonInstantiation(object: PhpObject): void {
+  if (object.destructed) return;
+  if (object.cls.findMethod('__destruct')) rt().destructibles--;
+  object.destructed = true;
 }
 
 /** Whether code in `scope` may call a method. */
@@ -1611,6 +1634,7 @@ export function createDynamicProp(object: PhpObject, name: string, value: Slot =
     object.cls.isReadonly ||
     object.cls.kind === 'enum' ||
     object.cls.name === 'Closure' ||
+    object.cls.name === 'Generator' ||
     object.cls.name === 'WeakReference'
   )
     throwError('Error', `Cannot create dynamic property ${object.cls.name}::$${name}`);
@@ -1984,6 +2008,7 @@ export function unsetProp(object: PhpObject, name: string, scope: PhpClass | und
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Follows PHP's class linking and property access rules in their order of checks.
+// code-gauge-allow functionNcss -- Property probes share native, declared, dynamic and magic access paths.
 export function issetProp(object: PhpObject, name: string, scope: PhpClass | undefined, internal = false): boolean {
   if (incompleteObject(object)) {
     warnIncompleteProperty(object);

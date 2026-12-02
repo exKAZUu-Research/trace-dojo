@@ -111,7 +111,9 @@ function collectGarbageNow(runtime: Runtime, cycles: boolean, stopOnException: b
   const { owners, handles, nodes } = releaseOrder(freed, previousOrder, runtime, buffered);
   const arrayStorage = collectibleGraph([...freed, ...arrayCandidates], reachedArrays).arrays;
   const collected = freed.length + arrayStorage.size;
-  const destructible = freed.filter((object) => !object.destructed && object.cls.findMethod('__destruct'));
+  const destructible = freed.filter(
+    (object) => !object.destructed && (object.cls.findMethod('__destruct') ?? nativeReleaseHook(object))
+  );
   if (destructible.length === 0 || runtime.shuttingDown) {
     const ordered = orderCollectedObjects(runtime, cycles, owners, freed, handles, reachedArrays, buffered);
     finishCollectedObjects(runtime, ordered, arrayStorage, nodes);
@@ -175,13 +177,18 @@ function runCollectionDestructors(
   capture: (error: CleanupException) => void
 ): void {
   for (const object of objects) {
-    if (object.destructed || !object.cls.findMethod('__destruct')) continue;
-    object.destructed = true;
-    runtime.destructibles--;
+    const destructor = object.cls.findMethod('__destruct');
+    const native = nativeReleaseHook(object);
+    if (object.destructed || (!destructor && !native)) continue;
+    if (destructor) {
+      object.destructed = true;
+      runtime.destructibles--;
+    }
     try {
       runtime.held.push(object);
       try {
-        destruct(object);
+        native?.beforeRelease();
+        if (destructor) destruct(object);
       } finally {
         runtime.held.pop();
       }
@@ -191,6 +198,11 @@ function runCollectionDestructors(
     }
     retainCollectionReceiver(runtime, object);
   }
+}
+
+function nativeReleaseHook(object: PhpObject): { beforeRelease(): boolean } | undefined {
+  const native = object.internal as { beforeRelease?: () => boolean } | undefined;
+  return native?.beforeRelease ? (native as { beforeRelease(): boolean }) : undefined;
 }
 
 /**

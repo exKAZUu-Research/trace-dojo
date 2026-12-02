@@ -21,6 +21,8 @@ export class GeneratorState {
   private valueSlot: Value | Ref = null;
   private sourceGenerator?: PhpObject;
   private previousSource?: PhpObject;
+  private previousValue?: Value | Ref;
+  private completedDelegateValue = false;
   private resumeHoldIndex?: number;
   /** The value the body returned, once it returned rather than threw. */
   returned?: { v: Value };
@@ -215,6 +217,7 @@ export class GeneratorState {
   /** The values the generator holds, which garbage collection reaches through the Generator object. */
   held(): unknown[] {
     const values: unknown[] = [this.keyValue, this.valueSlot];
+    if (this.previousValue !== undefined) values.push(this.previousValue);
     if (this.sourceGenerator && this.status !== 'running') values.push(this.sourceGenerator);
     if (this.returned) values.push(this.returned.v);
     // A running generator's frame is among the running frames, which hold its values themselves.
@@ -236,16 +239,26 @@ export class GeneratorState {
    */
   beforeRelease(): boolean {
     if (this.status === 'finished' || this.status === 'running') return false;
-    const runsFinally = this.status === 'suspended' && this.insideFinally();
+    const suspended = this.status === 'suspended';
     this.sourceGenerator = undefined;
     this.markFinished();
-    this.destroyed = !runsFinally;
+    this.destroyed = !suspended;
     nativeOwnershipChanged(this.object);
-    if (!runsFinally) return false;
+    if (!suspended) return false;
+    this.record.row = implicitCallRow();
     this.updateTraceCallRow();
     try {
-      const result = runInFrame(this.frame, this.record, () => runBlocks(this.exec, { k: 'close' }));
-      if (result === SUSPENDED) throwError('Error', 'Cannot yield from finally in a force-closed generator');
+      runInFrame(this.frame, this.record, () => {
+        let result = runBlocks(this.exec, { k: 'close' });
+        while (result === SUSPENDED) {
+          try {
+            throwError('Error', 'Cannot yield from finally in a force-closed generator');
+          } catch (error) {
+            if (!(error instanceof PhpThrow)) throw error;
+            result = runBlocks(this.exec, { k: 'throw', error });
+          }
+        }
+      });
       return true;
     } finally {
       this.destroyed = true;
@@ -257,14 +270,16 @@ export class GeneratorState {
     this.frame.callRow = rt().shuttingDown ? undefined : rt().instructionRow;
   }
 
-  private insideFinally(): boolean {
-    return this.exec.stack.some(
-      (block) => block.k === 'try' && block.stmt.fin !== undefined && block.phase !== 'finally'
-    );
-  }
-
+  // code-gauge-allow functionCognitiveComplexity -- Transfers yielded values and delegate ownership together.
   private accept(request: YieldRequest): void {
-    const previous = this.sourceGenerator ? [this.sourceGenerator] : [this.keyValue, this.valueSlot];
+    const preserveValue = request.sourceGenerator !== undefined && !this.sourceGenerator && this.completedDelegateValue;
+    const previous = this.sourceGenerator
+      ? [this.sourceGenerator]
+      : preserveValue
+        ? [this.keyValue]
+        : [this.keyValue, this.valueSlot];
+    if (preserveValue) this.previousValue = this.valueSlot;
+    this.completedDelegateValue = false;
     if (request.key === undefined) {
       this.largestKey++;
       this.keyValue = this.largestKey;
@@ -274,7 +289,7 @@ export class GeneratorState {
         this.largestKey = request.key;
     }
     if (!request.sourceGenerator && request.value instanceof Ref) request.value.rc++;
-    if (!this.sourceGenerator && this.valueSlot instanceof Ref) this.valueSlot.rc--;
+    if (!this.sourceGenerator && !preserveValue && this.valueSlot instanceof Ref) this.valueSlot.rc--;
     if (request.sourceGenerator && request.sourceGenerator !== this.sourceGenerator)
       this.previousSource = this.sourceGenerator;
     this.sourceGenerator = request.sourceGenerator;
@@ -284,20 +299,33 @@ export class GeneratorState {
     rt().release(previous);
   }
 
-  completeDelegation(source: PhpObject): void {
-    const previous = this.sourceGenerator === source ? this.previousSource : this.sourceGenerator;
+  completeDelegation(): void {
+    const previous = this.sourceGenerator;
+    const earlier = this.previousSource;
+    const previousValue = this.previousValue;
+    this.previousValue = undefined;
+    const last = this.value;
+    if (previous && last instanceof Ref) last.rc++;
+    if (previous) {
+      this.valueSlot = last;
+      this.completedDelegateValue = true;
+    }
     this.previousSource = undefined;
-    if (this.sourceGenerator !== source) this.sourceGenerator = undefined;
+    this.sourceGenerator = undefined;
     if (previous) {
       const index = this.resumeHoldIndex;
       if (index !== undefined && rt().held[index] === previous) rt().held[index] = null;
       nativeOwnershipChanged(this.object);
       rt().release([previous]);
     }
+    if (earlier && earlier !== previous) rt().release([earlier]);
+    if (previousValue instanceof Ref) previousValue.rc--;
+    if (previousValue !== undefined) rt().release([previousValue]);
   }
 
   close(): void {
     if (!this.sourceGenerator && this.valueSlot instanceof Ref) this.valueSlot.rc--;
+    if (this.previousValue instanceof Ref) this.previousValue.rc--;
   }
 
   /** Destroys the generator as PHP's shutdown destroys the objects that remain. */
@@ -325,8 +353,8 @@ export class GeneratorState {
   }
 }
 
-export function completeDelegation(source: PhpObject): void {
-  owners.get(rt().frame)?.completeDelegation(source);
+export function completeDelegation(): void {
+  owners.get(rt().frame)?.completeDelegation();
 }
 
 function containsFinally(statement: Stmt): boolean {

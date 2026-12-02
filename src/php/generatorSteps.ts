@@ -1,19 +1,42 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
 import { placeOf } from './assignment';
-import type { Arg, ArrayItem, ClassRef, Expr, ListItem } from './ast';
+import type { Arg, ClassRef, Expr, ListItem } from './ast';
+import { compiledBuiltinName, simpleSprintfFormat, specializedBuiltinCall } from './builtinCompiler';
 import { lower } from './bytes';
-import { paramIsByRef } from './calls';
-import { toBool } from './conversions';
+import {
+  callTargetOf,
+  dynamicMethodName,
+  evalArgs,
+  methodArgumentSignature,
+  staticArgumentSignature,
+} from './callables';
+import { classMethodLabel, functionDisplayName } from './calls';
+import { abandonInstantiation, beginInstantiation, finishInstantiation } from './classes';
+import { toBool, valueName } from './conversions';
 import { notice, throwError } from './errors';
 import { completeDelegation, GeneratorState } from './generators';
-import { ev, evQuiet } from './interp';
+import {
+  anonymousClass,
+  appendArrayLiteralItem,
+  constructorArgs,
+  ev,
+  evQuiet,
+  isCompiledVariable,
+  prepareOperand,
+  resolveClassRef,
+  resolveStaticClass,
+  SHORT,
+  startArrayLiteral,
+} from './interp';
 import { acquireIterator, InnerIterator } from './iteratorAcquisition';
+import { readMatchTemporary } from './match';
+import { compiledOperandRow } from './opcodeRows';
 import { strictEquals } from './operators';
 import { share } from './places';
 import { PhpThrow, rt } from './runtime';
 import { suspends } from './suspension';
 import { UnsupportedFeatureError } from './unsupported';
-import { deref, PhpArray, type PhpClass, PhpObject, type Ref, type Value } from './values';
+import { type Callable, deref, PhpArray, type PhpClass, PhpObject, type Ref, type Value } from './values';
 
 /** What a `yield` yields: its key, which is undefined when the generator numbers it, and its value. */
 export interface YieldRequest {
@@ -30,8 +53,10 @@ export type Steps<T> = Generator<YieldRequest, T, Value>;
 // Suspending expressions -------------------------------------------------------------------------------------------
 
 /** Evaluates an expression of a generator, suspending at each `yield` it contains with what the `yield` yields. */
-export function* evSteps(e: Expr): Steps<Value> {
-  if (!suspends(e)) return ev(e);
+// code-gauge-allow functionCognitiveComplexity -- Suspending expression kinds share the same evaluator dispatch.
+// code-gauge-allow functionNcss -- Suspending expression kinds share the same evaluator dispatch.
+export function* evSteps(e: Expr, discardResult = false): Steps<Value> {
+  if (!suspends(e)) return ev(e, discardResult);
   switch (e.k) {
     case 'yield': {
       return yield* yieldSteps(e);
@@ -56,8 +81,19 @@ export function* evSteps(e: Expr): Steps<Value> {
     case 'match': {
       return yield* matchSteps(e);
     }
+    case 'array': {
+      const state = startArrayLiteral(e);
+      for (const item of e.items) {
+        const frame = rt().frame;
+        const mark = frame.temporaries.length;
+        const parts = yield* hoistAll(itemSlots(item.key, item.value, item.byRef));
+        appendArrayLiteralItem(state, { ...item, key: item.key ? parts[0] : undefined, value: parts.at(-1)! });
+        rt().dropTemporaries(frame, mark);
+      }
+      return state.array;
+    }
     default: {
-      return ev(yield* hoist(e, false));
+      return ev(yield* hoist(e, false), discardResult);
     }
   }
 }
@@ -83,18 +119,24 @@ function* binarySteps(e: Extract<Expr, { k: 'bin' }>): Steps<Value> {
   }
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Keeps deferred subject reads and arm evaluation in order.
 function* matchSteps(e: Extract<Expr, { k: 'match' }>): Steps<Value> {
-  const subject = yield* evSteps(e.subject);
   const armsSuspend = e.arms.some((arm) => suspends(arm.body) || arm.conditions?.some(suspends));
-  if (!armsSuspend) return ev({ ...e, subject: held(subject, e.subject.row) });
+  if (!armsSuspend) return ev({ ...e, subject: yield* hoist(e.subject, false) });
+  const variable = e.subject.k === 'var' && isCompiledVariable(e.subject) ? e.subject : undefined;
+  const slot = variable ? null : suspends(e.subject) ? yield* evSteps(e.subject) : readMatchTemporary(rt(), e.subject);
+  const readSubject = variable ? prepareOperand(variable) : () => deref(slot);
+  const snapshot = e.jumpTable ? readSubject() : undefined;
   for (const arm of e.arms) {
     for (const condition of arm.conditions ?? []) {
-      if (strictEquals(subject, yield* evSteps(condition))) return yield* evSteps(arm.body);
+      const value = yield* evSteps(condition);
+      if (strictEquals(snapshot === undefined ? readSubject(condition.row) : snapshot, value))
+        return yield* evSteps(arm.body);
     }
   }
   const fallback = e.arms.find((arm) => arm.conditions === undefined);
   if (fallback) return yield* evSteps(fallback.body);
-  return ev({ ...e, subject: held(subject, e.subject.row), arms: [], jumpTable: false });
+  return ev({ ...e, subject: held(readSubject(), e.subject.row), arms: [], jumpTable: false });
 }
 
 /**
@@ -130,13 +172,7 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     return { ...e, name: yield* hoist(e.name, false) };
   },
   *array(e) {
-    const hoisted = yield* hoistAll(e.items.flatMap((item) => itemSlots(item.key, item.value, item.byRef)));
-    let index = 0;
-    const items = e.items.map((item): ArrayItem => {
-      const key = item.key ? hoisted[index++] : undefined;
-      return { ...item, key, value: hoisted[index++] };
-    });
-    return { ...e, items };
+    return held(yield* evSteps(e), e.row);
   },
   *list(e) {
     const hoisted = yield* hoistAll(e.items.flatMap((item) => (item ? itemSlots(item.key, item.target, true) : [])));
@@ -166,22 +202,36 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     const [cls, name] = yield* hoistClassAndName(e.cls, e.name);
     return { ...e, cls, name };
   },
+  // code-gauge-allow functionCognitiveComplexity -- Preserves native call selection while preparing arguments in order.
   *call(e) {
     if (!('k' in e.fn)) {
       const functions = rt().functions;
       const fn = functions.get(lower(e.fn.name)) ?? (e.fn.fallback && functions.get(lower(e.fn.fallback)));
-      if (fn && !e.args.some((arg) => arg.spread)) {
-        const last = e.args.findLastIndex((arg) => suspends(arg.e));
-        const args: Arg[] = [];
-        for (const [index, arg] of e.args.entries()) {
-          if (index < last && !paramIsByRef(fn, index, arg.name)) {
-            args.push({ ...arg, e: held(share(yield* evSteps(arg.e)), arg.e.row) });
-          } else {
-            args.push({ ...arg, e: yield* hoist(arg.e, VARIABLE_KINDS.has(arg.e.k)) });
-          }
-        }
-        return { ...e, args };
+      const builtin = compiledBuiltinName(e.fn);
+      const specialized =
+        builtin &&
+        (specializedBuiltinCall(builtin, e.args, rt().frame.decl !== undefined) ||
+          (builtin === 'sprintf' && simpleSprintfFormat(e.args) !== undefined));
+      if (fn && !specialized) {
+        return { ...e, args: yield* hoistCallArgs(e.args, fn), noSpecialization: fn.kind === 'native' };
       }
+    } else {
+      const fn = yield* hoist(e.fn, false);
+      const callee = ev(fn);
+      const target = callTargetOf(callee, 'direct');
+      const builtin = compiledBuiltinName(e.fn);
+      const specialized =
+        target.fn.kind === 'native' &&
+        builtin &&
+        (specializedBuiltinCall(builtin, e.args, rt().frame.decl !== undefined) ||
+          (builtin === 'sprintf' && simpleSprintfFormat(e.args) !== undefined));
+      if (!specialized)
+        return {
+          ...e,
+          fn: e.fn.k === 'lit' ? e.fn : held(callee, e.fn.row),
+          args: yield* hoistCallArgs(e.args, target.magic ? undefined : target.fn, functionDisplayName(target, true)),
+          noSpecialization: target.fn.kind === 'native',
+        };
     }
     const fnSlots: [Expr, boolean][] = typeof e.fn === 'object' && 'k' in e.fn ? [[e.fn, false]] : [];
     const hoisted = yield* hoistAll([...fnSlots, ...argSlots(e.args)]);
@@ -191,20 +241,43 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
   *mcall(e) {
     rejectNullsafeSuspension(e, [e.name, ...e.args.map((arg) => arg.e)]);
     const nameSlots = nameSlot(e.name);
-    const hoisted = yield* hoistAll([[e.obj, false], ...nameSlots, ...argSlots(e.args)]);
-    const name = typeof e.name === 'string' ? e.name : hoisted[1];
-    return { ...e, obj: hoisted[0], name, args: withArgs(e.args, hoisted.slice(1 + nameSlots.length)) };
+    const [obj, member] = yield* hoistAll([[e.obj, false], ...nameSlots]);
+    const readObject = prepareOperand(obj);
+    const earlyObject = e.nullsafe ? readObject(e.row) : undefined;
+    if (e.nullsafe && earlyObject === null) return held(null, e.row);
+    const name =
+      typeof e.name === 'string' ? e.name : dynamicMethodName(prepareOperand(member)(), compiledOperandRow(member));
+    const object = e.nullsafe ? earlyObject : readObject(e.row);
+    if (!(object instanceof PhpObject) || object.isResource)
+      throwError('Error', `Call to a member function ${name}() on ${valueName(object ?? null)}`);
+    const { fn, label } = methodArgumentSignature(object, name);
+    return {
+      ...e,
+      obj: held(object, e.obj.row),
+      name: typeof e.name === 'string' ? name : held(name, e.name.row),
+      args: yield* hoistCallArgs(e.args, fn, label),
+    };
   },
   *scall(e) {
-    const [cls, name] = yield* hoistClassAndName(e.cls, e.name);
-    return { ...e, cls, name, args: withArgs(e.args, yield* hoistAll(argSlots(e.args))) };
+    let [cls, member] = yield* hoistClassAndName(e.cls, e.name);
+    if (cls.k === 'expr') cls = { ...cls, e: held(ev(cls.e), cls.e.row) };
+    const resolved = resolveStaticClass(cls);
+    if (resolved === SHORT) return held(null, e.row);
+    const name = typeof member === 'string' ? member : dynamicMethodName(ev(member), compiledOperandRow(member));
+    const { fn, label } = staticArgumentSignature(resolved, name, typeof e.name === 'string');
+    return {
+      ...e,
+      cls,
+      name: typeof member === 'string' ? name : held(name, member.row),
+      args: yield* hoistCallArgs(e.args, fn, label),
+    };
   },
   *new(e) {
     const [cls] = yield* hoistClassAndName(e.cls, '');
-    return { ...e, cls, args: withArgs(e.args, yield* hoistAll(argSlots(e.args))) };
+    return held(yield* constructSteps(resolveClassRef(cls), e.args), e.row);
   },
   *newAnon(e) {
-    return { ...e, args: withArgs(e.args, yield* hoistAll(argSlots(e.args))) };
+    return held(yield* constructSteps(anonymousClass(e.decl, e.row), e.args), e.row);
   },
   *assign(e) {
     const [target, value] = yield* hoistAll([
@@ -234,7 +307,15 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
   },
   unary: hoistOperand,
   cast: hoistOperand,
-  silence: hoistOperand,
+  *silence(e) {
+    const runtime = rt();
+    runtime.silence++;
+    try {
+      return { ...e, e: yield* hoist(e.e, false) };
+    } finally {
+      runtime.silence--;
+    }
+  },
   clone: hoistOperand,
   throw: hoistOperand,
   print: hoistOperand,
@@ -254,6 +335,53 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     return { ...e, l, r };
   },
 };
+
+function* constructSteps(cls: PhpClass, args: Arg[]): Steps<Value> {
+  const runtime = rt();
+  const callRow = runtime.instructionRow;
+  const state = beginInstantiation(cls, runtime.frame.scope);
+  let finished = false;
+  try {
+    const constructor = state.constructor;
+    const prepared = yield* hoistCallArgs(
+      args,
+      constructor?.fn,
+      constructor ? classMethodLabel(constructor.scope, '__construct') : undefined,
+      false
+    );
+    const values = constructorArgs(cls, prepared, callRow);
+    const object = finishInstantiation(state, values, callRow);
+    finished = true;
+    return object;
+  } finally {
+    if (!finished) abandonInstantiation(state.object);
+  }
+}
+
+function* hoistCallArgs(
+  args: Arg[],
+  fn: Callable | undefined,
+  label = fn?.name,
+  allowUnresolvedNames = true
+): Steps<Arg[]> {
+  const last = args.findLastIndex((arg) => suspends(arg.e));
+  let result: Arg[] = [];
+  for (const [index, arg] of args.entries()) {
+    const expression = yield* hoist(arg.e, VARIABLE_KINDS.has(arg.e.k));
+    const next = { ...arg, e: expression };
+    if (index >= last) result.push(next);
+    else {
+      const values = evalArgs([...result, next], fn, label, allowUnresolvedNames);
+      result = values.map((value) => ({
+        e: { k: 'held', v: value.v, row: arg.e.row },
+        spread: false,
+        name: value.name,
+        prepared: value,
+      }));
+    }
+  }
+  return result;
+}
 
 function* hoistOperand<E extends Extract<Expr, { e: Expr }>>(e: E): Steps<Expr> {
   return { ...e, e: yield* hoist(e.e, false) };
@@ -364,7 +492,8 @@ function held(v: Value, row: number): Expr {
 
 function* yieldSteps(e: Extract<Expr, { k: 'yield' }>): Steps<Value> {
   const runtime = rt();
-  const key = e.key ? yield* evSteps(e.key) : undefined;
+  const deferredKey = e.key && e.value && suspends(e.value) && !suspends(e.key) ? freeze(e.key, false) : undefined;
+  let key = e.key && !deferredKey ? yield* evSteps(e.key) : undefined;
   let value: Value | Ref = null;
   if (e.value && e.byRef && VARIABLE_KINDS.has(e.value.k)) {
     const ref = placeOf(yield* hoist(e.value, true)).ref();
@@ -375,6 +504,7 @@ function* yieldSteps(e: Extract<Expr, { k: 'yield' }>): Steps<Value> {
     runtime.row = e.row;
     if (e.byRef) notice('Only variable references should be yielded by reference');
   }
+  if (deferredKey) key = ev(deferredKey);
   runtime.row = e.row;
   const sent = yield { key, value };
   runtime.row = e.row;
@@ -423,7 +553,7 @@ function* delegateSteps(subject: PhpObject, row: number): Steps<Value> {
     if (!inner.returned) throwError('Error', ABORTED_DELEGATE);
     return inner.returned.v;
   } finally {
-    completeDelegation(subject);
+    completeDelegation();
   }
 }
 

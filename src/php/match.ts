@@ -33,7 +33,7 @@ export function matchExpression(e: Extract<Expr, { k: 'match' }>): Value {
   throwError('UnhandledMatchError', `Unhandled match case ${matchCaseText(subject)}`);
 }
 
-function readMatchTemporary(runtime: Runtime, e: Expr): Value | Ref {
+export function readMatchTemporary(runtime: Runtime, e: Expr): Value | Ref {
   if (e.k === 'silence') return withSilence(runtime, () => readMatchTemporary(runtime, e.e));
   if (e.k === 'assignRef') {
     const slot = assignReference(e.target, e.source);

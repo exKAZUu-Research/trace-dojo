@@ -75,6 +75,7 @@ const UNTICKED_STATEMENTS = new Set([
 ]);
 
 export class Converter extends DeclarationConverter {
+  private readonly liftedYieldLogic = new WeakSet<Expr>();
   private declaredSymbols = new Map<string, Map<string, string>>();
   private readonly declaredFunctions = new Map<string, readonly Param[]>();
   private readonly staticNames = new WeakMap<object, Set<string>>();
@@ -1165,6 +1166,11 @@ export class Converter extends DeclarationConverter {
               '参照で分割代入できるのは変数だけです（Cannot assign reference to non referenceable value）。'
             );
         }
+        if (right.type !== 'parenthesized_expression' && this.liftedYieldLogic.has(value)) {
+          const lifted = mapLogicalLeft(value, (left) => ({ k: 'assign', target, value: left, row }));
+          this.liftedYieldLogic.add(lifted);
+          return lifted;
+        }
         return { k: 'assign', target, value, row };
       }
       case 'reference_assignment_expression': {
@@ -1179,13 +1185,15 @@ export class Converter extends DeclarationConverter {
       case 'augmented_assignment_expression': {
         const target = this.writable(node.childForFieldName('left') as Node);
         const operator = (node.childForFieldName('operator') as Node).type;
-        return {
-          k: 'assignOp',
-          op: operator.slice(0, -1),
-          target,
-          value: this.expr(node.childForFieldName('right') as Node),
-          row,
-        };
+        const right = node.childForFieldName('right') as Node;
+        const value = this.expr(right);
+        const assign = (value: Expr): Expr => ({ k: 'assignOp', op: operator.slice(0, -1), target, value, row });
+        if (right.type !== 'parenthesized_expression' && this.liftedYieldLogic.has(value)) {
+          const lifted = mapLogicalLeft(value, assign);
+          this.liftedYieldLogic.add(lifted);
+          return lifted;
+        }
+        return assign(value);
       }
       case 'binary_expression': {
         return this.binary(node);
@@ -1310,14 +1318,28 @@ export class Converter extends DeclarationConverter {
     if (!this.fn.isFunction) this.error(node, 'The "yield" expression can only be used inside a function');
     const operand = semanticChildren(node)[0] as Node | undefined;
     if (node.children.some((child) => child.type === 'yield from'))
-      return { k: 'yieldFrom', e: this.expr(operand as Node), row };
+      return this.yieldLogical(operand as Node, (value) => ({ k: 'yieldFrom', e: this.expr(value), row }));
     if (!operand) return { k: 'yield', byRef: false, row };
     const parts = operand.namedChildren.filter((child) => child.type !== 'comment');
     const key = parts.length === 2 ? this.expr(parts[0]) : undefined;
     const valueNode = parts.at(-1) as Node;
-    const value =
-      this.fn.byRefReturn && REFERENCEABLE_NODES.has(valueNode.type) ? this.writable(valueNode) : this.expr(valueNode);
-    return { k: 'yield', key, value, byRef: this.fn.byRefReturn === true, row };
+    return this.yieldLogical(valueNode, (valueNode) => {
+      const value =
+        this.fn.byRefReturn && REFERENCEABLE_NODES.has(valueNode.type)
+          ? this.writable(valueNode)
+          : this.expr(valueNode);
+      return { k: 'yield', key, value, byRef: this.fn.byRefReturn === true, row };
+    });
+  }
+
+  private yieldLogical(node: Node, makeYield: (operand: Node) => Expr): Expr {
+    const op = node.type === 'binary_expression' ? lower(node.childForFieldName('operator')?.type ?? '') : '';
+    if (!['and', 'or', 'xor'].includes(op)) return makeYield(node);
+    const l = this.yieldLogical(node.childForFieldName('left') as Node, makeYield);
+    const r = this.opcodeOperand(node.childForFieldName('right') as Node);
+    const result: Expr = { k: 'bin', op, l, r, row: node.startPosition.row };
+    this.liftedYieldLogic.add(result);
+    return result;
   }
 
   private compileRuntimeCall(node: Node): Expr {
@@ -2377,6 +2399,11 @@ export class Converter extends DeclarationConverter {
 
 function isArrayFoldNotice({ message }: CompileNotice): boolean {
   return message === NAN_STRING_WARNING || message === NAN_BOOL_WARNING;
+}
+
+function mapLogicalLeft(expression: Expr, transform: (left: Expr) => Expr): Expr {
+  if (expression.k !== 'bin' || !['and', 'or', 'xor'].includes(expression.op)) return transform(expression);
+  return { ...expression, l: mapLogicalLeft(expression.l, transform) };
 }
 
 function isPlainBlockChild(node: Node): boolean {

@@ -167,7 +167,12 @@ export type BlockFrame =
   | { k: 'loop'; driver: LoopDriver; started: boolean }
   | SuspendingLoopFrame
   /** A statement part that contains `yield`, which runs step by step and then goes on with what it evaluated to. */
-  | { k: 'pending'; steps: Steps<Value>; after: (value: Value) => Completion };
+  | {
+      k: 'pending';
+      steps: Steps<Value>;
+      after: (value: Value, mark: number, resumed: boolean) => Completion;
+      suspended?: boolean;
+    };
 
 /** A generator's loop whose header contains a `yield`, which evaluates the header step by step. */
 export interface SuspendingLoopFrame {
@@ -213,7 +218,13 @@ export function runBlocks(state: ExecState, resumption?: Resumption): Completion
   const byRefReturn = frame.fn?.kind === 'user' && frame.fn.decl.byRefReturn;
   const stack = state.stack;
   let input = resumption;
-  let completion: Completion | typeof SUSPENDED = closeOnResume(stack, input);
+  let completion: Completion | typeof SUSPENDED = undefined;
+  try {
+    completion = closeOnResume(stack, input);
+  } catch (error) {
+    input = undefined;
+    unwindStackOnThrow(stack, error, runtime, frame);
+  }
   while (stack.length > 0 && completion !== SUSPENDED) {
     try {
       if (completion !== undefined) {
@@ -269,7 +280,8 @@ export function runBlocks(state: ExecState, resumption?: Resumption): Completion
 /** Leaves a suspended generator by returning from its `yield` when destroying the generator resumes it. */
 function closeOnResume(stack: BlockFrame[], resumption: Resumption | undefined): Completion {
   if (resumption?.k !== 'close') return undefined;
-  stack.pop();
+  const pending = stack.pop();
+  if (pending?.k === 'pending') pending.steps.return(null);
   return { t: 'return', slot: null, row: rt().row };
 }
 
@@ -289,14 +301,16 @@ function stepPending(
   top: Extract<BlockFrame, { k: 'pending' }>,
   input: Resumption | undefined
 ): Completion | typeof SUSPENDED {
+  const mark = rt().steps.statementMark();
   const step =
     input?.k === 'throw' ? top.steps.throw(input.error) : top.steps.next(input?.k === 'send' ? input.v : null);
   if (!step.done) {
+    top.suspended = true;
     state.suspendedAt = step.value;
     return SUSPENDED;
   }
   state.stack.pop();
-  return top.after(step.value);
+  return top.after(step.value, mark, top.suspended === true);
 }
 
 function releaseListHeld(top: Extract<BlockFrame, { k: 'list' }>, runtime: Runtime, frame: Frame): void {
@@ -509,17 +523,12 @@ function dispatchSimpleStatement(
   switch (statement.k) {
     case 'echo': {
       // The pieces of an echo split for ticks are one statement, measured from its first piece to its last.
-      const mark = statement.part && statement.part !== 'first' ? splitEchoMarks.get(frame) : undefined;
-      const start = mark ?? runtime.steps.statementMark();
+      const start = runtime.steps.statementMark();
       for (const arg of statement.args) {
         runtime.echo(toStr(evOpcodeOperand(arg)));
         runtime.dropTemporaries(frame, held);
       }
-      if (statement.part === 'first' || statement.part === 'middle') splitEchoMarks.set(frame, start);
-      else {
-        splitEchoMarks.delete(frame);
-        runtime.steps.completeStatement(statement.row, true, start);
-      }
+      completeEcho(statement, frame, start);
       return undefined;
     }
     case 'inline': {
@@ -560,6 +569,21 @@ function dispatchSimpleStatement(
       }
       return undefined;
     }
+  }
+}
+
+export function completeEcho(
+  statement: Extract<Stmt, { k: 'echo' }>,
+  frame: Frame,
+  mark: number,
+  resumed = false
+): void {
+  const previous = statement.part && statement.part !== 'first' ? splitEchoMarks.get(frame) : undefined;
+  const start = previous === undefined || resumed ? mark : previous;
+  if (statement.part === 'first' || statement.part === 'middle') splitEchoMarks.set(frame, start);
+  else {
+    splitEchoMarks.delete(frame);
+    rt().steps.completeStatement(statement.row, true, start);
   }
 }
 

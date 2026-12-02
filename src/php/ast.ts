@@ -1,3 +1,4 @@
+import type { ArgValue } from './calls';
 import type { Constant } from './constantDefaults';
 import type { Param, TypeDecl, Value, Visibility } from './values';
 
@@ -21,6 +22,7 @@ export interface Arg {
   spread: boolean;
   name?: string;
   sendRow?: number;
+  prepared?: ArgValue;
 }
 
 export interface ArrayItem {
@@ -57,7 +59,7 @@ export type Expr = { row: number } & (
   | { k: 'cconst'; cls: ClassRef; name: string | Expr; className?: true | 'initializer'; scopeRow?: number }
   | { k: 'const'; name: ResolvedName }
   | { k: 'magic'; name: '__CLASS__' | '__FUNCTION__' | '__METHOD__' | '__TRAIT__' }
-  | { k: 'call'; fn: ResolvedName | Expr; args: Arg[]; fcc: boolean; initRow?: number }
+  | { k: 'call'; fn: ResolvedName | Expr; args: Arg[]; fcc: boolean; initRow?: number; noSpecialization?: boolean }
   | { k: 'mcall'; obj: Expr; name: string | Expr; args: Arg[]; nullsafe: boolean; fcc: boolean }
   | { k: 'scall'; cls: ClassRef; name: string | Expr; args: Arg[]; fcc: boolean }
   | { k: 'new'; cls: ClassRef; args: Arg[] }

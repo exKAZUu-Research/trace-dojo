@@ -11,7 +11,7 @@ import {
   nativeIteratorSlot,
   placeOf,
 } from './assignment';
-import type { Arg, ClassDecl, ClassRef, Expr } from './ast';
+import type { Arg, ArrayItem, ClassDecl, ClassRef, Expr } from './ast';
 import { hasNullsafeReceiver } from './astAnalysis';
 import { reportGlobalConstantDeprecation } from './attributeEffects';
 import builtinNames from './builtinNames.json';
@@ -722,18 +722,25 @@ const compileTimeValues = { constant: new WeakMap<Expr, boolean>(), expression: 
 const scopedCompileTimeValues = { constant: new WeakMap<Expr, boolean>(), expression: new WeakMap<Expr, boolean>() };
 
 function arrayLiteral(e: Extract<Expr, { k: 'array' }>): PhpArray {
+  const state = startArrayLiteral(e);
+  for (const item of e.items) appendArrayLiteralItem(state, item);
+  return state.array;
+}
+
+export function startArrayLiteral(e: Extract<Expr, { k: 'array' }>): { array: PhpArray; initializerRow?: number } {
+  const frame = rt().frame;
+  const array = new PhpArray(undefined, e.items.length, e.mixedStorage);
+  frame.temporaries.push(array);
+  return { array, initializerRow: frame.scope ? e.initializerRow : (frame.initializerOpcodeRow ?? e.initializerRow) };
+}
+
+export function appendArrayLiteralItem(state: { array: PhpArray; initializerRow?: number }, item: ArrayItem): void {
   const runtime = rt();
   const frame = runtime.frame;
-  const array = new PhpArray(undefined, e.items.length, e.mixedStorage);
-  const initializerRow = frame.scope ? e.initializerRow : (frame.initializerOpcodeRow ?? e.initializerRow);
-  frame.temporaries.push(array);
-  for (const item of e.items) {
-    const mark = frame.temporaries.length;
-    if (item.spread) spreadInto(array, ev(item.value));
-    else insertArrayItem(array, item, initializerRow);
-    runtime.dropTemporaries(frame, mark);
-  }
-  return array;
+  const mark = frame.temporaries.length;
+  if (item.spread) spreadInto(state.array, ev(item.value));
+  else insertArrayItem(state.array, item, state.initializerRow);
+  runtime.dropTemporaries(frame, mark);
 }
 
 function insertArrayItem(
@@ -1104,7 +1111,7 @@ function resolveClassName(ref: ClassRef, initializer: boolean): string {
 }
 
 /** Evaluates the arguments of `new`, which PHP does after it has created the object. */
-function constructorArgs(cls: PhpClass, args: Arg[], row: number): ArgValue[] {
+export function constructorArgs(cls: PhpClass, args: Arg[], row: number): ArgValue[] {
   const constructor = cls.findMethod('__construct');
   const values = evalArgs(
     args,
@@ -1118,7 +1125,7 @@ function constructorArgs(cls: PhpClass, args: Arg[], row: number): ArgValue[] {
 
 const anonymousClasses = new WeakMap<object, PhpClass>();
 
-function anonymousClass(decl: ClassDecl, row: number): PhpClass {
+export function anonymousClass(decl: ClassDecl, row: number): PhpClass {
   let cls = anonymousClasses.get(decl);
   if (!cls) {
     cls = declareClass(decl, row);

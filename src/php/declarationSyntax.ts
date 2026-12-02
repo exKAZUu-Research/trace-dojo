@@ -129,6 +129,8 @@ const NESTED_FUNCTION_SCOPES = new Set([
 /** Whether `node` is or contains a `yield` of the function whose body it is, not of a function nested in it. */
 export function containsYield(node: Node): boolean {
   if (node.type === 'yield_expression') return true;
+  if (node.type === 'anonymous_class')
+    return node.namedChildren.some((child) => child.type === 'arguments' && containsYield(child));
   if (NESTED_FUNCTION_SCOPES.has(node.type)) return false;
   return node.namedChildren.some(containsYield);
 }
