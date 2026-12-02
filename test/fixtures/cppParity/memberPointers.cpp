@@ -13,6 +13,7 @@ struct Machine {
 };
 struct Tagged : P, Tag {};
 int apply(const P& p, int (P::*f)() const) { return (p.*f)(); }
+int read(const P& p, const int P::*m) { return p.*m; }
 int main() {
   P p;
   int P::*m = &P::y;
@@ -26,6 +27,8 @@ int main() {
   Q qq;
   printf("%d %d %d %d %d %d\n", p.y, p.*m, (p.*f)(), (q->*g)(3), (qq.*h)(), apply(p, &P::sum));
   printf("%d %d\n", m == &P::y, m != nullptr);
+  const int P::*cm = m;
+  printf("%d %d\n", p.*cm, read(p, m));
   int P::*none = nullptr;
   printf("%d %zu %zu\n", none == nullptr, sizeof(m), sizeof(f));
   if (f && !none) printf("%d %d\n", none ? 1 : 2, (p.*f)());

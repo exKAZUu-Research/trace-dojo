@@ -429,8 +429,8 @@ function standardConversion(host: ConversionHost, expr: Expr, to: Type): Convers
 }
 
 /**
- * The conversions to a pointer to a member: the same type, the null pointer constant, and a pointer to a member of a
- * base to one of the derived class (C++20 [conv.mem]).
+ * The conversions to a pointer to a member: the null pointer constant, and a pointer to a member of the same class or
+ * of a base to one of the derived class (C++20 [conv.mem]), adding `const` to the member type (C++20 [conv.qual]).
  */
 function memberPointerConversion(
   host: ConversionHost,
@@ -440,9 +440,11 @@ function memberPointerConversion(
   const from = expr.type;
   if (expr.isNullConstant || from.kind === 'nullptr')
     return sequence(Rank.Conversion, (e) => ({ ...host.rvalue(e), type: to, run: () => NULL_MEMBER }));
-  if (from.kind !== 'memberPointer' || !sameType(from.to, to.to)) return undefined;
-  if (from.cls === to.cls) return sequence(Rank.Exact, (e) => ({ ...host.rvalue(e), type: to }));
-  if (to.cls.isDerivedFrom(from.cls)) return sequence(Rank.Conversion, (e) => ({ ...host.rvalue(e), type: to }));
+  if (from.kind !== 'memberPointer' || !permitsQualificationConversion(from.to, to.to)) return undefined;
+  const apply = (e: Expr): Expr => ({ ...host.rvalue(e), type: to });
+  const qualificationTarget = sameType(from.to, to.to) ? undefined : to.to;
+  if (from.cls === to.cls) return sequence(Rank.Exact, apply, { qualificationTarget });
+  if (to.cls.isDerivedFrom(from.cls)) return sequence(Rank.Conversion, apply, { qualificationTarget });
   return undefined;
 }
 
@@ -565,7 +567,10 @@ export function permitsQualificationConversion(from: Type, to: Type, canAdd = tr
   const fromConst = isConstType(from);
   const toConst = isConstType(to);
   if (fromConst !== toConst && (fromConst || !canAdd)) return false;
-  if (from.kind === 'pointer' && to.kind === 'pointer') {
+  if (
+    (from.kind === 'pointer' && to.kind === 'pointer') ||
+    (from.kind === 'memberPointer' && to.kind === 'memberPointer' && from.cls === to.cls)
+  ) {
     return permitsQualificationConversion(from.to, to.to, canAdd && toConst);
   }
   if (from.kind === 'array' && to.kind === 'array') {
