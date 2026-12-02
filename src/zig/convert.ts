@@ -191,10 +191,13 @@ function containerBody(children: readonly Node[], containerKind?: Container['con
 function testDeclaration(node: Node): TestDeclaration {
   const nameNode = node.namedChildren.find((child) => child.type === 'identifier');
   const titleNode = node.namedChildren.find((child) => child.type === 'string');
+  const titleBytes = titleNode ? literals.decodeString(titleNode) : undefined;
+  if (titleBytes?.length === 0) fail(titleNode as Node, 'test の名前を空にするときは、名前を省いてください。');
+  if (titleBytes?.includes(0)) fail(titleNode as Node, 'test の名前には、ヌル文字を含められません。');
   return {
     ...spanOf(node),
     decl: nameNode ? { ...spanOf(nameNode), name: literals.decodeIdentifier(nameNode) } : undefined,
-    title: titleNode ? literals.decodeString(titleNode).join(',') : undefined,
+    title: titleBytes?.join(','),
     body: block(node.namedChildren.find((child) => child.type === 'block') as Node),
   };
 }
