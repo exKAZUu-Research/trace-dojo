@@ -1,6 +1,7 @@
 import { type ClassSymbol, TypeParameterSymbol } from './symbols';
 import {
   type ClassType,
+  classType,
   type FunctionType,
   hasOpenVariables,
   type InferenceVariable,
@@ -171,6 +172,8 @@ export function isSubtype(subType: KType, superType: KType): boolean {
   if (sub.kind === 'function') {
     if (sup.kind === 'function') return isFunctionSubtype(sub, sup);
     if (sup.cls === coreClasses().function) return true;
+    if (sub.reflectiveInterface && isSubtype(classType(sub.reflectiveInterface, [sub.returnType], sub.nullable), sup))
+      return true;
     const asInterface = functionInterfaceOf(sub);
     return asInterface !== undefined && isSubtype(asInterface, sup);
   }

@@ -113,7 +113,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         context,
         target,
         suspendReference
-          ? { ...getter, calledFunction: undefined }
+          ? this.suspendFunctionReferenceObject(getter, name, row)
           : this.functionReferenceObject(getter, params, signature.returnType, name, row),
         signature.symbol
       );
@@ -178,12 +178,24 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       ? `${coercesToUnit ? 'unit' : ''}:${adaptsToSuspend ? 'suspend' : ''}:${referenceArguments?.key ?? ''}`
       : undefined;
     const type = callable.type as FunctionType;
-    const reference =
-      !adapted && !type.isSuspend && type.params.length < this.core.functionInterfaces.length
-        ? this.functionReferenceObject(callable, type.params, type.returnType, name, row)
-        : undefined;
-    const result = reference && (reflective ? reference : { ...reference, type });
-    return this.withReferenceIdentity(scope, context, target, result ?? callable, declaration, adaptation);
+    const reference = adapted
+      ? undefined
+      : this.typedReferenceObject(callable, type, name, row, reflective !== undefined);
+    const result = reference ?? callable;
+    return this.withReferenceIdentity(scope, context, target, result, declaration, adaptation);
+  }
+
+  private typedReferenceObject(
+    callable: Compiled,
+    type: FunctionType,
+    name: string,
+    row: number,
+    reflective: boolean
+  ): Compiled | undefined {
+    if (type.isSuspend) return this.suspendFunctionReferenceObject(callable, name, row);
+    if (type.params.length >= this.core.functionInterfaces.length) return undefined;
+    const reference = this.functionReferenceObject(callable, type.params, type.returnType, name, row);
+    return reflective ? reference : { ...reference, type };
   }
 
   private fitProjectedReference(
@@ -395,6 +407,25 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       name,
       row
     );
+  }
+
+  private suspendFunctionReferenceObject(callable: Compiled, name: string, row: number): Compiled {
+    const type = callable.type as FunctionType;
+    const reference = this.referenceObject('SuspendFunctionReference', 'KFunction', [type.returnType], [], name, row);
+    const reflectiveInterface = (reference.type as ClassType).cls;
+    return {
+      ...reference,
+      type: { ...type, reflectiveInterface },
+      eval: (frame) => {
+        const target = callable.eval(frame) as KObject;
+        return frame.runtime.withNativeRoots([target], () => {
+          const value = reference.eval(frame) as KObject;
+          value.suspendFunction = target.suspendFunction;
+          value.env = target.env;
+          return value;
+        });
+      },
+    };
   }
 
   /** Creates a `KFunctionN` or `KPropertyN` reference object around the lambdas that read and write the target. */

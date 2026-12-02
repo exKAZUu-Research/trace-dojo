@@ -347,6 +347,10 @@ interface KCallable<out R> {
 
 interface KFunction<out R> : KCallable<R>, Function<R>
 
+internal class SuspendFunctionReference<out R>(override val name: String) : KFunction<R> {
+    override fun toString(): String = "function " + name + REFLECTION_UNAVAILABLE
+}
+
 interface KProperty<out V> : KCallable<V> {
     override val name: String
 }

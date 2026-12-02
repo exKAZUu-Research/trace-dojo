@@ -9919,6 +9919,27 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n4\nstr!\n' });
 });
 
+test('preserves KFunction identity for genuine Kotlin suspend references', () => {
+  const source = `import kotlin.reflect.KFunction
+suspend fun f(): Int = 1
+fun normal(): Int = 2
+suspend fun main() {
+    val a: Any = ::f
+    val b: suspend () -> Int = ::f
+    val c: KFunction<Int> = ::f
+    val adapted: suspend () -> Int = ::normal
+    println(a is KFunction<*>)
+    println(b is KFunction<*>)
+    println(a == b && a == c)
+    println(b())
+    println(adapted is KFunction<*>)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\n1\nfalse\n',
+  });
+});
+
 test('preserves Kotlin reference argument bindings alongside default and suspend adaptations', () => {
   const source = `fun count(vararg values: Any, extra: Int = 0): Int = values.size + extra
 fun writes(vararg values: Any): Int { println(values.size); return 1 }

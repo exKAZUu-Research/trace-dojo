@@ -52,6 +52,7 @@ import {
 import {
   childTypes,
   type ClassType,
+  classType,
   type CommonClassContract,
   type KType,
   NOTHING,
@@ -872,6 +873,8 @@ export abstract class CompilerCore {
       return bounds.flatMap((bound) => this.membersOf<T>(bound, name, kind));
     }
     if (actual.kind === 'function') {
+      if (actual.reflectiveInterface)
+        return this.membersOf<T>(classType(actual.reflectiveInterface, [actual.returnType]), name, kind);
       return this.membersOf<T>(
         { kind: 'class', cls: this.core.function, args: [{ variance: 'star' }], nullable: false },
         name,
