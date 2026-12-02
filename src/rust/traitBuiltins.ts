@@ -606,7 +606,9 @@ function cloneAdt(goal: Goal, t: AdtType): Answer {
   const d = derived(goal);
   if (d) return d;
   if (t.def.builtin === 'Iter') return all([t.args[1]]);
-  if (['Rc', 'Weak', 'PathBuf', 'Arc', 'Sender', 'Duration', 'Thread'].includes(t.def.builtin ?? '')) return 'yes';
+  if (['Rc', 'Weak', 'PathBuf', 'Arc', 'Sender', 'Duration', 'Thread', 'Metadata'].includes(t.def.builtin ?? '')) {
+    return 'yes';
+  }
   if (t.def.builtin === 'RefCell') return all(t.args);
   if (t.def.builtin === 'Cell') {
     return goal.solver.implements(t.args[0], { trait: goal.solver.program.traitDef('Copy'), args: [] });
