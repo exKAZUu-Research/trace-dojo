@@ -347,7 +347,7 @@ export function momentFromFormat(format: string, text: string, zoneObject: Value
   setLastErrors(parsed);
   if (parsed.errors.length > 0) return undefined;
   const zone = zoneObject instanceof PhpObject ? zoneOf(zoneObject) : defaultZone();
-  return resolveParsed(parsed, nowIn(zone), true);
+  return resolveParsed(parsed, nowIn(zone), { overrideTime: true });
 }
 
 /** Applies a modify() string, returning the failure message when it does not parse. */

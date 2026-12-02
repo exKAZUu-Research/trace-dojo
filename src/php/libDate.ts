@@ -165,7 +165,7 @@ defineFunction('checkdate(int $month, int $day, int $year): bool', ({ args }) =>
 defineFunction('strtotime(string $datetime, ?int $baseTimestamp = null): int|false', ({ args }) => {
   const parsed = parseOrReject(args[0] as string);
   if (parsed.errors.length > 0) return false;
-  return intResult(resolveParsed(parsed, momentAt(args[1] ?? null, defaultZone())));
+  return intResult(resolveParsed(parsed, momentAt(args[1] ?? null, defaultZone()), { useContextZone: true }));
 });
 
 defineFunction('date_parse(string $datetime): array', ({ args }) => parsedDateArray(parseOrReject(args[0] as string)));

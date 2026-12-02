@@ -140,10 +140,14 @@ function adjustSpecialWeekday(t: CivilFields, count: number): void {
  * The moment a parsed string means relative to `now`, as timelib_fill_holes and timelib_update_ts make it.
  * `overrideTime` keeps the time fields `now` has for a date without time, as createFromFormat does.
  */
-export function resolveParsed(parsed: ParsedTime, now: Moment, overrideTime = false): Moment {
-  const base = localTime(parsed.zone?.type === 3 ? { ...now, zone: parsed.zone } : now);
+export function resolveParsed(
+  parsed: ParsedTime,
+  now: Moment,
+  options: { overrideTime?: boolean; useContextZone?: boolean } = {}
+): Moment {
+  const base = localTime(!options.useContextZone && parsed.zone?.type === 3 ? { ...now, zone: parsed.zone } : now);
   const p = { ...parsed };
-  if (!overrideTime && p.haveDate && !p.haveTime) p.h = p.i = p.s = p.us = 0;
+  if (!options.overrideTime && p.haveDate && !p.haveTime) p.h = p.i = p.s = p.us = 0;
   const anySet = [p.y, p.m, p.d, p.h, p.i, p.s].some((value) => value !== undefined);
   const fields: CivilFields = {
     y: p.y ?? base.y,
