@@ -2047,6 +2047,7 @@ export class Compiler extends CoroutineCompiler {
   // code-gauge-allow functionCognitiveComplexity -- A constructor initializes its base, then each member, from three possible sources.
   private memberInitialization(cls: ClassInfo, fn: FunctionInfo, list: Syntax | undefined): Exec | undefined {
     const initializers = new Map<string, Syntax>();
+    const initializedVariants = new Map<unknown, { member: unknown; name: string }>();
     const virtualInitializers = new Map<ClassInfo, Syntax>();
     const virtualBases = cls.virtualBases;
     let baseInitializer: Syntax | undefined;
@@ -2080,6 +2081,13 @@ export class Compiler extends CoroutineCompiler {
         this.error(initializer.row, `${name} は ${cls.name} のメンバでも親クラスでもありません。`);
       }
       if (initializers.has(name)) this.error(initializer.row, `メンバ ${name} の初期化が重複しています。`);
+      const variant = this.unionVariantOf(cls, name);
+      if (variant) {
+        const other = initializedVariants.get(variant.union);
+        if (other && other.member !== variant.member)
+          this.error(initializer.row, `共用体のメンバ ${other.name} と ${name} を両方とも初期化することはできません。`);
+        initializedVariants.set(variant.union, { ...variant, name });
+      }
       initializers.set(name, initializer);
     }
     if (delegate) {
@@ -2138,6 +2146,16 @@ export class Compiler extends CoroutineCompiler {
   }
 
   /** Initializes an anonymous union or struct member whose own members a constructor's initializers name. */
+  /** The union a member named in a mem-initializer belongs to, and the variant member of that union it lies in. */
+  private unionVariantOf(cls: ClassInfo, name: string): { union: unknown; member: unknown } | undefined {
+    const own = cls.ownFields.find((field) => field.name === name);
+    if (own) return cls.isUnion ? { union: cls, member: own } : undefined;
+    const field = cls.anonymousFields.find((candidate) => candidate.name === name);
+    const path = [...(field?.path ?? []), field];
+    const index = path.findLastIndex((step) => step !== undefined && isUnionMember(step));
+    return index === -1 ? undefined : { union: path[index], member: path[index + 1] };
+  }
+
   private anonymousMemberInitialization(field: FieldInfo, initializers: ReadonlyMap<string, Syntax>): Exec {
     const { cls } = field.type as Extract<Type, { kind: 'class' }>;
     const objectOf = (frame: Frame): CObject => (frame.self?.read() as CObject).values[field.index] as CObject;
@@ -4936,6 +4954,8 @@ export class Compiler extends CoroutineCompiler {
           inner = designators;
         }
         if (index < 0) return this.error(node.row, `${cls.name} に ${name} というメンバはありません。`);
+        if ((cls.isUnion && position > 0) || (anonymous && isUnionMember(anonymous) && index < position))
+          return this.error(node.row, '共用体の2つ以上のメンバを、指示付きの初期値で初期化することはできません。');
       }
       if (index >= fields.length) return this.error(node.row, `${cls.name} を初期化する {...} の値が多すぎます。`);
       if (inner.length > 0) {
@@ -5691,4 +5711,8 @@ function definesMemberOf(
 /** Whether a pack expansion's pattern is a pack's bare name (`Ts`), the only pattern a base clause or using takes. */
 function isBarePackName(pattern: Syntax): boolean {
   return ['type_identifier', 'namespace_identifier', 'identifier'].includes(pattern.type);
+}
+
+function isUnionMember(field: FieldInfo): boolean {
+  return field.type.kind === 'class' && field.type.cls.isUnion;
 }

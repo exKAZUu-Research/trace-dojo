@@ -793,6 +793,23 @@ int main() { int n = 0; pick(&n); }`;
   });
 });
 
+test.each([
+  [
+    'S(int v) : i(v), f(1.0f), kind(0) {}',
+    'int main() { S s(9); }',
+    '共用体のメンバ i と f を両方とも初期化することはできません',
+  ],
+  ['', 'int main() { S s{.kind = 1, .i = 2, .f = 2.0f}; }', '共用体の2つ以上のメンバを'],
+  ['', 'int main() { S s{.f = 1.0f, .i = 2}; }', '共用体の2つ以上のメンバを'],
+])('rejects initializing two members of a union: %s %s', (constructor, main, message) => {
+  const program = `struct S { int kind; union { int i; float f; }; ${constructor} };
+${main}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(message) }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
