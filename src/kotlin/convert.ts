@@ -643,7 +643,7 @@ export class Converter extends ExpressionConverter {
       if (variableNode.childForFieldName('type')) throw syntaxError(variableNode, '分解宣言の全体には型を書けません。');
       variable = { row: rowOf(variableNode), names: this.destructuredNames(variableNode) };
     } else {
-      const declared = this.convertVariableDeclaration(variableNode);
+      const declared = this.convertVariableDeclaration(variableNode, 'VALUE_PARAMETER');
       if (declared.name === undefined) throw syntaxError(variableNode, '_ は for の変数の名前に使えません。');
       variable = { row: declared.row, name: declared.name, type: declared.type };
     }

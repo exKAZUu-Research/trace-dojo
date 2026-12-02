@@ -577,7 +577,7 @@ export abstract class ExpressionConverter {
     const parametersNode = parts.find((part) => part.type === 'lambda_parameters');
     if (parametersNode) {
       params = named(parametersNode).map((parameter, index): LambdaParameter => {
-        if (parameter.type !== 'multi_variable_declaration') return this.convertVariableDeclaration(parameter);
+        if (parameter.type !== 'multi_variable_declaration') return this.convertVariableDeclaration(parameter, false);
         // `{ (k, v) -> ... }` takes a parameter that the body destructures first.
         const typeNode = parameter.childForFieldName('type');
         const row = rowOf(parameter);
@@ -613,14 +613,19 @@ export abstract class ExpressionConverter {
   }
 
   /** A `variable_declaration`: a name with an optional type, where `_` names nothing. */
-  convertVariableDeclaration(node: Node): {
+  convertVariableDeclaration(
+    node: Node,
+    annotationTarget: 'LOCAL_VARIABLE' | 'VALUE_PARAMETER' | false = 'LOCAL_VARIABLE'
+  ): {
     row: number;
     name: string | undefined;
     type: TypeRef | undefined;
   } {
     const parts = named(node);
-    for (const annotation of parts.filter((part) => part.type === 'annotation'))
-      this.looseAnnotation(annotation, 'LOCAL_VARIABLE');
+    for (const annotation of parts.filter((part) => part.type === 'annotation')) {
+      if (!annotationTarget) throw syntaxError(annotation, '通常のラムダ式の引数にはアノテーションを書けません。');
+      this.looseAnnotation(annotation, annotationTarget);
+    }
     const nameNode = required(parts.find((part) => part.type === 'identifier'));
     const typeNode = parts.find((part) => part !== nameNode && part.type !== 'annotation');
     const name = identifierName(nameNode);

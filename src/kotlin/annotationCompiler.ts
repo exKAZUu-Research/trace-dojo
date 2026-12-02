@@ -38,6 +38,7 @@ const UNAVAILABLE_BUILTIN_ANNOTATIONS = new Set([
   'kotlin.SubclassOptInRequired',
   'kotlin.jvm.JvmField',
   'kotlin.jvm.JvmName',
+  'kotlin.jvm.JvmRecord',
 ]);
 
 /**

@@ -1621,7 +1621,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
         },
       };
     }
-    if (receiver && call.candidate.kind === 'member') {
+    const { kind } = call.candidate;
+    if (receiver && (kind === 'member' || (kind === 'constructor' && symbol.owner?.isInner))) {
       this.requireNonNullReceiver(receiver, row, false);
     }
     // A function imported from an object, as `describe` of `import demo.Config.describe`, runs on that object.
@@ -1686,12 +1687,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected: KType | undefined,
     row: number
   ): Compiled {
-    const inner = this.innerClassOf(receiver.type, name);
-    if (inner) {
-      this.requireNonNullReceiver(receiver, row, false);
-      const levels: CallLevel[] = [{ candidates: this.innerConstructors(inner, receiver, row), receiver }];
-      return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
-    }
     const levels = this.memberCallLevels(scope, receiver, name, row, true);
     if (levels.length === 0)
       return this.compileFunctionValueCall(scope, context, receiver, name, args, hasTrailingLambda, row);
@@ -1703,6 +1698,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     // A member extension takes the call's receiver as its extension receiver, and an implicit receiver as the instance
     // of its class, so it comes from the extensions in scope, not from the receiver's members.
     const members = this.memberCandidates(memberType, name).filter(({ symbol }) => !symbol.extensionReceiver);
+    const inner = explicit ? this.innerClassOf(memberType, name) : undefined;
+    if (inner) members.push(...this.innerConstructors(inner, receiver, row));
     const memberProperty = this.membersOf<PropertySymbol>(memberType, name, 'property').find(
       ({ symbol }) => !this.isHidden(symbol)
     );

@@ -816,6 +816,7 @@ test.each([
   ['DslMarker', '@DslMarker annotation class Domain'],
   ['JvmName', 'import kotlin.jvm.JvmName as Renamed\n@Renamed("renamed") fun learner() = 1'],
   ['JvmField', '@field:kotlin.jvm.JvmField val learner: Int get() = 1'],
+  ['JvmRecord', 'import kotlin.jvm.JvmRecord as Record\n@Record data class Learner(val value: Int)'],
   [
     'SubclassOptInRequired',
     '@RequiresOptIn annotation class Experimental\n@SubclassOptInRequired(Experimental::class) open class Learner',
@@ -835,6 +836,28 @@ test('resolves user annotations with the same name as unavailable Kotlin annotat
 @JvmName("learner") fun answer() = 1
 fun main() { println(answer()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('checks Kotlin lambda and loop binding annotations at their declaration sites', () => {
+  const definitions = `@Target(AnnotationTarget.VALUE_PARAMETER) annotation class Parameter
+@Target(AnnotationTarget.LOCAL_VARIABLE) annotation class Local`;
+  const source = `${definitions}
+fun main() {
+    for (@Parameter x in listOf(1)) println(x)
+    for ((@Local x, y) in listOf(2 to 3)) println(x + y)
+    println(listOf(3 to 4).map { (@Local x, y) -> x + y })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n5\n[7]\n' });
+  for (const invalid of [
+    'for (@Local x in listOf(1)) println(x)',
+    'for ((@Parameter x, y) in listOf(2 to 3)) println(x + y)',
+    'println(listOf(1).map { @Local x -> x })',
+    'listOf(1).forEach { @Parameter x -> println(x) }',
+  ]) {
+    expect(executeProgram('kotlin', `${definitions}\nfun main() { ${invalid} }`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
 });
 
 test.each([
@@ -9115,6 +9138,31 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
     stdout: 'package 1\nlocal 2\ninstance\n',
+  });
+});
+
+test('compares explicitly called Kotlin inner constructors with member functions and extensions', () => {
+  const source = `class A {
+    inner class Item(val n: Int)
+    fun Item(n: Number) = "member " + n
+}
+class B {
+    inner class Item(val n: Number)
+}
+fun B.Item(n: Int) = "extension " + n
+fun B.Item(n: String) = "extension " + n
+fun B?.Item(n: CharSequence) = "nullable " + n
+fun fallback(b: B?) = b.Item("nullable")
+fun main() {
+    println(A().Item(3).n)
+    println(A().Item(2.5))
+    println(B().Item(7).n)
+    println(B().Item("hi"))
+    println(fallback(null))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '3\nmember 2.5\n7\nextension hi\nnullable nullable\n',
   });
 });
 
