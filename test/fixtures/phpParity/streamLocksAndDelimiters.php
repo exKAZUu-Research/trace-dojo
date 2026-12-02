@@ -16,3 +16,9 @@ var_dump(file_put_contents('lock.txt', 'new', LOCK_EX), file_get_contents('lock.
 fwrite($h, 'abcXYZdef');
 rewind($h);
 var_dump(stream_get_line($h, 4, 'XYZ'), ftell($h), stream_get_line($h, 20, 'XYZ'), ftell($h));
+$a = new SplFileObject('lock.txt', 'r+');
+$b = fopen('lock.txt', 'r+');
+var_dump($a->flock(LOCK_EX | LOCK_NB));
+var_dump(flock($b, LOCK_SH | LOCK_NB, $blocked), $blocked);
+unset($a);
+var_dump(flock($b, LOCK_EX | LOCK_NB, $blocked), $blocked);

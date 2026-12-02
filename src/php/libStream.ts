@@ -24,7 +24,7 @@ import {
   writable,
 } from './streams';
 import { UnsupportedFeatureError } from './unsupported';
-import { PhpArray, type PhpObject, type Value } from './values';
+import { PhpArray, type PhpObject, type Ref, type Value } from './values';
 
 const s = (value: Value): string => value as string;
 const n = (value: Value): number => Number(value as bigint);
@@ -353,15 +353,28 @@ defineFunction('fflush(resource $stream): bool', ({ args }) => {
 });
 defineFunction('flock(resource $stream, int $operation, &$would_block = null): bool', ({ args, refs }) => {
   const stream = openStream(args[0], 'flock');
-  const operation = (args[1] as bigint) & 3n;
+  return lockStream(stream, args[1] as bigint, refs[2], 'flock', 2);
+});
+
+export function lockStream(
+  stream: Stream,
+  flags: bigint,
+  wouldBlock: Ref | undefined,
+  name: string,
+  parameter: number
+): boolean {
+  const operation = flags & 3n;
   if (operation === 0n) {
-    throwError('ValueError', 'flock(): Argument #2 ($operation) must be one of LOCK_SH, LOCK_EX, or LOCK_UN');
+    throwError(
+      'ValueError',
+      `${name}(): Argument #${parameter} ($operation) must be one of LOCK_SH, LOCK_EX, or LOCK_UN`
+    );
   }
-  refs[2]?.assign(0n);
+  wouldBlock?.assign(0n);
   const result = stream.lock(
     operation === 1n ? 'shared' : operation === 2n ? 'exclusive' : 'unlock',
-    ((args[1] as bigint) & 4n) !== 0n
+    (flags & 4n) !== 0n
   );
-  if (!result && stream.lockable && ((args[1] as bigint) & 4n) !== 0n) refs[2]?.assign(1n);
+  if (!result && stream.lockable && (flags & 4n) !== 0n) wouldBlock?.assign(1n);
   return result;
-});
+}

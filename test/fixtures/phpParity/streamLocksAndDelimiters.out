@@ -14,3 +14,8 @@ string(4) "abcX"
 int(4)
 string(5) "YZdef"
 int(9)
+bool(true)
+bool(false)
+int(1)
+bool(true)
+int(0)

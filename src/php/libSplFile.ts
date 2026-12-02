@@ -6,7 +6,7 @@ import { findClass, instantiate } from './classes';
 import { deprecated, throwError } from './errors';
 import { basenameOf, dirnameOf } from './libFileSystem';
 import { csvOptions, parseCsv, scanArguments } from './libScan';
-import { csvLine, openPathOrFailure } from './libStream';
+import { csvLine, lockStream, openPathOrFailure } from './libStream';
 import { defineClass, type NativeMethod } from './native';
 import { nativeDebugInfoMethod } from './output';
 import { rt } from './runtime';
@@ -48,6 +48,10 @@ class FileInfoState {
   fileClass = 'SplFileObject';
   infoClass = 'SplFileInfo';
   file: OpenFile | undefined;
+
+  close(): void {
+    this.file?.stream.close();
+  }
 
   /** The name after the directory part, as `getFilename` returns it. */
   get baseName(): string {
@@ -567,11 +571,8 @@ const fileMethods: NativeMethod[] = [
   { signature: 'fflush(): bool', impl: ({ thisObj }) => (fileOf(thisObj), true) },
   {
     signature: 'flock(int $operation, &$wouldBlock = null): bool',
-    impl: ({ thisObj, refs }) => {
-      fileOf(thisObj);
-      refs[1]?.assign(0n);
-      return true;
-    },
+    impl: ({ thisObj, args, refs }) =>
+      lockStream(fileOf(thisObj).stream, args[0] as bigint, refs[1], 'SplFileObject::flock', 1),
   },
   {
     signature: 'setFlags(int $flags): void',
