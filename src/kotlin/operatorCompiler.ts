@@ -703,6 +703,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     const levels = this.syntaxCandidateLevels(scope, left, name, row, name, 'isInfix');
     const args: ArgumentSyntax[] = [{ row: expression.right.row, name: undefined, value: expression.right }];
     const call = this.resolveCall(scope, context, levels, args, false, [], expected, left, row, name);
+    if (call.symbol.isSuspend && !context.isProbeRoot) this.unavailable(row, 'suspend 中置関数の暗黙の呼び出し');
     return { ...this.finishCall(call, left, row), isCall: false };
   }
 

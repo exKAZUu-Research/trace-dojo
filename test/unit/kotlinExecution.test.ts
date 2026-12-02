@@ -7306,6 +7306,28 @@ suspend fun main() {
   });
 });
 
+test('reports unsupported suspend operator notation and allows explicit calls', () => {
+  const header = `import kotlin.sequences.SequenceScope
+suspend infix fun SequenceScope<Int>.twice(n: Int): Int { yield(n); return n * 2 }
+suspend operator fun SequenceScope<Int>.plusAssign(n: Int) { yield(n) }
+suspend operator fun SequenceScope<Int>.get(n: Int): Int { yield(n); return n * 2 }
+suspend operator fun SequenceScope<Int>.invoke(n: Int) { yield(n) }
+`;
+  for (const notation of ['yield(this twice 3)', 'this += 3', 'yield(this[3])']) {
+    const result = executeProgram('kotlin', `${header}fun main() { println(sequence<Int> { ${notation} }.toList()) }`);
+    expect(result).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+  const explicit =
+    'fun main() { println(sequence<Int> { yield(this.twice(3)); this.plusAssign(4); yield(this.get(5)); this(6) }.toList()) }';
+  expect(executeProgram('kotlin', header + explicit)).toMatchObject({
+    kind: 'executed',
+    stdout: '[3, 6, 4, 5, 10, 6]\n',
+  });
+});
+
 test('validates the active restricted receiver and the syntax for invoking sequence callbacks', () => {
   const declarations = `import kotlin.sequences.SequenceScope
 suspend fun SequenceScope<Int>.helper(n: Int) { yield(n) }

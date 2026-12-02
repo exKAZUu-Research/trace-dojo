@@ -993,7 +993,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
     if (!scope.context) return false;
     const inferred = this.probeResultType(scope.context, (probe) => this.compileExpression(scope, probe, expression));
     const type = inferred && resolved(inferred);
-    return type?.kind === 'function' && type.isSuspend === true;
+    if (type?.kind === 'function') return type.isSuspend === true;
+    return type?.kind === 'class' && this.suspendFunctionNames.has('invoke');
   }
 
   /** Whether a call's parts other than the call itself make suspend calls, which only its own call may make. */
