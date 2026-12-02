@@ -2106,6 +2106,7 @@ test.each([
   'template <> void f<int>(int x, int y, int z) {}',
   'template <> void f<int>(double x) {}',
   'template <> void f(int* x, int y) {}',
+  'template <> void f<int, double>(int x) {}',
 ])('rejects an explicit specialization that matches no template: %s', (specialization) => {
   const program = `template <class T> void f(T x) {}
 ${specialization}

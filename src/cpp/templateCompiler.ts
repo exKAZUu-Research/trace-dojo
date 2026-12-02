@@ -644,8 +644,11 @@ function specializationKey(compiler: Compiler, info: FunctionTemplateInfo, spec:
   let nameNode = fieldOf(functionDeclarator(fieldOf(spec, 'declarator') as Syntax) as Syntax, 'declarator');
   // A namespace-qualified specialization (`N::M::f<int>`) names its arguments on the innermost name.
   while (nameNode?.type === 'qualified_identifier') nameNode = fieldOf(nameNode, 'name');
-  if (nameNode?.type === 'template_function')
-    bindExplicit(deduction, info.parameters, compiler.templateArgumentsOf(fieldOf(nameNode, 'arguments') as Syntax));
+  if (
+    nameNode?.type === 'template_function' &&
+    !bindExplicit(deduction, info.parameters, compiler.templateArgumentsOf(fieldOf(nameNode, 'arguments') as Syntax))
+  )
+    return undefined;
   const declarations = fieldOf(declarator, 'parameters')?.children ?? [];
   for (const [index, declaration] of declarations.entries()) {
     const type = declared[index];
