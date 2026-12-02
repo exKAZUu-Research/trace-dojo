@@ -749,7 +749,7 @@ function reserveStringBuffer(frame: Frame, capacity: number): void {
   if (capacity > SHORT_CAPACITY) frame.runtime.spend(Math.ceil((capacity + 1) / 64));
 }
 
-function checkStringLength(length: number): void {
+export function checkStringLength(length: number): void {
   if (length > MAX_LENGTH) throw new CppRuntimeError('custom', '文字列が長すぎます。');
 }
 

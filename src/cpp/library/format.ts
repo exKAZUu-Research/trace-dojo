@@ -10,6 +10,7 @@ import {
   ClassInfo,
   classType,
   type FunctionInfo,
+  intMax,
   LONG,
   nonReference,
   type Type,
@@ -19,7 +20,7 @@ import {
 import { CObject, Ptr, type Store, type Value } from '../values';
 import { pointerText } from './formatting';
 import type { Library } from './registry';
-import { makeString, type StringValue } from './string';
+import { checkStringLength, makeString, type StringValue } from './string';
 import { CONST_CHAR_PTR, constRef, generic, native, readCString, throwLibrary } from './support';
 
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -392,6 +393,8 @@ function writesText(kind: ArgumentKind, type: string): boolean {
   return kind === 'bool' && (type === '' || type === 's');
 }
 
+const COUNT_TOO_LARGE = '幅や精度が大きすぎます（int の最大値までです）。';
+
 /** Reads a format specification's parts in their order. */
 class SpecReader {
   private at = 0;
@@ -431,7 +434,9 @@ class SpecReader {
     }
     let digits = '';
     while (/^\d$/.test(this.characters[this.at] ?? '')) digits += this.characters[this.at++];
-    return digits === '' ? undefined : Number(digits);
+    if (digits === '') return undefined;
+    if (BigInt(digits) > intMax('int')) throw new FormatError(COUNT_TOO_LARGE);
+    return Number(digits);
   }
 
   rest(): string {
@@ -461,6 +466,7 @@ function resolveCount(
   if (count === undefined || typeof count === 'number') return count;
   const value = (args[count.arg] as FormatArgument).value as bigint;
   if (value < 0n) throw new FormatError('幅や精度は 0 以上にしてください。');
+  if (value > intMax('int')) throw new FormatError(COUNT_TOO_LARGE);
   return Number(value);
 }
 
@@ -468,6 +474,9 @@ function formatField(spec: FormatSpec, arg: FormatArgument, args: readonly Forma
   const width = resolveCount(spec.width, args) ?? 0;
   const precision = resolveCount(spec.precision, args);
   const { kind } = arg;
+  checkStringLength(width);
+  // Every presentation of a floating-point number builds at least `precision` digits.
+  if (kind === 'float') checkStringLength(precision ?? 0);
   if (writesText(kind, spec.type)) {
     const text = textOf(arg);
     return pad(precision === undefined ? text : truncateColumns(text, precision), width, spec.align ?? '<', spec.fill);
