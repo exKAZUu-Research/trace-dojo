@@ -5,8 +5,7 @@ import { jvmErasureBound } from '../jvmSignatures';
 import { toInt32 } from '../operators';
 import type { Frame } from '../runtime';
 import type { TypeParameterSymbol } from '../symbols';
-import { hasFunctionArity } from '../typeChecks';
-import { functionInterfaceOf } from '../typeRelations';
+import { hasJvmFunctionArity } from '../typeChecks';
 import { isNullable, type KType, resolved } from '../types';
 import {
   Boxed,
@@ -486,7 +485,7 @@ function comparisonArgumentErasure(type: KType): KType {
 
 function acceptsComparisonArgument(value: Value, target: KType): boolean {
   if (target.kind === 'class') return runtimeClassOf(value).isSubclassOf(target.cls);
-  if (target.kind === 'function') return hasFunctionArity(value, target, functionInterfaceOf(target)?.cls);
+  if (target.kind === 'function') return hasJvmFunctionArity(value, target);
   return target.kind !== 'nothing';
 }
 

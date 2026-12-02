@@ -8878,6 +8878,16 @@ class CallableRank : Rank<() -> Int>(), () -> Int {
     override fun invoke() = 1
     override fun compareTo(other: () -> Int) = 0
 }
+class SuspendRank : Comparable<suspend () -> Int>, (Any?) -> Any? {
+    override fun invoke(value: Any?) = value
+    override fun compareTo(other: suspend () -> Int) = 0
+    override fun toString() = "suspend"
+}
+class SuspendRankWithArgument : Comparable<suspend (Int) -> Int>, (Any?, Any?) -> Any? {
+    override fun invoke(first: Any?, second: Any?) = first
+    override fun compareTo(other: suspend (Int) -> Int) = 0
+    override fun toString() = "suspend with argument"
+}
 fun show(check: () -> Any) {
     try { println(check()) } catch (error: ClassCastException) { println("incompatible") }
 }
@@ -8888,10 +8898,13 @@ fun main() {
     show { sortedSetOf<Any>(1, InheritedBound()) }
     show { sortedSetOf(NeedsFunction()) }
     show { sortedSetOf(CallableRank()) }
+    show { sortedSetOf(SuspendRank()) }
+    show { sortedSetOf(SuspendRankWithArgument()) }
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[1, rank]\nincompatible\n[a, bounded]\nincompatible\nincompatible\n[rank]\n',
+    stdout:
+      '[1, rank]\nincompatible\n[a, bounded]\nincompatible\nincompatible\n[rank]\n[suspend]\n[suspend with argument]\n',
   });
 });
 

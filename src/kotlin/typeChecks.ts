@@ -2,6 +2,7 @@ import { convertRepr, type Core, type Eval, reprOf } from './compilerBase';
 import { callFunction, runtimeClassOf } from './dispatch';
 import type { Frame } from './runtime';
 import type { ClassSymbol } from './symbols';
+import { functionInterfaceForArity } from './typeRelations';
 import { type FunctionType, type KType, nullable, resolved } from './types';
 import { KObject, type Value } from './values';
 
@@ -49,6 +50,14 @@ export function hasFunctionArity(value: Value, type: FunctionType, iface: ClassS
     ((type.isSuspend ? value.suspendFunction : value.function)?.arity === arity ||
       (iface !== undefined && value.cls.isSubclassOf(iface)))
   );
+}
+
+export function hasJvmFunctionArity(value: Value, type: FunctionType): boolean {
+  if (!(value instanceof KObject)) return false;
+  const arity = type.params.length + Number(type.receiver !== undefined) + Number(type.isSuspend === true);
+  if (value.function?.arity === arity || value.suspendFunction?.arity === arity - 1) return true;
+  const iface = functionInterfaceForArity(arity);
+  return iface !== undefined && value.cls.isSubclassOf(iface);
 }
 
 function isMutableCollectionType(cls: ClassSymbol): boolean {
