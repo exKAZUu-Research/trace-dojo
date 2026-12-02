@@ -9560,6 +9560,20 @@ test.each([
   });
 });
 
+test('reports Kotlin regex syntax positions in the learner pattern even with options', () => {
+  const source = `fun main() {
+    for (pattern in listOf("[", "*", "(x", "a{3,2}")) {
+        try { Regex(pattern, RegexOption.IGNORE_CASE) }
+        catch (e: Exception) { println(e.message) }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      "Unclosed character class near index 0\n[\n^\nDangling meta character '*' near index 0\n*\n^\nUnclosed group near index 2\n(x\nIllegal repetition range near index 5\na{3,2}\n     ^\n",
+  });
+});
+
 test('uses JVM whitespace and line endings for Kotlin regex comments', () => {
   const source = String.raw`fun main() {
     val flags = setOf(RegexOption.COMMENTS)

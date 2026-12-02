@@ -49,7 +49,8 @@ function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
   const flags = names.map((name) => OPTION_FLAGS[name] ?? '').join('');
   const isLiteral = names.includes('LITERAL');
   const text = isLiteral ? `\\Q${pattern.replaceAll(String.raw`\E`, String.raw`\E\\E\Q`)}\\E` : pattern;
-  const source = flags ? `(?${flags})${text}` : text;
+  const prefix = flags ? `(?${flags})` : '';
+  const source = prefix + text;
   try {
     const search = translateJavaRegex(source, false);
     const effectiveOptions = Object.entries(OPTION_FLAGS)
@@ -75,7 +76,7 @@ function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
     return throwError(
       frame,
       'java.util.regex.PatternSyntaxException',
-      patternSyntaxMessage(description, index, pattern)
+      patternSyntaxMessage(description, index < 0 ? index : Math.max(0, index - prefix.length), pattern)
     );
   }
 }
