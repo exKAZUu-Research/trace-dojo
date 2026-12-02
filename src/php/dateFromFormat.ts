@@ -221,7 +221,12 @@ const HANDLERS: Record<string, Handler> = {
   u: fraction(6, 'A six digit microsecond could not be found'),
   v: fraction(3, 'A three digit millisecond could not be found'),
   ' ': (s) => {
-    while (s.at() === ' ' || s.at() === '\t') s.ptr++;
+    for (;;) {
+      if (s.at() === ' ' || s.at() === '\t') s.ptr++;
+      else if (s.text.startsWith('\u00E2\u0080\u00AF', s.ptr)) s.ptr += 3;
+      else if (s.text.startsWith('\u00C2\u00A0', s.ptr)) s.ptr += 2;
+      else break;
+    }
   },
   U: (s) => {
     s.checkNumber(true);

@@ -661,6 +661,7 @@ export function intervalFromDateString(text: string): PhpObject | string {
     const [first] = parsed.errors;
     return `Unknown or bad format (${text}) at position ${first.position} (${first.character}): ${first.message}`;
   }
+  if (parsed.haveDate || parsed.haveTime || parsed.haveZone) return `String '${text}' contains non-relative elements`;
   const object = createObject(classNamed('DateInterval'));
   object.props.set('from_string', true);
   object.props.set('date_string', text);
