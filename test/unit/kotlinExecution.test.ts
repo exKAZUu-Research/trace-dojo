@@ -7590,6 +7590,13 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('accepts open as a redundant modifier on abstract declarations', () => {
+  const source = `abstract open class Base { abstract open fun result(): Int }
+class Derived : Base() { override fun result(): Int = 1 }
+fun main() { println(Derived().result()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('restricts annotation member types at declaration', () => {
   for (const type of ['List<Int>', 'Int?', 'Any', 'Number', 'Array<Int>', 'Array<String?>', 'Array<out String>']) {
     const source = `annotation class Example(val member: ${type})\nfun main() { println(1) }`;

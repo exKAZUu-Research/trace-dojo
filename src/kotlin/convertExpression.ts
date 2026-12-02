@@ -853,7 +853,6 @@ const MODIFIER_TARGETS: Record<string, ModifierTarget[]> = {
 const EXCLUSIVE_MODIFIERS = [
   ['open', 'final'],
   ['abstract', 'final'],
-  ['open', 'abstract'],
   ['lateinit', 'const'],
   ['data', 'sealed'],
   ['data', 'enum'],
