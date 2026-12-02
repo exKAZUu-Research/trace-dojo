@@ -912,13 +912,17 @@ export abstract class CallCompiler extends CompilerCore {
   protected abstract receiverTypeOf(receiver: ReceiverSymbol): KType;
 
   /** Rejects a suspend call that a sequence builder's scope does not allow, as `@RestrictsSuspension` makes kotlinc. */
-  private checkRestrictedSuspension(context: FunctionContext, symbol: FunctionSymbol, row: number): void {
+  protected checkRestrictedSuspension(
+    context: FunctionContext,
+    row: number,
+    extensionReceiver: KType | undefined,
+    owner?: ClassSymbol
+  ): void {
     const scopeClass = suspendContextOf(context)?.restrictedScope;
     if (!scopeClass) return;
-    const receiver = symbol.extensionReceiver && resolved(symbol.extensionReceiver);
+    const receiver = extensionReceiver && resolved(extensionReceiver);
     const onScope =
-      symbol.owner?.isSubclassOf(scopeClass) === true ||
-      (receiver?.kind === 'class' && receiver.cls.isSubclassOf(scopeClass));
+      owner?.isSubclassOf(scopeClass) === true || (receiver?.kind === 'class' && receiver.cls.isSubclassOf(scopeClass));
     if (!onScope)
       this.error(
         row,
@@ -1473,7 +1477,7 @@ export abstract class CallCompiler extends CompilerCore {
     if (symbol.isSuspend && !this.file.isLibrary) {
       if (!allowsSuspendCalls(context))
         this.error(row, `suspend 関数 ${symbol.name} は、suspend 関数かコルーチンの中でだけ呼べます。`);
-      this.checkRestrictedSuspension(context, symbol, row);
+      this.checkRestrictedSuspension(context, row, symbol.extensionReceiver, symbol.owner);
     }
     const suspends = symbol.isInline && compiledArgs.some((compiled) => compiled?.suspending === true);
     return suspends ? this.suspendVersionOf(symbol, row) : undefined;

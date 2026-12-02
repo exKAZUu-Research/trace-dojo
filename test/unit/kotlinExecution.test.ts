@@ -7018,11 +7018,19 @@ test('runs safe forEach calls whose lambdas suspend only on receivers that are n
 
 test('suspends on suspend function values called with a receiver, through invoke, or as properties', () => {
   const source = `class H { val g: suspend (Int) -> Int = { it * 2 } }
-fun main() {
+suspend fun main() {
     val f: suspend Int.() -> Int = { this * 2 }
-    println(sequence { yield(3.f()); yield(f.invoke(4)); yield(H().g(5)) }.toList())
+    println(listOf(3.f(), f.invoke(4), H().g(5)))
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[6, 8, 10]\n' });
+});
+
+test('rejects a suspend function value without a sequence-scope receiver in a builder', () => {
+  const source = `fun main() {
+    val f: suspend (Int) -> Int = { it * 2 }
+    println(sequence { yield(f(3)) }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
 test('constructs enum constants with the secondary constructors their arguments fit', () => {

@@ -2036,8 +2036,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const evals = [...(receiverEval ? [receiverEval] : []), ...contextEvals, ...argumentEvals];
     const target = functionValue.eval;
     const suspends = type.isSuspend === true || functionValue.suspending === true;
-    if (type.isSuspend && !this.file.isLibrary && !allowsSuspendCalls(context))
-      this.error(row, 'suspend 関数型の値は、suspend 関数かコルーチンの中でだけ呼べます。');
+    if (type.isSuspend && !this.file.isLibrary) {
+      if (!allowsSuspendCalls(context))
+        this.error(row, 'suspend 関数型の値は、suspend 関数かコルーチンの中でだけ呼べます。');
+      this.checkRestrictedSuspension(context, row, type.receiver);
+    }
     return {
       type: type.returnType,
       repr: 'ref',
