@@ -146,7 +146,9 @@ export function satisfiesConcept(
       bindings.bind(parameter, args.slice(index));
       break;
     }
-    const argument = args[index];
+    const argument =
+      args[index] ??
+      (parameter.defaultValue ? compiler.defaultTemplateArgument(concept, bindings, parameter) : undefined);
     if (!argument) return compiler.error(row, `コンセプト ${concept.name} のテンプレート引数が足りません。`);
     bindings.bind(parameter, argument);
   }
