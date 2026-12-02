@@ -14,10 +14,12 @@ export function fma(x: number, y: number, z: number, isFloat = false): number {
   if (z === 0 && !isFloat) return x * y;
   const a = exactParts(x);
   const b = exactParts(y);
-  const c = exactParts(z);
   const productExponent = a.exponent + b.exponent;
-  const exponent = Math.min(productExponent, c.exponent);
   const product = a.mantissa * b.mantissa * BigInt(Math.sign(x) * Math.sign(y));
+  // Aligning the product to a zero addend's exponent would only widen the sum before rounding it back.
+  if (z === 0) return scaleToFloat(product, productExponent, isFloat);
+  const c = exactParts(z);
+  const exponent = Math.min(productExponent, c.exponent);
   const addend = c.mantissa * BigInt(Math.sign(z));
   const sum = (product << BigInt(productExponent - exponent)) + (addend << BigInt(c.exponent - exponent));
   if (sum === 0n) return 0;
