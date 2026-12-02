@@ -6564,6 +6564,19 @@ test("gives views of sorted sets and maps that read and write them, as java.util
   });
 });
 
+test('treats coincident exclusive bounds as an empty sorted view', () => {
+  const source = `fun main() {
+    val all = sortedSetOf(1, 2, 3)
+    val view = all.subSet(2, false, 2, false)
+    println(view.size)
+    println(view.isEmpty())
+    println(view.pollFirst())
+    view.clear()
+    println(all)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\ntrue\nnull\n[1, 2, 3]\n' });
+});
+
 test('removes elements of sorted sets by their order after their hash codes change', () => {
   const source = `data class P(val name: String, var score: Int)
 fun main() {

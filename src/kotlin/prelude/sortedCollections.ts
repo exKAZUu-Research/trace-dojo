@@ -103,7 +103,8 @@ internal class TreeMap<K, V> private constructor(
     internal fun highIndex(): Int {
         val bound = high ?: return nodes.size
         val found = search(bound.key)
-        return if (found >= 0 && bound.inclusive) found + 1 else insertion(found)
+        // When both bounds exclude the same key, the low index is already past it.
+        return if (found >= 0 && (bound.inclusive || tooLow(bound.key))) found + 1 else insertion(found)
     }
 
     private fun tooLow(key: K): Boolean {
