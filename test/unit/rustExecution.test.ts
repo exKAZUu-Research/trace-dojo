@@ -8142,6 +8142,30 @@ test('standard I/O glob imports diagnose known unsupported items and keep missin
   }
 });
 
+test('qualified paths and named imports respect visibility when diagnosing unavailable I/O re-exports', () => {
+  const exposed = 'mod prelude { pub use std::io::*; }';
+  for (const [source, name] of [
+    ['fn main() { let _ = prelude::sink(); }', 'sink'],
+    ['fn main() { let _: prelude::LineWriter<std::io::Stdout>; }', 'LineWriter'],
+    ['use prelude::sink as discard; fn main() {}', 'sink'],
+  ]) {
+    expect(executeProgram('rust', `${exposed}\n${source}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: `std::io::${name} は、この採点環境では使えません。` })],
+    });
+  }
+  const restricted = `mod outer {
+    pub mod exposed { pub(super) use std::io::*; }
+    pub mod caller { use crate::bridge::*; pub fn run() { let _ = sink(); } }
+}
+mod bridge { pub use crate::outer::exposed::*; }
+fn main() { outer::caller::run(); }`;
+  expect(executeProgram('rust', restricted)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: 'sink が見つかりません。' })],
+  });
+});
+
 test('shift counts typed by a later call work, and boundary checks may alternate between strings', () => {
   const program = rustMain(`    let right = |n| 8u32 >> n;
     let left = |n| 1u64 << n;

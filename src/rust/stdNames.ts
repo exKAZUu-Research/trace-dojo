@@ -236,12 +236,17 @@ export function isStdMacroPath(path: readonly string[]): boolean {
 
 let reportingGlobs = false;
 
-export function reportUnavailableGlobs(module: Module, name: string, span: Span): void {
+export function reportUnavailableQualifiedItem(from: Module, owner: Module, name: string, span: Span): void {
+  if (owner.isStd) unavailableStdItem([...owner.path.split('::'), name], span);
+  reportUnavailableGlobs(from, name, span, owner);
+}
+
+export function reportUnavailableGlobs(module: Module, name: string, span: Span, qualified?: Module): void {
   // A missing segment in a glob's own path can reenter this fallback.
   if (reportingGlobs) return;
   reportingGlobs = true;
   try {
-    for (const target of standardGlobTargets(module)) {
+    for (const target of standardGlobTargets(module, qualified)) {
       const path = unavailableGlobPath(target.path.split('::'), name);
       if (path) checkUnavailableStd(path, span);
     }
@@ -250,24 +255,43 @@ export function reportUnavailableGlobs(module: Module, name: string, span: Span)
   }
 }
 
-function* standardGlobTargets(requester: Module): Iterable<Module> {
-  const pending: Module[] = [];
-  for (let scope: Module | undefined = requester; scope; scope = scope.lexicalParent) pending.push(scope);
-  const seen = new Set<Module>();
-  for (const scope of pending) {
-    if (seen.has(scope)) continue;
-    seen.add(scope);
-    for (const target of visibleGlobTargets(scope, requester)) {
+function* standardGlobTargets(requester: Module, qualified: Module | undefined): Iterable<Module> {
+  const pending: [Module, Module | undefined][] = [];
+  if (qualified) pending.push([qualified, requester]);
+  else {
+    for (let scope: Module | undefined = requester; scope; scope = scope.lexicalParent) {
+      pending.push([scope, requester]);
+    }
+  }
+  const seen = new Map<Module, Set<Module | undefined>>();
+  for (const [scope, importer] of pending) {
+    scope.program.budget.spend();
+    const common = commonImporterScope(importer, scope);
+    const visited = seen.get(scope) ?? new Set();
+    if (visited.has(common)) continue;
+    visited.add(common);
+    seen.set(scope, visited);
+    for (const target of visibleGlobTargets(scope, common)) {
       if (target.isStd) yield target;
-      else pending.push(target);
+      else pending.push([target, common]);
     }
   }
 }
 
-function* visibleGlobTargets(scope: Module, requester: Module): Iterable<Module> {
+/** A restricted import is visible to every importer exactly when it is visible to their common ancestor. */
+function commonImporterScope(importer: Module | undefined, scope: Module): Module | undefined {
+  let common = importer;
+  while (common && !visibleFrom(common, scope)) {
+    common.program.budget.spend();
+    common = common.lexicalParent ?? common.parent;
+  }
+  return common;
+}
+
+function* visibleGlobTargets(scope: Module, importer: Module | undefined): Iterable<Module> {
   for (const glob of scope.globs) {
     scope.program.budget.spend();
-    if (!visibleFrom(glob.visibleWithin, requester)) continue;
+    if (glob.visibleWithin && (!importer || !visibleFrom(glob.visibleWithin, importer))) continue;
     const target = globTarget(scope, glob);
     if (target.kind === 'mod') yield target.module;
   }

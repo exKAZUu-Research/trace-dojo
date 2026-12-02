@@ -47,8 +47,8 @@ import {
   PROVIDED_STD_METHODS,
   renderTypeKey,
   reportUnavailableGlobs,
+  reportUnavailableQualifiedItem,
   STD_TRAITS_LEARNERS_IMPLEMENT,
-  unavailableStdItem,
 } from './stdNames';
 import { TraitSolver } from './traits';
 import { instantiateBoundType, typeAlias } from './typeAliases';
@@ -1153,12 +1153,14 @@ function resolveImportedName(
     const found = ownValue(parent.module, last, span, new Set());
     // The helpers that only macro expansions call are not std's for a program to import.
     const valueEntry = found && isInternalStdHelper(found.binding) ? undefined : found;
-    if (!typeEntry && !valueEntry && parent.module.isStd && !isStdMacroPath(path))
-      unavailableStdItem([...parent.module.path.split('::'), last], span);
     const macro = parent.module.macroExports?.has(last)
       ? { binding: true as const, visibleWithin: undefined }
       : undefined;
-    for (const binding of [typeEntry, valueEntry, macro]) checkVisible(binding, module, last, span);
+    const bindings = [typeEntry, valueEntry, macro];
+    if (!bindings.some(Boolean) && !isStdMacroPath(path)) {
+      reportUnavailableQualifiedItem(module, parent.module, last, span);
+    }
+    for (const binding of bindings) checkVisible(binding, module, last, span);
     return { types: typeEntry, values: valueEntry, macro };
   }
   return { values: importedVariant(parent, last, span) };
@@ -1250,7 +1252,7 @@ export function resolveTypePath(segments: string[], module: Module, span: Span):
     if (!entry) {
       if (owner === module.program.externPrelude)
         compileError(span, `外部のクレート ${segment} は、この採点環境では使えません。`);
-      if (owner.isStd) unavailableStdItem([...owner.path.split('::'), segment], span);
+      reportUnavailableQualifiedItem(module, owner, segment, span);
       compileError(span, `${segments.join('::')} が見つかりません。`);
     }
     checkVisible(entry, module, segment, span);

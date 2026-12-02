@@ -24,7 +24,13 @@ import {
   visibleFrom,
 } from './items';
 import { boundsOf, lookupAssociated } from './methods';
-import { INTERNAL_STD_HELPERS, isInternalStdHelper, reportUnavailableGlobs, unavailableStdItem } from './stdNames';
+import {
+  INTERNAL_STD_HELPERS,
+  isInternalStdHelper,
+  reportUnavailableGlobs,
+  reportUnavailableQualifiedItem,
+  unavailableStdItem,
+} from './stdNames';
 import {
   adt,
   type AdtDef,
@@ -248,7 +254,7 @@ function moduleValueRes(
   const hidden = module.isStd && INTERNAL_STD_HELPERS.has(last.name) && !last.internal;
   const binding = hidden ? undefined : lookupQualifiedValue(module, c.body.module, last.name, span);
   if (!binding) {
-    if (module.isStd) unavailableStdItem([...module.path.split('::'), last.name], span);
+    reportUnavailableQualifiedItem(c.body.module, module, last.name, span);
     compileError(span, `${names.join('::')} が見つかりません。`);
   }
   return valueBindingRes(c, binding, last.args, span, names.join('::'));
