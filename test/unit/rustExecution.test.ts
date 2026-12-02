@@ -1223,28 +1223,32 @@ test('cached-key sorting uses the layout and order of an opaque trait key', () =
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[3, 2, 1] [3, 2, 1]\n' });
 });
 
-test('cached-key sorting uses the same comparisons for named and opaque Copy keys', () => {
+test.each([
+  { type: 'u8', suffix: '', comparisons: '7:0 14:7 21:14 5:21 21:0 3:7 12:14 10:5 7:0 5:12 ' },
+  { type: '[u8; 13]', suffix: '[0]', comparisons: '7:0 14:7 21:14 5:21 7:0 21:14 14:0 21:7 14:7 8:1 ' },
+])('cached-key sorting preserves comparison order for a Copy key wrapping $type', ({ type, suffix, comparisons }) => {
+  const wrap = (value: string): string => (suffix ? `[${value} as u8; 13]` : `${value} as u8`);
   const program = rustMain(
     'run(&Source);',
     `use std::cmp::Ordering;
     #[derive(Clone, Copy, Eq, PartialEq)]
-    struct Logged(u8);
+    struct Logged(${type});
     impl Ord for Logged {
         fn cmp(&self, other: &Self) -> Ordering { self.0.cmp(&other.0) }
     }
     impl PartialOrd for Logged {
         fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-            print!("{}:{} ", self.0, other.0);
+            print!("{}:{} ", self.0${suffix}, other.0${suffix});
             Some(self.cmp(other))
         }
     }
     trait Key { fn key(&self, value: i32) -> impl Ord; }
     struct Source;
-    impl Key for Source { fn key(&self, value: i32) -> impl Ord { Logged(value as u8) } }
+    impl Key for Source { fn key(&self, value: i32) -> impl Ord { Logged(${wrap('value')}) } }
     fn run<T: Key>(source: &T) {
         let mut named: Vec<i32> = (0..21).map(|i| (i * 7) % 23).collect();
         let mut opaque = named.clone();
-        named.sort_by_cached_key(|value| (Logged(*value as u8), 0u8));
+        named.sort_by_cached_key(|value| (Logged(${wrap('*value')}), 0u8));
         println!("=> {:?}", named);
         opaque.sort_by_cached_key(|value| (source.key(*value), 0u8));
         println!("=> {:?}", opaque);
@@ -1254,6 +1258,7 @@ test('cached-key sorting uses the same comparisons for named and opaque Copy key
   expect(result.kind).toBe('executed');
   if (result.kind !== 'executed') return;
   const [named, opaque] = result.stdout.trimEnd().split('\n');
+  expect(named?.startsWith(comparisons)).toBe(true);
   expect(named).toContain('=> [0, ');
   expect(opaque).toBe(named);
 });
