@@ -84,17 +84,17 @@ int main() {
   std::cout << *step << *std::next(step, 2) << "\n";
 
   std::vector<std::string> from{"aa", "bb", "cc"};
-  std::vector<std::string> moved(std::make_move_iterator(from.begin()), std::make_move_iterator(from.end()));
+  std::vector<std::string> moved(std::make_move_iterator(from.data()), std::make_move_iterator(from.data() + from.size()));
   std::cout << moved[2] << "[" << from[0] << "]" << from.size() << "\n";
   std::vector<std::string> source{"p", "q"}, target{"z"};
-  target.insert(target.begin(), std::make_move_iterator(source.begin()), std::make_move_iterator(source.end()));
-  std::copy(std::make_move_iterator(target.begin()), std::make_move_iterator(target.end()),
+  target.insert(target.begin(), std::make_move_iterator(source.data()), std::make_move_iterator(source.data() + 2));
+  std::copy(std::make_move_iterator(target.data()), std::make_move_iterator(target.data() + target.size()),
             std::ostream_iterator<std::string>(std::cout, " "));
   std::cout << "[" << source[0] << "]\n";
-  std::move_iterator<std::vector<int>::iterator> m(v.begin());
-  std::cout << *m << m[3] << *(m + 1) << (std::make_move_iterator(v.end()) - m) << "\n";
-  std::cout << std::distance(m, std::make_move_iterator(v.end())) << *std::next(m) << *std::prev(m + 2) << "\n";
-  std::copy(std::make_reverse_iterator(v.end()), std::make_reverse_iterator(v.begin()),
+  std::move_iterator<int*> m(v.data());
+  std::cout << *m << m[3] << *(m + 1) << (std::make_move_iterator(v.data() + 4) - m) << "\n";
+  std::cout << std::distance(m, std::make_move_iterator(v.data() + 4)) << *std::next(m) << *std::prev(m + 2) << "\n";
+  std::copy(std::make_reverse_iterator(v.data() + 4), std::make_reverse_iterator(v.data()),
             std::ostream_iterator<int>(std::cout, " "));
   std::cout << "\n";
   std::vector<int> appended;

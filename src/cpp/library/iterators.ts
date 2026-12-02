@@ -3,6 +3,7 @@ import { CompileError } from '../../interpreter/diagnostics';
 import { CppRuntimeError } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
+import type { ClassTemplateInfo } from '../programTemplates';
 import { type Eval, type Frame, holdAll } from '../runtime';
 import {
   BOOL,
@@ -407,4 +408,17 @@ export const REVERSE_ITERATOR_COMPARISON = 'std::reverse_iterator とコンテ�
 export function isSourceReverseIterator(type: Type): boolean {
   const plain = unqualified(type);
   return plain.kind === 'class' && plain.cls.isLibrarySource && typeName(plain).startsWith('std::reverse_iterator<');
+}
+
+const SOURCE_ITERATOR_ADAPTORS = new Set(['reverse_iterator', 'move_iterator']);
+
+/** Whether a class template instance is a library source adaptor over a native container's iterator. */
+export function adaptsNativeIterator(template: ClassTemplateInfo, args: readonly Type[]): boolean {
+  const adapted = args[0] && unqualified(args[0]);
+  return (
+    (template.node?.row ?? 0) < 0 &&
+    SOURCE_ITERATOR_ADAPTORS.has(template.name) &&
+    adapted?.kind === 'class' &&
+    adapted.cls.library?.kind === 'iterator'
+  );
 }

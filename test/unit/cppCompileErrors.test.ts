@@ -550,14 +550,16 @@ int main() { S s; return s + 1; }`;
 });
 
 test.each([
-  ['std::vector<int> v{1}; return std::make_reverse_iterator(v.end()) != v.rend();'],
-  ['std::vector<int> v{1}; return v.rend() == std::make_reverse_iterator(v.begin());'],
+  ['std::array<int, 1> a{1}; return std::make_reverse_iterator(a.data() + 1) != a.rend();'],
+  ['std::array<int, 1> a{1}; return a.rend() == std::make_reverse_iterator(a.data());'],
+  ['std::vector<int> v{1}; return *std::make_reverse_iterator(v.end());'],
+  ['std::vector<int> v{1}; std::move_iterator<std::vector<int>::iterator> m(v.begin()); return *m;'],
   ['constexpr std::optional<int> o = 4; return *o;'],
 ])('rejects a narrowed library use: %s', (body) => {
-  const program = `#include <iterator>\n#include <optional>\n#include <vector>\nint main() { ${body} }`;
+  const program = `#include <array>\n#include <iterator>\n#include <optional>\n#include <vector>\nint main() { ${body} }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません') }],
+    diagnostics: [{ row: 4, message: expect.stringContaining('この採点環境では使えません') }],
   });
 });
 

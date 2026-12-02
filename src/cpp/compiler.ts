@@ -32,6 +32,7 @@ import { thisLocation } from './expressionCompiler';
 import { compileLambda } from './lambdas';
 import { type OrderingName, orderingNumber, ORDERINGS } from './library/compare';
 import { provideProgramOperators, type ValueComparison } from './library/elements';
+import { adaptsNativeIterator } from './library/iterators';
 import { type LibrarySource, librarySourcesDeclaring } from './library/librarySources';
 import type { Library, LibraryTemplate } from './library/registry';
 import {
@@ -3181,6 +3182,8 @@ export class Compiler extends CoroutineCompiler {
   instantiateClassTemplate(info: ClassTemplateInfo, written: Type[], row: number): Type {
     if (info.kind === 'variable') return this.error(row, `${info.name} は変数テンプレートなので、型ではありません。`);
     const bindings = this.bindTemplateArguments(info, written, row);
+    if (adaptsNativeIterator(info, bindings.args))
+      return this.unsupported(row, `コンテナのイテレータを包む std::${info.name}`);
     const key = argumentsKey(bindings.args);
     const cached = info.instances.get(key);
     if (cached) return cached;
