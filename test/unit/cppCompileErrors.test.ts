@@ -347,6 +347,17 @@ int main() { D d; return d.hidden; }`;
   });
 });
 
+test("rejects a derived class's friend reading a private member of the base", () => {
+  const program = `struct B { private: int x = 1; };
+struct D : B { friend int f(D&); };
+int f(D& d) { return d.x; }
+int main() { D d; return f(d); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: 'x は B の private のメンバなので、ここでは使えません。' }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
