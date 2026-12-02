@@ -1495,7 +1495,8 @@ export class Compiler extends CoroutineCompiler {
       entity.kind !== 'type'
     )
       return this.error(node.row, `${target.text} はメンバではありません。`);
-    if (entity.kind !== 'type') this.useBaseMembers(cls, base, name, entity, access, node.row);
+    if (entity.kind === 'type') cls.usingMembers.set(name, entity);
+    else this.useBaseMembers(cls, base, name, entity, access, node.row);
   }
 
   /** Gives the class the base's members of `name` with the access of the section the using-declaration stands in. */
@@ -1510,6 +1511,7 @@ export class Compiler extends CoroutineCompiler {
     this.checkUsingAccess(cls, base, entity.kind === 'functions' ? entity.functions : [entity.field], row, name);
     cls.usingAccess.set(name, access);
     if (entity.kind === 'functions') cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...entity.functions]);
+    else cls.usingMembers.set(name, entity);
   }
 
   /**

@@ -137,6 +137,12 @@ export interface SecondaryBase {
   isVirtual?: boolean;
 }
 
+/** A base's member other than a function that a using-declaration makes a member of the class (`using Base::x;`). */
+export type UsingMember =
+  | { kind: 'field'; field: FieldInfo }
+  | { kind: 'staticField'; field: StaticFieldInfo }
+  | { kind: 'type'; type: Type };
+
 export interface StaticFieldInfo {
   name: string;
   type: Type;
@@ -382,6 +388,8 @@ export class ClassInfo {
   secondaryBases: SecondaryBase[] = [];
   /** The access of each base member a using-declaration of the class names (`public: using Base::f;`), by its name. */
   usingAccess = new Map<string, Access>();
+  /** The members other than functions that the class's using-declarations name, by their name. */
+  usingMembers = new Map<string, UsingMember>();
   /** The virtual bases the class's base clause names, whose members the class adds once its members are declared. */
   directVirtualBases: { cls: ClassInfo; access: Access }[] = [];
 

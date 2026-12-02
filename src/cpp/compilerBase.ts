@@ -350,6 +350,8 @@ export abstract class CompilerBase {
     if (field) return { kind: 'field', field };
     const methods = cls.methods.get(name);
     if (methods) return { kind: 'functions', functions: methods };
+    const used = cls.usingMembers.get(name);
+    if (used) return used;
     const staticField = cls.staticFields.get(name);
     if (staticField) return { kind: 'staticField', field: staticField };
     const memberType = cls.memberTypes.get(name);

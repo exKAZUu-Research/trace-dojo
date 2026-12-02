@@ -863,6 +863,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         this.checkAccess(field.access, owner, cls, row, name, type.cls);
         return this.fieldAccess(this.subobject(object, owner, row), field, row);
       }
+      const used = owner.usingMembers.get(name);
+      if (used?.kind === 'field') {
+        this.checkAccess(used.field.access, used.field.owner, cls, row, name, type.cls);
+        return this.fieldAccess(this.subobject(object, used.field.owner, row), used.field, row);
+      }
       const methods = owner.methods.get(name);
       if (methods) {
         return {
@@ -886,9 +891,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           },
         };
       }
-      const staticField = owner.staticFields.get(name);
+      const staticField = owner.staticFields.get(name) ?? (used?.kind === 'staticField' ? used.field : undefined);
       if (staticField) {
-        this.checkAccess(staticField.access, owner, cls, row, name);
+        this.checkAccess(staticField.access, staticField.owner, cls, row, name);
         return this.staticMemberExpr(staticField, row, object);
       }
     }

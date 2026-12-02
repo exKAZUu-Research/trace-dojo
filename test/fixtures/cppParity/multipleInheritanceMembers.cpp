@@ -34,6 +34,11 @@ struct Counter {
 };
 template <class T> struct Holder { T held{}; };
 struct Mixed : Extra, Counter, Holder<short> {};
+struct First { int k = 1; static int s; };
+struct Second { int k = 2; static int s; };
+int First::s = 3;
+int Second::s = 4;
+struct Picked : First, Second { using Second::k; using Second::s; int get() const { return k + s; } };
 template <class T> int heldSize(const Holder<T>&) { return sizeof(T); }
 int main() {
   C x; printf("%d %d %d\n", x.sum(), x.b, x.getB()); B* p = &x; printf("%d\n", p->b);
@@ -59,4 +64,7 @@ int main() {
   m1 += 2;
   int converted = m1;
   std::printf("%d %d %d %d\n", m1 == m2, m1(5), converted, heldSize(m1));
+  Picked picked;
+  picked.k = 5;
+  std::printf("%d %d %d %d %d\n", picked.k, static_cast<Second&>(picked).k, picked.First::k, Picked::s, picked.get());
 }
