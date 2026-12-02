@@ -165,7 +165,7 @@ interface Contents {
 /**
  * The bytes `file_put_contents` writes for its data: a string, the strings of an array, or what a stream has left.
  * After an array element throws, PHP converts the remaining elements while the exception is pending, which skips
- * their `__toString` calls, so objects among them contribute nothing.
+ * their `__toString` calls, so objects other than resources among them contribute nothing.
  */
 function contentsOf(data: Value): Contents {
   if (isStream(data)) return { text: openStream(data, 'file_put_contents', '$data').readRest() };
@@ -181,7 +181,7 @@ function contentsOf(data: Value): Contents {
   const runtime = rt();
   for (const value of data.iterValues()) {
     let part = '';
-    if (!error || !(value instanceof PhpObject)) {
+    if (!error || !(value instanceof PhpObject && !value.isResource)) {
       try {
         part = toStr(value);
       } catch (error_) {
