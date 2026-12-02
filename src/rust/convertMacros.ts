@@ -378,8 +378,9 @@ export abstract class MacroConverter extends MacroScopeConverter {
     if (open !== '(' && open !== '[' && open !== '{') syntaxError(this.span(tree), '書き方に誤りがあります。');
     const inner = tree.text.slice(1, -1);
     const prefix = this.prefixFor(tree);
+    const last = tree.children.slice(1, -1).findLast((child) => !isComment(child));
     return this.reparse(
-      `${prefix}(${inner}${inner.trim() === '' || inner.trimEnd().endsWith(',') ? '' : ','});`,
+      `${prefix}(${inner}${last && last.text !== ',' ? ',' : ''});`,
       this.expansionRows.convertingFrom(tree, (root) => {
         const expression = firstExpression(root);
         if (!expression) return [];
