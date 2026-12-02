@@ -2170,7 +2170,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const toPointer = (operand: Expr, other: Expr): Expr => {
       if (!operand.functions) return operand;
       const type = unqualified(other.type);
-      const isSingle = operand.functions.candidates.length === 1;
+      const { candidates, templateArgs } = operand.functions;
+      // A template's arguments are deduced only in the contexts [over.over]p1 lists, so it needs them written.
+      const isSingle = candidates.length === 1 && (!candidates[0].isTemplate || templateArgs !== undefined);
       if (isSingle && !other.functions && type.kind === 'pointer' && type.to.kind === 'function')
         return this.convert(operand, type, row);
       return decayedFunction(this, operand);
