@@ -46,13 +46,13 @@ fun main() {
   });
 });
 
-test('preserves captured Kotlin alias bounds through generic extension receivers', () => {
-  const source = `typealias Items<T> = MutableList<T>
+test('preserves captured Kotlin bounds through generic extension receivers', () => {
+  const source = `typealias WriteOnly = MutableList<in String>
 fun <T> MutableList<T>.firstItem(): T = this[0]
 fun main() {
     val source = mutableListOf("one")
-    val readable: Items<out String> = source
-    val writable: Items<in String> = mutableListOf<Any>()
+    val readable: MutableList<out String> = source
+    val writable: WriteOnly = mutableListOf<Any>()
     writable.addAll(listOf("two"))
     println(readable.firstItem().length)
     println(writable[0])
@@ -264,23 +264,17 @@ fun main() {
   expect(executeProgram('kotlin', source.replace('println(Old(5))', 'Old()'))).toMatchObject({ kind: 'compileError' });
 });
 
-test('applies input and output bounds through projected Kotlin aliases', () => {
-  const source = `typealias Items<T> = MutableList<T>
-fun main() {
-    val originals = mutableListOf("one")
-    val readable: Items<out CharSequence> = originals
-    val writable: Items<in String> = mutableListOf<Any>()
-    writable.add("two")
-    println(readable[0].length)
-    println(writable[0])
-}`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\ntwo\n' });
-  for (const write of ['readable.add("two")', 'readable[0] = "two"', 'writable.add(5)']) {
-    expect(executeProgram('kotlin', source.replace('writable.add("two")', write))).toMatchObject({
+test.each(['out CharSequence', 'in String', '*'])(
+  'reports an explicit projection %s supplied to a Kotlin type alias as unavailable',
+  (projection) => {
+    const source = `typealias Items<T> = MutableList<T>
+fun main() { val items: Items<${projection}> = mutableListOf("one") }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
       kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません。') })],
     });
   }
-});
+);
 
 test('infers a Kotlin comparator input from mixed types, a single candidate and spread arguments', () => {
   const source = `open class Animal(val name: String)
@@ -461,7 +455,7 @@ test.each([
   expect(executeProgram('kotlin', 'fun main() {}', input)).toMatchObject({ kind: 'compileError' });
 });
 
-test('resolves projected Kotlin aliases and infers constructor arguments through their expansion', () => {
+test('resolves qualified Kotlin aliases and infers constructor arguments through their expansion', () => {
   const source = `package sample
 typealias Items<T> = MutableList<T>
 typealias Nested<T> = List<Items<T>>
@@ -469,11 +463,11 @@ typealias Entry<T> = Pair<String, T>
 typealias Repeated<T> = Pair<List<T>, T>
 
 fun main() {
-    val items: sample.Items<*> = mutableListOf(1, 2)
-    val projected: Nested<out Number> = listOf(mutableListOf(3))
+    val items: sample.Items<Int> = mutableListOf(1, 2)
+    val nested: Nested<Number> = listOf(mutableListOf<Number>(3))
     val entry: sample.Entry<Int>? = sample.Entry("mark", 4)
     val repeated: Repeated<String> = Repeated(listOf("a"), "b")
-    println(items.size + projected.first().first().toInt() + (entry?.second ?: 0))
+    println(items.size + nested.first().first().toInt() + (entry?.second ?: 0))
     println(repeated.first.single() + repeated.second)
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '9\nab\n' });

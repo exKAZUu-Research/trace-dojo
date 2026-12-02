@@ -438,63 +438,13 @@ export abstract class CompilerCore {
   ): KType {
     const expansion = this.typeAliasExpansion(alias, row);
     if (refs.length !== alias.typeParameters.length) this.error(row, `型の別名 ${alias.name} の型引数の数が違います。`);
-    const argumentsByParameter = new Map<TypeParameterSymbol, TypeArgument>();
-    for (const [index, projection] of refs.entries())
-      argumentsByParameter.set(
-        alias.typeParameters[index],
-        projection.star
-          ? { variance: 'star' }
-          : { variance: projection.variance ?? 'inv', type: this.resolveType(scope, projection.type) }
-      );
-    const type = this.substituteAliasType(expansion, argumentsByParameter, row);
+    const argumentsByParameter = new Map<TypeParameterSymbol, KType>();
+    for (const [index, projection] of refs.entries()) {
+      if (projection.star || projection.variance) this.unavailable(row, '型の別名に書く型引数の型投影');
+      argumentsByParameter.set(alias.typeParameters[index], this.resolveType(scope, projection.type));
+    }
+    const type = substitute(expansion, argumentsByParameter);
     return isNullable ? nullable(type) : type;
-  }
-
-  private substituteAliasType(
-    type: KType,
-    argumentsByParameter: ReadonlyMap<TypeParameterSymbol, TypeArgument>,
-    row: number
-  ): KType {
-    const expand = (inner: KType): KType => this.substituteAliasType(inner, argumentsByParameter, row);
-    if (type.kind === 'class') {
-      return {
-        ...type,
-        outer: type.outer && (expand(type.outer) as ClassType),
-        args: type.args.map((argument) => this.substituteAliasArgument(argument, argumentsByParameter, row)),
-      };
-    }
-    if (type.kind === 'function') {
-      return {
-        ...type,
-        receiver: type.receiver && expand(type.receiver),
-        params: type.params.map(expand),
-        returnType: expand(type.returnType),
-      };
-    }
-    if (type.kind !== 'param') return type;
-    const argument = argumentsByParameter.get(type.param);
-    if (!argument) return type;
-    if (argument.variance !== 'inv') this.unavailable(row, '関数型の別名での型投影');
-    return substitute(type, new Map([[type.param, argument.type]]));
-  }
-
-  private substituteAliasArgument(
-    argument: TypeArgument,
-    argumentsByParameter: ReadonlyMap<TypeParameterSymbol, TypeArgument>,
-    row: number
-  ): TypeArgument {
-    if (argument.variance === 'star') return argument;
-    const parameter = argument.type.kind === 'param' ? argument.type.param : undefined;
-    const replacement = parameter && argumentsByParameter.get(parameter);
-    if (!parameter || !replacement)
-      return { ...argument, type: this.substituteAliasType(argument.type, argumentsByParameter, row) };
-    if (replacement.variance === 'star') return replacement;
-    if (argument.variance !== 'inv' && replacement.variance !== 'inv' && argument.variance !== replacement.variance)
-      this.error(row, '型の別名の in・out が衝突しています。');
-    return {
-      variance: argument.variance === 'inv' ? replacement.variance : argument.variance,
-      type: substitute(argument.type, new Map([[parameter, replacement.type]])),
-    };
   }
 
   protected typeAliasExpansion(alias: TypeAliasSymbol, row: number): KType {
