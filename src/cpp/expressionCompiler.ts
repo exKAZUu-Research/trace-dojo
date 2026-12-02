@@ -496,6 +496,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    * what the interpreter leaves out.
    */
   private standardLiteral(suffix: string, literal: Syntax, row: number): Expr {
+    if (literal.type === 'char_literal') return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
     if (['s', 'sv', 'i', 'if', 'il'].includes(suffix) && !this.hasStdLiterals)
       return this.error(
         row,

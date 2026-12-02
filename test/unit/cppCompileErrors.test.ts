@@ -1892,6 +1892,14 @@ test('rejects a library literal suffix without a using-directive that makes it v
   });
 });
 
+test.each(["'a's", "'a'sv"])('rejects the library string suffix on the char literal %s', (literal) => {
+  const program = `#include <string>\nusing namespace std::literals;\nint main() { auto s = ${literal}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('リテラルの接尾辞') }],
+  });
+});
+
 test.each([
   ['template <int N> constexpr int f = N + f<N - 1>;', 'f<3>'],
   ['template <int N> struct S { static constexpr int v = N + S<N - 1>::v; };', 'S<3>::v'],
