@@ -8123,6 +8123,44 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[P(name=a, score=9), 1]\n' });
 });
 
+test('checks natural Kotlin sorted sets when elements are inserted and renders self references', () => {
+  const source = `fun main() {
+    println(sortedSetOf<Any>("b", "a"))
+    println(sortedSetOf<Any>())
+    try { println(sortedSetOf<Any>(Any())) }
+    catch (error: ClassCastException) { println("not comparable") }
+    val map = sortedMapOf<String, Any>()
+    map["self"] = map
+    println(map)
+    val set = sortedSetOf<Any>(compareBy { 0 })
+    set.add(set)
+    println(set)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[a, b]\n[]\nnot comparable\n{self=(this Map)}\n[(this Collection)]\n',
+  });
+});
+
+test('uses the cached availability of Kotlin sorted iterators before checking for modification', () => {
+  const source = `fun main() {
+    val map = sortedMapOf(1 to "a")
+    val exhausted = map.entries.iterator()
+    exhausted.next()
+    val invalidated = map.entries.iterator()
+    map[2] = "b"
+    println(listOf(exhausted.hasNext(), invalidated.hasNext()))
+    for (iterator in listOf(exhausted, invalidated)) {
+        try { iterator.next() }
+        catch (error: Exception) { println(error::class.simpleName) }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[false, true]\nNoSuchElementException\nConcurrentModificationException\n',
+  });
+});
+
 test('looks keys up in sorted sets and maps within the operation limit', () => {
   const source = `fun main() {
     val s = sortedSetOf<Int>()
@@ -8132,7 +8170,12 @@ test('looks keys up in sorted sets and maps within the operation limit', () => {
     for (i in 0 until 5000) if (i % 100 in s && m[i % 100] == i % 100) count++
     println(count)
 }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '5000\n' });
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '5000\n' });
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test.each([

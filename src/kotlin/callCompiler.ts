@@ -613,8 +613,8 @@ export abstract class CallCompiler extends CompilerCore {
         known ??
         this.laterArgumentHint(scope, context, args, viable, index) ??
         expectedType ??
-        (containsBareCall(argument.value)
-          ? this.checkBareArgumentHints(scope, context, argument.value, argumentTypeHints(viable, index))
+        (containsBareCall(argument.value) || isTrailingLambdaCall(argument.value)
+          ? this.checkArgumentHints(scope, context, argument.value, argumentTypeHints(viable, index))
           : undefined);
       const compiled = this.compileArgument(scope, context, argument.value, expected, isOverloaded);
       compiledArgs.push(compiled);
@@ -667,7 +667,7 @@ export abstract class CallCompiler extends CompilerCore {
         }
       }
     });
-    return this.checkBareArgumentHints(scope, context, expression, hints);
+    return this.checkArgumentHints(scope, context, expression, hints);
   }
 
   // code-gauge-allow functionParameterCount -- argument evidence depends on the original scope, flow, and sibling positions.
@@ -738,7 +738,7 @@ export abstract class CallCompiler extends CompilerCore {
   private probingArgumentHint = false;
 
   // code-gauge-allow functionCognitiveComplexity -- the hint loop restores its compiler state even when it rejects an ambiguous result.
-  private checkBareArgumentHints(
+  private checkArgumentHints(
     scope: Scope,
     context: FunctionContext,
     expression: Expression,
@@ -1864,6 +1864,15 @@ function containsBareCall(expression: Expression): boolean {
       return false;
     }
   }
+}
+
+function isTrailingLambdaCall(expression: Expression): boolean {
+  return (
+    expression.kind === 'call' &&
+    expression.typeArgs.length === 0 &&
+    expression.args.length === 0 &&
+    expression.trailingLambda !== undefined
+  );
 }
 
 function nominalBoundsFit(variable: InferenceVariable, substitution: Substitution): boolean {

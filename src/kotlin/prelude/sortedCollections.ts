@@ -142,7 +142,11 @@ internal abstract class AbstractMap<K, V> : MutableMap<K, V> {
         return hash
     }
 
-    override fun toString(): String = entries.joinToString(", ", "{", "}")
+    override fun toString(): String = entries.joinToString(", ", "{", "}") {
+        displayPart(it.key) + "=" + displayPart(it.value)
+    }
+
+    private fun displayPart(value: Any?): String = if (value === this) "(this Map)" else value.toString()
 }
 
 internal class TreeMapEntry<K, V>(override val key: K, override var value: V) : MutableMap.MutableEntry<K, V> {
@@ -178,8 +182,8 @@ internal class TreeMapIterator<K, V, T>(
     override fun hasNext(): Boolean = if (map.modCount == expected) hasEntry() else hadNext
 
     override fun next(): T {
+        if (!hasNext()) throw NoSuchElementException()
         if (map.modCount != expected) throw ConcurrentModificationException()
-        if (!hasEntry()) throw NoSuchElementException()
         last = next
         next = if (isDescending) next - 1 else next + 1
         hadNext = hasEntry()
@@ -255,7 +259,11 @@ internal abstract class AbstractSet<E> : MutableSet<E> {
         return hash
     }
 
-    override fun toString(): String = joinToString(", ", "[", "]")
+    override fun toString(): String = displayElements()
+}
+
+private fun Collection<*>.displayElements(): String = joinToString(", ", "[", "]") {
+    if (it === this) "(this Collection)" else it.toString()
 }
 
 private class TreeMapKeys<K, V>(private val map: TreeMap<K, V>) : AbstractSet<K>() {
@@ -316,7 +324,7 @@ private class TreeMapValues<K, V>(private val map: TreeMap<K, V>) : MutableColle
     override fun removeAll(elements: Collection<V>): Boolean = removeWhere { it in elements }
     override fun retainAll(elements: Collection<V>): Boolean = removeWhere { it !in elements }
     override fun clear() = map.clear()
-    override fun toString(): String = joinToString(", ", "[", "]")
+    override fun toString(): String = displayElements()
 
     private fun removeWhere(predicate: (V) -> Boolean): Boolean {
         var modified = false
@@ -405,7 +413,7 @@ fun <K, V> sortedMapOf(comparator: Comparator<in K>, vararg pairs: Pair<K, V>): 
     return map
 }
 
-fun <T : Comparable<T>> sortedSetOf(vararg elements: T): TreeSet<T> {
+fun <T> sortedSetOf(vararg elements: T): TreeSet<T> {
     val set = TreeSet<T>()
     for (element in elements) set.add(element)
     return set
