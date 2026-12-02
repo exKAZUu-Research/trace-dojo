@@ -417,7 +417,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       case '@unionInit': {
         const type = this.compileType(args[0]);
         if (type.kind !== 'union') return this.error(args[0], '@unionInit の最初の引数は union の型にしてください。');
-        const field = this.compileValueOperand(args[1], CONST_U8);
+        const field = this.comptimeValue(() => this.compileValueOperand(args[1], CONST_U8), args[1]);
         if (field.type.kind === 'noreturn') return field;
         const name = this.knownValue(field, 'フィールドの名前');
         const fieldName = decodeIdentifierBytes(this.runComptimeFrame(args[1], () => byteValues(name)).map(Number));
