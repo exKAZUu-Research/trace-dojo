@@ -319,9 +319,10 @@ export class Dropper {
   }
 
   private dropSlot(frame: Frame, slot: number): void {
-    const local = frame.info.locals.find((info) => info.slot === slot);
     const value = frame.locals[slot];
-    if (!local || value === UNASSIGNED || value === MOVED) return;
+    if (value === UNASSIGNED || value === MOVED) return;
+    const local = frame.localsBySlot.get(slot);
+    if (!local) return;
     const type = concreteType(local.type, frame.typeArgs);
     if (!this.needsDrop(type)) return;
     frame.locals[slot] = MOVED;

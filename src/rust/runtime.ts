@@ -57,6 +57,8 @@ export interface FunctionInfo {
   isAtomic: boolean;
 }
 
+const localIndexes = new WeakMap<FunctionInfo, ReadonlyMap<number, LocalInfo>>();
+
 export class Frame implements TracedFrame {
   trackedCaller?: Span;
   readonly locals: (Value | typeof UNASSIGNED)[];
@@ -90,8 +92,10 @@ export class Frame implements TracedFrame {
       this.locals[slot] = UNASSIGNED;
       this.referents.delete(slot);
     }
+    if (slots.length === 0 || this.referents.size === 0) return;
+    const ended = new Set(slots);
     for (const [slot, { root }] of this.referents) {
-      if (!slots.includes(root)) continue;
+      if (!ended.has(root)) continue;
       this.locals[slot] = UNASSIGNED;
       this.referents.delete(slot);
     }
@@ -104,11 +108,20 @@ export class Frame implements TracedFrame {
   /** Values in use that no variable holds, such as the value a `for` loop iterates, for garbage collection. */
   readonly temporaries = new Set<Place>();
 
+  get localsBySlot(): ReadonlyMap<number, LocalInfo> {
+    const existing = localIndexes.get(this.info);
+    if (existing) return existing;
+    const indexed = new Map<number, LocalInfo>();
+    for (const local of this.info.locals) indexed.set(local.slot, local);
+    localIndexes.set(this.info, indexed);
+    return indexed;
+  }
+
   /** The values of the variables that can hold a guard, which a statement's guards stay with. */
   guardHolders(): unknown[] {
     this.guardSlots ??= Array.from({ length: this.info.slotCount }, (_, slot) => slot).filter((slot) => {
-      const infos = this.info.locals.filter((local) => local.slot === slot);
-      return infos.length === 0 || infos.some(({ type }) => canHoldGuard(type, this.typeArgs));
+      const local = this.localsBySlot.get(slot);
+      return !local || canHoldGuard(local.type, this.typeArgs);
     });
     const holders: unknown[] = this.guardSlots.map((slot) => this.locals[slot]);
     pushAll(holders, this.captureRoots);
