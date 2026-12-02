@@ -29,10 +29,15 @@ function stringEscapeErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagn
   let node: Node | undefined = root;
   while (node && !node.isError) node = node.children.find((child) => child.hasError);
   if (!node || node.startPosition.row !== errors[0].row) return errors;
-  const literal = /^"(?:[^"\\\r\n]|\\[^\r\n])*"/.exec(node.text)?.[0];
-  if (literal?.includes('\\')) {
-    const row = node.startPosition.row;
-    decodeStringLiteral(literal, (message) => new CompileError([{ row, message }]));
+  const text = node.text;
+  const quoted = /"(?:[^"\\\r\n]|\\[^\r\n])*"/y;
+  for (const quote of node.descendantsOfType('"')) {
+    const offset = quote.startIndex - node.startIndex;
+    if (offset < quoted.lastIndex) continue;
+    quoted.lastIndex = offset;
+    const literal = quoted.exec(text)?.[0];
+    if (literal?.includes('\\'))
+      decodeStringLiteral(literal, (message) => new CompileError([{ row: quote.startPosition.row, message }]));
   }
   return errors;
 }
