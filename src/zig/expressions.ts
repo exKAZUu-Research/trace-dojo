@@ -119,6 +119,7 @@ import {
   FnValue,
   hasAggregateStorage,
   hasUndefinedHeader,
+  isUndefinedMemory,
   markConstantStorage,
   NULL,
   optionalPayload,
@@ -1253,7 +1254,8 @@ export abstract class ExpressionCompiler extends SemaBase {
       const slice = value as Slice;
       const limit = slice.lengthValue + (sentinel === undefined ? 0n : 1n);
       if (index >= limit) indexOutOfBounds(index, slice.lengthValue);
-      return { slots: slice.target, position: slice.start + Number(index) };
+      const position = stride === 0 ? slice.start + Number(index) : slice.backingIndex(Number(index));
+      return { slots: slice.target, position };
     };
   }
 
@@ -1385,6 +1387,10 @@ export abstract class ExpressionCompiler extends SemaBase {
       const toValue = end ? (last as bigint) : length;
       if (toValue + extra > limitOf(length)) indexOutOfBounds(toValue + extra, limitOf(length));
       if (fromValue > toValue) panic(`start index ${fromValue} is larger than end index ${toValue}`);
+      if (value instanceof Slice && !zero && !isUndefinedMemory(value)) {
+        const count = toValue - fromValue + (sentinel === undefined ? 0n : 1n);
+        if (!value.hasBackingRange(Number(fromValue), Number(count))) throw new MemoryFault();
+      }
       const from = Number(BigInt(offset) + fromValue),
         to = Number(BigInt(offset) + toValue);
       if (sentinelExpression && sentinel !== undefined) {

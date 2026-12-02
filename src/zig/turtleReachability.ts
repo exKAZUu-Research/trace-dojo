@@ -219,12 +219,7 @@ export class TurtleReachability {
 
   private sequence(value: ZArray | Slice, child: Type, push: Push): void {
     if (!this.mayContainTurtles(child) || isUndefinedMemory(value)) return;
-    const length =
-      value instanceof Slice ? Math.min(value.length, value.target.slots.length - value.start) : value.length;
-    for (let index = 0; index < length; index++) {
-      this.spend();
-      push(value.get(index), child);
-    }
+    this.untypedSequence(value, (element) => push(element, child));
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Traverses untyped temporaries and native storage without recursive host calls.
@@ -254,7 +249,9 @@ export class TurtleReachability {
       push(singleton.value);
       return;
     }
-    for (let index = 0; BigInt(index) < value.lengthValue; index++) {
+    const start = value instanceof Slice ? Math.max(0, -value.start) : 0;
+    const end = value instanceof Slice ? Math.min(value.length, storage.slots.length - value.start) : value.length;
+    for (let index = start; index < end; index++) {
       this.spend();
       push(value.get(index));
     }

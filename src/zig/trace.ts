@@ -506,11 +506,11 @@ function spendPreview(pool: PreviewPool, cost: number): void {
 }
 
 function unreadableSnapshot(value: Value, type: Type): boolean {
-  if (type.kind === 'optional' || type.kind === 'error_union' || !isUndefinedMemory(value)) return false;
+  if (type.kind === 'optional' || type.kind === 'error_union') return false;
   if (value instanceof Slice && type.kind === 'pointer' && type.size === 'slice') {
-    return value.undefinedHeader || (value.lengthValue !== 0n && sizeOf(type.child) !== 0);
+    return value.undefinedHeader || (sizeOf(type.child) !== 0 && !value.hasBackingRange(0, value.length));
   }
-  return true;
+  return isUndefinedMemory(value);
 }
 
 function sequenceItem(value: ZArray | Slice, child: Type, index: number): Value {

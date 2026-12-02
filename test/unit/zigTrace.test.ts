@@ -17,6 +17,26 @@ ${members}
 const withoutLines = (items: TraceItem[]): unknown[] =>
   items.map(({ line, callLines, ...item }) => ({ ...item, callDepth: callLines.length }));
 
+test('a trace can show an out-of-bounds slice until the program repairs its length', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    var bytes = [_]u8{ 'A', 'B', 'C' };
+    var view: []u8 = &bytes;
+    view.ptr += 1;
+    view.len -= 1;
+    std.debug.print("{s}", .{view});
+}`;
+  const trace = traceProgram('zig', program, program);
+  expect(trace.traceItems.find(({ line }) => line === 5)?.vars.view).toBe('undefined');
+  expect(trace.traceItems.find(({ line }) => line === 6)?.vars.view).toBe('BC');
+  expect(trace).toMatchObject({ stderr: 'BC', uncaughtException: undefined });
+  const invalid = program.replace('view.len -= 1;', '');
+  expect(executeProgram('zig', invalid)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'Segmentation fault',
+  });
+});
+
 /** Programs that behave alike in both languages, so Zig must reproduce the Java interpreter's trace. */
 test.each([
   {

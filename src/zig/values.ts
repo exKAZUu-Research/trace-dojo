@@ -422,21 +422,34 @@ export class Slice {
   }
 
   get(index: number): Value {
-    return this.target.slots[this.start + index];
+    return this.target.slots[this.backingIndex(index)];
   }
 
   set(index: number, value: Value): void {
-    this.target.slots[this.start + index] = value;
+    this.target.slots[this.backingIndex(index)] = value;
+  }
+
+  backingIndex(index: number): number {
+    if (!this.hasBackingRange(index, 1)) throw new MemoryFault();
+    return this.start + index;
+  }
+
+  hasBackingRange(index: number, length: number): boolean {
+    if (length === 0) return true;
+    const start = this.start + index;
+    const slots = this.target.slots;
+    return start >= 0 && (start + length <= slots.length || zeroArrayValues.has(slots));
   }
 
   readBytes(spend: (cost?: number) => void): Uint8Array {
-    if (this.lengthValue !== 0n && isUndefinedMemory(this)) throw new MemoryFault();
+    if (!this.hasBackingRange(0, this.length)) throw new MemoryFault();
     spend(this.length);
-    return Uint8Array.from({ length: this.length }, (_, index) => Number(this.get(index)));
+    const slots = this.target.slots;
+    return Uint8Array.from({ length: this.length }, (_, index) => Number(slots[this.start + index]));
   }
 
   values(spend?: (cost: number) => void): Value[] {
-    if (this.lengthValue !== 0n && isUndefinedMemory(this)) throw new MemoryFault();
+    if (!this.hasBackingRange(0, this.length)) throw new MemoryFault();
     spend?.(this.length);
     if (this.lengthValue > BigInt(LIMITS.maxSlots)) throw new ExecutionLimitError('storage');
     return virtualStorage.has(this.target.slots)

@@ -328,7 +328,10 @@ export function writeTo(frame: Frame, state: WriterState, bytes: WriteBytes): Va
     state.end = 0;
     return undefined;
   }
-  if (!Number.isFinite(state.capacity)) frame.runtime.reserveStorage(length);
+  if (!Number.isFinite(state.capacity)) {
+    frame.runtime.reserveStorage(length);
+    state.buffer.target.slots.length = Math.max(state.buffer.target.slots.length, state.buffer.start + end);
+  }
   copyWriteBytes(frame, state, bytes, length);
   if (!Number.isFinite(state.capacity))
     state.buffer = new Slice(state.buffer.target, state.buffer.start, Math.max(state.buffer.length, end));
