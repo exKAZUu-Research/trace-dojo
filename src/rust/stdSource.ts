@@ -1595,29 +1595,29 @@ pub mod future {
     use super::task::{Context, Poll};
     pub trait Future {
         type Output;
-        fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<Self::Output>;
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output>;
     }
     /** The future of an \`async\` block or function. */
     pub struct AsyncFuture<T, State> { inner: () }
     impl<T, State> Future for AsyncFuture<T, State> {
         type Output = T;
-        fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<T>;
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T>;
     }
     impl<F: Future + Unpin + ?Sized> Future for Box<F> {
         type Output = F::Output;
-        fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<F::Output>;
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output>;
     }
     impl<'a, F: Future + Unpin + ?Sized> Future for &'a mut F {
         type Output = F::Output;
-        fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<F::Output>;
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output>;
     }
     impl<F: Future + ?Sized> Future for Pin<Box<F>> {
         type Output = F::Output;
-        fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<F::Output>;
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output>;
     }
     impl<'a, F: Future + ?Sized> Future for Pin<&'a mut F> {
         type Output = F::Output;
-        fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<F::Output>;
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output>;
     }
     pub trait IntoFuture {
         type Output;
@@ -1632,12 +1632,12 @@ pub mod future {
     pub struct Ready<T> { inner: () }
     impl<T> Future for Ready<T> {
         type Output = T;
-        fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<T>;
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T>;
     }
     pub struct Pending<T> { inner: () }
     impl<T> Future for Pending<T> {
         type Output = T;
-        fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<T>;
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T>;
     }
     pub fn ready<T>(t: T) -> Ready<T>;
     pub fn pending<T>() -> Pending<T>;
@@ -1650,10 +1650,10 @@ pub mod task {
         pub fn is_pending(&self) -> bool;
         pub fn map<U, F: FnOnce(T) -> U>(self, f: F) -> Poll<U>;
     }
-    pub struct Context { inner: () }
-    impl Context {
-        pub fn from_waker(waker: &Waker) -> Context;
-        pub fn waker(&self) -> &Waker;
+    pub struct Context<'a> { inner: &'a Waker }
+    impl<'a> Context<'a> {
+        pub fn from_waker(waker: &'a Waker) -> Context<'a>;
+        pub fn waker(&self) -> &'a Waker;
     }
     #[derive(Debug)]
     pub struct Waker { inner: () }

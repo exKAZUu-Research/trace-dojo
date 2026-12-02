@@ -11270,6 +11270,24 @@ fn main() { let f = async {}; let _p = unsafe { Pin::new_unchecked(f) }; }`;
   });
 });
 
+test('a task context borrows its waker and the accessor can outlive the context', () => {
+  const imports = 'use std::task::{Context, Waker};';
+  const program = rustMain(
+    `let waker = Waker::noop().clone();
+    let recovered = { let context = Context::from_waker(&waker); context.waker() };
+    recovered.wake_by_ref();
+    println!("done");`,
+    imports
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'done\n' });
+  const escaping = rustMain(
+    `let context = { let waker = Waker::noop().clone(); Context::from_waker(&waker) };
+    context.waker().wake_by_ref();`,
+    imports
+  );
+  expect(executeProgram('rust', escaping)).toMatchObject({ kind: 'compileError' });
+});
+
 test('an executor reborrowing a future pinned through a reference returns its output', () => {
   const program = `use std::future::Future;
 use std::pin::Pin;

@@ -38,8 +38,8 @@ define({
     const result = deref(value) as EnumValue;
     return result.variant === 0 ? poll(ctx, call(ctx, f, [result.fields[0]])) : result;
   },
-  'Context::from_waker': (_args, ctx) => unitStruct(ctx, 'Context'),
-  'Context::waker': (_args, ctx) => new CellPlace(unitStruct(ctx, 'Waker')),
+  'Context::from_waker': ([waker], ctx) => new StructValue(ctx.interp.program.adtDef('Context'), [waker]),
+  'Context::waker': ([context]) => (deref(context) as StructValue).fields[0],
   'Waker::noop': (_args, ctx) => new CellPlace(unitStruct(ctx, 'Waker')),
   'Waker::wake': () => UNIT_VALUE,
   'Waker::wake_by_ref': () => UNIT_VALUE,
