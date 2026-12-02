@@ -802,8 +802,7 @@ export function orderedClass(
         member === 'emplace_hint' ||
         (member === 'insert' &&
           callArgs.length === 2 &&
-          second?.type.kind === 'class' &&
-          second.type.cls.library?.kind === 'pair');
+          (second.braced !== undefined || (second.type.kind === 'class' && second.type.cls.library?.kind === 'pair')));
       if (isHinted && !first) return compiler_.error(row, 'emplace_hint には挿入位置を書いてください。');
       const hint = isHinted ? compiler_.convert(first, types.constIterator, row).run : undefined;
       const returnsIterator = isHinted || isMulti;

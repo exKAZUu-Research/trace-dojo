@@ -816,14 +816,28 @@ export function unorderedClass(
         }),
       };
     },
-    memberCall: (compiler_, object, member, callArgs, row) =>
-      emplacementCall(compiler_, object, member, callArgs, row, {
+    memberCall: (compiler_, object, member, callArgs, row) => {
+      // `insert(hint, {key, value})` constructs its entry as `insert({key, value})` does, giving an iterator.
+      const [first, second] = callArgs;
+      if (member === 'insert' && callArgs.length === 2 && second.braced) {
+        const hint = compiler_.convert(first, constIterator, row).run;
+        return emplacementCall(compiler_, object, member, [second], row, {
+          types: { keyType, entryType, valueType },
+          table,
+          resultType: iterator,
+          isTemporaryObject: true,
+          hint,
+          result: (_frame, self, node) => self.iterator(node),
+        });
+      }
+      return emplacementCall(compiler_, object, member, callArgs, row, {
         types: { keyType, entryType, valueType },
         table,
         resultType: classType(insertResult),
         isTemporaryObject: true,
         result: insertionResult,
-      }),
+      });
+    },
     constructingMembers: isMap ? ['emplace', 'try_emplace'] : ['emplace'],
     ownedTypes: [entryType],
     inlineElementType: entryType,
