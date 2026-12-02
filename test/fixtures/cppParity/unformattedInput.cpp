@@ -30,4 +30,8 @@ int main() {
   std::istringstream ended("12 ab");
   ended >> n >> line;
   std::cout << ended.tellg() << ended.fail() << "\n";
+  std::istringstream exact("ab");
+  char chunk[3];
+  exact.get(chunk, 3);
+  std::cout << exact.eof() << chunk << "\n";
 }

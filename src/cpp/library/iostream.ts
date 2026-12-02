@@ -1146,6 +1146,8 @@ function readInto(stream: StreamValue, args: unknown[], frame: Frame, extractsDe
   if (unformattedSentry(stream)) {
     for (;;) {
       if (written % 64 === 0) frame.runtime.spend();
+      // `get` stops at its count before it looks for the end of input; `getline` looks first.
+      if (!extractsDelimiter && written >= limit - 1) break;
       if (stream.position >= stream.buffer.length) {
         stream.state |= IO_STATE.eofbit;
         break;
