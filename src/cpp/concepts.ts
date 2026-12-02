@@ -303,17 +303,12 @@ function requirementHolds(compiler: Compiler, requirement: Syntax): boolean {
   }
 }
 
-/** Whether `{ e } noexcept -> C;` holds: `e` compiles, throws nothing if asked, and satisfies `C` if given. */
+/** Whether `{ e } -> C;` holds: `e` compiles and satisfies `C` if given; `noexcept` there is unsupported. */
 function compoundRequirementHolds(compiler: Compiler, requirement: Syntax): boolean {
+  if (hasToken(requirement, 'noexcept')) return compiler.unsupported(requirement.row, 'requires 式の noexcept の要件');
   const expression = requirement.children.find((child) => child.type !== 'trailing_return_type') as Syntax;
-  const requiresNoexcept = hasToken(requirement, 'noexcept');
   let expr: Expr | undefined;
-  let mayThrow = false;
-  const compileRequirement = (): void => {
-    if (requiresNoexcept) ({ expr, mayThrow } = compiler.compileProbingExceptions(expression));
-    else expr = compiler.compileExpression(expression);
-  };
-  if (!compiles(compiler, compileRequirement) || mayThrow) return false;
+  if (!compiles(compiler, () => (expr = compiler.compileExpression(expression)))) return false;
   const trailing = requirement.children.find((child) => child.type === 'trailing_return_type');
   if (!trailing || !expr) return true;
   const constraint = fieldOf(trailing.children[0], 'type') as Syntax;

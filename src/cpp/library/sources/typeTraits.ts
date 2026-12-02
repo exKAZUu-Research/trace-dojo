@@ -31,7 +31,6 @@ const TRAITS = [
   'is_final',
   'is_empty',
   'is_aggregate',
-  'is_standard_layout',
   'is_trivially_copyable',
   'is_trivial',
 ];

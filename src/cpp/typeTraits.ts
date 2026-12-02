@@ -12,7 +12,6 @@ import {
   isArithmetic,
   isConstType,
   isSigned,
-  isStandardLayoutType,
   nonReference,
   type Type,
   typeName,
@@ -79,7 +78,6 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
   __is_empty: (_, [type]) => type.kind === 'class' && isEmpty(type.cls),
   __is_aggregate: (compiler, [type]) =>
     type.kind === 'array' || (type.kind === 'class' && compiler.isAggregate(type.cls)),
-  __is_standard_layout: (_, [type]) => isStandardLayoutType(type),
   __is_trivially_copyable: (_, [type], row) => isTriviallyCopyable(type, row),
   // std::function's choice of its own storage, which classes of the library's C++ source may also answer.
   __is_trivially_copyable_storage: (_, [type], row) => isTriviallyCopyable(type, row, true),

@@ -89,6 +89,8 @@ export type LibraryTemplate =
 
 /** The names the library declares that the interpreter leaves out, with the feature they belong to. */
 const UNSUPPORTED_STD_NAMES: Record<string, string> = {
+  is_standard_layout: '型特性 std::is_standard_layout',
+  is_standard_layout_v: '型特性 std::is_standard_layout_v',
   ranges: 'レンジ（std::ranges）',
   views: 'レンジ（std::views）',
   wcin: '標準入力（std::wcin）',

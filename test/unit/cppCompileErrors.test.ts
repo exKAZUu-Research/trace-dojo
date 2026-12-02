@@ -408,6 +408,19 @@ int main() { ${body} }`;
   });
 });
 
+test.each([
+  ['#include <type_traits>\nstruct S { int x; };', 'return std::is_standard_layout_v<S>;'],
+  [
+    '#include <concepts>\nvoid f();\ntemplate <class T> concept Quiet = requires { { f() } noexcept; };',
+    'return Quiet<int>;',
+  ],
+])('rejects a removed compile-time query: %s', (declarations, body) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { ${body} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
