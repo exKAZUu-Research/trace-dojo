@@ -1009,6 +1009,38 @@ fun main() { println(Owner().status()) }`;
   }
 );
 
+test('rejects ambiguous imported Kotlin classifiers and keeps repeated and nearer imports', () => {
+  const input = {
+    kotlinSources: {
+      common: [],
+      jvm: [
+        'package a\nclass Item { override fun toString() = "a" }',
+        'package b\nclass Item { override fun toString() = "b" }',
+      ],
+    },
+  };
+  for (const imports of ['import a.*\nimport b.*', 'import a.Item\nimport b.Item', 'import a.Item\nimport a.Item']) {
+    expect(executeProgram('kotlin', `${imports}\nfun main() { println(Item()) }`, input)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  const aliases = 'import a.Item as Chosen\nimport b.Item as Chosen';
+  expect(executeProgram('kotlin', `${aliases}\nfun main() {}`, input)).toMatchObject({ kind: 'compileError' });
+  const explicit = 'import a.*\nimport a.*\nimport b.*\nimport b.Item';
+  expect(executeProgram('kotlin', `${explicit}\nfun main() { println(Item()) }`, input)).toMatchObject({
+    kind: 'executed',
+    stdout: 'b\n',
+  });
+});
+
+test('checks wildcard ambiguity across Kotlin classes and type aliases', () => {
+  const source = 'import a.*\nimport b.*\nfun show(x: Item) = println(x)\nfun main() {}';
+  for (const first of ['class Item', 'typealias Item = String']) {
+    const input = { kotlinSources: { common: [], jvm: [`package a\n${first}`, 'package b\ntypealias Item = Int'] } };
+    expect(executeProgram('kotlin', source, input)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('resolves Kotlin nested annotations through package scope and classifier imports', () => {
   const source = `package sample
 import sample.Markers as Alias

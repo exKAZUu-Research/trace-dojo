@@ -99,7 +99,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const libraryName =
       path.length > 1
         ? path.join('.')
-        : (this.file.importedAnnotations.get(name) ?? knownLibraryDeclaration(name, this.visiblePackageLevels()));
+        : (this.importedAnnotationName(name) ?? knownLibraryDeclaration(name, this.visiblePackageLevels()));
     if (libraryName && isKnownLibraryAnnotation(libraryName)) return undefined;
     return this.error(row, `${path.join('.')} 型が見つかりません。`);
   }
@@ -449,7 +449,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const libraryName =
       path.length > 1
         ? name
-        : (this.file.importedAnnotations.get(name) ?? knownLibraryDeclaration(name, this.visiblePackageLevels()));
+        : (this.importedAnnotationName(name) ?? knownLibraryDeclaration(name, this.visiblePackageLevels()));
     return libraryName !== undefined && isKnownLibraryAnnotation(libraryName);
   }
 

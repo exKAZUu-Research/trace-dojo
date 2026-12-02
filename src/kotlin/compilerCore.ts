@@ -1,6 +1,15 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
 import { type AnnotationSite, annotationSite } from './annotationSites';
-import type { Annotation, Expression, Modifiers, NamedTypeRef, Statement, TypeProjectionRef, TypeRef } from './ast';
+import type {
+  Annotation,
+  Expression,
+  Import,
+  Modifiers,
+  NamedTypeRef,
+  Statement,
+  TypeProjectionRef,
+  TypeRef,
+} from './ast';
 import {
   compileError,
   type Core,
@@ -26,11 +35,10 @@ import type {
   InlineParameterMode,
   MemberSymbol,
   PropertySymbol,
-  TypeAliasSymbol,
   TypeParameterSymbol,
   Visibility,
 } from './symbols';
-import { VariableSymbol } from './symbols';
+import { TypeAliasSymbol, VariableSymbol } from './symbols';
 import {
   anyType,
   approximatedReadType,
@@ -72,19 +80,20 @@ export const DEFAULT_IMPORTS = [
   'kotlin.jvm.functions',
 ];
 
+export type Classifier = ClassSymbol | TypeAliasSymbol;
+
 /** The names a file sees beyond its own scopes: its package, its imports, and the default imports. */
 export interface FileContext {
   packageName: string;
   isLibrary: boolean;
   isPrimarySource: boolean;
-  importedClasses: Map<string, ClassSymbol>;
-  importedTypeAliases: Map<string, TypeAliasSymbol>;
+  importedClassifiers: Map<string, { symbol: Classifier | string; source: Import }>;
+  starClassifiers: Map<string, Set<Classifier>>;
   /**
    * The enum entries the file imports by name, by the name it uses, which an alias may give, as `RED` of
    * `import demo.Color.RED`: their enum class and their own name.
    */
   importedEnumEntries: Map<string, { owner: ClassSymbol; entry: string }>;
-  importedAnnotations: Map<string, string>;
   importedFunctions: Map<string, FunctionSymbol[]>;
   importedProperties: Map<string, PropertySymbol[]>;
   /** The packages of the file's `import p.*`, which come before the default imports. */
@@ -328,6 +337,8 @@ export abstract class CompilerCore {
     const qualified = found && this.canName(found) ? this.qualifiedClassRoot(found) : undefined;
     const cls = local ?? qualified?.cls;
     if (!cls) {
+      if (this.findWildcardClassifiers(scope, first.name).length > 1)
+        this.error(ref.row, `型 ${first.name} が複数の * import にあります。`);
       const path = names.join('.');
       this.rejectUnavailableLibraryReference(path, ref.row);
       this.error(ref.row, `型 ${path} が見つかりません。`);
@@ -544,25 +555,8 @@ export abstract class CompilerCore {
    */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   protected findTypeAlias(scope: Scope | undefined, name: string): TypeAliasSymbol | undefined {
-    if (findClassInScope(scope, name)) return undefined;
-    for (let current = scope; current; current = current.parent) {
-      for (let cls = current.staticClass; cls; cls = cls.outer) {
-        const nested = cls.typeAliases.get(name);
-        if (nested && this.canNameTypeAlias(scope, nested)) return nested;
-      }
-    }
-    const imported = this.file.importedTypeAliases.get(name);
-    if (imported && this.canNameTypeAlias(scope, imported)) return imported;
-    if (this.file.importedClasses.has(name)) return undefined;
-    const own = this.packages.get(this.file.packageName)?.typeAliases.get(name);
-    if (own && this.canNameTypeAlias(scope, own)) return own;
-    if (this.packages.get(this.file.packageName)?.classes.has(name)) return undefined;
-    for (const packageName of this.file.starPackages) {
-      const found = this.packages.get(packageName)?.typeAliases.get(name);
-      if (found && this.canNameTypeAlias(scope, found)) return found;
-      if (this.packages.get(packageName)?.classes.has(name)) return undefined;
-    }
-    return undefined;
+    const classifier = this.findClassifier(scope, name);
+    return classifier instanceof TypeAliasSymbol ? classifier : undefined;
   }
 
   /**
@@ -570,24 +564,62 @@ export abstract class CompilerCore {
    * and the defaults. A type alias of a class stands for that class.
    */
   findClass(scope: Scope | undefined, name: string): ClassSymbol | undefined {
-    const alias = this.findTypeAlias(scope, name);
-    if (alias) {
-      const expansion = resolved(this.typeAliasExpansion(alias, alias.row));
+    const classifier = this.findClassifier(scope, name);
+    if (classifier instanceof TypeAliasSymbol) {
+      const expansion = resolved(this.typeAliasExpansion(classifier, classifier.row));
       return expansion.kind === 'class' ? expansion.cls : undefined;
     }
+    return classifier;
+  }
+
+  private findClassifier(scope: Scope | undefined, name: string): Classifier | undefined {
     const local = findClassInScope(scope, name);
     if (local && !this.isHidden(local)) return local;
-    const imported = this.file.importedClasses.get(name);
-    if (imported && !this.isHidden(imported)) return imported;
-    const own = this.packages.get(this.file.packageName)?.classes.get(name);
-    if (own && this.canName(own)) return own;
-    const fromWildcard = this.findClassInPackages(name, this.file.starPackages);
-    if (fromWildcard) return fromWildcard;
+    for (let current = scope; current; current = current.parent) {
+      for (let cls = current.staticClass; cls; cls = cls.outer) {
+        const alias = cls.typeAliases.get(name);
+        if (alias && this.canNameTypeAlias(scope, alias)) return alias;
+      }
+    }
+    const imported = this.file.importedClassifiers.get(name)?.symbol;
+    if (imported && typeof imported !== 'string' && this.canNameImportedClassifier(scope, imported)) return imported;
+    const own = this.packageClassifier(scope, this.file.packageName, name);
+    if (own) return own;
+    const wildcard = this.findWildcardClassifiers(scope, name);
+    if (wildcard.length > 0) return wildcard.length === 1 ? wildcard[0] : undefined;
     const omittedJava = this.file.starPackages.filter(isJavaPath);
     const javaImport = knownLibraryDeclaration(name, [omittedJava]);
     const fromDefaults = this.findClassInPackages(name, DEFAULT_IMPORTS);
     if (!javaImport || (fromDefaults && isJavaTypeAlias(javaImport, fromDefaults.kotlinName))) return fromDefaults;
     return undefined;
+  }
+
+  private packageClassifier(scope: Scope | undefined, packageName: string, name: string): Classifier | undefined {
+    const declarations = this.packages.get(packageName);
+    const cls = declarations?.classes.get(name);
+    if (cls && this.canName(cls)) return cls;
+    const alias = declarations?.typeAliases.get(name);
+    return alias && this.canNameTypeAlias(scope, alias) ? alias : undefined;
+  }
+
+  private findWildcardClassifiers(scope: Scope | undefined, name: string): Classifier[] {
+    const fromPackages = this.file.starPackages.flatMap((packageName) => {
+      const classifier = this.packageClassifier(scope, packageName, name);
+      return classifier ? [classifier] : [];
+    });
+    const fromClasses = [...(this.file.starClassifiers.get(name) ?? [])].filter((symbol) =>
+      this.canNameImportedClassifier(scope, symbol)
+    );
+    return [...new Set([...fromPackages, ...fromClasses])];
+  }
+
+  private canNameImportedClassifier(scope: Scope | undefined, symbol: Classifier): boolean {
+    return symbol instanceof TypeAliasSymbol ? this.canNameTypeAlias(scope, symbol) : !this.isHidden(symbol);
+  }
+
+  protected importedAnnotationName(name: string): string | undefined {
+    const symbol = this.file.importedClassifiers.get(name)?.symbol;
+    return typeof symbol === 'string' ? symbol : undefined;
   }
 
   private findClassInPackages(name: string, packages: string[]): ClassSymbol | undefined {
@@ -802,16 +834,19 @@ export abstract class CompilerCore {
    * then explicit imports, the current package, star imports and the defaults, as `findClass` looks them up.
    */
   protected classLevel(scope: Scope, name: string, alias?: TypeAliasSymbol): number {
+    const imported = this.file.importedClassifiers.get(name)?.symbol;
+    const own = this.packageClassifier(scope, this.file.packageName, name);
+    const wildcard = this.findWildcardClassifiers(scope, name);
     if (alias) {
-      if (this.file.importedTypeAliases.get(name) === alias) return 0;
-      if (this.packages.get(this.file.packageName)?.typeAliases.get(name) === alias) return 1;
-      if (this.file.starPackages.some((pkg) => this.packages.get(pkg)?.typeAliases.get(name) === alias)) return 2;
+      if (imported === alias) return 0;
+      if (own === alias) return 1;
+      if (wildcard.includes(alias)) return 2;
       return -1;
     }
     if (findClassInScope(scope, name)) return -1;
-    if (this.file.importedClasses.has(name)) return 0;
-    if (this.packages.get(this.file.packageName)?.classes.has(name)) return 1;
-    return this.file.starPackages.some((packageName) => this.packages.get(packageName)?.classes.has(name)) ? 2 : 3;
+    if (imported && typeof imported !== 'string' && this.canNameImportedClassifier(scope, imported)) return 0;
+    if (own) return 1;
+    return wildcard.length === 1 ? 2 : 3;
   }
 
   protected localFunctionLevels(scope: Scope, name: string): FunctionSymbol[][] {

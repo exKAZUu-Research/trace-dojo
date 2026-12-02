@@ -30,7 +30,7 @@ import {
   type Repr,
   Scope,
 } from './compilerBase';
-import type { FileContext, MemberRef } from './compilerCore';
+import type { Classifier, FileContext, MemberRef } from './compilerCore';
 import { describeUnavailableImport, unavailableMessage } from './convertSupport';
 import { type DataArrayField, dataArrayField, dataFieldString } from './dataFields';
 import { findVarianceConflict } from './declarationVariance';
@@ -408,7 +408,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           continue;
         }
         if (!this.packages.has(name) && !isKnownLibraryPackage(name)) this.rejectImport(row, name);
-        context.starPackages.push(name);
+        if (!context.starPackages.includes(name)) context.starPackages.push(name);
         continue;
       }
       const name = declaration.alias ?? (path.at(-1) as string);
@@ -416,7 +416,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       const packageScope = this.packages.get(path.slice(0, -1).join('.'));
       const declared = packageScope?.classes.has(path.at(-1) as string) === true;
       if (isKnownLibraryAnnotation(qualified) && !declared) {
-        context.importedAnnotations.set(name, qualified);
+        this.importClassifier(context, name, qualified, declaration);
         continue;
       }
       if (packageScope) this.importFromPackage(context, packageScope, name, declaration);
@@ -426,18 +426,18 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   /** `import a.Owner.*`, which imports an object's members, an enum's entries, and the nested classes. */
   private importClassMembers(context: FileContext, owner: ClassSymbol): void {
-    for (const [name, nested] of owner.nested) context.importedClasses.set(name, nested);
+    for (const [name, symbol] of [...owner.nested, ...owner.typeAliases]) {
+      let candidates = context.starClassifiers.get(name);
+      if (!candidates) context.starClassifiers.set(name, (candidates = new Set()));
+      candidates.add(symbol);
+    }
     for (const entry of owner.enumEntries) context.importedEnumEntries.set(entry.name, { owner, entry: entry.name });
     if (owner.isObject) for (const [name, members] of owner.members) this.importObjectMembers(context, name, members);
   }
 
   /** Imports a class, functions, or properties of a package by their name. */
-  private importFromPackage(
-    context: FileContext,
-    packageScope: PackageScope,
-    name: string,
-    { path, row }: Import
-  ): void {
+  private importFromPackage(context: FileContext, packageScope: PackageScope, name: string, source: Import): void {
+    const { path, row } = source;
     const original = path.at(-1) as string;
     const declared = packageScope.classes.get(original);
     const cls = declared && this.canName(declared) ? declared : undefined;
@@ -449,8 +449,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (this.membersDeclared) this.rejectImport(row, path.join('.'));
       return;
     }
-    if (cls) context.importedClasses.set(name, cls);
-    if (alias) context.importedTypeAliases.set(name, alias);
+    if (cls) this.importClassifier(context, name, cls, source);
+    if (alias) this.importClassifier(context, name, alias, source);
     if (functions)
       context.importedFunctions.set(name, [...new Set([...(context.importedFunctions.get(name) ?? []), ...functions])]);
     if (properties)
@@ -460,17 +460,18 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   /** Imports a nested class or the members of an object, or a class by its qualified name. */
-  private importFromClass(context: FileContext, name: string, { path, row }: Import): void {
+  private importFromClass(context: FileContext, name: string, source: Import): void {
+    const { path, row } = source;
     const owner = this.findQualifiedClass(path.slice(0, -1));
     const original = path.at(-1) as string;
     const nested = owner?.nested.get(original);
     if (nested) {
-      context.importedClasses.set(name, nested);
+      this.importClassifier(context, name, nested, source);
       return;
     }
     const nestedAlias = owner?.typeAliases.get(original);
     if (nestedAlias && this.canNameTypeAlias(undefined, nestedAlias)) {
-      context.importedTypeAliases.set(name, nestedAlias);
+      this.importClassifier(context, name, nestedAlias, source);
       return;
     }
     if (owner?.kind === 'enum' && owner.enumEntries.some((entry) => entry.name === original)) {
@@ -487,7 +488,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     const cls = this.findQualifiedClass(path);
     if (!cls) this.rejectImport(row, path.join('.'));
-    context.importedClasses.set(name, cls);
+    this.importClassifier(context, name, cls, source);
+  }
+
+  private importClassifier(context: FileContext, name: string, symbol: Classifier | string, source: Import): void {
+    const previous = context.importedClassifiers.get(name);
+    if (previous && previous.source !== source) this.error(source.row, `import 名 ${name} が重複しています。`);
+    context.importedClassifiers.set(name, { symbol, source });
   }
 
   /** Imports members of an object, such as `Delegates.observable`, as if they were top-level. */
@@ -2195,11 +2202,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       packageName,
       isLibrary,
       isPrimarySource,
-      importedClasses: new Map(),
-      importedTypeAliases: new Map(),
+      importedClassifiers: new Map(),
+      starClassifiers: new Map(),
       importedEnumEntries: new Map(),
       optIns: [],
-      importedAnnotations: new Map(),
       importedFunctions: new Map(),
       importedProperties: new Map(),
       starPackages: [],
