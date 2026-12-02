@@ -365,8 +365,9 @@ function globMatches(pattern: string, escapes: boolean): string[] {
   let prefixes = [pattern.startsWith('/') ? '/' : ''];
   for (const name of names) {
     const regex = /[*?[]/.test(name) ? globRegex(name, escapes) : undefined;
+    const literal = escapes ? name.replaceAll(/\\(.)/g, '$1') : name;
     const next = prefixes.flatMap((prefix) =>
-      regex ? matchingEntries(prefix, regex, name.startsWith('.')).map((entry) => prefix + entry) : [prefix + name]
+      regex ? matchingEntries(prefix, regex, name.startsWith('.')).map((entry) => prefix + entry) : [prefix + literal]
     );
     prefixes = next.map((path) => (path.endsWith('/') ? path : `${path}/`));
   }
