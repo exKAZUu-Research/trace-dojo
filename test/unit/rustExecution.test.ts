@@ -11310,6 +11310,25 @@ test('task contexts cannot satisfy Send or Sync bounds', () => {
   }
 });
 
+test('an existing task context keeps its waker lifetime when moved or borrowed', () => {
+  const imports = `use std::task::{Context, Waker}; struct Wrapper<'a>(Context<'a>);`;
+  const program = rustMain(
+    'let waker = Waker::noop().clone(); keep(build(&waker)).waker().wake_by_ref();',
+    `${imports}
+    fn build<'a: 'b, 'b>(waker: &'a Waker) -> Context<'b> { Context::from_waker(waker) }
+    fn keep<'a>(cx: Context<'a>) -> Context<'a> { cx }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const [from, to] of [
+    ["Context<'a>", "Context<'b>"],
+    ["&'b Context<'a>", "&'b Context<'b>"],
+    ["Wrapper<'a>", "Wrapper<'b>"],
+  ]) {
+    const shorten = rustMain('', `${imports} fn shorten<'a: 'b, 'b>(cx: ${from}) -> ${to} { cx }`);
+    expect(executeProgram('rust', shorten).kind).toBe('compileError');
+  }
+});
+
 test('an executor reborrowing a future pinned through a reference returns its output', () => {
   const program = `use std::future::Future;
 use std::pin::Pin;

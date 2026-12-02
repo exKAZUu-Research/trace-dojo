@@ -293,15 +293,9 @@ const INTERIOR_MUTABLE = new Set([
 export function invariantParams(def: AdtDef): InvariantParams {
   const known = invariantParamsOf.get(def);
   if (known) return known;
-  // std declares these without fields: what they hold can be written through a shared reference, a guard, or the
-  // other end of a channel.
-  if (INTERIOR_MUTABLE.has(def.builtin ?? '')) {
-    const result = { lifetimes: new Set<number>(), params: new Set([0]) };
-    invariantParamsOf.set(def, result);
-    return result;
-  }
   // Types that refer to each other are invariant in what any of them is, so they are settled together.
-  const group: InvarianceGroup = new Map([[def, { lifetimes: new Set(), params: new Set() }]]);
+  const group: InvarianceGroup = new Map();
+  const fixed = invarianceIn(group, def);
   for (let before = -1, after = groupSize(group); before !== after; before = after, after = groupSize(group)) {
     for (const [member, result] of group) {
       for (const variant of member.variants) {
@@ -310,7 +304,7 @@ export function invariantParams(def: AdtDef): InvariantParams {
     }
   }
   for (const [member, result] of group) invariantParamsOf.set(member, result);
-  return group.get(def)!;
+  return fixed;
 }
 
 /** The types whose invariance is being settled, with what is known so far. */
@@ -326,6 +320,17 @@ function groupSize(group: InvarianceGroup): number {
 function invarianceIn(group: InvarianceGroup, def: AdtDef): InvariantParams {
   const settled = invariantParamsOf.get(def);
   if (settled) return settled;
+  const context = def.builtin === 'Context';
+  const interiorMutable = INTERIOR_MUTABLE.has(def.builtin ?? '');
+  // The modeled std types omit the fields or PhantomData that make these arguments invariant in Rust.
+  if (context || interiorMutable) {
+    const fixed = {
+      lifetimes: new Set(context ? [0] : []),
+      params: new Set(interiorMutable ? [0] : []),
+    };
+    invariantParamsOf.set(def, fixed);
+    return fixed;
+  }
   let pending = group.get(def);
   if (!pending) {
     pending = { lifetimes: new Set(), params: new Set() };
