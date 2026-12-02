@@ -2656,7 +2656,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const target = value.type === 'parenthesized_expression' ? value.children[0] : undefined;
       const type = target && this.expressionAsType(target);
       if (type) return type;
-      return this.compileExpression(value).type;
+      const operand = this.compileExpression(value);
+      if (operand.isBitField) return this.error(node.row, 'ビットフィールドには sizeof を使えません。');
+      return operand.type;
     } finally {
       this.isUnevaluated = previous;
     }

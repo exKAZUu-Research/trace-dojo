@@ -1598,6 +1598,15 @@ test.each([
   });
 });
 
+test.each(['sizeof(s.b)', 'sizeof s.b'])('rejects a bit-field operand of %s', (operand) => {
+  const program = `struct S { int a : 3; int b : 5; };
+int main() { S s{}; return ${operand}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('ビットフィールドには sizeof を使えません') }],
+  });
+});
+
 test('rejects an undefined macro written as a declaration specifier', () => {
   expect(executeProgram('cpp', 'EXPORTX int f() { return 1; }\nint main() { return f(); }')).toMatchObject({
     kind: 'compileError',
