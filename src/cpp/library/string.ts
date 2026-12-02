@@ -845,7 +845,9 @@ interface CharacterInputIterator {
 }
 
 function inputIterator(compiler: ExpressionCompiler, args: Expr[], at: number): CharacterInputIterator | undefined {
-  const [first, second] = args.slice(at, at + 2).map((arg) => decay(arg.type));
+  const [first, written] = args.slice(at, at + 2).map((arg) => decay(arg.type));
+  // A braced end (`{}`) is no deduced context, so it takes the first iterator's type (C++20 [temp.deduct.call]).
+  const second = args[at + 1]?.braced ? first : written;
   if (!first || !second || typeKey(first) !== typeKey(second)) return undefined;
   if (first.kind === 'class' && !first.cls.library) {
     const row = args[at].row;
