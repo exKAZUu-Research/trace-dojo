@@ -14,9 +14,7 @@ struct Task {
     std::suspend_always initial_suspend() noexcept { return {}; }
     struct FinalAwaiter {
       bool await_ready() noexcept { return false; }
-      std::coroutine_handle<> await_suspend(std::coroutine_handle<promise_type> h) noexcept {
-        return h.promise().continuation;
-      }
+      void await_suspend(std::coroutine_handle<promise_type> h) noexcept { h.promise().continuation.resume(); }
       void await_resume() noexcept {}
     };
     FinalAwaiter final_suspend() noexcept { return {}; }
@@ -30,9 +28,9 @@ struct Task {
     if (handle) handle.destroy();
   }
   bool await_ready() { return false; }
-  std::coroutine_handle<> await_suspend(std::coroutine_handle<> caller) {
+  void await_suspend(std::coroutine_handle<> caller) {
     handle.promise().continuation = caller;
-    return handle;
+    handle.resume();
   }
   T await_resume() {
     if (handle.promise().error) std::rethrow_exception(handle.promise().error);

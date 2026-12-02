@@ -2,7 +2,7 @@ import { CppException, CppRuntimeError } from './errors';
 import { native } from './library/support';
 import type { Completion, Frame } from './runtime';
 import { BOOL, type FunctionInfo, pointerTo, VOID } from './types';
-import { CObject, Ptr, type Store, type Value } from './values';
+import type { Ptr, Store, Value } from './values';
 
 /**
  * Where a coroutine suspends: `await_suspend` of the awaiter, which runs once the coroutine has suspended, and what its
@@ -11,7 +11,7 @@ import { CObject, Ptr, type Store, type Value } from './values';
 export interface Suspension {
   /** Calls `await_suspend` with the coroutine's handle. */
   awaitSuspend: (frame: Frame) => Value | Ptr;
-  result: 'void' | 'bool' | 'handle';
+  result: 'void' | 'bool';
   isFinal: boolean;
 }
 
@@ -45,16 +45,13 @@ export class Coroutine {
 
   /** Runs the body from its start, in the frame of the call that made the coroutine, until it first suspends. */
   start(): void {
-    let next: Coroutine | undefined;
     try {
-      next = this.runUntilSuspended(false);
+      this.runUntilSuspended(false);
     } catch (error) {
       // An exception the call that makes the coroutine throws destroys the coroutine, as clang++ does.
       if (error instanceof CppException) this.destroy();
       throw error;
     }
-    // An exception from a coroutine this one transfers control to leaves this one suspended.
-    this.continueWith(next);
   }
 
   resume(row: number, caller: Frame): void {
@@ -62,7 +59,7 @@ export class Coroutine {
       throw new CppRuntimeError('custom', '終わったコルーチンは再開できません。');
     if (this.isRunning) throw new CppRuntimeError('custom', '実行中のコルーチンは再開できません。');
     this.frame.callRow = row >= 0 ? row : caller.callRow;
-    this.continueWith(this.runUntilSuspended(true));
+    this.runUntilSuspended(true);
   }
 
   get isDone(): boolean {
@@ -87,13 +84,8 @@ export class Coroutine {
     }
   }
 
-  /** Resumes the coroutines that each one's `await_suspend` transfers control to, until one suspends to its caller. */
-  private continueWith(next: Coroutine | undefined): void {
-    while (next) next = next.runUntilSuspended(true);
-  }
-
-  /** Runs the body until it suspends, returning the coroutine its awaiter transfers control to. */
-  private runUntilSuspended(pushesFrame: boolean): Coroutine | undefined {
+  /** Runs the body until it suspends. */
+  private runUntilSuspended(pushesFrame: boolean): void {
     const { runtime } = this.frame;
     if (pushesFrame) {
       runtime.spend();
@@ -108,7 +100,7 @@ export class Coroutine {
       for (;;) {
         if (step.done) {
           this.finish();
-          return undefined;
+          return;
         }
         const suspension = step.value;
         this.isSuspendedAtFinal = suspension.isFinal;
@@ -130,11 +122,7 @@ export class Coroutine {
           continue;
         }
         runtime.tryBlocks.splice(base);
-        if (suspension.result === 'handle') {
-          const address = handleAddress(result);
-          return address && coroutineAt(this.frame, address);
-        }
-        return undefined;
+        return;
       }
     } catch (error) {
       // An exception that escapes the body leaves the coroutine suspended at its final suspend point.
@@ -165,14 +153,6 @@ export class Coroutine {
     this.frame.runtime.coroutines.delete(this.promise);
     this.frame.runtime.destroyedCoroutines.add(this.promise);
   }
-}
-
-/** The address a `std::coroutine_handle` holds. */
-function handleAddress(handle: Value | Ptr): Ptr | undefined {
-  const object = handle instanceof Ptr ? handle.read() : handle;
-  if (!(object instanceof CObject)) return undefined;
-  const address = object.values[0];
-  return address instanceof Ptr && !address.isNull ? address : undefined;
 }
 
 /** The natives that `std::coroutine_handle` calls with the address it holds. */

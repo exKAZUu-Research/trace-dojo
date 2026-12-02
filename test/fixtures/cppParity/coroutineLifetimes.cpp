@@ -117,35 +117,6 @@ struct Fragile {
 
 Eager takesTwo(Fragile, Fragile) { co_return; }
 
-struct Rethrowing {
-  struct promise_type {
-    Rethrowing get_return_object() { return {std::coroutine_handle<promise_type>::from_promise(*this)}; }
-    std::suspend_always initial_suspend() noexcept { return {}; }
-    std::suspend_always final_suspend() noexcept { return {}; }
-    void return_void() {}
-    void unhandled_exception() { throw; }
-  };
-  std::coroutine_handle<promise_type> h;
-};
-
-Rethrowing failsWhenResumed() {
-  std::cout << "transferred\n";
-  throw 2;
-  co_return;
-}
-
-struct Transfer {
-  std::coroutine_handle<> target;
-  bool await_ready() const noexcept { return false; }
-  std::coroutine_handle<> await_suspend(std::coroutine_handle<>) const noexcept { return target; }
-  void await_resume() const noexcept {}
-};
-
-Eager transfers(std::coroutine_handle<> target) {
-  Noisy n("suspended");
-  co_await Transfer{target};
-}
-
 int main() {
   eager(Noisy("a"), 0);
   try {
@@ -193,11 +164,4 @@ int main() {
   } catch (int e) {
     std::cout << "caught " << e << "\n";
   }
-  Rethrowing r = failsWhenResumed();
-  try {
-    transfers(r.h);
-  } catch (int e) {
-    std::cout << "caught " << e << "\n";
-  }
-  r.h.destroy();
 }

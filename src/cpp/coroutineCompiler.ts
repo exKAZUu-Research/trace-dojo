@@ -876,7 +876,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     if (suspendType.kind === 'void') result = 'void';
     else if (suspendType.kind === 'int' && suspendType.name === 'bool') result = 'bool';
     else if (suspendType.kind === 'class' && this.isLibraryInstance(suspendType.cls, 'coroutine_handle'))
-      result = 'handle';
+      return this.unsupported(row, 'std::coroutine_handle を返す await_suspend（対称転送）');
     else return this.error(row, 'await_suspend は void・bool・std::coroutine_handle のどれかを返してください。');
     const awaitSuspend = this.fullExpression(suspendExpr.run as Eval<Value | Ptr>);
     const suspension: Suspension = { awaitSuspend, result, isFinal };
