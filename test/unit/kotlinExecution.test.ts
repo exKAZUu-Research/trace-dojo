@@ -53,10 +53,13 @@ fun main() {
     println(choose(compareBy { it.length }, "aa"))
     val words = arrayOf("aa", "b", "ccc")
     println(sortedSetOf(compareBy { it.length }, *words))
+    println(sortedSetOf(compareBy { it % 3 }, 1, 2, 3))
+    println(sortedSetOf(compareBy { it.toDouble() }, 1, 2.5))
+    println(sortedSetOf(compareBy { val n: Long = it; n }, 1, 2L))
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[c, d]\n[null, b, aa]\naa\naa\n[b, aa, ccc]\n',
+    stdout: '[c, d]\n[null, b, aa]\naa\naa\n[b, aa, ccc]\n[3, 1, 2]\n[1, 2.5]\n[1, 2]\n',
   });
 });
 

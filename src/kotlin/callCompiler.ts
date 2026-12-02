@@ -627,14 +627,18 @@ export abstract class CallCompiler extends CompilerCore {
   ): KType | undefined {
     const expression = args[index].value;
     if (this.probingArgumentHint || expression.kind !== 'call' || !expression.trailingLambda) return undefined;
-    const witnesses = args.flatMap(({ value }, position) => {
-      if (position <= index || isPostponedArgument(value)) return [];
-      let inferred: Compiled | undefined;
-      this.probeApplicability(context, (probe) => {
-        inferred = this.compileExpression(scope, probe, value);
-      });
-      return inferred && !inferred.integerLiteral && !hasOpenVariables(inferred.type) ? [{ position, inferred }] : [];
-    });
+    const witnesses = args
+      .flatMap(({ value }, position) => {
+        if (position <= index || isPostponedArgument(value)) return [];
+        let inferred: Compiled | undefined;
+        this.probeApplicability(context, (probe) => {
+          inferred = this.compileExpression(scope, probe, value);
+        });
+        return inferred && !hasOpenVariables(inferred.type) ? [{ position, inferred }] : [];
+      })
+      .toSorted(
+        (a, b) => Number(a.inferred.integerLiteral !== undefined) - Number(b.inferred.integerLiteral !== undefined)
+      );
     if (witnesses.length === 0) return undefined;
     const hints = attempts.flatMap((attempt) => {
       const saved = attempt.variables.map((variable) => ({
