@@ -157,6 +157,7 @@ interface Attempt {
   /** The arguments of each parameter, by their indexes among the call's arguments. */
   mapping: number[][];
   referenceArguments?: ArgumentSyntax[];
+  hasProjectedVararg?: boolean;
   /** Whether a lambda argument declares a parameter type that the candidate's function type cannot pass. */
   hasMismatchedLambda?: boolean;
 }
@@ -562,9 +563,11 @@ export abstract class CallCompiler extends CompilerCore {
         return attempt ? [attempt] : [];
       });
       if (applicable.length === 0) continue;
-      return call.checkingApplicability || applicable.length === 1
-        ? applicable[0]
-        : this.mostSpecific(applicable, compiled, call.args, scope, context, call.row, call.name);
+      const withoutProjectedVararg = applicable.filter((attempt) => !attempt.hasProjectedVararg);
+      const fitting = withoutProjectedVararg.length > 0 ? withoutProjectedVararg : applicable;
+      return call.checkingApplicability || fitting.length === 1
+        ? fitting[0]
+        : this.mostSpecific(fitting, compiled, call.args, scope, context, call.row, call.name);
     }
     return undefined;
   }
@@ -580,7 +583,7 @@ export abstract class CallCompiler extends CompilerCore {
     const vararg = params.findIndex((param) => param.isVararg);
     const array = compiled[vararg]?.type;
     const projectedVararg = array === this.projectedReferenceInput;
-    if (projectedVararg && candidate.symbol.typeParameters.length > 0) return undefined;
+    if (projectedVararg && this.inferredTypeParameters(candidate).length > 0) return undefined;
     const forwarded =
       (projectedVararg || (array && this.arrayElementType(resolved(array)))) && args.length <= params.length
         ? args.map((argument, index) => ({
@@ -603,6 +606,7 @@ export abstract class CallCompiler extends CompilerCore {
         continue;
       if (this.inferenceCanApply(attempt)) {
         attempt.referenceArguments = binding;
+        attempt.hasProjectedVararg = projectedVararg;
         return attempt;
       }
     }
@@ -1289,10 +1293,6 @@ export abstract class CallCompiler extends CompilerCore {
       const aParam = parameterOf(a, index);
       const bParam = parameterOf(b, index);
       if (!aParam || !bParam) continue;
-      if (compiled?.type === this.projectedReferenceInput && aParam.isVararg !== bParam.isVararg) {
-        if (aParam.isVararg) return false;
-        continue;
-      }
       const aType = this.specificityParameterType(a, aParam, index);
       const bType = this.specificityParameterType(b, bParam, index);
       // A lambda that declares a parameter's type compares as a value of either function type would, as

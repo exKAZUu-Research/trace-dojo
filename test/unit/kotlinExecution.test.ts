@@ -10275,29 +10275,46 @@ test('ranks Kotlin callable references without treating projected inputs as arra
 import kotlin.reflect.KFunction2
 fun pick(vararg values: String) = values.size
 fun pick(values: Any) = 0
-class Box { fun pick(vararg values: Int) = values.size; fun pick(values: Any) = 0 }
+fun pair(first: String, vararg rest: String) = 1
+fun pair(first: Any, rest: Any) = 0
+class Box<T>(vararg values: T) {
+    val count = values.size
+    fun pick(vararg values: Int) = values.size
+    fun pick(values: Any) = 0
+}
 fun <T : CharSequence> generic(first: T, second: Int) = first.length + second
 fun main() {
     val projected: KFunction1<*, Int> = ::pick
     val fixed: KFunction1<Any, Int> = ::pick
     val varargArray: KFunction1<Array<out String>, Int> = ::pick
     println(listOf(projected == fixed, projected == varargArray))
-    val member: KFunction2<*, *, Int> = Box::pick
-    val memberFixed: KFunction2<Box, Any, Int> = Box::pick
-    val memberArray: KFunction2<Box, IntArray, Int> = Box::pick
+    val member: KFunction2<*, *, Int> = Box<String>::pick
+    val memberFixed: KFunction2<Box<String>, Any, Int> = Box<String>::pick
+    val memberArray: KFunction2<Box<String>, IntArray, Int> = Box<String>::pick
     println(listOf(member == memberFixed, member == memberArray))
+    val projectedPair: KFunction2<String, *, Int> = ::pair
+    val fixedPair: KFunction2<Any, Any, Int> = ::pair
+    println(projectedPair == fixedPair)
     val function: KFunction2<String, *, Int> = ::generic
     val typed: KFunction2<String, Int, Int> = ::generic
     println(function == typed)
+    val constructor: KFunction1<Array<out String>, Box<String>> = ::Box
+    println(constructor(arrayOf("a")).count)
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[true, false]\n[true, false]\ntrue\n',
+    stdout: '[true, false]\n[true, false]\ntrue\ntrue\n1\n',
   });
   const genericVararg = `import kotlin.reflect.KFunction2
 fun <T : CharSequence> pick(first: T, vararg values: T) = first.length + values.size
 fun main() { val projected: KFunction2<String, *, Int> = ::pick }`;
   expect(executeProgram('kotlin', genericVararg)).toMatchObject({ kind: 'compileError' });
+  expect(
+    executeProgram(
+      'kotlin',
+      source.replace('val constructor: KFunction1<Array<out String>', 'val constructor: KFunction1<*')
+    )
+  ).toMatchObject({ kind: 'compileError' });
 });
 
 test('preserves KFunction identity for genuine Kotlin suspend references', () => {
