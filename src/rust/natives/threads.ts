@@ -169,7 +169,7 @@ function acquireAvailableLock(runtime: Runtime, target: CellBox, mutable: boolea
   const current = threads.running.at(-1) ?? 1;
   target.borrows = mutable ? -1 : target.borrows + 1;
   target.holders.push(current);
-  threads.locks.add(target);
+  threads.noteLock(target);
   return new BorrowGuard(target, mutable, () => Boolean(runtime.unwinding), current);
 }
 

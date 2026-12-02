@@ -24,8 +24,8 @@ export class Scheduler {
   private readonly joining = new Map<number, number>();
   /** Whether a thread's panic printed the backtrace note, which a process prints once. */
   panicked = false;
-  /** The locks a thread has taken, of which those with holders are held. */
-  readonly locks = new Set<CellBox>();
+  /** The locks a thread has taken, of which those with holders are held; released ones go when another is taken. */
+  private readonly locks = new Set<CellBox>();
   /** The spawned threads that have slept, whose next sleep is a polling loop's. */
   private readonly slept = new Set<number>();
 
@@ -35,6 +35,12 @@ export class Scheduler {
     if (current === 1 || this.slept.has(current)) return false;
     this.slept.add(current);
     return true;
+  }
+
+  /** Notes a lock taken, forgetting the released ones, so a lock and what it guards go when their owner drops them. */
+  noteLock(cell: CellBox): void {
+    for (const held of this.locks) if (held.holders.length === 0) this.locks.delete(held);
+    this.locks.add(cell);
   }
 
   /** Whether the running thread holds a lock, which a thread it started on top of it could only wait for. */
