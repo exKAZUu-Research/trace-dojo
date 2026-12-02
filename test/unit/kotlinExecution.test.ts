@@ -1678,6 +1678,25 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n4\nfallback\n' });
 });
 
+test('resolves the right side of Kotlin definitely non-null types in scope', () => {
+  const qualified = `fun <T> echo(value: T & kotlin.Any): T & kotlin.Any = value
+fun main() { println(echo(42)) }`;
+  for (const form of [
+    qualified,
+    'import kotlin.Any as NonNull\n' + qualified.replaceAll('kotlin.Any', 'NonNull'),
+    'typealias NonNull = kotlin.Any\n' + qualified.replaceAll('kotlin.Any', 'NonNull'),
+  ]) {
+    expect(executeProgram('kotlin', form)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  }
+  for (const form of [
+    'class Any\n' + qualified.replaceAll('kotlin.Any', 'Any'),
+    qualified.replace('<T>', '<T : kotlin.Any>'),
+    qualified.replaceAll('T &', 'T? &'),
+  ]) {
+    expect(executeProgram('kotlin', form)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('keeps a fixed class argument when resolving a Kotlin alias constructor without type arguments', () => {
   const source = `typealias Entry<T> = Pair<String, T>
 fun main() { println(Entry(7, 2)) }`;

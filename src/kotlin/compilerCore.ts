@@ -54,6 +54,7 @@ import {
   type ClassType,
   classType,
   type CommonClassContract,
+  isNullable,
   type KType,
   NOTHING,
   nullable,
@@ -143,7 +144,7 @@ export abstract class CompilerCore {
   protected get recordsSteps(): boolean {
     return this.recordsProgramSteps && this.file.isPrimarySource;
   }
-  private pendingTypeBounds: TypeBoundCheck[] | undefined;
+  private pendingTypeBounds: (() => void)[] | undefined;
   private aliasParameters: ReadonlySet<TypeParameterSymbol> = new Set();
 
   constructor(packages: Map<string, PackageScope>) {
@@ -466,21 +467,32 @@ export abstract class CompilerCore {
     const param = this.findTypeParameter(scope, first.name);
     if (param) {
       if (first.args.length > 0) this.error(ref.row, `型引数 ${first.name} には型引数を書けません。`);
+      if (ref.nonNullIntersection) this.checkNonNullIntersection(scope, ref.nonNullIntersection, param, ref.row);
       return {
         kind: 'param',
         param,
         nullable: ref.nullable,
-        definitelyNonNull: ref.definitelyNonNull,
+        definitelyNonNull: ref.nonNullIntersection ? true : undefined,
         allowsUnsafeVariance:
           ref.annotations && this.builtinAnnotation(scope, ref.annotations, 'kotlin.UnsafeVariance') ? true : undefined,
       };
     }
-    if (ref.definitelyNonNull) this.error(ref.row, '& Any の前には、型引数を書いてください。');
+    if (ref.nonNullIntersection) this.error(ref.row, '& Any の前には、型引数を書いてください。');
     if (first.name === 'Nothing' && !this.findClass(scope, 'Nothing')) {
       return ref.nullable ? nullable(NOTHING) : NOTHING;
     }
     const alias = this.findTypeAlias(scope, first.name);
     return alias && this.expandTypeAlias(scope, alias, first.args, ref.nullable, ref.row);
+  }
+
+  private checkNonNullIntersection(scope: Scope, right: TypeRef, param: TypeParameterSymbol, row: number): void {
+    const type = resolved(this.resolveType(scope, right));
+    if (type.kind !== 'class' || type.cls !== this.core.any || type.nullable)
+      this.error(right.row, '& の後には、null を許容しない kotlin.Any を書いてください。');
+    this.checkWhenBoundsAreKnown(() => {
+      if (!isNullable({ kind: 'param', param, nullable: false }))
+        this.error(row, '& の前には、null を許容する境界を持つ型引数を書いてください。');
+    });
   }
 
   private resolveClassType(
@@ -583,7 +595,7 @@ export abstract class CompilerCore {
     this.pendingTypeBounds = pending;
     try {
       const result = resolve();
-      for (const check of pending) this.checkTypeBounds(check);
+      for (const check of pending) check();
       return result;
     } finally {
       this.pendingTypeBounds = previous;
@@ -592,8 +604,12 @@ export abstract class CompilerCore {
 
   private queueTypeBounds(type: KType, row: number, includesChildren: boolean): void {
     const check = { type, row, includesChildren, deferred: this.aliasParameters };
+    this.checkWhenBoundsAreKnown(() => this.checkTypeBounds(check));
+  }
+
+  private checkWhenBoundsAreKnown(check: () => void): void {
     if (this.pendingTypeBounds) this.pendingTypeBounds.push(check);
-    else this.checkTypeBounds(check);
+    else check();
   }
 
   private checkTypeBounds({ type, row, includesChildren, deferred }: TypeBoundCheck): void {

@@ -646,7 +646,7 @@ export abstract class ExpressionConverter {
         const parts = named(node);
         const annotations = this.collectTypeAnnotations(parts.find((child) => child.type === 'type_modifiers'));
         const inner = this.convertType(required(parts.find((child) => child.type !== 'type_modifiers')));
-        if (inner.kind === 'named' && inner.definitelyNonNull)
+        if (inner.kind === 'named' && inner.nonNullIntersection)
           throw syntaxError(node, '確実に null でない型（T & Any）には ? を付けられません。');
         if (annotations.length > 0)
           return { ...inner, nullable: true, annotations: [...annotations, ...(inner.annotations ?? [])] };
@@ -657,14 +657,9 @@ export abstract class ExpressionConverter {
       }
       case 'non_nullable_type': {
         const [left, right] = named(node).map((part) => this.convertType(part));
-        const isAny =
-          right.kind === 'named' &&
-          !right.nullable &&
-          right.parts.length === 1 &&
-          right.parts[0].name === 'Any' &&
-          right.parts[0].args.length === 0;
-        if (left.kind !== 'named' || !isAny) throw syntaxError(node, '& を使った型は、型引数 & Any の形だけ書けます。');
-        return { ...left, nullable: false, definitelyNonNull: true };
+        if (left.kind !== 'named' || left.nullable || left.nonNullIntersection || left.parts.length !== 1)
+          throw syntaxError(node, '& の前には、null を許容する境界を持つ型引数を書いてください。');
+        return { ...left, nonNullIntersection: right };
       }
       case 'function_type': {
         const parts = named(node);

@@ -56,8 +56,8 @@ export interface NamedTypeRef {
   /** The segments of a qualified name such as `Map.Entry<K, V>`, each with its own type arguments. */
   parts: { name: string; args: TypeProjectionRef[] }[];
   nullable: boolean;
-  /** Whether the type is written `T & Any`, which excludes `null` from a type parameter. */
-  definitelyNonNull?: boolean;
+  /** The right-hand type written in a definitely non-null intersection. */
+  nonNullIntersection?: TypeRef;
 }
 
 export interface FunctionTypeRef {
