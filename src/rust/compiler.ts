@@ -438,11 +438,13 @@ export class Compiler {
   private copiedBorrow(expr: Expr, slot: number, read: Eval): Eval {
     const res = expr.kind === 'path' ? this.annotations.paths.get(expr) : undefined;
     const coercedView = this.coercedView(expr);
-    const followsSource = res?.kind === 'local' && !userDerefCoercion(this.annotations.coercions.get(expr));
+    const userCoercion = userDerefCoercion(this.annotations.coercions.get(expr));
     return (frame) => {
       const value = read(frame);
-      const referent = followsSource ? frame.referents.get(res.local.slot) : undefined;
+      const referent = res?.kind === 'local' ? frame.referents.get(res.local.slot) : undefined;
       if (!referent) frame.referents.delete(slot);
+      // The copy keeps following the source's owner, showing what the program's `Deref` gave once.
+      else if (userCoercion) frame.referents.set(slot, { ...referent, view: () => value });
       else if (!coercedView) frame.referents.set(slot, referent);
       else {
         // The copy shows the source's view of the referent, coerced again as this binding's type requires.
@@ -482,15 +484,16 @@ export class Compiler {
     const res = this.annotations.paths.get(root);
     const rootSlot = res?.kind === 'local' ? res.local.slot : -1;
     const coercedView = this.coercedView(expr);
-    // A coercion through the program's `Deref` gives the binding the value it returned, which it shows as it is.
+    // A coercion through the program's `Deref` runs once; the binding shows the value it returned.
     const userCoercion = coercedView
       ? undefined
       : userDerefCoercion(this.annotations.coercions.get(expr)) && this.coercer(expr);
     return (frame) => {
       const target = place(frame);
       if (userCoercion) {
-        frame.referents.delete(slot);
-        return userCoercion(frame)(target.get());
+        const result = userCoercion(frame)(target.get());
+        frame.referents.set(slot, { place: target, root: rootSlot, view: () => result });
+        return result;
       }
       if (!coercedView) {
         frame.referents.set(slot, { place: target, root: rootSlot });
