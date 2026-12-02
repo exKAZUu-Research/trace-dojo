@@ -1353,7 +1353,6 @@ function sequenceList(
   return run;
 }
 
-/** `emplace_back(args...)` and the like, which construct an element in place from constructor arguments. */
 function emplacement(
   compiler: ExpressionCompiler,
   library: Library,
@@ -1446,7 +1445,6 @@ export function forwardedElementConstruction(
   };
 }
 
-/** Compiles the construction of an element from arguments, as `emplace_back` and the like do. */
 export function constructElement(
   compiler: ExpressionCompiler,
   element: Type,

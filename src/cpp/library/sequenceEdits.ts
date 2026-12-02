@@ -270,7 +270,6 @@ export class SequenceEditor {
     else this.dequeInsertBidirectional(frame, self, at, source);
   }
 
-  /** `erase(first, last)`. */
   erase(frame: Frame, self: SequenceValue, from: number, to: number): void {
     const count = to - from;
     if (count === 0) return;

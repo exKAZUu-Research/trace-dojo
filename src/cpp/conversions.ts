@@ -32,7 +32,6 @@ export const enum Rank {
   UserDefined,
 }
 
-/** An implicit conversion sequence, with what the rules for choosing among overloads compare. */
 export interface ConversionSequence {
   rank: Rank;
   /** The qualified pointee type when a standard conversion adds `const`. */
@@ -63,7 +62,6 @@ export interface ConversionSequence {
   apply: (expr: Expr) => Expr;
 }
 
-/** What converting needs from the compiler: making objects and temporaries. */
 export interface ConversionHost {
   /** The prvalue of an expression: its value, an array's first element's address, or a copy of nothing. */
   rvalue(expr: Expr): Expr;
@@ -82,7 +80,6 @@ export interface ConversionHost {
   isViableConstructor(constructor: FunctionInfo): boolean;
   /** The conversion of a braced list argument (`f({1, 2})`) to a type, by list-initialization. */
   bracedConversion(list: Syntax, to: Type): ConversionSequence | undefined;
-  /** A call of a conversion function (`operator int() const`) on an object. */
   callConversion(expr: Expr, fn: FunctionInfo): Expr;
   /** Notes that the program uses a function, which it must then define. */
   useFunction(fn: FunctionInfo, row: number): void;
@@ -232,7 +229,6 @@ function functionNameConversion(
     : referenceBinding(host, expr, to.to, allowUser);
 }
 
-/** The type of a function, which a pointer to it points to. */
 export function functionTypeOf(fn: FunctionInfo): Type {
   return {
     kind: 'function',
@@ -737,8 +733,7 @@ function compareQualificationTargets(first: Type | undefined, second: Type | und
 /**
  * Orders two function templates' instances that their calls' conversions tie (C++20 [temp.func.order]): the more
  * specialized parameter types, then the parameter list without a trailing pack, then the more specialized reference
- * parameters, then, between parameter lists alike,
- * a constrained template over an unconstrained one.
+ * parameters, then, between parameter lists alike, a constrained template over an unconstrained one.
  */
 export function compareTemplates(a: FunctionInfo, b: FunctionInfo): number {
   const left = a.templateOrder ?? UNORDERED_TEMPLATE;
@@ -770,7 +765,6 @@ function compareReferenceParameters(
   return order;
 }
 
-/** The feature that choosing between templates by the subsumption of their constraints is. */
 export const SUBSUMPTION = '制約の包含による関数テンプレートの選択';
 
 /**
@@ -800,7 +794,6 @@ export function bestOf<T>(candidates: T[], compare: (a: T, b: T) => number): T |
   return candidates.every((other) => other === found || compare(found, other) > 0) ? found : undefined;
 }
 
-/** The candidates no other candidate is better than. */
 export function unbeaten<T>(candidates: T[], compare: (a: T, b: T) => number): T[] {
   return candidates.filter((candidate) => candidates.every((other) => compare(candidate, other) >= 0));
 }

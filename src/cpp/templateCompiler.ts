@@ -21,7 +21,6 @@ import type { NamespaceInfo } from './scopes';
 import { fieldOf, fieldsOf, type Syntax } from './syntax';
 import { type Access, type ClassInfo, type FunctionInfo, type ParamInfo, sameType, type Type, VOID } from './types';
 
-/** A function template the program declares, which a call instantiates from its arguments. */
 interface FunctionTemplateInfo extends ProgramTemplate {
   readonly instances: Map<string, FunctionInfo | undefined>;
   readonly constraints: Syntax[];
@@ -32,7 +31,6 @@ interface FunctionTemplateInfo extends ProgramTemplate {
    */
   readonly overloadText: string;
   readonly access: Access;
-  /** The explicit specializations (`template <> void f<int>(int)`), by their arguments' key once known. */
   readonly specializations: Syntax[];
   /** The default arguments of the declaration that the definition replacing `node` redeclares, by parameter. */
   declaredDefaults?: readonly (Syntax | undefined)[];
@@ -240,7 +238,6 @@ export function declareDeductionGuide(compiler: Compiler, parameters: TemplatePa
   return true;
 }
 
-/** Declares a variable template (`template <class T> constexpr T zero = T();`). */
 function declareVariableTemplate(
   compiler: Compiler,
   parameters: TemplateParameter[],
@@ -285,7 +282,6 @@ function declareVariableTemplate(
   compiler.declareHere(nameNode.text, compiler.templateEntity(info), node.row);
 }
 
-/** A copy of a variable's declaration that declares it under another name. */
 export function withDeclaredName(node: Syntax, name: string): Syntax {
   const written = declaratorName(fieldsOf(node, 'declarator')[0] as Syntax) as Syntax;
   return withPlainName(node, written, { ...written, text: name });
@@ -748,10 +744,6 @@ export function completeBindings(
   return bindings;
 }
 
-/**
- * Defines a member of a class template outside the class (`template <class T> T Box<T>::get() const`): for every
- * instance of the class, now and later.
- */
 function specializeNamespaceTemplate(
   compiler: Compiler,
   ns: NamespaceInfo,
@@ -867,7 +859,6 @@ function redefine(info: FunctionTemplateInfo, definition: Syntax): void {
   info.node = definition;
 }
 
-/** A function template instance's parameters with the default arguments its template's declaration gives them. */
 export function withDeclaredDefaults(info: FunctionTemplateInfo, params: ParamInfo[]): ParamInfo[] {
   const defaults = info.declaredDefaults;
   if (defaults?.length !== params.length) return params;

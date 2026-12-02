@@ -66,7 +66,6 @@ export class Frame implements TracedFrame {
   nrvoSlot: number | undefined;
   /** The arguments a call passed to the `...` of a C variadic function, with their types after promotion. */
   variadicArguments?: readonly unknown[];
-  /** The label of the `goto` the frame is jumping to. */
   gotoLabel = '';
 
   /**
@@ -83,7 +82,6 @@ export class Frame implements TracedFrame {
     this.slots = Array.from({ length: slotCount });
   }
 
-  /** The object a member function runs for. */
   get thisObject(): CObject | undefined {
     const store = this.self?.store;
     if (!store) return undefined;
@@ -204,7 +202,6 @@ export class Runtime implements TracedRuntime<Frame> {
    * ended at the end of a scope or of the program.
    */
   readonly removedTurtles = new Set<TurtleState>();
-  /** The number of delete expressions destroying objects now. */
   deleteDepth = 0;
   readonly frames: Frame[] = [];
   /** The frames of {@link frames} that run the program's own functions, which the call-depth limit counts. */
@@ -233,7 +230,6 @@ export class Runtime implements TracedRuntime<Frame> {
   /** The function `std::set_terminate` installed, with a call of it, which `terminate` makes. */
   terminateHandler: { ref: FunctionRef; call: (frame: Frame) => void } | undefined;
   private isTerminating = false;
-  /** The state of `rand`. */
   randomState = 1;
   /** The objects with static storage duration that have destructors, in the order their construction completed. */
   readonly staticObjects: { box: Box; destroy: (frame: Frame, value: Value) => void }[] = [];

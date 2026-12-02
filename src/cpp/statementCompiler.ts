@@ -82,7 +82,6 @@ import {
   type Value,
 } from './values';
 
-/** The type an `auto` declarator deduced, which the declaration's other declarators must agree with. */
 export type ReferenceBinding = {
   type: Extract<Type, { kind: 'reference' }>;
   isConstant?: boolean;
@@ -91,6 +90,7 @@ export type ReferenceBinding = {
   constantLocation?: ConstantLocation;
 } & ({ loc: Eval<Ptr> } | { lifetime: TemporaryBinding });
 
+/** The type an `auto` declarator deduced, which the declaration's other declarators must agree with. */
 export interface AutoDeduction {
   name: string;
   type: Type;
@@ -109,13 +109,11 @@ export interface StatementMode<T> {
   statement: (node: Syntax) => T;
   statements: (nodes: readonly Syntax[]) => T;
   scopeExit: (run: T, scope: Scope) => T;
-  /** A statement compiled to run at once. */
   exec: (exec: Exec) => T;
   /** Whether a statement may suspend, which only `statement` compiles. */
   suspends: (node: Syntax) => boolean;
 }
 
-/** Compiles statements to closures that run them and tell how they completed. */
 export abstract class StatementCompiler extends ExpressionCompiler {
   /** Whether the program is compiled for tracing, where statements record steps. */
   abstract readonly recordsSteps: boolean;
@@ -872,7 +870,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     return this.error(value.row, '配列の初期値には {...} か文字列リテラルを書いてください。');
   }
 
-  /** The length of an array of unknown bound that a braced list initializes. */
   abstract bracedArrayLength(type: Extract<Type, { kind: 'array' }>, list: Syntax): number;
 
   private referenceDeclarator(
@@ -1319,7 +1316,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     return { condition, body: this.loopBody(mode, fieldOf(node, 'body') as Syntax) };
   }
 
-  /** The body and the condition of a `do` loop. */
   protected doParts<T>(node: Syntax, mode: StatementMode<T>): { condition: Eval<boolean>; body: T } {
     const body = this.loopBody(mode, fieldOf(node, 'body') as Syntax);
     return { body, condition: this.conditionOf(fieldOf(node, 'condition') as Syntax) };
@@ -1718,7 +1714,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     };
   }
 
-  /** The elements a structured binding decomposes an object into. */
   private decompose(source: Expr, count: number, row: number, getArgument: Expr): Expr[] {
     const { type } = source;
     const mismatch = (size: number): never =>

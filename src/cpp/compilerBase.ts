@@ -29,13 +29,11 @@ import {
   withConst,
 } from './types';
 
-/** A declarator applied to a type: the declared name and its type. */
 export interface Declared {
   name: string | undefined;
   /** The syntax of the name, which may be qualified (`MyTurtle::move`). */
   nameNode: Syntax | undefined;
   type: Type;
-  /** The function declarator, for a function's declaration. */
   function?: Syntax;
 }
 
@@ -47,14 +45,12 @@ interface Directive {
 
 /** The parts of the compiler that every other part uses: messages, scopes, names, and types. */
 export abstract class CompilerBase {
-  /** The global namespace's scope. */
   readonly rootScope = new Scope();
   /** The namespace whose declarations are compiled now, or undefined for the global namespace. */
   namespace: NamespaceInfo | undefined;
   /** The bindings of the parameters of the template instances whose declarations are compiled now. */
   templateScopes: Scope[] = [];
 
-  /** The scope of the namespace whose declarations are compiled now. */
   get globalScope(): Scope {
     return this.namespace?.scope ?? this.rootScope;
   }
@@ -116,7 +112,6 @@ export abstract class CompilerBase {
     return this.context.cls ?? this.memberClass;
   }
 
-  /** Looks a name up as an unqualified name at the current point, or undefined when nothing declares it. */
   findName(name: string, typeOnly = false): Entity | undefined {
     const local = this.context.lookupLocal(name, typeOnly ? isTypeName : undefined);
     if (local) return local;
@@ -284,7 +279,6 @@ export abstract class CompilerBase {
     }
   }
 
-  /** The class template a type's name names without template arguments, or undefined when it names none. */
   protected namedClassTemplate(node: Syntax): LibraryTemplate | undefined {
     const template = this.namedTemplate(node);
     return !template?.program || template.program.kind === 'class' ? template : undefined;
@@ -397,7 +391,6 @@ export abstract class CompilerBase {
     return found.length === 1 ? declared(found[0]) : undefined;
   }
 
-  /** Looks up `scope::name` for a qualified identifier, its scope being a namespace or a class. */
   lookupQualified(node: Syntax, typeOnly = false): Entity {
     const scopeNode = fieldOf(node, 'scope');
     const written = fieldOf(node, 'name') as Syntax;
@@ -560,7 +553,6 @@ export abstract class CompilerBase {
       this.error(row, `${cls.name} は抽象クラス（純粋仮想関数があるクラス）なので、要素として格納できません。`);
   }
 
-  /** The namespace or class a qualified name's scope names. */
   resolveScope(
     node: Syntax
   ): { kind: 'namespace'; ns?: NamespaceInfo } | { kind: 'class'; cls: ClassInfo } | { kind: 'enum'; info: EnumInfo } {
@@ -599,7 +591,6 @@ export abstract class CompilerBase {
     return this.error(node.row, `${node.text} はクラスでも名前空間でもありません。`);
   }
 
-  /** The namespace `a::b` names in a nested namespace specifier. */
   nestedNamespace(node: Syntax): Entity {
     let entity: Entity | undefined;
     const parts = namespaceParts(node);
@@ -779,7 +770,6 @@ export abstract class CompilerBase {
     );
   }
 
-  /** Whether a declaration's specifiers include a word, such as `static` or `virtual`. */
   hasSpecifier(declaration: Syntax, word: string): boolean {
     return declaration.all.some(
       (child) =>
@@ -980,7 +970,6 @@ export abstract class CompilerBase {
     return templateArgument(template);
   }
 
-  /** A non-type template argument: the value of a constant expression, with its type. */
   private valueArgument(node: Syntax): Type {
     const expr = this.rvalue(this.compileExpression(node));
     const constant = this.constantValueOf(expr);
@@ -1155,7 +1144,6 @@ export abstract class CompilerBase {
     return this.applyDeclarator(type, inner);
   }
 
-  /** The function type a function declarator gives a return type: `int(int, char)`. */
   protected functionType(ret: Type, declarator: Syntax): Type {
     if (ret.kind === 'array') this.error(declarator.row, '関数は配列を返せません。');
     if (ret.kind === 'function') this.error(declarator.row, '関数は関数を返せません。');
@@ -1184,14 +1172,12 @@ export abstract class CompilerBase {
   /** The types of a parameter list's parameters, after arrays and functions decay to pointers. */
   protected abstract parameterTypes(list: Syntax): Type[];
 
-  /** The type a conversion function (`operator int() const`) converts to. */
   conversionType(node: Syntax): Type {
     const base = this.specifiedType(node);
     const { type } = conversionDeclarators(fieldOf(node, 'declarator') as Syntax);
     return type ? this.applyDeclarator(base, type).type : base;
   }
 
-  /** The name of a conversion function, such as `operator int`. */
   conversionName(node: Syntax): string {
     return `operator ${typeName(this.conversionType(node))}`;
   }
@@ -1211,10 +1197,8 @@ export abstract class CompilerBase {
   /** The length of a variable-length array (`int a[n];`), evaluated where it is declared, or undefined for a constant. */
   protected abstract variableLengthOf(size: Syntax): Eval<unknown> | undefined;
 
-  /** Compiles an expression of the program, for the parts of the base that evaluate constants. */
   abstract compileExpression(node: Syntax): Expr;
 
-  /** The prvalue of an expression. */
   abstract rvalue(expr: Expr): Expr;
 
   /** The value of a constant expression of arithmetic type, or undefined when the expression is none. */
@@ -1233,7 +1217,6 @@ function declaringClasses(cls: ClassInfo, declared: (cls: ClassInfo) => unknown)
   return [...found].filter((owner) => ![...found].some((other) => other !== owner && other.isDerivedFrom(owner)));
 }
 
-/** The `using namespace` directives of a scope in the namespace `at`. */
 function directivesIn(scope: Scope, at: NamespaceInfo | undefined): Directive[] {
   return scope.usings.map((nominated) => ({ nominated, level: enclosingBoth(at, nominated) }));
 }

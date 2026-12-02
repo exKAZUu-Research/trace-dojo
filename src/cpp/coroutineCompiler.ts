@@ -16,7 +16,10 @@ import { Box, endLifetime, Ptr, type Store, UNINIT, type Value } from './values'
 /** The row of the statements the interpreter writes for a coroutine, which record no steps. */
 const HIDDEN_ROW = -1;
 
-/** The identifiers of the statements the interpreter writes, which name hidden variables (`\0coro ...`). */
+/**
+ * The prefix of the identifiers in the statements the interpreter writes, which `hiddenStatement` renames to
+ * `\0coro <name>` so that no identifier a program writes can name them.
+ */
 const HIDDEN_PREFIX = '__coro_';
 
 /** The nodes that make a function a coroutine (C++20 [dcl.fct.def.coroutine]p1). */
@@ -61,7 +64,6 @@ const PURE_EXPRESSIONS = new Set([
   'unary_expression',
 ]);
 
-/** Whether a statement or an expression is part of a coroutine: it awaits, yields, or returns from one. */
 export function isCoroutineCode(node: Syntax): boolean {
   return firstCoroutineNode(node) !== undefined;
 }
@@ -76,7 +78,6 @@ function firstCoroutineNode(node: Syntax, nodes: ReadonlySet<string> = COROUTINE
   return undefined;
 }
 
-/** The first `co_await` or `co_yield` in a statement, which suspends the coroutine, unlike `co_return`. */
 function firstSuspendingNode(node: Syntax): Syntax | undefined {
   return firstCoroutineNode(node, SUSPENDING_NODES);
 }
@@ -1028,7 +1029,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
 
   // Hidden code ----------------------------------------------------------------------------------------------------
 
-  /** A statement the interpreter writes, which runs at once. */
   private hiddenPiece(text: string, holes: Record<string, Syntax | undefined>, row = HIDDEN_ROW): Resumable {
     return synchronous(this.compileStatement(this.hiddenStatement(text, holes, row)));
   }
@@ -1206,7 +1206,6 @@ function replaceHidden(node: Syntax, text: string, replacement: Syntax): Syntax 
   return changed ? { ...node, all, children: all.filter((child) => child.isNamed) } : node;
 }
 
-/** The name a condition's declaration (`int a = f()`) declares. */
 function declaredName(declaration: Syntax): string | undefined {
   let declarator = fieldOf(declaration, 'declarator');
   while (declarator && declarator.type !== 'identifier') declarator = fieldOf(declarator, 'declarator');

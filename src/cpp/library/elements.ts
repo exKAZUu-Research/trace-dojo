@@ -44,7 +44,6 @@ import type { LibraryClass } from './libraryClass';
 import { compareBytes, StringValue } from './string';
 import { nativeConstructor } from './support';
 
-/** What a container does with its elements: make them, copy them, assign them, and destroy them. */
 export interface ElementOperations {
   type: Type;
   arrayElement?: ElementOperations;
@@ -220,7 +219,6 @@ export function canTransferElementStorage(type: Type): boolean {
   return isNothrowMoveConstructible(type);
 }
 
-/** Whether moving an object of a type into a new one cannot throw. */
 export function isNothrowMoveConstructible(type: Type): boolean {
   if (type.kind === 'array') return type.length === 0 || isNothrowMoveConstructible(type.of);
   if (type.kind !== 'class') return true;
@@ -566,7 +564,6 @@ function defaultConstructor(
   }
 }
 
-/** A comparison of two elements, as `<` or a comparator object or function gives it. */
 export type Compare = (frame: Frame, a: Value, b: Value) => boolean;
 
 /** A comparison of two values, which a container whose comparator holds state passes itself to. */
@@ -792,7 +789,6 @@ function callbackRunner(
     });
 }
 
-/** Calls a predicate the program passed, which takes elements and gives a value that converts to `bool`. */
 export function truthy(value: Value): boolean {
   return value !== 0 && value !== 0n && value !== undefined && !(value instanceof Ptr && value.isNull);
 }
@@ -842,7 +838,6 @@ export function functionObjectConstructorGap(
   };
 }
 
-/** Gives a copied or assigned container the function object of its source. */
 export function copyFunctionObject(target: Store, source: Store): void {
   const object = containerFunctionObjects.get(source);
   if (object === undefined) containerFunctionObjects.delete(target);

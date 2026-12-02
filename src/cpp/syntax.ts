@@ -17,7 +17,6 @@ export interface Syntax {
   readonly field: string | undefined;
   /** Every child, including anonymous tokens such as operators and keywords. */
   readonly all: readonly Syntax[];
-  /** The named children. */
   readonly children: readonly Syntax[];
 }
 
@@ -42,12 +41,10 @@ export function copySyntax(node: Node, field?: string, origin?: { row: number; i
   };
 }
 
-/** The child in field `name`, if any. */
 export function fieldOf(node: Syntax, name: string): Syntax | undefined {
   return node.all.find((child) => child.field === name);
 }
 
-/** Every child in field `name`. */
 export function fieldsOf(node: Syntax, name: string): Syntax[] {
   return node.all.filter((child) => child.field === name);
 }

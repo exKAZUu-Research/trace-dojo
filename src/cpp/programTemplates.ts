@@ -22,7 +22,6 @@ import {
   unqualified,
 } from './types';
 
-/** A parameter of a template the program declares. */
 export interface TemplateParameter {
   name: string | undefined;
   kind: 'type' | 'value' | 'template';
@@ -42,17 +41,14 @@ export interface TemplateParameter {
  */
 export type TemplateArgument = Type;
 
-/** The value a template argument carries, when it is a constant rather than a type. */
 export function templateValue(argument: TemplateArgument): number | bigint | undefined {
   return argument.kind === 'int' ? argument.templateValue : undefined;
 }
 
-/** The template a template argument names, when it is a template rather than a type or a value. */
 export function argumentTemplate(argument: TemplateArgument): LibraryTemplate | undefined {
   return argument.kind === 'void' ? argument.template : undefined;
 }
 
-/** The kind of template parameter a template argument is for. */
 export function argumentKind(argument: TemplateArgument): TemplateParameter['kind'] {
   if (argumentTemplate(argument)) return 'template';
   return templateValue(argument) === undefined ? 'type' : 'value';
@@ -580,7 +576,6 @@ export class Deduction {
     return packName === undefined || this.bindPack(packName, types.slice(fixed.length));
   }
 
-  /** The name of the pack a list of patterns ends with, if any. */
   private trailingPack(patterns: readonly (Pattern | { kind: 'valueName'; name: string })[]): string | undefined {
     const last = patterns.at(-1);
     const isNamed = last?.kind === 'parameter' || last?.kind === 'valueName';
@@ -643,7 +638,6 @@ export interface ProgramTemplate {
   /** The declaration the template declares: a function, a class, or an alias. */
   node: Syntax | undefined;
   readonly namespace: NamespaceInfo | undefined;
-  /** The class whose member the template is. */
   readonly owner: ClassInfo | undefined;
   /** The bindings of the templates the template is declared in, such as a class template's for a member template. */
   enclosing: Scope[];
@@ -667,7 +661,6 @@ export interface ClassTemplateInfo extends ProgramTemplate {
   readonly instances: Map<string, Type>;
   /** The variables of a variable template's instances, by their arguments' key. */
   readonly variables: Map<string, Entity>;
-  /** The deduction guides the program declares for the class template. */
   readonly guides: DeductionGuide[];
   /**
    * The explicit and partial specializations (`template <class T> class Box<T*>`), with the namespace each is declared

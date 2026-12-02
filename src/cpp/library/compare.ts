@@ -75,7 +75,6 @@ export function orderingOf(cls: ClassInfo, run: Expr['run'], row: number): Expr 
   };
 }
 
-/** The value an ordering object holds. */
 export function orderingNumber(value: Value): number {
   return (value as CObject).values[0] as number;
 }
@@ -132,7 +131,6 @@ function isAnyOrdering(expr: Expr): boolean {
   return expr.type.kind === 'class' && isOrderingClass(expr.type.cls);
 }
 
-/** Whether a class is `std::strong_ordering`, `std::weak_ordering`, or `std::partial_ordering`. */
 export function isOrderingClass(cls: ClassInfo): boolean {
   return (ORDERINGS as readonly string[]).includes(cls.library?.kind ?? '');
 }

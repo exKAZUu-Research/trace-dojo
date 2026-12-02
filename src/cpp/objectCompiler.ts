@@ -163,7 +163,6 @@ function parameterDestroyer(type: Type): ((frame: Frame, value: Value) => void) 
   };
 }
 
-/** The key that identifies a virtual function across a hierarchy: its name and its parameters. */
 export function virtualKey(fn: FunctionInfo): string {
   return `${fn.name}(${fn.params.map((param) => typeName(unqualified(param.type))).join(',')})${fn.isConst ? 'const' : ''}`;
 }
@@ -385,7 +384,6 @@ interface ObjectUseContext {
   accessOnly?: boolean;
 }
 
-/** Making, copying, and destroying objects, converting values, and calling functions. */
 export abstract class ObjectCompiler extends CompilerBase implements ConversionHost {
   abstract isInputIteratorClass(type: Type, row: number): boolean;
 
@@ -636,7 +634,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     this.error(row, `${name} は ${owner.name} の ${word} のメンバなので、ここでは使えません。`);
   }
 
-  /** Whether the code compiled now is a friend of a class: a member of a friend class, or a friend function. */
   private isFriendOf(cls: ClassInfo): boolean {
     if (this.usingLibraryAccess) return false;
     const fn = this.context.fn;
@@ -853,7 +850,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     return { ...promoted, run: (frame) => ({ value: run(frame), type: argumentType }) as unknown as Value };
   }
 
-  /** The conversion of the object of a member function call to the implicit object parameter. */
   private objectConversion(fn: FunctionInfo, object: Expr): ConversionSequence | undefined {
     if (isConstType(object.type) && !fn.isConst) return undefined;
     // A ref-qualified member function takes an object of its value category (C++20 [over.match.funcs]p4).
@@ -987,7 +983,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   /** Whether the expression compiled now is an unevaluated operand (`sizeof`, `decltype`, `noexcept`). */
   protected isUnevaluated = false;
 
-  /** Whether the code compiled now runs only in constant evaluation: a consteval function's body. */
   private get isImmediateContext(): boolean {
     return this.context.fn?.isConsteval === true || this.isUnevaluated || this.isEvaluatingConstant;
   }
@@ -1050,7 +1045,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const expr: Expr = {
       type,
       isLvalue: isReference,
-      // A call of a function returning an rvalue reference is an xvalue.
       isXvalue: fn.ret.kind === 'reference' && fn.ret.isRvalue === true ? true : undefined,
       row,
       run,
@@ -1127,7 +1121,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     return { constantInitialization: true, constantStringLength: result === true ? undefined : result.stringLength };
   }
 
-  /** Evaluates the location of the object of a member function call, materializing a prvalue as a temporary. */
   objectOf(object: Expr): Eval<Ptr> {
     const { run } = object.isLvalue ? object : this.materialize(object);
     return (frame) => {
@@ -1377,7 +1370,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 }
 
-/** Whether an expression designates an object that initialization or assignment from it may move from. */
 export function isMovable(expr: Expr): boolean {
   return (!expr.isLvalue || expr.isXvalue === true) && !isConstType(expr.type);
 }

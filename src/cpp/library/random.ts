@@ -116,7 +116,6 @@ export class EngineValue extends Store {
     return this.parameters?.kind === 'mersenne' ? this.parameters.w : 32;
   }
 
-  /** The least value the engine gives. */
   get min(): bigint {
     return this.parameters?.kind === 'lcg' && this.parameters.c === 0n ? 1n : 0n;
   }
@@ -350,7 +349,6 @@ export function randomEngines(): Map<string, ClassInfo> {
   return engines;
 }
 
-/** A distribution's parameters. */
 class DistributionValue extends Store {
   constructor(
     public a: Value,

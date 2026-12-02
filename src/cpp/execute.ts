@@ -76,7 +76,6 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
   );
 }
 
-/** Initializes the globals and runs main in the startup frame. */
 function runStartup(runtime: Runtime, program: CompiledProgram): void {
   runtime.globals = program.createGlobals(runtime);
   const startup = runtime.pushFrame(undefined, undefined, undefined, undefined);

@@ -30,7 +30,6 @@ export type Type =
   | ({ kind: 'float'; name: FloatName } & Qualified)
   | ({ kind: 'nullptr' } & Qualified)
   | ({ kind: 'pointer'; to: Type } & Qualified)
-  /** An lvalue reference, or an rvalue reference (`T&&`) when `isRvalue`. */
   | { kind: 'reference'; to: Type; isRvalue?: boolean }
   /** An array, whose length is undefined while it is incomplete (`int a[]` before its initializer). */
   | ({ kind: 'array'; of: Type; length?: number; variableLength?: Eval<unknown> } & Qualified)
@@ -85,7 +84,6 @@ export const CHAR_POINTER: PointerType = { kind: 'pointer', to: CHAR };
 
 export type Access = 'public' | 'protected' | 'private';
 
-/** An enumeration (`enum Color { RED };`, `enum class Dir : char { N };`). */
 export class EnumInfo {
   readonly enumerators = new Map<string, number | bigint>();
   /** Whether a declaration with the enumerator list has been seen; an opaque declaration (`enum class E : int;`) has none. */
@@ -100,7 +98,6 @@ export class EnumInfo {
   ) {}
 }
 
-/** The scoped enumeration a type is, which converts to no other type implicitly. */
 export function isScopedEnum(type: Type): boolean {
   return type.kind === 'int' && type.enumeration?.isScoped === true;
 }
@@ -115,14 +112,12 @@ export interface FieldInfo {
   row: number;
   /** The default member initializer (`int speed = 2;`, `Turtle t{1, 2};`), compiled with the class. */
   initializer?: Syntax;
-  /** Whether the member is `mutable`, which a const object's member function may still change. */
   isMutable?: boolean;
   /** The alignment `alignas` gives the member, in bytes. */
   alignment?: number;
   directInitializer?: boolean;
   /** The anonymous union or struct members through which a member of one of them is reached from the class. */
   path?: readonly FieldInfo[];
-  /** The width in bits of a bit-field. */
   bitWidth?: number;
   /** Whether the member holds the subobject of a base after the first or of a virtual base. */
   isBase?: boolean;
@@ -133,7 +128,6 @@ export interface SecondaryBase {
   cls: ClassInfo;
   access: Access;
   field: FieldInfo;
-  /** Whether the base is virtual, whose subobject the complete object holds once for every class that names it. */
   isVirtual?: boolean;
 }
 
@@ -188,7 +182,6 @@ export interface ParamInfo {
   row: number;
 }
 
-/** A function, a member function, a constructor, or a destructor, written by the program or by the library. */
 export interface FunctionInfo {
   name: string;
   /** The name in messages, such as `MyTurtle::move` or `std::max`. */
@@ -231,11 +224,8 @@ export interface FunctionInfo {
   isVariadic?: boolean;
   /** Whether the function is constexpr (or consteval), which constant expressions may call. */
   isConstexpr?: boolean;
-  /** Whether the function is consteval, whose every call is a constant expression. */
   isConsteval?: boolean;
-  /** The ref-qualifier of a member function (`void f() &;`), which says whether its object is an lvalue or an rvalue. */
   refQualifier?: '&' | '&&';
-  /** Whether a constructor takes part only in direct initialization, as `std::vector(size_type)` does. */
   isExplicit?: boolean;
   /**
    * Deduces a library function template's parameter types from the arguments of a call, giving the function the call
@@ -264,7 +254,6 @@ export interface FunctionInfo {
   templateScopes?: Scope[];
   /** The namespace a non-member function is a member of. */
   namespace?: NamespaceInfo;
-  /** Whether the function is a conversion function (`operator int() const`). */
   isConversion?: boolean;
   /** Whether the function is deleted (`= delete`), which overload resolution may choose but no call may use. */
   isDeleted?: boolean;
@@ -278,7 +267,6 @@ export interface FunctionInfo {
 export type NativeFunction = (args: unknown[], context: NativeContext) => unknown;
 
 export interface NativeContext {
-  /** The object of a member function. */
   self: unknown;
   readonly selfLocation?: Ptr;
   readonly frame: Frame;
@@ -287,7 +275,6 @@ export interface NativeContext {
 
 let nextClassId = 0;
 
-/** A class or struct, written by the program or provided by the library. */
 export class ClassInfo {
   readonly id = nextClassId++;
   base?: ClassInfo;
@@ -303,7 +290,6 @@ export class ClassInfo {
   isComplete = false;
   /** The final overrider of each virtual function, by its signature. */
   virtuals = new Map<string, FunctionInfo>();
-  /** The library's behavior for a class it provides, such as `std::string`. */
   library?: LibraryClass;
   /** How objects are copied, assigned, and destroyed, set once the class is complete. */
   operations?: ClassOperations;
@@ -338,9 +324,7 @@ export class ClassInfo {
   isAssignmentDeleted = false;
   /** Whether the implicit default constructor is deleted, as for a class with an uninitialized reference member. */
   isDefaultConstructorDeleted = false;
-  /** Whether the class is `final`, which no class may derive from. */
   isFinal = false;
-  /** The constructor a class without user-declared ones has, when it has anything to initialize. */
   row = -1;
 
   /** The class template this class is an instance of, with its arguments. */
@@ -352,7 +336,6 @@ export class ClassInfo {
   templateScopes?: Scope[];
   /** The template the class's name denotes with template arguments in its own scope (`Box<T>` in `Box`). */
   templateEntity?: Entity;
-  /** The namespace the class is a member of. */
   namespace?: NamespaceInfo;
   /**
    * The namespace whose names the member functions see, when the class is declared in another one than it is a member
@@ -361,17 +344,13 @@ export class ClassInfo {
   declaredIn?: NamespaceInfo;
   /** The alignment `alignas` gives the class, in bytes. */
   alignment?: number;
-  /** Whether the class is a lambda's closure type. */
   isLambda = false;
   /** Whether the library's C++ source defines the class, whose members are the library's implementation. */
   isLibrarySource = false;
-  /** The class this one is nested in. */
   outer?: ClassInfo;
   /** The scopes of the blocks a local class is defined in, whose names its members see. */
   localScopes?: Scope[];
-  /** The classes whose code may use this class's private and protected members (`friend class B;`). */
   readonly friendClasses = new Set<ClassInfo>();
-  /** The functions that may use this class's private and protected members (`friend void f(A&);`). */
   readonly friendFunctions = new Set<FunctionInfo>();
   /** The class templates every instance of which is a friend (`template <class U> friend class Box;`). */
   readonly friendClassTemplates = new Set<object>();
@@ -553,7 +532,6 @@ export function withConst<T extends Type>(type: T, isConst = true): T {
   return isConst ? { ...type, isConst: true } : unqualified(type);
 }
 
-/** The type of the object a reference refers to, or the type itself. */
 export function nonReference(type: Type): Type {
   return type.kind === 'reference' ? type.to : type;
 }
@@ -603,7 +581,6 @@ export function intMin(name: IntName): bigint {
   return INT_PROPERTIES[name].min;
 }
 
-/** The integer conversion rank of a type, which the usual arithmetic conversions compare. */
 export function intRank(name: IntName): number {
   return INT_PROPERTIES[name].rank;
 }
@@ -616,7 +593,6 @@ export function isSigned(type: IntType): boolean {
   return INT_PROPERTIES[type.name].signed;
 }
 
-/** The type an array or function decays to where a value is needed. */
 export function decay(type: Type): Type {
   if (type.kind === 'array') return pointerTo(type.of);
   return type;

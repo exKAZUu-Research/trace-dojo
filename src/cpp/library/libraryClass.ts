@@ -78,7 +78,6 @@ interface LibraryMembers {
 
 /** How objects of a class are copied, assigned, and destroyed, which the compiler or the library provides. */
 export interface ClassOperations {
-  /** Copies an object, as the copy constructor does. */
   copy: (frame: Frame, source: Value, destination?: CObject, sourceIsConst?: boolean) => Value;
   readonly copyIsNoexcept?: boolean;
   /**

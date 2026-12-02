@@ -9,7 +9,6 @@ import type { Ptr, Store, Value } from './values';
  * result means (C++20 [expr.await]p5).
  */
 export interface Suspension {
-  /** Calls `await_suspend` with the coroutine's handle. */
   awaitSuspend: (frame: Frame) => Value | Ptr;
   result: 'void' | 'bool';
   isFinal: boolean;
@@ -27,7 +26,6 @@ export class Coroutine {
   private isRunning = false;
   private isSuspendedAtFinal = false;
   private isFinished = false;
-  /** The handlers of the `try` blocks of the body the coroutine is suspended in. */
   private suspendedTryBlocks: ((exception: CppException) => boolean)[] = [];
 
   /**
@@ -84,7 +82,6 @@ export class Coroutine {
     }
   }
 
-  /** Runs the body until it suspends. */
   private runUntilSuspended(pushesFrame: boolean): void {
     const { runtime } = this.frame;
     if (pushesFrame) {

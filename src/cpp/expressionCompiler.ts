@@ -134,7 +134,6 @@ const ARITHMETIC_OPERATORS = new Set(['+', '-', '*', '/', '%', '&', '|', '^', '<
 
 type FloatingFactors = [FloatingValue, FloatingValue];
 
-/** Compiles expressions to closures that evaluate them. */
 export abstract class ExpressionCompiler extends ObjectCompiler {
   /** Whether `auto` deduces an array from an array, as a structured binding's hidden variable does. */
   protected deducesArrays = false;
@@ -771,7 +770,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** The `this` of the code compiled now. */
   compileThis(row: number): Expr {
     return this.thisExpr(row);
   }
@@ -1125,7 +1123,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
   }
 
-  /** Compiles a binary operator on two compiled operands. */
   binary(operator: string, left: Expr, right: Expr, row: number): Expr {
     if (!left.functions && !right.functions && (hasUserType(left.type) || hasUserType(right.type)))
       return this.withComparisonRewrites(operator, left, right, row);
@@ -1909,7 +1906,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.assign(normalized, target, source, node.row);
   }
 
-  /** Compiles `target = source` or a compound assignment. */
   // code-gauge-allow functionNcss -- Both assignments share storage tracking and preserve C++ operand order.
   assign(operator: string, target: Expr, source: Expr, row: number): Expr {
     if (target.type.kind === 'class' && !target.type.cls.library) {
@@ -2196,7 +2192,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.comma(left, right);
   }
 
-  /** `left, right`, which evaluates `left`, discards its value, and gives `right`. */
   comma(left: Expr, right: Expr): Expr {
     const { run: second, temporaryBinding } = right;
     const value = this.rvalue(left);
@@ -2557,7 +2552,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
   }
 
-  /** `const_cast<T>(e)`, which adds or removes `const` from a pointer's or a reference's target. */
   private constCast(value: Expr, type: Type, row: number): Expr {
     const strip = (t: Type): Type => (t.kind === 'pointer' ? pointerTo(strip(t.to)) : unqualified(t));
     if (type.kind === 'reference') {
@@ -2807,7 +2801,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.error(node.row, `_Generic に ${typeName(controlType)} 型に合うものがありません。`);
   }
 
-  /** Runs `run` in an unevaluated operand. */
   unevaluated<T>(run: () => T): T {
     const previous = this.isUnevaluated;
     this.isUnevaluated = true;
@@ -2873,7 +2866,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** `va_arg(ap, T)`, the next argument of a variadic function, as a `T`. */
   private vaArgExpression(node: Syntax): Expr {
     const list = this.compileExpression(fieldOf(node, 'value') as Syntax);
     const type = unqualified(this.typeDescriptor(fieldOf(node, 'type') as Syntax));
@@ -3180,7 +3172,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** Calls the function a pointer to a function points to, with the arguments its type takes. */
   private callThroughPointer(callee: Expr, type: Extract<Type, { kind: 'function' }>, args: Expr[], row: number): Expr {
     const signature: FunctionInfo = {
       name: '(関数ポインタ)',
@@ -3236,7 +3227,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   abstract isInitializerList(cls: ClassInfo): boolean;
   protected abstract instantiateVariableTemplate(info: ClassTemplateInfo, written: Type[], row: number): Entity;
 
-  /** A lambda expression's closure object. */
   abstract lambdaExpression(node: Syntax): Expr;
 
   /** The non-member operator functions an operator expression may call, as unqualified lookup finds them. */
@@ -3394,12 +3384,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.constructWith(cls, resolved, args, row);
   }
 
-  /** A default-initialized object of a class: its default constructor's, or an implicit one's. */
   abstract defaultConstructed(cls: ClassInfo, row: number, isValueInitialized: boolean): Expr;
 
   protected abstract parenthesizedAggregate(cls: ClassInfo, args: Expr[], row: number): Expr | undefined;
 
-  /** A value-initialized prvalue of a type, as `T()` makes. */
   valueInitialized(type: Type, row: number): Expr {
     if (type.kind === 'reference') return this.error(row, '参照には初期値を書いてください。');
     if (type.kind === 'class') return this.defaultConstructed(type.cls, row, true);
@@ -3432,7 +3420,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** Compiles a braced initializer list for an object of a type, as list-initialization does. */
   abstract listInitializer(type: Type, list: Syntax, row: number, direct?: boolean): Initializer;
 
   protected abstract initializeList(type: Type, elements: readonly Syntax[], row: number): Initializer;
@@ -3668,7 +3655,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   /** Whether the code being compiled is the library's C++ source, in `std`. */
   abstract readonly isLibraryCode: boolean;
 
-  /** The value default-initialization gives an object of a type. */
   abstract defaultInitializer(type: Type, row: number): Initializer;
 
   private deleteExpression(node: Syntax): Expr {
@@ -3809,7 +3795,6 @@ function combinedPointee(left: Type, right: Type): Type | undefined {
 
 const isPointerLike = (type: Type): boolean => type.kind === 'pointer' || type.kind === 'nullptr';
 
-/** A pointer's value; a pointer to a function keeps its function. */
 const asPointer = (value: unknown): Ptr | FunctionRef =>
   value instanceof Ptr || value instanceof FunctionRef ? value : NULL_PTR;
 
@@ -3844,7 +3829,6 @@ function signedByte(code: number): number {
   return code >= 128 ? code - 256 : code;
 }
 
-/** The location of the object a member function runs for. */
 export function thisLocation(frame: Frame): Ptr {
   return frame.self as Ptr;
 }

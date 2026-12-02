@@ -152,7 +152,6 @@ export const LITERAL_TYPES: Readonly<Record<LiteralPrefix, IntType & { character
   L: { kind: 'int', name: 'int', character: 'wchar_t' },
 };
 
-/** The prefix of a wide or Unicode character or string literal, if it has one. */
 export function literalPrefix(node: Syntax): LiteralPrefix | undefined {
   return /^(u8|u|U|L)(?=R?['"])/.exec(node.text)?.[1] as LiteralPrefix | undefined;
 }

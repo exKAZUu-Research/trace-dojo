@@ -19,7 +19,6 @@ export interface ConstantReference {
   constantLocation?: ConstantLocation;
 }
 
-/** What a name denotes. */
 export type Entity =
   | {
       kind: 'local';
@@ -105,7 +104,6 @@ export interface CaptureLookup {
   readonly enclosingClass: ClassInfo | undefined;
 }
 
-/** What the compiler knows about the function whose body it compiles. */
 export class FunctionContext {
   readonly locals: LocalInfo[] = [];
   readonly scopes: Scope[] = [new Scope()];
@@ -133,7 +131,6 @@ export class FunctionContext {
   readonly outerScopes: Scope[] = [];
   /** The `auto` return type the function declares, which every `return` must deduce the same type from. */
   autoReturn: Type | undefined;
-  /** The captures of the lambda whose body this is. */
   captures: CaptureLookup | undefined;
 
   /** @param returnType The function's return type, which its first `return` decides when it is `auto`. */
@@ -154,12 +151,10 @@ export class FunctionContext {
     return this.scopes.at(-1) as Scope;
   }
 
-  /** The declarations of automatic variables in scope at the statement compiled now. */
   declarationsInScope(): BlockDeclaration[] {
     return this.scopes.flatMap((scope) => scope.declarations);
   }
 
-  /** Whether `this` is a pointer to const, as in a const member function. */
   get isConstMember(): boolean {
     return this.fn?.isConst === true;
   }
@@ -201,7 +196,6 @@ export class FunctionContext {
     if (scope.namedReturn !== undefined) this.scope.namedReturn = scope.namedReturn;
   }
 
-  /** Ends the outermost scope of a function's body. */
   endBody(): void {
     this.applyNamedReturn(this.scopes[0]);
   }

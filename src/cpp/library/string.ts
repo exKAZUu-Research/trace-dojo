@@ -236,7 +236,6 @@ function found(index: number): bigint {
   return index < 0 ? NPOS : BigInt(index);
 }
 
-/** Defines `std::string` and the free functions of `<string>`. */
 export function stringClass(library: Library): ClassInfo {
   const cls = new ClassInfo('std::string', 'class');
   cls.isComplete = true;
@@ -877,7 +876,6 @@ function rangeBytes(frame: Frame, first: Ptr, last: Ptr, element: ArithmeticType
   });
 }
 
-/** The position of an iterator into the string it belongs to. */
 function iteratorIndex(s: StringValue, iterator: unknown): number {
   const pointer = iterator as Ptr;
   if (pointer.store !== s.characterBuffer() || pointer.index > s.bytes.length)

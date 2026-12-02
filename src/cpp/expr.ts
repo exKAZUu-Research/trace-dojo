@@ -106,7 +106,6 @@ export interface FunctionCandidates {
   namingClass?: ClassInfo;
   /** Whether the call must not dispatch virtually, as a qualified call does. */
   isQualified?: boolean;
-  /** Explicit template arguments, such as `std::max<int>`. */
   templateArgs?: Type[];
 }
 

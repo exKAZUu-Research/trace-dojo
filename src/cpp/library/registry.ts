@@ -74,7 +74,6 @@ import { hashFunctions } from './unordered';
 import { FUNCTOR_NAMES } from './utility';
 import { headerOf, isCtypeFunction, isVisible } from './visibility';
 
-/** A class template of the library, such as `std::vector`, which template arguments instantiate. */
 export type LibraryTemplate =
   | {
       name: string;
@@ -243,14 +242,12 @@ export class Library {
     return true;
   }
 
-  /** The standard stream a `FILE*` points to. */
   fileTarget(pointer: Ptr): 'stdout' | 'stderr' {
     if (pointer.store === this.files.get('stderr')) return 'stderr';
     if (pointer.store === this.files.get('stdout')) return 'stdout';
     throw new CppRuntimeError('nullAccess');
   }
 
-  /** The result type of `<=>`: `std::strong_ordering`, `std::weak_ordering`, or `std::partial_ordering`. */
   ordering(name: OrderingName): ClassInfo {
     return this.orderings.get(name) as ClassInfo;
   }

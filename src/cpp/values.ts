@@ -121,7 +121,6 @@ export abstract class Store {
     return this.location(index);
   }
 
-  /** Stops at a use of storage whose lifetime ended. */
   checkAlive(): void {
     if (this.liveness === Liveness.Alive) return;
     throw new CppRuntimeError(this.liveness === Liveness.Dead ? 'deadVariable' : 'useAfterDelete');
@@ -243,7 +242,6 @@ interface ObjectLocation {
 /** An object of a class the program declares, or of a library class with members, holding its data members. */
 export class CObject extends Store {
   readonly completeClass: ClassInfo;
-  /** The turtle of a `Turtle` object. */
   turtle?: TurtleState;
   /** The message of a library exception, which `what()` returns, as bytes. */
   private exceptionMessage?: ExceptionMessage;

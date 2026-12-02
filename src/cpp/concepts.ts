@@ -140,7 +140,6 @@ function libraryConcept(name: string): ((compiler: Compiler, args: Type[], row: 
   return Object.hasOwn(LIBRARY_CONCEPTS, name) ? LIBRARY_CONCEPTS[name] : undefined;
 }
 
-/** Whether template arguments satisfy a concept. */
 export function satisfiesConcept(
   compiler: Compiler,
   concept: ConceptInfo | ((args: Type[], row: number) => boolean),

@@ -145,7 +145,6 @@ export interface CompileOptions {
   trace?: TraceOptions;
 }
 
-/** A program ready to run: its static storage and its entry point. */
 export interface CompiledProgram {
   main: FunctionInfo;
   globals: GlobalInfo[];
@@ -153,9 +152,7 @@ export interface CompiledProgram {
   createGlobals: (runtime: Runtime) => Box[];
   /** Runs constant initialization before declaration-ordered dynamic initialization. */
   initializeGlobals: (frame: Frame) => void;
-  /** The static members and global variables learners see, by global index. */
   shownGlobals: GlobalInfo[];
-  /** Whether `main` takes `argc` and `argv`. */
   mainTakesArguments: boolean;
 }
 
@@ -169,7 +166,6 @@ const PARAMETER_KIND_NAMES: Record<TemplateParameter['kind'], string> = {
   template: 'クラステンプレート',
 };
 
-/** Compiles a translation unit of C++20 that uses the interpreter's subset of the language and its library. */
 export class Compiler extends CoroutineCompiler {
   readonly recordsSteps: boolean;
   private readonly atomicRows: ReadonlyMap<number, number>;
@@ -196,7 +192,6 @@ export class Compiler extends CoroutineCompiler {
   private defersBodies = false;
   /** The bodies of nested classes' member functions, which compile when the outermost class is complete. */
   private nestedBodies: (() => void)[] | undefined;
-  /** The namespace `std` of the library's C++ source. */
   private readonly libraryNamespace = new NamespaceInfo('std', undefined);
   private readonly compiledSources = new Set<LibrarySource>();
   private defaultDependencies?: {
@@ -1617,7 +1612,6 @@ export class Compiler extends CoroutineCompiler {
     overloads.push(fn);
   }
 
-  /** A function's declaration from its declarator, with the names and types of its parameters. */
   private functionInfo(
     name: string,
     ret: Type,
@@ -1677,7 +1671,6 @@ export class Compiler extends CoroutineCompiler {
     };
   }
 
-  /** The names of the function parameter packs a parameter list declares (`Ts... xs`). */
   private parameterPackNames(params: readonly Syntax[]): string[] {
     return params.flatMap((param) => {
       const packDeclarator = param.type === 'variadic_parameter_declaration' ? fieldOf(param, 'declarator') : undefined;
@@ -2498,7 +2491,6 @@ export class Compiler extends CoroutineCompiler {
     return memberwise();
   }
 
-  /** How objects of a class are copied, assigned, and destroyed. */
   private classOperations(cls: ClassInfo, hasUserCopy: boolean): ClassInfo['operations'] {
     const base = cls.base;
     const ownFields = cls.ownFields;
@@ -2576,7 +2568,6 @@ export class Compiler extends CoroutineCompiler {
     };
   }
 
-  /** A copy of an object for a parameter that takes it by value. */
   private copyArgument(frame: Frame, cls: ClassInfo, source: CObject): Value {
     return cls.operations?.copy(frame, source) ?? source;
   }
@@ -2606,9 +2597,9 @@ export class Compiler extends CoroutineCompiler {
 
   /** Destroys an object of a class: its destructor's body, then its members, the last first, then its base. */
   private destructionOf(cls: ClassInfo): ((frame: Frame, value: Value) => void) | undefined {
-    // A union leaves destroying its member in use to the code that knows which one it is.
     const isVirtualField = (field: FieldInfo): boolean =>
       cls.secondaryBases.some((secondary) => secondary.isVirtual && secondary.field === field);
+    // A union leaves destroying its member in use to the code that knows which one it is.
     const members = (cls.isUnion ? [] : cls.ownFields.filter((field) => !isVirtualField(field)))
       .map((field) => ({ index: field.index, destroy: this.destroyerOf(field.type) }))
       .toReversed();
@@ -2660,12 +2651,12 @@ export class Compiler extends CoroutineCompiler {
   // Functions -------------------------------------------------------------------------------------------------------
 
   private functionDefinition(node: Syntax): void {
-    // A function returning a pointer or a reference wraps its function declarator (`int& f()`).
     const written = fieldOf(node, 'declarator') as Syntax;
     if (written.type === 'qualified_identifier' && fieldOf(written, 'name')?.type === 'operator_cast') {
       this.outOfClassDefinition(node, written);
       return;
     }
+    // A function returning a pointer or a reference wraps its function declarator (`int& f()`).
     const declarator = innermostFunctionDeclarator(written);
     if (!declarator) return this.error(node.row, '関数の定義には (...) で引数を書いてください。');
     const inner = fieldOf(declarator, 'declarator') as Syntax;
@@ -3126,7 +3117,6 @@ export class Compiler extends CoroutineCompiler {
     });
   }
 
-  /** The types of the parameters a parameter list declares. */
   parameterTypesOf(declarations: readonly Syntax[]): Type[] {
     const list: Syntax = {
       ...(declarations[0] as Syntax),
@@ -4535,7 +4525,6 @@ export class Compiler extends CoroutineCompiler {
     return this.objectInitializer(this.constructWith(type.cls, resolved, args, row));
   }
 
-  /** Whether a class is an instance of `std::initializer_list`. */
   isInitializerList(cls: ClassInfo): boolean {
     return this.isLibraryInstance(cls, 'initializer_list');
   }
@@ -5526,7 +5515,6 @@ function specificity(node: Syntax): number {
   return 1 + node.children.reduce((sum, child) => sum + specificity(child), 0);
 }
 
-/** A non-type template argument's value in its parameter's type. */
 function convertTemplateValue(value: number | bigint, type: Extract<Type, { kind: 'int' }>): number | bigint {
   return isWide(type) ? BigInt(value) : Number(value);
 }
@@ -5551,14 +5539,12 @@ function classOfEntity(entity: Entity): ClassInfo | undefined {
   return undefined;
 }
 
-/** Whether a function is a comparison operator that `= default` may define. */
 function isDefaultableComparison(fn: FunctionInfo): boolean {
   return ['operator==', 'operator!=', 'operator<=>', 'operator<', 'operator>', 'operator<=', 'operator>='].includes(
     fn.name
   );
 }
 
-/** Whether a function's definition is `= default` or `= delete`. */
 function specialDefinition(node: Syntax): 'default' | 'delete' | undefined {
   if (node.children.some((child) => child.type === 'default_method_clause')) return 'default';
   if (node.children.some((child) => child.type === 'delete_method_clause')) return 'delete';
@@ -5580,7 +5566,6 @@ function innermostFunctionDeclarator(declarator: Syntax): Syntax | undefined {
   return current;
 }
 
-/** The class key a class specifier is written with. */
 function classKey(node: Syntax): ClassInfo['key'] {
   if (node.type === 'struct_specifier') return 'struct';
   return node.type === 'union_specifier' ? 'union' : 'class';
@@ -5635,7 +5620,6 @@ function hasConversionFunction(cls: ClassInfo): boolean {
   return false;
 }
 
-/** An object's base class subobject, as an expression of the base's type. */
 function asBase(side: Expr, base: ClassInfo): Expr {
   return { ...classLocation(side, base), type: classType(base, isConstType(side.type)) };
 }

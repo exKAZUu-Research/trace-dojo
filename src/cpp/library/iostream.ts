@@ -133,7 +133,6 @@ export class StreamValue extends Store {
 
   /** The file a file stream writes to, while it is open. */
   file: FileHandle | undefined;
-  /** Whether a file stream has a file open. */
   isOpen = false;
   /**
    * Whether a file stream open both to read and to write has read or written, since it reads the file as it was
@@ -231,7 +230,6 @@ export class StreamValue extends Store {
     source.decoder = fileDecoder();
   }
 
-  /** A new stream that the move constructor makes from this one. */
   moved(): StreamValue {
     const stream = new StreamValue(this.kind, this.target);
     stream.moveFrom(this);
@@ -829,7 +827,6 @@ export class Streams {
     };
   }
 
-  /** How `<<` writes a value of the right operand's type. */
   // code-gauge-allow functionCognitiveComplexity -- One case per kind of value a stream writes.
   private writer(compiler: ExpressionCompiler, right: Expr, row: number): (frame: Frame, stream: StreamValue) => void {
     if (right.functions)
@@ -961,7 +958,6 @@ export class Streams {
     };
   }
 
-  /** `std::getline(stream, s)` and `std::getline(stream, s, delimiter)`. */
   getline(): ReturnType<typeof native>[] {
     const stringRef: Type = { kind: 'reference', to: this.library.stringType };
     const input = new Set([this.istream, this.istringstream, this.stringstream, this.ifstream, this.fstream]);

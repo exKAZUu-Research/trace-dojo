@@ -63,7 +63,6 @@ import { addMethod, constRef, generic, native, nativeConstructor, type NativeOpt
 import { typeKey } from './templates';
 import { functorClass } from './utility';
 
-/** `std::pair<T1, T2>`, an object with the members `first` and `second`. */
 export function pairClass(library: Library, first: Type, second: Type): ClassInfo {
   const key = `pair<${typeKey(first)},${typeKey(second)}>`;
   const cached = library.instances.get(key);
@@ -503,7 +502,6 @@ export class OrderedValue extends MapValue {
   }
 }
 
-/** Whether a key goes before another, as a container's comparator says. */
 type KeyLess = ValueComparison<boolean>;
 
 const keyWithoutOrder = (keyType: Type): string =>
@@ -679,7 +677,6 @@ export function orderedClass(
     }
     return [low, false];
   };
-  /** Inserts an entry, giving its position and whether it was inserted, as `insert` does. */
   const insert = (frame: Frame, self: OrderedValue, entry: Value, hint?: Ptr, slot?: number): [number, boolean] => {
     const key = keyOf(entry);
     let at: number;

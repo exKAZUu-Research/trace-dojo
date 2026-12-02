@@ -13,7 +13,6 @@ import type { Source } from './sequenceEdits';
 import { constructElement, initializerList, iteratorRange, listElementsOf } from './sequences';
 import { addMethod, constRef, native, nativeConstructor } from './support';
 
-/** The types of an associative container's entries: the key, the entry, and the mapped value of a map. */
 export interface EntryTypes {
   keyType: Type;
   entryType: Type;
@@ -250,7 +249,6 @@ export function insertCopy<T, Position>(
   );
 }
 
-/** Inserts the elements of an iterator range, as the range constructor and `insert(first, last)` do. */
 export function insertRange<T, Position>(table: EntryTable<T, Position>, frame: Frame, self: T, source: Source): void {
   for (let index = 0; index < source.length; index++) {
     emplaceEntry(table, frame, self, {
