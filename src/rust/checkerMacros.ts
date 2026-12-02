@@ -71,10 +71,9 @@ export function checkMacro(c: Checker, macro: MacroCall, expected: Type | undefi
 
 function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): Type {
   const target = normalize(shallow(c.expr(macro.target, undefined)));
-  const inner = target.kind === 'ref' ? normalize(shallow(target.target)) : target;
-  const isFormatter = inner.kind === 'adt' && inner.def.builtin === 'Formatter';
   const derefs: DerefKind[] = [];
   const written = writtenType(target, derefs);
+  const isFormatter = written.kind === 'adt' && written.def.builtin === 'Formatter';
   const writer = writerTrait(c, written, macro.target.span);
   if (!isFormatter && !writer) rejectWriteTarget(macro.target.span, target, written);
   // A type parameter or a trait object reaches the trait's method without a `use`.

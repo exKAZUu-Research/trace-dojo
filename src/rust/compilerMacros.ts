@@ -139,9 +139,7 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
 
 function writeFormatter(program: Program, target: Eval, format: FormatEval, newline: string): Eval {
   return (frame) => {
-    let formatter = target(frame);
-    while (isPlace(formatter)) formatter = formatter.get();
-    const value = formatter as FormatterValue;
+    const value = writerOf(target(frame)) as FormatterValue;
     const { text, failed } = formatPartly(format, frame, value.writeChunk);
     const written = text + (failed ? '' : newline);
     frame.runtime.allocateString(value.text.length + written.length, written.length);
