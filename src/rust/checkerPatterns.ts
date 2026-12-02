@@ -311,7 +311,7 @@ function bindPatternLocal(
       compileError(pattern.span, `| の各パターンで、${pattern.name} を同じ方法で束縛してください。`);
     }
     c.unifyOrError(pattern.span, existing.type, localType);
-    (c.body.scopes.at(-1) as Map<string, LocalVar>).set(pattern.name, existing);
+    c.body.scopes.at(-1)!.bindings.set(pattern.name, existing);
     return existing;
   }
   const local = c.declareLocal(pattern.name, localType, pattern.mutable, pattern.span, mode);

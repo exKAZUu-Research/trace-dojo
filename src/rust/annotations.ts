@@ -19,6 +19,15 @@ export interface LocalVar {
   patternRef?: 'ref' | 'refMut';
 }
 
+export interface LocalScope {
+  bindings: Map<string, LocalVar>;
+  locals: LocalVar[];
+}
+
+export function localScope(): LocalScope {
+  return { bindings: new Map(), locals: [] };
+}
+
 export interface FnContext {
   name: string;
   locals: LocalVar[];
@@ -36,6 +45,17 @@ export interface FnContext {
   ignoredCapturePaths?: Map<LocalVar, string[]>;
   awaitLocals?: Map<Block, LocalVar[]>;
   reborrowedCaptures?: Set<LocalVar>;
+}
+
+export function recordAwaitLocals(fn: FnContext, scopes: LocalScope[], block: Block, budget: ExecutionBudget): void {
+  const locals: LocalVar[] = [];
+  for (const scope of scopes) {
+    budget.spend(1 + scope.locals.length);
+    for (const local of scope.locals) {
+      if (local.owner === fn) locals.push(local);
+    }
+  }
+  (fn.awaitLocals ??= new Map()).set(block, locals);
 }
 
 export type PathRes =

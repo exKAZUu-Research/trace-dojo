@@ -11422,6 +11422,24 @@ test('a future is Send when its Rc temporaries end before await', () => {
   }
 });
 
+test('async Send checks retain shadowed locals through their drop scope', () => {
+  for (const body of [
+    'let value = Rc::new(1); let value = 2; ready(value).await;',
+    'let cell = std::cell::RefCell::new(1); let item = cell.borrow(); let item = 2; ready(item).await;',
+  ]) {
+    expect(checkSendFuture(body)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Send') })],
+    });
+  }
+  for (const body of [
+    'let value = Rc::new(1); drop(value); let value = 2; ready(value).await;',
+    '{ let value = Rc::new(1); let value = 2; println!("{}", value); } ready(3).await;',
+  ]) {
+    expect(checkSendFuture(body)).toMatchObject({ kind: 'executed', stdout: 'accepted\n' });
+  }
+});
+
 function pinnedReferenceAssignment(value: string, target: string): string {
   return `use std::pin::Pin;
 fn main() {

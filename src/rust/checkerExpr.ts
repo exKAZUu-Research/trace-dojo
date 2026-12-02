@@ -143,7 +143,7 @@ function literalExpr(
 /** `const { ... }`, which may use no variable from outside it (E0435) and only what constants may do. */
 function constBlock(c: Checker, block: Block, expected: Type | undefined): Type {
   const parent = c.body;
-  const outer = new Set(parent.scopes.flatMap((scope) => [...scope.values()]));
+  const outer = new Set(parent.scopes.flatMap((scope) => [...scope.bindings.values()]));
   c.body = { ...parent, constInitializer: parent.fn, loops: [] };
   let type: Type;
   try {
@@ -466,7 +466,7 @@ function matchExpr(c: Checker, expr: Extract<Expr, { kind: 'match' }>, expected:
 
 /** A guard sees the arm's bindings as shared, so it writes neither them nor through a `ref mut` one. */
 function checkGuard(c: Checker, guard: Condition[]): void {
-  withGuardLocals([...(c.body.scopes.at(-1)?.values() ?? [])], () => {
+  withGuardLocals([...(c.body.scopes.at(-1)?.bindings.values() ?? [])], () => {
     for (const cond of guard) checkCondition(c, cond, true);
   });
 }

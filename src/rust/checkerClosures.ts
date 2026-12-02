@@ -1,4 +1,4 @@
-import { type Annotations, type FnContext, type LocalVar } from './annotations';
+import { type Annotations, type FnContext, localScope, type LocalVar } from './annotations';
 import type { Expr, MacroCall, Pattern, Span } from './ast';
 import { forEachDirect, patternBindingParts } from './astWalk';
 import { BorrowChecker } from './borrowck';
@@ -59,7 +59,7 @@ export function checkClosure(c: Checker, expr: Extract<Expr, { kind: 'closure' }
     fn,
     retType,
     loops: parentBody.loops,
-    scopes: [...parentBody.scopes, new Map()],
+    scopes: [...parentBody.scopes, localScope()],
     isClosure: true,
   };
   try {

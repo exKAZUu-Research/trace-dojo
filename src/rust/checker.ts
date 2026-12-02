@@ -3,7 +3,16 @@ import { CompileError } from '../interpreter/diagnostics';
 import type { ExecutionBudget } from '../interpreter/limits';
 import { misplacedAtomicMessage } from '../interpreter/traceAnnotations';
 import { AdtStorage } from './adtStorage';
-import { Annotations, type Coercion, type FnContext, type LocalVar, type PathRes } from './annotations';
+import {
+  Annotations,
+  type Coercion,
+  type FnContext,
+  type LocalScope,
+  localScope,
+  type LocalVar,
+  type PathRes,
+  recordAwaitLocals,
+} from './annotations';
 import { checkAssocTypeBounds } from './assocTypes';
 import type { Block, Expr, FnItem, Pattern, Span, Stmt, TypeAst } from './ast';
 import { forEachResult } from './astWalk';
@@ -88,7 +97,7 @@ export interface BodyContext {
   constInitializer?: FnContext;
   retType: Type;
   loops: LoopContext[];
-  scopes: Map<string, LocalVar>[];
+  scopes: LocalScope[];
   isClosure: boolean;
   module: Module;
   typeParams: Map<string, TypeParam>;
@@ -580,7 +589,7 @@ export class Checker {
       fn,
       retType: options.retType,
       loops: [],
-      scopes: [new Map()],
+      scopes: [localScope()],
       isClosure: false,
       module: options.module,
       typeParams: options.typeParams ?? new Map(),
@@ -913,14 +922,16 @@ export class Checker {
       mode,
     };
     fn.locals.push(local);
-    (this.body.scopes.at(-1) as Map<string, LocalVar>).set(name, local);
+    const scope = this.body.scopes.at(-1)!;
+    scope.bindings.set(name, local);
+    scope.locals.push(local);
     return local;
   }
 
   withScope<T>(run: () => T): T {
     const body = this.body;
     const module = body.module;
-    body.scopes.push(new Map());
+    body.scopes.push(localScope());
     try {
       return run();
     } finally {
@@ -931,7 +942,7 @@ export class Checker {
 
   findLocal(name: string): LocalVar | undefined {
     for (let index = this.body.scopes.length - 1; index >= 0; index--) {
-      const found = this.body.scopes[index].get(name);
+      const found = this.body.scopes[index].bindings.get(name);
       if (found) return found;
     }
     return undefined;
@@ -1266,11 +1277,7 @@ export class Checker {
       for (const stmt of block.stmts) {
         if (this.checkStmt(stmt)) diverges = true;
       }
-      if (block.isAwait) {
-        const { fn, scopes } = this.body;
-        const locals = scopes.flatMap((scope) => [...scope.values()].filter((local) => local.owner === fn));
-        (fn.awaitLocals ??= new Map()).set(block, locals);
-      }
+      if (block.isAwait) recordAwaitLocals(this.body.fn, this.body.scopes, block, this.budget);
       if (block.tail) return this.expr(block.tail, expected);
       return diverges ? NEVER : UNIT;
     });
