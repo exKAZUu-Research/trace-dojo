@@ -161,12 +161,6 @@ interface Rewrite {
 }
 
 function voidCastError(root: Node, rewrites: Rewrite[], discarded: Map<number, number>): SourceDiagnostic | undefined {
-  if (discarded.size > 0) {
-    const starts = voidDiscardStarts(root);
-    for (const [start, row] of discarded) {
-      if (!starts.has(start)) return { row, message: 'syntax error, unexpected token "(void)"' };
-    }
-  }
   for (const node of root.descendantsOfType('parenthesized_expression')) {
     const [name, ...rest] = node.namedChildren.filter((child) => child.type !== 'comment');
     if (rest.length > 0 || name?.type !== 'name' || !/^\([ \t]*void[ \t]*\)$/i.test(node.text)) continue;
@@ -178,7 +172,14 @@ function voidCastError(root: Node, rewrites: Rewrite[], discarded: Map<number, n
     discarded.set(start, node.startPosition.row);
     rewrites.push({ start: node.startIndex, end: node.endIndex, replacement: node.text.replaceAll(/[^\r\n]/g, ' ') });
   }
-  return rewrites.length > 0 ? { row: 0, message: 'syntax error' } : undefined;
+  if (rewrites.length > 0) return { row: 0, message: 'syntax error' };
+  if (discarded.size > 0) {
+    const starts = voidDiscardStarts(root);
+    for (const [start, row] of discarded) {
+      if (!starts.has(start)) return { row, message: 'syntax error, unexpected token "(void)"' };
+    }
+  }
+  return undefined;
 }
 
 function voidDiscardStarts(root: Node): Set<number> {
