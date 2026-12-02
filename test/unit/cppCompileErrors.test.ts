@@ -1324,6 +1324,24 @@ test.each([
     2,
   ],
   ['a goto past an initialization', 'int main() {\n  goto L;\n  { int x = 5;\n  L: return x; } }', 1],
+  [
+    'a goto to a missing label in a coroutine',
+    `#include <coroutine>
+struct Gen {
+  struct promise_type {
+    Gen get_return_object() { return {}; }
+    std::suspend_never initial_suspend() { return {}; }
+    std::suspend_never final_suspend() noexcept { return {}; }
+    std::suspend_always yield_value(int) { return {}; }
+    void return_void() {}
+    void unhandled_exception() {}
+  };
+};
+Gen f() {
+  co_yield 0;
+  goto nowhere; }`,
+    13,
+  ],
 ])('the interpreter rejects %s', (_, program, row) => {
   const execution = executeProgram('cpp', program.includes('int main') ? program : `${program}\nint main() {}`);
   expect(execution).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });

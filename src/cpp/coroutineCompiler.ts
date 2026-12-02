@@ -135,7 +135,9 @@ export abstract class CoroutineCompiler extends StatementCompiler {
         unhandled: this.compileStatement(this.hiddenStatement(`${HIDDEN_PREFIX}promise.unhandled_exception();`, {})),
         final: this.suspendPoint(`${HIDDEN_PREFIX}promise.final_suspend()`, row, true),
       });
-      context.endBody();
+      this.endBody(
+        'コルーチンで、co_await や co_yield がある文の外へ、またはループや if・switch の中のラベルへその外から、goto で移ること'
+      );
       const teardown = (frame: Frame): void => {
         // The promise is destroyed before the parameter copies, which the end of its scope leaves alone.
         const destroyCopies = parameterCopies.map((copy) => copy.destroyer(frame));
