@@ -4468,7 +4468,7 @@ export class Compiler extends CoroutineCompiler {
     const copy = single?.type.kind === 'class' && single.type.cls.isDerivedFrom(type.cls) ? single : undefined;
     if (copy && (isAggregate || library?.aggregateArray)) return this.copyInitializer(type, copy, row, false);
     // `std::string s{name}` takes an object of the program's class through its conversion function.
-    if (library && single?.type.kind === 'class' && !copy && hasConversionFunction(single.type.cls))
+    if (library && single?.type.kind === 'class' && !copy && convertsToClass(single.type.cls, type.cls))
       return this.copyInitializer(type, this.constructObject(type.cls, [single], row, true), row, false);
     if (library?.aggregateArray) {
       const clauses: Clauses = { nodes: elements, next: 0, compiled: new Map() };
@@ -5635,11 +5635,15 @@ function callSignature(args: readonly Expr[]): Type | undefined {
   return { kind: 'function', ret: call.ret, params: call.params.map((param) => param.type) };
 }
 
-/** Whether a class of the program declares a conversion function (`operator std::string() const`). */
-function hasConversionFunction(cls: ClassInfo): boolean {
+/** Whether a class of the program declares a conversion function to `target` (`operator std::string() const`). */
+function convertsToClass(cls: ClassInfo, target: ClassInfo): boolean {
   if (cls.library) return false;
+  const isTarget = (fn: FunctionInfo): boolean => {
+    const type = unqualified(nonReference(fn.ret));
+    return fn.isConversion === true && type.kind === 'class' && type.cls.isDerivedFrom(target);
+  };
   for (let current: ClassInfo | undefined = cls; current; current = current.base)
-    for (const overloads of current.methods.values()) if (overloads.some((fn) => fn.isConversion)) return true;
+    for (const overloads of current.methods.values()) if (overloads.some(isTarget)) return true;
   return false;
 }
 
