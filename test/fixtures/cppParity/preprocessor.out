@@ -1,11 +1,10 @@
 36 7 hello world 5 5
-debug3 3 43 202002
+debug3 3 42 202002
 5
-has vector
 
 #N N /* not a comment
 5
 6
 100005 7 20000
-constexpr C++20 1
+apple 1
 traced traced 4 main

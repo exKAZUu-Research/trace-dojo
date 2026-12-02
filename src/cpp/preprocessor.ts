@@ -3,7 +3,6 @@ import { evaluatePreprocessorCondition } from '../c/preprocessorCondition';
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { ExecutionBudget } from '../interpreter/limits';
 import { unsupported } from './errors';
-import { isStandardHeader } from './library/headers';
 import { isLibcHeaderMacro } from './library/libcGlobals';
 
 /** A preprocessing token of a line, with whether white space comes before it. */
@@ -18,7 +17,6 @@ interface Token {
 interface Macro {
   /** The parameters of a function-like macro, or undefined for an object-like one. */
   params?: string[];
-  variadic: boolean;
   body: Token[];
 }
 
@@ -98,11 +96,8 @@ const PREDEFINED = new RegExp(
   `\\b(?:${[...Object.keys(PREDEFINED_MACROS), ...DYNAMIC_MACROS, '_Pragma'].join('|')})\\b`
 );
 
-/**
- * The names of the feature-test macros and the `__has_` operators besides `__has_include` that clang++ defines, which
- * the interpreter does not know the values of.
- */
-const UNKNOWN_PREDEFINED = /^__(?:cpp_\w+|has_(?!include$)\w+)$/;
+/** The names of the feature-test macros and the `__has_` operators that clang++ defines, which are left out. */
+const UNKNOWN_PREDEFINED = /^__(?:cpp_\w+|has_\w+)$/;
 
 /** The name a program's file has, which `__FILE__` gives. */
 const FILE_NAME = 'main.cpp';
@@ -126,8 +121,7 @@ class Preprocessor {
   private row = 0;
 
   constructor() {
-    for (const [name, value] of Object.entries(PREDEFINED_MACROS))
-      this.macros.set(name, { variadic: false, body: tokenize(value) });
+    for (const [name, value] of Object.entries(PREDEFINED_MACROS)) this.macros.set(name, { body: tokenize(value) });
   }
 
   run(source: string): string {
@@ -255,7 +249,7 @@ class Preprocessor {
     const name = match[1];
     if (name === 'defined') return this.fail('defined はマクロの名前にできません。');
     if (!match[2]) {
-      this.macros.set(name, { variadic: false, body: tokenize(rest.slice(name.length)) });
+      this.macros.set(name, { body: this.macroBody(rest.slice(name.length)) });
       return;
     }
     const close = rest.indexOf(')');
@@ -265,9 +259,14 @@ class Preprocessor {
       .split(',')
       .map((param) => param.trim())
       .filter((param) => param !== '');
-    const variadic = params.at(-1) === '...';
-    if (variadic) params.pop();
-    this.macros.set(name, { params, variadic, body: tokenize(rest.slice(close + 1)) });
+    if (params.at(-1) === '...') return unsupported(this.row, '可変個の引数をとるマクロ');
+    this.macros.set(name, { params, body: this.macroBody(rest.slice(close + 1)) });
+  }
+
+  private macroBody(text: string): Token[] {
+    const body = tokenize(text);
+    if (body.some((token) => token.text === '##')) return unsupported(this.row, 'マクロの ## による字句の連結');
+    return body;
   }
 
   private condition(kind: string, rest: string): boolean {
@@ -295,39 +294,23 @@ class Preprocessor {
   }
 
   private isDefined(name: string): boolean {
-    if (this.macros.has(name) || isDynamic(name) || name === '__has_include' || isLibcHeaderMacro(name, this.headers))
-      return true;
+    if (this.macros.has(name) || isDynamic(name) || isLibcHeaderMacro(name, this.headers)) return true;
     if (UNKNOWN_PREDEFINED.test(name)) return unsupported(this.row, `${name} が定義されているかの判定`);
     return false;
   }
 
-  /** Replaces `defined X`, `defined(X)`, and `__has_include(<h>)` with 1 or 0, before macros expand. */
+  /** Replaces `defined X` and `defined(X)` with 1 or 0, before macros expand. */
   private resolveDefined(tokens: Token[]): Token[] {
     const result: Token[] = [];
     for (let index = 0; index < tokens.length; index++) {
       const token = tokens[index];
-      if (token.text === 'defined' || token.text === '__has_include') {
+      if (token.text === '__has_include') return unsupported(this.row, '__has_include');
+      if (token.text === 'defined') {
         const parenthesized = tokens[index + 1]?.text === '(';
-        let value: boolean;
-        let end: number;
-        if (token.text === '__has_include') {
-          const close = tokens.findIndex((candidate, at) => at > index && candidate.text === ')');
-          if (!parenthesized || close === -1) return this.fail('__has_include の後には (<ヘッダ>) を書いてください。');
-          const header = tokens
-            .slice(index + 2, close)
-            .map((part) => part.text)
-            .join('')
-            .replaceAll(/^[<"]|[>"]$/g, '');
-          value = isStandardHeader(header);
-          end = close;
-        } else {
-          const name = tokens[index + (parenthesized ? 2 : 1)];
-          if (name?.kind !== 'identifier') return this.fail('defined の後にマクロの名前を書いてください。');
-          value = this.isDefined(name.text);
-          end = index + (parenthesized ? 3 : 1);
-        }
-        result.push({ kind: 'number', text: value ? '1' : '0', space: token.space });
-        index = end;
+        const name = tokens[index + (parenthesized ? 2 : 1)];
+        if (name?.kind !== 'identifier') return this.fail('defined の後にマクロの名前を書いてください。');
+        result.push({ kind: 'number', text: this.isDefined(name.text) ? '1' : '0', space: token.space });
+        index += parenthesized ? 3 : 1;
         continue;
       }
       result.push(token);
@@ -390,7 +373,7 @@ class Preprocessor {
       const hide = new Set([...(token.hide ?? []), token.text]);
       if (!macro.params) {
         const body = macro.body.map((part, at) => ({ ...part, space: at === 0 ? token.space : part.space, hide }));
-        result.push(...this.rescanned(this.expand(this.paste(body)), tokens[index + 1], token.text));
+        result.push(...this.rescanned(this.expand(body), tokens[index + 1], token.text));
         continue;
       }
       if (tokens[index + 1]?.text !== '(') {
@@ -454,24 +437,13 @@ class Preprocessor {
     return unsupported(this.row, `複数行にまたがるマクロ ${name} の呼び出し`);
   }
 
-  /** The replacement of a function-like macro with its arguments: `#`, `##`, and `__VA_ARGS__`. */
+  /** The replacement of a function-like macro with its arguments, `#` making a string of one. */
   private substitute(macro: Macro, written: Token[][], name: string): Token[] {
     const params = macro.params as string[];
-    let args = written;
-    if (params.length === 1 && args.length === 0 && !macro.variadic) args = [[]];
-    if (macro.variadic) {
-      const named = args.slice(0, params.length);
-      const rest = args.slice(params.length);
-      const variadic: Token[] = rest.flatMap((arg, at) =>
-        at === 0 ? arg : [{ kind: 'punctuator', text: ',', space: false }, ...arg]
-      );
-      args = [...named, variadic];
-    }
-    const names = macro.variadic ? [...params, '__VA_ARGS__'] : params;
-    if (args.length !== names.length && !(macro.variadic && args.length >= params.length))
-      return this.fail(`マクロ ${name} の引数の数が合いません。`);
+    const args = params.length === 1 && written.length === 0 ? [[]] : written;
+    if (args.length !== params.length) return this.fail(`マクロ ${name} の引数の数が合いません。`);
     const argumentOf = (token: Token): Token[] | undefined => {
-      const index = token.kind === 'identifier' ? names.indexOf(token.text) : -1;
+      const index = token.kind === 'identifier' ? params.indexOf(token.text) : -1;
       return index < 0 ? undefined : (args[index] ?? []);
     };
     const body = macro.body;
@@ -484,37 +456,12 @@ class Preprocessor {
         index++;
         continue;
       }
-      if (token.text === '__VA_OPT__') return unsupported(this.row, 'マクロの __VA_OPT__');
       const arg = argumentOf(token);
       if (arg) {
-        const isPasted = body[index - 1]?.text === '##' || body[index + 1]?.text === '##';
-        if (token.text === '__VA_ARGS__' && body[index - 1]?.text === '##' && body[index - 2]?.text === ',')
-          return unsupported(this.row, ', ##__VA_ARGS__（GNU の拡張）');
-        // Pasting an empty argument needs placemarker tokens.
-        if (isPasted && arg.length === 0) return unsupported(this.row, `マクロ ${name} の空の引数との ## による連結`);
-        const replacement = isPasted ? arg : this.expand(arg);
-        result.push(...replacement.map((part, at) => ({ ...part, space: at === 0 ? token.space : part.space })));
+        result.push(...this.expand(arg).map((part, at) => ({ ...part, space: at === 0 ? token.space : part.space })));
         continue;
       }
       result.push(token);
-    }
-    return this.paste(result);
-  }
-
-  /** Joins the tokens around each `##` into one (C++20 [cpp.concat]). */
-  private paste(tokens: Token[]): Token[] {
-    const result: Token[] = [];
-    for (let index = 0; index < tokens.length; index++) {
-      if (tokens[index].text === '##' && result.length > 0 && tokens[index + 1]) {
-        const left = result.pop() as Token;
-        const joined = tokenize(left.text + tokens[index + 1].text);
-        if (joined.length !== 1)
-          return unsupported(this.row, `${left.text}${tokens[index + 1].text} のように1つの字句にならない ## の連結`);
-        result.push({ ...joined[0], space: left.space, hide: left.hide });
-        index++;
-        continue;
-      }
-      result.push(tokens[index]);
     }
     return result;
   }

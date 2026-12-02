@@ -561,13 +561,14 @@ test.each([
   });
 });
 
-test('rejects __VA_OPT__ in a macro', () => {
-  const program = `#include <cstdio>
-#define LOG(fmt, ...) std::printf(fmt __VA_OPT__(,) __VA_ARGS__)
-int main() { LOG("%d", 1); }`;
-  expect(executeProgram('cpp', program)).toMatchObject({
+test.each([
+  ['#define LOG(fmt, ...) std::printf(fmt __VA_OPT__(,) __VA_ARGS__)', 'LOG("%d", 1);'],
+  ['#define CAT(a, b) a##b', 'int CAT(x, y) = 1;'],
+  ['#if __has_include(<vector>)\n#endif', ''],
+])('rejects a narrowed preprocessor form: %s', (directives, body) => {
+  expect(executeProgram('cpp', `#include <cstdio>\n${directives}\nint main() { ${body} }`)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
   });
 });
 
