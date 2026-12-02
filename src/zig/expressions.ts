@@ -890,8 +890,9 @@ export abstract class ExpressionCompiler extends SemaBase {
     };
     if (zero) return { ...this.fixedResult(pointer, type.child, undefinedValue(type.child), span), place };
     const fact = staticResultOf(pointer);
+    // A place taken only for its address (as &p.*) loads nothing, so a constant pointee is folded only when read.
     const result =
-      type.isConst && isConstantData(fact?.value)
+      load && type.isConst && isConstantData(fact?.value)
         ? { ...this.derived(pointer, type.child, (value) => (value as Pointer).load()), span, place }
         : runtime(type.child, (frame) => evaluate(frame).load(), span, place);
     return this.validateComptimeLoad(this.comptimeVarRead(result, place), load);
