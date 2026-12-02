@@ -10656,7 +10656,17 @@ struct A;
 impl Level<{ -1 }, ENABLED> for A { fn level() -> i32 { -1 } }`
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '-1\n' });
-  for (const arg of ['(u8,)', "&'static u8", '[u8; 1]', '(N)', '((N))', 'grouped!()', 'inferred!()']) {
+  for (const arg of [
+    '(u8,)',
+    "&'static u8",
+    '[u8; 1]',
+    '(N)',
+    '((N))',
+    'grouped!()',
+    'inferred!()',
+    '(inferred!())',
+    '((inferred!()))',
+  ]) {
     const invalid = program.replace('{ -1 }', arg);
     expect(executeProgram('rust', invalid)).toMatchObject({
       kind: 'compileError',

@@ -833,7 +833,10 @@ export class Converter extends ExpressionConverter {
       }
       case 'tuple_type': {
         const elems = node.namedChildren.filter((child) => !isComment(child)).map((child) => this.type(child));
-        if (elems.length === 1 && !node.children.some((child) => child.type === ',')) return elems[0];
+        if (elems.length === 1 && !node.children.some((child) => child.type === ',')) {
+          const [inner] = elems;
+          return inner.kind === 'path' ? { ...inner, typeSyntax: true } : inner;
+        }
         return { kind: 'tuple', elems, span };
       }
       case 'unit_type': {
@@ -1000,16 +1003,9 @@ export class Converter extends ExpressionConverter {
         args.push({ kind: 'constArg', value: this.expr(child), span: this.span(child) });
         continue;
       }
-      args.push(this.typeArgument(child));
+      args.push(this.type(child));
     }
     return args;
-  }
-
-  private typeArgument(node: Node): TypeAst {
-    const arg = this.type(node);
-    if (arg.kind !== 'path' && arg.kind !== 'infer') return arg;
-    const typeSyntax = node.type === 'macro_invocation' || (node.type === 'tuple_type' && arg.kind === 'path');
-    return typeSyntax ? { ...arg, span: this.span(node), typeSyntax: true } : arg;
   }
 
   /** A path in an expression, whose segments may carry turbofish arguments (`Vec::<i32>::new`). */

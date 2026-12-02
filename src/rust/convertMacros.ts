@@ -151,11 +151,12 @@ export abstract class MacroConverter extends MacroScopeConverter {
   }
 
   protected userMacroType(node: Node): TypeAst {
-    return this.expandUserMacro(
+    const type = this.expandUserMacro(
       node,
       (code) => `type MacroExpansion = ${code};`,
       (root) => this.type(this.field(root.namedChildren.find((child) => child.type === 'type_item') as Node, 'type'))
     );
+    return type.kind === 'path' || type.kind === 'infer' ? { ...type, typeSyntax: true } : type;
   }
 
   protected userMacroPattern(node: Node): Pattern {
