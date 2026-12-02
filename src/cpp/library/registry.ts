@@ -214,13 +214,15 @@ export class Library {
     return this.files.get(name) as Box;
   }
 
-  /** The stream a `FILE*` reads from: standard input, or a file `fopen` opened to read. */
-  inputStream(pointer: Ptr, frame: Frame): StreamValue {
+  /**
+   * The stream a `FILE*` reads from: standard input, or a file `fopen` opened to read; undefined for standard output or
+   * error and a file opened only to write, from which a read gives `EOF`.
+   */
+  inputStream(pointer: Ptr, frame: Frame): StreamValue | undefined {
     if (pointer.isNull) throw new CppRuntimeError('nullAccess');
     if (pointer.store === this.files.get('stdin')) return frame.runtime.standardInput();
     const file = pointer.store instanceof Box ? pointer.store.value : undefined;
     if (file instanceof StreamValueClass && file.mode & OPEN_MODE.in) return file;
-    throw new CppRuntimeError('custom', '書き込み用に開いたファイルからは読めません。');
   }
 
   /**

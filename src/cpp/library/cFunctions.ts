@@ -439,6 +439,7 @@ function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, st
   add(
     native('fgets', [CHAR_POINTER, INT, streamType], CHAR_POINTER, ([target, size, file], { frame }) => {
       const stream = library.inputStream(file as Ptr, frame);
+      if (!stream) return NULL_PTR;
       const limit = asNumber(size) - 1;
       const buffer = target as Ptr;
       if (limit < 0 || stream.position >= stream.buffer.length) {
@@ -463,8 +464,9 @@ function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, st
   );
 }
 
-/** Reads what a `scanf` format describes from where a stream's reading continues. */
-function scanFrom(stream: StreamValue, frame: Frame, format: Ptr, args: unknown[]): number {
+/** Reads what a `scanf` format describes from where a stream's reading continues, or gives `EOF` (-1) for no stream. */
+function scanFrom(stream: StreamValue | undefined, frame: Frame, format: Ptr, args: unknown[]): number {
+  if (!stream) return -1;
   const input = stream.bufferArray.subarray(stream.position);
   const { count, consumed, reachedEnd } = scanFormat(frame, input, readCString(format, frame.runtime), args);
   stream.position += consumed;
@@ -472,8 +474,9 @@ function scanFrom(stream: StreamValue, frame: Frame, format: Ptr, args: unknown[
   return count;
 }
 
-/** Reads one byte of a stream as `getc` does, or `EOF` (-1) at its end. */
-function readByte(stream: StreamValue): number {
+/** Reads one byte of a stream as `getc` does, or `EOF` (-1) at its end or for no stream. */
+function readByte(stream: StreamValue | undefined): number {
+  if (!stream) return -1;
   if (stream.position >= stream.buffer.length) {
     stream.state |= IO_STATE.eofbit;
     return -1;
@@ -505,7 +508,7 @@ function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, str
   add(native('fclose', [streamType], INT, ([file]) => (fileOf(library, file).closeFile() ? 0 : -1)));
   add(
     native('feof', [streamType], INT, ([file], { frame }) =>
-      (writtenFileOf(file) ?? library.inputStream(file as Ptr, frame)).state & IO_STATE.eofbit ? 1 : 0
+      (library.inputStream(file as Ptr, frame)?.state ?? 0) & IO_STATE.eofbit ? 1 : 0
     )
   );
   add(native('ferror', [streamType], INT, () => 0));
@@ -520,12 +523,6 @@ function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, str
       }
     })
   );
-}
-
-/** The stream of a file `fopen` opened only to write, if the pointer points to one. */
-function writtenFileOf(pointer: unknown): StreamValue | undefined {
-  const file = pointer instanceof Ptr && pointer.store instanceof Box ? pointer.store.value : undefined;
-  return file instanceof StreamValue && !(file.mode & OPEN_MODE.in) ? file : undefined;
 }
 
 /** A C string the program wrote in UTF-8 bytes, such as a file's path. */
