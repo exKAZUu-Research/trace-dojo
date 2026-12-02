@@ -751,7 +751,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const viable = this.matchingOverloads(candidates, args, object, templateArgs, isFunctionPointer);
     const best = this.chooseOverload(description, viable, row);
     if (best) return best;
-    const iterator = candidates.every((candidate) => candidate.native)
+    const iterator = candidates.every((candidate) => candidate.native !== undefined || candidate.row < 0)
       ? args.find(({ type }) => type.kind === 'class' && !type.cls.library && this.isInputIteratorClass(type, row))
       : undefined;
     if (iterator)

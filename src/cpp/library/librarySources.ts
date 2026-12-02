@@ -1,4 +1,4 @@
-import { ALGORITHM } from './sources/algorithm';
+import { ALGORITHM, LIBRARY_ITERATOR_ALGORITHMS } from './sources/algorithm';
 import { ANY } from './sources/any';
 import { BIT } from './sources/bit';
 import { BITSET } from './sources/bitset';
@@ -13,6 +13,7 @@ import { FUNCTION } from './sources/functional';
 import { HASH } from './sources/hash';
 import { INITIALIZER_LIST } from './sources/initializerList';
 import { INVOKE } from './sources/invoke';
+import { ITERATOR_ADAPTORS } from './sources/iterator';
 import { MEMORY } from './sources/memory';
 import { NUMBERS } from './sources/numbers';
 import { OPTIONAL } from './sources/optional';
@@ -57,12 +58,14 @@ export const LIBRARY_SOURCES: readonly LibrarySource[] = [
   HASH,
   BIT,
   REVERSE_ITERATOR,
+  ITERATOR_ADAPTORS,
   SPAN,
   COMPLEX,
   FILESYSTEM,
   FORWARD_LIST,
   CONCEPTS,
   ALGORITHM,
+  LIBRARY_ITERATOR_ALGORITHMS,
 ];
 
 const SOURCES_BY_NAME = new Map<string, LibrarySource[]>();

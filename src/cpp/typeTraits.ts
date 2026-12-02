@@ -88,6 +88,7 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
     unqualified(type).kind === 'memberPointer' && unsupported(row, 'メンバへのポインタ型についての型特性'),
   // std::optional's exception specification of its move, which a container's reallocation reads.
   __is_nothrow_move_constructible: (_, [type]) => isNothrowMoveConstructible(unqualified(nonReference(type))),
+  __is_library_source_class: (_, [type]) => type.kind === 'class' && type.cls.isLibrarySource,
 };
 
 /** The builtins the library's code asks the compiler for a number with, by name. */

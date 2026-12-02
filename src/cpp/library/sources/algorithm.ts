@@ -1129,3 +1129,205 @@ constexpr T* midpoint(T* a, T* b) {
 }
 `,
 };
+
+/**
+ * The overloads of the natively defined algorithms for iterators of classes the library's C++ source defines (the
+ * stream, insert, and move iterators, and `std::reverse_iterator`), which the natives do not take.
+ */
+export const LIBRARY_ITERATOR_ALGORITHMS: LibrarySource = {
+  names: [
+    'copy',
+    'copy_if',
+    'transform',
+    'for_each',
+    'generate_n',
+    'find',
+    'find_if',
+    'find_if_not',
+    'all_of',
+    'any_of',
+    'none_of',
+    'count',
+    'count_if',
+    'equal',
+    'accumulate',
+    'inner_product',
+    'partial_sum',
+  ],
+  source: String.raw`
+template <class I>
+concept __library_iterator = __is_library_source_class(I);
+
+template <class I, class O>
+  requires __library_iterator<I> || __library_iterator<O>
+constexpr O copy(I first, I last, O out) {
+  for (; first != last; ++first, (void)++out) *out = *first;
+  return out;
+}
+template <class I, class O, class P>
+  requires __library_iterator<I> || __library_iterator<O>
+constexpr O copy_if(I first, I last, O out, P pred) {
+  for (; first != last; ++first) {
+    if (pred(*first)) {
+      *out = *first;
+      ++out;
+    }
+  }
+  return out;
+}
+template <class I, class O, class F>
+  requires __library_iterator<I> || __library_iterator<O>
+constexpr O transform(I first, I last, O out, F f) {
+  for (; first != last; ++first, (void)++out) *out = f(*first);
+  return out;
+}
+template <class I1, class I2, class O, class F>
+  requires __library_iterator<I1> || __library_iterator<I2> || __library_iterator<O>
+constexpr O transform(I1 first1, I1 last1, I2 first2, O out, F f) {
+  for (; first1 != last1; ++first1, (void)++first2, (void)++out) *out = f(*first1, *first2);
+  return out;
+}
+template <class I, class F>
+  requires __library_iterator<I>
+constexpr F for_each(I first, I last, F f) {
+  for (; first != last; ++first) f(*first);
+  return f;
+}
+template <class O, class N, class G>
+  requires __library_iterator<O>
+constexpr O generate_n(O out, N n, G g) {
+  for (; n > 0; ++out, (void)--n) *out = g();
+  return out;
+}
+
+template <class I, class T>
+  requires __library_iterator<I>
+constexpr I find(I first, I last, const T& value) {
+  for (; first != last; ++first)
+    if (*first == value) break;
+  return first;
+}
+template <class I, class P>
+  requires __library_iterator<I>
+constexpr I find_if(I first, I last, P pred) {
+  for (; first != last; ++first)
+    if (pred(*first)) break;
+  return first;
+}
+template <class I, class P>
+  requires __library_iterator<I>
+constexpr I find_if_not(I first, I last, P pred) {
+  for (; first != last; ++first)
+    if (!pred(*first)) break;
+  return first;
+}
+template <class I, class P>
+  requires __library_iterator<I>
+constexpr bool all_of(I first, I last, P pred) {
+  return find_if_not(first, last, pred) == last;
+}
+template <class I, class P>
+  requires __library_iterator<I>
+constexpr bool any_of(I first, I last, P pred) {
+  return find_if(first, last, pred) != last;
+}
+template <class I, class P>
+  requires __library_iterator<I>
+constexpr bool none_of(I first, I last, P pred) {
+  return find_if(first, last, pred) == last;
+}
+template <class I, class T>
+  requires __library_iterator<I>
+constexpr long count(I first, I last, const T& value) {
+  long n = 0;
+  for (; first != last; ++first)
+    if (*first == value) ++n;
+  return n;
+}
+template <class I, class P>
+  requires __library_iterator<I>
+constexpr long count_if(I first, I last, P pred) {
+  long n = 0;
+  for (; first != last; ++first)
+    if (pred(*first)) ++n;
+  return n;
+}
+template <class I1, class I2, class P>
+  requires __library_iterator<I1> || __library_iterator<I2>
+constexpr bool equal(I1 first1, I1 last1, I2 first2, P pred) {
+  for (; first1 != last1; ++first1, (void)++first2)
+    if (!pred(*first1, *first2)) return false;
+  return true;
+}
+template <class I1, class I2>
+  requires __library_iterator<I1> || __library_iterator<I2>
+constexpr bool equal(I1 first1, I1 last1, I2 first2) {
+  for (; first1 != last1; ++first1, (void)++first2)
+    if (!(*first1 == *first2)) return false;
+  return true;
+}
+template <class I1, class I2, class P>
+  requires __library_iterator<I1> || __library_iterator<I2>
+constexpr bool equal(I1 first1, I1 last1, I2 first2, I2 last2, P pred) {
+  for (; first1 != last1 && first2 != last2; ++first1, (void)++first2)
+    if (!pred(*first1, *first2)) return false;
+  return first1 == last1 && first2 == last2;
+}
+template <class I1, class I2>
+  requires __library_iterator<I1> || __library_iterator<I2>
+constexpr bool equal(I1 first1, I1 last1, I2 first2, I2 last2) {
+  for (; first1 != last1 && first2 != last2; ++first1, (void)++first2)
+    if (!(*first1 == *first2)) return false;
+  return first1 == last1 && first2 == last2;
+}
+
+template <class I, class T>
+  requires __library_iterator<I>
+constexpr T accumulate(I first, I last, T init) {
+  for (; first != last; ++first) init = std::move(init) + *first;
+  return init;
+}
+template <class I, class T, class Op>
+  requires __library_iterator<I>
+constexpr T accumulate(I first, I last, T init, Op op) {
+  for (; first != last; ++first) init = op(std::move(init), *first);
+  return init;
+}
+template <class I1, class I2, class T>
+  requires __library_iterator<I1> || __library_iterator<I2>
+constexpr T inner_product(I1 first1, I1 last1, I2 first2, T init) {
+  for (; first1 != last1; ++first1, (void)++first2) init = std::move(init) + *first1 * *first2;
+  return init;
+}
+template <class I1, class I2, class T, class Add, class Multiply>
+  requires __library_iterator<I1> || __library_iterator<I2>
+constexpr T inner_product(I1 first1, I1 last1, I2 first2, T init, Add add, Multiply multiply) {
+  for (; first1 != last1; ++first1, (void)++first2) init = add(std::move(init), multiply(*first1, *first2));
+  return init;
+}
+template <class I, class O>
+  requires __library_iterator<I> || __library_iterator<O>
+constexpr O partial_sum(I first, I last, O out) {
+  if (first == last) return out;
+  auto sum = *first;
+  *out = sum;
+  for (++first, (void)++out; first != last; ++first, (void)++out) {
+    sum = std::move(sum) + *first;
+    *out = sum;
+  }
+  return out;
+}
+template <class I, class O, class Op>
+  requires __library_iterator<I> || __library_iterator<O>
+constexpr O partial_sum(I first, I last, O out, Op op) {
+  if (first == last) return out;
+  auto sum = *first;
+  *out = sum;
+  for (++first, (void)++out; first != last; ++first, (void)++out) {
+    sum = op(std::move(sum), *first);
+    *out = sum;
+  }
+  return out;
+}
+`,
+};
