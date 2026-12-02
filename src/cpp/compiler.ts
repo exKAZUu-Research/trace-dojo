@@ -1436,6 +1436,7 @@ export class Compiler extends CoroutineCompiler {
         if (type.kind !== 'class' || !cls.isDerivedFrom(type.cls))
           return this.error(node.row, `${typeName(type)} は ${cls.name} の親クラスではありません。`);
         const methods = memberOperators(type.cls, name);
+        this.checkUsingAccess(cls, type.cls, methods, node.row, name);
         cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...methods]);
       }
       return;
@@ -1461,13 +1462,25 @@ export class Compiler extends CoroutineCompiler {
       entity.kind !== 'type'
     )
       return this.error(node.row, `${target.text} はメンバではありません。`);
-    // A using-declaration names only members its class may access (C++20 [namespace.udecl]p19), named through the
-    // base it names, whatever the class's other using-declarations of the name record.
     const members = entity.kind === 'functions' ? entity.functions : entity.kind === 'type' ? [] : [entity.field];
-    if (members.length > 0) this.checkBaseConversion(cls, base, node.row);
-    for (const member of members) this.checkAccess(member.access, member.owner ?? base, base, node.row, name);
+    this.checkUsingAccess(cls, base, members, node.row, name);
     if (entity.kind !== 'type') cls.usingAccess.set(name, access);
     if (entity.kind === 'functions') cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...entity.functions]);
+  }
+
+  /**
+   * Stops at a using-declaration naming a member its class may not access (C++20 [namespace.udecl]p19): each member
+   * is named through the base the declaration names, whatever the class's other using-declarations of the name record.
+   */
+  private checkUsingAccess(
+    cls: ClassInfo,
+    base: ClassInfo,
+    members: readonly { access: Access; owner?: ClassInfo }[],
+    row: number,
+    name: string
+  ): void {
+    if (members.length > 0) this.checkBaseConversion(cls, base, row);
+    for (const member of members) this.checkAccess(member.access, member.owner ?? base, base, row, name);
   }
 
   /** A constructor of a class that a base's constructor gives it, which constructs the base with its arguments. */
