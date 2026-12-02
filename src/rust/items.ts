@@ -37,7 +37,7 @@ import { checkVariantNames, defaultVariant, discriminants, importedVariant } fro
 import { argumentFor, deferDefault, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
 import { checkImplMethods, checkImplSafety, checkStdTraitImpl, resolveReceiver } from './implChecks';
 import { Unifier } from './infer';
-import { checkAssocTypeLifetimes } from './lifetimeElision';
+import { checkAssocTypeLifetimes, writtenAdtLifetimeCount } from './lifetimeElision';
 import { reprFlags } from './reprFlags';
 import {
   BUILTIN_ENUMS,
@@ -1523,6 +1523,12 @@ export function lowerAliasPath(
 
 function lowerAdtPath(path: PathAst, def: AdtDef, written: Type[], scope: TypeScope): Type {
   const last = path.segments.at(-1)!;
+  if (!scope.module.isStd && last.lifetimes?.length) {
+    const expected = writtenAdtLifetimeCount(def);
+    if (last.lifetimes.length !== expected) {
+      compileError(path.span, `${def.name} には、ライフタイムを ${expected} 個書いてください（E0107）。`);
+    }
+  }
   const args = withDefaultArgs(def, written);
   if (args.length !== def.params.length) {
     if (args.length === 0 && scope.inferOmittedArgs)

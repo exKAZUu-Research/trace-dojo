@@ -11724,30 +11724,33 @@ test('stored standard wrappers use their public Rust lifetime arity', () => {
     }`
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'declared\n' });
-  for (const declaration of [
-    "struct Stored<'a> { scope: Scope<'a> }",
-    'struct Stored { input: StdinLock }',
-    "struct Stored<'a> { builder: DebugList<'a> }",
+  for (const [declaration, code] of [
+    ["struct Stored<'a> { scope: Scope<'a> }", 'E0107'],
+    ['struct Stored { input: StdinLock }', 'E0106'],
+    ["struct Stored<'a> { builder: DebugList<'a> }", 'E0107'],
   ]) {
     expect(executeProgram('rust', rustMain('', `${imports} ${declaration}`))).toMatchObject({
       kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(code) })],
     });
   }
 });
 
 test('written standard lifetimes participate in callback elision', () => {
-  const imports = 'use std::{fmt::Formatter, io::{StderrLock, StdinLock, StdoutLock}};';
-  for (const type of [
-    'fn() -> StdinLock',
-    'fn() -> StderrLock',
-    "fn() -> Formatter<'_>",
-    'Box<dyn Fn() -> StdoutLock>',
-    'fn(&str, StdinLock) -> &str',
+  const imports = 'use std::{fmt::Formatter, io::{StderrLock, StdinLock, StdoutLock}, thread::Scope};';
+  for (const [type, code] of [
+    ['fn() -> StdinLock', 'E0106'],
+    ['fn() -> StderrLock', 'E0106'],
+    ["fn() -> Formatter<'_>", 'E0106'],
+    ['Box<dyn Fn() -> StdoutLock>', 'E0106'],
+    ['fn(&str, StdinLock) -> &str', 'E0106'],
+    ["fn(&str) -> Scope<'static>", 'E0107'],
+    ["fn(Scope<'static>)", 'E0107'],
+    ["Box<dyn Fn() -> StdinLock<'static, 'static>>", 'E0107'],
   ]) {
     expect(executeProgram('rust', rustMain('', `${imports} struct Holder { callback: ${type} }`))).toMatchObject({
       kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(code) })],
     });
   }
   const program = rustMain(
@@ -11756,6 +11759,7 @@ test('written standard lifetimes participate in callback elision', () => {
     struct Holder {
         factory: fn() -> StdinLock<'static>,
         one_input: fn(&str) -> StderrLock,
+        explicit_scope: fn(Scope<'static, 'static>),
         lock_input: fn(StdoutLock) -> &str,
     }`
   );

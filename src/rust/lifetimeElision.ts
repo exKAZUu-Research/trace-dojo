@@ -249,7 +249,7 @@ function checkAdtLifetimes(t: Extract<Type, { kind: 'adt' }>, span: Span, declar
   for (const lifetime of lifetimes) checkFieldLifetime(lifetime, span, declared, what);
 }
 
-function writtenAdtLifetimeCount(def: AdtDef): number {
+export function writtenAdtLifetimeCount(def: AdtDef): number {
   const module = def.module as Module | undefined;
   const publicCount = module?.isStd ? STD_WRITTEN_LIFETIMES[`${module.path}::${def.name}`] : undefined;
   return publicCount ?? def.lifetimeParams?.length ?? 0;
