@@ -5,16 +5,36 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { File } from './ast';
 import { Converter } from './convert';
+import { decodeStringLiteral } from './literals';
 
 const parser = await loadParser('@willbooster/tree-sitter-go/tree-sitter-go.wasm');
 
 /** Parses a source file, throwing a `CompileError` for invalid or unsupported syntax. */
 export function parseGo(source: string): File {
-  return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => {
-    const newlineErrors = findMisplacedNewlines(root);
-    if (newlineErrors.length > 0) throw new CompileError(newlineErrors);
-    return new Converter().convertFile(root);
-  });
+  return parseSource(
+    parser,
+    source,
+    MISSING_TOKEN_NAMES,
+    (root) => {
+      const newlineErrors = findMisplacedNewlines(root);
+      if (newlineErrors.length > 0) throw new CompileError(newlineErrors);
+      return new Converter().convertFile(root);
+    },
+    { locateErrors: stringEscapeErrors }
+  );
+}
+
+function stringEscapeErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  if (errors.length === 0) return errors;
+  let node: Node | undefined = root;
+  while (node && !node.isError) node = node.children.find((child) => child.hasError);
+  if (!node || node.startPosition.row !== errors[0].row) return errors;
+  const text = node.text;
+  if (text.includes('\\') && /^"(?:[^"\\\r\n]|\\[^\r\n])*"$/.test(text)) {
+    const row = node.startPosition.row;
+    decodeStringLiteral(text, (message) => new CompileError([{ row, message }]));
+  }
+  return errors;
 }
 
 const MISSING_TOKEN_NAMES = {
