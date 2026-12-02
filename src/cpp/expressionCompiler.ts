@@ -492,24 +492,28 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         row,
         `リテラル演算子 operator""${suffix} は宣言されていません（using namespace std::literals; を書くと使えます）。`
       );
-    if (suffix === 's' && literal.type !== 'number_literal') {
-      const value = this.compileExpression(literal);
-      const length = (value.type as Extract<Type, { kind: 'array' }>).length ?? 1;
-      const { stringClass } = this.library;
-      const pointer = this.rvalue(value);
-      return this.constructObject(stringClass, [pointer, constantExpr(SIZE_T, BigInt(length - 1), row)], row, false);
-    }
+    if (suffix === 's' && literal.type !== 'number_literal')
+      return this.constructObject(
+        this.library.stringClass,
+        this.narrowStringArguments(suffix, literal, row),
+        row,
+        false
+      );
     if (['h', 'min', 's', 'ms', 'us', 'ns', 'y', 'd'].includes(suffix))
       return this.unsupported(row, '<chrono> の時間のリテラル');
     if (['i', 'if', 'il'].includes(suffix)) return this.imaginaryLiteral(suffix, literal, row);
     const view = suffix === 'sv' && literal.type !== 'number_literal' ? this.findStdName('string_view') : undefined;
-    if (view?.kind === 'class') {
-      const value = this.compileExpression(literal);
-      const length = (value.type as Extract<Type, { kind: 'array' }>).length ?? 1;
-      const args = [this.rvalue(value), constantExpr(SIZE_T, BigInt(length - 1), row)];
-      return this.constructObject(view.cls, args, row, false);
-    }
+    if (view?.kind === 'class')
+      return this.constructObject(view.cls, this.narrowStringArguments(suffix, literal, row), row, false);
     return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
+  }
+
+  /** The pointer and length of a string literal without an encoding prefix, which `"abc"s` and `"abc"sv` take. */
+  private narrowStringArguments(suffix: string, literal: Syntax, row: number): Expr[] {
+    const value = this.compileExpression(literal);
+    const { of, length = 1 } = value.type as Extract<Type, { kind: 'array' }>;
+    if (!sameType(unqualified(of), CHAR)) return this.unsupported(row, `ワイド文字列などのリテラル（L"..."${suffix}）`);
+    return [this.rvalue(value), constantExpr(SIZE_T, BigInt(length - 1), row)];
   }
 
   // Names -----------------------------------------------------------------------------------------------------------
