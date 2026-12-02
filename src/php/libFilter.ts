@@ -5,6 +5,7 @@ import { lower, untilNul } from './bytes';
 import { callCallback, checkCallable } from './callables';
 import { numericValue, valueName } from './conversions';
 import { throwError, warn } from './errors';
+import { htmlCharset } from './htmlCharset';
 import { escapeHtml } from './htmlEntities';
 import { isCtypeAlpha } from './libLocale';
 import { patternMatches } from './libRegex';
@@ -844,7 +845,9 @@ function sanitizeSpecialChars(text: string, flags: number): Value {
 }
 
 function sanitizeFullSpecialChars(text: string, flags: number): Value {
-  return escapeHtml(text, flags & NO_ENCODE_QUOTES ? 0n : 3n, true, false);
+  const charset = htmlCharset('', 'filter_var');
+  if (charset !== 'utf8' && charset !== 'latin1') throw new UnsupportedFeatureError('HTML の文字コード（filter_var）');
+  return escapeHtml(text, flags & NO_ENCODE_QUOTES ? 0n : 3n, true, false, charset === 'latin1');
 }
 
 function unsafeRaw(text: string, flags: number): Value {

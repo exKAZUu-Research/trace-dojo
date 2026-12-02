@@ -7,6 +7,7 @@ import { byteMembership, literalMatches, spendScan } from './byteSearch';
 import { callStack } from './calls';
 import { debugType, valueName } from './conversions';
 import { deprecated, throwError, warn } from './errors';
+import { htmlCharset } from './htmlCharset';
 import { decodeHtml, escapeHtml, nextChar, translationTable } from './htmlEntities';
 import { ctypeUpper, isCtypeAlpha, isCtypeSpace, isUtf8Ctype } from './libLocale';
 import { writeToStream } from './libStream';
@@ -785,7 +786,7 @@ defineFunction(
 );
 
 function htmlEncoding(value: Value): boolean {
-  const name = (value === undefined || value === null ? '' : s(value)) || rt().iniSettings.get('default_charset') || '';
+  const name = value === undefined || value === null ? '' : s(value);
   const charset = htmlCharset(name, callStack.at(-1)?.name ?? 'htmlentities');
   if (charset !== 'utf8' && charset !== 'latin1') throw new UnsupportedFeatureError(`HTML の文字コード（${name}）`);
   return charset === 'latin1';
@@ -799,7 +800,7 @@ defineFunction(
   'get_html_translation_table(int $table = HTML_SPECIALCHARS, int $flags = ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401, string $encoding = "UTF-8"): array',
   ({ args }) => {
     const flags = entityFlags(args[1]);
-    const charset = htmlCharset(args[2] === undefined ? '' : s(args[2]));
+    const charset = htmlCharset(args[2] === undefined ? '' : s(args[2]), 'get_html_translation_table');
     const all = args[0] !== undefined && args[0] !== 0n && charset !== 'multibyte';
     if (all && (flags & 48n) === 48n)
       throw new UnsupportedFeatureError('HTML5 の文字実体参照の一覧（get_html_translation_table）');
@@ -810,28 +811,6 @@ defineFunction(
     return array;
   }
 );
-
-const HTML_CHARSETS =
-  'ISO-8859-1 ISO8859-1 ISO-8859-15 ISO8859-15 utf-8 cp1252 Windows-1252 1252 BIG5 950 GB2312 936 BIG5-HKSCS Shift_JIS SJIS 932 SJIS-win CP932 EUCJP EUC-JP eucJP-win KOI8-R koi8-ru koi8r cp1251 Windows-1251 win-1251 iso8859-5 iso-8859-5 cp866 866 ibm866 MacRoman'.split(
-    ' '
-  );
-
-/** How htmlspecialchars' determine_charset classifies an encoding name for the tables this grader provides. */
-function htmlCharset(
-  name: string,
-  functionName = 'get_html_translation_table'
-): 'utf8' | 'latin1' | 'multibyte' | 'other' {
-  if (name === '') return 'utf8';
-  const known = HTML_CHARSETS.find((candidate) => lower(candidate) === lower(name));
-  if (known === undefined) {
-    warn(`${functionName}(): Charset "${name}" is not supported, assuming UTF-8`);
-    return 'utf8';
-  }
-  // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- PHP names the charset `utf-8`.
-  if (known === 'utf-8') return 'utf8';
-  if (/^ISO-?8859-1$/.test(known)) return 'latin1';
-  return /^(BIG5|950|GB2312|936|Shift_JIS|SJIS|932|CP932|EUC-?JP|eucJP-win)/.test(known) ? 'multibyte' : 'other';
-}
 
 defineFunction('strip_tags(string $string, array|string|null $allowed_tags = null): string', ({ args }) =>
   stripTags(s(args[0]), allowedTags(args[1] ?? null))
