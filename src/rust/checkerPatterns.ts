@@ -148,7 +148,7 @@ function checkPatternPart(c: Checker, pattern: Pattern, type: Type, mode: LocalV
       return;
     }
     case 'or': {
-      orPattern(c, pattern, type, mode);
+      orPattern(c, pattern, type, mode, inherited);
       return;
     }
     case 'range': {
@@ -295,7 +295,7 @@ function bindingPattern(
   const byRef = pattern.byRef && ref(type, pattern.byRef === 'refMut');
   const localType = byRef ?? (mode === 'move' ? type : ref(t, mode === 'refMut'));
   c.annotations.bindings.set(pattern, bindPatternLocal(c, pattern, localType, mode));
-  if (pattern.sub && pattern.sub.kind !== 'rest') checkPatternPart(c, pattern.sub, type, mode);
+  if (pattern.sub && pattern.sub.kind !== 'rest') checkPatternPart(c, pattern.sub, type, mode, inherited);
 }
 
 function bindPatternLocal(
@@ -468,14 +468,20 @@ function checkReferenceBindings(c: Checker, pattern: Extract<Pattern, { kind: 'r
   }
 }
 
-function orPattern(c: Checker, pattern: Extract<Pattern, { kind: 'or' }>, type: Type, mode: LocalVar['mode']): void {
+function orPattern(
+  c: Checker,
+  pattern: Extract<Pattern, { kind: 'or' }>,
+  type: Type,
+  mode: LocalVar['mode'],
+  inherited: boolean
+): void {
   const outer = c.orBindings;
   const bindings = outer ?? new Map<string, LocalVar>();
   let expected: Set<string> | undefined;
   c.orBindings = bindings;
   try {
     for (const alternative of pattern.alternatives) {
-      checkPatternPart(c, alternative, type, mode);
+      checkPatternPart(c, alternative, type, mode, inherited);
       const locals = patternBindings(alternative, c.annotations);
       const names = new Set(locals.map((local) => local.name));
       if (expected) {

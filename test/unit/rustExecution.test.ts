@@ -4531,6 +4531,26 @@ test('exhaustive array field patterns use the instantiated const argument', () =
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
+test('or and at patterns preserve the inherited reference binding mode', () => {
+  for (const pattern of ['Some(ref value | ref value)', 'Some(whole @ ref part)', 'Some(whole @ &part)']) {
+    const input = pattern.endsWith('&part)') ? '&Some(&1)' : '&Some(1)';
+    const program = rustMain(`if let ${pattern} = ${input} {}`);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({ message: expect.stringMatching(/参照(?:を分解する|に合わせた)パターン/) }),
+      ],
+    });
+  }
+
+  const program = rustMain(`if let Some(whole @ (part | part)) = &Some(7) {
+    let _: &i32 = whole;
+    let _: &i32 = part;
+    println!("{} {}", whole, part);
+  }`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 7\n' });
+});
+
 test('fixed array patterns can move disjoint elements and rests', () => {
   const initialization = 'let items = [String::from("a"), String::from("b"), String::from("c")];';
   const program = rustMain(`${initialization}
