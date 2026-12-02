@@ -956,6 +956,11 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     if (!target || target.isConst)
       return this.error(expression.args[0], `${name} の書き込み先には、変更できる配列やスライスを指定してください。`);
     if (!from) return this.error(expression.args[1], `${name} の読み込み元には、配列やスライスを指定してください。`);
+    if (target.isUnbounded && from.isUnbounded)
+      return this.error(
+        expression,
+        `${name} の書き込み先と読み込み元の少なくとも一方には、長さのある配列やスライスを指定してください。`
+      );
     if (!inMemoryCoercible(from.child, target.child)) this.error(expression, `${name} の要素の型が一致しません。`);
     this.resolveStorage(target.child, expression);
     const cost = transferCost(target.child);
@@ -971,8 +976,10 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         conditionalExit: right.conditionalExit,
       },
       (frame, valuesOf) => {
-        const out = target.view(valuesOf[0]);
-        const input = from.view(valuesOf[1]);
+        const out = target.isUnbounded
+          ? target.view(valuesOf[0], from.view(valuesOf[1]).length)
+          : target.view(valuesOf[0]);
+        const input = from.view(valuesOf[1], out.length);
         if (out.length !== input.length) panic(PANIC.memcpyLengths);
         if (out.length === 0n || sizeOf(target.child) === 0) return;
         if (
@@ -1006,6 +1013,8 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     const target = elementAccessor(destination.type);
     if (!target || target.isConst)
       return this.error(expression.args[0], '@memset の書き込み先には、変更できる配列やスライスを指定してください。');
+    if (target.isUnbounded)
+      return this.error(expression.args[0], '@memset の書き込み先には、長さのある配列やスライスを指定してください。');
     if (sizeOf(target.child) !== 0) this.checkMemoryOperand(destination, expression);
     const input = expression.args[1];
     const right = this.collectOperandExits(() => this.compileValueOperand(input, target.child), left.conditionalExit);
@@ -1064,7 +1073,12 @@ function elementAccessor(type: Type):
   | {
       child: Type;
       isConst: boolean;
-      view: (value: Value) => { slots: { slots: Value[] }; start: number; length: bigint; isBacked: boolean };
+      /** Whether the operand has no length of its own, as a many-item pointer, so `view` takes the other's. */
+      isUnbounded?: boolean;
+      view: (
+        value: Value,
+        length?: bigint
+      ) => { slots: { slots: Value[] }; start: number; length: bigint; isBacked: boolean };
     }
   | undefined {
   if (type.kind === 'pointer' && type.size === 'slice') {
@@ -1090,6 +1104,23 @@ function elementAccessor(type: Type):
       view: (value) => {
         const array = arrayPointerView(value as Pointer, arrayType, sizeOf(arrayType.child));
         return { slots: array, start: array.offset, length: array.lengthValue, isBacked: true };
+      },
+    };
+  }
+  if (type.kind === 'pointer' && (type.size === 'many' || type.size === 'c')) {
+    return {
+      child: type.child,
+      isConst: type.isConst,
+      isUnbounded: true,
+      view: (value, length = 0n) => {
+        if (!(value instanceof Pointer)) throw new MemoryFault();
+        const slice = new Slice(value.target, value.index, length);
+        return {
+          slots: value.target,
+          start: value.index,
+          length,
+          isBacked: slice.hasBackingRange(0, slice.length),
+        };
       },
     };
   }
