@@ -1,5 +1,5 @@
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
-import type { IndentationError, LogicalLine } from './indentation';
+import { type IndentationError, lastRow, type LogicalLine } from './indentation';
 
 /**
  * Completes unfinished headers and try suites to distinguish their missing colon or handler from earlier errors.
@@ -27,7 +27,7 @@ export function findFirstSyntaxError(
   const needsHandler = pendingTries.length > 0 && !last.opensBlock;
   if (!indentationError && !needsHandler) return undefined;
   const errors = syntaxErrorsOf(codeBefore(source, lines, before));
-  if (!indentationError) return missingHandler(last.endRow, errors);
+  if (!indentationError) return missingHandler(lastRow(source), errors);
   // An error found only in the completion is one of the last line.
   for (const error of errors) error.row = Math.min(error.row, last.endRow);
   return errors.length > 0 ? errors : undefined;

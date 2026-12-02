@@ -72,8 +72,8 @@ function indentError(
 const TAB_MESSAGE = '字下げ（インデント）に、タブとスペースが紛らわしく混ざっています。';
 
 /** The row CPython reports for the end of the source: the last line, which a final line break does not start. */
-function lastRow(source: string): number {
-  return Math.max(0, source.replace(/\r?\n$/, '').split('\n').length - 1);
+export function lastRow(source: string): number {
+  return Math.max(0, source.replace(/(?:\r\n|[\r\n])$/, '').split(/\r\n|[\r\n]/).length - 1);
 }
 
 function expectedBlock(opener: LogicalLine): string {
