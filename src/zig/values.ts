@@ -151,6 +151,10 @@ export function markConstantStorage(storage: Slots, type?: Type): void {
   for (const value of storage.slots) markConstantValue(value, child);
 }
 
+export function isConstantStorage(storage: Slots): boolean {
+  return immutableStorage.has(storage.slots);
+}
+
 /** A view over part of other storage, which is read-only where any storage it is derived from is. */
 export function derivedView(view: Slots, ...sources: readonly Slots[]): Slots {
   if (sources.some((source) => immutableStorage.has(source.slots))) immutableStorage.add(view.slots);
