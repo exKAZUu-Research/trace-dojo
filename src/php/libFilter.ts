@@ -813,13 +813,7 @@ function strip(text: string, flags: number): string {
 
 /** Writes the bytes `encodes` selects as decimal numeric character references. */
 function encodeHtml(text: string, encodes: (code: number) => boolean): string {
-  let result = '';
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    result += encodes(code) ? `&#${code};` : text[index];
-  }
-  rt().ensureStringFits(result.length);
-  return result;
+  return mapBytes(text, (char, code) => (encodes(code) ? `&#${code};` : char));
 }
 
 function sanitizeString(text: string, flags: number): Value {
@@ -837,12 +831,9 @@ function sanitizeString(text: string, flags: number): Value {
 }
 
 function sanitizeEncoded(text: string, flags: number): Value {
-  const result = strip(text, flags).replaceAll(
-    /[^\w.-]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
+  return mapBytes(strip(text, flags), (char, code) =>
+    /[\w.-]/.test(char) ? char : `%${code.toString(16).toUpperCase().padStart(2, '0')}`
   );
-  rt().ensureStringFits(result.length);
-  return result;
 }
 
 function sanitizeSpecialChars(text: string, flags: number): Value {
@@ -853,9 +844,7 @@ function sanitizeSpecialChars(text: string, flags: number): Value {
 }
 
 function sanitizeFullSpecialChars(text: string, flags: number): Value {
-  const result = escapeHtml(text, flags & NO_ENCODE_QUOTES ? 0n : 3n, true, false);
-  rt().ensureStringFits(result.length);
-  return result;
+  return escapeHtml(text, flags & NO_ENCODE_QUOTES ? 0n : 3n, true, false);
 }
 
 function unsafeRaw(text: string, flags: number): Value {
@@ -920,7 +909,21 @@ const FILTERS: FilterEntry[] = [
   {
     name: 'add_slashes',
     id: 0x2_0bn,
-    run: (text) => text.replaceAll(/["'\\\0]/g, (match) => (match === '\0' ? String.raw`\0` : `\\${match}`)),
+    run: (text) =>
+      mapBytes(text, (char) => (char === '\0' ? String.raw`\0` : /["'\\]/.test(char) ? `\\${char}` : char)),
   },
   { name: 'callback', id: FILTER_CALLBACK, run: callback },
 ];
+
+function mapBytes(text: string, encode: (char: string, code: number) => string): string {
+  let result = '';
+  const runtime = rt();
+  for (let index = 0; index < text.length; index++) {
+    const part = encode(text[index], text.charCodeAt(index));
+    const length = result.length + part.length;
+    runtime.ensureStringFits(length);
+    if (length >> 6 !== result.length >> 6) runtime.spend((length >> 6) - (result.length >> 6));
+    result += part;
+  }
+  return result;
+}
