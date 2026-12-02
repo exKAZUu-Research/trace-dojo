@@ -1,4 +1,3 @@
-import { runtimeClassOf } from '../dispatch';
 import { stringHash } from '../format';
 import type { ClassSymbol } from '../symbols';
 import { KObject, NULL, type Value } from '../values';
@@ -94,11 +93,6 @@ defineNativeProperty(
   'kotlin.reflect.KClass.qualifiedName',
   (_frame, receiver) => qualifiedName(referenceOf(receiver)) ?? NULL
 );
-defineNative('kotlin.reflect.KClass.isInstance(Any?)', (_frame, receiver, [value]) => {
-  const reference = referenceOf(receiver);
-  if (value === NULL || 'nothing' in reference) return false;
-  return runtimeClassOf(value).isSubclassOf(reference.cls);
-});
 defineNative('kotlin.reflect.KClass.equals(Any?)', (_frame, receiver, [other]) => {
   if (!(other instanceof KObject) || other.cls !== libraryClass('kotlin.reflect.KClass')) return false;
   return isSameReference(referenceOf(receiver), referenceOf(other));

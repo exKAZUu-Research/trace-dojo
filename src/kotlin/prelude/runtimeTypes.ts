@@ -397,7 +397,6 @@ internal class MutablePropertyReference1<T, V>(override val name: String, privat
 external class KClass<T : Any> : KClassifier {
     external val simpleName: String?
     external val qualifiedName: String?
-    external fun isInstance(value: Any?): Boolean
     external override fun equals(other: Any?): Boolean
     external override fun hashCode(): Int
     external override fun toString(): String
