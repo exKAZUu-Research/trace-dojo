@@ -11622,6 +11622,19 @@ test('ordered collection constructors accept native wrappers with unmodeled inli
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0 0 0\n' });
 });
 
+test('empty and singleton sorts need no inline layout for their elements', () => {
+  const program = rustMain(
+    `let mut empty = Vec::<Metadata>::new();
+    empty.sort_by(|_, _| unreachable!());
+    let empty_entries: [(i32, Metadata); 0] = [];
+    let empty_map = BTreeMap::from(empty_entries);
+    let singleton = BTreeMap::from([(1, OpenOptions::new())]);
+    println!("{} {} {}", empty.len(), empty_map.len(), singleton.len());`,
+    'use std::{collections::BTreeMap, fs::{Metadata, OpenOptions}};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0 1\n' });
+});
+
 test('opaque I/O wrappers reject collection capacity that needs their inline layout', () => {
   for (const type of ['std::fs::OpenOptions', 'std::fs::Metadata', 'std::io::Error']) {
     const program = rustMain(`println!("{}", Vec::<${type}>::new().capacity());`);

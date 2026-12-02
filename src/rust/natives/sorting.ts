@@ -16,6 +16,7 @@ export function sortSlice(
   elementType = ctx.typeArgs[0]
 ): void {
   const items = sliceItems(slice);
+  if (items.length < 2) return;
   const sort = stable ? stableSort : unstableSort;
   const layout = sortElement(ctx, elementType);
   // The sort keeps elements in buffers of its own while it overwrites the array, so a copy holds them all throughout.
