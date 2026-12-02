@@ -181,19 +181,30 @@ function voidCastError(root: Node, rewrites: Rewrite[], discarded: Map<number, n
   return rewrites.length > 0 ? { row: 0, message: 'syntax error' } : undefined;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Walks the expression lists of both for clauses.
 function voidDiscardStarts(root: Node): Set<number> {
   const starts = new Set(root.descendantsOfType('expression_statement').map((node) => node.startIndex));
   for (const loop of root.descendantsOfType('for_statement')) {
-    for (const field of ['initialize', 'update']) {
+    for (const field of ['initialize', 'condition', 'update']) {
       const part = loop.childForFieldName(field);
       if (!part) continue;
-      starts.add(part.startIndex);
-      for (const sequence of part.descendantsOfType('sequence_expression'))
-        for (const child of sequence.namedChildren) if (child.type !== 'comment') starts.add(child.startIndex);
+      const items = forExpressions(part);
+      if (field === 'condition') items.pop();
+      for (const item of items) starts.add(item.startIndex);
     }
   }
   return starts;
+}
+
+function forExpressions(node: Node): Node[] {
+  const items: Node[] = [];
+  const pending = [node];
+  while (pending.length > 0) {
+    const current = pending.pop() as Node;
+    if (current.type === 'sequence_expression') {
+      for (const child of current.namedChildren.toReversed()) if (child.type !== 'comment') pending.push(child);
+    } else items.push(current);
+  }
+  return items;
 }
 
 const ENUM_MEMBERS = new Set(['enum_case', 'const_declaration', 'method_declaration', 'use_declaration', 'comment']);

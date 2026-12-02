@@ -6523,6 +6523,7 @@ test('discards void expressions in for lists without reading bare variables', ()
     #[NoDiscard] function f() { echo 'f;'; return 1; }
     set_error_handler(function () { throw new ErrorException('warning'); });
     (void) ($unknown);
-    for ((void) f(), $i = 0; $i < 1; ++$i, (void) f()) echo 'body;';`;
-  expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: 'f;body;f;' });
+    for ((void) f(), $i = 0; $i < 1; ++$i, (void) f()) echo 'body;';
+    for ($i = 0; (void) f(), $i < 1; ++$i) echo 'body2;';`;
+  expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: 'f;body;f;f;body2;f;' });
 });

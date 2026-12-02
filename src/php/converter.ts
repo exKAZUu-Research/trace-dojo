@@ -274,7 +274,7 @@ export class Converter extends DeclarationConverter {
       case 'for_statement': {
         const part = (field: string): Expr[] => {
           const child = node.childForFieldName(field);
-          return child ? this.sequence(child, false, field !== 'condition') : [];
+          return child ? this.sequence(child, false, true) : [];
         };
         const init = part('initialize');
         const cond = part('condition');
