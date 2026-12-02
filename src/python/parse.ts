@@ -1,6 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { Module } from './ast';
@@ -222,7 +222,7 @@ function syntaxErrorsOf(text: string): SourceDiagnostic[] {
       const problem = argumentSyntaxError(args);
       if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
     }
-    if (first && (errors.length === 0 || first.node.startPosition.row < errors[0].row))
+    if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
       return [{ row: first.node.startPosition.row, message: first.message }];
     return errors;
   });

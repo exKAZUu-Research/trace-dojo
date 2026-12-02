@@ -2,7 +2,7 @@ import { Language, type Node, Parser, type Tree } from '@willbooster/web-tree-si
 
 import { readWasm } from '#interpreterWasm';
 
-import { CompileError, type SourceDiagnostic } from './diagnostics';
+import { CompileError, type SourceDiagnostic, sourceDiagnostic } from './diagnostics';
 
 const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm');
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
@@ -180,7 +180,8 @@ export function collectSyntaxErrors(
     progress?.(node.childCount);
     for (const child of node.children) visit(child);
     if (includeHidden && errors.length === found) {
-      errors.push({ row: hiddenErrorRow(node), message: '書き方に誤りがあります。' });
+      const location = hiddenErrorNode(node);
+      errors.push(sourceDiagnostic(location.startPosition.row, location.startIndex, '書き方に誤りがあります。'));
     }
   };
   visit(root);
@@ -201,24 +202,30 @@ export function isExplainedError(node: Node, isBenignError: (node: Node) => bool
 /** The error a node is itself: a token the parser inserted, or text it could not parse. */
 function ownError(node: Node, missingTokenNames: Record<string, string>): SourceDiagnostic | undefined {
   if (node.isMissing) {
-    return { row: rowBeforeMissing(node), message: `「${missingTokenNames[node.type] ?? node.type}」が足りません。` };
+    return sourceDiagnostic(
+      rowBeforeMissing(node),
+      node.startIndex,
+      `「${missingTokenNames[node.type] ?? node.type}」が足りません。`
+    );
   }
-  return node.isError ? { row: node.startPosition.row, message: '書き方に誤りがあります。' } : undefined;
+  return node.isError
+    ? sourceDiagnostic(node.startPosition.row, node.startIndex, '書き方に誤りがあります。')
+    : undefined;
 }
 
 /**
- * The row of an error the parser recovered from with a hidden token: where two of the node's parts share a line with
- * nothing between them, as two statements do when the newline between them is missing, or else the node's own row.
+ * The node at an error the parser recovered from with a hidden token: where two of the node's parts share a line with
+ * nothing between them, as two statements do when the newline between them is missing, or else the node itself.
  */
-function hiddenErrorRow(node: Node): number {
+function hiddenErrorNode(node: Node): Node {
   const { children } = node;
   for (const [index, part] of children.slice(1).entries()) {
     const previous = children[index];
     if (previous.isNamed && part.isNamed && previous.endPosition.row === part.startPosition.row) {
-      return part.startPosition.row;
+      return part;
     }
   }
-  return node.startPosition.row;
+  return node;
 }
 
 /** The row where the code before a missing token ends, since the parser places that token at the next one. */
