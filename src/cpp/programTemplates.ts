@@ -348,6 +348,19 @@ export class Deduction {
     }
   }
 
+  /**
+   * Matches the arguments a function parameter pack (`As... xs`) takes, which must agree with the types a list
+   * (`void (*)(As...)`) gave its packs before.
+   */
+  matchPackArguments(pattern: Pattern, args: readonly Expr[]): boolean {
+    const listed = new Map([...this.listPacks.keys()].map((name) => [name, this.packs.get(name)?.length ?? 0]));
+    if (!args.every((arg) => this.matchArgument(pattern, arg))) return false;
+    return [...listed].every(([name, length]) => {
+      const added = this.packs.get(name)?.splice(length) ?? [];
+      return added.length === 0 || this.bindPack(name, added);
+    });
+  }
+
   /** Whether matching a pattern deduces a template parameter that no explicit template argument fixes. */
   deduces(pattern: Pattern | { kind: 'valueName'; name: string }): boolean {
     switch (pattern.kind) {

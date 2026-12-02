@@ -585,7 +585,8 @@ function deduceFromArguments(deduction: Deduction, node: Syntax, args: Expr[]): 
   for (const declaration of declarations) {
     const pattern = deduction.pattern(declaration, fieldOf(declaration, 'declarator'));
     if (declaration.type === 'variadic_parameter_declaration') {
-      for (; index < args.length; index++) if (!deduction.matchArgument(pattern, args[index])) return false;
+      if (!deduction.matchPackArguments(pattern, args.slice(index))) return false;
+      index = args.length;
       break;
     }
     const arg = args[index];
