@@ -10805,6 +10805,25 @@ impl<T> PartialEq for Record<T> {
   });
 });
 
+test('an overloaded unary operator preserves the lifetime of its returned borrow', () => {
+  const program = `use std::ops::Neg;
+struct Wrap(String);
+impl<'a> Neg for &'a Wrap {
+    type Output = &'a str;
+    fn neg(self) -> Self::Output { self.0.as_str() }
+}
+fn label<'a, 'b>(value: &'a Wrap, _: &'b ()) -> &'a str { -value }
+fn main() {
+    let value = Wrap(String::from("borrowed"));
+    println!("{}", label(&value, &()));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'borrowed\n' });
+  expect(executeProgram('rust', program.replace("-> &'a str { -value }", "-> &'b str { -value }"))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining("'a: 'b") })],
+  });
+});
+
 test('an overloaded operator output borrows only from the lifetimes in its signature', () => {
   const program = `use std::ops::Add;
 struct Wrap<'a>(&'a str);

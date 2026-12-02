@@ -38,8 +38,8 @@ import {
   reborrowedPointeeLayout,
   refTarget,
   relateArrayBorrow,
-  relateBinaryOperands,
   relateIteratorItem,
+  relateOperatorOperands,
   staticPlace,
   storedElement,
   tupleElem,
@@ -743,8 +743,8 @@ export class LoanBuilder {
       }
       case 'unary': {
         if (expr.op === '*') return this.read(this.place(expr) as Place, expr.ty, expr.span);
-        this.value(expr.operand);
-        return undefined;
+        const operand = this.value(expr.operand);
+        return this.annotations.operators.has(expr) ? this.operatorCall(expr, [operand]) : undefined;
       }
       case 'ref': {
         const place = this.placeOrTemp(expr.operand, expr.mutable);
@@ -921,13 +921,16 @@ export class LoanBuilder {
       const place = byReference ? this.place(e) : undefined;
       return place ? this.borrow(place, false, e.span, e.ty).value : this.value(e);
     };
-    const values = [operand(expr.left), operand(expr.right)];
+    return this.operatorCall(expr, [operand(expr.left), operand(expr.right)]);
+  }
+
+  private operatorCall(expr: Expr, values: Value[]): Value {
     const result = this.callPoint(expr, values, []);
-    relateBinaryOperands(
+    relateOperatorOperands(
       { outlives: this.outlives, fresh: this.fresh, staticRegion: () => this.static() },
       this.solver,
       this.annotations.operators.get(expr),
-      [this.layout(values[0]), this.layout(values[1])],
+      values.map((value) => this.layout(value)),
       this.layout(result)
     );
     return result;

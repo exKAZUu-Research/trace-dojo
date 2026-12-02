@@ -70,11 +70,11 @@ export function borrowsComparisonOperands(expr: Extract<Expr, { kind: 'binary' }
   return left.kind !== right.kind || !['int', 'float', 'bool', 'char'].includes(left.kind);
 }
 
-export function relateBinaryOperands(
+export function relateOperatorOperands(
   regions: Regions,
   solver: TraitSolver,
   operator: OperatorRes | undefined,
-  inputs: [Layout, Layout],
+  inputs: Layout[],
   result: Layout
 ): void {
   if (isNone(result)) return;
@@ -90,9 +90,10 @@ export function relateBinaryOperands(
   const relateOperand: Outlives = (source, output) => {
     if (output !== staticOutput) outlives(source, output);
   };
-  const { left, right } = operator?.callBorrows ?? {};
-  relate(relateOperand, left ? derefLayout(inputs[0]) : inputs[0], result);
-  relate(relateOperand, right ? derefLayout(inputs[1]) : inputs[1], result);
+  const callBorrows = [operator?.callBorrows?.left, operator?.callBorrows?.right];
+  for (const [index, input] of inputs.entries()) {
+    relate(relateOperand, callBorrows[index] ? derefLayout(input) : input, result);
+  }
 }
 
 function userOperatorSignature(
