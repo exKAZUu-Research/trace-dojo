@@ -84,9 +84,12 @@ function borrowedIterator(c: Compiler, place: (frame: Frame) => Place, iterFrom:
 
 function lentIterator(c: Compiler, target: Place, type: Type): Value {
   if (isUserIterator(type)) return c.support.toIter(target, type);
+  const held = target.get();
   // A trait object lends the iterator it holds, whose state goes back into it.
-  if (target.get() instanceof DynValue) return c.support.toIter(target, ref(type, true));
-  return c.support.toIter(target.get(), type);
+  if (held instanceof DynValue) return c.support.toIter(target, ref(type, true));
+  // An iterator of std stays its owner's: the adapter advances it without owning what it has left.
+  if (held instanceof IterValue) return borrowedView(held);
+  return c.support.toIter(held, type);
 }
 
 function compileReceiver(c: Compiler, expr: ExprOf<'methodCall'>, method: MethodRes): Eval {
