@@ -198,12 +198,17 @@ export class GeneratorState {
     if (this.status === 'finished' || this.status === 'running') return false;
     const runsFinally = this.status === 'suspended' && this.insideFinally();
     this.markFinished();
-    this.destroyed = true;
+    this.destroyed = !runsFinally;
     nativeOwnershipChanged(this.object);
     if (!runsFinally) return false;
-    const result = runInFrame(this.frame, this.record, () => runBlocks(this.exec, { k: 'close' }));
-    if (result === SUSPENDED) throwError('Error', 'Cannot yield from finally in a force-closed generator');
-    return true;
+    try {
+      const result = runInFrame(this.frame, this.record, () => runBlocks(this.exec, { k: 'close' }));
+      if (result === SUSPENDED) throwError('Error', 'Cannot yield from finally in a force-closed generator');
+      return true;
+    } finally {
+      this.destroyed = true;
+      nativeOwnershipChanged(this.object);
+    }
   }
 
   private insideFinally(): boolean {
