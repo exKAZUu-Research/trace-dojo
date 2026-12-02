@@ -628,8 +628,16 @@ export class Compiler extends CoroutineCompiler {
         return this.error(node.row, `${name} はヘッダーで型として宣言されています。`);
       cls = new ClassInfo(name, key);
       cls.row = node.row;
-      this.placeClass(cls);
-      this.declareHere(name, { kind: 'class', cls }, node.row);
+      // A class a member's type first names without a body goes to the enclosing namespace ([basic.scope.pdecl]p7);
+      // a member declaration of the class alone (`class Iterator;`) declares a nested class.
+      const saved = this.memberClass;
+      if (!body && !this.context.fn && !this.isClassMemberDeclaration) this.memberClass = undefined;
+      try {
+        this.placeClass(cls);
+        this.declareHere(name, { kind: 'class', cls }, node.row);
+      } finally {
+        this.memberClass = saved;
+      }
     }
     if (body) this.defineClass(cls, node, body);
     return classType(cls);
@@ -1008,6 +1016,9 @@ export class Compiler extends CoroutineCompiler {
     cls.secondaryBases.push({ cls: base, access, field });
   }
 
+  /** Whether the class specifier being compiled is a member declaration of its own, which declares a nested class. */
+  private isClassMemberDeclaration = false;
+
   private memberDeclaration(cls: ClassInfo, node: Syntax, access: Access): void {
     const declarators = fieldsOf(node, 'declarator');
     const type = fieldOf(node, 'type');
@@ -1015,7 +1026,13 @@ export class Compiler extends CoroutineCompiler {
       declarators.length === 0 &&
       (type?.type === 'class_specifier' || type?.type === 'struct_specifier' || type?.type === 'union_specifier')
     ) {
-      const declared = this.resolveTypeSpecifier(type);
+      this.isClassMemberDeclaration = true;
+      let declared: Type;
+      try {
+        declared = this.resolveTypeSpecifier(type);
+      } finally {
+        this.isClassMemberDeclaration = false;
+      }
       if (!fieldOf(type, 'name') && declared.kind === 'class')
         this.anonymousMember(cls, declared.cls, access, node.row);
       return;
