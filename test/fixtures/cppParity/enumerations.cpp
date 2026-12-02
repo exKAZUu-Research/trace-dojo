@@ -15,6 +15,8 @@ struct Shape {
 void show(int x) { std::cout << "int " << x << "\n"; }
 void show(Color c) { std::cout << "Color " << static_cast<int>(c) << "\n"; }
 void show(Dir d) { std::cout << "Dir " << static_cast<char>(d) << "\n"; }
+struct Holder { enum Suit suit; };
+int suitNumber(enum Suit s) { return static_cast<int>(s); }
 int main() {
   Color c = BLUE;
   std::cout << c << " " << RED + 1 << " " << sizeof(Color) << " " << sizeof(Dir) << " " << sizeof(Big) << "\n";
@@ -44,4 +46,7 @@ int main() {
   Dir f{'p'};
   std::cout << (f == Dir::S) << (Dir{'q'} == Dir::W) << "\n";
   std::cout << static_cast<int>(Suit::HEART) << "\n";
+  enum Suit chosen = Suit::HEART;
+  Holder holder{chosen};
+  std::cout << suitNumber(holder.suit) << "\n";
 }

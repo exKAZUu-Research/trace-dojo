@@ -19,7 +19,14 @@ export function enumSpecifierType(compiler: CompilerBase, node: Syntax): Type {
   }
   const name = nameNode?.text;
   const fixedType = fixedUnderlyingType(compiler, baseNode, isScoped);
-  const existing = name === undefined ? undefined : compiler.findDeclaredHere(name);
+  // `enum E` alone only names a declared enumeration, which ordinary lookup finds in any enclosing scope.
+  const isElaboratedReference = !body && !baseNode && !isScoped;
+  const existing =
+    name === undefined
+      ? undefined
+      : isElaboratedReference
+        ? compiler.findName(name, true)
+        : compiler.findDeclaredHere(name);
   if (existing) return redeclaredEnumeration(compiler, node, existing, isScoped, fixedType);
   const hasFixedType = fixedType !== undefined;
   const underlying = fixedType ?? 'int';
