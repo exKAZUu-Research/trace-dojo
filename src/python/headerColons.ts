@@ -15,9 +15,10 @@ export function findFirstSyntaxError(
   const before = lines.slice(0, indentationError?.lineIndex);
   const pendingTries: LogicalLine[] = [];
   for (const [index, line] of before.entries()) {
-    if (advanceTryStatements(source, pendingTries, line)) {
+    const missing = advanceTryStatements(source, pendingTries, line);
+    if (missing) {
       const errors = syntaxErrorsOf(codeBefore(source, lines, before.slice(0, index)));
-      return errors.length > 0 ? errors : missingHandler(line.row);
+      return errors.length > 0 ? errors : [missing];
     }
     const error = missingColonError(source, line, lines[index + 1], pendingTries, syntaxErrorsOf);
     if (error) return error;
@@ -27,7 +28,7 @@ export function findFirstSyntaxError(
   const needsHandler = pendingTries.length > 0 && !last.opensBlock;
   if (!indentationError && !needsHandler) return undefined;
   const errors = syntaxErrorsOf(codeBefore(source, lines, before));
-  if (!indentationError) return errors.length > 0 ? undefined : missingHandler(lastRow(source));
+  if (!indentationError) return errors.length > 0 ? undefined : [missingHandler(lastRow(source))];
   // An error found only in the completion is one of the last line.
   for (const error of errors) error.row = Math.min(error.row, last.endRow);
   return errors.length > 0 ? errors : undefined;
@@ -112,21 +113,23 @@ function finallyClauses(source: string, open: LogicalLine[]): string {
     .join('');
 }
 
-/** Returns true when this line ends a try suite without supplying its handler. */
-function advanceTryStatements(source: string, open: LogicalLine[], line: LogicalLine): boolean {
+function advanceTryStatements(source: string, open: LogicalLine[], line: LogicalLine): SourceDiagnostic | undefined {
   const text = source.slice(line.start, line.end);
-  let missing = false;
+  let missing: SourceDiagnostic | undefined;
   while (open.length > 0 && line.indent.column <= (open.at(-1) as LogicalLine).indent.column) {
     const closed = open.pop() as LogicalLine;
     if (line.indent.column === closed.indent.column && /^(?:except|finally)(?![\p{L}\p{N}_])/u.test(text)) break;
-    missing = true;
+    missing ??=
+      line.indent.column === closed.indent.column && /^else(?![\p{L}\p{N}_])/u.test(text)
+        ? { row: line.row, message: 'try に else を書くときは、except も書いてください。' }
+        : missingHandler(line.row);
   }
   if (/^try(?![\p{L}\p{N}_])/u.test(text)) open.push(line);
   return missing;
 }
 
-function missingHandler(row: number): SourceDiagnostic[] {
-  return [{ row, message: 'try 文には、except か finally の節が必要です。' }];
+function missingHandler(row: number): SourceDiagnostic {
+  return { row, message: 'try 文には、except か finally の節が必要です。' };
 }
 
 function indentation(source: string, line: LogicalLine): string {
