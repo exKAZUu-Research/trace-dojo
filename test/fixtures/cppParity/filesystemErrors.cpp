@@ -17,4 +17,7 @@ int main() {
   attempt("dir_iter", [] { fs::directory_iterator it("nodir"); });
   attempt("remove_all", [] { std::cout << fs::remove_all("d") << " "; });
   attempt("create_directories", [] { std::ofstream("f") << "x"; fs::create_directories("f/g"); });
+  attempt("empty", [] { std::cout << fs::exists("") << fs::is_directory("") << fs::remove("") << " "; });
+  attempt("create_directory empty", [] { fs::create_directory(""); });
+  attempt("remove file/", [] { fs::remove("f/"); });
 }

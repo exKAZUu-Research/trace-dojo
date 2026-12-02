@@ -8,3 +8,6 @@ copy_file2: filesystem error: in copy_file: No such file or directory ["z"] ["no
 dir_iter: filesystem error: in directory_iterator::directory_iterator(...): No such file or directory ["nodir"] | "nodir" ""
 2 remove_all ok
 create_directories: filesystem error: in create_directories: Not a directory ["f/g"] | "f/g" ""
+000 empty ok
+create_directory empty: filesystem error: in create_directory: No such file or directory [""] | "" ""
+remove file/: filesystem error: in remove: Not a directory ["f/"] | "f/" ""

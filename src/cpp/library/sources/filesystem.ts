@@ -296,7 +296,7 @@ inline file_status status(const path& p) {
 inline bool exists(file_status s) noexcept { return s.type() != file_type::not_found && s.type() != file_type::none; }
 inline bool is_directory(file_status s) noexcept { return s.type() == file_type::directory; }
 inline bool is_regular_file(file_status s) noexcept { return s.type() == file_type::regular; }
-inline bool exists(const path& p) { return std::__builtin_fs_status(p.c_str()) != 0; }
+inline bool exists(const path& p) { return std::__builtin_fs_status(p.c_str()) > 0; }
 inline bool is_directory(const path& p) { return std::__builtin_fs_status(p.c_str()) == 2; }
 inline bool is_regular_file(const path& p) { return std::__builtin_fs_status(p.c_str()) == 1; }
 
@@ -317,11 +317,13 @@ inline bool create_directories(const path& p) {
 }
 inline bool remove(const path& p) {
   int result = std::__builtin_fs_remove(p.c_str());
+  if (result == -2) return false;
   if (result < 0) __throw_error("remove", result, p);
   return result == 1;
 }
 inline unsigned long long remove_all(const path& p) {
   long long result = std::__builtin_fs_remove_all(p.c_str());
+  if (result == -2) return 0;
   if (result < 0) __throw_error("remove_all", result, p);
   return static_cast<unsigned long long>(result);
 }
@@ -383,7 +385,7 @@ public:
 
 inline std::vector<directory_entry> __entries(const path& directory, const char* function) {
   int kind = std::__builtin_fs_status(directory.c_str());
-  if (kind != 2) __throw_error(function, kind == 0 ? -2 : -20, directory);
+  if (kind != 2) __throw_error(function, kind == 1 ? -20 : -2, directory);
   std::string names = std::__builtin_fs_list(directory.c_str());
   std::vector<directory_entry> entries;
   unsigned long at = 0;
@@ -461,14 +463,14 @@ inline recursive_directory_iterator end(recursive_directory_iterator) noexcept {
 
 inline bool is_empty(const path& p) {
   int kind = std::__builtin_fs_status(p.c_str());
-  if (kind == 0) __throw_error("is_empty", -2, p);
+  if (kind <= 0) __throw_error("is_empty", -2, p);
   if (kind == 1) return file_size(p) == 0;
   return std::__builtin_fs_list(p.c_str()).empty();
 }
 
 inline void copy(const path& from, const path& to, copy_options options = copy_options::none) {
   int kind = std::__builtin_fs_status(from.c_str());
-  if (kind == 0) __throw_error("copy", -2, from, to);
+  if (kind <= 0) __throw_error("copy", -2, from, to);
   if (kind == 1) {
     path target = is_directory(to) ? to / from.filename() : to;
     copy_file(from, target, options);
@@ -485,7 +487,7 @@ inline void copy(const path& from, const path& to, copy_options options = copy_o
 inline path current_path() { return path("/"); }
 inline path absolute(const path& p) { return p.is_absolute() ? p : current_path() / p; }
 inline path canonical(const path& p) {
-  if (!exists(p)) __throw_error("canonical", -2, p);
+  if (!exists(absolute(p))) __throw_error("canonical", -2, p);
   path normal = absolute(p).lexically_normal();
   std::string text = normal.string();
   if (text.size() > 1 && text.back() == '/') text.pop_back();

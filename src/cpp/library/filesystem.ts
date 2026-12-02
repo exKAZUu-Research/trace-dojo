@@ -34,7 +34,6 @@ export function filesystemFunctions(library: Library): Map<string, FunctionInfo[
       createDirectory(files, p as string, recursive !== 0)
     ),
     fileNative('__builtin_fs_remove', [PATH], INT, (files, [p]) => {
-      if (!files.kindOf(p as string)) return 0;
       files.remove(p as string);
       return 1;
     }),
@@ -75,9 +74,11 @@ function fileNative(name: string, params: Type[], ret: Type, run: FileOperation)
     name,
     [
       native(name, params, ret, (args, { frame }) => {
-        const paths = args.map((arg, index) => (params[index] === PATH ? pathOf(arg, frame) : ''));
+        const paths = args.map((arg, index) => (params[index] === PATH ? pathOf(arg, frame) : undefined));
         try {
-          return run(frame.runtime.io.files, paths, args);
+          // The run's files resolve an empty path to the working directory, where POSIX finds no file.
+          if (paths.includes('')) throw new FileSystemError('ENOENT', '');
+          return run(frame.runtime.io.files, paths as string[], args);
         } catch (error) {
           if (!(error instanceof FileSystemError)) throw error;
           const code = -(ERROR_NUMBERS[error.code] as number);
