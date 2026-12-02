@@ -17,7 +17,9 @@ import type {
   Statement,
   TestDeclaration,
 } from './ast';
+import { BUILTIN_PARAM_COUNTS } from './builtinParams';
 import { primitiveType } from './types';
+import { UNAVAILABLE } from './unavailable';
 
 /**
  * Checks what Zig's AstGen checks in every function, whether or not the program calls it: unused locals, parameters,
@@ -856,6 +858,7 @@ class AstChecker {
   }
 
   private builtinCall(expression: Extract<Expression, { kind: 'builtinCall' }>): void {
+    this.checkBuiltinShape(expression);
     if (expression.name === '@src' && !this.inFunction(true)) this.error(expression, '@src は関数の中でだけ使えます。');
     if (expression.name === '@branchHint') {
       if (!this.hintable) this.error(expression, '@branchHint は、関数か条件の分岐の最初の文に書いてください。');
@@ -872,6 +875,16 @@ class AstChecker {
     for (const arg of expression.args) this.expression(arg, 'value');
     if (expression.name === '@as' && expression.args.length === 2)
       this.checkReachableOperand(expression.args[1], expression);
+  }
+
+  /** Rejects an unknown builtin or a wrong number of arguments wherever the call stands, as Zig's AstGen does. */
+  private checkBuiltinShape(expression: Extract<Expression, { kind: 'builtinCall' }>): void {
+    const { name, args } = expression;
+    if (UNAVAILABLE.has(name)) return;
+    if (!BUILTIN_PARAM_COUNTS.has(name)) this.error(expression, `組み込み関数 ${name} はありません。`);
+    const count = BUILTIN_PARAM_COUNTS.get(name);
+    if (count !== undefined && args.length !== count)
+      this.error(expression, `${name} の引数の数が合いません（${count} 個が必要ですが、${args.length} 個です）。`);
   }
 
   private checkReachableOperand(operand: Expression, span: Span): void {
