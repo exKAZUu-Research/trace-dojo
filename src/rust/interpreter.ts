@@ -440,7 +440,8 @@ export class Interpreter implements CallSupport {
           () => (outer.get() as DynValue).value,
           (next) => outer.set(new DynValue(current.type, next))
         );
-      const user = innerUserIterator(current.type);
+      // A payload of an `impl Iterator` type is the program's iterator its function returns.
+      const user = innerUserIterator(this.revealType(current.type));
       if (user?.borrowed) return this.userIterator(current.value, ref(user.iterator, true));
       if (user) {
         return contents

@@ -1,7 +1,7 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import { buildProgram, type BuiltProgram } from './build';
-import { DEFAULT_SPEC } from './fmt';
+import { DEFAULT_SPEC, withFormatSpan } from './fmt';
 import { Interpreter } from './interpreter';
 import { compileError, type Module } from './items';
 import {
@@ -58,7 +58,7 @@ export function runProgram(
         runtime.withRoots([returned], () => runtime.collectGarbage());
       },
     });
-    uncaughtException = describeMainResult(interp, result, mainFn.ret);
+    uncaughtException = withFormatSpan(mainFn.ast!.span, () => describeMainResult(interp, result, mainFn.ret));
   } catch (error) {
     uncaughtException = describeUncaught(error, !runtime.scheduler?.panicked);
   } finally {
