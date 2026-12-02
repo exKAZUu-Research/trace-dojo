@@ -236,7 +236,7 @@ function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Valu
   };
   waitForReceiver(ctx, roomy);
   if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
-  channel.queue.push(message);
+  enqueue(ctx, channel, message);
   if (bound === 0) {
     const position = channel.received + channel.queue.length;
     channel.waitingSends.add(position);
@@ -253,6 +253,12 @@ function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Valu
     }
   }
   return ok(ctx, UNIT_VALUE);
+}
+
+/** Puts a message on a channel's queue, which holds it as a `Vec` would: one slot of the run's storage. */
+function enqueue(ctx: NativeContext, channel: ChannelEnd, message: Value): void {
+  ctx.runtime.allocate(1);
+  channel.queue.push(message);
 }
 
 function waitForReceiver(ctx: NativeContext, ready: () => boolean): void {
@@ -439,7 +445,7 @@ define({
   'Sender<_>::send': ([sender, message], ctx) => {
     const channel = deref(sender) as ChannelEnd;
     if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
-    channel.queue.push(message);
+    enqueue(ctx, channel, message);
     return ok(ctx, UNIT_VALUE);
   },
   'Receiver<_>::recv': ([receiver], ctx) => {
