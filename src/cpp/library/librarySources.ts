@@ -1,3 +1,4 @@
+import { ALGORITHM } from './sources/algorithm';
 import { ANY } from './sources/any';
 import { BIT } from './sources/bit';
 import { BITSET } from './sources/bitset';
@@ -61,6 +62,7 @@ export const LIBRARY_SOURCES: readonly LibrarySource[] = [
   FILESYSTEM,
   FORWARD_LIST,
   CONCEPTS,
+  ALGORITHM,
 ];
 
 const SOURCES_BY_NAME = new Map<string, LibrarySource[]>();
