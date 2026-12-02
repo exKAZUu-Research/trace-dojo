@@ -33,7 +33,8 @@ public:
     It previous = current;
     --previous;
     if constexpr (is_pointer_v<It>) return previous;
-    else return previous.operator->();
+    else if constexpr (requires { previous.operator->(); }) return previous.operator->();
+    else return &*previous;
   }
   constexpr reference operator[](difference_type n) const { return *(*this + n); }
   constexpr reverse_iterator& operator++() {

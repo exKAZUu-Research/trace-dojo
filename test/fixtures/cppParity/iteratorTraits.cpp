@@ -19,4 +19,9 @@ int main() {
             << std::is_same_v<std::iterator_traits<std::istream_iterator<int>>::iterator_category, std::input_iterator_tag>
             << std::is_same_v<std::iterator_traits<std::ostream_iterator<int>>::iterator_category, std::output_iterator_tag>
             << "\n";
+  struct Point {
+    int x;
+  };
+  std::vector<Point> points{{1}, {2}};
+  std::cout << std::make_reverse_iterator(points.end())->x << "\n";
 }
