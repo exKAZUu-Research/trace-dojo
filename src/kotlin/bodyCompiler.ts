@@ -637,12 +637,6 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   private validatePropertyStorage(entry: PropertyEntry): void {
     const { decl, symbol } = entry;
     const hasBackingField = this.hasBackingField(decl, symbol);
-    if (
-      !entry.file.isLibrary &&
-      (hasBackingField || decl.delegate) &&
-      (this.isInlineAccessor(decl, 'get') || this.isInlineAccessor(decl, 'set'))
-    )
-      this.error(decl.row, 'バッキングフィールドを持つプロパティには inline を付けられません。');
     if (entry.cls?.symbol.isValue && !entry.file.isLibrary && hasBackingField)
       this.error(decl.row, 'value class には、値を保持するプロパティを追加できません。');
     if (!hasBackingField) {
@@ -699,11 +693,6 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       isProbe
     );
     Object.defineProperty(context, 'returnTarget', { value: context });
-    if (this.isInlineAccessor(entry.decl, kind)) {
-      const { symbol } = entry;
-      const visibility = kind === 'set' ? (symbol.setterVisibility ?? symbol.visibility) : symbol.visibility;
-      context.inlineDeclaration = { symbol, visibility };
-    }
     context.info.showsThis = entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;
     const scope = new Scope(this.withOuterReceivers(entry.scope, entry.cls?.symbol, context), context);
     this.addReceivers(scope, context, entry.cls, entry.symbol.extensionReceiver);

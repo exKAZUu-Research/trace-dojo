@@ -752,15 +752,7 @@ export abstract class ExpressionConverter {
       }
       if (child.type === 'context_parameters') throw unavailable(child, 'コンテキスト引数の宣言');
       const keyword = child.text;
-      if (!this.isLibrary && keyword === 'external') throw unavailable(child, '外部の関数の宣言（external）');
-      if ((keyword === 'expect' || keyword === 'actual') && !this.sourceSet)
-        throw syntaxError(child, `${keyword} 修飾子は、マルチプラットフォームのプロジェクトでだけ使えます。`);
-      if ((keyword === 'expect' && this.sourceSet !== 'common') || (keyword === 'actual' && this.sourceSet !== 'jvm'))
-        throw syntaxError(child, `${keyword} 修飾子は、このソースセットには書けません。`);
-      const targets = MODIFIER_TARGETS[keyword];
-      const isInlineClass = keyword === 'inline' && target === 'class' && allowsValueClass;
-      if (!this.isLibrary && target && targets && !targets.includes(target) && !isInlineClass)
-        throw syntaxError(child, `${keyword} 修飾子は、${TARGET_NAMES[target]}には付けられません。`);
+      this.checkModifierTarget(child, keyword, target, allowsValueClass);
       if (keywords.has(keyword)) throw syntaxError(child, `${keyword} 修飾子が2回書かれています。`);
       keywords.add(keyword);
     }
@@ -770,6 +762,25 @@ export abstract class ExpressionConverter {
     for (const [a, b] of EXCLUSIVE_MODIFIERS)
       if (keywords.has(a) && keywords.has(b)) throw syntaxError(required(node), `${a} と ${b} は同時に書けません。`);
     return { keywords, annotations };
+  }
+
+  private checkModifierTarget(
+    child: Node,
+    keyword: string,
+    target: ModifierTarget | undefined,
+    allowsValueClass: boolean
+  ): void {
+    if (!this.isLibrary && keyword === 'external') throw unavailable(child, '外部の関数の宣言（external）');
+    if (!this.isLibrary && keyword === 'inline' && (target === 'property' || target === 'accessor'))
+      throw unavailable(child, 'プロパティと get・set の inline');
+    if ((keyword === 'expect' || keyword === 'actual') && !this.sourceSet)
+      throw syntaxError(child, `${keyword} 修飾子は、マルチプラットフォームのプロジェクトでだけ使えます。`);
+    if ((keyword === 'expect' && this.sourceSet !== 'common') || (keyword === 'actual' && this.sourceSet !== 'jvm'))
+      throw syntaxError(child, `${keyword} 修飾子は、このソースセットには書けません。`);
+    const targets = MODIFIER_TARGETS[keyword];
+    const isInlineClass = keyword === 'inline' && target === 'class' && allowsValueClass;
+    if (!this.isLibrary && target && targets && !targets.includes(target) && !isInlineClass)
+      throw syntaxError(child, `${keyword} 修飾子は、${TARGET_NAMES[target]}には付けられません。`);
   }
 
   convertAnnotation(node: Node): Annotation {
@@ -838,7 +849,7 @@ const MODIFIER_TARGETS: Record<string, ModifierTarget[]> = {
   infix: ['function'],
   tailrec: ['function'],
   suspend: ['function'],
-  inline: ['function', 'property', 'accessor'],
+  inline: ['function'],
   noinline: ['parameter'],
   crossinline: ['parameter'],
   vararg: ['parameter', 'classParameter'],

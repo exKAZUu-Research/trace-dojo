@@ -1455,7 +1455,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     scope: Scope
   ): void {
     const { keywords } = decl.modifiers;
-    if (this.isInlineAccessor(decl, 'get') || this.isInlineAccessor(decl, 'set')) this.checkInlineMember(symbol);
     if (keywords.has('lateinit')) {
       symbol.isLateinit = true;
       if (!decl.isVar) this.error(decl.row, 'lateinit は var にだけ付けられます。');
@@ -1478,11 +1477,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     if (decl.typeParameters.some((param) => param.isReified))
       this.error(decl.row, 'reified な型引数は、インライン関数にだけ書けます。');
-  }
-
-  protected isInlineAccessor(declaration: PropertyDecl, kind: 'get' | 'set'): boolean {
-    const accessor = kind === 'get' ? declaration.getter : declaration.setter;
-    return declaration.modifiers.keywords.has('inline') || accessor?.modifiers.keywords.has('inline') === true;
   }
 
   /** Whether a type can be a constant's, as kotlinc requires of a const val: a non-null primitive type or String. */

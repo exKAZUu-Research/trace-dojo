@@ -167,7 +167,7 @@ export class FunctionContext {
   /** Gives the returns compiled before an inferred result type the representation that type settles on. */
   readonly inferredReturns: ((to: Repr) => void)[] = [];
   inlineLambda = false;
-  inlineDeclaration: { symbol: FunctionSymbol | PropertySymbol; visibility: Visibility } | undefined;
+  inlineDeclaration: { symbol: FunctionSymbol; visibility: Visibility } | undefined;
   /** The name `return@label` leaves the context by: a function's name, or a lambda's label. */
   label: string | undefined;
   /** Whether the context is a suspend function's or lambda's, which may call suspend functions. */

@@ -377,11 +377,14 @@ fun main() { println(::old.isInitialized) }`;
 });
 
 test.each([
-  'class Box { private val items = 1; inline val count: Int get() = items }',
-  'class Box { private val items = 1; val count: Int inline get() = items }',
-  'open class Box { open inline val count: Int get() = 1 }',
-])('checks Kotlin inline property accessors in %s', (declaration) => {
-  expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+  'inline val count: Int get() = 1',
+  'val count: Int inline get() = 1',
+  'var count: Int = 1 inline set(value) { field = value }',
+])('reports a Kotlin inline property form as unavailable in %s', (declaration) => {
+  expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません。') })],
+  });
 });
 
 test('binds spread and named array arguments of Kotlin OptIn', () => {
