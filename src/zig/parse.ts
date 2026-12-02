@@ -97,8 +97,10 @@ function recoveredDocumentationError(error: Node, previous: Node | null): Source
   let target = error.firstChild;
   if (target?.type === 'doc_comment') {
     doc = target;
-    target = error.nextNamedSibling;
-    while (target?.type === 'comment') target = target.nextNamedSibling;
+    target = doc.nextSibling;
+    while (target && isComment(target)) target = target.nextSibling;
+    target ??= error.nextNamedSibling;
+    while (target && isComment(target)) target = target.nextSibling;
   }
   if (doc?.type !== 'doc_comment') return undefined;
   const message = docTargetError(target?.type);
