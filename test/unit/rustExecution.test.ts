@@ -11437,6 +11437,19 @@ test('vectors of ready futures and wakers grow from empty storage', () => {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0\n4 4 8\n' });
 });
 
+test('a vector stores async state even for futures without captures', () => {
+  const program = rustMain(`let mut jobs = Vec::new();
+    println!("{}", jobs.capacity());
+    jobs.push(async { 7 });
+    let mut wrapped = Vec::with_capacity(3);
+    wrapped.push((async { 8 },));
+    let mut captured = Vec::new();
+    let n = 9i32;
+    captured.push(async move { n });
+    println!("{} {} {}", jobs.capacity(), wrapped.capacity(), captured.capacity());`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n8 3 4\n' });
+});
+
 test('an existing task context keeps its waker lifetime when moved or borrowed', () => {
   const imports = `use std::task::{Context, Waker}; struct Wrapper<'a>(Context<'a>);`;
   const program = rustMain(

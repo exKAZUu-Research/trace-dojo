@@ -166,9 +166,10 @@ export function builtinLayout(
   args: Type[],
   fieldLayout: (type: Type) => Layout = layoutOf
 ): Layout | undefined {
-  const collection = COLLECTION_LAYOUTS[builtin as string];
-  if (collection) return collection;
+  const fixed = COLLECTION_LAYOUTS[builtin as string] ?? OPAQUE_LAYOUTS[builtin as string];
+  if (fixed) return fixed;
   if (builtin === 'Pin') return fieldLayout(args[0]);
+  if (builtin === 'AsyncFuture') return structLayout([fieldLayout(args[1]), scalar(1)]);
   if (builtin === 'BufReader' || builtin === 'BufWriter') return bufferedLayout(builtin, fieldLayout(args[0]));
   if (POINTER_BUILTINS.has(builtin as string))
     return pointerTo(args[0], builtin === 'ConstPtr' || builtin === 'MutPtr');
@@ -185,8 +186,6 @@ export function builtinLayout(
     const { size, align } = fieldLayout(args[0]);
     return structLayout([scalar(8), scalar(1), { size, align }]);
   }
-  const opaque = OPAQUE_LAYOUTS[builtin as string];
-  if (opaque) return opaque;
   // std's holds `start`, `end`, and `exhausted: bool`.
   if (builtin === 'RangeInclusive') {
     const bound = fieldLayout(args[0]);
