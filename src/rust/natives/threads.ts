@@ -510,7 +510,7 @@ define({
 
 /**
  * A `Duration` of `nanos`. One out of its range (an overflow or a negative result), where std panics inside its
- * library, is unsupported here, as is dividing by zero.
+ * library, is unsupported here.
  */
 function bounded(ctx: NativeContext, nanos: bigint): DurationValue {
   if (nanos < 0n || nanos > MAX_DURATION) unsupportedAtRun(ctx, 'Duration の範囲を超える計算');
@@ -518,7 +518,8 @@ function bounded(ctx: NativeContext, nanos: bigint): DurationValue {
 }
 
 function divided(ctx: NativeContext, d: Value, divisor: Value): DurationValue {
-  if (divisor === 0n) unsupportedAtRun(ctx, 'Duration の 0 での割り算');
+  // std panics where the division is written.
+  if (divisor === 0n) panic(ctx, 'divide by zero error when dividing duration by scalar');
   return new DurationValue(duration(d) / (divisor as bigint));
 }
 
