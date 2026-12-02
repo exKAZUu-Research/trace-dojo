@@ -118,6 +118,8 @@ class Compiler extends StatementCompiler {
       argTypes.push(PROCESS_INIT);
     }
     this.runComptimeBlocks(this.file.comptimeBlocks, this.root);
+    // The signature evaluates the declaration's attributes, such as align(...), as for any other function.
+    this.declarationType(decl, syntax);
     const main = this.instantiate(new FnRef(decl), argTypes, syntax);
     this.compilePendingBodies();
     this.checkMainReturn(main, syntax);
