@@ -12,7 +12,7 @@ import {
   linkInterfaceConstants,
 } from './classConstants';
 export { canAccessConstant, classConstant, setClassEvaluator } from './classConstants';
-import { reportTraitDeprecation } from './attributeEffects';
+import { reportTraitDeprecation, setAttributeInstantiator } from './attributeEffects';
 import { hasAttribute } from './attributeRules';
 import { lower } from './bytes';
 import { type ArgValue, asInternal, invoke } from './calls';
@@ -1293,6 +1293,8 @@ export function instantiate(
     throw error;
   }
 }
+
+setAttributeInstantiator(instantiate);
 
 export function beginInstantiation(
   cls: PhpClass,

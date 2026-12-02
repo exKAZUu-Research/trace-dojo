@@ -1,11 +1,18 @@
 import type { AttributeAst } from './ast';
-import { findAttribute } from './attributeRules';
+import { builtinAttributeName, findAttribute } from './attributeRules';
+import { lower } from './bytes';
 import type { ArgValue, CallTarget } from './calls';
 import { evaluateInClass } from './classConstants';
+import type { instantiate } from './classes';
 import { E_USER_DEPRECATED, emitError, warn } from './errors';
-import { toStr } from './operators';
 import { rt, type Runtime } from './runtime';
 import type { ClassConst, Param, PhpClass, UserFunction, Value } from './values';
+
+let instantiateAttribute: typeof instantiate;
+
+export function setAttributeInstantiator(create: typeof instantiate): void {
+  instantiateAttribute = create;
+}
 
 /** The key of the private property holding a SensitiveParameterValue's value. */
 export const SENSITIVE_VALUE_KEY = '\0SensitiveParameterValue\0value';
@@ -34,7 +41,7 @@ export function reportCallAttributes(
       `${kind === 'function' ? 'Function' : 'Method'} ${name} is deprecated${deprecationSuffix(deprecation, scope)}`
     );
   if (noDiscard) {
-    const message = attributeArgument(noDiscard, 0, 'message', scope);
+    const [message] = attributeStrings(noDiscard, ['message'], scope);
     warn(
       `The return value of ${kind} ${name} should either be used or intentionally ignored by casting it as (void)${message ? `, ${message}` : ''}`
     );
@@ -93,22 +100,35 @@ export function reportGlobalConstantDeprecation(key: string, name: string): void
 }
 
 function deprecationSuffix(attribute: AttributeAst, scope: PhpClass | undefined): string {
-  const message = attributeArgument(attribute, 0, 'message', scope);
-  const since = attributeArgument(attribute, 1, 'since', scope);
+  const [message, since] = attributeStrings(attribute, ['message', 'since'], scope);
   return `${since ? ` since ${since}` : ''}${message ? `, ${message}` : ''}`;
 }
 
-function attributeArgument(
+/**
+ * The string properties of a builtin attribute's object, which PHP constructs, binding the arguments to the
+ * constructor's parameters, before it reads them; a binding error propagates and stops the call reporting it.
+ */
+function attributeStrings(
   attribute: AttributeAst,
-  position: number,
-  name: string,
+  properties: readonly string[],
   scope: PhpClass | undefined
-): string | undefined {
-  const named = attribute.args.find((arg) => arg.name === name);
-  const argument = named ?? (attribute.args[position]?.name === undefined ? attribute.args[position] : undefined);
-  if (!argument) return undefined;
-  const value = evaluateInClass(argument.value, scope);
-  return value === null ? undefined : toStr(value);
+): (string | undefined)[] {
+  if (attribute.args.length === 0) return [];
+  const runtime = rt();
+  const cls = runtime.classes.get(lower(builtinAttributeName(attribute) ?? attribute.name)) as PhpClass;
+  const temporaryStart = runtime.frame.temporaries.length;
+  const object = instantiateAttribute(
+    cls,
+    () => attribute.args.map((arg) => ({ v: evaluateInClass(arg.value, scope), name: arg.name })),
+    attribute.row,
+    scope
+  );
+  const values = properties.map((name) => {
+    const value = object.props.get(name);
+    return typeof value === 'string' ? value : undefined;
+  });
+  runtime.discardNativeResult(object, Number.POSITIVE_INFINITY, temporaryStart);
+  return values;
 }
 
 /**
