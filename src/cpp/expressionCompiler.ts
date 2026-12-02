@@ -435,12 +435,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const entity = this.findName(name);
     if (entity?.kind !== 'functions') return this.error(row, `リテラル演算子 ${name} は宣言されていません。`);
     const callee = this.entityExpr(entity, { ...node, text: name }, false);
-    const args = this.literalOperatorArguments(literal, entity.functions);
+    const args = this.literalOperatorArguments(literal, name, entity.functions);
     return this.callWith(callee, args, row);
   }
 
   /** The arguments a literal operator gets for a literal: its value, or a string literal's pointer and length. */
-  private literalOperatorArguments(literal: Syntax, candidates: FunctionInfo[]): Expr[] {
+  private literalOperatorArguments(literal: Syntax, name: string, candidates: FunctionInfo[]): Expr[] {
     const { row } = literal;
     if (literal.type === 'number_literal') {
       const value = this.compileExpression(literal);
@@ -452,6 +452,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         (fn) =>
           fn.params.length === 1 && (isInteger ? fn.params[0].type.kind === 'int' : fn.params[0].type.kind === 'float')
       );
+      const isTemplate = candidates.some((fn) => fn.params.length === 0);
+      if (!cooked && !takesRaw && !isTemplate)
+        return this.error(
+          row,
+          `リテラル演算子 ${name} は、${isInteger ? '整数' : '浮動小数点数'}のリテラルには使えません。`
+        );
       // A numeric literal goes to the operator that takes its value, or else to the one that takes its characters.
       if (!cooked && takesRaw)
         return [
