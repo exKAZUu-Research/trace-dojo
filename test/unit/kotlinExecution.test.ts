@@ -8924,6 +8924,31 @@ fun pick(f: (String, Int) -> Int) = 2`;
   });
 });
 
+test('resolves Kotlin extensions when a same-name member is inaccessible', () => {
+  const source = `class Payload {
+    private fun label() = "private"
+    fun inside(): String {
+        fun Payload.label() = "inside extension"
+        return this.label()
+    }
+}
+class Formatting { fun Payload.label() = "member extension" }
+fun viaMember() = with(Formatting()) { Payload().label() }
+fun main() {
+    fun Payload.label() = "local extension"
+    println(Payload().label())
+    println(Payload().inside())
+    println(viaMember())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'local extension\nprivate\nmember extension\n',
+  });
+  expect(executeProgram('kotlin', source.replace('fun Payload.label() = "local extension"', ''))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('resolves bound and unbound Kotlin callable references to local extensions', () => {
   const source = `fun twice() = "top-level"
 fun main() {

@@ -1822,7 +1822,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const memberProperty = this.membersOf<PropertySymbol>(memberType, name, 'property').find(
       ({ symbol }) => !this.isHidden(symbol)
     );
-    const memberLevels: CallLevel[] = members.length === 0 ? [] : [{ candidates: members, receiver }];
+    const visible: Candidate[] = [];
+    const inaccessible: Candidate[] = [];
+    for (const candidate of members) {
+      const matching = this.isVisible(scope, candidate.symbol, receiver.type) ? visible : inaccessible;
+      matching.push(candidate);
+    }
+    const memberLevels: CallLevel[] = visible.length === 0 ? [] : [{ candidates: visible, receiver }];
     // Only the instance an initializer builds may be uninitialized: an implicit `this`, or an object, which is one.
     const building = this.uninitializedProperties?.context;
     const mayBeUninitialized = receiver.thisOf?.context === building || memberProperty?.symbol.owner?.isObject === true;
@@ -1830,9 +1836,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
       memberProperty && this.propertyCallCandidate(scope, memberProperty, receiver, row, mayBeUninitialized);
     if (memberValue) memberLevels.push({ functionValues: [memberValue] });
     const extensionLevels = this.extensionCallLevels(scope, receiver, name, row, explicit);
-    return isNullable(resolved(receiver.type))
+    const levels = isNullable(resolved(receiver.type))
       ? [...extensionLevels, ...memberLevels]
       : [...memberLevels, ...extensionLevels];
+    if (inaccessible.length > 0) levels.push({ candidates: inaccessible, receiver });
+    return levels;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
