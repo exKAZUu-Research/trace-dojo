@@ -168,10 +168,7 @@ export abstract class ExpressionConverter {
         return expression;
       }
       case 'parenthesized_expression': {
-        // Grouping changes no expression's meaning, so the compiler never sees it, except around a callee.
-        const grouped = this.convertExpression(named(node)[0]);
-        GROUPED.add(grouped);
-        return grouped;
+        return this.convertGrouping(node);
       }
       case 'navigation_expression': {
         return this.convertNavigation(node);
@@ -183,6 +180,15 @@ export abstract class ExpressionConverter {
         return this.convertOperatorExpression(node);
       }
     }
+  }
+
+  private convertGrouping(node: Node, asCallee = false): Expression {
+    const expression = this.convertExpression(named(node)[0]);
+    if (expression.kind === 'parenthesized') return expression;
+    if (asCallee || expression.kind === 'if' || expression.kind === 'when' || expression.kind === 'try')
+      return { kind: 'parenthesized', row: rowOf(node), expression };
+    GROUPED.add(expression);
+    return expression;
   }
 
   /** Operators, indexes, and the `in`, `is`, and `as` tests. */
@@ -393,9 +399,9 @@ export abstract class ExpressionConverter {
   // code-gauge-allow functionNcss -- Trailing lambdas and ordinary arguments share the same call syntax.
   private convertCall(node: Node): Expression {
     const parts = named(node);
-    const callee: Expression =
+    const callee =
       parts[0].type === 'parenthesized_expression'
-        ? { kind: 'parenthesized', row: rowOf(parts[0]), expression: this.convertExpression(parts[0]) }
+        ? this.convertGrouping(parts[0], true)
         : this.convertExpression(parts[0]);
     let typeArgs: TypeRef[] = [];
     let args: Argument[] = [];

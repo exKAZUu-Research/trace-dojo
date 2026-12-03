@@ -669,7 +669,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     }
     switch (expression.kind) {
       case 'parenthesized': {
-        return this.compileSuspendValue(scope, context, expression.expression, expected, use);
+        return this.compileSuspendValue(scope, context, expression.expression, expected);
       }
       case 'call': {
         if (this.isYieldingSafeCall(scope, expression))

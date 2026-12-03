@@ -180,6 +180,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   /** Whether an expression statement records a step: `if`, `when`, `try`, and jumps record none, as Java's do not. */
   protected recordsStepOf(expression: Expression): boolean {
+    if (expression.kind === 'parenthesized') return this.recordsStepOf(expression.expression);
     return !['if', 'when', 'try', 'return', 'throw', 'break', 'continue', 'lambda'].includes(expression.kind);
   }
 

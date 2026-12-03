@@ -112,6 +112,9 @@ test('requires else when a Kotlin suspend if must supply a value', () => {
   for (const source of [
     'suspend fun main() { val value = if (ready()) 1; println(value) }',
     'suspend fun value(): Unit = if (ready()) println("called")\nsuspend fun main() { value() }',
+    'suspend fun main() { (if (ready()) println("called")); println("after") }',
+    'suspend fun main() { val body: suspend () -> Unit = { (if (ready()) println("called")) }; body() }',
+    'suspend fun main() { val value = run { (if (ready()) println("called")) }; println(value) }',
   ]) {
     expect(executeProgram('kotlin', header + source)).toMatchObject({ kind: 'compileError' });
   }
