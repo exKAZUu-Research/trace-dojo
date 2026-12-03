@@ -32,7 +32,7 @@ struct __callable_of final : __callable<R, Args...> {
 };
 
 template <class F, class... Args>
-concept __function_target = requires(F f, Args... args) { std::invoke(f, args...); };
+concept __function_target = requires(F f, Args... args) { std::invoke(f, std::forward<Args>(args)...); };
 
 template <class>
 class function;

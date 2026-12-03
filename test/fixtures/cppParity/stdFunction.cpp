@@ -76,4 +76,9 @@ int main() {
   pointers.emplace_back(twice);
   std::cout << applyRef(twice, 4) << named["twice"](5) << named["again"](6) << entry.second(7)
             << std::make_pair(0, twice).second(8) << pointers[0](9) << "\n";
+  std::function<void(std::string&&)> consume = [](std::string&& text) {
+    std::string owned = std::move(text);
+    std::cout << owned << "\n";
+  };
+  consume("moved");
 }
