@@ -2490,21 +2490,34 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.error(row, `ラベル ${label}@ が見つかりません。`);
   }
 
-  /** `return@label` from a lambda, which ends that lambda with the value, as its last expression would. */
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private compileLambdaReturn(
     scope: Scope,
     context: FunctionContext,
     target: FunctionContext,
     expression: Extract<Expression, { kind: 'return' }>
   ): Compiled {
+    return this.compileLambdaReturnValue(
+      context,
+      target,
+      expression,
+      (expected) => expression.value && this.compileExpression(scope, context, expression.value, expected)
+    );
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- checks, type inference, and the control transfer share the lambda's result contract.
+  protected compileLambdaReturnValue(
+    context: FunctionContext,
+    target: FunctionContext,
+    expression: Extract<Expression, { kind: 'return' }>,
+    compileValue: (expected: KType | undefined) => Compiled | undefined
+  ): Compiled {
     const result = target.lambdaResult;
     if (!result) return this.error(expression.row, `ここでは return@${expression.label} を書けません。`);
     let evaluate: Eval = returnUnit;
-    if (expression.value) {
-      const value = this.compileExpression(scope, context, expression.value, result.expected);
+    const value = compileValue(result.hint);
+    if (value) {
       if (result.returnsUnit && !isNonNullClass(value.type, this.core.unit))
-        this.error(expression.value.row, typeMismatchMessage(this.unitType, value.type));
+        this.error(expression.value?.row ?? expression.row, typeMismatchMessage(this.unitType, value.type));
       const checked = result.expected
         ? {
             ...value,
@@ -2609,6 +2622,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const returnsUnit = isNonNullClass(expectedReturn, this.core.unit);
     lambdaContext.lambdaResult = {
       expected: expectedReturn && !hasOpenVariables(expectedReturn) ? expectedReturn : undefined,
+      hint: lambdaResultHint(expectedReturn),
       returnsUnit,
       returned: [],
     };
@@ -2623,7 +2637,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         lambdaScope,
         lambdaContext,
         bodyBlock,
-        returnsUnit ? undefined : lambdaResultHint(expectedReturn),
+        returnsUnit ? undefined : lambdaContext.lambdaResult.hint,
         (!isSynthetic && returnsUnit) || (acceptsInferredUnit(this.unitType, expectedReturn) ? 'inferUnit' : false)
       ),
       expectedReturn,

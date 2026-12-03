@@ -35,7 +35,7 @@ import {
   whenAsIf,
 } from './suspendRewrites';
 import type { ClassSymbol, FunctionSymbol, VariableSymbol } from './symbols';
-import { commonSupertype } from './typeRelations';
+import { commonSupertype, lambdaResultHint } from './typeRelations';
 import { type FunctionType, hasOpenVariables, isNonNullClass, isNothing, type KType, NOTHING, resolved } from './types';
 import { KObject, UNIT, type Value } from './values';
 
@@ -194,21 +194,15 @@ export abstract class SuspendCompiler extends LocalCompiler {
     });
     const expectedReturn = resolved(expected.returnType);
     const returnsUnit = isNonNullClass(expectedReturn, this.core.unit);
-    // `return@label value` ends the lambda with the value, as its last expression would.
     lambdaContext.lambdaResult = {
       expected: hasOpenVariables(expectedReturn) ? undefined : expectedReturn,
+      hint: lambdaResultHint(expectedReturn),
       returnsUnit,
       returned: [],
     };
     let compiledBody: ReturnType<SuspendCompiler['compileSuspendLambdaBody']>;
     try {
-      compiledBody = this.compileSuspendLambdaBody(
-        lambdaScope,
-        lambdaContext,
-        lambda.statements,
-        expected.returnType,
-        isSynthetic
-      );
+      compiledBody = this.compileSuspendLambdaBody(lambdaScope, lambdaContext, lambda.statements, isSynthetic);
     } catch (error) {
       this.flow = outerFlow;
       throw error;
@@ -249,12 +243,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
     scope: Scope,
     context: FunctionContext,
     statements: Statement[],
-    expectedReturn: KType,
     isSynthetic: boolean
   ): { body: Gen; resultType: KType; value?: SuspendValue } {
     const result = context.lambdaResult;
     if (!result) throw new Error('A suspend lambda needs its result context');
-    const { returnsUnit, returned } = result;
+    const { returnsUnit, returned, hint } = result;
     const last = statements.at(-1);
     if ((returnsUnit && !isSynthetic) || last?.kind !== 'expressionStatement') {
       const execute = this.compileSuspendStatements(scope, context, statements);
@@ -267,12 +260,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       };
     }
     const before = this.compileSuspendStatements(scope, context, statements.slice(0, -1), 'shared');
-    const value = this.compileSuspendValue(
-      scope,
-      context,
-      last.expression,
-      returnsUnit ? undefined : resolved(expectedReturn)
-    );
+    const value = this.compileSuspendValue(scope, context, last.expression, returnsUnit ? undefined : hint);
     const resultType = returnsUnit
       ? this.unitType
       : returned.length === 0
@@ -1211,26 +1199,24 @@ export abstract class SuspendCompiler extends LocalCompiler {
     context: FunctionContext,
     expression: Extract<Expression, { kind: 'return' }>
   ): SuspendValue {
-    if (!expression.value) {
+    const operand = expression.value;
+    if (!operand) {
       const compiled = this.compileExpression(scope, context, expression);
       return { ...compiled, gen: synchronous(compiled.eval) };
     }
     const labeled =
       expression.label === undefined ? undefined : this.labeledReturnTarget(context, expression.label, expression.row);
     if (labeled?.isLambda) {
-      // `return@label f()` gives its value first, and then returns as any `return@label` does.
-      const { row } = expression;
-      const held = hiddenName('returned');
-      const gen = this.compileSuspendStatements(scope, context, [
-        propertyStatement(row, held, expression.value),
-        { kind: 'expressionStatement', row, expression: { ...expression, value: { kind: 'name', row, name: held } } },
-      ]);
-      this.flow.isDead = true;
+      const value = this.compileSuspendValue(scope, context, operand, labeled.lambdaResult?.hint);
+      const gen = this.applySuspendValue(
+        value,
+        (held) => this.compileLambdaReturnValue(context, labeled, expression, () => held).eval
+      );
       return { gen, type: NOTHING, repr: 'ref' };
     }
     const target = this.functionReturnTarget(context, expression, labeled);
     const returnType = target.returnType;
-    const value = this.compileSuspendDestination(scope, context, expression.value, returnType);
+    const value = this.compileSuspendDestination(scope, context, operand, returnType);
     const to = target.returnRepr ?? reprOf(this.core, returnType ?? value.type);
     let convert = this.reprConverter(value.repr, to);
     if (!returnType) {

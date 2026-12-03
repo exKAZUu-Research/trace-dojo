@@ -96,6 +96,17 @@ test('requires an explicit result type for recursive local Kotlin suspend functi
   });
 });
 
+test('uses a Kotlin lambda result type inside labeled returns that suspend', () => {
+  const source = `suspend fun ready() = true
+suspend fun first(): Byte = run { return@run if (ready()) 1 else 2 }
+suspend fun second(): Byte = run<Byte> { return@run run { ready(); 3 } }
+suspend fun main() { println(first()); println(second()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n3\n' });
+  expect(executeProgram('kotlin', source.replace('ready(); 3', 'ready(); 128'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('executes inferred Kotlin suspend properties in calls and earlier initializers', () => {
   const source = `suspend fun step() = 3
 fun make(): suspend () -> Int = { step() }
