@@ -482,19 +482,18 @@ export abstract class StatementCompiler extends OperatorCompiler {
       const place = this.compilePlace(scope, context, target, row, false);
       const skipped = place.canSkip ? this.flow.copy() : undefined;
       const value = this.compileExpression(scope, context, statement.value, place.type);
-      const assign = this.assignToPlace(scope, statement, place, value);
+      const assign = this.assignToPlace(statement, place, value);
       if (skipped) this.flow = Flow.merge([skipped, this.flow]);
       return this.withStep(row, assign, value.isCreation === true);
     }
     return this.withStep(row, this.compileCompoundAssignment(scope, context, statement), false);
   }
 
-  protected assignToPlace(scope: Scope, statement: AssignmentStatement, place: Place, value: Compiled): Exec {
+  protected assignToPlace(statement: AssignmentStatement, place: Place, value: Compiled): Exec {
     if (!statement.isReferenceSetter) place.checkSetterOptIn?.();
     const converted = this.expectType(value, place.type, statement.value.row);
     const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
-    place.recordAssignment?.(value.type);
-    this.narrowAfterAssignment(scope, statement.target, value, place.type);
+    place.recordAssignment?.(value);
     return (frame) =>
       place.withBound(frame, (bound) => {
         if (!bound.isSkipped) bound.set(toPlace(frame));
@@ -581,8 +580,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const combined = this.compileArithmeticWith(scope, context, operation, currentHolder, statement.value, row);
     const converted = this.expectType(combined, place.type, row);
     const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
-    place.recordAssignment?.(combined.type);
-    this.narrowAfterAssignment(scope, target, combined, place.type);
+    place.recordAssignment?.(combined);
     if (skipped) this.flow = Flow.merge([skipped, this.flow]);
     return (frame) =>
       place.withBound(frame, (bound) => {
@@ -593,12 +591,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   /** After `x = value`, a stable `x` has the value's type, which may be narrower than its declared one. */
-  private narrowAfterAssignment(scope: Scope, target: Expression, value: Compiled, declared: KType): void {
-    if (target.kind !== 'name') return;
-    const variable = this.findVariable(scope, target.name);
-    if (!variable) return;
+  private narrowAfterAssignment(variable: VariableSymbol, value: Pick<Compiled, 'type' | 'stableKey'>): void {
     const key = keyOf(variable);
     const valueType = value.type;
+    const declared = variable.type;
     this.flow.forget(key);
     if (isSubtype(valueType, declared) && !isSubtype(declared, valueType) && resolved(valueType).kind !== 'nothing')
       this.flow.narrowed.set(key, valueType);
@@ -606,7 +602,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   /** After a stable value takes an enum entry, a `when` on it need not cover the other entries, as in Kotlin 2.4. */
-  private narrowToCase(key: string, value: Compiled): void {
+  private narrowToCase(key: string, value: Pick<Compiled, 'type' | 'stableKey'>): void {
     const found = caseOf(value);
     if (found) this.applyNarrowing(excludingCases(key, found.others));
   }
@@ -747,9 +743,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
       type: variable.type,
       readType,
       repr: reprOf(this.core, variable.type),
-      recordAssignment: (type) => {
-        this.recordLocalWrite(context, variable, type);
+      recordAssignment: (value) => {
+        this.recordLocalWrite(context, variable, value.type);
         this.recordAssignment(context, variable, row);
+        this.narrowAfterAssignment(variable, value);
       },
       withBound: (frame, use) => use({ get: () => read(frame), set: (value) => access.write(frame, value) }),
     };

@@ -188,7 +188,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
 
   private compilePrimitiveIncrement(place: Place, kind: PrimitiveKind, delta: 1 | -1, isPrefix: boolean): Increment {
     const type = this.primitiveType(kind);
-    place.recordAssignment?.(type);
+    place.recordAssignment?.({ type });
     const toPlace = (value: number | bigint): Value => (place.repr === 'ref' ? box(kind, value) : value);
     return {
       type,
@@ -218,7 +218,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     const receiver: Compiled = { type: readType, repr: place.repr, eval: () => current.get() };
     const call = this.compileOperatorCall(scope, context, receiver, delta === 1 ? 'inc' : 'dec', [], row, shown);
     if (!isSubtype(call.type, readType)) this.error(row, typeMismatchMessage(readType, call.type));
-    place.recordAssignment?.(call.type);
+    place.recordAssignment?.(call);
     const next = convertRepr(call.eval, call.repr, place.repr);
     return {
       type: isPrefix ? call.type : readType,

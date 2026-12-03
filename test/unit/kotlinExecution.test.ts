@@ -3210,6 +3210,32 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
 });
 
+test('smart-casts Kotlin locals to the value stored by overloaded increment and decrement', () => {
+  const source = `open class Count(val number: Int = 0) {
+    operator fun inc(): Better = Better(number + 1)
+    operator fun dec(): Better = Better(number - 1)
+}
+class Better(number: Int) : Count(number) { fun announce() = "better" }
+fun choose(value: Count) = "base"
+fun choose(value: Better) = "subtype"
+fun main() {
+    var value: Count = Count()
+    val previous = value++
+    println(choose(previous))
+    println(previous.number)
+    println(value.announce())
+    println(value.number)
+    var other: Count = Count()
+    println((--other).announce())
+    println(other.announce())
+    println(other.number)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'base\n0\nbetter\n1\nbetter\nbetter\n-1\n',
+  });
+});
+
 test('keeps earlier arguments of suspend function values alive while evaluating later ones', () => {
   const source = `fun probe(): Int {
     val turtle = Turtle(0, 0)
