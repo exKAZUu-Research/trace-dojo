@@ -1699,6 +1699,15 @@ fun main() { println(Tag().part.labels[0]) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'constant\n' });
 });
 
+test('resolves Kotlin annotation array arguments across constructor and function overloads', () => {
+  const source = `annotation class Part(val labels: Array<String>)
+fun Part(labels: IntArray): Part = Part(arrayOf("runtime"))
+annotation class Tag(val part: Part = Part(["constant"]))
+@Tag(Part(labels = ["annotation"]))
+fun main() { println(Tag().part.labels[0]) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'constant\n' });
+});
+
 test('validates the retention and targets of Kotlin opt-in marker declarations', () => {
   const source = `import kotlin.annotation.AnnotationRetention.SOURCE as SourceRetention
 @RequiresOptIn(level = RequiresOptIn.Level.WARNING)

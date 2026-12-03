@@ -764,7 +764,9 @@ export abstract class CallCompiler extends CompilerCore {
       }
       const siblings = siblingArguments(viable, index);
       const expectedType =
-        (context.isAnnotationValue ? this.annotationArrayArgumentHint(viable, argument, index) : undefined) ??
+        (context.isAnnotationValue
+          ? this.annotationArrayArgumentHint(scope, context, viable, argument, index)
+          : undefined) ??
         expectedArgumentType(
           viable,
           compiledArgs,
@@ -791,19 +793,41 @@ export abstract class CallCompiler extends CompilerCore {
     return compiledArgs;
   }
 
-  private annotationArrayArgumentHint(attempts: Attempt[], argument: ArgumentSyntax, index: number): KType | undefined {
+  private annotationArrayArgumentHint(
+    scope: Scope,
+    context: FunctionContext,
+    attempts: Attempt[],
+    argument: ArgumentSyntax,
+    index: number
+  ): KType | undefined {
     let value = argument.value;
     while (value.kind === 'parenthesized') value = value.expression;
     if (value.kind !== 'collectionLiteral') return undefined;
-    const types = attempts.flatMap((attempt) => {
+    const candidates = attempts.flatMap((attempt) => {
       const param = parameterOf(attempt, index);
       if (!param) return [];
       const type = resolved(substitute(param.type, attempt.substitution));
       const array = passesArray(argument, param) ? this.varargArrayOf(param, type) : type;
-      return this.arrayElementType(array) ? [array] : [];
+      const element = this.arrayElementType(array);
+      return element ? [{ attempt, array, element }] : [];
     });
-    const [first] = types;
-    return first && types.every((type) => isSameType(type, first)) ? first : undefined;
+    const [first] = candidates;
+    if (!first || candidates.every(({ array }) => isSameType(array, first.array))) return first?.array;
+    const matching = candidates.filter(({ attempt, array }) =>
+      this.withTemporaryInference(attempt, () => {
+        const result = this.probeResultType(context, (probe) =>
+          this.compileExpression(scope, probe, argument.value, array, 'argument')
+        );
+        return result !== undefined && isSubtype(result, array);
+      })
+    );
+    const [only] = matching;
+    if (!only || matching.every(({ array }) => isSameType(array, only.array))) return only?.array;
+    const types = value.elements.map((element) =>
+      this.probeResultType(context, (probe) => this.compileExpression(scope, probe, element))
+    );
+    const preferred = matching.filter(({ element }) => types.every((type) => type && isSameType(type, element)));
+    return preferred.length === 1 ? preferred[0].array : undefined;
   }
 
   private laterArgumentHint(
