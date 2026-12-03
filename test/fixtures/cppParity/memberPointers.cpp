@@ -12,7 +12,21 @@ struct Machine {
 };
 int apply(const P& p, int (P::*f)() const) { return (p.*f)(); }
 int read(const P& p, const int P::*m) { return p.*m; }
+struct Counter {
+  int count = 3;
+  int plus(int x) { return x + count; }
+};
+template <class T, class K>
+T readMember(T K::*member, K& object) {
+  return object.*member;
+}
+template <class R, class K, class A>
+R callMember(R (K::*method)(A), K& object, A argument) {
+  return (object.*method)(argument);
+}
 int main() {
+  Counter counter;
+  std::printf("%d %d\n", readMember(&Counter::count, counter), callMember(&Counter::plus, counter, 4));
   P p;
   int P::*m = &P::y;
   p.*m = 5;

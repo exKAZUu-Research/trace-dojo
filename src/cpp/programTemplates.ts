@@ -10,6 +10,7 @@ import { type Entity, type NamespaceInfo, Scope } from './scopes';
 import { fieldOf, hasToken, type Syntax } from './syntax';
 import {
   type ClassInfo,
+  classType,
   decay,
   type IntType,
   isConstType,
@@ -179,6 +180,8 @@ type Pattern =
   | { kind: 'parameter'; name: string; isConst: boolean }
   | { kind: 'fixed'; node: Syntax; declarator: Syntax | undefined; isConst: boolean }
   | { kind: 'pointer'; to: Pattern; isConst: boolean }
+  /** A pointer to a member (`T C::*`, `R (K::*)(A)`) of the class the scope names. */
+  | { kind: 'memberPointer'; cls: Pattern; to: Pattern }
   | { kind: 'reference'; to: Pattern; isRvalue: boolean }
   | { kind: 'array'; of: Pattern; size: string | number | undefined }
   | {
@@ -283,6 +286,18 @@ export class Deduction {
   private applyDeclarator(base: Pattern, declarator: Syntax | undefined): Pattern {
     if (!declarator) return base;
     switch (declarator.type) {
+      case 'qualified_identifier': {
+        // `T C::*p` parses as the scope `C` qualifying a pointer declarator.
+        const pointer = fieldOf(declarator, 'name');
+        const scope = fieldOf(declarator, 'scope');
+        if (!scope || (pointer?.type !== 'pointer_declarator' && pointer?.type !== 'abstract_pointer_declarator'))
+          return { kind: 'nondeduced' };
+        const cls = this.specifierPattern(
+          { ...scope, type: scope.type === 'namespace_identifier' ? 'type_identifier' : scope.type },
+          false
+        );
+        return this.applyDeclarator({ kind: 'memberPointer', cls, to: base }, innerDeclarator(pointer));
+      }
       case 'pointer_declarator':
       case 'abstract_pointer_declarator': {
         const isConst = declarator.children.some((child) => child.type === 'type_qualifier' && child.text === 'const');
@@ -368,6 +383,9 @@ export class Deduction {
       case 'pointer':
       case 'reference': {
         return this.deduces(pattern.to);
+      }
+      case 'memberPointer': {
+        return this.deduces(pattern.cls) || this.deduces(pattern.to);
       }
       case 'array': {
         return (typeof pattern.size === 'string' && !this.fixed.has(pattern.size)) || this.deduces(pattern.of);
@@ -462,6 +480,13 @@ export class Deduction {
         if (type.kind !== 'pointer') return false;
         if (this.isExact && pattern.isConst !== isConstType(type)) return false;
         return this.match(pattern.to, type.to);
+      }
+      case 'memberPointer': {
+        return (
+          type.kind === 'memberPointer' &&
+          this.match(pattern.cls, classType(type.cls)) &&
+          this.match(pattern.to, type.to)
+        );
       }
       case 'reference': {
         if (this.isExact && (type.kind !== 'reference' || (type.isRvalue === true) !== pattern.isRvalue)) return false;
