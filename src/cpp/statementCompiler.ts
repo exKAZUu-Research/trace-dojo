@@ -507,7 +507,8 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   private blockExtern(node: Syntax): { exec: Exec; recordsStep: boolean } {
     const base = this.declarationType(node);
     for (const declarator of fieldsOf(node, 'declarator')) {
-      const { name, type } = this.applyDeclarator(base, declarator);
+      const { name, type, function: fn } = this.applyDeclarator(base, declarator);
+      if (fn) return this.unsupported(declarator.row, '関数の中での関数の宣言');
       const entity = name === undefined ? undefined : this.globalScope.names.get(name);
       if (!name || entity?.kind !== 'global')
         return this.unsupported(node.row, '関数の中の extern の宣言で、まだ宣言されていない変数を宣言すること');

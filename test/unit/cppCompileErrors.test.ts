@@ -1065,7 +1065,7 @@ test.each([
   });
 });
 
-test.each(['int h(int);', 'int h();', 'int (h)(int);', 'Point p();'])(
+test.each(['int h(int);', 'int h();', 'int (h)(int);', 'Point p();', 'extern int e();'])(
   'reports a function declared in a block as unsupported: %s',
   (declaration) => {
     expect(executeProgram('cpp', `struct Point { int x; };\nint main() { ${declaration} }`)).toMatchObject({
