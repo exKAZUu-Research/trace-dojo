@@ -328,7 +328,8 @@ class Scanner {
     }
     if (')]}'.includes(ch)) {
       const opener = delimiters.pop();
-      if (opener && '([{'.indexOf(opener.token) !== ')]}'.indexOf(ch))
+      if (!opener) tokens.tokenError ??= { row: this.row, message: `「${ch}」に対応する開き括弧がありません。` };
+      else if ('([{'.indexOf(opener.token) !== ')]}'.indexOf(ch))
         tokens.tokenError ??= { row: this.row, message: `「${ch}」は「${opener.token}」に対応していません。` };
       this.bracketLevel = Math.max(0, this.bracketLevel - 1);
     }
