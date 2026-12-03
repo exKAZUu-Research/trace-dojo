@@ -574,6 +574,26 @@ test('traces Kotlin sequence yields as their elements reach the consumer', () =>
   ]);
 });
 
+test('traces a Kotlin yield within a write, return, or condition before the statement completes', () => {
+  for (const statement of [
+    'val yielded = yield(1)',
+    'pending = yield(1)',
+    'return@sequence yield(1)',
+    'if (yield(1) == Unit) println("resumed")',
+  ]) {
+    const program = `fun main() {
+    val values = sequence {
+        var pending = Unit
+        ${statement}
+    }
+    println(values.first())
+}`;
+    const trace = traceProgram('kotlin', program, program);
+    expect(trace.stdout).toBe('1\n');
+    expect(trace.traceItems.map(({ line }) => line)).toEqual([0, 2, 3, 4]);
+  }
+});
+
 test('shows the active elements of an overlapping sequence window in logical order', () => {
   const source = `fun inspect(window: List<Int>): Int {
     val first = window[0]

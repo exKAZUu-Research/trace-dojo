@@ -53,9 +53,24 @@ interface SuspendCondition {
 const OPAQUE_KINDS = new Set(['lambda', 'anonymousFunction', 'object', 'class', 'function']);
 
 /** Runs a value that may be a suspend call, which the coroutine performs, giving the call's result. */
-function* settle(frame: Frame, value: Value): Suspension {
-  if ((value as unknown) instanceof SuspendCall) return yield* (value as unknown as SuspendCall).run(frame);
-  return value;
+function* settle(frame: Frame, value: Value, traceRow: number | undefined): Suspension {
+  if (!((value as unknown) instanceof SuspendCall)) return value;
+  const invocation = (value as unknown as SuspendCall).run(frame);
+  if (traceRow === undefined) return yield* invocation;
+  const { runtime } = frame;
+  let progress = invocation.next();
+  try {
+    while (!progress.done) {
+      const yielded = progress.value;
+      if (currentUserFrame(runtime.frames) === frame)
+        runtime.withNativeRoots([yielded], () => runtime.steps.step(traceRow));
+      yield yielded;
+      progress = invocation.next();
+    }
+    return progress.value;
+  } finally {
+    if (!progress.done) invocation.return(UNIT);
+  }
 }
 
 function synchronous(evaluate: (frame: Frame) => Value): Gen {
@@ -381,7 +396,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         // A statement whose value never comes, as a call of an inline function whose lambda returns, ends the code.
         if (isNothing(resolved(value.type))) this.flow.isDead = true;
         const traceRow = this.recordsStepOf(statement.expression) ? statement.row : undefined;
-        return this.withSuspendStep(traceRow, value.isCall === true || value.isCreation === true, value.gen, true);
+        return this.withSuspendStep(traceRow, value.isCall === true || value.isCreation === true, value.gen);
       }
       case 'property': {
         return this.withOptIns(this.optInsOf(scope, statement.modifiers.annotations), () =>
@@ -461,12 +476,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return this.withSuspendStep(name.startsWith('\0') ? undefined : row, value.isCreation === true, run);
   }
 
-  private withSuspendStep(row: number | undefined, onlyCalls: boolean, run: Gen, recordsSuspensions = false): Gen {
+  private withSuspendStep(row: number | undefined, onlyCalls: boolean, run: Gen): Gen {
     const traceRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
     return function* (frame) {
       frame.runtime.spend();
       const { steps } = frame.runtime;
-      if (recordsSuspensions && traceRow !== undefined) return yield* traceSuspensions(frame, traceRow, onlyCalls, run);
       const mark = steps.statementMark();
       const result = yield* run(frame);
       if (traceRow !== undefined) steps.completeStatement(traceRow, onlyCalls, mark);
@@ -878,13 +892,14 @@ export abstract class SuspendCompiler extends LocalCompiler {
     }
     const evaluate = compiled.eval;
     const { functionInvocation } = compiled;
+    const traceRow = this.recordsSteps && !this.file.isLibrary ? expression.row : undefined;
     const gen: Gen =
       functionInvocation && before.length > 0
-        ? this.compileHeldInvocation(functionInvocation, prepareReceiver, prepareArgs)
+        ? this.compileHeldInvocation(functionInvocation, prepareReceiver, prepareArgs, traceRow)
         : function* (frame) {
             yield* prepareReceiver(frame);
             yield* prepareArgs(frame);
-            return yield* settle(frame, evaluate(frame));
+            return yield* settle(frame, evaluate(frame), traceRow);
           };
     return {
       gen: releaseScopedSlots(gen, firstSlot, context.info.slotCount),
@@ -903,7 +918,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
   private compileHeldInvocation(
     invocation: NonNullable<Compiled['functionInvocation']>,
     prepareReceiver: Gen,
-    prepareArgs: Gen
+    prepareArgs: Gen,
+    traceRow: number | undefined
   ): Gen {
     return function* (frame) {
       if (!invocation.precedesReceiver) yield* prepareReceiver(frame);
@@ -913,7 +929,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       try {
         if (invocation.precedesReceiver) yield* prepareReceiver(frame);
         yield* prepareArgs(frame);
-        return yield* settle(frame, invocation.invoke(frame, target));
+        return yield* settle(frame, invocation.invoke(frame, target), traceRow);
       } finally {
         frame.temporaries.length = mark;
       }
@@ -1447,32 +1463,6 @@ function restartSuspendTailCalls(run: Gen, hiddenEnd: number): Gen {
       }
     }
   };
-}
-
-/** Fills the defaults of the arguments a call leaves out before a function's body runs. */
-function* traceSuspensions(frame: Frame, row: number, onlyCalls: boolean, run: Gen): Suspension {
-  const { runtime } = frame;
-  const { steps } = runtime;
-  const mark = steps.statementMark();
-  const statement = run(frame);
-  let progress = statement.next();
-  let showedSuspension = false;
-  try {
-    while (!progress.done) {
-      const value = progress.value;
-      if (currentUserFrame(runtime.frames) === frame) {
-        runtime.withNativeRoots([value], () => steps.step(row));
-        showedSuspension = true;
-      }
-      yield value;
-      progress = statement.next();
-    }
-    if (showedSuspension) steps.stepBinding(row, false);
-    else steps.completeStatement(row, onlyCalls, mark);
-    return progress.value;
-  } finally {
-    if (!progress.done) statement.return(UNIT);
-  }
 }
 
 function withDefaults(defaults: (Eval | undefined)[], gen: Gen): Gen {
