@@ -1703,6 +1703,31 @@ fun main() {
   expect(executeProgram('kotlin', lexical)).toMatchObject({ kind: 'executed', stdout: '2\n' });
 });
 
+test('suggests resolvable Kotlin annotations for nested opt-in markers', () => {
+  const definitions = `class Outer { @RequiresOptIn annotation class Experimental }
+@Outer.Experimental fun greeting() = "hi"`;
+  const main = 'fun main() { println(greeting()) }';
+  const sources = [
+    { source: `${definitions}\n${main}`, input: undefined },
+    {
+      source: `import example.Outer.Experimental as Risk\nimport example.greeting\n${main}`,
+      input: { kotlinSources: { common: [], jvm: [`package example\n${definitions}`] } },
+    },
+  ];
+  for (const { source, input } of sources) {
+    const result = executeProgram('kotlin', source, input);
+    if (result.kind !== 'compileError') throw new Error('The marker must require opt-in');
+    const suggestions = result.diagnostics[0].message.match(/@OptIn\([^)]+\)|@[\w.]+/g);
+    expect(suggestions).toHaveLength(2);
+    for (const annotation of suggestions ?? []) {
+      expect(executeProgram('kotlin', source.replace(main, `${annotation} ${main}`), input)).toMatchObject({
+        kind: 'executed',
+        stdout: 'hi\n',
+      });
+    }
+  }
+});
+
 test('checks Kotlin setter opt-in only when a resolved source operation writes a property', () => {
   const marker = '@RequiresOptIn annotation class Risk';
   const reference = `${marker}

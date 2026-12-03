@@ -251,8 +251,9 @@ export abstract class CompilerCore {
   protected requireOptIn(markers: readonly ClassSymbol[], name: string, row: number): void {
     if (this.file.isLibrary || this.optInChecksDeferred) return;
     for (const marker of markers) {
+      const markerName = marker.kotlinName;
       if (!this.currentOptIns.has(marker))
-        this.error(row, `${name} を使うには、@OptIn(${marker.name}::class) か @${marker.name} が必要です。`);
+        this.error(row, `${name} を使うには、@OptIn(${markerName}::class) か @${markerName} が必要です。`);
     }
   }
 
