@@ -831,46 +831,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     };
     let { target } = statement;
     if (target.kind === 'member') {
-      if (target.isSafe) {
-        // `a?.p = f()` runs `f()` only when `a` is not null.
-        const receiver = hiddenName('receiver');
-        const assignment: Statement = {
-          ...statement,
-          target: { ...target, receiver: { kind: 'name', row, name: receiver }, isSafe: false },
-        };
-        return this.compileSuspendStatements(scope, context, [
-          propertyStatement(row, receiver, target.receiver),
-          {
-            kind: 'expressionStatement',
-            row,
-            expression: {
-              kind: 'if',
-              row,
-              condition: {
-                kind: 'binary',
-                row,
-                operator: '!=',
-                left: { kind: 'name', row, name: receiver },
-                right: { kind: 'null', row },
-              },
-              thenBranch: { row, endRow: row, isBraced: true, statements: [assignment] },
-              elseBranch: {
-                row,
-                endRow: row,
-                isBraced: true,
-                statements: [
-                  {
-                    kind: 'expressionStatement',
-                    row,
-                    isSynthetic: statement.isSynthetic,
-                    expression: { kind: 'unit', row },
-                  },
-                ],
-              },
-            },
-          },
-        ]);
-      }
+      if (target.isSafe) return this.compileSafeSuspendAssignment(scope, context, statement, target);
       const qualifier = this.compileQualifier(scope, target.receiver);
       if (qualifier?.kind !== 'package') target = { ...target, receiver: held(target.receiver) };
     } else if (target.kind === 'index') {
@@ -895,6 +856,56 @@ export abstract class SuspendCompiler extends LocalCompiler {
       yield* assign(frame);
       return UNIT;
     };
+    return releaseScopedSlots(run, firstSlot, context.info.slotCount);
+  }
+
+  private compileSafeSuspendAssignment(
+    scope: Scope,
+    context: FunctionContext,
+    statement: Extract<Statement, { kind: 'assignment' }>,
+    target: Extract<Expression, { kind: 'member' }>
+  ): Gen {
+    const { row } = statement;
+    const firstSlot = context.info.slotCount;
+    const assignmentScope = new Scope(scope, context);
+    const name = hiddenName('receiver');
+    const receiver: Expression = { kind: 'name', row, name };
+    const prepare = this.compileSuspendStatement(
+      assignmentScope,
+      context,
+      propertyStatement(row, name, target.receiver)
+    );
+    const condition = this.compileSuspendCondition(assignmentScope, context, {
+      kind: 'binary',
+      row,
+      operator: '!=',
+      left: receiver,
+      right: { kind: 'null', row },
+    });
+    this.flow = condition.whenTrue;
+    const assignment = { ...statement, target: { ...target, receiver, isSafe: false } };
+    const guard: Gen = function* (frame) {
+      yield* prepare(frame);
+      frame.runtime.spend();
+      return yield* condition.gen(frame);
+    };
+    let run: Gen;
+    if (statement.operator === '=') {
+      this.recordExceptionEntry(assignmentScope, context, assignment);
+      run = this.compileSuspendStore(assignmentScope, context, assignment, guard);
+    } else {
+      const assign = this.compileSuspendStatement(assignmentScope, context, assignment);
+      const skip = this.withSuspendStep(
+        statement.isSynthetic ? undefined : row,
+        false,
+        synchronous(() => UNIT)
+      );
+      run = function* (frame) {
+        const branch = (yield* guard(frame)) ? assign : skip;
+        return yield* branch(frame);
+      };
+    }
+    this.flow = Flow.merge([this.flow, condition.whenFalse]);
     return releaseScopedSlots(run, firstSlot, context.info.slotCount);
   }
 
@@ -943,12 +954,18 @@ export abstract class SuspendCompiler extends LocalCompiler {
   private compileSuspendStore(
     scope: Scope,
     context: FunctionContext,
-    statement: Extract<Statement, { kind: 'assignment' }>
+    statement: Extract<Statement, { kind: 'assignment' }>,
+    guard?: Gen
   ): Gen {
     const { row, target } = statement;
     const place = this.compilePlace(scope, context, target, row, 'assignment');
     const value = this.compileSuspendValue(scope, context, statement.value, place.type);
-    const run = this.applySuspendValue(value, (result) => this.assignToPlace(statement, place, result));
+    const assign = this.applySuspendValue(value, (result) => this.assignToPlace(statement, place, result));
+    const run: Gen = guard
+      ? function* (frame) {
+          return (yield* guard(frame)) ? yield* assign(frame) : UNIT;
+        }
+      : assign;
     const traceRow = statement.isSynthetic ? undefined : row;
     return this.withSuspendWriteStep(traceRow, target.kind === 'name' ? target.name : undefined, value, run);
   }

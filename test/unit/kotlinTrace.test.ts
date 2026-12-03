@@ -44,7 +44,8 @@ fun main() {
 });
 
 test('records Kotlin safe assignments that skip a suspending operation', () => {
-  const source = `class Box(var n: Int)
+  const source = `class Child { init { println("child") } }
+class Box(var n: Int) { var child: Child? = null }
 fun next(): Int { println("next"); return 3 }
 fun missing(): Box? = null
 fun main() {
@@ -52,6 +53,7 @@ fun main() {
     box?.n = next()
     box?.n += next()
     missing()?.n = 1
+    missing()?.child = Child()
     val present: Box? = Box(1)
     present?.n += next()
     println(present?.n)
