@@ -757,7 +757,7 @@ export function unorderedClass(
   const plainKey = unqualified(keyType);
   const hash = hasher
     ? hashWith(compiler, plainKey, hasher)
-    : (hashOf(plainKey) ?? hashWith(compiler, plainKey, compiler.stdHash(plainKey)));
+    : (hashOf(plainKey) ?? hashWith(compiler, plainKey, specializedHash(compiler, plainKey, kind)));
   const equal =
     keyEqual?.kind === 'class' && !keyEqual.cls.library
       ? programEquality(compiler, plainKey, keyEqual.cls)
@@ -1176,4 +1176,16 @@ function hashPointer(frame: Frame, pointer: Ptr): bigint {
     address >>= 8n;
   }
   return hashBytes(bytes);
+}
+
+/** `std::hash<Key>`, which the program must specialize for a key type the library gives no hash (the primary has no `operator()`). */
+function specializedHash(compiler: ExpressionCompiler, key: Type, kind: string): Type {
+  const hash = compiler.stdHash(key);
+  if (hash.kind === 'class' && !hash.cls.methods.has('operator()'))
+    // A negative row is the library's, which a diagnostic reports where the program uses the container.
+    return compiler.error(
+      -1,
+      `${typeName(key)} をキーにした std::${kind} には、std::hash<${typeName(key)}> の特殊化が必要です。`
+    );
+  return hash;
 }

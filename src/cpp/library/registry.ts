@@ -319,9 +319,12 @@ export class Library {
     const isMap = MAP_CONTAINERS.has(name);
     const iterated = !isList && types.length === 2 && allSame ? iteratorElement(first) : undefined;
     if (iterated) return isMap ? pairArguments(unqualified(iterated)) : [unqualified(iterated)];
-    if (allSame && !isMap) return [first];
-    // `std::vector v(3, 2.5)` takes a count, then the value of each element.
-    if (types.length === 2 && first.kind === 'int' && second && !isMap && !isListArgument) return [second];
+    // A list's elements deduce the `std::initializer_list<T>` constructor's T; no constructor takes one element alone.
+    if (isList && allSame && !isMap) return [first];
+    // `std::vector v(3, 2.5)` (and `v{3, 2.5}`) takes a count, then the value of each element: a sequence's
+    // `(size_type, const T&)` constructor.
+    const takesCount = COUNTED_CONTAINERS.has(name) && types.length === 2 && first.kind === 'int' && second;
+    if (takesCount && !isListArgument) return [second];
     return isMap && allSame ? pairArguments(first) : undefined;
   }
 
@@ -693,6 +696,9 @@ const MANIPULATORS: Record<string, (stream: StreamValue, frame: Frame) => void> 
 };
 
 /** The library's class templates whose deduction guides take the elements of an initializer list. */
+/** The containers with a `(size_type n, const T& value)` constructor. */
+const COUNTED_CONTAINERS = new Set(['vector', 'deque', 'list', 'forward_list']);
+
 const DEDUCIBLE_CONTAINERS = new Set([
   'vector',
   'deque',

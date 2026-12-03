@@ -32,7 +32,7 @@ int main() { ${body} }`;
 test.each([
   ['std::pair<int, int>', '#include <utility>'],
   ['std::weak_ptr<int>', '#include <memory>'],
-])('reports that std::hash has no call operator for an unordered_set of %s', (key, include) => {
+])('reports that an unordered_set of %s needs a std::hash specialization', (key, include) => {
   const program = `#include <unordered_set>
 ${include}
 int main() {
@@ -41,7 +41,10 @@ int main() {
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
     diagnostics: [
-      { row: 3, message: `const std::hash<${key}> 型の値は関数として呼び出せません（operator() がありません）。` },
+      {
+        row: 3,
+        message: `${key} をキーにした std::unordered_set には、std::hash<${key}> の特殊化が必要です。`,
+      },
     ],
   });
 });
@@ -923,6 +926,29 @@ int main() { Outer::In i; return i.f(); }`;
     });
   }
 );
+
+test.each(['std::vector v(5);', 'std::set s{1, 2.5};', 'std::set s(3, 2);'])(
+  'rejects deducing a container from arguments no constructor takes: %s',
+  (statement) => {
+    const program = `#include <vector>
+#include <set>
+int main() { ${statement} }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 2, message: expect.stringContaining('テンプレート引数を、初期値から推論できません') }],
+    });
+  }
+);
+
+test('reports a key type without std::hash for an unordered container', () => {
+  const program = `#include <unordered_map>
+struct P { int x; };
+int main() { std::unordered_map<P, int> m; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('std::hash<P> の特殊化が必要です') }],
+  });
+});
 
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
