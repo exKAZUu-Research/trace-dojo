@@ -12595,13 +12595,34 @@ test('recognizes Kotlin regex class intersections across comments-mode trivia', 
         """(?x)[a-z& # non-vowels
            &[^aeiou]]""",
         """(?x)[a& # single ampersand
-           b]"""
+           b]""",
+        """(?x)[a& b]""",
+        """(?x)[a&b]"""
     )
     for (pattern in patterns) println(listOf("a", "b", "&").map { Regex(pattern).matches(it) })
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[false, true, false]\n[false, true, false]\n[true, true, true]\n',
+    stdout:
+      '[false, true, false]\n[false, true, false]\n[true, true, false]\n[true, true, false]\n[true, true, true]\n',
+  });
+});
+
+test('reads ampersand endpoints before class intersections in Kotlin regexes', () => {
+  const source = `fun main() {
+    for (end in listOf("&&a", "& &a", "& # split\\n &a")) {
+        println(listOf("a", "!", "&").map { Regex("(?x)[!-" + end + "]").matches(it) })
+        try {
+            Regex("(?x)[a-" + end + "]")
+            println("accepted")
+        } catch (error: IllegalArgumentException) {
+            println("invalid range")
+        }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, true, true]\ninvalid range\n'.repeat(3),
   });
 });
 

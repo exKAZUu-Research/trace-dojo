@@ -864,7 +864,7 @@ class Translator {
     this.searchCodePoints ||= isNegated;
     if (isNegated) this.index++;
     this.skipIgnoredComments();
-    const operands: ClassSet[][] = [this.pattern[this.index] === ']' ? [this.classItem()] : []];
+    const operands: ClassSet[][] = [this.pattern[this.index] === ']' ? [this.classRangeItem()] : []];
     for (;;) {
       this.skipIgnoredComments();
       const char = this.pattern[this.index];
@@ -873,48 +873,48 @@ class Translator {
         this.index++;
         break;
       }
-      const intersection = this.classIntersectionEnd();
-      if (intersection !== undefined) {
-        this.index = intersection;
+      if (this.consumeClassIntersection()) {
         operands.push([]);
         continue;
       }
-      (operands.at(-1) as ClassSet[]).push(this.classItem());
+      const union = operands.at(-1) as ClassSet[];
+      if (char === '[') {
+        this.index++;
+        union.push(this.characterClass());
+      } else {
+        union.push(this.classRangeItem());
+      }
     }
     const unions = operands.filter((items) => items.length > 0);
     if (unions.length === 0) this.fail('Empty character class');
     return joinClassSets(unions, isNegated);
   }
 
-  /** Translates one item of a class: a nested class, an escape, a character, or a range between two characters. */
-  private classItem(): ClassSet {
-    if (this.pattern[this.index] === '[') {
-      this.index++;
-      return this.characterClass();
-    }
+  private classRangeItem(): ClassSet {
     const start = this.classCharacter();
     if (typeof start !== 'number') return start;
     this.skipIgnoredComments();
-    const dash = this.index;
-    if (this.pattern[dash] !== '-') return this.singleClassItem(start);
+    const afterDash = this.pattern[this.index + 1];
+    if (this.pattern[this.index] !== '-' || afterDash === ']' || afterDash === '[') return this.singleClassItem(start);
     this.index++;
     this.skipIgnoredComments();
-    if (this.pattern[this.index] === ']' || this.classIntersectionEnd() !== undefined) {
-      this.index = dash;
-      return this.singleClassItem(start);
-    }
     const end = this.classCharacter('Illegal character range');
     if (typeof end !== 'number' || end < start) this.fail('Illegal character range', this.index - 1);
     return { source: this.classRange(start, end, true) };
   }
 
-  private classIntersectionEnd(): number | undefined {
-    if (this.pattern[this.index] !== '&') return undefined;
-    const start = this.index++;
-    const next = this.readSignificantCharacter();
-    const end = this.index;
-    this.index = start;
-    return next === '&' ? end : undefined;
+  private consumeClassIntersection(): boolean {
+    if (this.pattern[this.index] !== '&') return false;
+    this.index++;
+    this.skipIgnoredComments();
+    if (this.pattern[this.index] === '&') {
+      this.index++;
+      return true;
+    }
+    // OpenJDK backs up one raw character after peeking, which can leave the ampersand behind in COMMENTS mode.
+    this.index--;
+    this.skipIgnoredComments();
+    return false;
   }
 
   private singleClassItem(point: number): ClassSet {
