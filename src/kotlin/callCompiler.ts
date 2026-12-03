@@ -10,6 +10,7 @@ import {
 } from './argumentTypes';
 import type { Expression, LambdaExpression, ReferenceCall } from './ast';
 import {
+  type CallArguments,
   type Compiled,
   type Eval,
   FunctionContext,
@@ -146,8 +147,7 @@ export interface ResolvedCall {
   usesDefaultArguments: boolean;
   /** The compiled arguments in the order they are written. */
   compiledArgs: (Compiled | undefined)[];
-  argumentTypes: KType[];
-  spreadArguments: number[];
+  callArguments: CallArguments;
   referenceArguments?: ReferenceArgumentBinding;
   /** The argument of the first parameter, whose smart casts the library's contracts, as `require`'s, carry on. */
   firstParameterArg: Compiled | undefined;
@@ -1698,8 +1698,10 @@ export abstract class CallCompiler extends CompilerCore {
         (param, index) => param.hasDefault && attempt.mapping[index].length === 0
       ),
       compiledArgs,
-      argumentTypes,
-      spreadArguments: evaluations.flatMap((argument) => (argument.isSpread ? [argument.index] : [])),
+      callArguments: {
+        types: argumentTypes,
+        spreads: evaluations.flatMap((argument) => (argument.isSpread ? [argument.index] : [])),
+      },
       referenceArguments: attempt.referenceArguments && referenceBindingOf(attempt, args, argumentTypes),
       firstParameterArg: compiledArgs[attempt.mapping[0]?.[0] ?? -1],
       receiverRepr: receiverRepr(symbol),

@@ -40,6 +40,11 @@ export interface ReferenceArgumentBinding {
   types: KType[];
 }
 
+export interface CallArguments {
+  types: readonly KType[];
+  spreads: readonly number[];
+}
+
 export interface Compiled {
   /** The static type, which a smart cast may have narrowed. */
   type: KType;
@@ -51,8 +56,7 @@ export interface Compiled {
   calledFunction?: FunctionSymbol;
   referenceArguments?: ReferenceArgumentBinding;
   inlineArgument?: VariableSymbol;
-  callArgumentTypes?: readonly KType[];
-  callSpreadArguments?: readonly number[];
+  callArguments?: CallArguments;
   functionInvocation?: {
     capture: Eval;
     invoke: (frame: Frame, target: Value) => Value;

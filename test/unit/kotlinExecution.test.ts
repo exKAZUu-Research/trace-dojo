@@ -10444,6 +10444,22 @@ suspend fun main() {
   }
 );
 
+test('copies Kotlin spreads before suspension in a superclass call', () => {
+  const source = `open class Parent {
+    protected fun consume(vararg values: Int, marker: Int) { println(values[0]) }
+}
+class Child : Parent() {
+    suspend fun run() {
+        val values = intArrayOf(1)
+        super.consume(*values, marker = change(values))
+        println(values[0])
+    }
+}
+suspend fun change(values: IntArray): Int { values[0] = 9; return 0 }
+suspend fun main() { Child().run() }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n9\n' });
+});
+
 test('passes the original vararg array through genuine Kotlin callable references', () => {
   const source = `fun update(vararg values: Int) { values[0] *= 2 }
 fun withDefault(vararg values: Int, extra: Int = 5) { values[0] += extra }

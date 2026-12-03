@@ -1721,7 +1721,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const sam = this.samOf(call.type);
       const lambda = call.compiledArgs[0];
       if (!sam || !lambda) throw new Error('Missing SAM constructor argument');
-      return { ...this.samWrap(lambda, sam, call.type), isCreation: true };
+      return { ...this.samWrap(lambda, sam, call.type), isCreation: true, callArguments: call.callArguments };
     }
     const tailCall = this.tailCallSite;
     if (tailCall && symbol === tailCall.symbol) {
@@ -1732,6 +1732,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return {
         type: NOTHING,
         repr: 'ref',
+        callArguments: call.callArguments,
         eval: (frame) => {
           throw new TailCallSignal(frame, evaluateArgs(frame));
         },
@@ -1771,8 +1772,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       isCall: true,
       calledFunction: symbol,
       referenceArguments: call.referenceArguments,
-      callArgumentTypes: call.argumentTypes,
-      callSpreadArguments: call.spreadArguments,
+      callArguments: call.callArguments,
       isCreation:
         call.candidate.kind === 'constructor' ||
         symbol.isConstructor ||
@@ -2132,6 +2132,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       eval: (frame) => nonVirtualCall(frame, receiverEval(frame)),
       isCall: true,
       isCreation: symbol.isConstructor,
+      callArguments: resolvedCall.callArguments,
     };
   }
 
@@ -2213,7 +2214,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       eval: (frame) => invoke(frame, target(frame)),
       functionInvocation: { capture: target, invoke, precedesReceiver: explicitReceiver ? true : undefined },
       isCall: true,
-      callArgumentTypes: params,
+      callArguments: { types: params, spreads: [] },
     };
   }
 

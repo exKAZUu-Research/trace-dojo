@@ -1009,11 +1009,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
   ): Expression {
     const operand = this.callOperand(scope, expression.callee);
     const offset = Number(operand !== undefined);
-    const { callArgumentTypes: types = [], callSpreadArguments: spreads = [] } = this.callArgumentInfo(
-      scope,
-      expression,
-      expected
-    );
+    const { types = [], spreads = [] } = this.callArgumentInfo(scope, expression, expected) ?? {};
     const afterReceiver =
       operand && preparation
         ? () => {
@@ -1088,11 +1084,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
     scope: Scope,
     expression: Extract<Expression, { kind: 'call' }>,
     expected: KType | undefined
-  ): Pick<Compiled, 'callArgumentTypes' | 'callSpreadArguments'> {
-    if (!scope.context || !this.mayYield(scope, expression.args)) return {};
-    let arguments_: Pick<Compiled, 'callArgumentTypes' | 'callSpreadArguments'> = {};
+  ): Compiled['callArguments'] {
+    if (!scope.context || !this.mayYield(scope, expression.args)) return undefined;
+    let arguments_: Compiled['callArguments'];
     this.probeApplicability(scope.context, (probe) => {
-      arguments_ = this.compileExpression(scope, probe, expression, expected);
+      arguments_ = this.compileExpression(scope, probe, expression, expected).callArguments;
     });
     return arguments_;
   }
