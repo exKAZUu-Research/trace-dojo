@@ -569,6 +569,16 @@ test.each(['List', 'Set'])('constructs short read-only Kotlin sequence %ss and k
   });
 });
 
+test('keeps a linked set when a Kotlin sequence has duplicate elements', () => {
+  const source = `fun main() {
+    val result = listOf(1, 1).iterator().asSequence().toSet()
+    println(result is LinkedHashSet<Int>)
+    (result as MutableSet<Int>).add(2)
+    println(result)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n[1, 2]\n' });
+});
+
 test('probes filtered Kotlin windows and chunks when opening their iterators', () => {
   const source = `fun main() {
     for (chunked in listOf(false, true)) {
