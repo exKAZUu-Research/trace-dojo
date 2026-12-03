@@ -395,15 +395,23 @@ export abstract class CompilerCore {
   }
 
   protected checkDeprecated(symbol: FileDeclaration, row: number, contract?: CommonClassContract): void {
+    this.checkDeprecationLevel(this.effectiveDeprecation(symbol, contract), symbol.name, row, symbol.isLibrary);
+  }
+
+  protected checkDeprecationLevel(
+    level: DeprecationLevel | undefined,
+    name: string,
+    row: number,
+    isLibrary: boolean
+  ): void {
     if (this.file.isLibrary) return;
-    const level = this.effectiveDeprecation(symbol, contract);
-    if (level === 'HIDDEN') this.error(row, `${symbol.name} が見つかりません。`);
+    if (level === 'HIDDEN') this.error(row, `${name} が見つかりません。`);
     if (level === 'ERROR')
       this.error(
         row,
-        symbol.isLibrary
-          ? `${symbol.name} は Kotlin で非推奨になり、使用できません。`
-          : `${symbol.name} は @Deprecated で使えなくされています。`
+        isLibrary
+          ? `${name} は Kotlin で非推奨になり、使用できません。`
+          : `${name} は @Deprecated で使えなくされています。`
       );
   }
 

@@ -41,9 +41,15 @@ export class TypeAliasSymbol {
 
 export type ClassSymbolKind = 'class' | 'interface' | 'object' | 'companion' | 'enum' | 'enumEntry';
 
+export interface DeclarationAnnotationEffects {
+  deprecation: DeprecationLevel | undefined;
+  optInMarkers: ClassSymbol[];
+}
+
 export interface EnumEntrySymbol {
   name: string;
   ordinal: number;
+  annotations?: DeclarationAnnotationEffects;
 }
 
 export class ClassSymbol {

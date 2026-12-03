@@ -1,4 +1,10 @@
-import type { ClassSymbol, DeprecationLevel, FunctionSymbol, MemberSymbol, TypeParameterSymbol } from './symbols';
+import type {
+  ClassSymbol,
+  DeclarationAnnotationEffects,
+  FunctionSymbol,
+  MemberSymbol,
+  TypeParameterSymbol,
+} from './symbols';
 
 /** A Kotlin type as the compiler checks it. JVM array component classes survive erasure. */
 export type KType = ClassType | ParameterType | FunctionType | NothingType | VariableType;
@@ -15,12 +21,12 @@ export interface ClassType {
 
 export interface CommonClassContract {
   name: string;
-  annotations?: { deprecation: DeprecationLevel | undefined; optInMarkers: ClassSymbol[] };
+  annotations?: DeclarationAnnotationEffects;
   supertypes: ClassType[] | undefined;
   members: Map<string, MemberSymbol[]>;
   constructors: FunctionSymbol[];
   nested: Map<string, CommonClassContract>;
-  enumEntries: ReadonlySet<string>;
+  enumEntries: Map<string, DeclarationAnnotationEffects | undefined>;
   isInheritable: boolean;
 }
 

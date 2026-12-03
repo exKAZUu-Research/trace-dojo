@@ -1165,6 +1165,29 @@ test('applies annotations on Kotlin expect declarations in their common source',
   ).toMatchObject({ kind: 'compileError' });
 });
 
+test('applies Kotlin enum entry annotation effects in the declaration source set', () => {
+  const expected = `@RequiresOptIn annotation class Experimental
+expect enum class Legacy {
+    @Deprecated("Use NEW", level = DeprecationLevel.ERROR) OLD,
+    @Experimental BETA,
+    NEW
+}`;
+  const actual = 'actual enum class Legacy { OLD, BETA, NEW }';
+  for (const name of ['OLD', 'BETA']) {
+    const common = `import Legacy.${name}\n${expected}\nfun read() = ${name}`;
+    const jvm = `${actual}\nfun main() { println(read()) }`;
+    expect(executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } })).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  const common = `${expected}\n@OptIn(Experimental::class) fun read() = Legacy.BETA`;
+  const jvm = `${actual}\nfun main() { println(Legacy.OLD); println(read()) }`;
+  expect(executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'OLD\nBETA\n',
+  });
+});
+
 test('accepts a Kotlin Suppress annotation on type parameters', () => {
   const source = `class Box<@Suppress("UNUSED") T>(val value: T)
 fun <@Suppress("UNUSED") T> box(value: T) = Box(value)

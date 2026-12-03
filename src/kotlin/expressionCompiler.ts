@@ -593,7 +593,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const imported = this.importedEnumEntry(name, row);
     if (imported) {
       this.checkNestedAccessible(scope, imported.owner, row, imported.contract);
-      return this.readEnumEntry(imported.owner, imported.entry, imported.contract);
+      return this.readEnumEntry(imported.owner, imported.entry, row, imported.contract);
     }
     const binding = this.findClassBinding(scope, name);
     if (binding) this.checkNestedAccessible(scope, binding.cls, row, binding.contract);
@@ -661,7 +661,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (let cls = current.staticClass; cls; cls = cls.outer) {
         if (cls.kind === 'enum' && cls.enumEntries.some((entry) => entry.name === name)) {
-          return this.readEnumEntry(cls, name);
+          return this.readEnumEntry(cls, name, row);
         }
         if (cls.kind === 'enum' && name === 'entries') return this.compileEnumEntries(cls);
         for (const holder of staticHolders(cls)) {
@@ -707,9 +707,19 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return { type, repr: 'ref', eval: this.objectInstance(type.cls), stableKey: keyOf(type.cls) };
   }
 
-  protected readEnumEntry(cls: ClassSymbol, name: string, contract = this.commonContractOf(cls)): Compiled {
+  protected readEnumEntry(
+    cls: ClassSymbol,
+    name: string,
+    row: number,
+    contract = this.commonContractOf(cls)
+  ): Compiled {
     const companionLike = this.objectInstance(cls);
     const ordinal = cls.enumEntries.findIndex((entry) => entry.name === name);
+    const annotations = contract ? contract.enumEntries.get(name) : cls.enumEntries[ordinal]?.annotations;
+    if (annotations) {
+      this.checkDeprecationLevel(annotations.deprecation, name, row, cls.isLibrary);
+      this.requireOptIn(annotations.optInMarkers, name, row);
+    }
     return {
       type: this.typeInSource({ ...cls.type, commonContract: contract }),
       repr: 'ref',
@@ -911,7 +921,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       (!contract || contract.enumEntries.has(name)) &&
       cls.enumEntries.some((entry) => entry.name === name)
     )
-      return this.readEnumEntry(cls, name, contract);
+      return this.readEnumEntry(cls, name, row, contract);
     const nestedContract = contract?.nested.get(name);
     const nested = !contract || nestedContract ? cls.nested.get(name) : undefined;
     if (nested) this.checkNestedAccessible(scope, nested, row);

@@ -70,6 +70,7 @@ import { StatementCompiler } from './statementCompiler';
 import {
   ClassSymbol,
   type ClassSymbolKind,
+  type DeclarationAnnotationEffects,
   FunctionSymbol,
   type MemberSymbol,
   type ParameterSymbol,
@@ -329,7 +330,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       nested,
       members: new Map(),
       constructors: [],
-      enumEntries: new Set(declaration.enumEntries.map(({ name }) => name)),
+      enumEntries: new Map(declaration.enumEntries.map(({ name }) => [name, undefined])),
       isInheritable:
         declaration.classKind === 'interface' ||
         keywords.has('open') ||
@@ -396,8 +397,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const parent = enclosing(scope);
         const contract = parent ? parent.nested.get(declaration.name) : this.commonContractOf(classifier);
         if (!contract) return;
-        this.validateExpectedClassAnnotations(scope, declaration);
-        contract.annotations = this.expectedAnnotationEffects(scope, declaration.modifiers);
+        this.validateExpectedClassAnnotations(scope, declaration, contract);
+        contract.annotations = this.declarationAnnotationEffects(scope, declaration.modifiers);
         contract.supertypes = this.implicitExpectedSupertypes(declaration, { ...type, commonContract: contract });
         const aliasParameters = classifier instanceof TypeAliasSymbol ? this.expectedAliasParameters(type) : new Map();
         scopes.set(scope, { contract, aliasParameters });
@@ -419,7 +420,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.bindCommonMember(
           symbol,
           {
-            ...this.expectedAnnotationEffects(scope, declaration.modifiers),
+            ...this.expectedMemberAnnotationEffects(scope, declaration.modifiers),
             params: parameters(scope, declaration.params, symbol),
             returnType: receiverType(scope, declaration.returnType) ?? this.unitType,
             extensionReceiver: receiverType(scope, declaration.receiver),
@@ -454,7 +455,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.bindCommonMember(
           symbol,
           {
-            ...this.expectedAnnotationEffects(scope, declaration.modifiers),
+            ...this.expectedMemberAnnotationEffects(scope, declaration.modifiers),
             type: receiverType(scope, declaration.type),
             extensionReceiver: receiverType(scope, declaration.receiver),
             visibility,
@@ -473,7 +474,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           this.bindCommonMember(
             symbol,
             {
-              ...this.expectedAnnotationEffects(scope, declaration.modifiers),
+              ...this.expectedMemberAnnotationEffects(scope, declaration.modifiers),
               params: parameters(scope, declaration.params, symbol),
               visibility: visibilityOfKeywords(declaration.modifiers.keywords),
             },
@@ -493,7 +494,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return parameters;
   }
 
-  private validateExpectedClassAnnotations(scope: Scope, declaration: ClassDecl): void {
+  private validateExpectedClassAnnotations(scope: Scope, declaration: ClassDecl, contract: CommonClassContract): void {
     const { modifiers } = declaration;
     this.validateAnnotations(
       scope,
@@ -502,19 +503,30 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     );
     this.validateExpectedTypeParameters(scope, declaration.typeParameters);
     for (const entry of declaration.enumEntries)
-      this.validateAnnotations(scope, entry.modifiers, annotationSite(['FIELD', 'PROPERTY'], ['field'], 'field'));
+      contract.enumEntries.set(entry.name, this.enumEntryAnnotationEffects(scope, entry.modifiers));
   }
 
-  private expectedAnnotationEffects(
+  private enumEntryAnnotationEffects(scope: Scope, modifiers: Modifiers): DeclarationAnnotationEffects {
+    this.validateAnnotations(scope, modifiers, annotationSite(['FIELD', 'PROPERTY'], ['field'], 'field'));
+    return this.declarationAnnotationEffects(scope, modifiers);
+  }
+
+  private expectedMemberAnnotationEffects(
     scope: Scope,
     modifiers: Modifiers
   ): Pick<FunctionSymbol, 'deprecation' | 'optInMarkers' | 'isPublishedApi'> {
     return {
-      deprecation: this.deprecationLevel(scope, modifiers),
-      optInMarkers: this.optInMarkersOf(scope, modifiers.annotations),
+      ...this.declarationAnnotationEffects(scope, modifiers),
       isPublishedApi:
         modifiers.keywords.has('internal') &&
         this.builtinAnnotation(scope, modifiers.annotations, 'kotlin.PublishedApi') !== undefined,
+    };
+  }
+
+  private declarationAnnotationEffects(scope: Scope, modifiers: Modifiers): DeclarationAnnotationEffects {
+    return {
+      deprecation: this.deprecationLevel(scope, modifiers),
+      optInMarkers: this.optInMarkersOf(scope, modifiers.annotations),
     };
   }
 
@@ -980,12 +992,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       else this.declareSuperclass(entry, spec, type);
     }
     if (symbol.isAnnotation) this.declareAnnotationSupertype(entry);
-    for (const enumEntry of entry.decl.enumEntries)
-      this.checkAnnotationAfterHeaders(
-        entry.scope,
-        enumEntry.modifiers.annotations,
-        annotationSite(['FIELD', 'PROPERTY'], ['field'], 'field')
-      );
+    for (const [index, enumEntry] of entry.decl.enumEntries.entries())
+      symbol.enumEntries[index].annotations = this.enumEntryAnnotationEffects(entry.scope, enumEntry.modifiers);
     if (symbol.kind === 'enum') symbol.superclass = classType(this.core.enum, [symbol.type]);
     if (!symbol.superclass && !symbol.isInterface && symbol !== this.core?.any)
       symbol.superclass = this.core ? anyType() : undefined;
