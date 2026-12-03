@@ -17,9 +17,12 @@ import { type ClassInfo, type FunctionInfo, INT, type Type } from './types';
 /** The operators C++ requires to be member functions (C++20 [over.oper]). */
 const MEMBER_ONLY = new Set(['=', '()', '[]', '->']);
 
-/** A candidate of an overloaded operator, with the conversions of every operand, the object's first for a member. */
+/**
+ * A candidate of an overloaded operator, with the conversions of every operand, the object's first for a member;
+ * without `match` for the class's implicit or defaulted copy or move assignment, which calls no declared function.
+ */
 interface Candidate {
-  match: MatchingOverload;
+  match?: MatchingOverload;
   isMember: boolean;
   sequences: (ConversionSequence | undefined)[];
 }
@@ -27,14 +30,17 @@ interface Candidate {
 /**
  * Calls the operator function the program declares for `operands` (C++20 [over.match.oper]): a member of the first
  * operand's class or a non-member function. Undefined when no operand has a class or enumeration type, or when no
- * declared operator function takes the operands; `ranks` are the ranks of the call's conversions of the operands.
+ * declared operator function takes the operands or `implicitAssignment` (the right operand's conversion to the parameter
+ * of the class's implicit or defaulted assignment) is the best candidate; `ranks` are the ranks of the call's
+ * conversions of the operands.
  */
 export function overloadedOperator(
   compiler: ExpressionCompiler,
   symbol: string,
   operands: Expr[],
   row: number,
-  isPostfix = false
+  isPostfix = false,
+  implicitAssignment?: ConversionSequence
 ): { expr: Expr; ranks: Rank[] } | undefined {
   if (!operands.some((operand) => hasUserType(operand.type))) return undefined;
   const name = `operator${symbol}`;
@@ -53,12 +59,14 @@ export function overloadedOperator(
     }
   }
   if (candidates.length === 0) return undefined;
+  if (implicitAssignment) candidates.push({ isMember: true, sequences: [undefined, implicitAssignment] });
   const best = bestOf(candidates, compareCandidates);
   if (!best) {
-    if (needsSubsumption(unbeaten(candidates, compareCandidates).map((candidate) => candidate.match.fn)))
-      return compiler.unsupported(row, SUBSUMPTION);
+    const functions = unbeaten(candidates, compareCandidates).flatMap((candidate) => candidate.match?.fn ?? []);
+    if (needsSubsumption(functions)) return compiler.unsupported(row, SUBSUMPTION);
     return compiler.error(row, `演算子 ${symbol} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
   }
+  if (!best.match) return undefined;
   const { fn } = best.match;
   const ranks = operands.map((_, index) => best.sequences[index]?.rank ?? Rank.Exact);
   if (fn.isDeleted) compiler.error(row, `削除された関数 ${fn.displayName} は呼び出せません。`);
@@ -98,8 +106,9 @@ function compareCandidates(a: Candidate, b: Candidate): number {
   }
   if (aBetter !== bBetter) return aBetter ? 1 : -1;
   if (aBetter) return 0;
-  if (a.match.fn.isTemplate !== b.match.fn.isTemplate) return a.match.fn.isTemplate ? -1 : 1;
-  return compareTemplates(a.match.fn, b.match.fn);
+  const isTemplate = [a, b].map((candidate) => Boolean(candidate.match?.fn.isTemplate));
+  if (isTemplate[0] !== isTemplate[1]) return isTemplate[0] ? -1 : 1;
+  return a.match && b.match ? compareTemplates(a.match.fn, b.match.fn) : 0;
 }
 
 /**

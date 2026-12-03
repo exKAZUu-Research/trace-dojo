@@ -1918,12 +1918,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   assign(operator: string, target: Expr, source: Expr, row: number): Expr {
     if (target.type.kind === 'class' && !target.type.cls.library) {
       const { cls } = target.type;
-      const assignsDefaulted =
-        operator === '=' &&
-        source.type.kind === 'class' &&
-        source.type.cls.isDerivedFrom(cls) &&
-        (isMovable(source) ? cls.hasDefaultedMoveAssignment : cls.hasDefaultedCopyAssignment);
-      const overloaded = assignsDefaulted ? undefined : overloadedOperator(this, operator, [target, source], row);
+      const implicit = operator === '=' ? this.implicitAssignment(cls, source) : undefined;
+      // The implicit assignment hides every operator= of the bases.
+      const overloaded =
+        implicit && !cls.methods.get('operator=')?.length
+          ? undefined
+          : overloadedOperator(this, operator, [target, source], row, false, implicit);
       if (overloaded) return overloaded.expr;
     } else if (hasUserType(source.type) || (target.type.kind === 'int' && target.type.enumeration)) {
       const overloaded = overloadedOperator(this, operator, [target, source], row);
@@ -1984,6 +1984,27 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         });
       },
     };
+  }
+
+  /**
+   * The conversion of `source` to the parameter of the class's implicit or defaulted copy or move assignment, unless
+   * the class writes the assignment that would take it (C++20 [class.copy.assign]).
+   */
+  private implicitAssignment(cls: ClassInfo, source: Expr): ConversionSequence | undefined {
+    if (source.type.kind !== 'class' || !source.type.cls.isDerivedFrom(cls)) return undefined;
+    const parameters = (cls.methods.get('operator=') ?? []).map(({ params }) => params[0]?.type);
+    const writes = (isMove: boolean): boolean =>
+      parameters.some((type) => {
+        const parameter = type?.kind === 'reference' ? type.to : type;
+        const takesRvalue = type?.kind === 'reference' && type.isRvalue === true;
+        return parameter?.kind === 'class' && parameter.cls === cls && takesRvalue === isMove;
+      });
+    const writesCopy = writes(false);
+    const movesImplicitly =
+      cls.hasDefaultedMoveAssignment || !(writesCopy || writes(true) || cls.hasDefaultedCopyAssignment);
+    if (isMovable(source) && movesImplicitly)
+      return implicitConversion(this, source, referenceTo(classType(cls), true));
+    return writesCopy ? undefined : implicitConversion(this, source, referenceTo(classType(cls, true)));
   }
 
   private assignObject(target: Expr, source: Expr, row: number): Expr {
