@@ -34,6 +34,7 @@ export function enumSpecifierType(compiler: CompilerBase, node: Syntax): Type {
   const underlying = fixedType ?? 'int';
   if (!body && !hasFixedType) return compiler.error(node.row, `列挙 ${name} を使う前に、列挙子を定義してください。`);
   const info = new EnumInfo(name ?? '(名前のない列挙)', isScoped, underlying, hasFixedType);
+  info.namespace = compiler.namespace;
   const type: Extract<Type, { kind: 'int' }> = { kind: 'int', name: underlying, enumeration: info };
   if (name !== undefined) compiler.declareHere(name, { kind: 'type', type }, node.row);
   if (!body) return type;

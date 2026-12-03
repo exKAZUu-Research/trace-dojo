@@ -5181,12 +5181,12 @@ export class Compiler extends CoroutineCompiler {
       const std = this.findStdName(name);
       if (std?.kind === 'functions') for (const fn of std.functions) found.add(fn);
     }
-    // The namespaces of the arguments' classes add their functions of that name (C++20 [basic.lookup.argdep]).
+    // The namespaces of the arguments' classes and enumerations add their functions of that name
+    // (C++20 [basic.lookup.argdep]).
     for (const arg of args) {
-      const cls = argumentClass(arg.type);
-      if (!cls) continue;
-      // A class without a namespace is declared in the global namespace.
-      const ns = namespaceOf(cls);
+      const associated = associatedNamespace(arg.type);
+      if (!associated) continue;
+      const { ns } = associated;
       const member = ns ? ns.member(name) : this.rootScope.names.get(name);
       if (member?.kind === 'functions') for (const fn of member.functions) found.add(fn);
     }
@@ -5530,10 +5530,15 @@ function splitQualified(node: Syntax): { scope: Syntax; name: Syntax } {
   return { scope: { ...node, all, children: all.filter((child) => child.isNamed) }, name: inner.name };
 }
 
-/** The class whose namespace argument-dependent lookup searches for an argument of a type. */
-function argumentClass(type: Type): ClassInfo | undefined {
+/**
+ * The namespace argument-dependent lookup searches for an argument of a type, `ns` undefined for the global one: that of
+ * a program's class or of an enumeration.
+ */
+function associatedNamespace(type: Type): { ns: NamespaceInfo | undefined } | undefined {
   const target = type.kind === 'pointer' || type.kind === 'reference' ? type.to : type;
-  return target.kind === 'class' && !target.cls.library ? target.cls : undefined;
+  if (target.kind === 'class' && !target.cls.library) return { ns: namespaceOf(target.cls) };
+  if (target.kind === 'int' && target.enumeration) return { ns: target.enumeration.namespace };
+  return undefined;
 }
 
 /** A function declaration's parameter types as written, without the parameters' names, to match redeclarations. */

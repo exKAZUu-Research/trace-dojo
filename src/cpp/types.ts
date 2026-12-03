@@ -88,6 +88,8 @@ export class EnumInfo {
   readonly enumerators = new Map<string, number | bigint>();
   /** Whether a declaration with the enumerator list has been seen; an opaque declaration (`enum class E : int;`) has none. */
   isDefined = false;
+  /** The namespace the enumeration is declared in, undefined for the global one. */
+  namespace?: NamespaceInfo;
 
   constructor(
     readonly name: string,

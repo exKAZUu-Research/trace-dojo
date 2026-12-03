@@ -16,6 +16,11 @@ void show(int x) { std::cout << "int " << x << "\n"; }
 void show(Color c) { std::cout << "Color " << static_cast<int>(c) << "\n"; }
 void show(Dir d) { std::cout << "Dir " << static_cast<char>(d) << "\n"; }
 namespace palette { enum Tone { LIGHT, DARK }; }
+namespace geo {
+enum class Heading { North, South };
+std::ostream& operator<<(std::ostream& os, Heading h) { return os << (h == Heading::North ? "north" : "south"); }
+const char* letter(Heading h) { return h == Heading::North ? "N" : "S"; }
+}
 struct Holder { enum Suit suit; };
 int suitNumber(enum Suit s) { return static_cast<int>(s); }
 int main() {
@@ -53,4 +58,5 @@ int main() {
   enum palette::Tone tone = palette::DARK;
   enum ::Suit spade = ::Suit::CLUB;
   std::cout << tone << static_cast<int>(spade) << "\n";
+  std::cout << geo::Heading::South << letter(geo::Heading::North) << "\n";
 }
