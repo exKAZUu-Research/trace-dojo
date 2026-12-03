@@ -16,6 +16,7 @@ import { BufferedFileWriter } from './fileWriters';
 import { defineNative, defineNativeProperty, libraryClass, newObjectArray, throwError } from './registry';
 
 const INPUT_BUFFER_SIZE = 8192;
+const CONSOLE_DECODE_BUFFER_SIZE = 32;
 const consoleReaders = new WeakMap<StandardInput, ConsoleReader>();
 
 // The host's clocks, as the Java interpreter's System gives them.
@@ -47,24 +48,42 @@ function readConsoleLine(frame: Frame): string | undefined {
 class ConsoleReader {
   private bytes: Uint8Array = new Uint8Array(0);
   private offset = 0;
-  private decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  private readonly batch = new Uint8Array(CONSOLE_DECODE_BUFFER_SIZE);
+  private readonly decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
   constructor(private readonly stdin: StandardInput) {}
 
   readLine(frame: Frame): string | undefined {
     let text = '';
     let pendingBytes = 0;
-    while (this.offset < this.bytes.length || this.refill()) {
-      const newline = this.bytes.indexOf(10, this.offset);
-      const end = newline === -1 ? this.bytes.length : newline;
-      const line = this.bytes.subarray(this.offset, end);
-      this.offset = newline === -1 ? end : end + 1;
-      text += this.decode(frame, line, newline === -1, pendingBytes);
-      if (newline !== -1) return text.endsWith('\r') ? text.slice(0, -1) : text;
-      pendingBytes = line.length - utf8CompleteEnd(line);
+    for (;;) {
+      const length = this.fillBatch(pendingBytes);
+      const bytes = this.batch.subarray(0, length);
+      if (length === pendingBytes) return text + this.decode(frame, bytes, pendingBytes) || undefined;
+      if (bytes[length - 1] === 10) {
+        text += this.decode(frame, bytes.subarray(0, -1), pendingBytes);
+        return text.endsWith('\r') ? text.slice(0, -1) : text;
+      }
+      const end = utf8CompleteEnd(bytes);
+      text += this.decode(frame, bytes.subarray(0, end), pendingBytes);
+      pendingBytes = length - end;
+      this.batch.copyWithin(0, end, length);
     }
-    if (text === '' && pendingBytes === 0) return undefined;
-    return text + this.decode(frame, this.bytes, false, pendingBytes);
+  }
+
+  // Kotlin/JVM checks a line's UTF-8 in 32-byte batches and leaves later bytes unread after an error.
+  private fillBatch(start: number): number {
+    let length = start;
+    while (length < this.batch.length && (this.offset < this.bytes.length || this.refill())) {
+      const available = this.bytes.subarray(this.offset, this.offset + this.batch.length - length);
+      const newline = available.indexOf(10);
+      const part = newline === -1 ? available : available.subarray(0, newline + 1);
+      this.batch.set(part, length);
+      this.offset += part.length;
+      length += part.length;
+      if (newline !== -1) break;
+    }
+    return length;
   }
 
   private refill(): boolean {
@@ -73,12 +92,11 @@ class ConsoleReader {
     return this.bytes.length > 0;
   }
 
-  private decode(frame: Frame, bytes: Uint8Array, stream: boolean, pending: number): string {
+  private decode(frame: Frame, bytes: Uint8Array, pending: number): string {
     try {
-      return this.decoder.decode(bytes, { stream });
+      return this.decoder.decode(bytes);
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
-      this.decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
       return throwError(frame, 'java.nio.charset.MalformedInputException', `Input length = ${pending || 1}`);
     }
   }

@@ -10657,6 +10657,22 @@ fun main() {
   });
 });
 
+test('retains unread Kotlin console data after malformed input', () => {
+  const source = `import java.io.File
+fun main() {
+    val reader = File("/dev/stdin").bufferedReader()
+    println(reader.readLine())
+    try { println(readlnOrNull()?.length) } catch (e: Exception) { println("invalid") }
+    try { println(readlnOrNull()) } catch (e: Exception) { println("invalid again") }
+    println(reader.readLine()?.length)
+}`;
+  const stdin = `x\n${'あ'.repeat(10_000)}\ntail\n`;
+  expect(executeProgram('kotlin', source, { stdin })).toMatchObject({
+    kind: 'executed',
+    stdout: 'x\ninvalid\ninvalid again\n8191\n',
+  });
+});
+
 test('rejects reads after a buffered reader is closed by use', () => {
   const source = `import java.io.File
 import java.io.IOException
