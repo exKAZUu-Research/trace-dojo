@@ -2201,6 +2201,8 @@ test.each([
   '#if __cpp_lib_ranges >= 201911L\n#endif',
   '#ifdef __cpp_lib_format\n#endif',
   '#if defined(__SIZEOF_INT128__)\n#endif',
+  '#ifdef __GNUG__\n#endif',
+  '#if __clang_major__ >= 15\n#endif',
 ])('rejects a predefined macro whose value the interpreter does not know: %s', (directive) => {
   expect(executeProgram('cpp', `${directive}\nint main() {}`)).toMatchObject({
     kind: 'compileError',

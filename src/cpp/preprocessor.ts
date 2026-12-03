@@ -68,31 +68,7 @@ const PUNCTUATORS = [
   '%:',
 ];
 
-/** The macros clang++ defines before a program's first line (`-std=c++20` on arm64 macOS). */
-const PREDEFINED_MACROS: Record<string, string> = {
-  __cplusplus: '202002L',
-  __STDC__: '1',
-  __STDC_HOSTED__: '1',
-  __STRICT_ANSI__: '1',
-  __clang__: '1',
-  __clang_major__: '21',
-  __GNUC__: '4',
-  __GNUC_MINOR__: '2',
-  __GNUG__: '4',
-  __APPLE__: '1',
-  __MACH__: '1',
-  __aarch64__: '1',
-  __arm64__: '1',
-  __LP64__: '1',
-  __CHAR_BIT__: '8',
-  __SIZEOF_INT__: '4',
-  __SIZEOF_LONG__: '8',
-  __SIZEOF_POINTER__: '8',
-  __cpp_concepts: '202002',
-  __cpp_constexpr: '202002L',
-  __cpp_lambdas: '200907L',
-  __cpp_structured_bindings: '202411L',
-};
+const PREDEFINED_MACROS: Record<string, string> = { __cplusplus: '202002L' };
 
 const DYNAMIC_MACROS = ['__LINE__', '__FILE__', '__DATE__', '__TIME__'];
 const PREDEFINED = new RegExp(
@@ -100,8 +76,8 @@ const PREDEFINED = new RegExp(
 );
 
 /**
- * The names of the macros and the `__has_` operators clang++ may predefine that {@link PREDEFINED_MACROS} leaves out:
- * the feature-test macros and the names of the `__NAME__` form but {@link OTHER_PLATFORM_MACROS}.
+ * The names of the macros and the `__has_` operators clang++ may predefine (compiler, platform, size and feature-test
+ * macros), whose values depend on the compiler and its target, but {@link OTHER_PLATFORM_MACROS}.
  */
 const UNKNOWN_PREDEFINED = /^__(?:cpp_\w+|has_\w+|\w+__)$/;
 

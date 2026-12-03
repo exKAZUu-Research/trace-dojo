@@ -58,11 +58,8 @@ int main() {
 #define OFFSET -1
   std::cout << N-OFFSET << "\n";
   std::printf("%d %d %d\n", SEPARATED, COMMENTED, 2 * 10'000);  // ten thousand
-#ifdef __APPLE__
-  std::cout << "apple " << __APPLE__ << "\n";
-#endif
-#if defined(__GNUG__) && __STDC__ && !defined(__linux__)
-  std::cout << "gnu c++\n";
+#if __cplusplus >= 202002L && !defined(__linux__)
+  std::cout << "c++20\n";
 #endif
   std::cout << traced(4) << ' ' << __func__ << "\n";
 #if /* open close */ 1
