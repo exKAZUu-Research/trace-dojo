@@ -1674,6 +1674,35 @@ fun main() { val box = Box(); println(box.a + box.b) }`;
   expect(executeProgram('kotlin', properties)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
+test('checks Kotlin declaration opt-ins in the declaration scope during inference', () => {
+  const marker = `@RequiresOptIn annotation class Risk
+@Risk fun risky() = 1`;
+  for (const [caller, helper, output] of [
+    ['fun caller() = helper()', 'fun helper() = risky()', 'caller()'],
+    ['val caller = Box().helper', 'class Box { val helper = risky() }', 'caller'],
+  ]) {
+    const source = `${marker}\n@OptIn(Risk::class) ${caller}\n${helper}\nfun main() { println(${output}) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(Risk::class)') })],
+    });
+    expect(executeProgram('kotlin', source.replace(helper, `@OptIn(Risk::class) ${helper}`))).toMatchObject({
+      kind: 'executed',
+      stdout: '1\n',
+    });
+  }
+  const lexical = `${marker}
+@OptIn(Risk::class)
+fun main() {
+    class Local {
+        fun method() = risky()
+        val value = risky()
+    }
+    println(Local().method() + Local().value)
+}`;
+  expect(executeProgram('kotlin', lexical)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
 test('checks Kotlin setter opt-in only when a resolved source operation writes a property', () => {
   const marker = '@RequiresOptIn annotation class Risk';
   const reference = `${marker}

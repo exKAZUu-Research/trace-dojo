@@ -227,8 +227,12 @@ export abstract class CompilerCore {
   }
 
   protected withOptIns<T>(added: Iterable<ClassSymbol>, run: () => T): T {
+    return this.withOptInScope([...this.currentOptIns, ...added], run);
+  }
+
+  protected withOptInScope<T>(markers: Iterable<ClassSymbol>, run: () => T): T {
     const saved = this.currentOptIns;
-    this.currentOptIns = new Set([...saved, ...added]);
+    this.currentOptIns = new Set(markers);
     try {
       return run();
     } finally {
@@ -450,7 +454,7 @@ export abstract class CompilerCore {
       const saved = this.file;
       this.file = file;
       try {
-        this.withOptIns(currentOptIns, check);
+        this.withOptInScope(currentOptIns, check);
       } finally {
         this.file = saved;
       }

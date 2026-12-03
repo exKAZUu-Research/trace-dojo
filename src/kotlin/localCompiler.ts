@@ -1072,7 +1072,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       decl.row,
       false
     );
-    const local = { context: captureContext, declaringInfo: context.info, envVariable };
+    const local = { context: captureContext, declaringInfo: context.info, envVariable, optIns: this.currentOptIns };
     const entries = this.declareClassInScope(decl, scope, isAnonymous, (declared) => {
       for (const each of declared) {
         if (each !== declared[0] && !each.symbol.isInner)
