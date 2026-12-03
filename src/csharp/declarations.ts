@@ -1791,12 +1791,12 @@ export class DeclarationBinder extends BinderBase {
     const parameterList = method.parameters.map((parameter) => displayType(parameter.type)).join(', ');
     const extended = this.declareExtensionOperator(method, member, context);
     this.collectAttributes(member.attributes, 'method', method, context, { method, return: undefined });
-    const owner = this.extensionOwnerName(symbol, extended);
-    // Roslyn names a conversion operator by its kind and target type, as `C.implicit operator int(C)`.
-    const signature =
-      member.operator === 'implicit' || member.operator === 'explicit'
-        ? `${owner}.${member.operator} operator ${displayType(method.returnType)}(${parameterList})`
-        : `${owner}.operator ${member.operator}(${parameterList})`;
+    const signature = operatorSignature(
+      this.extensionOwnerName(symbol, extended),
+      member.operator,
+      method,
+      parameterList
+    );
     if (isInstanceAssignment) {
       if (!member.modifiers.set.has('public'))
         this.error(member, 'CS9308', `ユーザー定義演算子 '${signature}' は公開用として宣言する必要があります`);
@@ -3160,4 +3160,11 @@ function receiverPassingError(
           `ref' 拡張メソッド '${methodName}' の最初のパラメーターは、値型または構造体に制限されたジェネリック型でなければなりません。`,
         ];
   return undefined;
+}
+
+/** An operator as Roslyn names it; a conversion by its kind and target type, as `C.implicit operator int(C)`. */
+function operatorSignature(owner: string, operator: string, method: MethodSymbol, parameterList: string): string {
+  return operator === 'implicit' || operator === 'explicit'
+    ? `${owner}.${operator} operator ${displayType(method.returnType)}(${parameterList})`
+    : `${owner}.operator ${operator}(${parameterList})`;
 }
