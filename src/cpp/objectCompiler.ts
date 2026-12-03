@@ -714,6 +714,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     // `&C::f` to a pointer to a member.
     const convertsName =
       (target.kind === 'pointer' && target.to.kind === 'function') ||
+      (target.kind === 'int' && target.name === 'bool') ||
       target.kind === 'class' ||
       (target.kind === 'memberPointer' && expr.functions?.isMemberAddress === true);
     if (expr.functions && !convertsName)

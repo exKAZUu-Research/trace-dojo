@@ -21,7 +21,11 @@ T squared(T x) {
   return x * x;
 }
 
+int truthy(int x) { return x; }
 int main() {
+  bool namesFunction = truthy;
+  bool namesLambda = [] { return 1; };
+  if (truthy && [] { return 0; }) std::printf("%d %d %d\n", namesFunction, namesLambda, !truthy);
   int (*fp)(int) = twice;
   std::cout << fp(5) << " " << (*fp)(6) << "\n";
   fp = &square;

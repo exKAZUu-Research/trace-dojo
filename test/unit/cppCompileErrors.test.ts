@@ -2120,17 +2120,14 @@ int main() { constexpr auto n = ${query}; }`;
   }
 );
 
-test.each(['if (f) {}', 'while (f) {}', 'bool b = f;', 'int x = f + 1;'])(
-  'asks to call a function named without parentheses in %s',
-  (body) => {
-    const program = `int f() { return 0; }
+test.each(['int x = f + 1;'])('asks to call a function named without parentheses in %s', (body) => {
+  const program = `int f() { return 0; }
 int main() { ${body} }`;
-    expect(executeProgram('cpp', program)).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [{ row: 1, message: '関数 f の後に (...) を書いて呼び出してください。' }],
-    });
-  }
-);
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '関数 f の後に (...) を書いて呼び出してください。' }],
+  });
+});
 
 test.each(['take(f);', 'std::vector<int> v; v.push_back(f);', 'Turtle t(f, 0);'])(
   'names a function passed without parentheses as an argument in %s',
