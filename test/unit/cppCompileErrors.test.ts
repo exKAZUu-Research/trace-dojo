@@ -984,6 +984,28 @@ int main() { run(); }`;
   });
 });
 
+test('reports a function declared in a block as unsupported', () => {
+  const program = `int main() {
+  int h(int);
+  return h(3);
+}
+int h(int x) { return x; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '関数の中での関数の宣言は、この採点環境では使えません。' }],
+  });
+});
+
+test('rejects a class template definition whose parameters differ from its declaration', () => {
+  const program = `template <class T> struct A;
+template <class T, class U> struct A { T t; U u; };
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('前の宣言と合いません') }],
+  });
+});
+
 test('reports a class template used before its definition as unsupported', () => {
   const program = `template <class T> class Box;
 Box<int>* p = nullptr;

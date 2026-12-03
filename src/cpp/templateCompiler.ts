@@ -371,6 +371,14 @@ function declareClassTemplate(
     const info = existing.template.program;
     if (body && info.node && fieldOf(info.node, 'body'))
       return compiler.error(node.row, `クラステンプレート ${name} はすでに定義されています。`);
+    const matches =
+      parameters.length === info.parameters.length &&
+      parameters.every(
+        (parameter, index) =>
+          parameter.kind === info.parameters[index]?.kind && parameter.isPack === info.parameters[index]?.isPack
+      );
+    if (!matches)
+      return compiler.error(node.row, `クラステンプレート ${name} のテンプレート引数が、前の宣言と合いません。`);
     if (!body) return;
     // The definition may name the parameters differently, so the template takes its names, keeping earlier defaults.
     info.parameters.splice(
