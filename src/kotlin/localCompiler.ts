@@ -172,9 +172,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     scope: Scope,
     context: FunctionContext,
     target: ReferenceTarget,
-    { name, row }: Extract<Expression, { kind: 'reference' }>,
+    expression: Extract<Expression, { kind: 'reference' }>,
     { expected, reflective }: { expected: FunctionType | undefined; reflective: boolean }
   ): Compiled | undefined {
+    const { name, row } = expression;
     if (name !== 'invoke' || target.kind === 'free') return undefined;
     const type = resolved(target.kind === 'bound' ? target.receiver.type : target.type);
     if (type.kind !== 'function' || type.nullable) return undefined;
@@ -193,7 +194,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       isSuspend: adaptsToSuspend || type.isSuspend || undefined,
       nullable: false,
     };
-    if (expected && !this.fitsFunctionValueReference(signature, expected)) return undefined;
+    if (expected && !this.referenceSignatureFits(expression, signature, expected)) return undefined;
     const callable = this.compileLambda(
       scope,
       context,
@@ -218,26 +219,17 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     );
   }
 
-  private fitsFunctionValueReference(signature: FunctionType, expected: FunctionType): boolean {
-    const expectedParams = expected.receiver ? [expected.receiver, ...expected.params] : expected.params;
-    return (
-      (signature.isSuspend ?? false) === (expected.isSuspend ?? false) &&
-      expectedParams.length === signature.params.length &&
-      expectedParams.every((param, index) => hasOpenVariables(param) || isSubtype(param, signature.params[index])) &&
-      (hasOpenVariables(expected.returnType) || isSubtype(signature.returnType, expected.returnType))
-    );
-  }
-
   private compileTypedFunctionReference(
     scope: Scope,
     context: FunctionContext,
     target: ReferenceTarget,
-    { name, row }: Extract<Expression, { kind: 'reference' }>,
+    expression: Extract<Expression, { kind: 'reference' }>,
     expected: FunctionType,
     reflective: ClassType | undefined
   ): Compiled {
+    const { name, row } = expression;
     const fitted = this.fitReferenceParameters(target, expected);
-    const referenceCall: ReferenceCall = { typed: true };
+    const referenceCall: ReferenceCall = { typed: true, source: expression };
     if (target.kind === 'unbound')
       this.referenceReceiverTypes.set(referenceCall, this.referenceLookupType(target, fitted.params[0]));
     if (reflective) this.reflectiveReferenceResults.set(referenceCall, fitted.returnType);

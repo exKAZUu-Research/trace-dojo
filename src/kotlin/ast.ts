@@ -426,6 +426,7 @@ export interface ObjectExpression {
 
 export interface ReferenceCall {
   typed: boolean;
+  source?: Extract<Expression, { kind: 'reference' }>;
   forwardsVarargArray?: true;
 }
 

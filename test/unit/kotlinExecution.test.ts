@@ -13608,6 +13608,20 @@ suspend fun main() {
   });
 });
 
+test('uses Kotlin invoke extensions when the intrinsic violates inferred type bounds', () => {
+  const source = `operator fun ((Int) -> Int).invoke(n: Int): String = "extension " + n
+operator fun ((Int) -> Int).invoke(text: CharSequence): Int = this(text.length)
+fun <R : CharSequence> chooseResult(f: (Int) -> R): R = f(4)
+fun <T : CharSequence> chooseInput(f: (T) -> Int): (T) -> Int = f
+fun main() {
+    val inc: (Int) -> Int = { it + 1 }
+    println(chooseResult(inc::invoke))
+    val byLength = chooseInput(inc::invoke)
+    println(byLength("abcd"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'extension 4\n5\n' });
+});
+
 test('preserves Kotlin vararg array signatures in projected and inferred callable references', () => {
   const source = `import kotlin.reflect.KFunction1
 fun total(vararg n: Int) = n.sum()

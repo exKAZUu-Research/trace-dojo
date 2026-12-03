@@ -630,6 +630,7 @@ export abstract class CallCompiler extends CompilerCore {
   ): Attempt | undefined {
     const { params } = candidate.symbol;
     const { expectedResult, reflective } = this.referenceResultExpectation(args, expected);
+    const caller = this.referenceCallerOf(this.referenceCalls.get(args)?.source);
     if (reflective && candidate.symbol.isSuspend) return undefined;
     const vararg = params.findIndex((param) => param.isVararg);
     const array = compiled[vararg]?.type;
@@ -649,9 +650,12 @@ export abstract class CallCompiler extends CompilerCore {
       if (bindingKey !== undefined && bindingKey !== referenceBindingKey(attempt.mapping, binding)) continue;
       if (reflective && !hasDirectReferenceArguments(attempt, binding)) continue;
       this.constrainByKnownExpected(attempt, expectedResult, row);
-      if (!this.isApplicable(attempt, binding, compiled, receiver)) continue;
-      if (!this.fitsReferenceResult(attempt, expectedResult, row, reflective)) continue;
-      if (this.inferenceCanApply(attempt)) {
+      const fits = (): boolean =>
+        this.isApplicable(attempt, binding, compiled, receiver) &&
+        this.fitsReferenceResult(attempt, expectedResult, row, reflective, caller !== undefined) &&
+        (!caller || this.inferenceCanApply(caller)) &&
+        this.inferenceCanApply(attempt);
+      if (caller ? this.withTemporaryInference(caller, fits) : fits()) {
         attempt.referenceArguments = binding;
         attempt.hasProjectedVararg = projectedVararg;
         return attempt;
@@ -673,11 +677,12 @@ export abstract class CallCompiler extends CompilerCore {
     attempt: Attempt,
     expected: KType | undefined,
     row: number,
-    reflective: boolean
+    reflective: boolean,
+    checkOpenResult: boolean
   ): boolean {
     return (
       !expected ||
-      hasOpenVariables(expected) ||
+      (!checkOpenResult && hasOpenVariables(expected)) ||
       (!reflective && isNonNullClass(expected, this.core.unit)) ||
       isSubtype(this.callResultType(attempt, row), expected)
     );
@@ -1258,19 +1263,13 @@ export abstract class CallCompiler extends CompilerCore {
         const paramType = substitute(param.type, attempt.substitution);
         const elementType = param.isVararg ? this.varargElementType(paramType) : paramType;
         // The probe's bounds on the candidate's type variables are undone, as a candidate kept is checked again.
-        const bounds = attempt.variables.map((variable) => ({
-          lower: [...variable.lower],
-          upper: [...variable.upper],
-        }));
-        let fits = false;
-        const error = this.probeApplicability(context, (probe) => {
-          fits = this.compileReferenceArgument(scope, probe, args[index].value, elementType, attempt).fits;
+        return this.withTemporaryInference(attempt, () => {
+          let fits = false;
+          const error = this.probeApplicability(context, (probe) => {
+            fits = this.compileReferenceArgument(scope, probe, args[index].value, elementType, attempt).fits;
+          });
+          return !error && fits;
         });
-        for (const [variableIndex, variable] of attempt.variables.entries()) {
-          variable.lower = bounds[variableIndex].lower;
-          variable.upper = bounds[variableIndex].upper;
-        }
-        return !error && fits;
       })
     );
     return fitting.length > 0 ? fitting : attempts;
@@ -1298,9 +1297,38 @@ export abstract class CallCompiler extends CompilerCore {
     }
     const sam = this.samOf(elementType);
     const lambdaType = this.lambdaTypeFor(sam ? sam.functionType : elementType, attempt);
-    const reference = this.compileExpression(scope, context, value, lambdaType ?? elementType);
+    const saved = this.referenceInference;
+    this.referenceInference = { expression: value, attempt };
+    let reference: Compiled;
+    try {
+      reference = this.compileExpression(scope, context, value, lambdaType ?? elementType);
+    } finally {
+      this.referenceInference = saved;
+    }
     const fits = this.acceptsArgument(reference, sam ? (lambdaType ?? sam.functionType) : elementType);
     return { reference, sam, fits };
+  }
+
+  private referenceInference: { expression: Expression; attempt: Attempt } | undefined;
+
+  protected referenceSignatureFits(expression: Expression, signature: FunctionType, expected: FunctionType): boolean {
+    const caller = this.referenceCallerOf(expression);
+    if (!caller) return isSubtype(signature, expected);
+    return this.withTemporaryInference(caller, () => isSubtype(signature, expected) && this.inferenceCanApply(caller));
+  }
+
+  private referenceCallerOf(expression: Expression | undefined): Attempt | undefined {
+    const inference = this.referenceInference;
+    return inference?.expression === expression ? inference?.attempt : undefined;
+  }
+
+  private withTemporaryInference<T>({ variables }: Attempt, check: () => T): T {
+    const saved = variables.map(({ lower, upper, fixed }) => ({ lower: [...lower], upper: [...upper], fixed }));
+    try {
+      return check();
+    } finally {
+      for (const [index, variable] of variables.entries()) Object.assign(variable, saved[index]);
+    }
   }
 
   protected reflectiveFunctionSignature(type: KType | undefined): ClassType | undefined {
