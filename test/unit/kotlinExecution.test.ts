@@ -1347,6 +1347,35 @@ test('keeps Kotlin setter parameter opt-ins out of the property initializer and 
   }
 });
 
+test('validates the retention and targets of Kotlin opt-in marker declarations', () => {
+  const source = `import kotlin.annotation.AnnotationRetention.SOURCE as SourceRetention
+@RequiresOptIn(level = RequiresOptIn.Level.WARNING)
+@Retention(value = SourceRetention)
+annotation class Risk
+fun main() { println("ran") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('SOURCE') })],
+  });
+  const binary = source.replace('value = SourceRetention', 'AnnotationRetention.BINARY');
+  for (const target of ['TYPE', 'TYPE_PARAMETER', 'EXPRESSION', 'FILE']) {
+    const invalidTarget = binary.replace(
+      'annotation class Risk',
+      `@Target(AnnotationTarget.${target}) annotation class Risk`
+    );
+    expect(executeProgram('kotlin', invalidTarget)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(target) })],
+    });
+  }
+  expect(
+    executeProgram(
+      'kotlin',
+      binary.replace('annotation class Risk', '@Target(AnnotationTarget.FUNCTION) annotation class Risk')
+    )
+  ).toMatchObject({ kind: 'executed', stdout: 'ran\n' });
+});
+
 test('rejects Kotlin opt-in requirement markers on a getter', () => {
   for (const requirement of ['@RequiresOptIn', '@RequiresOptIn(level = RequiresOptIn.Level.WARNING)']) {
     for (const property of ['@get:Risk val value = 1', 'val value: Int\n    @Risk get() = 1']) {

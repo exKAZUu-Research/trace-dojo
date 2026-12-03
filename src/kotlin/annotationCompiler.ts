@@ -71,6 +71,23 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.checkAnnotationArguments(scope, cls, annotation.args ?? [], annotation.row);
       this.checkRepeatedAnnotation(cls, annotation, elements, seen);
     }
+    if (site.targets.includes('ANNOTATION_CLASS')) this.checkOptInMarkerDeclaration(scope, annotations);
+  }
+
+  private checkOptInMarkerDeclaration(scope: Scope, annotations: Annotation[]): void {
+    if (!this.builtinAnnotation(scope, annotations, 'kotlin.RequiresOptIn')) return;
+    const retention = this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Retention');
+    const value = retention?.args?.[0]?.value;
+    const retentionEnum = this.findQualifiedClass(['kotlin', 'annotation', 'AnnotationRetention']);
+    if (retention && value && this.enumEntryNames(scope, retentionEnum, value).includes('SOURCE'))
+      this.error(retention.row, 'オプトインを要求するアノテーションには SOURCE 保持を使えません。');
+    const target = this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Target');
+    if (!target) return;
+    const forbidden = this.annotationTargetNames(scope, target).filter((name) =>
+      FORBIDDEN_OPT_IN_DECLARATION_TARGETS.has(name)
+    );
+    if (forbidden.length > 0)
+      this.error(target.row, `オプトインを要求するアノテーションには ${forbidden.join('、')} を対象に指定できません。`);
   }
 
   private checkRepeatedAnnotation(
@@ -167,11 +184,15 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.withAnnotationOrigin(cls, (scope, annotations) => {
         const target = this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Target');
         if (!target) return DEFAULT_TARGETS;
-        const enumClass = this.findQualifiedClass(['kotlin', 'annotation', 'AnnotationTarget']);
-        return new Set((target.args ?? []).flatMap(({ value }) => this.enumEntryNames(scope, enumClass, value)));
+        return new Set(this.annotationTargetNames(scope, target));
       }) ?? DEFAULT_TARGETS;
     this.targetsOfClass.set(cls, targets);
     return targets;
+  }
+
+  private annotationTargetNames(scope: Scope, target: Annotation): string[] {
+    const enumClass = this.findQualifiedClass(['kotlin', 'annotation', 'AnnotationTarget']);
+    return (target.args ?? []).flatMap(({ value }) => this.enumEntryNames(scope, enumClass, value));
   }
 
   private isRepeatable(cls: ClassSymbol): boolean {
@@ -657,6 +678,8 @@ const CONSTANT_CONVERSIONS = new Set([
 const CONSTANT_PROPERTIES = new Set(['code', 'length']);
 
 const CONSTANT_INFIX_OPERATORS = new Set(['shl', 'shr', 'ushr', 'and', 'or', 'xor']);
+
+const FORBIDDEN_OPT_IN_DECLARATION_TARGETS = new Set(['EXPRESSION', 'FILE', 'TYPE', 'TYPE_PARAMETER']);
 
 const OPT_IN_MARKER_FORBIDDEN_TARGETS: Readonly<Record<string, string>> = {
   FIELD: 'フィールド',
