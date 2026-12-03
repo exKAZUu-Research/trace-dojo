@@ -902,14 +902,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     decl: FunctionDecl,
     symbol: FunctionSymbol
   ): Exec {
-    if (decl.modifiers.keywords.has('expect') || decl.modifiers.keywords.has('actual'))
-      this.error(decl.row, 'expect・actual 修飾子はローカル関数には書けません。');
-    this.checkJvmStaticPlacement(scope, decl.modifiers.annotations, undefined);
-    this.validateAnnotations(scope, decl.modifiers, annotationSite(['FUNCTION'], decl.receiver ? ['receiver'] : []));
-    this.publishedApi(scope, decl.modifiers, 'local');
-    this.rejectLocalModifiers(decl.modifiers.keywords, decl.row, 'ローカル関数');
-    // kotlinc does not inline functions declared in function bodies, though it does their classes' members.
-    if (decl.modifiers.keywords.has('inline')) this.error(decl.row, 'ローカル関数には inline 修飾子を付けられません。');
+    this.validateLocalFunctionDeclaration(scope, decl);
     symbol.deprecation = this.deprecationLevel(scope, decl.modifiers);
     symbol.isSuspend = decl.modifiers.keywords.has('suspend');
     symbol.row = decl.row;
@@ -973,6 +966,17 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       suspendRun
     );
     return storeLocalEnv(envVariable.slot, build);
+  }
+
+  private validateLocalFunctionDeclaration(scope: Scope, { modifiers, receiver, row }: FunctionDecl): void {
+    const { annotations, keywords } = modifiers;
+    if (keywords.has('expect') || keywords.has('actual'))
+      this.error(row, 'expect・actual 修飾子はローカル関数には書けません。');
+    this.checkJvmStaticPlacement(scope, annotations, undefined);
+    this.validateAnnotations(scope, modifiers, annotationSite(['FUNCTION'], receiver ? ['receiver'] : []));
+    this.publishedApi(scope, modifiers, 'local');
+    this.rejectLocalModifiers(keywords, row, 'ローカル関数');
+    if (keywords.has('inline')) this.error(row, 'ローカル関数には inline 修飾子を付けられません。');
   }
 
   private registerLocalFunction(scope: Scope, symbol: FunctionSymbol, row: number): void {
