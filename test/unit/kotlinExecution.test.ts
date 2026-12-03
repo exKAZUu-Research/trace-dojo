@@ -13289,18 +13289,34 @@ fun main() {
 });
 
 test('requires reifiable Kotlin class literals when type arguments are written', () => {
-  for (const type of ['List<String>', 'Map<*, *>', 'Array<*>', 'Array<List<String>>']) {
-    expect(executeProgram('kotlin', `fun main() { println(${type}::class.simpleName) }`)).toMatchObject({
-      kind: 'compileError',
-    });
+  const innerTypes = `class Outer<T> { inner class Inner }
+typealias InnerAlias<T> = Outer<T>.Inner
+typealias StringInner = InnerAlias<String>`;
+  for (const type of [
+    'List<String>',
+    'Map<*, *>',
+    'Array<*>',
+    'Array<List<String>>',
+    'Outer<String>.Inner',
+    'InnerAlias<String>',
+    'Array<Outer<String>.Inner>',
+  ]) {
+    const source = `${innerTypes}\nfun main() { println(${type}::class.simpleName) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
   }
-  const source = `typealias Words = List<String>
+  const source = `${innerTypes}
+typealias Words = List<String>
 fun main() {
     println(List::class.simpleName)
     println(Words::class.simpleName)
     println(Array<String>::class.simpleName)
+    println(Outer.Inner::class.simpleName)
+    println(StringInner::class.simpleName)
 }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'List\nList\nArray\n' });
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'List\nList\nArray\nInner\nInner\n',
+  });
 });
 
 test('uses the same JVM class for read-only and mutable collection class literals', () => {

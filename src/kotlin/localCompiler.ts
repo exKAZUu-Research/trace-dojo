@@ -805,7 +805,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const actual = resolved(type);
     if (actual.kind === 'param') return actual.param.isReified;
     if (actual.kind !== 'class') return false;
-    if (actual.cls !== this.core.array) return actual.args.length === 0;
+    if (actual.cls !== this.core.array) {
+      for (let part: ClassType | undefined = actual; part; part = part.outer) {
+        if (part.args.length > 0) return false;
+      }
+      return true;
+    }
     const [element] = actual.args;
     return element !== undefined && element.variance !== 'star' && this.isClassLiteralType(element.type);
   }
