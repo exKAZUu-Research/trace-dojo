@@ -2742,7 +2742,13 @@ export class Compiler extends CoroutineCompiler {
     this.compileFunction(fn, node);
   }
 
-  private declareFunction(node: Syntax, declared: Declared, isDefinition: boolean): FunctionInfo {
+  /**
+   * Functions a block declares that no namespace-scope declaration declares yet: they belong to the namespace, but
+   * name lookup there finds them only once a namespace-scope declaration of the same signature appears.
+   */
+  private readonly blockOnlyFunctions = new Map<string, FunctionInfo[]>();
+
+  private declareFunction(node: Syntax, declared: Declared, isDefinition: boolean, isBlockScope = false): FunctionInfo {
     if (this.hasSpecifier(node, 'virtual') || hasToken(node, 'virtual'))
       this.error(node.row, 'virtual はメンバ関数にしか付けられません。');
     const name = declared.name as string;
@@ -2756,7 +2762,17 @@ export class Compiler extends CoroutineCompiler {
     if (existing && existing.kind !== 'functions')
       return this.error(node.row, `${name} はすでに別のものとして宣言されています。`);
     const overloads = existing?.kind === 'functions' ? existing.functions : [];
-    let same = overloads.find((other) => !other.templatePattern && sameDeclaredSignature(other, fn));
+    const blockOnly = this.blockOnlyFunctions.get(name) ?? [];
+    const hidden = blockOnly.find((other) => sameDeclaredSignature(other, fn));
+    // A namespace-scope declaration makes a function a block declared visible there.
+    if (hidden && !isBlockScope) {
+      blockOnly.splice(blockOnly.indexOf(hidden), 1);
+      overloads.push(hidden);
+      if (!existing) this.globalScope.names.set(name, { kind: 'functions', functions: overloads });
+    }
+    let same = [...overloads, ...(isBlockScope ? blockOnly : [])].find(
+      (other) => !other.templatePattern && sameDeclaredSignature(other, fn)
+    );
     if (same?.native) {
       if (!this.library.sameCFunction(fn, same))
         this.error(node.row, `関数 ${name} は、同じ型の引数を取る using 宣言と重複しています。`);
@@ -2786,14 +2802,21 @@ export class Compiler extends CoroutineCompiler {
       fn.definition = node;
       this.claimAtomic(fn, node);
     }
+    if (isBlockScope) {
+      this.blockOnlyFunctions.set(name, [...blockOnly, fn]);
+      return fn;
+    }
     overloads.push(fn);
     if (!existing) this.globalScope.names.set(name, { kind: 'functions', functions: overloads });
     return fn;
   }
 
+  /** A block-scope function declaration, which name lookup finds in the block alone (C++20 [basic.scope.block]). */
   protected localFunctionDeclaration(declaration: Syntax, declared: Declared): LocalDeclaration {
-    const fn = this.declareFunction(declaration, declared, false);
-    this.context.scope.names.set(fn.name, { kind: 'functions', functions: [fn] });
+    const fn = this.declareFunction(declaration, declared, false, true);
+    const inBlock = this.context.scope.names.get(fn.name);
+    const functions = inBlock?.kind === 'functions' ? inBlock.functions.filter((other) => other !== fn) : [];
+    this.context.scope.names.set(fn.name, { kind: 'functions', functions: [...functions, fn] });
     return { exec: () => {}, hasInitializer: false, createsObject: false };
   }
 
