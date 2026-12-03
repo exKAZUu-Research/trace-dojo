@@ -41,6 +41,10 @@ struct Pause {
 struct Wrapper {
   int id;
 };
+template <class T>
+T identity(T value) {
+  return value;
+}
 Pause operator co_await(Wrapper w) { return Pause{w.id * 10}; }
 
 struct Member {
@@ -79,6 +83,8 @@ Task run() {
   std::string s2 = co_await Pause{2};
   std::cout << "before " << s2 << " after\n";
   std::string s3 = co_await Wrapper{3};
+  int four = identity<int>(co_await 4);
+  std::cout << four << "\n";
   std::cout << s3 << "\n";
   Member m;
   co_await m += 1;

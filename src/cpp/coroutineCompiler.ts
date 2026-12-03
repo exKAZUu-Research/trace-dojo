@@ -1128,7 +1128,7 @@ function replaceChildren(node: Syntax, replacements: ReadonlyMap<Syntax, Syntax>
 
 /** Whether a callee names its function and the object it is called on without evaluating anything (`f`, `s.f`, `this->f`). */
 function namesObjectOnly(callee: Syntax): boolean {
-  if (callee.type === 'identifier' || callee.type === 'qualified_identifier' || callee.type === 'this') return true;
+  if (['identifier', 'qualified_identifier', 'template_function', 'this'].includes(callee.type)) return true;
   if (callee.type !== 'field_expression') return false;
   const object = unparenthesized(fieldOf(callee, 'argument') as Syntax);
   return hasToken(callee, '->') ? object.type === 'this' : namesObjectOnly(object);

@@ -6,6 +6,7 @@ main: suspended, done=0
 before resumed 2 after
 suspend? 30
 main: done=0
+8
 resumed 30
 m.value=6
 big
