@@ -1773,6 +1773,24 @@ annotation class Tag(val part: Part = Part(*[1]), val words: Array<String> = arr
   }
 });
 
+test('keeps nested Kotlin annotation array literals in their enclosing context', () => {
+  const part = 'annotation class Part(vararg val values: Long)';
+  for (const value of ['arrayOf(*[Part(*[1])])', 'arrayOf(elements = [Part(values = [1])])']) {
+    const invalid = `${part}\nannotation class Tag(val parts: Array<Part> = ${value})\nfun main() {}`;
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+  const source = `${part}
+annotation class Tag(
+    val literal: Array<Part> = [Part(*[1])],
+    val factory: Array<Part> = arrayOf(Part(*[2]))
+)
+fun main() {
+    println(Tag().literal[0].values[0])
+    println(Tag().factory[0].values[0])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n' });
+});
+
 test('prefers an equally specific Kotlin fixed overload before counting omitted defaults', () => {
   const source = `fun pick(vararg words: String): String = "variadic"
 fun pick(words: Array<out String>, first: Int = 0, second: Int = 1): String = "fixed"

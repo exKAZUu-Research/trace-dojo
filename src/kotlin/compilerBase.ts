@@ -193,6 +193,7 @@ export class FunctionContext {
   /** Whether the context is a class or file initializer, which no `return` may leave. */
   forbidsReturn = false;
   isAnnotationValue = false;
+  allowsPrimitiveAnnotationArrayLiterals = true;
   /** Whether a `return` written directly in the context, not in a lambda, leaves it. */
   hasDirectReturn = false;
   constructorReturns?: Flow[];

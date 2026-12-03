@@ -273,6 +273,10 @@ function collectionLiteralOf(expression: Expression): Extract<Expression, { kind
   return expression.kind === 'collectionLiteral' ? expression : undefined;
 }
 
+function isAnnotationConstructor({ symbol }: Candidate): boolean {
+  return symbol.isConstructor && symbol.owner?.isAnnotation === true;
+}
+
 /**
  * Whether an argument waits until the call's other arguments give its function type, as a lambda does and a callable
  * reference, whose overloads that type selects, does too.
@@ -643,7 +647,7 @@ export abstract class CallCompiler extends CompilerCore {
     annotation: ApplicableAnnotationCall | undefined;
     annotationArrayTypes: (KType | undefined)[] | undefined;
   } {
-    const constructor = level.find(({ symbol }) => symbol.isConstructor && symbol.owner?.isAnnotation);
+    const constructor = level.find(isAnnotationConstructor);
     const annotation =
       constructor &&
       this.probeAnnotationArrayCall(scope, context, constructor, call, receiverOf(constructor), expected);
@@ -879,9 +883,10 @@ export abstract class CallCompiler extends CompilerCore {
       const siblings = siblingArguments(viable, index);
       const annotationAttempt =
         context.isAnnotationValue && viable.length === 1 && collectionLiteralOf(argument.value) ? viable[0] : undefined;
+      const contextualArray = annotationArrayTypes?.[index];
       const expectedType =
-        annotationArrayTypes?.[index] ??
-        (annotationAttempt && this.annotationLiteralType(annotationAttempt, argument, index)) ??
+        contextualArray ??
+        (annotationAttempt && this.annotationLiteralType(context, annotationAttempt, argument, index)) ??
         expectedArgumentType(
           viable,
           compiledArgs,
@@ -900,7 +905,13 @@ export abstract class CallCompiler extends CompilerCore {
         (containsBareCall(argument.value) || isTrailingLambdaCall(argument.value)
           ? this.checkArgumentHints(scope, context, argument.value, argumentTypeHints(viable, index))
           : undefined);
-      const compiled = this.compileArgument(scope, context, argument.value, expected, isOverloaded);
+      const ordinaryLiteral =
+        annotationAttempt && !contextualArray && !isAnnotationConstructor(annotationAttempt.candidate);
+      const compiled = ordinaryLiteral
+        ? this.withOrdinaryAnnotationArray(context, () =>
+            this.compileArgument(scope, context, argument.value, expected, isOverloaded)
+          )
+        : this.compileArgument(scope, context, argument.value, expected, isOverloaded);
       compiledArgs.push(compiled);
       if (!argument.isSpread && !compiled.integerLiteral)
         viable = viable.filter((attempt) => this.constrainArgumentHint(attempt, index, compiled, argument));
@@ -908,12 +919,26 @@ export abstract class CallCompiler extends CompilerCore {
     return compiledArgs;
   }
 
-  private annotationLiteralType(attempt: Attempt, argument: ArgumentSyntax, index: number): KType | undefined {
+  private annotationLiteralType(
+    context: FunctionContext,
+    attempt: Attempt,
+    argument: ArgumentSyntax,
+    index: number
+  ): KType | undefined {
     const type = this.mappedArgumentType(attempt, argument, index);
-    const { symbol } = attempt.candidate;
-    if (symbol.isConstructor && symbol.owner?.isAnnotation) return type;
+    if (context.allowsPrimitiveAnnotationArrayLiterals && isAnnotationConstructor(attempt.candidate)) return type;
     if (type?.kind !== 'class' || type.cls === this.core.array || !this.arrayElementType(type)) return type;
     return { kind: 'class', cls: this.core.array, args: [{ variance: 'star' }], nullable: false };
+  }
+
+  private withOrdinaryAnnotationArray<T>(context: FunctionContext, compile: () => T): T {
+    const saved = context.allowsPrimitiveAnnotationArrayLiterals;
+    context.allowsPrimitiveAnnotationArrayLiterals = false;
+    try {
+      return compile();
+    } finally {
+      context.allowsPrimitiveAnnotationArrayLiterals = saved;
+    }
   }
 
   private mappedArgumentType(attempt: Attempt, argument: ArgumentSyntax, index: number): KType | undefined {
@@ -2362,6 +2387,7 @@ export abstract class CallCompiler extends CompilerCore {
     const returnTarget = context.isLambda ? context.returnTarget : context;
     const probe = new FunctionContext(context, true, '<probe>', context.info.isLibrary, returnTarget, true);
     probe.isAnnotationValue = context.isAnnotationValue;
+    probe.allowsPrimitiveAnnotationArrayLiterals = context.allowsPrimitiveAnnotationArrayLiterals;
     probe.isProbeRoot = true;
     probe.loops = context.loops.map((loop) => ({ ...loop, breaks: [], continues: [], valWrites: new Map() }));
     return probe;
