@@ -1322,6 +1322,11 @@ test.each([
   ['expect class Marker { var value: Int }', 'actual class Marker { actual var value = 1; private set }'],
   ['expect class Marker { val value: Int }', 'actual class Marker { actual var value = 1 }'],
   ['expect class Marker()', 'actual class Marker private actual constructor()'],
+  [
+    'expect class Counter { operator fun plus(amount: Int): Int }',
+    'actual class Counter { actual fun plus(amount: Int) = amount }',
+  ],
+  ['expect class Container { inner class Entry }', 'actual class Container { actual class Entry }'],
 ])('rejects a Kotlin actual declaration with incompatible attributes for %s', (expected, actual) => {
   const input = { kotlinSources: { common: [expected], jvm: [actual] } };
   expect(executeProgram('kotlin', 'fun main() {}', input)).toMatchObject({ kind: 'compileError' });

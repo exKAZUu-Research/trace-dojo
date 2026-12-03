@@ -102,8 +102,7 @@ function matchClass(
     !type ||
     !actual ||
     (!implicitlyActual && !resolver.isActual(actual)) ||
-    type.cls.kind !== declaration.classKind ||
-    type.cls.isAnnotation !== declaration.modifiers.keywords.has('annotation') ||
+    !matchesClassKind(declaration, type.cls) ||
     !matchesVisibility(visibilityOfKeywords(declaration.modifiers.keywords), actual.visibility) ||
     !matchesModality(declaration.modifiers, type.cls, declaration.classKind === 'interface') ||
     (declaration.isFunInterface && !type.cls.isFunInterface) ||
@@ -115,6 +114,16 @@ function matchClass(
   if (!implicitlyActual) markMatched(declaration, actual, matched);
   resolver.bind?.classifier(declaration, actual, type, scope);
   matchClassContract(declaration, type, scope, matched, resolver, !expansion && !implicitlyActual);
+}
+
+function matchesClassKind(declaration: ClassDecl, symbol: ClassSymbol): boolean {
+  const { keywords } = declaration.modifiers;
+  return (
+    symbol.kind === declaration.classKind &&
+    symbol.isAnnotation === keywords.has('annotation') &&
+    symbol.isInner === keywords.has('inner') &&
+    symbol.isValue === keywords.has('value')
+  );
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Methods, nested members, and supertypes share the matched classifier and alias substitution.
@@ -210,8 +219,8 @@ function matchFunction(
       continue;
     const scope = new Scope(parent, undefined);
     if (
+      matchesFunctionModifiers(declaration.modifiers, symbol) &&
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
-      symbol.isSuspend === declaration.modifiers.keywords.has('suspend') &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
       matchParameters(declaration.params, symbol, scope, substitution, resolver) &&
       ((!symbol.returnType && resolver.allowsInferredResults) ||
@@ -226,6 +235,15 @@ function matchFunction(
     }
   }
   noActual(declaration);
+}
+
+function matchesFunctionModifiers({ keywords }: Modifiers, symbol: FunctionSymbol): boolean {
+  return (
+    symbol.isSuspend === keywords.has('suspend') &&
+    (!keywords.has('operator') || symbol.isOperator) &&
+    (!keywords.has('infix') || symbol.isInfix) &&
+    (!keywords.has('inline') || symbol.isInline)
+  );
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Candidate selection compares property type, receiver, and access in the expected and implementation contexts.
@@ -255,7 +273,7 @@ function matchProperty(
       continue;
     const scope = new Scope(parent, undefined);
     if (
-      declaration.isVar === symbol.isVar &&
+      matchesPropertyModifiers(declaration, symbol) &&
       (!declaration.isVar || matchesSetterVisibility(declaration, symbol)) &&
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
@@ -268,6 +286,15 @@ function matchProperty(
     }
   }
   noActual(declaration);
+}
+
+function matchesPropertyModifiers(declaration: PropertyDecl, symbol: PropertySymbol): boolean {
+  const { keywords } = declaration.modifiers;
+  return (
+    declaration.isVar === symbol.isVar &&
+    symbol.isLateinit === keywords.has('lateinit') &&
+    (!keywords.has('const') || symbol.isConst)
+  );
 }
 
 // code-gauge-allow functionParameterCount -- Expected parameters and the actual candidate list are resolved in their separate scopes.
