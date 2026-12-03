@@ -2610,6 +2610,11 @@ fun main() {
   });
   const hidden = source.replace('typealias Bucket', 'private typealias Bucket');
   expect(executeProgram('kotlin', hidden)).toMatchObject({ kind: 'compileError' });
+  const privateConstructor = source.replace('Item<T>(val key:', 'Item<T> private constructor(val key:');
+  expect(
+    executeProgram('kotlin', privateConstructor.replace('    println(Names.Generic<String>("explicit"))\n', ''))
+  ).toMatchObject({ kind: 'executed', stdout: 'Label(text=hello)\nfactory: 42\ngeneric factory\n[7]\n' });
+  expect(executeProgram('kotlin', privateConstructor)).toMatchObject({ kind: 'compileError' });
 });
 
 test('enforces Kotlin type alias deprecation and opt-in at use sites', () => {

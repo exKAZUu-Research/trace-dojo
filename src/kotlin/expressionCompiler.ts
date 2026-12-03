@@ -2062,7 +2062,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const expanded = alias && resolved(this.typeAliasExpansion(alias, row));
     const nested = expanded?.kind === 'class' ? expanded.cls : cls.nested.get(name);
     if (!nested) return levels;
-    this.checkNestedAccessible(scope, nested, row);
+    const visible = !this.inaccessibleNestedClass(scope, nested);
+    if (visible || levels.length === 0) this.checkNestedAccessible(scope, nested, row);
     if (nested.isInner) {
       if (levels.length === 0)
         this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);
@@ -2070,10 +2071,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     const constructors = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
     const candidates = this.aliasConstructors(alias, constructors, row);
-    const invokes = this.singletonInvokeLevels(scope, nested, row, nestedContract);
-    return candidates.length > 0
-      ? [{ candidates, receiver: undefined }, ...levels, ...invokes]
-      : [...levels, ...invokes];
+    const preferred: Candidate[] = [];
+    const inaccessible: Candidate[] = [];
+    for (const candidate of candidates) {
+      const target = visible && this.isVisible(scope, candidate.symbol, undefined) ? preferred : inaccessible;
+      target.push(candidate);
+    }
+    return [
+      ...(preferred.length > 0 ? [{ candidates: preferred, receiver: undefined }] : []),
+      ...levels,
+      ...(visible ? this.singletonInvokeLevels(scope, nested, row, nestedContract) : []),
+      ...(inaccessible.length > 0 ? [{ candidates: inaccessible, receiver: undefined }] : []),
+    ];
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.

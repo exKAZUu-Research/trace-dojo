@@ -1413,7 +1413,7 @@ export abstract class CompilerCore {
       );
   }
 
-  private inaccessibleNestedClass(scope: Scope | undefined, nested: ClassSymbol): ClassSymbol | undefined {
+  protected inaccessibleNestedClass(scope: Scope | undefined, nested: ClassSymbol): ClassSymbol | undefined {
     for (let current = nested; current.outer; current = current.outer) {
       const { outer, visibility } = current;
       if (visibility !== 'private' && visibility !== 'protected') continue;
