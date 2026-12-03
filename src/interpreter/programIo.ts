@@ -677,7 +677,6 @@ export class VirtualFileSystem {
     const node = existing ?? new FileNode();
     node.rejectPendingByteWrite?.();
     const saved = { ...node };
-    const wasDirty = mode.truncate && this.dirtyByteFiles.has(node);
     parent.children.set(name, node);
     if (mode.truncate) {
       this.storedLength -= node.storedLength;
@@ -688,15 +687,18 @@ export class VirtualFileSystem {
     try {
       beforeOpen?.();
     } catch (error) {
-      // An operation that cannot proceed leaves the file as it was.
-      if (existing) {
-        Object.assign(node, saved);
-        this.storedLength += mode.truncate ? node.storedLength : 0;
-        if (wasDirty) this.dirtyByteFiles.add(node);
-      } else parent.children.delete(name);
+      if (existing) this.restoreFileAfterOpen(node, saved, mode.truncate);
+      else parent.children.delete(name);
       throw error;
     }
     return new FileHandle(this, node, mode.append, true, read);
+  }
+
+  private restoreFileAfterOpen(node: FileNode, saved: Omit<FileNode, 'storedLength'>, truncated: boolean): void {
+    Object.assign(node, saved);
+    if (!truncated) return;
+    this.storedLength += node.storedLength;
+    if (node.rejectInvalidRawBytes) this.dirtyByteFiles.add(node);
   }
 
   /**
