@@ -51,6 +51,25 @@ fun main() { verify(true) }`;
   expect(executeProgram('kotlin', finalized)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
+test('checks Kotlin catch assignments after a suspend call can throw', () => {
+  const source = `suspend fun fail(): Nothing = error("stop")
+suspend fun verify(skip: Boolean) {
+    val value: Int
+    try {
+        if (skip) { value = 1; return fail() }
+    } catch (e: IllegalStateException) {
+        value = 2
+        println(value)
+    }
+}
+suspend fun main() { verify(true) }`;
+  for (const program of [source, source.replace('return fail()', 'fail()')]) {
+    expect(executeProgram('kotlin', program)).toMatchObject({ kind: 'compileError' });
+  }
+  const unassigned = source.replace('value = 1; return ', '');
+  expect(executeProgram('kotlin', unassigned)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
 test('resolves inline suspend callbacks after captured immutable variables are initialized', () => {
   const source = `suspend fun main() {
     val x: Int

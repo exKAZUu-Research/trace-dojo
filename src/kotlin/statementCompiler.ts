@@ -1763,7 +1763,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   private readonly exceptionEntries = new WeakMap<FunctionContext, Flow[]>();
 
-  private recordExceptionEntry(scope: Scope, context: FunctionContext, statement: Statement): void {
+  protected recordExceptionEntry(scope: Scope, context: FunctionContext, statement: Statement): void {
     const entries = this.exceptionEntries.get(context);
     if (!entries || this.flow.isDead) return;
     if (statement.kind === 'expressionStatement' && this.isNonThrowingExpression(scope, statement.expression)) return;

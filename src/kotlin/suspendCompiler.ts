@@ -388,6 +388,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return UNIT;
       });
     }
+    this.recordExceptionEntry(scope, context, statement);
     this.checkLoopAnnotations(scope, statement);
     switch (statement.kind) {
       case 'expressionStatement': {
