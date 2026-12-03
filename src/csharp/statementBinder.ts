@@ -1437,8 +1437,7 @@ export abstract class StatementBinder extends PatternBinder {
     statement: Extract<Statement, { kind: 'expression' }>,
     context: BindContext
   ): BoundStatement {
-    this.unusedValue = statement.expression;
-    const expression = this.bindValue(statement.expression, context);
+    const expression = this.bindUnusedValue(statement.expression, context);
     // `new();` creates an object, which a statement may do, of no type that Roslyn can find (CS8754); any other value
     // without a type is no statement (CS0201).
     if (expression.kind === 'unbound' && expression.node.kind === 'implicitNew') {
@@ -2265,14 +2264,14 @@ export abstract class StatementBinder extends PatternBinder {
       initializers.push(this.bindDeconstruction(statement.initializer.statement, inner));
     } else if (statement.initializer) {
       for (const expression of statement.initializer.expressions) {
-        const bound = this.bindValue(expression, inner);
+        const bound = this.bindUnusedValue(expression, inner);
         this.requireStatementExpression(bound, expression);
         initializers.push({ kind: 'expression', expression: bound, row: statement.row, step: 'none' });
       }
     }
     const condition = statement.condition ? this.bindCondition(statement.condition, inner) : undefined;
     const updates = statement.updates.map((update) => {
-      const bound = this.bindValue(update, inner);
+      const bound = this.bindUnusedValue(update, inner);
       this.requireStatementExpression(bound, update);
       return bound;
     });
@@ -3091,7 +3090,7 @@ export abstract class StatementBinder extends PatternBinder {
     this.allowsThrowExpression = true;
     try {
       if (returnType.kind === 'void') {
-        const value = this.bindValue(body, context);
+        const value = this.bindUnusedValue(body, context);
         this.requireStatementExpression(value, body);
         return blockOf(
           { kind: 'expression', expression: value, row: body.row, step: this.expressionStepKind(value) },

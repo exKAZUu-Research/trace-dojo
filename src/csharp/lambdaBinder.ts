@@ -49,6 +49,7 @@ export abstract class LambdaBinder extends MemberBinder {
   protected trialLambdaDepth = 0;
 
   /** The expression of the expression statement, or of a void lambda's body, being bound, whose value nothing uses. */
+  /** The expression being bound whose value nothing uses, as a postfix instance `++` needs; see bindUnusedValue. */
   protected unusedValue: Expression | undefined;
 
   private readonly lambdaCache = new ScopeMap<
@@ -568,9 +569,8 @@ export abstract class LambdaBinder extends MemberBinder {
     }
     const savedThrow = this.allowsThrowExpression;
     this.allowsThrowExpression = true;
-    // A void delegate's expression body is a statement, whose value nothing uses, as a postfix instance `++` needs.
-    if (returnType?.kind === 'void') this.unusedValue = written;
-    const value = this.bindValue(written, context);
+    const value =
+      returnType?.kind === 'void' ? this.bindUnusedValue(written, context) : this.bindValue(written, context);
     this.allowsThrowExpression = savedThrow;
     return this.expressionLambdaBody(node, written, value, returnType, report);
   }
@@ -632,6 +632,20 @@ export abstract class LambdaBinder extends MemberBinder {
       row: node.row,
       step: 'none',
     };
+  }
+
+  /**
+   * Binds an expression in a statement position, whose value nothing uses. Only this binding sees it as unused: a
+   * lambda body bound again for another delegate type must not.
+   */
+  protected bindUnusedValue(node: Expression, context: BindContext): BoundExpression {
+    const saved = this.unusedValue;
+    this.unusedValue = node;
+    try {
+      return this.bindValue(node, context);
+    } finally {
+      this.unusedValue = saved;
+    }
   }
 
   /** Declares a lambda's parameter, which may hide an enclosing function's local of the same name (since C# 8). */
