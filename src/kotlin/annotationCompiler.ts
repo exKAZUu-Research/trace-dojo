@@ -98,8 +98,10 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const optIn = this.optInAnnotationName(scope, row);
     const imports = [markerImport, optIn.import].filter((line) => line !== undefined);
     const addImports = imports.length > 0 ? `${imports.join(' と ')} を追加して、` : '';
-    const alternate = this.canApplyOptInMarker(marker, site) ? ` か @${markerName}` : '';
-    return `${name} を使うには、${addImports}@${optIn.name}(${markerName}::class)${alternate} が必要です。`;
+    const useSite = context?.useSiteTarget;
+    const prefix = useSite ? `@${useSite}:` : '@';
+    const alternate = this.canApplyOptInMarker(marker, site, useSite) ? ` か ${prefix}${markerName}` : '';
+    return `${name} を使うには、${addImports}${prefix}${optIn.name}(${markerName}::class)${alternate} が必要です。`;
   }
 
   private visibleMarkerPath(marker: ClassSymbol, path: string[], scope: Scope, row: number): string[] | undefined {
@@ -161,11 +163,15 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     }
   }
 
-  private canApplyOptInMarker(marker: ClassSymbol, site: AnnotationSite): boolean {
+  private canApplyOptInMarker(
+    marker: ClassSymbol,
+    site: AnnotationSite,
+    useSite: Annotation['useSiteTarget']
+  ): boolean {
     const allowed = this.annotationTargets(marker);
     return (
-      site.targets.some((target) => allowed.has(target)) &&
-      !forbiddenOptInMarkerTarget(site, this.annotationElements(allowed, undefined, site), undefined)
+      annotationTargetAllows(allowed, site, useSite) &&
+      !forbiddenOptInMarkerTarget(site, this.annotationElements(allowed, useSite, site), useSite)
     );
   }
 
@@ -290,9 +296,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   }
 
   private checkAnnotationTarget(allowed: ReadonlySet<string>, annotation: Annotation, site: AnnotationSite): void {
-    const { useSiteTarget } = annotation;
-    const targets = useSiteTarget && useSiteTarget !== 'all' ? [USE_SITE_TARGETS[useSiteTarget]] : site.targets;
-    if (!targets.some((target) => allowed.has(target)))
+    if (!annotationTargetAllows(allowed, site, annotation.useSiteTarget))
       this.error(annotation.row, `@${annotation.name} は、ここには付けられません。`);
   }
 
@@ -818,6 +822,15 @@ function forbiddenOptInMarkerTarget(
     if (target && OPT_IN_MARKER_FORBIDDEN_TARGETS[target]) return OPT_IN_MARKER_FORBIDDEN_TARGETS[target];
   }
   return undefined;
+}
+
+function annotationTargetAllows(
+  allowed: ReadonlySet<string>,
+  site: AnnotationSite,
+  useSite: Annotation['useSiteTarget']
+): boolean {
+  const targets = useSite && useSite !== 'all' ? [USE_SITE_TARGETS[useSite]] : site.targets;
+  return targets.some((target) => allowed.has(target));
 }
 
 function pathExpression(path: string[], row: number): Expression {

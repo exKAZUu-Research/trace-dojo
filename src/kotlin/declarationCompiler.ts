@@ -2356,6 +2356,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         scope,
         site: parameterAnnotationSite(parameter.binding),
         annotations: propertyModifiers(parameter.modifiers).annotations,
+        useSiteTarget: 'property',
       };
     }
     const modifiers = this.entryOfProperty.get(member)?.decl.modifiers;

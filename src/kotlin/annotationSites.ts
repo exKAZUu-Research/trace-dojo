@@ -16,6 +16,7 @@ export interface OptInSite {
   scope: Scope | undefined;
   site: AnnotationSite;
   annotations?: readonly Annotation[];
+  useSiteTarget?: Annotation['useSiteTarget'];
 }
 
 export function accessorAnnotationSite(kind: 'get' | 'set'): AnnotationSite {

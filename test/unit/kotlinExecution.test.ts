@@ -1927,6 +1927,8 @@ interface Base { @Second val text: String }
 `;
   for (const declaration of [
     'class Child(override val text: String) : Base',
+    'class Child(@param:OptIn(First::class) override val text: String) : Base',
+    'class Child(@param:OptIn(First::class) override var text: String) : Base',
     'class Child(@OptIn(First::class) override val text: String) : Base',
     'class Child : Base { @get:OptIn(First::class) override val text: String get() = "hello" }',
     'class Child : Base { @get:OptIn(First::class) @OptIn(First::class) override val text: String get() = "hello" }',
@@ -1938,8 +1940,8 @@ interface Base { @Second val text: String }
     const extension = message.match(/@OptIn のマーカー一覧に (.+?::class) を追加してください/);
     const programs = extension
       ? [source.replace('@OptIn(First::class)', `@OptIn(First::class, ${extension[1]})`)]
-      : (message.match(/@OptIn\(.+?::class\)|@\w+/g) ?? []).map((annotation) =>
-          source.replace('override val', `${annotation} override val`)
+      : (message.match(/@(?:property:)?OptIn\(.+?::class\)|@(?:property:)?\w+/g) ?? []).map((annotation) =>
+          source.replace(/override (?:val|var)/, `${annotation} $&`)
         );
     expect(programs.length).toBeGreaterThan(0);
     for (const opted of programs) {
