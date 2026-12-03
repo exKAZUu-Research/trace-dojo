@@ -7,6 +7,7 @@ export interface StepRecorder {
    * of the running frame.
    */
   showsState(): boolean;
+  captureState(): () => boolean;
 }
 
 /** Records the steps of a traced program, counting them so that a statement can tell what the calls it made showed. */
@@ -49,8 +50,13 @@ export class StepTracker {
     return this.recordedSteps;
   }
 
-  completeStatement(row: number | undefined, onlyCalls: boolean | (() => boolean), mark: number): void {
-    this.finishStatement(row, typeof onlyCalls === 'function' ? onlyCalls() : onlyCalls, mark);
+  completeStatement(
+    row: number | undefined,
+    onlyCalls: boolean | (() => boolean),
+    mark: number,
+    showsState?: () => boolean
+  ): void {
+    this.finishStatement(row, typeof onlyCalls === 'function' ? onlyCalls() : onlyCalls, mark, showsState);
   }
 
   /** How many steps have been recorded, which a statement that cannot run as a callback reads before it runs. */
@@ -61,9 +67,12 @@ export class StepTracker {
   /**
    * Records the step of a statement that ran since `stepCount` was `begun`, as `runStatement` does after running one.
    */
-  finishStatement(row: number | undefined, onlyCalls: boolean, begun: number): void {
+  finishStatement(row: number | undefined, onlyCalls: boolean, begun: number, showsState?: () => boolean): void {
     const callsShowedIt =
-      onlyCalls && this.recordedSteps !== begun && !this.atomicCallUnshown && this.recorder?.showsState() === true;
+      onlyCalls &&
+      this.recordedSteps !== begun &&
+      !this.atomicCallUnshown &&
+      (showsState ? showsState() : this.recorder?.showsState() === true);
     if (!callsShowedIt) this.step(row);
   }
 

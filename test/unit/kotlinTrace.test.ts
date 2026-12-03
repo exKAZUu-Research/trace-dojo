@@ -634,6 +634,33 @@ fun main() {
   ]);
 });
 
+test('attributes atomic consumer movement to the consuming Kotlin statement', () => {
+  const program = `val turtle = Turtle(2, 2)
+fun transform(value: Int): Int { // atomic
+    turtle.forward()
+    return value * 2
+}
+fun main() {
+    val items = sequence {
+        yield(1) == Unit
+    }
+    println(items.map(::transform).toList())
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('[2]\n');
+  expect(trace.traceItems.map(({ line, turtles }) => [line, turtles[0]?.y])).toEqual([
+    [0, undefined],
+    [1, 2],
+    [7, 2],
+    [8, 2],
+    [10, 3],
+  ]);
+
+  const moved = program.replace('yield(1) == Unit', 'yield(1) == turtle.forward()');
+  const movedTrace = traceProgram('kotlin', moved, moved);
+  expect(movedTrace.traceItems.filter(({ line }) => line === 8).map(({ turtles }) => turtles[0]?.y)).toEqual([2, 4]);
+});
+
 test('shows the active elements of an overlapping sequence window in logical order', () => {
   const source = `fun inspect(window: List<Int>): Int {
     val first = window[0]

@@ -58,16 +58,23 @@ function* settle(frame: Frame, value: Value, traceRow: number | undefined): Susp
   const invocation = (value as unknown as SuspendCall).run(frame);
   if (traceRow === undefined) return yield* invocation;
   const { runtime } = frame;
+  const { steps } = runtime;
   let progress = invocation.next();
   try {
     while (!progress.done) {
       const yielded = progress.value;
+      const mark = steps.statementMark();
       if (currentUserFrame(runtime.frames) === frame) {
-        const mark = runtime.steps.statementMark();
-        runtime.withNativeRoots([yielded], () => runtime.steps.step(traceRow));
-        if (runtime.steps.statementMark() !== mark) frame.tracedSuspensions++;
+        runtime.withNativeRoots([yielded], () => steps.step(traceRow));
+      }
+      const recordedSuspension = steps.statementMark() !== mark;
+      if (recordedSuspension) {
+        frame.tracedSuspensions++;
+        frame.resumedTraceState = undefined;
       }
       yield yielded;
+      if (recordedSuspension && steps.recorder)
+        frame.resumedTraceState = { mark: steps.statementMark(), isCurrent: steps.recorder.captureState() };
       progress = invocation.next();
     }
     return progress.value;
@@ -489,7 +496,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
       const result = yield* run(frame);
       if (traceRow !== undefined) {
         const showedSuspension = isExpressionStatement && frame.tracedSuspensions !== tracedSuspensions;
-        steps.completeStatement(traceRow, onlyCalls || showedSuspension, mark);
+        const resumed = showedSuspension ? frame.resumedTraceState : undefined;
+        const showsState = resumed?.mark === steps.statementMark() ? resumed.isCurrent : undefined;
+        steps.completeStatement(traceRow, onlyCalls || showedSuspension, mark, showsState);
       }
       return result;
     };
