@@ -8,7 +8,7 @@ import { parseStatementAt } from './parse';
 import { BREAK, type CompiledFunction, type Eval, type Exec, type Frame, RETURN } from './runtime';
 import { Scope } from './scopes';
 import { endScope, runHandler, StatementCompiler, type StatementMode } from './statementCompiler';
-import { fieldOf, findReturnStatement, OTHER_BODIES, type Syntax } from './syntax';
+import { fieldOf, findReturnStatement, hasToken, OTHER_BODIES, type Syntax } from './syntax';
 import { type ClassInfo, type FunctionInfo, nonReference, referenceTo, type Type, unqualified } from './types';
 import { Box, endLifetime, Ptr, type Store, UNINIT, type Value } from './values';
 
@@ -749,9 +749,11 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       // `T(...)` constructs an object, whose constructor's arguments are operands like those of an operator.
       if (this.namedClassTemplate(callee) || this.callTypeTarget(callee))
         return replaceChild(node, args, this.lowerExpression(pieces, args));
-      // A called object is evaluated before the arguments; a function's name is no value.
       if (!isCoroutineCode(args)) return replaceChild(node, callee, this.lowerExpression(pieces, callee));
-      if (!this.compileExpression(callee).functions) return this.rejectOperandBeforeAwait(callee.row);
+      // The callee is evaluated before the arguments: a function's name is no value, and a member function's object
+      // may only be named (`s.f`, `this->f`), since evaluating anything else would come before the suspension.
+      if (!this.compileExpression(callee).functions || !namesObjectOnly(unparenthesized(callee)))
+        return this.rejectOperandBeforeAwait(callee.row);
       return replaceChild(node, args, this.lowerExpression(pieces, args));
     }
     // The type of a cast or a compound literal is no operand.
@@ -1122,4 +1124,12 @@ function replaceChildren(node: Syntax, replacements: ReadonlyMap<Syntax, Syntax>
     return replacement ? { ...replacement, field: child.field } : child;
   });
   return { ...node, all, children: all.filter((child) => child.isNamed) };
+}
+
+/** Whether a callee names its function and the object it is called on without evaluating anything (`f`, `s.f`, `this->f`). */
+function namesObjectOnly(callee: Syntax): boolean {
+  if (callee.type === 'identifier' || callee.type === 'qualified_identifier' || callee.type === 'this') return true;
+  if (callee.type !== 'field_expression') return false;
+  const object = unparenthesized(fieldOf(callee, 'argument') as Syntax);
+  return hasToken(callee, '->') ? object.type === 'this' : namesObjectOnly(object);
 }
