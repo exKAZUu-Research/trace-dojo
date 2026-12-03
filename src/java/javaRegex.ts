@@ -157,9 +157,9 @@ const GROUP_FLAGS: Record<
   u: 'isUnicodeCase',
 };
 
-/** A group being translated, with the scoped flag groups that embedded flags inside it opened. */
 interface Group {
-  extraCloses: number;
+  wrapsAssertion: boolean;
+  foldsAtEntry: boolean;
   isComments: boolean;
   isMultiline: boolean;
   isDotAll: boolean;
@@ -173,11 +173,26 @@ function foldsUnicodeCase(group: Group): boolean {
   return group.isCaseInsensitive && group.isUnicodeCase;
 }
 
+function scopedCaseModifier(before: boolean, after: boolean): string {
+  if (before === after) return '';
+  return after ? 'i' : '-i';
+}
+
+function reopenCaseScope(group: Group): string {
+  const modifier = scopedCaseModifier(group.foldsAtEntry, foldsUnicodeCase(group));
+  return modifier ? `(?${modifier}:` : '';
+}
+
+function closeCaseScope(group: Group): string {
+  return group.foldsAtEntry === foldsUnicodeCase(group) ? '' : ')';
+}
+
 class Translator {
   private index = 0;
   private readonly groups: Group[] = [
     {
-      extraCloses: 0,
+      wrapsAssertion: false,
+      foldsAtEntry: false,
       isComments: false,
       isMultiline: false,
       isDotAll: false,
@@ -209,6 +224,7 @@ class Translator {
 
   translate(): TranslatedRegex {
     const flags = this.leadingFlags();
+    this.current().foldsAtEntry = foldsUnicodeCase(this.current());
     while (this.index < this.pattern.length) {
       this.skipIgnoredComments();
       if (this.index === this.pattern.length) break;
@@ -220,7 +236,7 @@ class Translator {
     if (this.groups.length > 1) this.fail('Unclosed group');
     if (this.index > this.pattern.length) this.fail('Unexpected internal error', this.index - 1);
     return {
-      source: this.parts.join('') + ')'.repeat(this.current().extraCloses),
+      source: this.parts.join('') + closeCaseScope(this.current()),
       flags,
       patternFlags: Object.entries(GROUP_FLAGS)
         .filter(([, field]) => this.current()[field])
@@ -294,7 +310,8 @@ class Translator {
         return this.anyCharacter();
       }
       case '|': {
-        return char;
+        const group = this.current();
+        return `${closeCaseScope(group)}|${reopenCaseScope(group)}`;
       }
       default: {
         return this.literal(point);
@@ -436,7 +453,8 @@ class Translator {
 
   private openGroup(): string {
     this.skipIgnoredComments();
-    const group: Group = { ...this.current(), extraCloses: 0 };
+    const current = this.current();
+    const group: Group = { ...current, wrapsAssertion: false, foldsAtEntry: foldsUnicodeCase(current) };
     if (this.pattern[this.index] !== '?') {
       this.capturingGroups++;
       this.groups.push(group);
@@ -481,13 +499,15 @@ class Translator {
     if (end !== ':' && end !== ')') this.fail('Unknown inline modifier');
     this.index++;
     const foldedAfter = foldsUnicodeCase(group);
-    const modifiers = foldedAfter === foldedBefore ? '' : foldedAfter ? 'i' : '-i';
     if (end === ':') {
+      group.foldsAtEntry = foldedAfter;
       this.groups.push(group);
-    } else {
-      Object.assign(this.current(), { ...group, extraCloses: this.current().extraCloses + 1 });
+      return `(?${scopedCaseModifier(foldedBefore, foldedAfter)}:`;
     }
-    return `(?${modifiers}:`;
+    const current = this.current();
+    const close = closeCaseScope(current);
+    Object.assign(current, group, { wrapsAssertion: current.wrapsAssertion, foldsAtEntry: current.foldsAtEntry });
+    return foldedBefore === foldedAfter ? '' : close + reopenCaseScope(current);
   }
 
   private readGroupFlags(group: Group, isOn: boolean): void {
@@ -511,7 +531,7 @@ class Translator {
     // Java can quantify an assertion directly. Unicode-mode JavaScript can only quantify a group around it.
     const assertion = name === undefined && prefix !== '?:';
     const wrapper = assertion ? '(?:' : '';
-    if (assertion) group.extraCloses++;
+    group.wrapsAssertion = assertion;
     if (assertion && prefix.startsWith('?<')) {
       // Pattern selects BehindS if the source suffix after the prefix contains a raw surrogate.
       this.lookbehindCodePoints.set(this.translatedLength + wrapper.length, this.index <= this.lastSurrogate);
@@ -530,8 +550,8 @@ class Translator {
   private closeGroup(): string {
     // Pattern reports an unmatched `)` one character before it, and with no index at the start.
     if (this.groups.length === 1) this.fail("Unmatched closing ')'", this.index - 2);
-    const { extraCloses } = this.groups.pop() as Group;
-    return `${')'.repeat(extraCloses)})`;
+    const group = this.groups.pop() as Group;
+    return closeCaseScope(group) + (group.wrapsAssertion ? '))' : ')');
   }
 
   /**

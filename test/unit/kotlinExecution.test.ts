@@ -12197,6 +12197,23 @@ test('reads Kotlin regex group headers under the active comments flag', () => {
   });
 });
 
+test('keeps Kotlin regex alternatives at their source nesting after standalone flags', () => {
+  const source = `fun main() {
+    for ((pattern, text) in listOf(
+        "one(?iu)two|three" to "THREE",
+        "one(?iu)two|three" to "oneTHREE",
+        "(cat(?iu)nap|dog)!" to "DOG!",
+        "(cat(?iu)nap|dog)B" to "DOGb",
+        "(?iu)a(?-i)b|c" to "C",
+        "(?iu)a(?-i)b|c" to "c"
+    )) println(Regex(pattern).matches(text))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\nfalse\ntrue\nfalse\nfalse\ntrue\n',
+  });
+});
+
 test('reads Kotlin regex property delimiters in comments mode', () => {
   const source = String.raw`fun main() {
     println(Regex("(?x)\\p {L}+").matches("abc"))
