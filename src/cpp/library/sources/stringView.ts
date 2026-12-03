@@ -75,7 +75,7 @@ public:
   constexpr int compare(string_view other) const noexcept {
     unsigned long n = __size < other.__size ? __size : other.__size;
     for (unsigned long i = 0; i < n; ++i) {
-      if (__data[i] != other.__data[i]) return (unsigned char)__data[i] < (unsigned char)other.__data[i] ? -1 : 1;
+      if (__data[i] != other.__data[i]) return (unsigned char)__data[i] - (unsigned char)other.__data[i];
     }
     return __size == other.__size ? 0 : __size < other.__size ? -1 : 1;
   }
