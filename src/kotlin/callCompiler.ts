@@ -514,6 +514,7 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   protected readonly referenceCalls = new WeakMap<ArgumentSyntax[], ReferenceCall>();
+  protected readonly reflectiveReferenceResults = new WeakMap<ReferenceCall, KType>();
   protected readonly projectedReferenceCalls = new WeakMap<
     ReferenceCall,
     { selection?: ProjectedReferenceSelection }
@@ -616,6 +617,8 @@ export abstract class CallCompiler extends CompilerCore {
     bindingKey?: string
   ): Attempt | undefined {
     const { params } = candidate.symbol;
+    const { expectedResult, reflective } = this.referenceResultExpectation(args, expected);
+    if (reflective && candidate.symbol.isSuspend) return undefined;
     const vararg = params.findIndex((param) => param.isVararg);
     const array = compiled[vararg]?.type;
     const projectedVararg = array === this.projectedReferenceInput;
@@ -632,15 +635,10 @@ export abstract class CallCompiler extends CompilerCore {
       const attempt = this.startAttempt(candidate, binding, false, explicitTypeArgs);
       if (!attempt) continue;
       if (bindingKey !== undefined && bindingKey !== referenceBindingKey(attempt.mapping, binding)) continue;
-      this.constrainByKnownExpected(attempt, expected, row);
+      if (reflective && !hasDirectReferenceArguments(attempt, binding)) continue;
+      this.constrainByKnownExpected(attempt, expectedResult, row);
       if (!this.isApplicable(attempt, binding, compiled, receiver)) continue;
-      if (
-        expected &&
-        !hasOpenVariables(expected) &&
-        !isNonNullClass(expected, this.core.unit) &&
-        !isSubtype(this.callResultType(attempt, row), expected)
-      )
-        continue;
+      if (!this.fitsReferenceResult(attempt, expectedResult, row, reflective)) continue;
       if (this.inferenceCanApply(attempt)) {
         attempt.referenceArguments = binding;
         attempt.hasProjectedVararg = projectedVararg;
@@ -648,6 +646,29 @@ export abstract class CallCompiler extends CompilerCore {
       }
     }
     return undefined;
+  }
+
+  private referenceResultExpectation(
+    args: ArgumentSyntax[],
+    expected: KType | undefined
+  ): { expectedResult: KType | undefined; reflective: boolean } {
+    const reference = this.referenceCalls.get(args);
+    const reflectiveResult = reference && this.reflectiveReferenceResults.get(reference);
+    return { expectedResult: reflectiveResult ?? expected, reflective: reflectiveResult !== undefined };
+  }
+
+  private fitsReferenceResult(
+    attempt: Attempt,
+    expected: KType | undefined,
+    row: number,
+    reflective: boolean
+  ): boolean {
+    return (
+      !expected ||
+      hasOpenVariables(expected) ||
+      (!reflective && isNonNullClass(expected, this.core.unit)) ||
+      isSubtype(this.callResultType(attempt, row), expected)
+    );
   }
 
   private constrainInitialHints(
@@ -2149,19 +2170,19 @@ function parameterOf(attempt: Attempt, argIndex: number): ParameterSymbol | unde
   return attempt.candidate.symbol.params[paramIndex];
 }
 
-function referenceBindingOf(
-  { candidate, mapping }: Attempt,
-  args: ArgumentSyntax[],
-  types: KType[]
-): ReferenceArgumentBinding {
+function referenceBindingOf(attempt: Attempt, args: ArgumentSyntax[], types: KType[]): ReferenceArgumentBinding {
   return {
-    direct: mapping.every(
-      (indexes, paramIndex) =>
-        indexes.length === 1 && (!candidate.symbol.params[paramIndex].isVararg || args[indexes[0]].isSpread)
-    ),
-    key: referenceBindingKey(mapping, args),
+    direct: hasDirectReferenceArguments(attempt, args),
+    key: referenceBindingKey(attempt.mapping, args),
     types,
   };
+}
+
+function hasDirectReferenceArguments({ candidate, mapping }: Attempt, args: ArgumentSyntax[]): boolean {
+  return mapping.every(
+    (indexes, paramIndex) =>
+      indexes.length === 1 && (!candidate.symbol.params[paramIndex].isVararg || args[indexes[0]].isSpread)
+  );
 }
 
 function referenceBindingKey(mapping: number[][], args: ArgumentSyntax[]): string {

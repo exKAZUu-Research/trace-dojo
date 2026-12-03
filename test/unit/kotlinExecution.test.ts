@@ -10947,6 +10947,37 @@ fun main() { val constructor: KFunction1<*, Box<String>> = ::Box }`;
   expect(executeProgram('kotlin', projectedConstructor)).toMatchObject({ kind: 'compileError' });
 });
 
+test('selects Kotlin reflective references among overloads with the requested signature', () => {
+  const source = `import kotlin.reflect.KFunction1
+fun optional(value: String, count: Int = 0): Int = 1
+fun optional(value: Any): Int = 2
+fun variadic(vararg value: String): Int = 3
+fun variadic(value: Any): Int = 4
+fun write(value: String): Int = 5
+fun write(value: Any) { println("wide") }
+suspend fun lookup(value: String): Int = 5
+fun lookup(value: Any): Int = 10
+fun main() {
+    val projected: KFunction1<*, Int> = ::optional
+    val reflective: KFunction1<String, Int> = ::optional
+    val expected: KFunction1<Any, Int> = ::optional
+    val plain: (String) -> Int = ::optional
+    println(listOf(projected == expected, reflective == expected, plain("value")))
+    val array: KFunction1<Array<out String>, Int> = ::variadic
+    val single: KFunction1<String, Int> = ::variadic
+    val plainVararg: (String) -> Int = ::variadic
+    println(listOf(array(arrayOf("value")), single("value"), plainVararg("value")))
+    val writes: KFunction1<String, Unit> = ::write
+    writes("value")
+    val reads: KFunction1<String, Int> = ::lookup
+    println(reads("value"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, true, 1]\n[3, 4, 3]\nwide\n10\n',
+  });
+});
+
 test('preserves KFunction identity for genuine Kotlin suspend references', () => {
   const source = `import kotlin.reflect.KFunction
 suspend fun f(): Int = 1

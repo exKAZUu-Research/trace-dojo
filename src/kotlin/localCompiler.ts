@@ -170,6 +170,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   ): Compiled {
     const fitted = this.fitReferenceParameters(target, expected);
     const referenceCall: ReferenceCall = { typed: true };
+    if (reflective) this.reflectiveReferenceResults.set(referenceCall, fitted.returnType);
     const lambda = referenceLambda(target, name, fitted.params.length, row, false, undefined, referenceCall);
     const inferred = this.fitProjectedReference(scope, context, { lambda, referenceCall }, fitted, target, reflective);
     const getter = this.compileLambda(scope, context, lambda, inferred, false, false, true);
