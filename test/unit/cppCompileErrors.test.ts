@@ -1065,31 +1065,12 @@ test.each([
   });
 });
 
-test.each([
-  ['Point p();', '関数の中での関数の宣言（変数を作るなら Point p; と書きます）は、この採点環境では使えません。'],
-  ['const Point p();', '関数の中での関数の宣言は、この採点環境では使えません。'],
-  ['Point* p() noexcept;', '関数の中での関数の宣言は、この採点環境では使えません。'],
-  ['constexpr int n();', '関数の中での関数の宣言は、この採点環境では使えません。'],
-  ['NoDefault d();', '関数の中での関数の宣言は、この採点環境では使えません。'],
-])(
-  'suggests a variable only for a block-scope declaration whose plain reading is valid: %s',
-  (declaration, message) => {
-    const program = `struct Point { int x; };\nstruct NoDefault { NoDefault(int) {} };\nint main() { ${declaration} }`;
-    expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2, message }] });
-  }
-);
-
-test.each(['int h(int);', 'int h();', 'int (h)(int);'])(
+test.each(['int h(int);', 'int h();', 'int (h)(int);', 'Point p();'])(
   'reports a function declared in a block as unsupported: %s',
   (declaration) => {
-    const program = `int main() {
-  ${declaration}
-}`;
-    expect(executeProgram('cpp', program)).toMatchObject({
+    expect(executeProgram('cpp', `struct Point { int x; };\nint main() { ${declaration} }`)).toMatchObject({
       kind: 'compileError',
-      diagnostics: [
-        { row: 1, message: expect.stringMatching(/^関数の中での関数の宣言.*は、この採点環境では使えません。$/) },
-      ],
+      diagnostics: [{ row: 1, message: '関数の中での関数の宣言は、この採点環境では使えません。' }],
     });
   }
 );

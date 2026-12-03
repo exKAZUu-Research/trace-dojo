@@ -28,7 +28,6 @@ import { bindRetainedTemporary, constructArray, initializeAt, withTemporaries, z
 import { expandPacks } from './packs';
 import { parseAsDeclaration, parseInitializerArguments } from './parse';
 import { erasePointee } from './pointerCasts';
-import { isSubstitutionFailure } from './programTemplates';
 import {
   BREAK,
   type Completion,
@@ -505,40 +504,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   }
 
   /** `extern int g;` in a block, which names the namespace's variable of that name. */
-  /**
-   * The variable declaration `T name;` that a declaration `T name();` most likely means, when that one is valid: only
-   * for a declarator that is the name and its empty parameter list, without constexpr, and of a type a variable can
-   * have without an initializer (not void, a reference, const or auto, and default-constructible).
-   */
-  private plainVariableReading(declaration: Syntax, declarator: Syntax, declared: Declared): string | undefined {
-    const fn = declared.function as Syntax;
-    const parameters = fieldOf(fn, 'parameters') as Syntax;
-    const isPlain =
-      declarator === fn &&
-      fieldOf(fn, 'declarator')?.type === 'identifier' &&
-      parameters.end === fn.end &&
-      !parameters.children.some((child) => child.isNamed) &&
-      fieldsOf(declaration, 'declarator')[0] === declarator &&
-      !this.hasSpecifier(declaration, 'constexpr');
-    const { type } = declared;
-    if (!isPlain || type.kind === 'void' || type.kind === 'reference' || isConstType(type) || hasAuto(type))
-      return undefined;
-    if (type.kind === 'class' && !this.defaultConstructs(type, declaration.row)) return undefined;
-    return `${declaration.text.slice(0, declarator.start - declaration.start).trim()} ${declared.name ?? ''};`;
-  }
-
-  private defaultConstructs(type: Type, row: number): boolean {
-    return this.unevaluated(() => {
-      try {
-        this.directInitialization(type, [], row);
-        return true;
-      } catch (error) {
-        if (isSubstitutionFailure(error)) return false;
-        throw error;
-      }
-    });
-  }
-
   private blockExtern(node: Syntax): { exec: Exec; recordsStep: boolean } {
     const base = this.declarationType(node);
     for (const declarator of fieldsOf(node, 'declarator')) {
@@ -589,13 +554,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     }
     const reread = declared.function ? this.asDirectInitialization(declarator, declared.function) : undefined;
     if (reread) return this.localDeclarator(base, reread, declaration);
-    if (declared.function) {
-      // `Point p();` declares a function though it is most likely meant as a variable, so the rejection says how to
-      // write one.
-      const variable = this.plainVariableReading(declaration, declarator, declared);
-      const hint = variable === undefined ? '' : `（変数を作るなら ${variable} と書きます）`;
-      return this.unsupported(declarator.row, `関数の中での関数の宣言${hint}`);
-    }
+    if (declared.function) return this.unsupported(declarator.row, '関数の中での関数の宣言');
     const name = declared.name as string;
     if (declared.nameNode?.type === 'qualified_identifier')
       return this.error(declarator.row, `${name} の宣言に :: は書けません。`);
