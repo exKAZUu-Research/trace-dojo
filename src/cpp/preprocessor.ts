@@ -144,8 +144,7 @@ class Preprocessor {
         if (directive && !line.startsInComment && line.rawContinuation === undefined) {
           const [, name, rest] = directive;
           const kept = this.directive(name, rest.trim(), conditionals, isActive()) && isActive();
-          if (kept) this.rejectCommentLeftOpen(openedOnLeftOut);
-          else leaveOut(line);
+          if (!kept) leaveOut(line);
           output.push(kept ? line.text + continuationRows : continuationRows);
           continue;
         }
@@ -154,7 +153,11 @@ class Preprocessor {
           output.push(continuationRows);
           continue;
         }
-        if (line.startsInComment) this.rejectCommentLeftOpen(openedOnLeftOut);
+        if (line.startsInComment) {
+          const opened = openedOnLeftOut;
+          openedOnLeftOut = undefined;
+          this.rejectCommentLeftOpen(opened);
+        }
         output.push(this.expandLine(line, lines[index + 1]) + continuationRows);
       } catch (error) {
         if (!(error instanceof CompileError)) throw error;
@@ -168,10 +171,6 @@ class Preprocessor {
     return output.join('\n');
   }
 
-  /**
-   * Rejects a line left out of the output that opens a block comment going on past it, which the lines after it would
-   * no longer be in. A line left out that starts in a comment follows the line left out that opened it.
-   */
   /** Rejects a kept line that starts inside a block comment a left-out line opened, whose start the output lacks. */
   private rejectCommentLeftOpen(openedRow: number | undefined): void {
     if (openedRow !== undefined)
