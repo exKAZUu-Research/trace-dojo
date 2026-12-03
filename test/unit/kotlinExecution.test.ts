@@ -3473,6 +3473,30 @@ suspend fun main() {
     kind: 'executed',
     stdout: 'called\n4\n5\nnull\ncalled\n4\ncalled\n4\n',
   });
+  const inheritedLibraryProperties = `suspend fun Pair<suspend () -> Int, Int>.runPair() { println(first()) }
+suspend fun Map.Entry<String, suspend () -> Int>.runEntry() { println(value()) }
+suspend fun Triple<Int, Int, suspend () -> Int>.runTriple() { println(third()) }
+suspend fun main() {
+    val callback: suspend () -> Int = { println("called"); 4 }
+    (callback to 0).runPair()
+    mapOf("job" to callback).entries.first().runEntry()
+    Triple(1, 2, callback).runTriple()
+}`;
+  expect(executeProgram('kotlin', inheritedLibraryProperties)).toMatchObject({
+    kind: 'executed',
+    stdout: 'called\n4\ncalled\n4\ncalled\n4\n',
+  });
+});
+
+test('runs Kotlin suspend calls through import aliases', () => {
+  const primary = `import callbacks.remote as renamed
+suspend fun main() { println(renamed()) }`;
+  const callbacks = `package callbacks
+suspend fun remote(): Int { println("called"); return 4 }`;
+  expect(executeProgram('kotlin', primary, { kotlinSources: { common: [], jvm: [callbacks] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'called\n4\n',
+  });
 });
 
 test('keeps pending exceptions alive through a suspending finally block', () => {

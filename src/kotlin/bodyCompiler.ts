@@ -364,6 +364,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   setLibraryCompiler(compiler: BodyCompiler): void {
     this.libraryCompiler = compiler;
+    for (const name of compiler.propertyNames) this.propertyNames.add(name);
   }
 
   protected suspendVersionOf(symbol: FunctionSymbol, row: number): FunctionSymbol {
