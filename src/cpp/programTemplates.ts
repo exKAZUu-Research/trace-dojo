@@ -327,7 +327,7 @@ export class Deduction {
       case 'function_declarator':
       case 'abstract_function_declarator': {
         if (declarator.type === 'abstract_function_declarator')
-          this.compiler.rejectParenthesizedParameterName(declarator);
+          this.compiler.rejectParenthesizedParameterName(declarator, (name) => this.parameterNamed(name) !== undefined);
         const parameters = fieldOf(declarator, 'parameters')?.children ?? [];
         const params = parameters.map((parameter) => this.pattern(parameter, fieldOf(parameter, 'declarator')));
         return this.applyDeclarator({ kind: 'function', ret: base, params }, fieldOf(declarator, 'declarator'));

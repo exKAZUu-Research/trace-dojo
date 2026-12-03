@@ -1223,10 +1223,13 @@ export abstract class CompilerBase {
     }
   }
 
-  /** `int (g)(int)` as a parameter: the grammar reads the parenthesized name `(g)` as a parameter list. */
-  rejectParenthesizedParameterName(declarator: Syntax): void {
+  /**
+   * `int (g)(int)` as a parameter: the grammar reads the parenthesized name `(g)` as a parameter list. A name that
+   * `isType` or lookup finds as a type makes it a function type (`int (T)`).
+   */
+  rejectParenthesizedParameterName(declarator: Syntax, isType = (_name: string) => false): void {
     const onlyName = namesOneParameterOnly(declarator);
-    if (onlyName !== undefined && this.findName(onlyName, true) === undefined)
+    if (onlyName !== undefined && !isType(onlyName) && this.findName(onlyName, true) === undefined)
       this.unsupported(declarator.row, '括弧で囲んだ引数の名前');
   }
 

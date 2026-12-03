@@ -1044,6 +1044,12 @@ int main() { run(); }`;
   });
 });
 
+test('accepts a function type parameter that names a template parameter', () => {
+  const program = `template <class U> int f(int (U), U x) { return x; }
+int main() { return f<int>(nullptr, 3) - 3; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed' });
+});
+
 test.each([
   ['void f(int (g)(int));', ''],
   ['void f(int (g), int x);', ''],
