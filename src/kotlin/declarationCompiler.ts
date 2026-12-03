@@ -1053,6 +1053,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.checkVariance(symbol, written, 'out', spec.row);
       const type = written.kind === 'function' ? this.functionInterfaceType(written, spec.row) : (written as ClassType);
       if (type.kind !== 'class') this.error(spec.row, '親にはクラスかインターフェースを書いてください。');
+      if (type.nullable) this.error(spec.row, '親には null かもしれない型を書けません。');
+      if (type.args.some(({ variance }) => variance !== 'inv'))
+        this.error(spec.row, '親の型引数に in・out・* は直接書けません。');
       if (type.cls.isInterface) this.declareInterface(entry, spec, type);
       else if (symbol.kind === 'enum' && !entry.file.isLibrary)
         this.error(spec.row, 'enum class は、ほかのクラスを継承できません。');

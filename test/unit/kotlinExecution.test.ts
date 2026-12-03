@@ -3241,6 +3241,21 @@ test.each([
   expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
 });
 
+test('rejects immediate projections and nullable Kotlin supertypes after resolving aliases', () => {
+  const declarations = `open class Box<T>(val value: T)
+interface Printable
+typealias MaybePrintable = Printable?
+typealias Projected = Box<out String>
+`;
+  for (const parent of ['Box<out String>("hi")', 'Box<*>(null)', 'Projected("hi")', 'MaybePrintable']) {
+    const source = `${declarations}class Parcel : ${parent}\nfun main() {}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const nested = `${declarations}class Parcel : Box<List<out String>>(listOf("hi"))
+fun main() { println(Parcel().value) }`;
+  expect(executeProgram('kotlin', nested)).toMatchObject({ kind: 'executed', stdout: '[hi]\n' });
+});
+
 test('rejects Kotlin type projections that conflict with declared variance', () => {
   const source = `fun show(names: List<out String>) = println(names.size)
 fun compare(value: Comparable<in String>) = println(value.compareTo("hello"))
