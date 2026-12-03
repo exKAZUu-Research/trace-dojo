@@ -393,8 +393,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
 
   protected abstract tupleLikeSize(type: Type): number | undefined;
   protected abstract tupleLikeElement(source: Expr, index: number, row: number): Expr;
-  /** Declares a function in a block (`int f(int);`), which names a function of the enclosing namespace. */
-  protected abstract localFunctionDeclaration(declaration: Syntax, declared: Declared): LocalDeclaration;
 
   // Declarations -----------------------------------------------------------------------------------------------------
 
@@ -550,7 +548,11 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     }
     const reread = declared.function ? this.asDirectInitialization(declarator, declared.function) : undefined;
     if (reread) return this.localDeclarator(base, reread, declaration);
-    if (declared.function) return this.localFunctionDeclaration(declaration, declared);
+    if (declared.function)
+      return this.error(
+        declarator.row,
+        `${declared.name ?? ''}(); は関数の宣言になります。変数を作るには ${declared.name ?? ''}; と書いてください（関数の中での関数の宣言は、この採点環境では使えません）。`
+      );
     const name = declared.name as string;
     if (declared.nameNode?.type === 'qualified_identifier')
       return this.error(declarator.row, `${name} の宣言に :: は書けません。`);

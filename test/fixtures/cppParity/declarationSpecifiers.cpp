@@ -38,7 +38,4 @@ int main() {
   const int ci = 7;
   int* pi = (int*)&ci;
   std::cout << *pi << "\n";
-  int local(int);
-  std::cout << local(3) << "\n";
 }
-int local(int x) { return x * 10; }
