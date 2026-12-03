@@ -59,6 +59,8 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
       compiles(compiler, () => implicitConversion(compiler, valueOf(from, row), to) ?? fail(row))),
   __is_constructible: (compiler, [type, ...args], row) =>
     type.kind !== 'void' &&
+    // No object of an abstract class is made, whatever the arguments ([class.abstract]p3).
+    !(type.kind === 'class' && type.cls.isAbstract) &&
     compiles(compiler, () =>
       compiler.directInitialization(
         type,

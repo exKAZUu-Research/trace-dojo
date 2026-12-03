@@ -39,7 +39,12 @@ const char* describe() {
   else return "other";
 }
 struct StaticLambda { static constexpr auto next = [](int x) { return x + 1; }; };
+struct AbstractShape {
+  virtual double area() const = 0;
+};
 int main() {
+  std::cout << std::is_copy_constructible_v<AbstractShape> << std::is_constructible_v<AbstractShape, AbstractShape&>
+            << std::is_copy_assignable_v<AbstractShape> << "\n";
   std::cout << std::boolalpha;
   std::cout << std::is_same<int, int>::value << std::is_same_v<int, long> << "\n";
   std::cout << std::is_integral_v<char> << std::is_integral_v<double> << std::is_floating_point<float>::value << "\n";
