@@ -432,7 +432,7 @@ export interface CallExpression {
   kind: 'call';
   row: number;
   callee: Expression;
-  isLoopOperator?: true;
+  operatorSyntax?: 'loop' | 'indexedWrite';
   referenceCall?: ReferenceCall;
   typeArgs: TypeRef[];
   args: Argument[];

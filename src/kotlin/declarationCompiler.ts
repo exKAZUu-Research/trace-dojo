@@ -94,7 +94,6 @@ import {
   isNonNullClass,
   isNullable,
   type KType,
-  NOTHING,
   resolved,
   substitute,
   type Substitution,
@@ -2707,10 +2706,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       importedProperties: new Map(),
       starPackages: [],
     };
-  }
-
-  protected nothing(): KType {
-    return NOTHING;
   }
 }
 

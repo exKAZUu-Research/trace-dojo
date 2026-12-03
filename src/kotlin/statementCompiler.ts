@@ -99,8 +99,6 @@ interface CompiledCompoundAssignment {
   operandType: KType | undefined;
 }
 
-type IndexedAccessor = ReturnType<StatementCompiler['resolveOperator']>;
-
 export abstract class StatementCompiler extends OperatorCompiler {
   /** Records the step of a statement after it runs, as `StepTracker.runStatement` says. */
   protected withStep<T>(row: number, exec: (frame: Frame) => T, onlyCalls: boolean): (frame: Frame) => T {
@@ -203,22 +201,22 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   protected compileStatement(scope: Scope, context: FunctionContext, statement: Statement): Exec {
-    this.checkLoopAnnotations(scope, statement);
     this.recordExceptionEntry(scope, context, statement);
-    const exec = this.compileStatementBody(scope, context, statement);
+    const exec = this.withLoopAnnotations(scope, statement, () => this.compileStatementBody(scope, context, statement));
     return (frame) => {
       frame.runtime.spend();
       exec(frame);
     };
   }
 
-  protected checkLoopAnnotations(scope: Scope, statement: Statement): void {
+  protected withLoopAnnotations<T>(scope: Scope, statement: Statement, compile: () => T): T {
     if (
       (statement.kind === 'for' || statement.kind === 'while' || statement.kind === 'doWhile') &&
       statement.annotations?.length
     ) {
-      this.checkAnnotationAfterHeaders(scope, statement.annotations, annotationSite(['EXPRESSION']));
+      return this.withExpressionAnnotations(scope, statement.annotations, compile);
     }
+    return compile();
   }
 
   private compileStatementBody(scope: Scope, context: FunctionContext, statement: Statement): Exec {
@@ -513,6 +511,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
   private compileAssignment(scope: Scope, context: FunctionContext, statement: AssignmentStatement): Exec {
     const { operator, row, target } = statement;
     if (operator === '=') {
+      if (target.kind === 'index') {
+        const value = this.compileExpression(scope, context, this.indexedWrite(target, statement.value, row));
+        return this.withStep(row, value.eval, value.isCreation === true);
+      }
       const place = this.compilePlace(scope, context, target, row, 'assignment');
       const skipped = place.canSkip ? this.flow.copy() : undefined;
       const value = this.compileExpression(scope, context, statement.value, place.type);
@@ -521,6 +523,27 @@ export abstract class StatementCompiler extends OperatorCompiler {
       return this.withStep(row, assign, value.isCreation === true);
     }
     return this.withStep(row, this.compileCompoundAssignment(scope, context, statement).assign, false);
+  }
+
+  protected indexedWrite(
+    target: Extract<Expression, { kind: 'index' }>,
+    value: Expression,
+    row: number
+  ): Extract<Expression, { kind: 'call' }> {
+    return {
+      kind: 'call',
+      row,
+      operatorSyntax: 'indexedWrite',
+      callee: { kind: 'member', row, receiver: target.receiver, name: 'set', isSafe: false },
+      args: [...target.indices, value].map((argument) => ({
+        row: argument.row,
+        name: undefined,
+        value: argument,
+        isSpread: false,
+      })),
+      typeArgs: [],
+      trailingLambda: undefined,
+    };
   }
 
   protected assignToPlace(statement: AssignmentStatement, place: Place, value: Compiled): Exec {
@@ -615,8 +638,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
           eval: () => current.get().get(),
         };
     const combined = this.compileArithmeticWith(scope, context, operation, currentHolder, statement.value, row);
-    const converted = this.expectType(combined, place.type, row);
-    const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
+    const toPlace = this.compoundWriteValue(place, combined, row);
     place.recordAssignment?.(combined);
     if (skipped) this.flow = Flow.merge([skipped, this.flow]);
     return {
@@ -628,6 +650,14 @@ export abstract class StatementCompiler extends OperatorCompiler {
         }),
       operandType: combined.callArguments?.types[0],
     };
+  }
+
+  private compoundWriteValue(place: Place, combined: Compiled, row: number): Eval {
+    if (place.selectSetterFor) {
+      place.selectSetterFor(combined.type, combined.repr);
+      return combined.eval;
+    }
+    return convertRepr(this.expectType(combined, place.type, row), reprOf(this.core, place.type), place.repr);
   }
 
   /** After `x = value`, a stable `x` has the value's type, which may be narrower than its declared one. */
@@ -651,7 +681,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const isCompound = use !== 'assignment';
     if (target.kind === 'name') return this.namePlace(scope, context, target, row, isCompound);
     if (target.kind === 'member') return this.memberPlace(scope, context, target, row, isCompound);
-    if (target.kind === 'index') return this.indexPlace(scope, context, target, row, use);
+    if (target.kind === 'index') return this.indexPlace(scope, context, target, row);
     return this.error(row, 'ここには代入できません。');
   }
 
@@ -905,19 +935,15 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   protected abstract propertyReprOf(symbol: PropertySymbol): Repr;
 
-  protected abstract nothing(): KType;
-
   /**
-   * `a[i]` as a place: `set` stores into it, and for a compound assignment `get` reads it. The receiver and indexes
-   * are evaluated once and stay rooted while assignment operands and accessors run.
+   * Keeps the receiver and indexes of `a[i]` rooted across its getter, operator, and setter.
    */
   // code-gauge-allow functionNcss -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private indexPlace(
     scope: Scope,
     context: FunctionContext,
     target: Extract<Expression, { kind: 'index' }>,
-    row: number,
-    use: PlaceUse
+    row: number
   ): Place {
     const receiver = this.compileExpression(scope, context, target.receiver);
     const indexValues = target.indices.map((index) => this.compileExpression(scope, context, index));
@@ -936,71 +962,38 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const indexArgs = indexValues.map((compiled, index) =>
       heldName(`\0index${index}`, compiled.type, () => held().indexes[index])
     );
-    const resolveSetter = (type: KType, evaluate: Eval): IndexedAccessor => {
-      const valueArg = heldName('\0assigned', type, evaluate);
-      // Reading a placeholder of type Nothing would mark the following code unreachable.
-      const wasDead = this.flow.isDead;
-      const setter = this.resolveOperator(
-        indexScope,
-        context,
-        receiverHolder,
-        'set',
-        [...indexArgs, valueArg],
-        row,
-        '[]='
-      );
-      this.flow.isDead = wasDead;
-      return setter;
-    };
-    // Other assignments use the setter to supply the expected type of the value expression.
     const heldValue: Eval = () => held().value;
-    const setter = use === 'increment' ? undefined : resolveSetter(this.nothing(), heldValue);
-    const getter =
-      use === 'assignment'
-        ? undefined
-        : this.resolveOperator(indexScope, context, receiverHolder, 'get', indexArgs, row, '[]');
-    const accessor = getter ?? setter;
-    if (!accessor) throw new Error('An indexed place requires an accessor');
-    const get = getter?.compiled;
-    const type = setter ? this.indexedSetterType(setter, row) : accessor.compiled.type;
+    const getter = this.resolveOperator(indexScope, context, receiverHolder, 'get', indexArgs, row, '[]');
+    const { type } = getter.compiled;
     const repr = reprOf(this.core, type);
-    let setEval = setter?.compiled.eval;
-    if (setter && get && !isSubtype(get.type, type)) this.error(row, typeMismatchMessage(type, get.type));
-    const getEval = get && convertRepr(get.eval, get.repr, repr);
-    const receiverEval = this.checkedMemberReceiver(receiver, accessor.call.symbol);
+    let setEval: Eval;
+    const getEval = convertRepr(getter.compiled.eval, getter.compiled.repr, repr);
+    const receiverEval = this.checkedMemberReceiver(receiver, getter.call.symbol);
     const indexEvals = indexValues.map((compiled) => this.convertTo(compiled, compiled.type, row));
     return {
       type,
-      readType: get?.type,
       repr,
       readsBackAfterUpdate: true,
-      selectSetterFor: setter
-        ? undefined
-        : (written) => {
-            const evaluate = convertRepr(heldValue, repr, reprOf(this.core, written));
-            setEval = resolveSetter(written, evaluate).compiled.eval;
-          },
+      selectSetterFor: (written, valueRepr = repr) => {
+        const evaluate = convertRepr(heldValue, valueRepr, reprOf(this.core, written));
+        const valueArg = heldName('\0assigned', written, evaluate);
+        setEval = this.resolveOperator(indexScope, context, receiverHolder, 'set', [...indexArgs, valueArg], row, '[]=')
+          .compiled.eval;
+      },
       withBound: (frame, use) => {
         const state: HeldIndex = { receiver: receiverEval(frame), indexes: [], value: undefined };
         return handoff.run(frame, state, () => {
           for (const evaluate of indexEvals) state.indexes.push(evaluate(frame));
           return use({
-            get: () => (getEval as Eval)(frame),
+            get: () => getEval(frame),
             set: (value) => {
               state.value = value;
-              (setEval as Eval)(frame);
+              setEval(frame);
             },
           });
         });
       },
     };
-  }
-
-  private indexedSetterType(setter: IndexedAccessor, row: number): KType {
-    const value = setter.call.symbol.params.at(-1);
-    if (!value) return this.error(row, 'ここには代入できません。');
-    const substitution = new Map([...setter.call.candidate.substitution, ...setter.call.typeArguments]);
-    return resolved(substitute(value.type, substitution));
   }
 
   // Loops.
@@ -2005,8 +1998,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (!outerThrows) return compile();
     const cleanupThrows: Flow[] = [];
     const result = this.compileTryBlock(context, cleanupThrows, compile);
+    const throwEntry = afterTry.copy();
+    throwEntry.isDead = atEntry.isDead;
     for (const thrown of cleanupThrows) {
-      outerThrows.push(throughFinally(afterTry, finallyEffect(thrown, atEntry, [])));
+      outerThrows.push(throughFinally(throwEntry, finallyEffect(thrown, atEntry, [])));
     }
     return result;
   }

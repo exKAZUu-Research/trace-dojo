@@ -48,7 +48,7 @@ export function forAsWhile(statement: ForStatement): {
     kind: 'call',
     row,
     callee: { kind: 'member', row, receiver, name, isSafe: false },
-    isLoopOperator: true,
+    operatorSyntax: 'loop',
     typeArgs: [],
     args: [],
     trailingLambda: undefined,

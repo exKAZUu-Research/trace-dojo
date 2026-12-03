@@ -1863,6 +1863,26 @@ fun main() { println(@Note greeting()) }`,
   }
 });
 
+test('keeps Kotlin loop opt-ins scoped across suspension', () => {
+  const source = `@RequiresOptIn annotation class Risk
+@Risk fun step() = 1
+@Risk fun choices() = listOf(1)
+@Risk suspend fun suspendedChoices() = listOf(2)
+suspend fun main() {
+    @OptIn(Risk::class) for (choice in choices()) println(choice + step())
+    var first = 0
+    @OptIn(Risk::class) while (first < step()) println(++first)
+    var second = 0
+    @OptIn(Risk::class) do { println(++second) } while (second < step())
+    @OptIn(Risk::class) for (choice in suspendedChoices()) println(choice + step())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n1\n1\n3\n' });
+  expect(executeProgram('kotlin', source.replace(/}$/, '    println(step())\n}'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(Risk::class)') })],
+  });
+});
+
 test('extends Kotlin opt-ins already present at the annotation site', () => {
   const definitions = `@RequiresOptIn annotation class First
 @RequiresOptIn annotation class Second
@@ -14234,6 +14254,75 @@ suspend fun main() {
     println(count)
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n' });
+});
+
+test('resolves Kotlin indexed writes from their actual operands and computed values', () => {
+  const source = `class Sink {
+    operator fun set(index: Int, value: String) { println("text " + value) }
+    operator fun set(index: Int, value: Int) { println("int " + value) }
+}
+class Totals {
+    operator fun get(index: Int): Int { println("get"); return 1 }
+    operator fun set(index: Int, value: Long) { println("long " + value) }
+    operator fun set(index: Int, value: Int) { println("int " + value) }
+}
+class Keyed {
+    operator fun set(index: List<Int>, value: String) { println("key data " + value) }
+    operator fun set(index: List<Int>, value: Int) { println("key int " + value) }
+}
+suspend fun <T> keys(): List<T> { println("index"); return emptyList() }
+suspend fun word(): String { println("operand"); return "world" }
+suspend fun amount(): Long { println("operand long"); return 2L }
+fun sink(): Sink { println("receiver"); return Sink() }
+suspend fun main() {
+    val data = Sink()
+    data[0] = "hello"
+    data[1] = 3
+    sink()[0] = word()
+    val totals = Totals()
+    totals[0] += amount()
+    Keyed()[keys()] = word()
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'text hello\nint 3\nreceiver\noperand\ntext world\nget\noperand long\nlong 3\nindex\noperand\nkey data world\n',
+  });
+});
+
+test('rejects suspend calls in local Kotlin default parameters before invocation', () => {
+  const source = `suspend fun loaded(): String = "loaded"
+suspend fun main() {
+    suspend fun use(value: String = loaded()) { println(value) }
+    use()
+}`;
+  for (const program of [source, source.replace('    use()', '    use("explicit")')]) {
+    expect(executeProgram('kotlin', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('suspend 関数 loaded') })],
+    });
+  }
+  const valid = source.replace('value: String = loaded()', 'value: String = "default"');
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: 'default\n' });
+});
+
+test('propagates Kotlin assignments made before cleanup throws on abrupt paths', () => {
+  for (const completion of ['return', 'error("body")', 'println("body")']) {
+    const source = `fun run(flag: Boolean) {
+    val value: Int
+    try {
+        if (flag) { try { ${completion} } finally { value = 1; error("cleanup") } }
+    } catch (exception: IllegalStateException) {
+        value = 2
+        println(value)
+    }
+}
+fun main() { run(true) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('value には、再び代入できません') })],
+    });
+  }
 });
 
 test('infers Kotlin compound operator arguments across suspension', () => {

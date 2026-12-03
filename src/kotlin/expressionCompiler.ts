@@ -114,7 +114,7 @@ export interface Place {
   withBound: <T>(frame: Frame, use: (place: BoundPlace) => T) => T;
   checkSetterOptIn?: () => void;
   recordAssignment?: (value: Pick<Compiled, 'type' | 'stableKey'>) => void;
-  selectSetterFor?: (type: KType) => void;
+  selectSetterFor?: (type: KType, valueRepr?: Repr) => void;
 }
 
 export type PlaceUse = 'assignment' | 'compound' | 'increment';
@@ -1276,11 +1276,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     delegate?: DelegateContext
   ): Compiled {
     const { callee, row } = expression;
-    if (expression.isLoopOperator && callee.kind === 'member') {
-      const receiver = this.compileExpression(scope, context, callee.receiver);
-      const shown = callee.name === 'iterator' ? 'for の in' : `for の ${callee.name}`;
-      return this.compileOperatorCall(scope, context, receiver, callee.name, [], row, shown);
-    }
     const args: ArgumentSyntax[] = expression.args.map((argument) => ({
       row: argument.row,
       name: argument.name,
@@ -1289,6 +1284,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       preparedSpread: argument.preparedSpread,
       referenceCall: expression.referenceCall,
     }));
+    if (expression.operatorSyntax) return this.compileOperatorSyntax(scope, context, expression, args);
     if (expression.referenceCall?.typed) this.referenceCalls.set(args, expression.referenceCall);
     if (expression.trailingLambda)
       args.push({
@@ -1349,6 +1345,23 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     const functionValue = this.compileExpression(scope, context, callee, undefined, 'invoke');
     return this.compileInvoke(scope, context, functionValue, args, hasTrailingLambda, row);
+  }
+
+  private compileOperatorSyntax(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'call' }>,
+    args: ArgumentSyntax[]
+  ): Compiled {
+    const { callee, row } = expression;
+    if (callee.kind !== 'member') throw new Error('An operator call requires a receiver');
+    const receiver = this.compileExpression(scope, context, callee.receiver);
+    if (expression.operatorSyntax === 'indexedWrite') {
+      const { call, compiled } = this.resolveOperator(scope, context, receiver, callee.name, args, row, '[]=');
+      return { ...compiled, isCreation: call.compiledArgs.at(-1)?.isCreation };
+    }
+    const shown = callee.name === 'iterator' ? 'for の in' : `for の ${callee.name}`;
+    return this.compileOperatorCall(scope, context, receiver, callee.name, args, row, shown);
   }
 
   private referenceLookupReceiver(receiver: Compiled, reference: ReferenceCall | undefined, row: number): Compiled {

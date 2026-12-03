@@ -125,7 +125,6 @@ export abstract class SuspendCompiler extends LocalCompiler {
     decl: FunctionDecl,
     symbol: FunctionSymbol
   ): (frame: Frame) => Suspension {
-    context.isSuspend = true;
     this.suspendFunctionNames.add(symbol.name);
     const variables = symbol.params.map((param, index) => {
       const variable = this.newParameter(
@@ -141,6 +140,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     });
     const hiddenEnd = context.info.slotCount;
     const defaults = this.compileParameterDefaults(decl.params, symbol.params, variables, scope, context);
+    context.isSuspend = true;
     symbol.invoke = suspendOnly(symbol.name);
     const body = withDefaults(defaults, this.compileSuspendBody(scope, context, decl, symbol));
     return context.tailrec ? restartSuspendTailCalls(body, hiddenEnd) : body;
@@ -399,7 +399,6 @@ export abstract class SuspendCompiler extends LocalCompiler {
       });
     }
     this.recordExceptionEntry(scope, context, statement);
-    this.checkLoopAnnotations(scope, statement);
     switch (statement.kind) {
       case 'expressionStatement': {
         const value = this.compileSuspendValue(scope, context, statement.expression, undefined, true);
@@ -418,10 +417,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
       }
       case 'while':
       case 'doWhile': {
-        return this.compileSuspendLoop(scope, context, statement);
+        return this.withLoopAnnotations(scope, statement, () => this.compileSuspendLoop(scope, context, statement));
       }
       case 'for': {
-        return this.compileSuspendFor(scope, context, statement);
+        return this.withLoopAnnotations(scope, statement, () => this.compileSuspendFor(scope, context, statement));
       }
       case 'destructuring': {
         return this.withLocalDeclarationOptIns(scope, statement, () =>
@@ -820,6 +819,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
     statement: Extract<Statement, { kind: 'assignment' }>
   ): Gen {
     const { row } = statement;
+    if (statement.operator === '=' && statement.target.kind === 'index') {
+      const write = this.indexedWrite(statement.target, statement.value, row);
+      const value = this.compileSuspendValue(scope, context, write, undefined, true);
+      return this.withSuspendStep(row, value.isCreation === true, value.gen);
+    }
     const before: Statement[] = [];
     const held = (expression: Expression): Expression => {
       if (expression.kind === 'this' || expression.kind === 'super') return expression;
