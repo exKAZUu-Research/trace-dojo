@@ -603,7 +603,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
   }
 
-  // code-gauge-allow functionNcss -- Name precedence is visible in the order of the lookup branches.
   protected compileName(scope: Scope, context: FunctionContext, name: string, row: number): Compiled {
     const variable = this.findVariable(scope, name);
     if (variable) return this.readVariable(scope, context, variable, row);
@@ -611,12 +610,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (member) return member;
     const staticMember = this.findStaticMember(scope, name, row);
     if (staticMember) return staticMember;
-    const property = this.topLevelPlainProperty(name);
-    if (property) return this.readTopLevelProperty(context, property, row);
-    const imported = this.importedEnumEntry(name, row);
-    if (imported) {
-      this.checkNestedAccessible(scope, imported.owner, row, imported.contract);
-      return this.readEnumEntry(imported.owner, imported.entry, row, imported.contract);
+    const topLevel = this.topLevelPlainValue(name, row);
+    if (topLevel) {
+      if ('kind' in topLevel) return this.readTopLevelProperty(context, topLevel, row);
+      this.checkNestedAccessible(scope, topLevel.owner, row, topLevel.contract);
+      return this.readEnumEntry(topLevel.owner, topLevel.entry, row, topLevel.contract);
     }
     const binding = this.findClassBinding(scope, name);
     if (binding) this.checkNestedAccessible(scope, binding.cls, row, binding.contract);
@@ -1067,7 +1065,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     for (const receiver of this.receiversOf(scope)) {
       if (this.findProperty(this.receiverTypeOf(receiver), name, row)) return true;
     }
-    return this.findStaticMember(scope, name, row) !== undefined || this.topLevelProperties(name).length > 0;
+    return (
+      this.findStaticMember(scope, name, row) !== undefined ||
+      this.topLevelProperties(name).length > 0 ||
+      (this.file.importedEnumEntries.has(name) && this.topLevelPlainValue(name, row) !== undefined)
+    );
   }
 
   private classQualifier(scope: Scope, binding: ClassBinding, row: number): ClassQualifier {

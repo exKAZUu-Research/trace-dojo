@@ -713,7 +713,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
     const companion = this.findCompanionProperty(scope, target.name, row);
     if (companion) return this.propertyPlace(companion.property, this.singletonValue(companion.holder), row, scope);
-    const property = this.topLevelPlainProperty(target.name);
+    const property = this.topLevelPlainProperty(target.name, row);
     if (property) return this.topLevelPlace(scope, context, property, row, isCompound);
     return this.error(row, `${target.name} が見つかりません。`);
   }

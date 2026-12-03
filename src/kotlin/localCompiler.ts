@@ -610,7 +610,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     }
     const companion = this.findCompanionProperty(scope, name, row);
     if (companion) return companion.property;
-    const symbol = this.topLevelPlainProperty(name);
+    const symbol = this.topLevelPlainProperty(name, row);
     return symbol && { symbol, substitution: new Map() };
   }
 
@@ -632,7 +632,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         receiverEval = this.receiverAccess(context, candidate);
         break;
       }
-      property ??= this.topLevelPlainProperty(name);
+      property ??= this.topLevelPlainProperty(name, row);
       if (!property && this.findVariable(scope, name)) this.error(row, 'ローカル変数は :: で参照できません。');
     } else if (receiver.kind === 'expression') {
       const compiled = this.compileExpression(scope, context, receiver.expression);

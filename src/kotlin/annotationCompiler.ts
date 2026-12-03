@@ -658,8 +658,8 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const elements = this.constantArrayArguments(scope, value);
     if (elements) return elements.flatMap((argument) => this.enumEntryNames(scope, enumClass, argument.value));
     if (value.kind === 'name') {
-      const imported = this.importedEnumEntry(value.name, value.row);
-      return imported?.owner === enumClass ? [imported.entry] : [];
+      const imported = this.topLevelPlainValue(value.name, value.row);
+      return imported && 'entry' in imported && imported.owner === enumClass ? [imported.entry] : [];
     }
     if (value.kind !== 'member' || value.isSafe) return [];
     const path = qualifiedPath(value.receiver);

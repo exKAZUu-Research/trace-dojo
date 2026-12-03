@@ -13903,6 +13903,27 @@ fun main() {
   });
 });
 
+test('resolves Kotlin enum entry and property imports at the same priority', () => {
+  const source = `import Color.RED
+import Color.RED as selected
+enum class Color { RED }
+val RED = "top-level"
+val selected = "name"
+fun main() {
+    println(RED)
+    println(selected)
+    val RED = "local"
+    println(RED)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'RED\nRED\nlocal\n' });
+  const ambiguous = `import Color.RED
+import Palette.RED
+enum class Color { RED }
+object Palette { val RED = "palette" }
+fun main() { println(RED) }`;
+  expect(executeProgram('kotlin', ambiguous)).toMatchObject({ kind: 'compileError' });
+});
+
 test('reads enum entries imported under an alias', () => {
   const source = `package demo
 import demo.Color.GREEN as G

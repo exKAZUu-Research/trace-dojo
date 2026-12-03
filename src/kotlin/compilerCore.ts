@@ -925,17 +925,6 @@ export abstract class CompilerCore {
     return typeof symbol === 'string' ? symbol : undefined;
   }
 
-  protected importedEnumEntry(name: string, row: number): ImportedEnumEntry | undefined {
-    const levels = this.file.importedEnumEntries.get(name);
-    if (!levels) return undefined;
-    const visible = ({ owner, entry, contract }: ImportedEnumEntry): boolean =>
-      this.canNameEnumEntry(owner, entry, contract);
-    const explicit = levels.explicit.filter(visible);
-    const candidates = explicit.length > 0 ? explicit : levels.wildcard.filter(visible);
-    if (candidates.length > 1) this.error(row, `${name} が、どの enum エントリーか決められません。`);
-    return candidates[0];
-  }
-
   protected canNameEnumEntry(owner: ClassSymbol, name: string, contract = this.commonContractOf(owner)): boolean {
     if (contract && !contract.enumEntries.has(name)) return false;
     const entry = owner.enumEntries.find((candidate) => candidate.name === name);
@@ -1104,13 +1093,25 @@ export abstract class CompilerCore {
     return includeEmpty ? visible : visible.filter((level) => level.length > 0);
   }
 
-  /** The nearest top-level property of a name that takes no receiver, which a bare name reads and assigns. */
-  protected topLevelPlainProperty(name: string): PropertySymbol | undefined {
-    for (const level of this.topLevelProperties(name)) {
+  protected topLevelPlainValue(name: string, row: number): PropertySymbol | ImportedEnumEntry | undefined {
+    const enums = this.file.importedEnumEntries.get(name);
+    const enumLevels = [enums?.explicit, undefined, enums?.wildcard];
+    for (const [priority, level] of this.topLevelProperties(name, true).entries()) {
       const property = level.find((candidate) => !candidate.extensionReceiver);
-      if (property) return property;
+      const entries =
+        enumLevels[priority]?.filter(({ owner, entry, contract }) => this.canNameEnumEntry(owner, entry, contract)) ??
+        [];
+      if (entries.length > 1) this.error(row, `${name} が、どの enum エントリーか決められません。`);
+      const entry = entries[0];
+      if (entry && property) this.error(row, `${name} が、どの宣言を指すか決められません。`);
+      if (entry || property) return entry ?? property;
     }
     return undefined;
+  }
+
+  protected topLevelPlainProperty(name: string, row: number): PropertySymbol | undefined {
+    const value = this.topLevelPlainValue(name, row);
+    return value && 'kind' in value ? value : undefined;
   }
 
   // Members.
