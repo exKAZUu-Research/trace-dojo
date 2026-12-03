@@ -1025,6 +1025,25 @@ int main() { ${statement} }`;
   }
 );
 
+test.each([
+  'int x = 1; int y = x + co_await Ready{2};',
+  'std::printf("%d", take(Noisy{1}, co_await Ready{2}));',
+  'if (int v = 4; co_await Ready{v} == 5) {}',
+])('reports an operand evaluated before a co_await as unsupported: %s', (statement) => {
+  const program = `#include <coroutine>
+#include <cstdio>
+struct Task { struct promise_type { Task get_return_object() { return {}; } std::suspend_never initial_suspend() { return {}; } std::suspend_never final_suspend() noexcept { return {}; } void return_void() {} void unhandled_exception() {} }; };
+struct Ready { int v; bool await_ready() { return true; } void await_suspend(std::coroutine_handle<>) {} int await_resume() { return v; } };
+struct Noisy { int v; };
+int take(const Noisy& n, int k) { return n.v + k; }
+Task run() { ${statement} co_return; }
+int main() { run(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 6, message: expect.stringContaining('この採点環境では使えません。') }],
+  });
+});
+
 test.each(['int (g)(int)', 'int (g), int x'])(
   'reports a parenthesized parameter name as unsupported: %s',
   (parameter) => {

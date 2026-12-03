@@ -1,9 +1,8 @@
-import { implicitConversion } from './conversions';
 import { Coroutine, type Resumable, type Resumption, type Suspension } from './coroutines';
 import { CppException } from './errors';
 import type { Expr } from './expr';
 import { hasMemberNamed } from './expressionCompiler';
-import { destroyTemporaries, initializeAt, type Resolved } from './objectCompiler';
+import { destroyTemporaries, initializeAt } from './objectCompiler';
 import { overloadedOperator } from './operatorOverloads';
 import { parseStatementAt } from './parse';
 import { BREAK, type CompiledFunction, type Eval, type Exec, type Frame, RETURN } from './runtime';
@@ -21,6 +20,17 @@ const HIDDEN_ROW = -1;
  * `\0coro <name>` so that no identifier a program writes can name them.
  */
 const HIDDEN_PREFIX = '__coro_';
+/** The literals an operand before a `co_await` may be, whose values no suspension changes. */
+const CONSTANT_LITERALS = new Set([
+  'number_literal',
+  'char_literal',
+  'string_literal',
+  'raw_string_literal',
+  'concatenated_string',
+  'true',
+  'false',
+  'nullptr',
+]);
 
 /** The nodes that make a function a coroutine (C++20 [dcl.fct.def.coroutine]p1). */
 const SUSPENDING_NODES = new Set(['co_await_expression', 'co_yield_statement']);
@@ -45,25 +55,6 @@ const OPERAND_EXPRESSIONS = new Set([
 ]);
 
 const SHORT_CIRCUIT_OPERATORS = new Set(['&&', '||', 'and', 'or']);
-
-/** The expressions that have no side effects, which a `co_await` written after them need not evaluate first. */
-const PURE_EXPRESSIONS = new Set([
-  'identifier',
-  'qualified_identifier',
-  'number_literal',
-  'string_literal',
-  'char_literal',
-  'raw_string_literal',
-  'concatenated_string',
-  'true',
-  'false',
-  'nullptr',
-  'this',
-  'parenthesized_expression',
-  'field_expression',
-  'pointer_expression',
-  'unary_expression',
-]);
 
 export function isCoroutineCode(node: Syntax): boolean {
   return firstCoroutineNode(node) !== undefined;
@@ -91,17 +82,13 @@ function firstSuspendingNode(node: Syntax): Syntax | undefined {
 export abstract class CoroutineCompiler extends StatementCompiler {
   private hiddenCount = 0;
   /**
-   * The slots of the hidden variables of the statements being lowered, which hold their awaitables, awaiters, results
-   * and operands, and which end their lifetime with the statement, as the temporaries they stand for do.
+   * The slots of the hidden variables of the statements being lowered, which hold their awaitables, awaiters and
+   * results, and which end their lifetime with the statement, as the temporaries they stand for do.
    */
   private readonly hiddenSlots: number[] = [];
   /** The last `await_resume()` call whose prvalue result a hidden variable holds, which `resultInPlace` may undo. */
   private prvalueResult: { piece: Resumable; text: string; call: Syntax } | undefined;
   private promiseClass: ClassInfo | undefined;
-  /** The objects of class type that operands evaluated before an operand that awaits designate after it resumes. */
-  private readonly objectsReadAfterResuming = new WeakSet<Expr>();
-  /** The hidden variables that hold scalar operands evaluated before an operand that awaits, to the operands. */
-  private readonly capturedOperands = new WeakMap<Expr, Expr>();
 
   private readonly resumableMode: StatementMode<Resumable> = {
     statement: (node) => this.resumableStatement(node),
@@ -396,8 +383,10 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     const mode = this.resumableMode;
     const initializer = fieldOf(node, 'initializer');
     const range = fieldOf(node, 'right') as Syntax;
-    // `for (init; x : range)` runs as `{ init; for (x : range) ... }`, so the initializer runs before a range that awaits.
-    if (initializer && (isCoroutineCode(initializer) || isCoroutineCode(range))) {
+    if (initializer && isCoroutineCode(range)) return this.rejectAwaitAfterInitializer(range.row);
+    // `for (init; x : range)` runs as `{ init; for (x : range) ... }`, so an initializer that awaits is a statement of
+    // its own.
+    if (initializer && isCoroutineCode(initializer)) {
       return this.inScopeWith(mode, () =>
         sequence([mode.statement(asStatement(initializer)), this.resumableRangeFor(withoutChild(node, initializer))])
       );
@@ -441,7 +430,10 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     const mode = this.resumableMode;
     const clause = fieldOf(node, 'condition') as Syntax;
     const initializer = fieldOf(clause, 'initializer');
-    // `switch (init; cond)` runs as `{ init; switch (cond) ... }`, so the initializer runs before a condition that awaits.
+    if (initializer && isCoroutineCode(withoutChild(clause, initializer)))
+      return this.rejectAwaitAfterInitializer(clause.row);
+    // `switch (init; cond)` runs as `{ init; switch (cond) ... }`, so an initializer that awaits is a statement of its
+    // own.
     if (initializer && isCoroutineCode(clause)) {
       return this.inScopeWith(mode, () =>
         sequence([
@@ -590,6 +582,8 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     }
     const clause = fieldOf(node, 'condition') as Syntax;
     const initializer = fieldOf(clause, 'initializer');
+    if (initializer && isCoroutineCode(withoutChild(clause, initializer)))
+      return this.rejectAwaitAfterInitializer(clause.row);
     // `if (init; cond) ...` runs as `{ init; if (cond) ... }`, so an initializer that awaits is a statement of its own.
     if (initializer && isCoroutineCode(clause)) {
       return this.inScopeWith(mode, () =>
@@ -719,8 +713,8 @@ export abstract class CoroutineCompiler extends StatementCompiler {
 
   /**
    * An expression with its `co_await`s replaced by the results of the statements that await them, which `pieces`
-   * receives in the order the expression evaluates its operands: an operand evaluated before one that awaits is
-   * evaluated into a hidden variable first, unless evaluating it has no side effects.
+   * receives in the order the expression evaluates its operands. An operand evaluated before one that awaits must be a
+   * constant or the result of an earlier `co_await`: anything else could change while the coroutine is suspended.
    */
   private lowerExpression(pieces: Resumable[], node: Syntax): Syntax {
     if (!isCoroutineCode(node)) return node;
@@ -732,13 +726,11 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       const left = fieldOf(node, 'left') as Syntax;
       const right = fieldOf(node, 'right') as Syntax;
       // The right operand of an assignment is evaluated before the left one (C++20 [expr.ass]p1).
-      const loweredRight = this.lowerExpression(pieces, right);
-      if (!isCoroutineCode(left)) return replaceChild(node, right, loweredRight);
-      const first = this.readFirst(pieces, loweredRight);
+      if (!isCoroutineCode(left)) return replaceChild(node, right, this.lowerExpression(pieces, right));
       return replaceChildren(
         node,
         new Map([
-          [right, first],
+          [right, this.evaluatedBeforeAwait(pieces, right)],
           [left, this.lowerExpression(pieces, left)],
         ])
       );
@@ -757,16 +749,10 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       // `T(...)` constructs an object, whose constructor's arguments are operands like those of an operator.
       if (this.namedClassTemplate(callee) || this.callTypeTarget(callee))
         return replaceChild(node, args, this.lowerExpression(pieces, args));
-      if (isCoroutineCode(args)) {
-        const first = this.calledFirst(pieces, this.lowerExpression(pieces, callee));
-        return replaceChildren(
-          node,
-          new Map([
-            [callee, first],
-            [args, this.lowerArguments(pieces, args, first)],
-          ])
-        );
-      }
+      // A called object is evaluated before the arguments; a function's name is no value.
+      if (!isCoroutineCode(args)) return replaceChild(node, callee, this.lowerExpression(pieces, callee));
+      if (!this.compileExpression(callee).functions) return this.rejectOperandBeforeAwait(callee.row);
+      return replaceChild(node, args, this.lowerExpression(pieces, args));
     }
     // The type of a cast or a compound literal is no operand.
     const operands = node.children.filter((child) => child.field !== 'type');
@@ -774,205 +760,28 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     const replacements = new Map<Syntax, Syntax>();
     for (const [index, operand] of operands.entries()) {
       if (index > last) break;
-      const lowered = this.lowerExpression(pieces, operand);
-      replacements.set(operand, index < last ? this.readFirst(pieces, lowered) : lowered);
+      replacements.set(
+        operand,
+        index < last ? this.evaluatedBeforeAwait(pieces, operand) : this.lowerExpression(pieces, operand)
+      );
     }
     return replaceChildren(node, replacements);
   }
 
-  /**
-   * The arguments of a call that awaits in an argument other than the first. A scalar argument evaluated before one
-   * that awaits and passed by value is read then; an object of class type passed by value is left out, since its
-   * parameter would have to be constructed before the suspension.
-   */
-  private lowerArguments(pieces: Resumable[], args: Syntax, callee: Syntax): Syntax {
-    const operands = args.children;
-    const last = operands.findLastIndex((child) => isCoroutineCode(child));
-    const replacements = new Map<Syntax, Syntax>();
-    const reads: { index: number; at: number }[] = [];
-    const temporaries: number[] = [];
-    for (const [index, operand] of operands.entries()) {
-      if (index > last) break;
-      const lowered = this.lowerExpression(pieces, operand);
-      if (index < last && this.isProgramTemporary(lowered)) temporaries.push(index);
-      const first = index < last ? this.evaluatedFirst(pieces, lowered, true) : lowered;
-      replacements.set(operand, first);
-      if (index < last && (this.readsScalar(first) || this.isClassLvalue(first))) {
-        // An lvalue argument passed by reference keeps designating its object; any other value is read now.
-        if (this.compileExpression(first).isLvalue) reads.push({ index, at: pieces.length });
-        else replacements.set(operand, this.capturedValue(pieces, first, pieces.length));
-      }
-    }
-    if (temporaries.length > 0) {
-      // A temporary bound to a reference parameter is the hidden object itself; a by-value one would be moved from it.
-      const byValue = this.passesByValue(
-        callee,
-        operands.map((operand) => replacements.get(operand) ?? operand)
-      );
-      if (temporaries.some((index) => byValue(index) !== false)) return this.rejectProgramTemporary(args.row);
-    }
-    if (reads.length > 0) {
-      const lowered = operands.map((operand) => replacements.get(operand) ?? operand);
-      const byValue = this.passesByValue(callee, lowered);
-      for (const { index, at } of reads.toReversed()) {
-        const isClassObject = this.isClassLvalue(lowered[index] as Syntax);
-        // A library member written natively shows no parameters; libc++ takes class arguments by reference there.
-        const passing = byValue(index) ?? (isClassObject && !this.hasKnownCandidates(callee) ? false : undefined);
-        if (passing === undefined)
-          return this.unsupported(args.row, 'co_await を引数に書いた、引数の渡し方が決まらない関数呼び出し');
-        if (passing && isClassObject)
-          return this.unsupported(args.row, 'co_await の前の引数で、クラスのオブジェクトを値渡しすること');
-        if (passing) replacements.set(operands[index] as Syntax, this.capturedValue(pieces, lowered[index], at));
-      }
-    }
-    return replaceChildren(args, replacements);
+  /** An operand evaluated before an operand that awaits: a constant, or a `co_await` whose result a hidden variable holds. */
+  private evaluatedBeforeAwait(pieces: Resumable[], operand: Syntax): Syntax {
+    const lowered = this.lowerExpression(pieces, operand);
+    if (unparenthesized(operand).type === 'co_await_expression' || CONSTANT_LITERALS.has(operand.type)) return lowered;
+    if (this.unevaluated(() => this.compileExpression(lowered)).constant !== undefined) return lowered;
+    return this.rejectOperandBeforeAwait(operand.row);
   }
 
-  /** Whether the function a callee names has candidates whose parameters are known. */
-  private hasKnownCandidates(callee: Syntax): boolean {
-    return (this.compileExpression(callee).functions?.candidates.length ?? 0) > 0;
+  private rejectOperandBeforeAwait(row: number): never {
+    return this.unsupported(row, 'co_await より前に評価される、定数でない引数やオペランド');
   }
 
-  /**
-   * Whether a call passes each argument by value rather than by reference, as every function it may call does, or
-   * undefined when they differ or the call's functions are unknown.
-   */
-  private passesByValue(callee: Syntax, args: readonly Syntax[]): (index: number) => boolean | undefined {
-    const calleeExpr = this.compileExpression(callee);
-    const argExprs = args.map((arg) => this.compileExpression(arg));
-    const viable = (fn: FunctionInfo): FunctionInfo | undefined => {
-      const instance = fn.instantiate ? fn.instantiate(argExprs, calleeExpr.functions?.templateArgs) : fn;
-      if (!instance || (args.length > instance.params.length && !instance.isVariadic)) return undefined;
-      // A function whose parameter an argument cannot convert to is no candidate (std::string's `const char*` ones).
-      const converts = argExprs.every(
-        (arg, index) =>
-          index >= instance.params.length ||
-          arg.functions !== undefined ||
-          arg.braced !== undefined ||
-          implicitConversion(this, arg, (instance.params[index] as { type: Type }).type) !== undefined
-      );
-      return converts ? instance : undefined;
-    };
-    const type = unqualified(nonReference(calleeExpr.type));
-    const target = type.kind === 'pointer' ? unqualified(type.to) : type;
-    const paramLists: (readonly Type[] | undefined)[] = calleeExpr.functions
-      ? calleeExpr.functions.candidates.map((fn) => viable(fn)?.params.map((param) => param.type))
-      : target.kind === 'function'
-        ? [target.params]
-        : target.kind === 'class'
-          ? (target.cls.methods.get('operator()') ?? []).map((fn) => viable(fn)?.params.map((param) => param.type))
-          : [];
-    const lists = paramLists.filter((list) => list !== undefined);
-    return (index) => {
-      const passings = new Set(lists.map((params) => params[index]?.kind !== 'reference'));
-      return passings.size === 1 ? passings.has(true) : undefined;
-    };
-  }
-
-  /** The function a call that awaits in an argument calls: an object whose member it calls is evaluated first. */
-  private calledFirst(pieces: Resumable[], callee: Syntax): Syntax {
-    if (isPure(callee) || this.compileExpression(callee).functions) return callee;
-    if (callee.type === 'field_expression') {
-      const object = fieldOf(callee, 'argument') as Syntax;
-      return replaceChild(callee, object, this.evaluatedFirst(pieces, object));
-    }
-    return this.unsupported(callee.row, 'co_await を引数に書いた、この形の関数呼び出し');
-  }
-
-  /**
-   * An operand evaluated before an operand that awaits, whose value is read then: a scalar is read into a hidden
-   * variable unless a parameter of reference type binds it, and an object of class type keeps designating itself,
-   * which `copyObject` and `callConversion` reject when they read it.
-   */
-  private readFirst(pieces: Resumable[], operand: Syntax): Syntax {
-    const first = this.evaluatedFirst(pieces, operand);
-    if (this.isClassLvalue(first)) {
-      const object = this.compileExpression(first);
-      this.objectsReadAfterResuming.add(object);
-      return this.compiledSyntax(object);
-    }
-    if (!this.readsScalar(first)) return first;
-    const value = this.compileExpression(this.capturedValue(pieces, first, pieces.length));
-    this.capturedOperands.set(value, this.compileExpression(first));
-    return this.compiledSyntax(value);
-  }
-
-  /**
-   * An operand evaluated before an operand that awaits, into a hidden variable unless pure; a pure operator expression
-   * on an object calls its operator function, whose result is evaluated first too.
-   */
-  private evaluatedFirst(pieces: Resumable[], operand: Syntax, bindsTemporary = false): Syntax {
-    if (isPure(operand) && !this.isClassPrvalue(operand)) return operand;
-    if (operand.type === 'initializer_list') return this.unsupported(operand.row, 'co_await の前の {...}');
-    // A by-value parameter or operand would be initialized from the object directly, which a hidden variable cannot
-    // give; a reference binds the hidden object itself (`bindsTemporary`).
-    if (!bindsTemporary && this.isProgramTemporary(operand)) return this.rejectProgramTemporary(operand.row);
-    const name = this.hiddenName('operand');
-    pieces.push(this.retainingPiece(`auto&& ${name} = ${HIDDEN_PREFIX}value;`, { value: operand }));
-    return this.forwarded(name, operand.row);
-  }
-
-  /** Whether an operand makes a temporary of a program class, whose extra move is observable (a library one's is not). */
-  private isProgramTemporary(operand: Syntax): boolean {
-    if (!this.isClassPrvalue(operand)) return false;
-    const { type } = this.unevaluated(() => this.compileExpression(operand));
-    return type.kind === 'class' && !type.cls.library && !type.cls.isLibrarySource;
-  }
-
-  private rejectProgramTemporary(row: number): never {
-    return this.unsupported(row, 'co_await の前の値渡しの引数やオペランドで、クラスの一時オブジェクトを作ること');
-  }
-
-  protected override convertArguments(resolved: Resolved, args: Expr[]): Expr[] {
-    const bound = args.map((arg, index) => {
-      const original = this.capturedOperands.get(arg);
-      const bindsReference = resolved.fn.params[index]?.type.kind === 'reference';
-      return original && bindsReference && !original.isBitField ? original : arg;
-    });
-    return super.convertArguments(resolved, bound);
-  }
-
-  override copyObject(object: Expr, cls: ClassInfo, isCopyInitialization = false): Expr {
-    if (this.objectsReadAfterResuming.has(object))
-      return this.unsupported(object.row, 'co_await の前のオペランドで、クラスのオブジェクトをコピーすること');
-    return super.copyObject(object, cls, isCopyInitialization);
-  }
-
-  override callConversion(expr: Expr, fn: FunctionInfo): Expr {
-    if (this.objectsReadAfterResuming.has(expr))
-      return this.unsupported(expr.row, 'co_await の前のオペランドで、クラスのオブジェクトを変換関数で変換すること');
-    return super.callConversion(expr, fn);
-  }
-
-  /** Whether an expression gives a scalar value that is no constant, which resuming the coroutine may change. */
-  private readsScalar(node: Syntax): boolean {
-    const expr = this.compileExpression(node);
-    const { kind } = unqualified(nonReference(expr.type));
-    return (
-      expr.constant === undefined &&
-      !expr.functions &&
-      kind !== 'class' &&
-      kind !== 'array' &&
-      kind !== 'function' &&
-      kind !== 'void'
-    );
-  }
-
-  private isClassPrvalue(node: Syntax): boolean {
-    const expr = this.compileExpression(node);
-    return !expr.isLvalue && unqualified(expr.type).kind === 'class';
-  }
-
-  private isClassLvalue(node: Syntax): boolean {
-    const expr = this.compileExpression(node);
-    return expr.isLvalue && !expr.isXvalue && unqualified(nonReference(expr.type)).kind === 'class';
-  }
-
-  /** The value of a scalar lvalue, read into a hidden variable by a statement inserted into `pieces` at `at`. */
-  private capturedValue(pieces: Resumable[], lvalue: Syntax, at: number): Syntax {
-    const name = this.hiddenName('operand');
-    pieces.splice(at, 0, this.hiddenPiece(`auto ${name} = ${HIDDEN_PREFIX}value;`, { value: lvalue }));
-    return this.hiddenExpressionSyntax(name, {}, lvalue.row);
+  private rejectAwaitAfterInitializer(row: number): never {
+    return this.unsupported(row, '初期化文の後の条件や範囲での co_await');
   }
 
   /**
@@ -1265,15 +1074,6 @@ function unparenthesized(node: Syntax): Syntax {
   while (current.type === 'parenthesized_expression' && current.children.length === 1)
     current = current.children[0] as Syntax;
   return current;
-}
-
-function isPure(node: Syntax): boolean {
-  if (!PURE_EXPRESSIONS.has(node.type)) return false;
-  if (node.type === 'unary_expression' || node.type === 'pointer_expression') {
-    const operator = node.all.find((child) => child.field === 'operator')?.type;
-    if (operator === '++' || operator === '--') return false;
-  }
-  return node.children.every((child) => child.type === 'field_identifier' || isPure(child));
 }
 
 /** The node with the expression whose text is `text` replaced, or the node itself when it has none. */

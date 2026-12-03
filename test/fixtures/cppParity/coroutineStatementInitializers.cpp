@@ -33,7 +33,6 @@ struct Noisy {
 
 Task run() {
   if (int v = co_await Ready{4}; v == 4) std::printf("four\n");
-  if (int v = 4; co_await Ready{v} == 5) std::printf("five\n");
   else std::printf("not five\n");
   if (Noisy n{co_await Ready{1}}; n.value == 1) std::printf("in\n");
   for (int i = co_await Ready{2}; i < 4; i++) std::printf("%d\n", i);

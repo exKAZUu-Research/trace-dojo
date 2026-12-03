@@ -76,8 +76,10 @@ Task run() {
   std::cout << "a=" << a << "\n";
   std::string s1 = co_await Pause{1};
   std::cout << s1 << "\n";
-  std::cout << "before " << co_await Pause{2} << " after\n";
-  std::cout << co_await Wrapper{3} << "\n";
+  std::string s2 = co_await Pause{2};
+  std::cout << "before " << s2 << " after\n";
+  std::string s3 = co_await Wrapper{3};
+  std::cout << s3 << "\n";
   Member m;
   co_await m += 1;
   std::cout << "m.value=" << m.value << "\n";
