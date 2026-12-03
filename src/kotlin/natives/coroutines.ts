@@ -26,6 +26,7 @@ interface BuilderState {
   delegate: Value;
   coroutine: Suspension | undefined;
   frames: Frame[];
+  unshownAtomicCall: boolean;
   phase: BuilderPhase;
 }
 
@@ -40,6 +41,7 @@ defineNative('kotlin.sequences.iterator(SequenceScope<T>.() -> Unit)', (_frame, 
     delegate: undefined,
     coroutine: undefined,
     frames: [],
+    unshownAtomicCall: false,
     phase: { kind: 'notReady' },
   };
   iterator.native = state as unknown as Record<string, unknown>;
@@ -76,6 +78,7 @@ function advance(frame: Frame, receiver: Value): boolean {
   const { runtime } = frame;
   const base = runtime.frames.length;
   runtime.frames.push(...state.frames);
+  const consumerAtomicCall = runtime.steps.swapUnshownAtomicCall(state.unshownAtomicCall);
   // Failed until the block suspends or ends, so that resuming it from inside fails and a throw leaves it failed.
   state.phase = { kind: 'failed' };
   try {
@@ -92,7 +95,9 @@ function advance(frame: Frame, receiver: Value): boolean {
         : { kind: 'ready', value: step.value };
   } finally {
     state.frames = runtime.frames.splice(base);
+    state.unshownAtomicCall = runtime.steps.swapUnshownAtomicCall(consumerAtomicCall);
     if (state.phase.kind === 'done' || state.phase.kind === 'failed') {
+      if (state.unshownAtomicCall) runtime.steps.completeAtomicCall();
       state.block = undefined;
       state.delegate = undefined;
       state.coroutine = undefined;

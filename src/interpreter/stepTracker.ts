@@ -70,4 +70,10 @@ export class StepTracker {
   completeAtomicCall(): void {
     this.atomicCallUnshown = true;
   }
+
+  swapUnshownAtomicCall(next: boolean): boolean {
+    const unshown = this.atomicCallUnshown;
+    this.atomicCallUnshown = next;
+    return unshown;
+  }
 }

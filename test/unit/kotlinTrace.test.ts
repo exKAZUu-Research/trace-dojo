@@ -609,6 +609,31 @@ test('omits unchanged expression completion steps after Kotlin yields', () => {
   expect(trace.traceItems.map(({ line }) => line)).toEqual([0, 2, 3, 4, 4, 5, 6]);
 });
 
+test('keeps Kotlin atomic consumer steps outside the resumed sequence producer', () => {
+  const program = `fun transform(value: Int): Int { // atomic
+    return value * 2
+}
+fun main() {
+    val items = sequence {
+        yield(1) == Unit
+    }
+    println(items.map(::transform).toList())
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('[2]\n');
+  expect(trace.traceItems.map(({ line }) => line)).toEqual([0, 5, 6, 8]);
+
+  const binding = program.replace('yield(1) == Unit', 'val done = yield(1) == Unit');
+  const bindingTrace = traceProgram('kotlin', binding, binding);
+  expect(bindingTrace.traceItems.map(({ line, vars }) => [line, vars.done])).toEqual([
+    [0, undefined],
+    [5, undefined],
+    [6, undefined],
+    [6, true],
+    [8, undefined],
+  ]);
+});
+
 test('shows the active elements of an overlapping sequence window in logical order', () => {
   const source = `fun inspect(window: List<Int>): Int {
     val first = window[0]
