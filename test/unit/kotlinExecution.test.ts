@@ -189,6 +189,26 @@ fun main() { println(exposed.name); println(hidden.name); println(delegated.name
   expect(executeProgram('kotlin', inferred)).toMatchObject({ kind: 'executed', stdout: 'tag\ntag\ndelegate\n' });
 });
 
+test('approximates anonymous Kotlin objects inside inferred public types', () => {
+  const declarations = `interface Named { val name: String }
+class Box<T>(var item: T)
+val items = listOf(object { val extra = 1 })
+fun boxed() = Box(object : Named { override val name = "box" })
+val producer = { object : Named { override val name = "function" } }
+private val hidden = listOf(object { val extra = 2 })`;
+  const source = `${declarations}
+fun main() { println(boxed().item.name + producer().name + hidden[0].extra) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'boxfunction2\n' });
+  for (const expression of [
+    'println(items[0].extra)',
+    'boxed().item = object : Named { override val name = "replacement" }',
+  ]) {
+    expect(executeProgram('kotlin', `${declarations}\nfun main() { ${expression} }`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
 test('checks Kotlin suspend expression body result types after inference', () => {
   const anonymous = `suspend fun f() = object { val x = 1 }
 suspend fun main() { println(f().x) }`;

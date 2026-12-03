@@ -18,6 +18,7 @@ import { type FileContext } from './compilerCore';
 import { type ClassEntry, DeclarationCompiler, type FunctionEntry, type PropertyEntry } from './declarationCompiler';
 import { instanceOf, propertyRepr, returnRepr } from './dispatch';
 import { setReifiedAccess } from './reified';
+import { approximateAnonymousResult } from './resultInference';
 import { Frame, type FunctionInfo, localEnvOf, MISSING, UNASSIGNED } from './runtime';
 import type { ClassSymbol, FunctionSymbol, ParameterSymbol, PropertySymbol } from './symbols';
 import { VariableSymbol } from './symbols';
@@ -403,11 +404,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   ): void;
 
   private approximatedDeclarationType(type: KType, { visibility, row }: FunctionSymbol | PropertySymbol): KType {
-    if (visibility === 'private' || type.kind !== 'class' || !type.cls.isAnonymous) return type;
-    const supertypes = type.cls.supertypes.filter((supertype) => supertype.cls !== this.core.any);
-    if (supertypes.length > 1) this.error(row, '親の型が複数ある匿名オブジェクトは、宣言の型を明示してください。');
-    const approximated = supertypes[0] ?? this.core.any.type;
-    return type.nullable ? { ...approximated, nullable: true } : approximated;
+    if (visibility === 'private') return type;
+    return approximateAnonymousResult(type, this.core.any.type, () =>
+      this.error(row, '親の型が複数ある匿名オブジェクトは、宣言の型を明示してください。')
+    );
   }
 
   protected inferredResultType(compiled: Compiled): KType {

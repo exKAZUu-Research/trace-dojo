@@ -260,7 +260,6 @@ export class Converter extends ExpressionConverter {
     }
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Initializer, delegate, and accessor syntax share the source property node.
   private convertProperty(node: Node, isTopLevel: boolean): PropertyDecl {
     const parts = named(node);
     const modifiers = this.convertModifiers(firstOfType(node, 'modifiers'), 'property');
