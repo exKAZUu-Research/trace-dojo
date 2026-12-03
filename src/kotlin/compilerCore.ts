@@ -254,9 +254,36 @@ export abstract class CompilerCore {
     if (this.file.isLibrary || this.optInChecksDeferred) return;
     for (const marker of markers) {
       if (this.currentOptIns.has(marker)) continue;
-      const markerName = marker.kotlinName.split('.').map(sourceIdentifier).join('.');
-      this.error(row, `${name} を使うには、@OptIn(${markerName}::class) か @${markerName} が必要です。`);
+      const path = marker.kotlinName.split('.');
+      const visible = this.visibleMarkerPath(marker, path);
+      const markerName = visible ? sourcePath(visible) : this.optInImportAlias();
+      const addImport = visible ? '' : `import ${sourcePath(path)} as ${markerName} を追加して、`;
+      this.error(row, `${name} を使うには、${addImport}@OptIn(${markerName}::class) か @${markerName} が必要です。`);
     }
+  }
+
+  private visibleMarkerPath(marker: ClassSymbol, path: string[]): string[] | undefined {
+    const root = this.findClassifier(undefined, path[0])?.symbol;
+    const qualified = root
+      ? this.classUnder(root instanceof TypeAliasSymbol ? undefined : root, path.slice(1))
+      : this.findQualifiedClass(path);
+    if (qualified === marker) return path;
+    const nested: string[] = [];
+    for (let cls: ClassSymbol | undefined = marker; cls; cls = cls.outer) {
+      if (this.findClassifier(undefined, cls.name)?.symbol === cls) return [cls.name, ...nested];
+      for (const [name, { symbol }] of this.file.importedClassifiers) {
+        if (symbol === cls && this.findClassifier(undefined, name)?.symbol === cls) return [name, ...nested];
+      }
+      nested.unshift(cls.name);
+    }
+    return undefined;
+  }
+
+  private optInImportAlias(): string {
+    let alias = 'OptInMarker';
+    for (let index = 2; this.file.importedClassifiers.has(alias) || this.findClassifier(undefined, alias); index++)
+      alias = `OptInMarker${index}`;
+    return alias;
   }
 
   protected requireClassifierOptIn(cls: ClassSymbol, row: number, contract = this.commonContractOf(cls)): void {
@@ -1501,6 +1528,10 @@ const HARD_KEYWORDS = new Set([
   'when',
   'while',
 ]);
+
+function sourcePath(path: string[]): string {
+  return path.map(sourceIdentifier).join('.');
+}
 
 function sourceIdentifier(name: string): string {
   return /^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(name) && !/^_+$/.test(name) && !HARD_KEYWORDS.has(name)
