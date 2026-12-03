@@ -9693,6 +9693,35 @@ ${modifier}fun main() {
   });
 });
 
+test('renders objects passed to a closed Kotlin PrintWriter without writing them', () => {
+  const source = `import java.io.File
+class Report(private val name: String) {
+    override fun toString(): String {
+        println("render " + name)
+        return name
+    }
+}
+class Broken {
+    override fun toString(): String = error("broken report")
+}
+fun main() {
+    val file = File("result.txt")
+    val writer = file.printWriter()
+    writer.print(Report("open"))
+    writer.close()
+    writer.print(Report("print"))
+    writer.println(Report("println"))
+    try { writer.println(Broken()) }
+    catch (e: IllegalStateException) { println(e.message) }
+    println(file.readText())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'render open\nrender print\nrender println\nbroken report\nopen\n',
+    finalFiles: { 'result.txt': 'open' },
+  });
+});
+
 test('prints nullable Kotlin character arrays through the PrintWriter array overloads', () => {
   const source = `import java.io.File
 fun sample(): CharArray? = charArrayOf('x', 'y')

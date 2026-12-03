@@ -421,7 +421,7 @@ function openWriterOf(frame: Frame, value: Value): BufferedFileWriter {
 }
 
 /** Runs a `PrintWriter`'s operation, which does nothing once it is closed instead of throwing, as Java's does. */
-function printing(frame: Frame, value: Value, run: (writer: BufferedFileWriter) => void): void {
+function printing(value: Value, run: (writer: BufferedFileWriter) => void): void {
   const writer = writerOf(value);
   if (!writer.isClosed) run(writer);
 }
@@ -452,19 +452,21 @@ defineNative('java.io.BufferedWriter.close()', (frame, receiver) => {
   writerOf(receiver).close(frame);
 });
 defineNative('java.io.PrintWriter.print(Any?)', (frame, receiver, [value]) => {
-  printing(frame, receiver, (writer) => writer.write(frame, stringOf(frame, value)));
+  const text = stringOf(frame, value);
+  printing(receiver, (writer) => writer.write(frame, text));
 });
 defineNative('java.io.PrintWriter.println(Any?)', (frame, receiver, [value]) => {
-  printing(frame, receiver, (writer) => {
-    writer.write(frame, stringOf(frame, value));
+  const text = stringOf(frame, value);
+  printing(receiver, (writer) => {
+    writer.write(frame, text);
     writer.write(frame, '\n');
   });
 });
 defineNative('java.io.PrintWriter.println()', (frame, receiver) => {
-  printing(frame, receiver, (writer) => writer.write(frame, '\n'));
+  printing(receiver, (writer) => writer.write(frame, '\n'));
 });
 defineNative('java.io.PrintWriter.flush()', (frame, receiver) => {
-  printing(frame, receiver, (writer) => writer.flush(frame));
+  printing(receiver, (writer) => writer.flush(frame));
 });
 defineNative('java.io.PrintWriter.close()', (frame, receiver) => {
   writerOf(receiver).close(frame);
