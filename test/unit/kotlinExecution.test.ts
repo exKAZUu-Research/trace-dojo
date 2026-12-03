@@ -12125,10 +12125,20 @@ test('reads hexadecimal, octal, and control escapes in Kotlin regex comments mod
         """(?x)\c# SOH
         A""" to "\u0001"
     )) println(Regex(pattern).matches(text))
+    for (pattern in listOf("\\c", "(?x)\\c ", "(?x)😀\\c # tail", "(?x)[\\c ")) {
+        try {
+            println(Regex(pattern).matches("@"))
+        } catch (e: IllegalArgumentException) {
+            println(e.message?.lineSequence()?.first())
+        }
+    }
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'true\n'.repeat(7),
+    stdout:
+      'true\n'.repeat(7) +
+      'Illegal control escape sequence near index 1\nUnexpected internal error near index 7\n' +
+      'Unexpected internal error near index 14\nUnclosed character class near index 8\n',
   });
 });
 

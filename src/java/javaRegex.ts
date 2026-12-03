@@ -218,6 +218,7 @@ class Translator {
     }
     this.finishLiterals();
     if (this.groups.length > 1) this.fail('Unclosed group');
+    if (this.index > this.pattern.length) this.fail('Unexpected internal error', this.index - 1);
     return {
       source: this.parts.join('') + ')'.repeat(this.current().extraCloses),
       flags,
@@ -622,6 +623,7 @@ class Translator {
       case 'c': {
         if (this.index >= this.pattern.length) this.fail('Illegal control escape sequence', this.index - 1);
         this.skipIgnoredComments();
+        // JVM's control reader consumes an end sentinel after ignored text, so the enclosing construct reports EOF.
         const control = this.pattern.codePointAt(this.index) ?? 0;
         this.index += control > 0xff_ff ? 2 : 1;
         return control ^ 64;
@@ -765,7 +767,7 @@ class Translator {
     for (;;) {
       this.skipIgnoredComments();
       const char = this.pattern[this.index];
-      if (char === undefined) this.fail('Unclosed character class', this.pattern.length - 1);
+      if (char === undefined) this.fail('Unclosed character class', this.index - 1);
       if (char === ']') {
         this.index++;
         break;
