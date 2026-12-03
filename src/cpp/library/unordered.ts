@@ -13,6 +13,7 @@ import {
   isConstType,
   pointerTo,
   referenceTo,
+  selfAndBases,
   SIZE_T,
   type Type,
   typeName,
@@ -1181,7 +1182,7 @@ function hashPointer(frame: Frame, pointer: Ptr): bigint {
 /** `std::hash<Key>`, which the program must specialize for a key type the library gives no hash (the primary has no `operator()`). */
 function specializedHash(compiler: ExpressionCompiler, key: Type, kind: string): Type {
   const hash = compiler.stdHash(key);
-  if (hash.kind === 'class' && !hash.cls.methods.has('operator()'))
+  if (hash.kind === 'class' && !selfAndBases(hash.cls).some((current) => current.methods.has('operator()')))
     // A negative row is the library's, which a diagnostic reports where the program uses the container.
     return compiler.error(
       -1,
