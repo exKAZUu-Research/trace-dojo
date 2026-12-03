@@ -863,8 +863,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       target = { ...target, receiver: held(target.receiver), indices: target.indices.map(held) };
     }
     const savedTarget = statement.operator === '=' ? undefined : held(target);
-    const value = savedTarget ? held(statement.value) : statement.value;
-    const assignment = { ...statement, target, value };
+    const assignment = { ...statement, target };
     if (!savedTarget && before.length === 0) return this.compileSuspendStore(scope, context, assignment);
     const firstSlot = context.info.slotCount;
     const assignmentScope = new Scope(scope, context);
@@ -886,15 +885,40 @@ export abstract class SuspendCompiler extends LocalCompiler {
     statement: Extract<Statement, { kind: 'assignment' }>,
     savedTarget: Expression
   ): Gen {
+    const operandType = this.compoundOperandType(scope, context, statement, savedTarget);
+    const before: Statement[] = [];
+    const value = this.holdSuspendPart(statement.value, before, operandType);
+    const prepareOperand = this.compileSuspendStatements(scope, context, before, 'shared');
     const assign = this.withStep(
       statement.row,
-      this.compileCompoundAssignment(scope, context, statement, savedTarget),
+      this.compileCompoundAssignment(scope, context, { ...statement, value }, savedTarget).assign,
       false
     );
-    return synchronous((frame) => {
+    return function* (frame) {
+      yield* prepareOperand(frame);
       assign(frame);
       return UNIT;
-    });
+    };
+  }
+
+  private compoundOperandType(
+    scope: Scope,
+    context: FunctionContext,
+    statement: Extract<Statement, { kind: 'assignment' }>,
+    savedTarget: Expression
+  ): KType | undefined {
+    let type: KType | undefined;
+    const error = this.withOptInChecksDeferred(true, () =>
+      this.probeApplicability(
+        context,
+        (probe) => {
+          type = this.compileCompoundAssignment(scope, probe, statement, savedTarget).operandType;
+        },
+        true
+      )
+    );
+    if (error) throw error;
+    return type;
   }
 
   private compileSuspendStore(

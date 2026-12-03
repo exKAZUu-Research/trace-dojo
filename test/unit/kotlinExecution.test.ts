@@ -14160,6 +14160,51 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n' });
 });
 
+test('infers Kotlin compound operator arguments across suspension', () => {
+  const source = `suspend fun <T> cleared(): List<T> {
+    println("operand")
+    return emptyList()
+}
+class Mutating {
+    operator fun plusAssign(items: List<String>) { println("mutate \${items.size}") }
+}
+class Replaced(val size: Int) {
+    operator fun plus(items: List<String>) = Replaced(size + items.size)
+}
+class Callback {
+    operator fun plusAssign(function: (String) -> String) { println(function("it")) }
+}
+class Target {
+    val bucket: Mutating get() {
+        println("getter")
+        return Mutating()
+    }
+}
+suspend fun receiver(): Target {
+    println("receiver")
+    return Target()
+}
+suspend fun yes(): Boolean {
+    println("choose callback")
+    return true
+}
+suspend fun main() {
+    val words = mutableListOf("one")
+    words += cleared()
+    println(words)
+    receiver().bucket += cleared()
+    var stored = Replaced(3)
+    stored += cleared()
+    println(stored.size)
+    val callback = Callback()
+    callback += if (yes()) ({ it + " works" }) else ({ it + " fails" })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'operand\n[one]\nreceiver\ngetter\noperand\nmutate 0\noperand\n3\nchoose callback\nit works\n',
+  });
+});
+
 test('initializes a selected Kotlin companion before its suspending arguments', () => {
   const source = `class Item private constructor() {
     companion object {

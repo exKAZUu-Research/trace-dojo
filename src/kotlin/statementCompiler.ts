@@ -94,6 +94,11 @@ interface PendingFinallyExit {
   pending: Flow[];
 }
 
+interface CompiledCompoundAssignment {
+  assign: Exec;
+  operandType: KType | undefined;
+}
+
 type IndexedAccessor = ReturnType<StatementCompiler['resolveOperator']>;
 
 export abstract class StatementCompiler extends OperatorCompiler {
@@ -515,7 +520,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       if (skipped) this.flow = Flow.merge([skipped, this.flow]);
       return this.withStep(row, assign, value.isCreation === true);
     }
-    return this.withStep(row, this.compileCompoundAssignment(scope, context, statement), false);
+    return this.withStep(row, this.compileCompoundAssignment(scope, context, statement).assign, false);
   }
 
   protected assignToPlace(statement: AssignmentStatement, place: Place, value: Compiled): Exec {
@@ -534,11 +539,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
     context: FunctionContext,
     statement: AssignmentStatement,
     savedTarget?: Expression
-  ): Exec {
+  ): CompiledCompoundAssignment {
     const { operator, row } = statement;
     const operation = operator.slice(0, -1) as keyof typeof ASSIGN_OPERATORS;
     const assignName = ASSIGN_OPERATORS[operation];
-    const mutating = (owner: FunctionContext): Exec =>
+    const mutating = (owner: FunctionContext): CompiledCompoundAssignment =>
       this.compileMutatingCompoundAssignment(
         scope,
         owner,
@@ -565,7 +570,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     context: FunctionContext,
     statement: AssignmentStatement,
     name: string
-  ): Exec {
+  ): CompiledCompoundAssignment {
     const { operator, row, value } = statement;
     const { target } = statement;
     const args: ArgumentSyntax[] = [{ row: value.row, name: undefined, value }];
@@ -574,16 +579,19 @@ export abstract class StatementCompiler extends OperatorCompiler {
       if (!isNonNullClass(result.type, this.core.unit)) this.error(row, `${name} の戻り値の型は Unit にしてください。`);
       return result;
     };
-    const { eval: evaluate } =
+    const compiled =
       target.kind === 'member' && target.isSafe
         ? this.compileMemberAccess(scope, context, target, call)
         : call(this.compileExpression(scope, context, target));
-    return (frame) => {
-      evaluate(frame);
+    return {
+      assign: (frame) => {
+        compiled.eval(frame);
+      },
+      operandType: compiled.callArguments?.types[0],
     };
   }
 
-  private isApplicableAssignment(context: FunctionContext, compile: (probe: FunctionContext) => Exec): boolean {
+  private isApplicableAssignment(context: FunctionContext, compile: (probe: FunctionContext) => void): boolean {
     return this.withOptInChecksDeferred(true, () => this.probeApplicability(context, compile, true) === undefined);
   }
 
@@ -593,7 +601,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     statement: AssignmentStatement,
     operation: keyof typeof ASSIGN_OPERATORS,
     savedTarget: Expression | undefined
-  ): Exec {
+  ): CompiledCompoundAssignment {
     const { row, target } = statement;
     const place = this.compilePlace(scope, context, target, row, 'compound');
     place.checkSetterOptIn?.();
@@ -611,12 +619,15 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
     place.recordAssignment?.(combined);
     if (skipped) this.flow = Flow.merge([skipped, this.flow]);
-    return (frame) =>
-      place.withBound(frame, (bound) => {
-        if (bound.isSkipped) return;
-        const value = current.run(frame, bound, () => toPlace(frame));
-        bound.set(value);
-      });
+    return {
+      assign: (frame) =>
+        place.withBound(frame, (bound) => {
+          if (bound.isSkipped) return;
+          const value = current.run(frame, bound, () => toPlace(frame));
+          bound.set(value);
+        }),
+      operandType: combined.callArguments?.types[0],
+    };
   }
 
   /** After `x = value`, a stable `x` has the value's type, which may be narrower than its declared one. */
