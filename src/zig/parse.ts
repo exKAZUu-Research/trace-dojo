@@ -83,9 +83,7 @@ function separatesStatements(missing: Node, previous: Node): boolean {
   if (!missing.isMissing || missing.type !== ';') return false;
   const next = nextCodeSibling(missing.parent && missing.parent.nextNamedSibling);
   if (!next) return false;
-  const assignment =
-    next.firstNamedChild?.type === 'parenthesized_expression' &&
-    next.children.some((child) => ASSIGN_OPERATORS.has(child.type));
+  const assignment = next.children.some((child) => !child.isNamed && ASSIGN_OPERATORS.has(child.type));
   return assignment || (!next.hasError && next.startPosition.row > previous.endPosition.row);
 }
 
