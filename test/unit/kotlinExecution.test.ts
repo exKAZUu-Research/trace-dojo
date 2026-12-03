@@ -13642,6 +13642,36 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 0, 2, 2, 3, 3]\n' });
 });
 
+test('initializes a selected Kotlin companion before its suspending arguments', () => {
+  const source = `class Item private constructor() {
+    companion object {
+        init { println("receiver") }
+        operator fun invoke(value: String): String { println("invoke"); return value }
+    }
+}
+class Names {
+    typealias Tag = Item
+    companion object { fun Tag(value: Any) = "outer: " + value }
+}
+suspend fun argument(fails: Boolean): String {
+    println("argument")
+    if (fails) error("bad")
+    return "value"
+}
+suspend fun main() {
+    try { println(Names.Tag(argument(false))) }
+    catch (error: IllegalStateException) { println("caught") }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'receiver\nargument\ninvoke\nvalue\n',
+  });
+  expect(executeProgram('kotlin', source.replace('argument(false)', 'argument(true)'))).toMatchObject({
+    kind: 'executed',
+    stdout: 'receiver\nargument\ncaught\n',
+  });
+});
+
 test('suspends a sequence builder inside the inline lambdas and branches its block runs', () => {
   const source = `fun main() {
     val filtered = sequence { listOf(1, 2, 3).filter { yield(it); it > 1 }.forEach { yield(it * 10) } }

@@ -1793,7 +1793,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
             return frame.runtime.withNativeRoots([target], () => importedInvocation.invoke(frame, target));
           }
         : (frame) => invoke(frame, receiverEval(frame)),
-      functionInvocation: importedInvocation,
+      functionInvocation: importedInvocation ?? (receiver || holder ? { capture: receiverEval, invoke } : undefined),
       narrowing: nullOrEmptyNarrowing(call, receiver),
       floatRangeBounds: floatRangeBounds(call, receiverEval),
       isCall: true,
