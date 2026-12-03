@@ -106,13 +106,6 @@ private object EmptySequence : Sequence<Nothing> {
     override fun iterator(): Iterator<Nothing> = empty
 }
 
-fun <T> Iterable<T>.asSequence(): Sequence<T> = IteratorSequence { this.iterator() }
-
-fun CharSequence.asSequence(): Sequence<Char> =
-    if (this is String && length == 0) emptySequence() else IteratorSequence { this.iterator() }
-
-fun <K, V> Map<out K, V>.asSequence(): Sequence<Map.Entry<K, V>> = entries.asSequence()
-
 fun <T> Sequence<T>.asSequence(): Sequence<T> = this
 
 fun <T> Iterator<T>.asSequence(): Sequence<T> = Sequence { this }.constrainOnce()
@@ -499,6 +492,17 @@ fun <T, R> Sequence<T>.runningFold(initial: R, operation: (acc: R, T) -> R): Seq
 
 fun <T, R> Sequence<T>.scan(initial: R, operation: (acc: R, T) -> R): Sequence<R> = runningFold(initial, operation)
 
+fun <S, T : S> Sequence<T>.runningReduce(operation: (acc: S, T) -> S): Sequence<S> = sequence<S> {
+    val source = this@runningReduce.iterator()
+    if (!source.hasNext()) return@sequence
+    var accumulator: S = source.next()
+    yield(accumulator)
+    while (source.hasNext()) {
+        accumulator = operation(accumulator, source.next())
+        yield(accumulator)
+    }
+}
+
 operator fun <T> Sequence<T>.plus(element: T): Sequence<T> = sequenceOf(this, sequenceOf(element)).flatten()
 
 operator fun <T> Sequence<T>.plus(elements: Sequence<T>): Sequence<T> = sequenceOf(this, elements).flatten()
@@ -637,6 +641,12 @@ inline fun <T> Sequence<T>.firstOrNull(predicate: (T) -> Boolean): T? {
 
 inline fun <T> Sequence<T>.find(predicate: (T) -> Boolean): T? = firstOrNull(predicate)
 
+inline fun <T, R : Any> Sequence<T>.firstNotNullOf(transform: (T) -> R?): R =
+    firstNotNullOfOrNull(transform) ?: throw NoSuchElementException("No element of the sequence was transformed to a non-null value.")
+
+inline fun <T, R : Any> Sequence<T>.firstNotNullOfOrNull(transform: (T) -> R?): R? =
+    asIterable().firstNotNullOfOrNull(transform)
+
 fun <T> Sequence<T>.last(): T {
     val source = iterator()
     if (!source.hasNext()) throw NoSuchElementException("Sequence is empty.")
@@ -652,6 +662,8 @@ fun <T> Sequence<T>.lastOrNull(): T? {
 }
 
 inline fun <T> Sequence<T>.lastOrNull(predicate: (T) -> Boolean): T? = asIterable().lastOrNull(predicate)
+
+inline fun <T> Sequence<T>.findLast(predicate: (T) -> Boolean): T? = lastOrNull(predicate)
 
 inline fun <T> Sequence<T>.last(predicate: (T) -> Boolean): T {
     var last: T? = null
@@ -818,47 +830,6 @@ fun <T> Sequence<T>.joinToString(separator: CharSequence = ", ", prefix: CharSeq
 // Through the sequence's iterable, which stops past the limit, as an infinite sequence needs.
 fun <T, A : Appendable> Sequence<T>.joinTo(buffer: A, separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): A =
     asIterable().joinTo(buffer, separator, prefix, postfix, limit, truncated, transform)
-
-fun CharSequence.lineSequence(): Sequence<String> = splitToSequence("\\r\\n", "\\n", "\\r")
-
-fun CharSequence.splitToSequence(vararg delimiters: String, ignoreCase: Boolean = false, limit: Int = 0): Sequence<String> {
-    val strings = delimiters.asList()
-    return splitRanges(limit) { start -> findAnyOf(strings, start, ignoreCase)?.let { it.first to it.second.length } }
-}
-
-fun CharSequence.splitToSequence(vararg delimiters: Char, ignoreCase: Boolean = false, limit: Int = 0): Sequence<String> =
-    splitRanges(limit) { start ->
-        val found = indexOfAny(delimiters, start, ignoreCase)
-        if (found < 0) null else found to 1
-    }
-
-private fun CharSequence.splitRanges(limit: Int, findDelimiter: (Int) -> Pair<Int, Int>?): Sequence<String> {
-    require(limit >= 0) { "Limit must be non-negative, but was $limit" }
-    val ranges = Sequence {
-        var start = 0
-        var searchFrom = 0
-        var emitted = 0
-        StepIterator<IntRange> { step ->
-            if (searchFrom < 0) {
-                step.finish()
-            } else {
-                val end = length
-                emitted++
-                val match = if ((limit > 0 && emitted >= limit) || searchFrom > end) null else findDelimiter(searchFrom)
-                if (match == null) {
-                    step.emit(start until end)
-                    searchFrom = -1
-                } else {
-                    val (index, size) = match
-                    step.emit(start until index)
-                    start = index + size
-                    searchFrom = if (size == 0) start + 1 else start
-                }
-            }
-        }
-    }
-    return ranges.map { substring(it) }
-}
 `;
 
 function sequenceNumericAggregates(): string {

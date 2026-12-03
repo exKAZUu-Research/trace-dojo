@@ -621,6 +621,42 @@ test('finds Kotlin sequence indices by predicate with early exit for the first m
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n-1\n' });
 });
 
+test('imports Kotlin sequence producers from their standard library packages', () => {
+  const source = `import kotlin.collections.asSequence as entries
+import kotlin.text.asSequence as characters
+import kotlin.text.lineSequence as lines
+import kotlin.text.splitToSequence as tokens
+fun main() {
+    println(listOf(1, 2).entries().toList())
+    println(mapOf("a" to 3).entries().map { it.value }.toList())
+    println("hi".characters().toList())
+    println("a\\nb".lines().toList())
+    println("a,b".tokens(',').toList())
+    println("a::b".tokens("::").toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2]\n[3]\n[h, i]\n[a, b]\n[a, b]\n[a, b]\n',
+  });
+});
+
+test('keeps Kotlin sequence searches and running reductions lazy', () => {
+  const source = `fun main() {
+    val values = sequence { yield("bad"); yield("42"); error("past match") }
+    println(values.firstNotNullOfOrNull { it.toIntOrNull() })
+    try { println(sequenceOf("bad").firstNotNullOf { it.toIntOrNull() }) }
+    catch (e: NoSuchElementException) { println(e.message) }
+    val totals = sequenceOf(1, 2, 3).runningReduce { a, b -> println("add"); a + b }
+    println(totals.first())
+    println(totals.toList())
+    println(sequenceOf(1, 2, 3).findLast { it % 2 == 1 })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '42\nNo element of the sequence was transformed to a non-null value.\n1\nadd\nadd\n[1, 3, 6]\n3\n',
+  });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()

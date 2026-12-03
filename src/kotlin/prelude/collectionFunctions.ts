@@ -12,6 +12,10 @@ package kotlin.collections
 
 data class IndexedValue<out T>(val index: Int, val value: T)
 
+fun <T> Iterable<T>.asSequence(): Sequence<T> = Sequence { this.iterator() }
+
+fun <K, V> Map<out K, V>.asSequence(): Sequence<Map.Entry<K, V>> = entries.asSequence()
+
 internal fun <T> Iterable<T>.collectionSizeOrDefault(default: Int): Int = if (this is Collection<*>) this.size else default
 
 internal fun <T> List<T>.optimizeReadOnlyList(): List<T> = when (size) {

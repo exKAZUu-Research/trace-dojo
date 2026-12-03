@@ -25,6 +25,7 @@ package kotlin.text
 
 import java.nio.charset.Charset
 import java.util.Locale
+import kotlin.sequences.StepIterator
 
 // The charsets programs name; files and streams in this environment are UTF-8, as the JVM's default is.
 object Charsets {
@@ -334,6 +335,50 @@ fun CharSequence.repeat(n: Int): String {
 external fun CharSequence.split(vararg delimiters: String, ignoreCase: Boolean = false, limit: Int = 0): List<String>
 external fun CharSequence.split(vararg delimiters: Char, ignoreCase: Boolean = false, limit: Int = 0): List<String>
 external fun CharSequence.lines(): List<String>
+
+fun CharSequence.asSequence(): Sequence<Char> =
+    if (this is String && length == 0) emptySequence() else Sequence { this.iterator() }
+
+fun CharSequence.lineSequence(): Sequence<String> = splitToSequence("\\r\\n", "\\n", "\\r")
+
+fun CharSequence.splitToSequence(vararg delimiters: String, ignoreCase: Boolean = false, limit: Int = 0): Sequence<String> {
+    val strings = delimiters.asList()
+    return splitRanges(limit) { start -> findAnyOf(strings, start, ignoreCase)?.let { it.first to it.second.length } }
+}
+
+fun CharSequence.splitToSequence(vararg delimiters: Char, ignoreCase: Boolean = false, limit: Int = 0): Sequence<String> =
+    splitRanges(limit) { start ->
+        val found = indexOfAny(delimiters, start, ignoreCase)
+        if (found < 0) null else found to 1
+    }
+
+private fun CharSequence.splitRanges(limit: Int, findDelimiter: (Int) -> Pair<Int, Int>?): Sequence<String> {
+    require(limit >= 0) { "Limit must be non-negative, but was $limit" }
+    val ranges = Sequence {
+        var start = 0
+        var searchFrom = 0
+        var emitted = 0
+        StepIterator<IntRange> { step ->
+            if (searchFrom < 0) {
+                step.finish()
+            } else {
+                val end = length
+                emitted++
+                val match = if ((limit > 0 && emitted >= limit) || searchFrom > end) null else findDelimiter(searchFrom)
+                if (match == null) {
+                    step.emit(start until end)
+                    searchFrom = -1
+                } else {
+                    val (index, size) = match
+                    step.emit(start until index)
+                    start = index + size
+                    searchFrom = if (size == 0) start + 1 else start
+                }
+            }
+        }
+    }
+    return ranges.map { substring(it) }
+}
 external fun String.reversed(): String
 fun CharSequence.reversed(): CharSequence = StringBuilder(this).reverse()
 external fun String.toCharArray(): CharArray
