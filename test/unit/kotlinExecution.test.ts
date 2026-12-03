@@ -504,6 +504,29 @@ test('keeps Kotlin sequence lookahead lazy when no elements are excluded', () =>
   });
 });
 
+test('allows only next to retry a failed Kotlin distinct iterator', () => {
+  const source = `fun inspect(rows: Iterator<Int>) {
+    repeat(2) {
+        try { println(rows.hasNext()) }
+        catch (failure: Exception) { println(failure::class.simpleName + ": " + failure.message) }
+    }
+    println(rows.next())
+    println(rows.hasNext())
+}
+fun main() {
+    val rows = sequenceOf("oops", "7", "7")
+    inspect(rows.distinctBy { it.toInt() }.map { it.toInt() }.iterator())
+    inspect(rows.map { it.toInt() }.distinct().iterator())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: (
+      'NumberFormatException: For input string: "oops"\n' +
+      'IllegalArgumentException: hasNext called when the iterator is in the FAILED state.\n7\nfalse\n'
+    ).repeat(2),
+  });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()

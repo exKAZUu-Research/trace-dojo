@@ -9,8 +9,10 @@ interface Sequence<out T> {
     operator fun iterator(): Iterator<T>
 }
 
-/** An iterator that computes its next element only when asked, as Kotlin's AbstractIterator does. */
-internal class StepIterator<T>(private val terminalOnFailure: Boolean = false, step: (StepIterator<T>) -> Unit) : Iterator<T> {
+internal enum class StepFailure { Retry, Terminal, NextOnly }
+
+/** An iterator that computes its next element only when asked. */
+internal class StepIterator<T>(private val failureMode: StepFailure = StepFailure.Retry, step: (StepIterator<T>) -> Unit) : Iterator<T> {
     private var step: ((StepIterator<T>) -> Unit)? = step
     private var state = 2
     private var nextValue: Any? = null
@@ -18,11 +20,14 @@ internal class StepIterator<T>(private val terminalOnFailure: Boolean = false, s
     override fun hasNext(): Boolean {
         if (state == 1) return false
         if (state == 0) return true
-        if (state == 3 && terminalOnFailure) throw IllegalStateException("Iterator has failed.")
+        if (state == 3) {
+            if (failureMode == StepFailure.Terminal) throw IllegalStateException("Iterator has failed.")
+            if (failureMode == StepFailure.NextOnly) throw IllegalArgumentException("hasNext called when the iterator is in the FAILED state.")
+        }
         state = 3
         try { step?.invoke(this) }
         catch (failure: Throwable) {
-            if (terminalOnFailure) { state = 3; nextValue = null; step = null }
+            if (failureMode == StepFailure.Terminal) { state = 3; nextValue = null; step = null }
             throw failure
         }
         return state == 0
@@ -30,6 +35,7 @@ internal class StepIterator<T>(private val terminalOnFailure: Boolean = false, s
 
     @Suppress("UNCHECKED_CAST")
     override fun next(): T {
+        if (state == 3 && failureMode == StepFailure.NextOnly) state = 2
         if (!hasNext()) throw NoSuchElementException()
         val value = nextValue as T
         nextValue = null
@@ -160,9 +166,12 @@ fun <T, R> Sequence<T>.mapIndexed(transform: (index: Int, T) -> R): Sequence<R> 
 
 fun <T, R : Any> Sequence<T>.mapNotNull(transform: (T) -> R?): Sequence<R> = map(transform).filterNotNull()
 
-fun <T> Sequence<T>.filter(predicate: (T) -> Boolean): Sequence<T> = Sequence {
+fun <T> Sequence<T>.filter(predicate: (T) -> Boolean): Sequence<T> =
+    filterWithFailureMode(StepFailure.Retry, predicate)
+
+private fun <T> Sequence<T>.filterWithFailureMode(failureMode: StepFailure, predicate: (T) -> Boolean): Sequence<T> = Sequence {
     val source = iterator()
-    StepIterator<T> { step ->
+    StepIterator<T>(failureMode) { step ->
         var found = false
         while (!found && source.hasNext()) {
             val element = source.next()
@@ -331,7 +340,7 @@ fun <T> Sequence<T>.distinct(): Sequence<T> = distinctBy { it }
 
 fun <T, K> Sequence<T>.distinctBy(selector: (T) -> K): Sequence<T> = Sequence {
     val seen = HashSet<K>()
-    iterator().asSequence().filter { seen.add(selector(it)) }.iterator()
+    this@distinctBy.filterWithFailureMode(StepFailure.NextOnly) { seen.add(selector(it)) }.iterator()
 }
 
 fun <T> Sequence<T>.withIndex(): Sequence<IndexedValue<T>> = mapIndexed { index, value -> IndexedValue(index, value) }
@@ -353,7 +362,7 @@ fun <T, R> Sequence<T>.zipWithNext(transform: (a: T, b: T) -> R): Sequence<R> = 
     var source: Iterator<T>? = null
     var hasPrevious = false
     var previous: Any? = null
-    StepIterator<R>(terminalOnFailure = true) { step ->
+    StepIterator<R>(StepFailure.Terminal) { step ->
         val input = source ?: iterator().also { source = it }
         if (!hasPrevious && input.hasNext()) { previous = input.next(); hasPrevious = true }
         @Suppress("UNCHECKED_CAST")
@@ -405,7 +414,7 @@ private fun <T, R> Sequence<T>.windowedBuffers(
             finished = true
             releaseConsumedWindow()
         }
-        val windows = StepIterator<List<T>>(terminalOnFailure = true) { emitter ->
+        val windows = StepIterator<List<T>>(StepFailure.Terminal) { emitter ->
             // The JVM leaves a final partial window of at most step elements as it was when yielding it.
             if (!advancePending || buffer.size > step) {
                 advanceConsumedWindow()
@@ -478,7 +487,7 @@ fun <T, R> Sequence<T>.runningFold(initial: R, operation: (acc: R, T) -> R): Seq
     var source: Iterator<T>? = null
     var accumulator = initial
     var started = false
-    StepIterator<R>(terminalOnFailure = true) { step ->
+    StepIterator<R>(StepFailure.Terminal) { step ->
         if (!started) { started = true; step.emit(accumulator) }
         else {
             val input = source ?: iterator().also { source = it }
