@@ -373,6 +373,29 @@ test('counts leading zeros in integer batches within the Kotlin execution budget
   });
 });
 
+test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
+  const source = `fun main() {
+    val once = listOf(1, 2, 3).iterator().asSequence()
+    once.zipWithNext().iterator()
+    println(once.first())
+    val traced = Sequence {
+        println("opened")
+        listOf(2, 3, 4).iterator()
+    }
+    val pairs = traced.zipWithNext { a, b -> a + b }.iterator()
+    println("ready")
+    println(pairs.hasNext())
+    println(pairs.next())
+    println(pairs.next())
+    println(pairs.hasNext())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '1\nready\nopened\ntrue\n5\n7\nfalse\n',
+  });
+});
+
 test('uses Kotlin numeric sequence aggregation overloads and floating-point extrema', () => {
   const source = `fun main() {
     val shorts: Int = sequenceOf(1.toShort(), 2.toShort()).sum()

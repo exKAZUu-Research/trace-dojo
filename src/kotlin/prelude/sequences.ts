@@ -322,14 +322,15 @@ fun <T, R, V> Sequence<T>.zip(other: Sequence<R>, transform: (a: T, b: R) -> V):
 fun <T> Sequence<T>.zipWithNext(): Sequence<Pair<T, T>> = zipWithNext { a, b -> a to b }
 
 fun <T, R> Sequence<T>.zipWithNext(transform: (a: T, b: T) -> R): Sequence<R> = Sequence {
-    val source = iterator()
+    var source: Iterator<T>? = null
     var hasPrevious = false
     var previous: Any? = null
     StepIterator<R> { step ->
-        if (!hasPrevious && source.hasNext()) { previous = source.next(); hasPrevious = true }
+        val input = source ?: iterator().also { source = it }
+        if (!hasPrevious && input.hasNext()) { previous = input.next(); hasPrevious = true }
         @Suppress("UNCHECKED_CAST")
-        if (hasPrevious && source.hasNext()) {
-            val current = source.next()
+        if (hasPrevious && input.hasNext()) {
+            val current = input.next()
             step.emit(transform(previous as T, current))
             previous = current
         } else step.finish()
