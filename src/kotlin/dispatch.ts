@@ -70,26 +70,29 @@ function convertValue(frame: Frame, value: Value, fromRepr: Repr, toRepr: Repr):
   return fromRepr === toRepr ? value : convertRepr(() => value, fromRepr, toRepr)(frame);
 }
 
-type Bridge = (frame: Frame, receiver: Value, args: Value[], callRow: number | undefined) => Value;
+interface InvocationBridge {
+  receiver: (frame: Frame, value: Value) => Value;
+  args: (frame: Frame, values: Value[]) => Value[];
+  result: (frame: Frame, value: Value) => Value;
+}
 
 /**
  * The bridges by the overriding function, which belongs to one run, and then by the overridden one. Keyed the other
  * way, a library function such as `Any.toString` would keep every run's overrides alive for the life of the process.
  */
-const bridges = new WeakMap<FunctionSymbol, Map<FunctionSymbol, Bridge>>();
+const bridges = new WeakMap<FunctionSymbol, Map<FunctionSymbol, InvocationBridge | undefined>>();
 
 /**
- * Calls an overriding function as the overridden one is called, converting the receiver, the arguments, and the
- * result between their representations where the two declare them differently, as the JVM's bridge methods do.
+ * Adapts the receiver, arguments, and result where the two declarations use different representations, as JVM bridge
+ * methods do.
  */
-function bridge(symbol: FunctionSymbol, target: FunctionSymbol): Bridge {
+function bridge(symbol: FunctionSymbol, target: FunctionSymbol): InvocationBridge | undefined {
   let bySymbol = bridges.get(target);
   if (!bySymbol) {
     bySymbol = new Map();
     bridges.set(target, bySymbol);
   }
-  const existing = bySymbol.get(symbol);
-  if (existing) return existing;
+  if (bySymbol.has(symbol)) return bySymbol.get(symbol);
   const from = parameterReprs(symbol);
   const to = parameterReprs(target);
   const fromReceiver = receiverRepr(symbol);
@@ -98,20 +101,13 @@ function bridge(symbol: FunctionSymbol, target: FunctionSymbol): Bridge {
   const toResult = returnRepr(symbol);
   const same =
     fromReceiver === toReceiver && fromResult === toResult && from.every((repr, index) => repr === to[index]);
-  const created: Bridge = same
-    ? (frame, receiver, args, callRow) => invokeFunction(target, frame, receiver, args, callRow)
-    : (frame, receiver, args, callRow) => {
-        const convertedArgs = args.map((arg, index) =>
-          convertValue(frame, arg, from[index] ?? 'ref', to[index] ?? 'ref')
-        );
-        const result = invokeFunction(
-          target,
-          frame,
-          convertValue(frame, receiver, fromReceiver, toReceiver),
-          convertedArgs,
-          callRow
-        );
-        return convertValue(frame, result, fromResult, toResult);
+  const created: InvocationBridge | undefined = same
+    ? undefined
+    : {
+        receiver: (frame, value) => convertValue(frame, value, fromReceiver, toReceiver),
+        args: (frame, values) =>
+          values.map((value, index) => convertValue(frame, value, from[index] ?? 'ref', to[index] ?? 'ref')),
+        result: (frame, value) => convertValue(frame, value, fromResult, toResult),
       };
   bySymbol.set(symbol, created);
   return created;
@@ -161,15 +157,32 @@ export function callSuspendFunction(
   dispatcher: Value
 ): Suspension {
   const target = dispatcher !== undefined && isVirtual(symbol) ? runtimeClassOf(dispatcher).dispatch(symbol) : symbol;
-  const invoke = target.invokeSuspend;
-  if (!invoke) throw new Error(`The suspend function ${symbol.name} has no implementation`);
-  if (!needsDefaults(symbol, target, args)) return invoke(caller, receiver, args, callRow);
+  if (!needsDefaults(symbol, target, args)) return invokeSuspendTarget(symbol, target, caller, receiver, args, callRow);
   const mark = caller.temporaries.length;
   try {
-    return invoke(caller, receiver, withDefaults(symbol, caller, receiver, args), callRow);
+    return invokeSuspendTarget(symbol, target, caller, receiver, withDefaults(symbol, caller, receiver, args), callRow);
   } finally {
     caller.temporaries.length = mark;
   }
+}
+
+function invokeSuspendTarget(
+  symbol: FunctionSymbol,
+  target: FunctionSymbol,
+  frame: Frame,
+  receiver: Value,
+  args: Value[],
+  callRow: number | undefined
+): Suspension {
+  const invoke = target.invokeSuspend;
+  if (!invoke) throw new Error(`The suspend function ${symbol.name} has no implementation`);
+  const adapt = target === symbol ? undefined : bridge(symbol, target);
+  if (!adapt) return invoke(frame, receiver, args, callRow);
+  const prepared = adapt.args(frame, args);
+  const pending = invoke(frame, adapt.receiver(frame, receiver), prepared, callRow);
+  return (function* () {
+    return adapt.result(frame, yield* pending);
+  })();
 }
 
 /**
@@ -200,9 +213,10 @@ function invokeTarget(
   args: Value[],
   callRow: number | undefined
 ): Value {
-  return target === symbol
-    ? invokeFunction(symbol, frame, receiver, args, callRow)
-    : bridge(symbol, target)(frame, receiver, args, callRow);
+  const adapt = target === symbol ? undefined : bridge(symbol, target);
+  if (!adapt) return invokeFunction(target, frame, receiver, args, callRow);
+  const prepared = adapt.args(frame, args);
+  return adapt.result(frame, invokeFunction(target, frame, adapt.receiver(frame, receiver), prepared, callRow));
 }
 
 function evaluateDefault(symbol: FunctionSymbol, frame: Frame, receiver: Value, args: Value[], index: number): Value {

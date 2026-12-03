@@ -10236,6 +10236,25 @@ test('runs safe forEach calls whose lambdas suspend only on receivers that are n
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[4, 99]\n' });
 });
 
+test('converts arguments and results of generic Kotlin suspend overrides', () => {
+  const source = `interface Transform<T> { suspend fun apply(value: T): T }
+interface Source<T> { suspend fun next(): T }
+suspend fun echo(value: Int) = value
+class Doubler : Transform<Int> {
+    override suspend fun apply(value: Int): Int = echo(value) + value
+}
+class Counter : Source<Int> {
+    override suspend fun next(): Int = echo(40)
+}
+suspend fun main() {
+    val transform: Transform<Int> = Doubler()
+    val source: Source<Int> = Counter()
+    println(transform.apply(21))
+    println(source.next() + 2)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n42\n' });
+});
+
 test('suspends on suspend function values called with a receiver, through invoke, or as properties', () => {
   const source = `class H { val g: suspend (Int) -> Int = { it * 2 } }
 suspend fun main() {
