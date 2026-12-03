@@ -110,11 +110,12 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     elements: string[]
   ): void {
     if (this.file.isLibrary || (!annotation.useSiteTarget && site.defaultUseSite === 'field')) return;
-    const useSite = elements.includes('property') ? 'property' : elements[0];
-    const target = useSite ? USE_SITE_TARGETS[useSite] : site.targets[0];
-    const label = target && OPT_IN_MARKER_FORBIDDEN_TARGETS[target];
-    if (label && this.isOptInMarker(cls, true))
-      this.error(annotation.row, `オプトインを要求するアノテーションは ${label} には付けられません。`);
+    for (const useSite of elements) {
+      const target = useSite ? USE_SITE_TARGETS[useSite] : site.targets[0];
+      const label = target && OPT_IN_MARKER_FORBIDDEN_TARGETS[target];
+      if (label && this.isOptInMarker(cls, true))
+        this.error(annotation.row, `オプトインを要求するアノテーションは ${label} には付けられません。`);
+    }
   }
 
   /**

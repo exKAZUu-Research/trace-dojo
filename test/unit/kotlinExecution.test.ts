@@ -1251,6 +1251,7 @@ test('rejects Kotlin opt-in requirement markers on fields and value parameters',
     '@field:Risk var value = 1',
     '@setparam:Risk var value = 1',
     'class Box(@param:Risk var value: Int = 1)',
+    'class Box(@Risk var value: Int = 1)',
     'class Box(@field:Risk var value: Int = 1)',
     'class Box(@setparam:Risk var value: Int = 1)',
   ]) {
@@ -1258,6 +1259,12 @@ test('rejects Kotlin opt-in requirement markers on fields and value parameters',
       kind: 'compileError',
     });
   }
+  const properties = `${marker}
+@RequiresOptIn @Target(AnnotationTarget.PROPERTY) annotation class PropertyRisk
+class Box(@property:Risk var a: Int = 1, @PropertyRisk val b: Int = 2)
+@OptIn(Risk::class, PropertyRisk::class)
+fun main() { val box = Box(); println(box.a + box.b) }`;
+  expect(executeProgram('kotlin', properties)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
 test('checks Kotlin setter opt-in only when a resolved source operation writes a property', () => {
