@@ -1187,7 +1187,10 @@ export abstract class CallCompiler extends CompilerCore {
       functionType: {
         kind: 'function',
         receiver: method.extensionReceiver && substitute(method.extensionReceiver, substitution),
-        params: method.params.map((param) => substitute(param.type, substitution)),
+        params: method.params.map((param) => {
+          const type = substitute(param.type, substitution);
+          return param.isVararg ? this.varargArrayOf(param, type) : type;
+        }),
         returnType: substitute(method.returnType ?? this.core.unit.type, substitution),
         nullable: false,
         isSuspend: method.isSuspend || undefined,

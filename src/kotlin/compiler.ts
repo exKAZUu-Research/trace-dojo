@@ -63,7 +63,7 @@ function samImplementation(core: Core, cls: ClassSymbol, method: FunctionSymbol)
   implementation.interfaces = [cls.type];
   implementation.isLibrary = true;
   for (const [root, member] of cls.vtable) implementation.vtable.set(root, member);
-  const reprs = method.params.map((param) => reprOf(core, param.type));
+  const reprs = parameterReprs(method);
   const resultRepr = reprOf(core, method.returnType ?? core.unit.type);
   const call = new FunctionSymbol(method.name);
   Object.assign(call, {

@@ -3510,6 +3510,20 @@ fun main() { println(Entry(7, 2)) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('passes packed primitive and generic varargs to Kotlin SAM lambdas', () => {
+  const source = `fun interface Sum { fun apply(vararg values: Int): Int }
+fun interface Join<T> { fun apply(vararg values: T): String }
+fun main() {
+    val sum = Sum { values -> values.sum() }
+    val join = Join<String> { values -> values.joinToString("-") }
+    val plain = Join<Int> { values -> values.joinToString("+") }
+    println(sum.apply(1, 2))
+    println(join.apply("a", "b"))
+    println(plain.apply(4, 5))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\na-b\n4+5\n' });
+});
+
 test('dispatches a Kotlin SAM lambda through both inherited abstract contracts', () => {
   const source = `interface Left<T> { fun value(x: T): Number }
 interface Right { fun value(x: Int): Int }
