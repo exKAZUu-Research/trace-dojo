@@ -89,71 +89,136 @@ public:
   void swap(tuple&) noexcept {}
 };
 
-template <class H, class... R>
-class tuple<H, R...> : public tuple<R...> {
-public:
+// The first element is held in a base declared before the tuple of the rest, so that the elements are constructed in
+// order and destroyed in reverse. The leaf's index keeps two leaves of one element type distinct bases. A tuple of one
+// element does not derive from tuple<>, as sizeof rejects a class with an empty base after its first.
+template <unsigned long I, class H>
+struct __tuple_leaf {
   H __head;
 
+  constexpr __tuple_leaf() : __head() {}
+  template <class U>
+    requires(!is_same_v<remove_cvref_t<U>, __tuple_leaf>)
+  constexpr __tuple_leaf(U&& u) : __head(std::forward<U>(u)) {}
+};
+template <class H, class... R>
+using __first_leaf = __tuple_leaf<sizeof...(R), H>;
+
+template <class H, class... R>
+class tuple<H, R...> : public __first_leaf<H, R...>, public tuple<R...> {
+  using __leaf = __first_leaf<H, R...>;
+
+public:
   template <class D = H>
     requires(is_default_constructible_v<D>)
-  constexpr tuple() : tuple<R...>(), __head() {}
+  constexpr tuple() : __leaf(), tuple<R...>() {}
   template <class U, class... V>
-    requires(sizeof...(V) == sizeof...(R) && !(sizeof...(R) == 0 && is_same_v<remove_cvref_t<U>, tuple>))
-  constexpr tuple(U&& head, V&&... tail) : tuple<R...>(std::forward<V>(tail)...), __head(std::forward<U>(head)) {}
+    requires(sizeof...(V) == sizeof...(R))
+  constexpr tuple(U&& head, V&&... tail) : __leaf(std::forward<U>(head)), tuple<R...>(std::forward<V>(tail)...) {}
   template <class UH, class... UR>
     requires(sizeof...(UR) == sizeof...(R) && !is_same_v<tuple<UH, UR...>, tuple>)
   constexpr tuple(const tuple<UH, UR...>& other)
-      : tuple<R...>(static_cast<const tuple<UR...>&>(other)), __head(other.__head) {}
+      : __leaf(other.__first()), tuple<R...>(static_cast<const tuple<UR...>&>(other)) {}
   template <class UH, class... UR>
     requires(sizeof...(UR) == sizeof...(R) && !is_same_v<tuple<UH, UR...>, tuple>)
   constexpr tuple(tuple<UH, UR...>&& other)
-      : tuple<R...>(static_cast<tuple<UR...>&&>(other)), __head(std::forward<UH>(other.__head)) {}
+      : __leaf(std::forward<UH>(other.__first())), tuple<R...>(static_cast<tuple<UR...>&&>(other)) {}
   template <class A, class B>
     requires(sizeof...(R) == 1)
-  constexpr tuple(const std::pair<A, B>& p) : tuple<R...>(p.second), __head(p.first) {}
+  constexpr tuple(const std::pair<A, B>& p) : __leaf(p.first), tuple<R...>(p.second) {}
   tuple(const tuple&) = default;
   tuple(tuple&&) = default;
 
   constexpr tuple& operator=(const tuple& other) {
-    __head = other.__head;
+    __first() = other.__first();
     __tail() = other.__tail();
     return *this;
   }
   constexpr tuple& operator=(tuple&& other) {
-    __head = std::forward<H>(other.__head);
+    __first() = std::forward<H>(other.__first());
     __tail() = std::move(other.__tail());
     return *this;
   }
   template <class UH, class... UR>
     requires(sizeof...(UR) == sizeof...(R))
   constexpr tuple& operator=(const tuple<UH, UR...>& other) {
-    __head = other.__head;
+    __first() = other.__first();
     __tail() = static_cast<const tuple<UR...>&>(other);
     return *this;
   }
   template <class UH, class... UR>
     requires(sizeof...(UR) == sizeof...(R))
   constexpr tuple& operator=(tuple<UH, UR...>&& other) {
-    __head = std::forward<UH>(other.__head);
+    __first() = std::forward<UH>(other.__first());
     __tail() = static_cast<tuple<UR...>&&>(other);
     return *this;
   }
   template <class A, class B>
     requires(sizeof...(R) == 1)
   constexpr tuple& operator=(const std::pair<A, B>& p) {
-    __head = p.first;
-    __tail().__head = p.second;
+    __first() = p.first;
+    __tail().__first() = p.second;
     return *this;
   }
 
   void swap(tuple& other) {
     using std::swap;
-    swap(__head, other.__head);
+    swap(__first(), other.__first());
     __tail().swap(other.__tail());
   }
 
+  constexpr H& __first() noexcept { return static_cast<__leaf&>(*this).__head; }
+  constexpr const H& __first() const noexcept { return static_cast<const __leaf&>(*this).__head; }
   constexpr tuple<R...>& __tail() noexcept { return *this; }
   constexpr const tuple<R...>& __tail() const noexcept { return *this; }
+};
+
+template <class H>
+class tuple<H> : public __first_leaf<H> {
+  using __leaf = __first_leaf<H>;
+
+public:
+  template <class D = H>
+    requires(is_default_constructible_v<D>)
+  constexpr tuple() : __leaf() {}
+  template <class U>
+    requires(!is_same_v<remove_cvref_t<U>, tuple>)
+  constexpr tuple(U&& head) : __leaf(std::forward<U>(head)) {}
+  template <class UH>
+    requires(!is_same_v<UH, H>)
+  constexpr tuple(const tuple<UH>& other) : __leaf(other.__first()) {}
+  template <class UH>
+    requires(!is_same_v<UH, H>)
+  constexpr tuple(tuple<UH>&& other) : __leaf(std::forward<UH>(other.__first())) {}
+  tuple(const tuple&) = default;
+  tuple(tuple&&) = default;
+
+  constexpr tuple& operator=(const tuple& other) {
+    __first() = other.__first();
+    return *this;
+  }
+  constexpr tuple& operator=(tuple&& other) {
+    __first() = std::forward<H>(other.__first());
+    return *this;
+  }
+  template <class UH>
+  constexpr tuple& operator=(const tuple<UH>& other) {
+    __first() = other.__first();
+    return *this;
+  }
+  template <class UH>
+  constexpr tuple& operator=(tuple<UH>&& other) {
+    __first() = std::forward<UH>(other.__first());
+    return *this;
+  }
+
+  void swap(tuple& other) {
+    using std::swap;
+    swap(__first(), other.__first());
+  }
+
+  constexpr H& __first() noexcept { return static_cast<__leaf&>(*this).__head; }
+  constexpr const H& __first() const noexcept { return static_cast<const __leaf&>(*this).__head; }
 };
 
 template <class... T>
@@ -210,11 +275,11 @@ template <>
 struct __tuple_at<0> {
   template <class H, class... R>
   static constexpr auto& get(tuple<H, R...>& t) noexcept {
-    return t.__head;
+    return t.__first();
   }
   template <class H, class... R>
   static constexpr const auto& get(const tuple<H, R...>& t) noexcept {
-    return t.__head;
+    return t.__first();
   }
 };
 

@@ -64,4 +64,7 @@ int main() {
   std::cout << "| ";
   auto owned = std::tuple_cat(std::make_tuple(std::make_unique<int>(7)), std::tuple<>());
   std::cout << *std::get<0>(owned) << std::get<1>(copiedCat).id << "\n";
+  Traced first(1), second(2);
+  std::tuple<Traced, Traced> inOrder(first, second);
+  std::cout << "\n";
 }

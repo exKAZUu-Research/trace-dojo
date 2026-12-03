@@ -17,7 +17,7 @@ import { compileCpp, runProgram } from './execute';
 import { MapValue, SequenceValue } from './library/containerValues';
 import { StringValue } from './library/string';
 import { type Frame, Runtime } from './runtime';
-import { type ClassInfo, isCharType, type Type } from './types';
+import { type ClassInfo, type FieldInfo, isCharType, type Type } from './types';
 import { ArrayStore, type Box, CObject, isIndeterminate, Ptr, type Store, UNINIT, type Value } from './values';
 
 export function traceCppProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
@@ -259,12 +259,7 @@ class Snapshotter {
         return this.arrayNode(items, data.type.to, seen);
       }
       case 'tuple': {
-        // A tuple holds its first element and derives from the tuple of the rest, whose members come first.
-        const heads = value.cls.fields.filter((field) => field.name === '__head').toReversed();
-        const entries: Record<string, DisplayNode> = {};
-        for (const [index, field] of heads.entries())
-          entries[index] = this.nodeOf(value.values[field.index], field.type, seen) ?? NULL_NODE;
-        return { kind: 'array', entries };
+        return this.tupleNode(value, seen);
       }
       case 'variant': {
         let storage = memberOf(value, '__storage');
@@ -281,6 +276,21 @@ class Snapshotter {
       }
     }
     return { kind: 'object', entries: this.messageEntries(value) };
+  }
+
+  /** A tuple, which holds its first element in its first base and derives secondarily from the tuple of the rest. */
+  private tupleNode(value: CObject, seen: Set<unknown>): DisplayNode {
+    const entries: Record<string, DisplayNode> = {};
+    let rest: CObject | undefined = value;
+    for (let index = 0; rest; index++) {
+      const head = memberOf(rest, '__head');
+      if (!head) break;
+      entries[index] = this.heldNode(head, seen);
+      const tail: FieldInfo | undefined = rest.cls.secondaryBases[0]?.field;
+      const tailValue: Value | undefined = tail && rest.values[tail.index];
+      rest = tailValue instanceof CObject ? tailValue : undefined;
+    }
+    return { kind: 'array', entries };
   }
 
   private heldNode(held: { value: Value; type: Type } | undefined, seen: Set<unknown>): DisplayNode {
