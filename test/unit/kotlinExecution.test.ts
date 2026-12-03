@@ -3255,6 +3255,18 @@ fun main() {
   expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
 });
 
+test('smart-casts values after a Kotlin when guard fails', () => {
+  const source = `fun size(mode: String, text: String?): Int = when (mode) {
+    "skip" -> 0
+    else if text == null -> -1
+    else -> text.length
+}
+fun main() { println(listOf(size("skip", null), size("count", null), size("count", "abc"))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[0, -1, 3]\n' });
+  const skippable = source.replace('else if text == null', '"count" if text == null');
+  expect(executeProgram('kotlin', skippable)).toMatchObject({ kind: 'compileError' });
+});
+
 test('keeps earlier arguments of suspend function values alive while evaluating later ones', () => {
   const source = `fun probe(): Int {
     val turtle = Turtle(0, 0)

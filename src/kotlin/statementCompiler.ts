@@ -1519,8 +1519,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   /**
    * The head of a branch with a guard, as `is Int if x > 0 ->` or `else if c ->`, which matches when its condition and
-   * then its guard hold. The guard may fail after the condition matched, so the branch covers no case and leaves the
-   * later branches no smart cast.
+   * then its guard hold. A later branch can be reached through either a failed condition or a failed guard.
    */
   private compileGuardedEntryHead(
     scope: Scope,
@@ -1529,17 +1528,19 @@ export abstract class StatementCompiler extends OperatorCompiler {
     entry: Extract<Expression, { kind: 'when' }>['entries'][number]
   ): { tests: ((frame: Frame) => boolean)[]; flow: Flow } {
     this.checkGuardedEntry(subject !== undefined, entry);
-    const before = this.flow.copy();
     const [condition] = entry.conditions;
     let matches: (frame: Frame) => boolean = alwaysMatches;
+    let unmatched: Flow | undefined;
     if (condition) {
       const compiled = this.compileWhenCondition(scope, context, subject, condition, new WhenCoverage());
       matches = compiled.test;
+      unmatched = this.withNarrowing(this.flow, compiled.whenFalse);
       this.applyNarrowing(compiled.whenTrue);
     }
     const guard = this.compileCondition(scope, context, entry.guard as Expression);
     const flow = this.withNarrowing(this.flow, guard.whenTrue);
-    this.flow = Flow.merge([before, this.flow]);
+    const rejected = this.withNarrowing(this.flow, guard.whenFalse);
+    this.flow = unmatched ? Flow.merge([unmatched, rejected]) : rejected;
     const guardEval = guard.compiled.eval;
     return { tests: [(frame) => matches(frame) && (guardEval(frame) as boolean)], flow };
   }
