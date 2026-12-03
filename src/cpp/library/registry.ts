@@ -176,7 +176,7 @@ export class Library {
   private readonly globalNames = new Map<string, Entity>();
   private readonly headers = new Set<string>();
   private readonly incomplete = new Map<ClassInfo, string>();
-  /** `FILE`, which only `stdout` and `stderr` point to. */
+  /** `FILE`, which `stdin`, `stdout`, `stderr` and the files `fopen` opens point to. */
   readonly fileClass: ClassInfo;
   private readonly files = new Map<'stdin' | 'stdout' | 'stderr', Box>();
   private readonly removeFile = native('remove', [CONST_CHAR_PTR], INT, ([path], { frame }) => {

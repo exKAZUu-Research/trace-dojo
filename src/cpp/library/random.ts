@@ -257,7 +257,7 @@ function canonical(engine: EngineValue, digits: number, isFloat: boolean): numbe
   return round(sum / base);
 }
 
-/** The engines of `<random>`, by name: `std::mt19937`, `std::mt19937_64`, and `std::random_device`. */
+/** The engines of `<random>`, by name. */
 export function randomEngines(): Map<string, ClassInfo> {
   const engines = new Map<string, ClassInfo>();
   for (const [name, parameters, resultType] of [

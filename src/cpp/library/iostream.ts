@@ -114,7 +114,7 @@ const IOS_OFFSETS: Record<StreamKind, number> = {
   fstream: 432,
 };
 
-/** A stream: standard output or error, or a string stream, with its formatting state. */
+/** A stream: standard input, output or error, a string stream, or a file stream, with its formatting state. */
 export class StreamValue extends Store {
   width = 0;
   precision = 6;
