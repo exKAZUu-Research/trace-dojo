@@ -11177,6 +11177,27 @@ fun main() {
   });
 });
 
+test('checks indexed Kotlin array receivers before evaluating assignment operands', () => {
+  const source = `inline fun <reified T> cast(value: Any): Array<T> = value as Array<T>
+fun index(): Int { print("index "); return 0 }
+fun value(): String { print("value "); return "x" }
+suspend fun delayed(): String { print("delayed "); return "y" }
+suspend fun main() {
+    val strings = arrayOf("")
+    cast<String>(strings)[index()] = value()
+    println(strings[0])
+    val wrong: Any = arrayOf(3)
+    try { cast<String>(wrong)[index()] = value() } catch (e: ClassCastException) { println("indexed") }
+    try { cast<String>(wrong)[index()] += value() } catch (e: ClassCastException) { println("compound") }
+    try { cast<String>(wrong)[index()] = delayed() } catch (e: ClassCastException) { println("suspended") }
+    try { cast<String>(wrong).set(index(), value()) } catch (e: ClassCastException) { println("explicit") }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'index value x\nindexed\ncompound\nsuspended\nexplicit\n',
+  });
+});
+
 test('checks Kotlin reified array types against their JVM component types', () => {
   const source = `inline fun <reified T> matches(value: Any) = value is T
 fun <T> pack(vararg values: T): Any = values

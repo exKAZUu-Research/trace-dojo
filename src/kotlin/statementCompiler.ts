@@ -907,13 +907,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const type = resolved(substitute(valueParam.type, substitution));
     const repr = reprOf(this.core, type);
     const setEval = setter.compiled.eval;
-    let getEval: Eval | undefined;
-    if (isCompound) {
-      const getter = this.compileOperatorCall(indexScope, context, receiverHolder, 'get', indexArgs, row, '[]');
-      if (!isSubtype(getter.type, type)) this.error(row, typeMismatchMessage(type, getter.type));
-      getEval = convertRepr(getter.eval, getter.repr, repr);
-    }
-    const receiverEval = receiver.eval;
+    const getter = isCompound
+      ? this.resolveOperator(indexScope, context, receiverHolder, 'get', indexArgs, row, '[]')
+      : undefined;
+    const get = getter?.compiled;
+    if (get && !isSubtype(get.type, type)) this.error(row, typeMismatchMessage(type, get.type));
+    const getEval = get && convertRepr(get.eval, get.repr, repr);
+    const receiverEval = this.checkedMemberReceiver(receiver, getter?.call.symbol ?? setter.call.symbol);
     const indexEvals = indexValues.map((compiled) => this.convertTo(compiled, compiled.type, row));
     return {
       type,

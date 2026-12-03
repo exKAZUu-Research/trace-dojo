@@ -1124,10 +1124,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   protected memberReceiverEval(receiver: Compiled, symbol: FunctionSymbol | PropertySymbol): Eval {
+    return convertRepr(this.checkedMemberReceiver(receiver, symbol), receiver.repr, receiverRepr(symbol));
+  }
+
+  protected checkedMemberReceiver(receiver: Compiled, symbol: FunctionSymbol | PropertySymbol): Eval {
     const target =
       symbol.extensionReceiver ??
       (symbol.owner === this.core.array && symbol.kind === 'function' ? receiver.type : undefined);
-    return convertRepr(this.checkedArrayReceiver(receiver, target), receiver.repr, receiverRepr(symbol));
+    return this.checkedArrayReceiver(receiver, target);
   }
 
   private checkedArrayReceiver(receiver: Compiled, target: KType | undefined): Eval {
