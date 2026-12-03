@@ -234,7 +234,7 @@ class Scanner {
   row = 0;
   /** The brackets and f-string replacement fields open at the scanned point of the logical line. */
   private bracketLevel = 0;
-  private stringError?: SourceDiagnostic;
+  private tokenError?: SourceDiagnostic;
   private fstringLevel = 0;
 
   constructor(private readonly source: string) {}
@@ -293,7 +293,7 @@ class Scanner {
   // code-gauge-allow functionCognitiveComplexity -- Follows how CPython's tokenizer joins the physical lines of a logical line.
   readLogicalLine(): LineTokens {
     this.bracketLevel = 0;
-    this.stringError = undefined;
+    this.tokenError = undefined;
     const tokens: LineTokens = { lastToken: '', end: this.index, endRow: this.row, hasColon: false };
     const delimiters: Delimiter[] = [];
     while (!this.done) {
@@ -306,9 +306,8 @@ class Scanner {
       if (this.skipTrivia(ch)) continue;
       if (this.skipStringLiteral()) {
         tokens.lastToken = 'string';
-        tokens.tokenError ??= this.stringError;
       } else {
-        this.trackDelimiter(ch, delimiters, tokens);
+        this.trackDelimiter(ch, delimiters);
         if (ch === ':' && delimiters.length === 0 && this.peek(1) !== '=') tokens.hasColon = true;
         this.index++;
         tokens.lastToken = ch;
@@ -317,21 +316,25 @@ class Scanner {
       tokens.endRow = this.row;
     }
     const unclosed = delimiters.at(-1);
+    tokens.tokenError = this.tokenError;
     if (unclosed) tokens.tokenError ??= { row: unclosed.row, message: '括弧が閉じていません。' };
     return tokens;
   }
 
-  private trackDelimiter(ch: string, delimiters: Delimiter[], tokens: LineTokens): void {
+  private trackDelimiter(ch: string, delimiters: Delimiter[]): void {
     if ('([{'.includes(ch)) {
       delimiters.push({ token: ch, row: this.row });
       this.openBracket();
     }
     if (')]}'.includes(ch)) {
       const opener = delimiters.pop();
-      if (!opener) tokens.tokenError ??= { row: this.row, message: `「${ch}」に対応する開き括弧がありません。` };
-      else if ('([{'.indexOf(opener.token) !== ')]}'.indexOf(ch))
-        tokens.tokenError ??= { row: this.row, message: `「${ch}」は「${opener.token}」に対応していません。` };
-      this.bracketLevel = Math.max(0, this.bracketLevel - 1);
+      if (!opener) {
+        this.tokenError ??= { row: this.row, message: `「${ch}」に対応する開き括弧がありません。` };
+        return;
+      }
+      this.bracketLevel--;
+      if ('([{'.indexOf(opener.token) !== ')]}'.indexOf(ch))
+        this.tokenError ??= { row: this.row, message: `「${ch}」は「${opener.token}」に対応していません。` };
     }
   }
 
@@ -380,7 +383,7 @@ class Scanner {
     try {
       const startRow = this.row;
       if (!this.readStringBody(isFormatted, isRaw))
-        this.stringError ??= { row: startRow, message: '文字列の終わりの引用符が足りません。' };
+        this.tokenError ??= { row: startRow, message: '文字列の終わりの引用符が足りません。' };
     } finally {
       if (isFormatted) this.fstringLevel--;
     }
@@ -432,42 +435,35 @@ class Scanner {
 
   /** Skips the expression of an f-string's replacement field, up to its closing brace. */
   private readInterpolation(delimiter: string): void {
-    let depth = 0;
+    const delimiters: Delimiter[] = [];
     while (!this.done) {
       const ch = this.peek() as string;
-      if (this.skipTrivia(ch) || this.skipInterpolationString(delimiter, depth)) continue;
-      if (depth === 0 && ch === ':') {
+      if (this.skipTrivia(ch) || this.skipInterpolationString(delimiter, delimiters.length)) continue;
+      if (delimiters.length === 0 && ch === ':') {
         this.index++;
         this.readFormatSpec(delimiter);
         return;
       }
-      if ('([{'.includes(ch)) {
-        depth++;
-        this.openBracket();
-      }
-      if (depth === 0 && ch === '}') {
+      if (delimiters.length === 0 && ch === '}') {
         this.index++;
         return;
       }
-      if (')]}'.includes(ch)) {
-        depth--;
-        this.bracketLevel--;
-      }
+      this.trackDelimiter(ch, delimiters);
       this.advance();
     }
   }
   private skipInterpolationString(delimiter: string, depth: number): boolean {
     const row = this.row;
-    const outerQuote = depth === 0 && !this.stringError && this.source.startsWith(delimiter, this.index);
+    const outerQuote = depth === 0 && !this.tokenError && this.source.startsWith(delimiter, this.index);
     if (!this.skipStringLiteral()) return false;
-    if (outerQuote && this.stringError) this.stringError = this.missingFieldBrace(row);
+    if (outerQuote && this.tokenError) this.tokenError = this.missingFieldBrace(row);
     return true;
   }
 
   private readFormatSpec(delimiter: string): void {
     while (!this.done) {
       if (this.source.startsWith(delimiter, this.index)) {
-        this.stringError ??= this.missingFieldBrace(this.row);
+        this.tokenError ??= this.missingFieldBrace(this.row);
         return;
       }
       if (this.peek() === '\\') this.skipStringEscape(delimiter[0], true);
