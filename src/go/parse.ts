@@ -1,8 +1,8 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { collectSyntaxErrors, commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { File } from './ast';
 import { Converter } from './convert';
 import { decodeRuneLiteral, decodeStringLiteral } from './literals';
@@ -37,10 +37,22 @@ function literalEscapeErrors(root: Node, source: string, errors: SourceDiagnosti
     const literal = quoted.exec(source)?.[0];
     if (literal?.includes('\\')) {
       const decode = literal.startsWith("'") ? decodeRuneLiteral : decodeStringLiteral;
+      if (offset > node.startIndex && hasEarlierError(source, offset, literal)) return errors;
       decode(literal, (message) => new CompileError([{ row: quote.startPosition.row, message }]));
     }
   }
   return errors;
+}
+
+function hasEarlierError(source: string, offset: number, literal: string): boolean {
+  const replacement = literal.startsWith("'") ? "'x'" : '""';
+  const tree = parseTree(parser, source.slice(0, offset) + replacement + source.slice(offset + literal.length));
+  try {
+    const [first] = collectSyntaxErrors(tree.rootNode, MISSING_TOKEN_NAMES, true);
+    return first !== undefined && (diagnosticIndex(first) ?? offset) < offset;
+  } finally {
+    tree.delete();
+  }
 }
 
 const MISSING_TOKEN_NAMES = {
