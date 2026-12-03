@@ -161,6 +161,9 @@ export class ReceiverSymbol {
 
   /** For the dispatch receiver of an extension declared in a class, the slot of the frame that holds it. */
   slot: number | undefined;
+
+  /** The original binding when a library scope function passes it as a lambda's receiver. */
+  origin: ReceiverSymbol | undefined;
 }
 
 export interface LoopContext {

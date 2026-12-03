@@ -12846,8 +12846,20 @@ suspend fun main() {
 test('keeps an explicit Kotlin tailrec receiver when another argument suspends', () => {
   const source = `suspend fun smaller(n: Int) = n - 1
 tailrec suspend fun Int.total(n: Int): Int = if (n == 0) this else this.total(smaller(n))
-suspend fun main() { println(7.total(1500)) }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n' });
+tailrec fun Int.count(n: Int): Int {
+    if (n == 0) return this
+    with(this) { run { return count(n - 1) } }
+}
+tailrec suspend fun Int.pause(n: Int): Int {
+    if (n == 0) return this
+    run { let { return this.pause(smaller(n)) } }
+}
+suspend fun main() {
+    println(7.total(1500))
+    println(8.count(1500))
+    println(9.pause(1500))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n8\n9\n' });
 });
 
 test.each(['', 'suspend '])('reports Kotlin %stailrec calls on a different receiver as unavailable', (modifier) => {

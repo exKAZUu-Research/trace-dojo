@@ -1833,7 +1833,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     const tailCall = this.tailCallSite;
     if (tailCall && symbol === tailCall.symbol) {
-      if (receiver && receiver.thisOf?.context !== tailCall.context)
+      const binding = receiver?.thisOf;
+      if (receiver && (binding?.origin ?? binding)?.context !== tailCall.context)
         this.unavailable(row, 'レシーバーを変える末尾再帰');
       this.tailCallSite = undefined;
       const { evaluateArgs } = call;
@@ -2736,7 +2737,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     isInline: boolean,
     invokesExactlyOnce = false,
     /** Whether the compiler wrote the lambda for a reference, whose frame traces leave out as a library's. */
-    isSynthetic = false
+    isSynthetic = false,
+    receiverOrigin?: ReceiverSymbol
   ): Compiled {
     if (lambda.annotations?.length) {
       return this.withExpressionAnnotations(scope, lambda.annotations, () =>
@@ -2747,7 +2749,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
           expected,
           isInline,
           invokesExactlyOnce,
-          isSynthetic
+          isSynthetic,
+          receiverOrigin
         )
       );
     }
@@ -2755,7 +2758,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return this.compileSuspendLambda(scope, context, lambda, expected, false, false, isSynthetic);
     // An inline function runs its lambda in place, so the lambda may suspend the coroutine that calls the function.
     if (isInline && expected && allowsSuspendCalls(context)) {
-      const suspending = this.compileSuspendingInlineLambda(scope, context, lambda, expected, invokesExactlyOnce);
+      const suspending = this.compileSuspendingInlineLambda(
+        scope,
+        context,
+        lambda,
+        expected,
+        invokesExactlyOnce,
+        receiverOrigin
+      );
       if (suspending) return suspending;
     }
     const lambdaContext = new FunctionContext(
@@ -2773,6 +2783,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const params = this.lambdaParameters(scope, lambda, expected?.params);
     const receiverType = expected?.receiver;
     if (receiverType) lambdaScope.receiver = new ReceiverSymbol(receiverType, lambdaContext, undefined, lambda.label);
+    if (lambdaScope.receiver) lambdaScope.receiver.origin = receiverOrigin;
     const outerFlow = this.flow;
     this.flow = outerFlow.copy();
     if (!invokesExactlyOnce) this.forgetAssignedIn(scope, lambda.statements);
@@ -2982,7 +2993,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected: FunctionType,
     inline?: boolean,
     invokesExactlyOnce?: boolean,
-    isSynthetic?: boolean
+    isSynthetic?: boolean,
+    receiverOrigin?: ReceiverSymbol
   ): Compiled;
 
   /**
@@ -2994,7 +3006,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     context: FunctionContext,
     lambda: LambdaExpression,
     expected: FunctionType,
-    invokesExactlyOnce: boolean
+    invokesExactlyOnce: boolean,
+    receiverOrigin?: ReceiverSymbol
   ): Compiled | undefined;
 
   /** `::x.isInitialized` and `this::x.isInitialized`, which tell whether a `lateinit` property has a value. */

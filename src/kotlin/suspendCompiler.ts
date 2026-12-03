@@ -180,7 +180,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
     expected: FunctionType,
     inline = false,
     invokesExactlyOnce = false,
-    isSynthetic = false
+    isSynthetic = false,
+    receiverOrigin?: ReceiverSymbol
   ): Compiled {
     // An inline lambda's `return` leaves the function around it, and its `break` the loops around it.
     const returnTarget = inline ? (context.returnTarget ?? (context.isLambda ? undefined : context)) : undefined;
@@ -200,6 +201,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const params = this.lambdaParameters(scope, lambda, expected.params);
     const receiverType = expected.receiver;
     if (receiverType) lambdaScope.receiver = new ReceiverSymbol(receiverType, lambdaContext, undefined, lambda.label);
+    if (lambdaScope.receiver) lambdaScope.receiver.origin = receiverOrigin;
     lambdaContext.restrictedScope = inline ? suspendScopeOf(context) : this.restrictedScopeOf(lambdaScope.receiver);
     const outerFlow = this.flow;
     this.flow = outerFlow.copy();
@@ -302,7 +304,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
     context: FunctionContext,
     lambda: LambdaExpression,
     expected: FunctionType,
-    invokesExactlyOnce: boolean
+    invokesExactlyOnce: boolean,
+    receiverOrigin?: ReceiverSymbol
   ): Compiled | undefined {
     if (this.inlineSuspendProbe || !this.mayYield(scope, lambda.statements, true)) return undefined;
     let suspends = false;
@@ -313,7 +316,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         const observation = { context: probe, suspends: false };
         this.inlineSuspendProbe = observation;
         try {
-          this.compileLambda(scope, probe, lambda, expected, true, invokesExactlyOnce);
+          this.compileLambda(scope, probe, lambda, expected, true, invokesExactlyOnce, false, receiverOrigin);
         } finally {
           suspends = observation.suspends;
           this.inlineSuspendProbe = undefined;
@@ -331,7 +334,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
       lambda,
       { ...expected, isSuspend: true },
       true,
-      invokesExactlyOnce
+      invokesExactlyOnce,
+      false,
+      receiverOrigin
     );
     // Its type is the inline function's parameter type, which calls resolve against.
     return { ...compiled, type: { ...(compiled.type as FunctionType), isSuspend: undefined }, suspending: true };

@@ -299,7 +299,9 @@ export abstract class CallCompiler extends CompilerCore {
     lambda: LambdaExpression,
     expected: FunctionType | undefined,
     isInline: boolean,
-    invokesExactlyOnce?: boolean
+    invokesExactlyOnce?: boolean,
+    isSynthetic?: boolean,
+    receiverOrigin?: ReceiverSymbol
   ): Compiled;
 
   /** Converts a value to a type the checker accepted it for, including integer literals of other widths. */
@@ -510,7 +512,16 @@ export abstract class CallCompiler extends CompilerCore {
       this.checkRestrictedSuspension(context, row, [receiverOf(candidate)?.thisOf, dispatch]);
     }
     if (candidate.symbol.isSuspend) this.noteSuspendCall(context);
-    return this.completeCall(scope, context, chosen, chosen.referenceArguments ?? args, compiledArgs, expected, row);
+    return this.completeCall(
+      scope,
+      context,
+      chosen,
+      chosen.referenceArguments ?? args,
+      compiledArgs,
+      expected,
+      row,
+      receiverOf(candidate)
+    );
   }
 
   protected readonly referenceCalls = new WeakMap<ArgumentSyntax[], ReferenceCall>();
@@ -1698,14 +1709,23 @@ export abstract class CallCompiler extends CompilerCore {
     args: ArgumentSyntax[],
     compiledArgs: (Compiled | undefined)[],
     expected: KType | undefined,
-    row: number
+    row: number,
+    receiver: Compiled | undefined
   ): ResolvedCall {
     const { candidate, substitution } = attempt;
     const { symbol } = candidate;
     this.constrainByExpected(attempt, expected, row);
+    const receiverOrigin = this.scopeFunctionReceiver(attempt, compiledArgs, receiver);
     for (const [paramIndex, indexes] of attempt.mapping.entries()) {
       for (const index of indexes) {
-        compiledArgs[index] ??= this.compileLambdaArgument(scope, context, attempt, paramIndex, args[index]);
+        compiledArgs[index] ??= this.compileLambdaArgument(
+          scope,
+          context,
+          attempt,
+          paramIndex,
+          args[index],
+          receiverOrigin
+        );
       }
     }
     this.checkInlineArgumentForwarding(attempt, args, compiledArgs);
@@ -1775,6 +1795,21 @@ export abstract class CallCompiler extends CompilerCore {
     };
   }
 
+  private scopeFunctionReceiver(
+    { candidate: { symbol }, mapping }: Attempt,
+    args: (Compiled | undefined)[],
+    receiver: Compiled | undefined
+  ): ReceiverSymbol | undefined {
+    if (!symbol.isLibrary || symbol.packageName !== 'kotlin') return undefined;
+    const binding =
+      symbol.name === 'with'
+        ? args[mapping[0][0]]?.thisOf
+        : symbol.name === 'apply' || symbol.name === 'run'
+          ? receiver?.thisOf
+          : undefined;
+    return binding?.origin ?? binding;
+  }
+
   // code-gauge-allow functionCognitiveComplexity -- Class initialization, argument evaluation, hidden arguments, and roots share a call frame.
   private resolvedCallInvoker(
     candidate: Candidate,
@@ -1842,7 +1877,8 @@ export abstract class CallCompiler extends CompilerCore {
     context: FunctionContext,
     attempt: Attempt,
     paramIndex: number,
-    argument: ArgumentSyntax
+    argument: ArgumentSyntax,
+    receiverOrigin: ReceiverSymbol | undefined
   ): Compiled {
     const { symbol } = attempt.candidate;
     const param = symbol.params[paramIndex];
@@ -1865,7 +1901,9 @@ export abstract class CallCompiler extends CompilerCore {
       argument.value as LambdaExpression,
       lambdaType,
       symbol.isInline && !param.blocksNonlocalControl && !sam,
-      param.invokesExactlyOnce
+      param.invokesExactlyOnce,
+      false,
+      receiverOrigin
     );
     if (lambdaType) {
       const bodyType = (resolved(compiled.type) as FunctionType).returnType;
