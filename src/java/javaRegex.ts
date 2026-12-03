@@ -44,7 +44,8 @@ const POSIX_CLASSES: Record<string, string> = {
 interface ClassSet {
   source: string;
   withoutAsciiOnly?: string;
-  withoutCombiningIotaFold?: string;
+  forCombiningIota?: string;
+  forIotaLetters?: string;
 }
 
 /** The `java.lang.Character` classes, such as `\p{javaLowerCase}`, as the Unicode properties that decide them. */
@@ -95,6 +96,7 @@ const GENERAL_CATEGORY = /^(?:L[ultmo]?|M[nce]?|N[dlo]?|P[cdseifo]?|S[mcko]?|Z[s
 const CASED_LETTER_CATEGORIES = new Set(['Lu', 'Ll', 'Lt']);
 const CASED_LETTERS = String.raw`\p{LC}`;
 const COMBINING_IOTA = '\u0345';
+const IOTA_LETTERS = ['Ι', 'ι', 'ι'];
 
 /** Java's predefined classes that JavaScript reads differently, as `v`-mode classes. */
 const ESCAPED_CLASSES: Record<string, string> = {
@@ -675,8 +677,7 @@ class Translator {
     const set = foldsAscii ? '[a-zA-Z]' : (posix ?? JAVA_CLASSES[name] ?? this.unicodeClass(name));
     const source = isNegated ? `[^${set}]` : set;
     if (posix) return this.asciiClassSet(source, isNegated);
-    if (set === CASED_LETTERS && foldsUnicodeCase(this.current()))
-      return { source, withoutCombiningIotaFold: isNegated ? '[^[]]' : '[]' };
+    if (foldsUnicodeCase(this.current()) && isGeneralCategorySet(set)) return exactIotaClassSet(source);
     return { source };
   }
 
@@ -741,7 +742,8 @@ class Translator {
     return {
       source: joinClassSets(unions, isNegated, (item) => item.source),
       withoutAsciiOnly: joinClassVariant(unions, isNegated, 'withoutAsciiOnly'),
-      withoutCombiningIotaFold: joinClassVariant(unions, isNegated, 'withoutCombiningIotaFold'),
+      forCombiningIota: joinClassVariant(unions, isNegated, 'forCombiningIota'),
+      forIotaLetters: joinClassVariant(unions, isNegated, 'forIotaLetters'),
     };
   }
 
@@ -809,8 +811,23 @@ class Translator {
   }
 }
 
-function renderClassSet({ source, withoutAsciiOnly, withoutCombiningIotaFold }: ClassSet): string {
-  if (withoutAsciiOnly === undefined && withoutCombiningIotaFold === undefined) return source;
+function isGeneralCategorySet(set: string): boolean {
+  return set === CASED_LETTERS || (set.startsWith(String.raw`\p{`) && GENERAL_CATEGORY.test(set.slice(3, -1)));
+}
+
+function exactIotaClassSet(source: string): ClassSet {
+  const folded = new RegExp(source, 'iv');
+  const exact = new RegExp(source, 'v');
+  const correction = (character: string): string | undefined => {
+    const included = exact.test(character);
+    if (included === folded.test(character)) return undefined;
+    return included ? '[^[]]' : '[]';
+  };
+  return { source, forCombiningIota: correction(COMBINING_IOTA), forIotaLetters: correction(IOTA_LETTERS[0]) };
+}
+
+function renderClassSet({ source, withoutAsciiOnly, forCombiningIota, forIotaLetters }: ClassSet): string {
+  if (withoutAsciiOnly === undefined && forCombiningIota === undefined && forIotaLetters === undefined) return source;
   const ordinary = new RegExp(source, 'iv');
   const excludedGroups: string[] = [];
   const matches: string[] = [];
@@ -821,11 +838,12 @@ function renderClassSet({ source, withoutAsciiOnly, withoutCombiningIotaFold }: 
     matches.push(...['K', 'k', 'S', 's'].filter((letter) => ordinary.test(letter)));
     matches.push(...['K', 'ſ'].filter((letter) => unicode.test(letter)));
   }
-  if (withoutCombiningIotaFold !== undefined) {
+  if (forCombiningIota !== undefined || forIotaLetters !== undefined) {
     excludedGroups.push(COMBINING_IOTA);
-    const exact = new RegExp(withoutCombiningIotaFold, 'iv');
-    matches.push(...['Ι', 'ι', 'ι'].filter((letter) => ordinary.test(letter)));
-    if (exact.test(COMBINING_IOTA)) matches.push(COMBINING_IOTA);
+    const letters = forIotaLetters === undefined ? ordinary : new RegExp(forIotaLetters, 'iv');
+    const combining = forCombiningIota === undefined ? ordinary : new RegExp(forCombiningIota, 'iv');
+    matches.push(...IOTA_LETTERS.filter((letter) => letters.test(letter)));
+    if (combining.test(COMBINING_IOTA)) matches.push(COMBINING_IOTA);
   }
   const rest = `[${source}&&[^${excludedGroups.join('')}]]`;
   return matches.length > 0 ? `(?:${rest}|(?-i:[${matches.join('')}]))` : rest;

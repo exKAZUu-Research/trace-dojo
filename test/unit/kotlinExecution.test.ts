@@ -11209,10 +11209,17 @@ test('matches Java cased letter categories exactly in Kotlin regexes', () => {
         """(?iu)[\p{Lu}\p{IsASCII}]""",
         """\p{Lu}"""
     )) println(samples.filter { Regex(pattern).matches(it) }.joinToString(""))
+    val iota = listOf("Ι", "ι", "ι", "\u0345", "A", "a")
+    for (pattern in listOf(
+        """(?iu)[\p{Lu}&&[^\p{M}]]""",
+        """(?iu)[\p{Ll}&&\P{Mn}]""",
+        """(?iu)[\p{Lt}\p{M}&&[^\p{M}]]"""
+    )) println(iota.filter { Regex(pattern).matches(it) }.joinToString(""))
+    println(Regex("""(?iu)[\p{Lu}&&\p{M}]""").matches("ι"))
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'aΑǅ\naΑǅ\naΑǅ\naΑǅ1\n\u0345Ⅰ1\naΑǅ\u0345\naΑǅ1\nΑ\n',
+    stdout: 'aΑǅ\naΑǅ\naΑǅ\naΑǅ1\n\u0345Ⅰ1\naΑǅ\u0345\naΑǅ1\nΑ\nΙιιAa\nΙιιAa\nΙιιAa\nfalse\n',
   });
 });
 
