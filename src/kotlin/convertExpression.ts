@@ -693,9 +693,7 @@ export abstract class ExpressionConverter {
           returnType: this.convertType(required(signature.at(-1))),
           nullable: false,
           // The grammar reads `suspend` of `suspend R.() -> T` as a modifier of the receiver's type.
-          isSuspend: [modifiersNode, receiverNode && firstOfType(receiverNode, 'type_modifiers')].some(
-            (modifiers) => modifiers !== undefined && children(modifiers).some((child) => child.type === 'suspend')
-          ),
+          isSuspend: hasSuspendModifier(node) || receiverHasSuspendModifier(receiverNode),
         };
       }
       default: {
@@ -730,10 +728,7 @@ export abstract class ExpressionConverter {
   private collectTypeAnnotations(node: Node | undefined): Annotation[] {
     if (!node) return [];
     const owner = node.parent;
-    const isFunctionReceiver =
-      owner?.type === 'user_type' &&
-      owner.parent?.type === 'function_type' &&
-      owner.parent.namedChildren[0]?.id === owner.id;
+    const isFunctionReceiver = owner && isFunctionReceiverType(owner);
     for (const child of children(node))
       if (child.type === 'suspend' && owner?.type !== 'function_type' && !isFunctionReceiver)
         throw syntaxError(child, 'suspend は関数型にだけ付けられます。');
@@ -883,6 +878,28 @@ const EXCLUSIVE_MODIFIERS = [
   ['enum', 'inner'],
   ['sealed', 'final'],
 ] as const;
+
+function receiverHasSuspendModifier(node: Node | undefined): boolean {
+  for (let current = node; current; current = named(current).find((part) => part.type !== 'type_modifiers')) {
+    if (hasSuspendModifier(current)) return true;
+    if (current.type !== 'nullable_type') return false;
+  }
+  return false;
+}
+
+function hasSuspendModifier(node: Node): boolean {
+  const modifiers = firstOfType(node, 'type_modifiers');
+  return modifiers !== undefined && children(modifiers).some((child) => child.type === 'suspend');
+}
+
+function isFunctionReceiverType(node: Node): boolean {
+  if (node.type !== 'user_type' && node.type !== 'nullable_type') return false;
+  let receiver = node;
+  while (receiver.parent?.type === 'nullable_type') receiver = receiver.parent;
+  const parent = receiver.parent;
+  if (parent?.type !== 'function_type') return false;
+  return named(parent).find((part) => part.type !== 'type_modifiers')?.id === receiver.id;
+}
 
 /**
  * A string's content, where the grammar reads `\\uXXXX` as the content `\\u` before the content of the digits, and an

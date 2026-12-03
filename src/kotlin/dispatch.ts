@@ -227,6 +227,9 @@ function evaluateDefault(symbol: FunctionSymbol, frame: Frame, receiver: Value, 
   const from = parameterReprs(symbol);
   const to = parameterReprs(owner);
   const prior = args.slice(0, index).map((value, position) => convertValue(frame, value, from[position], to[position]));
+  for (let hidden = symbol.params.length; hidden < args.length; hidden++) {
+    prior[owner.params.length + hidden - symbol.params.length] = args[hidden];
+  }
   const target = convertValue(frame, receiver, receiverRepr(symbol), receiverRepr(owner));
   const resolved = frame.runtime.call(
     { ...info, isLibrary: true, isAtomic: false },

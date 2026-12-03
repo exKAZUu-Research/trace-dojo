@@ -916,24 +916,14 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       entry.delegateGlobal = globalSlot;
       this.globalDefaults.push(undefined);
     }
-    const readDelegate = (frame: Frame, receiver: Value): Value =>
-      globalSlot === undefined
-        ? (receiver as KObject).fields[entry.delegateSlot as number]
-        : frame.runtime.globals[globalSlot];
-    const { info } = context;
-    const none: unknown[] = [];
-    const runHeld = (frame: Frame, receiver: Value, run: Eval, value?: Value): Value =>
-      frame.runtime.call(info, frame, none, receiver, [], undefined, (inner) =>
-        held.run(inner, { delegate: readDelegate(frame, receiver), value }, () => run(inner))
-      );
-    symbol.get = (frame, receiver) => runHeld(frame, receiver, getEval);
+    let setEval: Eval | undefined;
     if (decl.isVar) {
       const valueVariable = new VariableSymbol('\0value', symbol.type, false, 0, -1, decl.row);
       valueVariable.owner = context;
       valueVariable.delegateRead = () => held.get().value;
       holderScope.variables.set(valueVariable.name, valueVariable);
       this.flow.assigned.add(valueVariable);
-      const setter = this.compileDelegateCall(
+      setEval = this.compileDelegateCall(
         holderScope,
         context,
         holderCompiled,
@@ -944,10 +934,33 @@ export abstract class BodyCompiler extends DeclarationCompiler {
           { row: decl.row, name: undefined, value: { kind: 'name', row: decl.row, name: '\0value' } },
         ],
         decl.row
+      ).eval;
+    }
+    const readDelegate = (frame: Frame, receiver: Value): Value =>
+      globalSlot === undefined
+        ? (receiver as KObject).fields[entry.delegateSlot as number]
+        : frame.runtime.globals[globalSlot];
+    const { info } = context;
+    const none: unknown[] = [];
+    const local = this.localCapture(entry.cls?.symbol, context);
+    const runHeld = (frame: Frame, receiver: Value, run: Eval, value?: Value): Value => {
+      const { captured, enclosing } = local?.(frame, receiver) ?? { captured: none, enclosing: undefined };
+      return frame.runtime.call(
+        info,
+        frame,
+        captured,
+        receiver,
+        [],
+        undefined,
+        (inner) => held.run(inner, { delegate: readDelegate(frame, receiver), value }, () => run(inner)),
+        enclosing
       );
-      const setEval = setter.eval;
+    };
+    symbol.get = (frame, receiver) => runHeld(frame, receiver, getEval);
+    const setter = setEval;
+    if (setter) {
       symbol.set = (frame, receiver, value) => {
-        runHeld(frame, receiver, setEval, value);
+        runHeld(frame, receiver, setter, value);
       };
     }
   }

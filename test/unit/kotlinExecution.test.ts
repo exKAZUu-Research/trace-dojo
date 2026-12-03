@@ -10486,6 +10486,21 @@ test('keeps POSIX classes ASCII when Kotlin regexes fold Unicode case', () => {
   });
 });
 
+test('matches Unicode POSIX aliases and complements in Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    println(Regex("\\p{IsAlpha}+").matches("日本é"))
+    println(Regex("\\p{Alpha}+").matches("日本é"))
+    println(Regex("[\\p{IsDigit}\\p{IsPunct}]+").matches("٣。"))
+    println(Regex("\\P{IsAlpha}").matches("é"))
+    println(Regex("(?i)\\p{IsLower}").matches("É"))
+    println(Regex("\\p{IsXDigit}").matches("٣"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\nfalse\ntrue\nfalse\ntrue\ntrue\n',
+  });
+});
+
 test('reports Kotlin regex syntax positions in the learner pattern even with options', () => {
   const source = `fun main() {
     for (pattern in listOf("[", "*", "(x", "a{3,2}")) {
@@ -12299,6 +12314,41 @@ suspend fun main() {
   const result = executeProgram('kotlin', source);
   expect(result).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n7\n' });
   if (result.kind === 'executed') expect(result.finalTurtles).toHaveLength(1);
+});
+
+test('restores local captures for delegated Kotlin property accessors', () => {
+  const source = `import kotlin.reflect.KProperty
+class Provider
+fun main() {
+    var local = "hello"
+    operator fun Provider.getValue(owner: Any?, property: KProperty<*>) = local
+    operator fun Provider.setValue(owner: Any?, property: KProperty<*>, value: String) { local = value }
+    class Holder { var value by Provider() }
+    val holder = Holder()
+    println(holder.value)
+    holder.value = "goodbye"
+    println(local)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'hello\ngoodbye\n' });
+});
+
+test('accepts suspend Kotlin callbacks with nullable generic receivers', () => {
+  const source = `suspend fun run(block: suspend List<Int>?.() -> Int): Int = block(null) + block(listOf(1, 2))
+suspend fun value() = 7
+suspend fun main() { println(run { this?.size ?: value() }) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '9\n' });
+});
+
+test.each(['', 'suspend '])('keeps the dispatch receiver in %smember extension defaults', (modifier) => {
+  const source = `open class Base(val suffix: String) {
+    open ${modifier}fun String.extend(prefix: String, tail: String = prefix + suffix): String = this + tail
+    ${modifier}fun run(): String = "a".extend("b")
+}
+class Child : Base("c") {
+    override ${modifier}fun String.extend(prefix: String, tail: String): String = this + tail + "d"
+}
+${modifier}fun main() { println(Child().run()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'abcd\n' });
 });
 
 test('evaluates the container before the element in suspend membership tests', () => {

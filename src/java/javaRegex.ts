@@ -71,10 +71,24 @@ const BINARY_PROPERTIES: Record<string, string> = {
   white_space: 'White_Space',
   whitespace: 'White_Space',
   digit: 'Nd',
-  hex_digit: 'Hex_Digit',
-  hexdigit: 'Hex_Digit',
   noncharacter_code_point: 'Noncharacter_Code_Point',
   assigned: 'Assigned',
+};
+
+const UNICODE_POSIX_CLASSES: Record<string, string> = {
+  alpha: String.raw`\p{Alphabetic}`,
+  alnum: String.raw`[\p{Alphabetic}\p{Nd}]`,
+  ascii: POSIX_CLASSES.ASCII,
+  blank: String.raw`[\p{Zs}\t]`,
+  cntrl: String.raw`\p{Cc}`,
+  digit: String.raw`\p{Nd}`,
+  graph: String.raw`[^\p{Z}\p{Cc}\p{Cs}\p{Cn}]`,
+  lower: String.raw`\p{Lowercase}`,
+  print: String.raw`[^\p{Zl}\p{Zp}\p{Cc}\p{Cs}\p{Cn}]`,
+  punct: String.raw`\p{P}`,
+  space: String.raw`\p{White_Space}`,
+  upper: String.raw`\p{Uppercase}`,
+  xdigit: String.raw`[\p{Nd}\p{Hex_Digit}]`,
 };
 
 const GENERAL_CATEGORY = /^(?:L[ultmo]?|M[nce]?|N[dlo]?|P[cdseifo]?|S[mcko]?|Z[slp]?|C[cfsno]?)$/;
@@ -652,12 +666,24 @@ class Translator {
       name = this.pattern[this.index] ?? '';
       this.index++;
     }
-    const posix = POSIX_CLASSES[name.replace(/^Is/, '')];
+    const posix = POSIX_CLASSES[name];
     this.searchCodePoints ||= isNegated || posix === undefined;
     const foldsAscii = this.current().isCaseInsensitive && (name === 'Lower' || name === 'Upper');
-    const set = foldsAscii ? '[a-zA-Z]' : (posix ?? JAVA_CLASSES[name] ?? `\\p{${this.unicodeProperty(name)}}`);
+    const set = foldsAscii ? '[a-zA-Z]' : (posix ?? JAVA_CLASSES[name] ?? this.unicodeClass(name));
     const source = isNegated ? `[^${set}]` : set;
-    return POSIX_CLASSES[name] ? this.asciiClassSet(source, isNegated) : { source };
+    return posix ? this.asciiClassSet(source, isNegated) : { source };
+  }
+
+  private unicodeClass(name: string): string {
+    if (name.startsWith('Is')) {
+      const alias = name.slice(2).toLowerCase();
+      if (this.current().isCaseInsensitive && /^(?:lower(?:case)?|upper(?:case)?|titlecase)$/.test(alias))
+        return String.raw`[\p{Lowercase}\p{Uppercase}\p{Lt}]`;
+      if (alias === 'hexdigit' || alias === 'hex_digit') return UNICODE_POSIX_CLASSES.xdigit;
+      const posix = UNICODE_POSIX_CLASSES[alias];
+      if (posix) return posix;
+    }
+    return `\\p{${this.unicodeProperty(name)}}`;
   }
 
   private asciiClassSet(source: string, isNegated: boolean): ClassSet {
