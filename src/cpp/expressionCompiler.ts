@@ -1025,6 +1025,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   protected abstract requireStaticDefinition(global: GlobalInfo, row: number): void;
+  /** Runs a check once the translation unit's declarations are all known, which a use may need (C++20 [temp.point]). */
+  abstract checkWhenUsed(check: () => void): void;
 
   /** The data member of an object, as an lvalue that is const when the object is. */
   fieldAccess(object: Expr, field: FieldInfo, row: number): Expr {

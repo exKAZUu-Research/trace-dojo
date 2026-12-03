@@ -15,7 +15,17 @@ struct LateStore {
 };
 std::set<Late> lateSet;
 bool operator<(const Late& a, const Late& b) { return a.x > b.x; }
+struct LateKey {
+  int x;
+};
+std::set<LateKey> lateKeys;
+void addLateKey(int v) { lateKeys.insert(LateKey{v}); }
+bool operator<(const LateKey& a, const LateKey& b) { return a.x > b.x; }
 int main() {
+  addLateKey(1);
+  addLateKey(3);
+  for (const auto& k : lateKeys) std::cout << k.x;
+  std::cout << "\n";
   auto cmp = [](int a, int b) { return a > b; };
   std::set<int, decltype(cmp)> s(cmp);
   for (int x : {3, 1, 4, 1, 5}) s.insert(x);

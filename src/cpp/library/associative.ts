@@ -580,8 +580,10 @@ export function orderedClass(
     custom !== undefined || lessThan(unqualified(keyType)) !== undefined
       ? comparatorLess(compiler, keyType, custom, 0)
       : undefined;
+  // A comparing member instantiates `std::less<K>` at the end of the translation unit too, so its `<` may follow.
   const checkOrder = (compiler_: ExpressionCompiler, row: number): void => {
-    order ??= comparatorLess(compiler_, keyType, undefined, row);
+    order ??= lessOperator(unqualified(keyType));
+    if (!order) compiler_.checkWhenUsed(() => (order ??= comparatorLess(compiler_, keyType, undefined, row)));
   };
   const less: KeyLess = (a, b, frame, container) => {
     if (!order) throw new CppRuntimeError('custom', keyWithoutOrder(keyType));

@@ -5221,7 +5221,7 @@ export class Compiler extends CoroutineCompiler {
     if (!functions.has(fn)) functions.set(fn, row);
   }
 
-  protected checkWhenUsed(check: () => void): void {
+  checkWhenUsed(check: () => void): void {
     const checks = this.defaultDependencies?.checks ?? this.pendingObjectUses;
     if (checks) checks.push(check);
     else check();
