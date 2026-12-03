@@ -505,20 +505,18 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     compiled: Compiled | undefined,
     dependencies?: Set<PropertySymbol>
   ): boolean {
-    if (
-      expression.kind === 'member' &&
-      !expression.isSafe &&
-      CONSTANT_PROPERTIES.has(expression.name) &&
-      this.isConstantExpression(scope, expression.receiver, undefined, dependencies)
-    ) {
-      const property = (compiled ?? this.compileAnnotationExpression(scope, expression)).readProperty;
-      const owner = expression.name === 'length' ? this.core.string : this.core.primitiveClasses.Char;
-      if (property?.isLibrary && property.owner === owner) return true;
+    if (expression.kind === 'member' && expression.isSafe) return false;
+    const property = (compiled ?? this.compileAnnotationExpression(scope, expression)).readProperty;
+    if (property?.isConst) {
+      if (expression.kind === 'member' && !this.compileQualifier(scope, expression.receiver)) return false;
+      dependencies?.add(this.implementationMemberOf(property));
+      return true;
     }
-    const property = this.constantProperty(scope, expression);
-    if (!property?.isConst) return false;
-    dependencies?.add(this.implementationMemberOf(property));
-    return true;
+    if (expression.kind === 'member' && CONSTANT_PROPERTIES.has(expression.name) && property?.isLibrary) {
+      const owner = expression.name === 'length' ? this.core.string : this.core.primitiveClasses.Char;
+      return property.owner === owner && this.isConstantExpression(scope, expression.receiver, undefined, dependencies);
+    }
+    return false;
   }
 
   private isConstantConversion(
@@ -543,22 +541,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.core.primitives.has(owner) ||
       (symbol.name === 'toString' && (owner === this.core.boolean || owner === this.core.string))
     );
-  }
-
-  /** The property a name or `Holder.NAME` reads, when it is a top-level or an object's property. */
-  private constantProperty(scope: Scope, expression: Expression): PropertySymbol | undefined {
-    if (expression.kind === 'name') {
-      if (this.findVariable(scope, expression.name)) return undefined;
-      return (
-        this.findCompanionProperty(scope, expression.name, expression.row)?.property.symbol ??
-        this.topLevelPlainProperty(expression.name)
-      );
-    }
-    if (expression.kind !== 'member' || expression.isSafe) return undefined;
-    const qualifier = this.compileQualifier(scope, expression.receiver);
-    if (qualifier?.kind !== 'class') return undefined;
-    const holder = this.singletonType(qualifier.cls, qualifier.contract);
-    return holder && this.findProperty(holder, expression.name, expression.row)?.symbol;
   }
 
   /** Whether `X::class` names an opt-in marker of Kotlin's library that the prelude does not declare. */

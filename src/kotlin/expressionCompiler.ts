@@ -857,6 +857,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       type: narrowed ?? type,
       repr: propertyRepr(symbol),
       eval: this.topLevelPropertyRead(symbol),
+      readProperty: symbol,
       stableKey: this.isStableProperty(symbol) ? key : undefined,
     };
   }

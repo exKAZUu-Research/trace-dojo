@@ -9543,6 +9543,16 @@ fun main() { println(Example(42).read()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
 });
 
+test('resolves package-qualified constants in Kotlin annotations and constant initializers', () => {
+  const source = `package lesson
+const val length = "chapter"
+const val TITLE = lesson.length + " one"
+annotation class Heading(val name: String)
+@Heading(lesson.TITLE)
+fun main() { println(TITLE) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'chapter one\n' });
+});
+
 test('validates enum-entry annotations against constructors declared later', () => {
   const source = `enum class Color {
     @Label("red") RED,
