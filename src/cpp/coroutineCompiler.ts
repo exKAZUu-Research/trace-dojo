@@ -440,7 +440,8 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     const mode = this.resumableMode;
     const clause = fieldOf(node, 'condition') as Syntax;
     const initializer = fieldOf(clause, 'initializer');
-    if (initializer && isCoroutineCode(initializer)) {
+    // `switch (init; cond)` runs as `{ init; switch (cond) ... }`, so the initializer runs before a condition that awaits.
+    if (initializer && isCoroutineCode(clause)) {
       return this.inScopeWith(mode, () =>
         sequence([
           mode.statement(asStatement(initializer)),
