@@ -141,16 +141,7 @@ fun Int.countOneBits(): Int {
     return count
 }
 
-fun Int.countLeadingZeroBits(): Int {
-    if (this == 0) return 32
-    var count = 0
-    var bits = this
-    while ((bits and Int.MIN_VALUE) == 0) {
-        bits = bits shl 1
-        count++
-    }
-    return count
-}
+external fun Int.countLeadingZeroBits(): Int
 
 fun Int.countTrailingZeroBits(): Int {
     if (this == 0) return 32
@@ -181,16 +172,7 @@ fun Long.countOneBits(): Int {
     return count
 }
 
-fun Long.countLeadingZeroBits(): Int {
-    if (this == 0L) return 64
-    var count = 0
-    var bits = this
-    while ((bits and Long.MIN_VALUE) == 0L) {
-        bits = bits shl 1
-        count++
-    }
-    return count
-}
+external fun Long.countLeadingZeroBits(): Int
 
 fun Long.countTrailingZeroBits(): Int {
     if (this == 0L) return 64

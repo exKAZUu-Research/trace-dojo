@@ -192,6 +192,12 @@ function definePrimitives(): void {
   defineNativeProperty('kotlin.Char.code', (_frame, receiver) => receiver as number);
   defineCharOperators();
   for (const kind of ['Int', 'Long', 'UInt', 'ULong'] as const) defineBits(kind);
+  defineNative('kotlin.Int.countLeadingZeroBits()', (_frame, receiver) => Math.clz32(receiver as number));
+  defineNative('kotlin.Long.countLeadingZeroBits()', (_frame, receiver) => {
+    const bits = receiver as bigint;
+    const high = Number(bits >> 32n);
+    return high === 0 ? 32 + Math.clz32(Number(BigInt.asUintN(32, bits))) : Math.clz32(high);
+  });
   defineRanges();
   defineBooleans();
 }

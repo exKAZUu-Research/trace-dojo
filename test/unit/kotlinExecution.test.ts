@@ -337,6 +337,23 @@ fun main() {
   });
 });
 
+test('counts leading zeros in integer batches within the Kotlin execution budget', () => {
+  const source = `fun main() {
+    var intTotal = 0
+    var longTotal = 0
+    for (value in 1..18000) intTotal += value.countLeadingZeroBits()
+    for (value in 1..8000) longTotal += value.toLong().countLeadingZeroBits()
+    println(intTotal)
+    println(longTotal)
+    println(listOf(0.countLeadingZeroBits(), (-1).countLeadingZeroBits(), Int.MIN_VALUE.countLeadingZeroBits()))
+    println(listOf(0L.countLeadingZeroBits(), (-1L).countLeadingZeroBits(), (1L shl 32).countLeadingZeroBits(), 4294967295L.countLeadingZeroBits()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '338752\n416178\n[32, 0, 0]\n[64, 0, 31, 32]\n',
+  });
+});
+
 test('uses Kotlin numeric sequence aggregation overloads and floating-point extrema', () => {
   const source = `fun main() {
     val shorts: Int = sequenceOf(1.toShort(), 2.toShort()).sum()
