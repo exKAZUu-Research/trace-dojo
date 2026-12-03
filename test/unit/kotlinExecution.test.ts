@@ -9661,6 +9661,20 @@ fun main() { println(Owner("instance").show()) }`;
   }
 });
 
+test('uses the Kotlin class header scope for class type-parameter annotations', () => {
+  const source = `const val NAME = "top"
+@Target(AnnotationTarget.TYPE_PARAMETER)
+annotation class Mark(val value: String)
+class Box<@Mark(NAME) T>(val NAME: T)
+fun main() { println(Box("box").NAME) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'box\n' });
+  const member = source.replace(
+    '(val NAME: T)',
+    '(val NAME: T) {\n    fun <@Mark(NAME) U> tagged(value: U) = value\n}'
+  );
+  expect(executeProgram('kotlin', member)).toMatchObject({ kind: 'compileError' });
+});
+
 test('validates enum-entry annotations against constructors declared later', () => {
   const source = `enum class Color {
     @Label("red") RED,

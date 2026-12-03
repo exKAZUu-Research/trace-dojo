@@ -103,7 +103,9 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       current = current.parent;
     }
     const cls = current?.staticClass;
-    if (isHeader || (current === scope && site.targets.includes('TYPE'))) return cls?.isInner ? cls.outer : undefined;
+    const isClassType =
+      current === scope && site.targets.some((target) => target === 'TYPE' || target === 'TYPE_PARAMETER');
+    if (isHeader || isClassType) return cls?.isInner ? cls.outer : undefined;
     return cls;
   }
 
