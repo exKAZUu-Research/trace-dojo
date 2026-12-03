@@ -475,7 +475,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     };
   }
 
-  private withSuspendWriteStep(row: number, name: string | undefined, value: SuspendValue, run: Gen): Gen {
+  private withSuspendWriteStep(row: number | undefined, name: string | undefined, value: SuspendValue, run: Gen): Gen {
     return this.withSuspendStep(name?.startsWith('\0') ? undefined : row, value.isCreation === true, run);
   }
 
@@ -764,7 +764,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const target: Expression = { kind: 'name', row: expression.row, name };
     const statements = assignedForm(
       expression,
-      (value) => ({ kind: 'assignment', row: value.row, operator: '=', target, value }),
+      (value) => ({ kind: 'assignment', isSynthetic: true, row: value.row, operator: '=', target, value }),
       compiled.exhaustiveWhen === true
     );
     const run = this.compileSuspendStatements(holderScope, context, statements, 'shared');
@@ -930,7 +930,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const place = this.compilePlace(scope, context, target, row, 'assignment');
     const value = this.compileSuspendValue(scope, context, statement.value, place.type);
     const run = this.applySuspendValue(value, (result) => this.assignToPlace(statement, place, result));
-    return this.withSuspendWriteStep(row, target.kind === 'name' ? target.name : undefined, value, run);
+    const traceRow = statement.isSynthetic ? undefined : row;
+    return this.withSuspendWriteStep(traceRow, target.kind === 'name' ? target.name : undefined, value, run);
   }
 
   /** A safe call settles its arguments and result only on the non-null path. */

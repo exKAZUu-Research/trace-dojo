@@ -101,8 +101,8 @@ interface CompiledCompoundAssignment {
 
 export abstract class StatementCompiler extends OperatorCompiler {
   /** Records the step of a statement after it runs, as `StepTracker.runStatement` says. */
-  protected withStep<T>(row: number, exec: (frame: Frame) => T, onlyCalls: boolean): (frame: Frame) => T {
-    if (!this.recordsSteps || this.file.isLibrary) return exec;
+  protected withStep<T>(row: number | undefined, exec: (frame: Frame) => T, onlyCalls: boolean): (frame: Frame) => T {
+    if (row === undefined || !this.recordsSteps || this.file.isLibrary) return exec;
     return (frame) => frame.runtime.steps.runStatement(row, onlyCalls, () => exec(frame));
   }
 
@@ -506,19 +506,20 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   private compileAssignment(scope: Scope, context: FunctionContext, statement: AssignmentStatement): Exec {
     const { operator, row, target } = statement;
+    const traceRow = statement.isSynthetic ? undefined : row;
     if (operator === '=') {
       if (target.kind === 'index') {
         const value = this.compileExpression(scope, context, this.indexedWrite(target, statement.value, row));
-        return this.withStep(row, value.eval, value.isCreation === true);
+        return this.withStep(traceRow, value.eval, value.isCreation === true);
       }
       const place = this.compilePlace(scope, context, target, row, 'assignment');
       const skipped = place.canSkip ? this.flow.copy() : undefined;
       const value = this.compileExpression(scope, context, statement.value, place.type);
       const assign = this.assignToPlace(statement, place, value);
       if (skipped) this.flow = Flow.merge([skipped, this.flow]);
-      return this.withStep(row, assign, value.isCreation === true);
+      return this.withStep(traceRow, assign, value.isCreation === true);
     }
-    return this.withStep(row, this.compileCompoundAssignment(scope, context, statement).assign, false);
+    return this.withStep(traceRow, this.compileCompoundAssignment(scope, context, statement).assign, false);
   }
 
   protected indexedWrite(

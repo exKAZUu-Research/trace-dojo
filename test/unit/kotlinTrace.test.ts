@@ -43,6 +43,27 @@ fun main() {
   expect(suspended.traceItems.map(({ line }) => line)).toEqual(ordinary.traceItems.map(({ line }) => line));
 });
 
+test('traces Kotlin branch values at their enclosing write across suspension', () => {
+  for (const branch of [
+    'if (ready()) {\n        1\n    } else {\n        2\n    }',
+    'when (ready()) {\n        true -> 1\n        false -> 2\n    }',
+    'try {\n        ready(); 1\n    } finally {\n        println("cleanup")\n    }',
+  ]) {
+    const source = `fun ready() = true
+fun main() {
+    val value = ${branch}
+    println(value)
+}`;
+    const program = source.replaceAll(/^fun /gm, 'suspend fun ');
+    const ordinary = traceProgram('kotlin', source, source);
+    const suspended = traceProgram('kotlin', program, program);
+    expect(suspended.stdout).toBe(ordinary.stdout);
+    expect(suspended.traceItems.map(({ line, vars }) => [line, vars.value])).toEqual(
+      ordinary.traceItems.map(({ line, vars }) => [line, vars.value])
+    );
+  }
+});
+
 test('traces named Kotlin when subjects without a synthetic write step', () => {
   const source = `fun next() = 1
 fun read(value: Int) = value
@@ -647,7 +668,7 @@ test('omits unchanged expression completion steps after Kotlin yields', () => {
 }`;
   const trace = traceProgram('kotlin', program, program);
   expect(trace.stdout).toBe('[0, 1, 2, 3]\n');
-  expect(trace.traceItems.map(({ line }) => line)).toEqual([0, 2, 3, 4, 4, 5, 6]);
+  expect(trace.traceItems.map(({ line }) => line)).toEqual([0, 2, 3, 4, 5, 6]);
 });
 
 test('keeps Kotlin atomic consumer steps outside the resumed sequence producer', () => {

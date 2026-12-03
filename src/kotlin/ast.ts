@@ -241,6 +241,7 @@ export type AssignmentOperator = '=' | '+=' | '-=' | '*=' | '/=' | '%=';
 
 export interface AssignmentStatement {
   kind: 'assignment';
+  isSynthetic?: true;
   row: number;
   operator: AssignmentOperator;
   target: Expression;
