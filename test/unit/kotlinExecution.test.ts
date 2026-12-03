@@ -2474,6 +2474,23 @@ test('keeps a private Kotlin nested type alias inside its declaring class', () =
   expect(executeProgram('kotlin', denied)).toMatchObject({ kind: 'compileError' });
 });
 
+test('calls qualified constructors of Kotlin nested type aliases', () => {
+  const source = `data class Label(val text: String)
+class Names {
+    typealias Tag = Label
+    typealias Bucket<T> = ArrayList<T>
+}
+fun main() {
+    println(Names.Tag("hello"))
+    val bucket = Names.Bucket<Int>()
+    bucket.add(7)
+    println(bucket)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'Label(text=hello)\n[7]\n' });
+  const hidden = source.replace('typealias Tag', 'private typealias Tag');
+  expect(executeProgram('kotlin', hidden)).toMatchObject({ kind: 'compileError' });
+});
+
 test('enforces Kotlin type alias deprecation and opt-in at use sites', () => {
   const deprecated = `class Box
 @Deprecated("old", level = DeprecationLevel.ERROR) typealias Legacy = Box`;

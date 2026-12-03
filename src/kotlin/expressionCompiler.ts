@@ -1286,12 +1286,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     if (callee.kind === 'member') {
       if (callee.receiver.kind === 'super') {
-        if (callee.isSafe) this.error(row, 'super には ?. を使えません。');
         return this.compileSuperCall(
           scope,
           context,
           callee.receiver,
-          callee.name,
+          callee,
           args,
           hasTrailingLambda,
           typeArgs,
@@ -2038,25 +2037,40 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (qualified.kind === 'package')
       return this.compilePackageCall(scope, context, qualified, name, args, hasTrailingLambda, typeArgs, expected, row);
     const { cls, contract } = qualified;
-    const nestedContract = contract?.nested.get(name);
-    const nested = !contract || nestedContract ? cls.nested.get(name) : undefined;
-    if (nested) this.checkNestedAccessible(scope, nested, row);
-    const levels: CallLevel[] = [];
     const holder = this.singletonType(cls, contract);
-    if (holder) levels.push(...this.memberCallLevels(scope, this.singletonValue(holder), name, row));
-    // An inner class needs an instance of its outer class, which `Outer.Inner()` does not give.
-    if (nested?.isInner && levels.length === 0)
-      this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);
-    if (nested && !nested.isInner) {
-      const candidates = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
-      if (candidates.length > 0) levels.push({ candidates, receiver: undefined });
-      levels.push(...this.singletonInvokeLevels(scope, nested, row, nestedContract));
-    }
+    const levels = holder ? this.memberCallLevels(scope, this.singletonValue(holder), name, row) : [];
+    levels.push(...this.nestedCallableLevels(scope, qualified, name, levels.length === 0, row));
     if (cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
       return this.compileEnumFunction(scope, context, cls, name, { args, typeArgs }, row);
     }
     if (levels.length === 0) return this.reportMissingQualifiedMember(cls, holder?.cls, name, row);
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
+  }
+
+  private nestedCallableLevels(
+    scope: Scope,
+    { cls, contract }: ClassQualifier,
+    name: string,
+    hasNoOtherLevel: boolean,
+    row: number
+  ): CallLevel[] {
+    const nestedContract = contract?.nested.get(name);
+    if (contract && !nestedContract) return [];
+    const candidateAlias = cls.typeAliases.get(name);
+    const alias = candidateAlias && this.canNameTypeAlias(scope, candidateAlias) ? candidateAlias : undefined;
+    const expanded = alias && resolved(this.typeAliasExpansion(alias, row));
+    const nested = expanded?.kind === 'class' ? expanded.cls : cls.nested.get(name);
+    if (!nested) return [];
+    this.checkNestedAccessible(scope, nested, row);
+    if (nested.isInner) {
+      if (hasNoOtherLevel)
+        this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);
+      return [];
+    }
+    const constructors = this.callableConstructors(scope, nested, hasNoOtherLevel, row, nestedContract);
+    const candidates = this.aliasConstructors(alias, constructors, row);
+    const invokes = this.singletonInvokeLevels(scope, nested, row, nestedContract);
+    return candidates.length > 0 ? [{ candidates, receiver: undefined }, ...invokes] : invokes;
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
@@ -2128,13 +2142,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
     scope: Scope,
     context: FunctionContext,
     qualifier: SuperExpression,
-    name: string,
+    { name, isSafe }: Pick<Extract<Expression, { kind: 'member' }>, 'name' | 'isSafe'>,
     args: ArgumentSyntax[],
     hasTrailingLambda: boolean,
     typeArgs: KType[],
     expected: KType | undefined,
     row: number
   ): Compiled {
+    if (isSafe) this.error(row, 'super には ?. を使えません。');
     const { receiver, supertypes } = this.superOf(scope, context, row, qualifier);
     const candidates = supertypes
       .flatMap((type) => this.memberCandidates(type, name))
