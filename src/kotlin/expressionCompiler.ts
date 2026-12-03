@@ -2207,11 +2207,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
         ? this.callableConstructors(scope, cls, packageLevels.length === 0, row, contract)
         : constructors;
     const candidates = this.aliasConstructors(alias, callable, row);
-    const combinesWithFunctions = cls?.isFunInterface || expanded?.kind === 'class';
-    const levels =
-      combinesWithFunctions && candidates.length > 0 ? this.withClassCall(packageLevels, candidates) : packageLevels;
-    if (!combinesWithFunctions && candidates.length > 0) levels.push({ candidates, receiver: undefined });
+    const { visible, inaccessible } = this.partitionCandidates(candidates, (candidate) =>
+      this.isVisible(scope, candidate.symbol, undefined)
+    );
+    const levels = visible.length > 0 ? this.withClassCall(packageLevels, visible) : packageLevels;
     levels.push(...invokes);
+    if (inaccessible.length > 0) levels.push({ candidates: inaccessible, receiver: undefined });
     if (levels.length === 0) {
       this.rejectUnavailableLibraryReference(`${qualified.path}.${name}`, row);
       this.error(row, `${name} が見つかりません。`);

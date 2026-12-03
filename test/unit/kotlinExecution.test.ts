@@ -3445,6 +3445,30 @@ typealias EnumType<T> = Enum<T>`;
   }
 });
 
+test('ranks package-qualified Kotlin constructors with visible functions', () => {
+  const source = `package lesson.sample
+class Choice(val value: String) {
+    override fun toString() = "constructor"
+}
+fun Choice(value: Any) = "function"
+class Defaulted(val value: String) {
+    override fun toString() = "default constructor"
+}
+fun Defaulted(value: String, tail: String = "") = "default function"
+class Inaccessible private constructor(val value: String)
+fun Inaccessible(value: Any) = "visible function"
+fun main() {
+    println(Choice("text"))
+    println(lesson.sample.Choice("text"))
+    println(lesson.sample.Defaulted("text"))
+    println(lesson.sample.Inaccessible("text"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'constructor\nconstructor\ndefault constructor\nvisible function\n',
+  });
+});
+
 test('compares a package-qualified Kotlin alias constructor with functions in the same package', () => {
   const source = `package demo
 class Box(val value: Int)
