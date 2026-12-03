@@ -1,9 +1,11 @@
 // code-gauge-allow-file fileNcss -- Annotation argument and target checks share resolved symbols and declaration scopes.
-import type { AnnotationSite } from './annotationSites';
+import { CompileError } from '../interpreter/diagnostics';
+import { type AnnotationSite, annotationSite, type OptInSite } from './annotationSites';
 import type { Annotation, Argument, Expression, Modifiers } from './ast';
 import { BodyCompiler } from './bodyCompiler';
 import { mapArguments } from './callCompiler';
 import { type Compiled, Flow, FunctionContext, ReceiverSymbol, Scope, typeMismatchMessage } from './compilerBase';
+import { sourceIdentifierPath } from './convertSupport';
 import { isKnownLibraryAnnotation, knownLibraryDeclaration } from './libraryApi';
 import type { ClassSymbol, DeprecationLevel, ParameterSymbol, PropertySymbol } from './symbols';
 import { isSubtype } from './typeRelations';
@@ -68,12 +70,97 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       if (!cls) continue;
       const targets = this.annotationTargets(cls);
       this.checkAnnotationTarget(targets, annotation, site);
-      const elements = this.annotationElements(targets, annotation, site);
+      const elements = this.annotationElements(targets, annotation.useSiteTarget, site);
       this.checkOptInMarkerTarget(cls, annotation, site, elements);
       this.checkAnnotationArguments(argumentScope, cls, annotation.args ?? [], annotation.row);
       this.checkRepeatedAnnotation(cls, annotation, elements, seen);
     }
     if (site.targets.includes('ANNOTATION_CLASS')) this.checkAnnotationDeclaration(scope, annotations);
+  }
+
+  protected optInDiagnostic(marker: ClassSymbol, name: string, row: number, context: OptInSite | undefined): string {
+    const scope = context?.scope ?? new Scope(undefined, undefined);
+    const site = context?.site ?? annotationSite([]);
+    const argumentsScope = this.annotationArgumentScope(scope, site);
+    const path = marker.kotlinName.split('.');
+    const visible = this.visibleMarkerPath(marker, path, argumentsScope, row);
+    const markerName = visible
+      ? sourceIdentifierPath(visible)
+      : this.optInImportAlias('OptInMarker', argumentsScope, row);
+    const optIn = this.optInAnnotationName(scope, row);
+    const imports = [
+      visible ? undefined : `import ${sourceIdentifierPath(path)} as ${markerName}`,
+      optIn.import,
+    ].filter((line) => line !== undefined);
+    const addImports = imports.length > 0 ? `${imports.join(' と ')} を追加して、` : '';
+    const alternate = this.canApplyOptInMarker(marker, site) ? ` か @${markerName}` : '';
+    return `${name} を使うには、${addImports}@${optIn.name}(${markerName}::class)${alternate} が必要です。`;
+  }
+
+  private visibleMarkerPath(marker: ClassSymbol, path: string[], scope: Scope, row: number): string[] | undefined {
+    const candidates = [path];
+    const nested: string[] = [];
+    for (let cls: ClassSymbol | undefined = marker; cls; cls = cls.outer) {
+      candidates.push([cls.name, ...nested]);
+      for (const [name, { symbol }] of this.file.importedClassifiers) {
+        if (symbol === cls) candidates.push([name, ...nested]);
+      }
+      nested.unshift(cls.name);
+    }
+    return candidates.find((candidate) => this.resolvesOptInClassLiteral(scope, candidate, marker, row));
+  }
+
+  private resolvesOptInClassLiteral(scope: Scope, path: string[], marker: ClassSymbol, row: number): boolean {
+    if (path.length === 1 && this.findTypeParameter(scope, path[0])) return false;
+    try {
+      const qualifier = this.compileQualifier(scope, pathExpression(path, row));
+      return qualifier?.kind === 'class' && qualifier.cls === marker && this.findScopedClass(scope, path) === marker;
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      return false;
+    }
+  }
+
+  private optInAnnotationName(scope: Scope, row: number): { name: string; import?: string } {
+    const canonical = ['kotlin', 'OptIn'];
+    const builtin = this.findQualifiedClass(canonical);
+    const paths = [[canonical[1]], canonical];
+    for (const [name, { symbol }] of this.file.importedClassifiers) {
+      if (symbol === builtin) paths.push([name]);
+    }
+    const visible = paths.find((path) => this.findScopedClass(scope, path) === builtin);
+    if (visible) return { name: sourceIdentifierPath(visible) };
+    const alias = this.optInImportAlias('OptInAnnotation', scope, row);
+    return { name: alias, import: `import ${sourceIdentifierPath(canonical)} as ${alias}` };
+  }
+
+  private optInImportAlias(base: string, scope: Scope, row: number): string {
+    let alias = base;
+    for (let index = 2; this.optInAliasIsShadowed(alias, scope, row); index++) alias = `${base}${index}`;
+    return alias;
+  }
+
+  private optInAliasIsShadowed(alias: string, scope: Scope, row: number): boolean {
+    try {
+      return (
+        this.file.importedClassifiers.has(alias) ||
+        this.findClass(scope, alias) !== undefined ||
+        this.findTypeAlias(scope, alias) !== undefined ||
+        this.findTypeParameter(scope, alias) !== undefined ||
+        this.qualifierHasValue(scope, alias, row)
+      );
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      return true;
+    }
+  }
+
+  private canApplyOptInMarker(marker: ClassSymbol, site: AnnotationSite): boolean {
+    const allowed = this.annotationTargets(marker);
+    return (
+      site.targets.some((target) => allowed.has(target)) &&
+      !forbiddenOptInMarkerTarget(site, this.annotationElements(allowed, undefined, site), undefined)
+    );
   }
 
   private annotationArgumentScope(scope: Scope, site: AnnotationSite): Scope {
@@ -170,13 +257,10 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     site: AnnotationSite,
     elements: string[]
   ): void {
-    if (this.file.isLibrary || (!annotation.useSiteTarget && site.defaultUseSite === 'field')) return;
-    for (const useSite of elements) {
-      const target = useSite ? USE_SITE_TARGETS[useSite] : site.targets[0];
-      const label = target && OPT_IN_MARKER_FORBIDDEN_TARGETS[target];
-      if (label && this.isOptInMarker(cls, true))
-        this.error(annotation.row, `オプトインを要求するアノテーションは ${label} には付けられません。`);
-    }
+    if (this.file.isLibrary) return;
+    const label = forbiddenOptInMarkerTarget(site, elements, annotation.useSiteTarget);
+    if (label && this.isOptInMarker(cls, true))
+      this.error(annotation.row, `オプトインを要求するアノテーションは ${label} には付けられません。`);
   }
 
   /**
@@ -206,8 +290,12 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.error(annotation.row, `@${annotation.name} は、ここには付けられません。`);
   }
 
-  private annotationElements(allowed: ReadonlySet<string>, annotation: Annotation, site: AnnotationSite): string[] {
-    const written = annotation.useSiteTarget ?? site.defaultUseSite;
+  private annotationElements(
+    allowed: ReadonlySet<string>,
+    useSiteTarget: Annotation['useSiteTarget'],
+    site: AnnotationSite
+  ): string[] {
+    const written = useSiteTarget ?? site.defaultUseSite;
     if (written !== undefined) return [written];
     const accepts = (siteName: string): boolean =>
       site.useSites.has(siteName) &&
@@ -712,6 +800,25 @@ const OPT_IN_MARKER_FORBIDDEN_TARGETS: Readonly<Record<string, string>> = {
   PROPERTY_GETTER: 'get',
   VALUE_PARAMETER: '引数',
 };
+
+function forbiddenOptInMarkerTarget(
+  site: AnnotationSite,
+  elements: string[],
+  useSiteTarget: Annotation['useSiteTarget']
+): string | undefined {
+  if (!useSiteTarget && site.defaultUseSite === 'field') return undefined;
+  for (const element of elements) {
+    const target = element ? USE_SITE_TARGETS[element] : site.targets[0];
+    if (target && OPT_IN_MARKER_FORBIDDEN_TARGETS[target]) return OPT_IN_MARKER_FORBIDDEN_TARGETS[target];
+  }
+  return undefined;
+}
+
+function pathExpression(path: string[], row: number): Expression {
+  let expression: Expression = { kind: 'name', name: path[0], row };
+  for (const name of path.slice(1)) expression = { kind: 'member', receiver: expression, name, row, isSafe: false };
+  return expression;
+}
 
 function isAnnotationConstant(compiled: Compiled, value: Expression): boolean {
   switch (value.kind) {

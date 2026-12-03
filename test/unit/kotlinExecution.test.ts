@@ -1790,6 +1790,20 @@ class Container`,
       site: read,
     },
     {
+      source: `${importGreeting}\n${markerAlias}\nval \`lesson plans\` = 1\n${main}`,
+      input: escaped,
+    },
+    {
+      source: `${importGreeting}\n${markerAlias}\nclass Service { val \`lesson plans\` = 1; ${read} }\n${quietMain}`,
+      input: escaped,
+      site: read,
+    },
+    {
+      source: `${importGreeting}\n${shadowedPackage}\nfun main() { val OptInMarker = 1; ${read}; println("hi") }`,
+      input: escaped,
+      site: read,
+    },
+    {
       source: `${definitions}
 class Service {
     class Outer
@@ -1801,14 +1815,30 @@ ${quietMain}`,
       input: undefined,
       site: read,
     },
+    {
+      source: `${definitions}
+class Service { val message get() = greeting() }
+fun main() { println(Service().message) }`,
+      input: undefined,
+      site: 'get()',
+      offersMarker: false,
+    },
+    {
+      source: `${definitions}
+@Target(AnnotationTarget.EXPRESSION) @Retention(AnnotationRetention.SOURCE) annotation class Note
+fun main() { println(@Note greeting()) }`,
+      input: undefined,
+      site: '@Note greeting()',
+      offersMarker: false,
+    },
   ];
-  for (const { source, input, site = main } of sources) {
+  for (const { source, input, site = main, offersMarker = true } of sources) {
     const result = executeProgram('kotlin', source, input);
     if (result.kind !== 'compileError') throw new Error('The marker must require opt-in');
     const message = result.diagnostics[0].message;
     const suggestedImports = message.match(/(import .+?) を追加/)?.[1].split(' と ');
     const suggestions = message.match(/@(?:[\w.]+|`[^`]+`)+\(.+?::class\)|@(?:[\w.]+|`[^`]+`)+/g);
-    expect(suggestions).toHaveLength(2);
+    expect(suggestions).toHaveLength(offersMarker ? 2 : 1);
     for (const annotation of suggestions ?? []) {
       const annotated = source.replace(site, `${annotation} ${site}`);
       const complete = [...(suggestedImports ?? []), annotated].join('\n');

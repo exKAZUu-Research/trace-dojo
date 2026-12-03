@@ -1,6 +1,6 @@
 // code-gauge-allow-file fileNcss -- The declaration compiler shares symbol and class-linking logic.
 import { misplacedAtomicMessage } from '../interpreter/traceAnnotations';
-import { type AnnotationSite, annotationSite } from './annotationSites';
+import { accessorAnnotationSite, type AnnotationSite, annotationSite } from './annotationSites';
 import { visibilityOfKeywords, writtenVisibility } from './ast';
 import type {
   Annotation,
@@ -597,7 +597,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const expansion = this.withOptIns(
           this.optInsOf(scope, decl.modifiers.annotations),
           () => this.resolveTypeAliasExpansion(scope, decl.type, typeParameters),
-          scope
+          { scope, site: annotationSite(['TYPEALIAS']) }
         );
         return { typeParameters, expansion };
       } finally {
@@ -1022,16 +1022,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
    */
   private validateClassAnnotations(entry: ClassEntry): void {
     const { symbol } = entry;
-    this.withOptIns(
-      this.classOptIns(symbol),
-      () =>
-        this.validateAnnotations(
-          entry.scope,
-          entry.decl.modifiers,
-          annotationSite(symbol.isAnnotation ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS'])
-        ),
-      entry.scope
-    );
+    const site = annotationSite(symbol.isAnnotation ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS']);
+    this.withOptIns(this.classOptIns(symbol), () => this.validateAnnotations(entry.scope, entry.decl.modifiers, site), {
+      scope: entry.scope,
+      site,
+    });
   }
 
   private declareSupertypes(entry: ClassEntry): void {
@@ -1039,7 +1034,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!entry.file.isLibrary) this.checkValueClassAnnotation(entry);
     symbol.optInMarkers = this.optInMarkersOf(entry.scope, entry.decl.modifiers.annotations);
     symbol.optIns = this.optInsOf(entry.scope, entry.decl.modifiers.annotations);
-    this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry), entry.scope);
+    this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry), {
+      scope: entry.scope,
+      site: annotationSite(['CLASS']),
+    });
   }
 
   private checkValueClassAnnotation({ decl, scope, symbol }: ClassEntry): void {
@@ -1172,7 +1170,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private declareMembers(entry: ClassEntry): void {
-    this.withOptIns(this.classOptIns(entry.symbol), () => this.declareMembersOpted(entry), entry.scope);
+    this.withOptIns(this.classOptIns(entry.symbol), () => this.declareMembersOpted(entry), {
+      scope: entry.scope,
+      site: annotationSite(['CLASS']),
+    });
   }
 
   private declareMembersOpted(entry: ClassEntry): void {
@@ -1563,7 +1564,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const entry = this.withOptIns(
       [...this.classOptIns(cls?.symbol), ...optIns],
       () => this.declareFunctionOpted(decl, ownerScope, cls, file),
-      ownerScope
+      { scope: ownerScope, site: annotationSite(['FUNCTION']) }
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
@@ -1818,7 +1819,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const entry = this.withOptIns(
       [...this.classOptIns(cls?.symbol), ...optIns],
       () => this.declarePropertyOpted(decl, ownerScope, cls, file),
-      ownerScope
+      { scope: ownerScope, site: annotationSite(['PROPERTY']) }
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
@@ -1905,10 +1906,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private validateAccessorAnnotations(scope: Scope, decl: PropertyDecl, seen: Set<string>): void {
-    if (decl.getter)
-      this.validateAnnotations(scope, decl.getter.modifiers, annotationSite(['PROPERTY_GETTER'], [], 'get'), seen);
+    if (decl.getter) this.validateAnnotations(scope, decl.getter.modifiers, accessorAnnotationSite('get'), seen);
     if (!decl.setter) return;
-    this.validateAnnotations(scope, decl.setter.modifiers, annotationSite(['PROPERTY_SETTER'], [], 'set'), seen);
+    this.validateAnnotations(scope, decl.setter.modifiers, accessorAnnotationSite('set'), seen);
     this.checkAnnotationAfterHeaders(
       scope,
       decl.setter.parameterAnnotations,
@@ -2330,7 +2330,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.withOptIns(
       [...this.classOptIns(owner), ...member.optIns],
       () => this.requireOptIn(markers, member.name, member.row),
-      this.entryOfClass.get(owner)?.scope
+      {
+        scope: this.entryOfClass.get(owner)?.scope,
+        site: annotationSite([member.kind === 'function' ? 'FUNCTION' : 'PROPERTY']),
+      }
     );
   }
 

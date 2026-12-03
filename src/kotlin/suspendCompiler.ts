@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
+import { annotationSite } from './annotationSites';
 import type { Block, Expression, ForStatement, FunctionDecl, LambdaExpression, PropertyDecl, Statement } from './ast';
 import { restartTailCall } from './bodyCompiler';
 import {
@@ -404,7 +405,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.withOptIns(
           this.optInsOf(scope, statement.modifiers.annotations),
           () => this.compileSuspendProperty(scope, context, statement),
-          scope
+          { scope, site: annotationSite(['LOCAL_VARIABLE']) }
         );
       }
       case 'assignment': {

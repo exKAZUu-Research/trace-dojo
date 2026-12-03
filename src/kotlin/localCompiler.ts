@@ -911,7 +911,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return this.withOptIns(
       this.optInsOf(scope, annotations),
       () => this.compileLocalFunctionOpted(scope, context, decl, symbol),
-      scope
+      { scope, site: annotationSite(['FUNCTION']) }
     );
   }
 

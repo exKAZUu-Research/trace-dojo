@@ -1,4 +1,4 @@
-import { annotationSite } from './annotationSites';
+import { accessorAnnotationSite, type AnnotationSite, annotationSite } from './annotationSites';
 // code-gauge-allow-file fileNcss -- the compiler of one area of Kotlin, whose parts call each other closely.
 import type { Expression, ParameterDecl, PropertyDecl, SecondaryConstructorDecl, Statement } from './ast';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
@@ -227,8 +227,14 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const local = entry.cls && this.localClasses.get(entry.cls.symbol);
     const deferOptIns = this.optInChecksDeferred && local?.context.isProbe === true;
     const optIns = [...this.classOptIns(entry.cls?.symbol), ...entry.symbol.optIns, ...(local?.optIns ?? [])];
+    const site =
+      entry.kind === 'function'
+        ? annotationSite(['FUNCTION'])
+        : this.propertyAnnotationSite(entry.decl, this.hasBackingField(entry.decl, entry.symbol));
     try {
-      return this.withOptInChecksDeferred(deferOptIns, () => this.withOptInScope(optIns, compile, entry.scope.parent));
+      return this.withOptInChecksDeferred(deferOptIns, () =>
+        this.withOptInScope(optIns, compile, { scope: entry.scope.parent, site })
+      );
     } catch (error) {
       entry.state = 'pending';
       throw error;
@@ -564,11 +570,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   }
 
   private withAccessorOptIns<T>(entry: PropertyEntry, kind: 'get' | 'set', compile: () => T): T {
-    return this.withOptIns(
-      this.optInsOf(entry.scope, this.accessorAnnotations(entry.decl, kind)),
-      compile,
-      entry.scope
-    );
+    return this.withOptIns(this.optInsOf(entry.scope, this.accessorAnnotations(entry.decl, kind)), compile, {
+      scope: entry.scope,
+      site: accessorAnnotationSite(kind),
+    });
   }
 
   private preparePropertyInitializer(entry: PropertyEntry, initializer: Expression): void {
@@ -729,6 +734,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   private validatePropertyAnnotationSite(entry: PropertyEntry, hasBackingField: boolean): void {
     const { decl, scope } = entry;
     if (entry.file.isLibrary || decl.modifiers.annotations.length === 0) return;
+    const site = this.propertyAnnotationSite(decl, hasBackingField);
+    this.validateAnnotations(scope.parent ?? scope, decl.modifiers, site, entry.annotationKeys);
+  }
+
+  private propertyAnnotationSite(decl: PropertyDecl, hasBackingField: boolean): AnnotationSite {
     const site = annotationSite(hasBackingField ? ['PROPERTY', 'FIELD'] : ['PROPERTY'], [
       'property',
       'get',
@@ -739,7 +749,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     ]);
     if (!hasBackingField) site.unavailableUseSites = new Set(['field']);
     site.mutableProperty = decl.isVar;
-    this.validateAnnotations(scope.parent ?? scope, decl.modifiers, site, entry.annotationKeys);
+    return site;
   }
 
   private bindGlobal(entry: PropertyEntry): void {
@@ -982,7 +992,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   // Classes' initializers.
 
   private compileClassInitializer(entry: ClassEntry): void {
-    this.withOptIns(this.classOptIns(entry.symbol), () => this.compileClassInitializerOpted(entry), entry.scope);
+    this.withOptIns(this.classOptIns(entry.symbol), () => this.compileClassInitializerOpted(entry), {
+      scope: entry.scope,
+      site: annotationSite(['CLASS']),
+    });
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.

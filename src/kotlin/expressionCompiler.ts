@@ -1049,12 +1049,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   /** What a simple name names as a qualifier: a class or a package, unless a value of that name hides it. */
   private nameQualifier(scope: Scope, name: string, row: number): Qualifier | undefined {
-    if (this.findVariable(scope, name)) return undefined;
-    for (const receiver of this.receiversOf(scope)) {
-      if (this.findProperty(this.receiverTypeOf(receiver), name, row)) return undefined;
-    }
-    if (this.findStaticMember(scope, name, row)) return undefined;
-    if (this.topLevelProperties(name).length > 0) return undefined;
+    if (this.qualifierHasValue(scope, name, row)) return undefined;
     const binding = this.findClassBinding(scope, name);
     if (binding) {
       const qualifier = this.classQualifier(scope, binding, row);
@@ -1066,6 +1061,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (packageScope || this.packagePrefixes.has(name) || name === 'java' || name === 'javax')
       return { kind: 'package', path: name, scope: packageScope };
     return undefined;
+  }
+
+  protected qualifierHasValue(scope: Scope, name: string, row: number): boolean {
+    if (this.findVariable(scope, name)) return true;
+    for (const receiver of this.receiversOf(scope)) {
+      if (this.findProperty(this.receiverTypeOf(receiver), name, row)) return true;
+    }
+    return this.findStaticMember(scope, name, row) !== undefined || this.topLevelProperties(name).length > 0;
   }
 
   private classQualifier(scope: Scope, binding: ClassBinding, row: number): ClassQualifier {

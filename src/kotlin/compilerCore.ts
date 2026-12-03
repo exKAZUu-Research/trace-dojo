@@ -1,5 +1,5 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
-import { type AnnotationSite, annotationSite } from './annotationSites';
+import { type AnnotationSite, annotationSite, type OptInSite } from './annotationSites';
 import type {
   Annotation,
   Expression,
@@ -24,12 +24,7 @@ import {
   Scope,
   typeMismatchMessage,
 } from './compilerBase';
-import {
-  sourceIdentifierPath,
-  unavailableFunction,
-  unavailableJavaFeature,
-  unavailableMessage,
-} from './convertSupport';
+import { unavailableFunction, unavailableJavaFeature, unavailableMessage } from './convertSupport';
 import { keyOf } from './flowKeys';
 import { assignedNames } from './flowWrites';
 import { isJavaTypeAlias, knownLibraryDeclaration } from './libraryApi';
@@ -223,18 +218,19 @@ export abstract class CompilerCore {
 
   /** The opt-in markers the code being compiled is opted in to. */
   protected currentOptIns: ReadonlySet<ClassSymbol> = new Set();
-  private optInSite: Scope | undefined;
+  private optInSite: OptInSite | undefined;
   protected optInChecksDeferred = false;
 
   protected withExpressionAnnotations<T>(scope: Scope, annotations: Annotation[], run: () => T): T {
     const optIns = this.optInsOf(scope, annotations);
+    const site = annotationSite(['EXPRESSION']);
     return this.withOptIns(
       optIns,
       () => {
-        if (!this.file.isLibrary) this.checkAnnotations(scope, annotations, annotationSite(['EXPRESSION']));
+        if (!this.file.isLibrary) this.checkAnnotations(scope, annotations, site);
         return run();
       },
-      scope
+      { scope, site }
     );
   }
 
@@ -242,7 +238,7 @@ export abstract class CompilerCore {
     return this.withOptInScope([...this.currentOptIns, ...added], run, site);
   }
 
-  protected withOptInScope<T>(markers: Iterable<ClassSymbol>, run: () => T, site: Scope | undefined): T {
+  protected withOptInScope<T>(markers: Iterable<ClassSymbol>, run: () => T, site: OptInSite | undefined): T {
     const saved = this.currentOptIns;
     const savedSite = this.optInSite;
     this.currentOptIns = new Set(markers);
@@ -262,77 +258,20 @@ export abstract class CompilerCore {
     return optIns;
   }
 
-  /** Rejects a use of a declaration that an opt-in marker marks, in code that is not opted in to the marker. */
   protected requireOptIn(markers: readonly ClassSymbol[], name: string, row: number): void {
     if (this.file.isLibrary || this.optInChecksDeferred) return;
-    for (const marker of markers) {
-      if (this.currentOptIns.has(marker)) continue;
-      const path = marker.kotlinName.split('.');
-      const visible = this.visibleMarkerPath(marker, path);
-      const markerName = visible ? sourceIdentifierPath(visible) : this.optInImportAlias('OptInMarker');
-      const optIn = this.optInAnnotationName();
-      const imports = [
-        visible ? undefined : `import ${sourceIdentifierPath(path)} as ${markerName}`,
-        optIn.import,
-      ].filter((line) => line !== undefined);
-      const addImports = imports.length > 0 ? `${imports.join(' と ')} を追加して、` : '';
-      this.error(
-        row,
-        `${name} を使うには、${addImports}@${optIn.name}(${markerName}::class) か @${markerName} が必要です。`
-      );
-    }
+    const marker = markers.find((candidate) => !this.currentOptIns.has(candidate));
+    if (!marker) return;
+    const message = this.withOptInChecksDeferred(true, () => this.optInDiagnostic(marker, name, row, this.optInSite));
+    this.error(row, message);
   }
 
-  private visibleMarkerPath(marker: ClassSymbol, path: string[]): string[] | undefined {
-    const scope = this.optInSite;
-    const root = this.findClassifier(scope, path[0])?.symbol;
-    const qualified = root
-      ? this.classUnder(root instanceof TypeAliasSymbol ? undefined : root, path.slice(1))
-      : this.findQualifiedClass(path);
-    if (qualified === marker && (path.length > 1 || !this.findTypeParameter(scope, path[0]))) return path;
-    const nested: string[] = [];
-    for (let cls: ClassSymbol | undefined = marker; cls; cls = cls.outer) {
-      if (this.isVisibleMarkerRoot(cls.name, cls, nested)) return [cls.name, ...nested];
-      for (const [name, { symbol }] of this.file.importedClassifiers) {
-        if (symbol === cls && this.isVisibleMarkerRoot(name, cls, nested)) return [name, ...nested];
-      }
-      nested.unshift(cls.name);
-    }
-    return undefined;
-  }
-
-  private isVisibleMarkerRoot(name: string, cls: ClassSymbol, nested: string[]): boolean {
-    return (
-      this.findClassifier(this.optInSite, name)?.symbol === cls &&
-      (nested.length > 0 || !this.findTypeParameter(this.optInSite, name))
-    );
-  }
-
-  private optInAnnotationName(): { name: string; import?: string } {
-    const canonical = ['kotlin', 'OptIn'];
-    const builtin = this.findQualifiedClass(canonical);
-    const paths = [[canonical[1]], canonical];
-    for (const [name, { symbol }] of this.file.importedClassifiers) {
-      if (symbol === builtin) paths.push([name]);
-    }
-    const visible = paths.find((path) => this.findScopedClass(this.optInSite, path) === builtin);
-    if (visible) return { name: sourceIdentifierPath(visible) };
-    const alias = this.optInImportAlias('OptInAnnotation');
-    return { name: alias, import: `import ${sourceIdentifierPath(canonical)} as ${alias}` };
-  }
-
-  private optInImportAlias(base: string): string {
-    let alias = base;
-    for (
-      let index = 2;
-      this.file.importedClassifiers.has(alias) ||
-      this.findClassifier(this.optInSite, alias) ||
-      this.findTypeParameter(this.optInSite, alias);
-      index++
-    )
-      alias = `${base}${index}`;
-    return alias;
-  }
+  protected abstract optInDiagnostic(
+    marker: ClassSymbol,
+    name: string,
+    row: number,
+    site: OptInSite | undefined
+  ): string;
 
   protected requireClassifierOptIn(cls: ClassSymbol, row: number, contract = this.commonContractOf(cls)): void {
     for (let owner: ClassSymbol | undefined = cls; owner; owner = owner.outer) {

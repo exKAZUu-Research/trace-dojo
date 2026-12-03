@@ -273,7 +273,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return this.withOptIns(
       this.optInsOf(scope, statement.modifiers.annotations),
       () => this.compileLocalPropertyOpted(scope, context, statement),
-      scope
+      { scope, site: annotationSite(['LOCAL_VARIABLE']) }
     );
   }
 
