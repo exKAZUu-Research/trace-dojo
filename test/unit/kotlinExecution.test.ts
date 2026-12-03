@@ -15,6 +15,8 @@ fun main() { println(B().f()) }`;
   for (const qualifier of ['A<Int>', 'A<*>']) {
     expect(executeProgram('kotlin', source.replace('QUALIFIER', qualifier))).toMatchObject({ kind: 'compileError' });
   }
+  const safeCall = source.replace('super<QUALIFIER>.', 'super<A>?.');
+  expect(executeProgram('kotlin', safeCall)).toMatchObject({ kind: 'compileError' });
 });
 
 test('retains explicit and implicit call labels for parenthesized Kotlin lambda arguments', () => {

@@ -1286,6 +1286,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     if (callee.kind === 'member') {
       if (callee.receiver.kind === 'super') {
+        if (callee.isSafe) this.error(row, 'super には ?. を使えません。');
         return this.compileSuperCall(
           scope,
           context,
