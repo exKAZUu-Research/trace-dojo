@@ -696,7 +696,7 @@ operator fun <T> Sequence<T>.contains(element: T): Boolean = indexOf(element) >=
 fun <T> Sequence<T>.indexOf(element: T): Int {
     var index = 0
     for (item in this) {
-        if (item == element) return index
+        if (element == item) return index
         index++
     }
     return -1

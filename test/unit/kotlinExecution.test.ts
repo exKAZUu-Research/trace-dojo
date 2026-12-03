@@ -470,6 +470,19 @@ test('shares the Kotlin empty sequence across factories and known-empty slices',
   });
 });
 
+test('uses the searched value as the receiver of Kotlin sequence equality', () => {
+  const source = `class Match {
+    override fun equals(other: Any?) = other == 42
+    override fun hashCode() = 42
+}
+fun main() {
+    val values = sequenceOf<Any>(42)
+    println(values.indexOf(Match()))
+    println(Match() in values)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\ntrue\n' });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()
