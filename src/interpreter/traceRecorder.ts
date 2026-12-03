@@ -26,6 +26,7 @@ export interface TracedFrame {
 export interface FrameReader<F extends TracedFrame> {
   isAtomic(frame: F): boolean;
   hidesCallRow?(frame: F): boolean;
+  currentFrame?(frames: readonly F[]): F | undefined;
   variablesOf(frame: F): TraceVariables;
   stateVariables?(variables: TraceVariables): Record<string, unknown>;
   ignoreStateVariable?: IgnoreStateVariable;
@@ -123,7 +124,7 @@ export class TraceRecorder<F extends TracedFrame> implements StepRecorder {
     if (frames.some((frame) => this.frames.isAtomic(frame))) return false;
     if (this.traceItems.length >= MAX_TRACE_ITEMS) throw new ExecutionLimitError('trace');
     this.runtime.collectGarbage();
-    const current = frames.at(-1) as F;
+    const current = (this.frames.currentFrame?.(frames) ?? frames.at(-1)) as F;
     const variables = this.frames.variablesOf(current);
     const item: TraceItem = {
       line: row + 1,
@@ -153,7 +154,7 @@ export class TraceRecorder<F extends TracedFrame> implements StepRecorder {
     this.runtime.collectGarbage();
     const last = this.traceItems.at(-1) as TraceItem;
     const { frames, world } = this.runtime;
-    const frame = frames.at(-1) as F;
+    const frame = (this.frames.currentFrame?.(frames) ?? frames.at(-1)) as F;
     const shownVars = this.varsAtLastStep.get(frame);
     return (
       last.board === world.boardText() &&

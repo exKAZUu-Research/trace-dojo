@@ -15,6 +15,7 @@ import { type FunctionEntry } from './declarationCompiler';
 import { instanceOf, returnRepr } from './dispatch';
 import { LocalCompiler } from './localCompiler';
 import {
+  currentUserFrame,
   type Frame,
   KotlinThrow,
   LoopSignal,
@@ -380,7 +381,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         // A statement whose value never comes, as a call of an inline function whose lambda returns, ends the code.
         if (isNothing(resolved(value.type))) this.flow.isDead = true;
         const traceRow = this.recordsStepOf(statement.expression) ? statement.row : undefined;
-        return this.withSuspendStep(traceRow, value.isCall === true || value.isCreation === true, value.gen);
+        return this.withSuspendStep(traceRow, value.isCall === true || value.isCreation === true, value.gen, true);
       }
       case 'property': {
         return this.withOptIns(this.optInsOf(scope, statement.modifiers.annotations), () =>
@@ -460,11 +461,12 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return this.withSuspendStep(name.startsWith('\0') ? undefined : row, value.isCreation === true, run);
   }
 
-  private withSuspendStep(row: number | undefined, onlyCalls: boolean, run: Gen): Gen {
+  private withSuspendStep(row: number | undefined, onlyCalls: boolean, run: Gen, recordsSuspensions = false): Gen {
     const traceRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
     return function* (frame) {
       frame.runtime.spend();
       const { steps } = frame.runtime;
+      if (recordsSuspensions && traceRow !== undefined) return yield* traceSuspensions(frame, traceRow, onlyCalls, run);
       const mark = steps.statementMark();
       const result = yield* run(frame);
       if (traceRow !== undefined) steps.completeStatement(traceRow, onlyCalls, mark);
@@ -1448,6 +1450,31 @@ function restartSuspendTailCalls(run: Gen, hiddenEnd: number): Gen {
 }
 
 /** Fills the defaults of the arguments a call leaves out before a function's body runs. */
+function* traceSuspensions(frame: Frame, row: number, onlyCalls: boolean, run: Gen): Suspension {
+  const { runtime } = frame;
+  const { steps } = runtime;
+  const mark = steps.statementMark();
+  const statement = run(frame);
+  let progress = statement.next();
+  let showedSuspension = false;
+  try {
+    while (!progress.done) {
+      const value = progress.value;
+      if (currentUserFrame(runtime.frames) === frame) {
+        runtime.withNativeRoots([value], () => steps.step(row));
+        showedSuspension = true;
+      }
+      yield value;
+      progress = statement.next();
+    }
+    if (showedSuspension) steps.stepBinding(row, false);
+    else steps.completeStatement(row, onlyCalls, mark);
+    return progress.value;
+  } finally {
+    if (!progress.done) statement.return(UNIT);
+  }
+}
+
 function withDefaults(defaults: (Eval | undefined)[], gen: Gen): Gen {
   return function* (frame) {
     for (const [index, evaluate] of defaults.entries()) {

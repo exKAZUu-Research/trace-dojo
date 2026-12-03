@@ -549,6 +549,31 @@ suspend fun main() {
   ]);
 });
 
+test('traces Kotlin sequence yields as their elements reach the consumer', () => {
+  const program = `fun main() {
+    val values = sequence {
+        val local = 10
+        yieldAll(listOf(local, local + 1))
+        yield(local + 2)
+    }.iterator()
+    println(values.next())
+    println(values.next())
+    println(values.next())
+    println(values.hasNext())
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('10\n11\n12\nfalse\n');
+  expect(trace.traceItems.map(({ line, vars }) => [line, vars.local])).toEqual([
+    [0, undefined],
+    [2, undefined],
+    [3, 10],
+    [4, 10],
+    [8, undefined],
+    [5, 10],
+    [10, undefined],
+  ]);
+});
+
 test('shows the active elements of an overlapping sequence window in logical order', () => {
   const source = `fun inspect(window: List<Int>): Int {
     val first = window[0]

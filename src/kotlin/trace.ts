@@ -11,7 +11,7 @@ import { charToString } from './format';
 import { compileKotlinSource, getLibrary, libraryExceptions } from './library';
 import { traceShapeOf } from './natives/registry';
 import { UNSIGNED_ARRAYS } from './prelude/arrays';
-import { type Frame, Runtime, UNASSIGNED } from './runtime';
+import { currentUserFrame, type Frame, Runtime, UNASSIGNED } from './runtime';
 import type { ClassSymbol, PropertySymbol } from './symbols';
 import { type KType, resolved } from './types';
 import { Boxed, Cell, indexedItems, KObject, type PrimitiveKind, type Value } from './values';
@@ -25,6 +25,7 @@ export function traceKotlinProgram(program: string, trace: TraceOptions, input?:
   const snapshotter = new Snapshotter(runtime, compiled);
   return recordTrace(runtime, {
     isAtomic: (frame) => frame.info.isAtomic,
+    currentFrame: currentUserFrame,
     variablesOf: (frame) => snapshotter.variablesOf(frame, true),
     run: (keepFinalVars) =>
       runProgram(runtime, compiled, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false).vars)),

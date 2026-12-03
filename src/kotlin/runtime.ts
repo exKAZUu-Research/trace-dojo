@@ -69,6 +69,10 @@ export type Suspension = Generator<Value, Value, undefined>;
 
 export type SuspendInvoker = (caller: Frame, receiver: Value, args: Value[], callRow: number | undefined) => Suspension;
 
+export function currentUserFrame(frames: readonly Frame[]): Frame | undefined {
+  return frames.findLast(({ info }) => !info.isLibrary);
+}
+
 /**
  * A call of a suspend function or suspend function value whose arguments are evaluated, which the coroutine running
  * the caller performs, as only it can suspend.
