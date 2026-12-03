@@ -45,6 +45,7 @@ import {
   checkByteWrite,
   CONST_CHAR_PTR,
   constRef,
+  decodeUtf8,
   native,
   nativeConstructor,
   readCString,
@@ -189,12 +190,6 @@ class StringBuffer extends Store {
     if (index === this.owner.length && value === 0) return;
     this.owner.set(index, value);
   }
-}
-
-export function decodeUtf8(bytes: string): string {
-  // oxlint-disable-next-line no-control-regex -- ASCII text decodes to itself.
-  if (/^[\u0000-\u007F]*$/.test(bytes)) return bytes;
-  return new TextDecoder().decode(byteArray(bytes));
 }
 
 const NPOS = 0xff_ff_ff_ff_ff_ff_ff_ffn;

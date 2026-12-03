@@ -1,5 +1,4 @@
 import { FileSystemError } from '../../interpreter/programIo';
-import { byteArray } from '../bytes';
 import type { ConceptInfo } from '../concepts';
 import { coroutineFunctions } from '../coroutines';
 import { CppRuntimeError, ProgramAbort, ProgramExit, unsupportedMessage } from '../errors';
@@ -69,7 +68,7 @@ import { mathFunctions } from './math';
 import { randomEngines } from './random';
 import { iteratorElement } from './sequences';
 import { stringClass, stringFunctions } from './string';
-import { asNumber, CONST_CHAR_PTR, generic, native, readCString } from './support';
+import { asNumber, CONST_CHAR_PTR, cStringText, generic, native } from './support';
 import { turtleClass } from './turtle';
 import { hashFunctions } from './unordered';
 import { FUNCTOR_NAMES } from './utility';
@@ -181,7 +180,7 @@ export class Library {
   private readonly files = new Map<'stdin' | 'stdout' | 'stderr', Box>();
   private readonly removeFile = native('remove', [CONST_CHAR_PTR], INT, ([path], { frame }) => {
     try {
-      frame.runtime.io.files.remove(new TextDecoder().decode(byteArray(readCString(path as Ptr, frame.runtime))));
+      frame.runtime.io.files.remove(cStringText(path as Ptr, frame.runtime));
       return 0;
     } catch (error) {
       if (error instanceof FileSystemError) return -1;
@@ -518,7 +517,7 @@ export class Library {
     this.addFunctions(bitCastFunctions(), this.stdNames);
     // The library's C++ source rejects what it leaves out with this, which the program cannot catch as an exception.
     const unsupported = native('__builtin_unsupported', [CONST_CHAR_PTR], VOID, ([feature], { frame }) => {
-      const text = new TextDecoder().decode(byteArray(readCString(feature as Ptr, frame.runtime)));
+      const text = cStringText(feature as Ptr, frame.runtime);
       throw new CppRuntimeError('custom', unsupportedMessage(text));
     });
     this.addFunctions(new Map([['__builtin_unsupported', [unsupported]]]), this.stdNames);

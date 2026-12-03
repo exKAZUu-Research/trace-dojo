@@ -28,6 +28,7 @@ import {
   checkByteWrite,
   CONST_CHAR_PTR,
   type CStringReadObserver,
+  cStringText,
   native,
   readCString,
   rejectOverlappingBytes,
@@ -546,7 +547,7 @@ function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, str
 
 /** A C string the program wrote in UTF-8 bytes, such as a file's path. */
 function textOf(pointer: unknown, frame: Frame): string {
-  return new TextDecoder().decode(byteArray(readCString(pointer as Ptr, frame.runtime)));
+  return cStringText(pointer as Ptr, frame.runtime);
 }
 
 /** The stream of a file `fopen` opened. */
