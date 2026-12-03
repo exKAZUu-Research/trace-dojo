@@ -410,6 +410,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       },
       function: (declaration, symbol, scope) => {
         const { keywords } = declaration.modifiers;
+        const contract = enclosing(scope);
+        const inheritsModifier = (modifier: 'isOperator' | 'isInfix'): boolean =>
+          keywords.has('override') && this.inheritsCommonModifier(symbol, contract, modifier);
         this.validateAnnotations(
           scope,
           declaration.modifiers,
@@ -426,10 +429,14 @@ export abstract class DeclarationCompiler extends StatementCompiler {
             extensionReceiver: receiverType(scope, declaration.receiver),
             visibility: visibilityOfKeywords(keywords),
             isOpen: keywords.has('open') || keywords.has('abstract') || symbol.owner?.isInterface === true,
-            isOperator: keywords.has('operator'),
-            isInfix: keywords.has('infix'),
+            get isOperator() {
+              return keywords.has('operator') || inheritsModifier('isOperator');
+            },
+            get isInfix() {
+              return keywords.has('infix') || inheritsModifier('isInfix');
+            },
           },
-          enclosing(scope)
+          contract
         );
       },
       property: (declaration, symbol, scope) => {
@@ -483,6 +490,21 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         }
       },
     };
+  }
+
+  private inheritsCommonModifier(
+    member: FunctionSymbol,
+    contract: CommonClassContract | undefined,
+    modifier: 'isOperator' | 'isInfix'
+  ): boolean {
+    const parents = contract?.supertypes;
+    if (!parents?.length || member.overridden.length === 0) return false;
+    const implementations = new Set([...overriddenMembers(member)].map((base) => this.implementationMemberOf(base)));
+    return parents.some((parent) =>
+      this.membersOf<FunctionSymbol>(parent, member.name, 'function').some(
+        ({ symbol }) => implementations.has(this.implementationMemberOf(symbol)) && symbol[modifier]
+      )
+    );
   }
 
   private expectedAliasParameters(type: ClassType): Substitution {
@@ -2369,7 +2391,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private checkJvmSignatures(members: MemberSymbol[], inherited = new Map<string, MemberSymbol[]>()): void {
     const declared = new Set<string>();
     for (const member of members) {
-      const overridden = overriddenMembers(member);
+      const overridden = new Set([...overriddenMembers(member)].map((base) => this.implementationMemberOf(base)));
       const signatures = new Set([
         ...this.jvmSignaturesOf(member),
         ...[...overridden].flatMap((base) => this.jvmSignaturesOf(base)),

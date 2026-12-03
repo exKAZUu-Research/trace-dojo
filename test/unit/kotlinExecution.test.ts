@@ -1205,6 +1205,29 @@ expect class Child : Base { override ${modifier} fun ${name}(n: Int): Int }`;
   ).toMatchObject({ kind: 'compileError' });
 });
 
+test.each([
+  ['operator', 'plus', 'x + 3'],
+  ['infix', 'add', 'x add 3'],
+])('inherits %s modifiers through Kotlin common override chains', (modifier, name, call) => {
+  const common = `open class Base { open ${modifier} fun ${name}(n: Int): Int = n }
+open class Middle : Base() { override fun ${name}(n: Int): Int = n }
+expect class C : Middle { override fun ${name}(n: Int): Int }
+fun use(x: C) = ${call}`;
+  const jvm = `actual class C : Middle() { actual override fun ${name}(n: Int): Int = n + 1 }
+fun main() { println(use(C())) }`;
+  expect(executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } })).toMatchObject({
+    kind: 'executed',
+    stdout: '4\n',
+  });
+  const commonWithoutModifier = common.replace(`open ${modifier} fun`, 'open fun');
+  const jvmWithModifier = jvm.replace('actual override fun', `actual override ${modifier} fun`);
+  expect(
+    executeProgram('kotlin', jvmWithModifier, { kotlinSources: { common: [commonWithoutModifier] } })
+  ).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('applies Kotlin enum entry annotation effects in the declaration source set', () => {
   const expected = `@RequiresOptIn annotation class Experimental
 expect enum class Legacy {
