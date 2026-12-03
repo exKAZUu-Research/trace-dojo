@@ -224,13 +224,7 @@ function suspendContextOf(context: FunctionContext): FunctionContext | undefined
 
 /** Whether a context may call suspend functions: a suspend function's or lambda's, or an inline lambda inside one. */
 export function allowsSuspendCalls(context: FunctionContext): boolean {
-  for (let current: FunctionContext | undefined = context; current; current = current.parent) {
-    if (current.isSuspend) return true;
-    // A probe compiles code only to learn its types, in the place of the code it stands for.
-    if (current.isProbeRoot) continue;
-    if (!current.isLambda || !current.inlineLambda) return false;
-  }
-  return false;
+  return suspendContextOf(context) !== undefined;
 }
 
 /**
