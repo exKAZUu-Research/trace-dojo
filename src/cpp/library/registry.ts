@@ -695,10 +695,10 @@ const MANIPULATORS: Record<string, (stream: StreamValue, frame: Frame) => void> 
   noskipws: (stream) => (stream.flags &= ~FLAGS.skipws),
 };
 
-/** The library's class templates whose deduction guides take the elements of an initializer list. */
 /** The containers with a `(size_type n, const T& value)` constructor. */
 const COUNTED_CONTAINERS = new Set(['vector', 'deque', 'list', 'forward_list']);
 
+/** The library's class templates whose deduction guides take the elements of an initializer list. */
 const DEDUCIBLE_CONTAINERS = new Set([
   'vector',
   'deque',
