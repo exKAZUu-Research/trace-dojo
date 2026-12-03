@@ -3417,6 +3417,18 @@ test('lets a public Kotlin inline function use an internal PublishedApi declarat
 inline fun result(): Int = detail()
 fun main() { println(result()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  for (const declaration of [
+    '@PublishedApi fun label() = "sample"',
+    '@PublishedApi private val label = "sample"',
+    'internal class Box @PublishedApi constructor()',
+    '@get:PublishedApi internal val label = "sample"',
+  ]) {
+    expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+  }
+  const custom = `annotation class PublishedApi
+@PublishedApi fun label() = "sample"
+fun main() { println(label()) }`;
+  expect(executeProgram('kotlin', custom)).toMatchObject({ kind: 'executed', stdout: 'sample\n' });
 });
 
 test.each([

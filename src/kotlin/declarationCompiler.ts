@@ -530,6 +530,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   private validateExpectedClassAnnotations(scope: Scope, declaration: ClassDecl, contract: CommonClassContract): void {
     const { modifiers } = declaration;
+    this.publishedApi(scope, modifiers, visibilityOfKeywords(modifiers.keywords));
     this.validateAnnotations(
       scope,
       modifiers,
@@ -551,9 +552,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): Pick<FunctionSymbol, 'deprecation' | 'optInMarkers' | 'isPublishedApi'> {
     return {
       ...this.declarationAnnotationEffects(scope, modifiers),
-      isPublishedApi:
-        modifiers.keywords.has('internal') &&
-        this.builtinAnnotation(scope, modifiers.annotations, 'kotlin.PublishedApi') !== undefined,
+      isPublishedApi: this.publishedApi(scope, modifiers, visibilityOfKeywords(modifiers.keywords)),
     };
   }
 
@@ -1915,9 +1914,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): void {
     symbol.deprecation = this.deprecationLevel(scope, modifiers);
     this.recordDeclaration(symbol, modifiers);
-    symbol.isPublishedApi =
-      symbol.visibility === 'internal' &&
-      this.builtinAnnotation(scope, modifiers.annotations, 'kotlin.PublishedApi') !== undefined;
+    symbol.isPublishedApi = this.publishedApi(scope, modifiers, symbol.visibility);
+  }
+
+  protected publishedApi(scope: Scope, modifiers: Modifiers, visibility: Visibility | 'local'): boolean {
+    const annotation = this.builtinAnnotation(scope, modifiers.annotations, 'kotlin.PublishedApi');
+    if (!annotation) return false;
+    if (visibility !== 'internal' && !this.file.isLibrary)
+      this.error(annotation.row, '@PublishedApi は internal の宣言にだけ付けられます。');
+    return visibility === 'internal';
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Interacting property modifiers are checked in one place.

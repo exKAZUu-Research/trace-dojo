@@ -906,6 +906,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       this.error(decl.row, 'expect・actual 修飾子はローカル関数には書けません。');
     this.checkJvmStaticPlacement(scope, decl.modifiers.annotations, undefined);
     this.validateAnnotations(scope, decl.modifiers, annotationSite(['FUNCTION'], decl.receiver ? ['receiver'] : []));
+    this.publishedApi(scope, decl.modifiers, 'local');
     this.rejectLocalModifiers(decl.modifiers.keywords, decl.row, 'ローカル関数');
     // kotlinc does not inline functions declared in function bodies, though it does their classes' members.
     if (decl.modifiers.keywords.has('inline')) this.error(decl.row, 'ローカル関数には inline 修飾子を付けられません。');
