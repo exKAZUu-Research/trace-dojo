@@ -661,6 +661,40 @@ fun main() {
   expect(movedTrace.traceItems.filter(({ line }) => line === 8).map(({ turtles }) => turtles[0]?.y)).toEqual([2, 4]);
 });
 
+test('attributes atomic consumer movement after a Kotlin suspend helper yields', () => {
+  const program = `val turtle = Turtle(2, 2)
+fun transform(value: Int): Int { // atomic
+    turtle.forward()
+    return value * 2
+}
+suspend fun SequenceScope<Int>.emitAgain() {
+    yield(2)
+}
+fun main() {
+    val items = sequence {
+        yield(1).also { emitAgain() }
+    }
+    println(items.map(::transform).toList())
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('[2, 4]\n');
+  expect(trace.traceItems.map(({ line, turtles }) => [line, turtles[0]?.y])).toEqual([
+    [0, undefined],
+    [1, 2],
+    [10, 2],
+    [11, 2],
+    [7, 3],
+    [13, 4],
+  ]);
+
+  const withStore = program.replace(
+    'yield(1).also { emitAgain() }',
+    'var count = 0\n        emitAgain() == count++.let { Unit }'
+  );
+  const stored = traceProgram('kotlin', withStore, withStore);
+  expect(stored.traceItems.find(({ vars }) => vars.count === 1)?.line).toBe(12);
+});
+
 test('shows the active elements of an overlapping sequence window in logical order', () => {
   const source = `fun inspect(window: List<Int>): Int {
     val first = window[0]

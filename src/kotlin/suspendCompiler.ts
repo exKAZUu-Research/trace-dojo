@@ -68,13 +68,9 @@ function* settle(frame: Frame, value: Value, traceRow: number | undefined): Susp
         runtime.withNativeRoots([yielded], () => steps.step(traceRow));
       }
       const recordedSuspension = steps.statementMark() !== mark;
-      if (recordedSuspension) {
-        frame.tracedSuspensions++;
-        frame.resumedTraceState = undefined;
-      }
       yield yielded;
       if (recordedSuspension && steps.recorder)
-        frame.resumedTraceState = { mark: steps.statementMark(), isCurrent: steps.recorder.captureState() };
+        runtime.resumedTraceState = { mark: steps.statementMark(), isCurrent: steps.recorder.captureState() };
       progress = invocation.next();
     }
     return progress.value;
@@ -489,15 +485,15 @@ export abstract class SuspendCompiler extends LocalCompiler {
   private withSuspendStep(row: number | undefined, onlyCalls: boolean, run: Gen, isExpressionStatement = false): Gen {
     const traceRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
     return function* (frame) {
-      frame.runtime.spend();
-      const { steps } = frame.runtime;
+      const { runtime } = frame;
+      runtime.spend();
+      const { steps, resumedTraceState } = runtime;
       const mark = steps.statementMark();
-      const tracedSuspensions = frame.tracedSuspensions;
       const result = yield* run(frame);
       if (traceRow !== undefined) {
-        const showedSuspension = isExpressionStatement && frame.tracedSuspensions !== tracedSuspensions;
-        const resumed = showedSuspension ? frame.resumedTraceState : undefined;
-        const showsState = resumed?.mark === steps.statementMark() ? resumed.isCurrent : undefined;
+        const resumed = isExpressionStatement ? runtime.resumedTraceState : undefined;
+        const showedSuspension = resumed !== undefined && resumed !== resumedTraceState;
+        const showsState = showedSuspension && resumed.mark === steps.statementMark() ? resumed.isCurrent : undefined;
         steps.completeStatement(traceRow, onlyCalls || showedSuspension, mark, showsState);
       }
       return result;

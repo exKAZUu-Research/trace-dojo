@@ -158,11 +158,14 @@ export class TraceRecorder<F extends TracedFrame> implements StepRecorder {
   }
 
   captureState(): () => boolean {
-    const { world } = this.runtime;
-    const frame = this.currentFrame();
+    const { frames, world } = this.runtime;
     const expected = { board: world.boardText(), turtles: world.turtleTraces() };
-    const variables = this.stateOf(frame);
-    return () => this.matchesState(expected, frame, variables);
+    const variables = new WeakMap<F, Record<string, unknown>>();
+    for (const frame of frames) variables.set(frame, this.stateOf(frame));
+    return () => {
+      const frame = this.currentFrame();
+      return this.matchesState(expected, frame, variables.get(frame));
+    };
   }
 
   private currentFrame(): F {

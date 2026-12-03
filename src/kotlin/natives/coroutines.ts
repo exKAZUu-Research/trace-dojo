@@ -1,4 +1,4 @@
-import type { Frame, Suspension } from '../runtime';
+import type { Frame, Runtime, Suspension } from '../runtime';
 import { KObject, UNIT, type Value } from '../values';
 import { callCollectionMember } from './collectionTraversal';
 import { defineNative, defineSuspendNative, libraryClass, throwError } from './registry';
@@ -27,6 +27,7 @@ interface BuilderState {
   coroutine: Suspension | undefined;
   frames: Frame[];
   unshownAtomicCall: boolean;
+  resumedTraceState: Runtime['resumedTraceState'];
   phase: BuilderPhase;
 }
 
@@ -42,6 +43,7 @@ defineNative('kotlin.sequences.iterator(SequenceScope<T>.() -> Unit)', (_frame, 
     coroutine: undefined,
     frames: [],
     unshownAtomicCall: false,
+    resumedTraceState: undefined,
     phase: { kind: 'notReady' },
   };
   iterator.native = state as unknown as Record<string, unknown>;
@@ -79,6 +81,8 @@ function advance(frame: Frame, receiver: Value): boolean {
   const base = runtime.frames.length;
   runtime.frames.push(...state.frames);
   const consumerAtomicCall = runtime.steps.swapUnshownAtomicCall(state.unshownAtomicCall);
+  const consumerTraceState = runtime.resumedTraceState;
+  runtime.resumedTraceState = state.resumedTraceState;
   // Failed until the block suspends or ends, so that resuming it from inside fails and a throw leaves it failed.
   state.phase = { kind: 'failed' };
   try {
@@ -96,12 +100,15 @@ function advance(frame: Frame, receiver: Value): boolean {
   } finally {
     state.frames = runtime.frames.splice(base);
     state.unshownAtomicCall = runtime.steps.swapUnshownAtomicCall(consumerAtomicCall);
+    state.resumedTraceState = runtime.resumedTraceState;
+    runtime.resumedTraceState = consumerTraceState;
     if (state.phase.kind === 'done' || state.phase.kind === 'failed') {
       if (state.unshownAtomicCall) runtime.steps.completeAtomicCall();
       state.block = undefined;
       state.delegate = undefined;
       state.coroutine = undefined;
       state.frames = [];
+      state.resumedTraceState = undefined;
     }
   }
   return state.phase.kind === 'ready' || state.phase.kind === 'delegateReady';
