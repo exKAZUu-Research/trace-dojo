@@ -115,6 +115,10 @@ int main() {
   auto&& g = 3;
   f.name = "via f";
   std::cout << b.name << g << "\n";
+  std::vector<bool> flags{true, false};
+  for (auto&& flag : flags) flag = !flag;
+  for (auto&& flag : flags) std::cout << flag;
+  std::cout << "\n";
   std::vector<std::string> v;
   std::string t = "moved";
   v.push_back(std::move(t));

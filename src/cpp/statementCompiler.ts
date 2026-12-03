@@ -976,16 +976,21 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     } else {
       target = this.compileExpression(value);
     }
-    // `auto&&` is a forwarding reference: an lvalue reference for an lvalue, else an rvalue reference.
-    const isForwarding = isDeduced && declared.isRvalue === true && isAuto(declared.to) && !isConstType(declared.to);
-    const type = isForwarding
-      ? referenceTo(target.type, !target.isLvalue || target.isXvalue === true)
-      : isDeduced
-        ? referenceTo(this.deduceAutoReference(declared.to, target), declared.isRvalue)
-        : declared;
+    const type = this.deducedReference(declared, target);
     // A const reference bound to a temporary extends the temporary's lifetime to the reference's, whether the
     // temporary is the initializer's object or a converted value (C++20 [class.temporary]).
     return this.referenceBinding(type, target, row);
+  }
+
+  private deducedReference(
+    declared: Extract<Type, { kind: 'reference' }>,
+    target: Expr
+  ): Extract<Type, { kind: 'reference' }> {
+    if (!hasAuto(declared.to)) return declared;
+    // `auto&&` is a forwarding reference: an lvalue reference for an lvalue, else an rvalue reference.
+    if (declared.isRvalue === true && isAuto(declared.to) && !isConstType(declared.to))
+      return referenceTo(target.type, !target.isLvalue || target.isXvalue === true);
+    return referenceTo(this.deduceAutoReference(declared.to, target), declared.isRvalue);
   }
 
   protected referenceBinding(type: Extract<Type, { kind: 'reference' }>, target: Expr, row: number): ReferenceBinding {
@@ -1659,9 +1664,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     const declared = this.applyDeclarator(base, declarator);
     const name = declared.name as string;
     if (declared.type.kind === 'reference') {
-      const type = hasAuto(declared.type.to)
-        ? referenceTo(this.deduceAutoReference(declared.type.to, element))
-        : declared.type;
+      const type = this.deducedReference(declared.type, element);
       const binding = this.referenceBinding(type, element, node.row);
       const local = this.context.declareLocal(name, type, false);
       this.context.scope.names.set(name, { kind: 'local', local, isReference: true });
