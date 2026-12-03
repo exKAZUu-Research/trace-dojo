@@ -9,10 +9,15 @@ import { RustPanic } from '../runtime';
 import { REF_STR, shallow, type Type } from '../types';
 import { decodeUtf8, utf8Length as byteLength, utf8Reader } from '../utf8';
 import {
+  AccessorPlace,
+  DynValue,
   FnValue,
   isPlace,
   type IterValue,
+  type Place,
+  sliceBase,
   sliceItems,
+  sliceLength,
   SliceView,
   StringValue,
   StructValue,
@@ -58,7 +63,6 @@ function patternValue(value: Value): Value {
   return pattern instanceof StringValue ? pattern.text : pattern;
 }
 
-/** The byte offset in UTF-8 of a UTF-16 index. */
 function byteOffset(text: string, index: number): number {
   return byteLength(text.slice(0, index));
 }
@@ -258,7 +262,6 @@ function lower(text: string): string {
   return text.toLowerCase();
 }
 
-/** `str::parse`, by the target type. */
 function parse(ctx: NativeContext, text: string): Value {
   const target = normalize(shallow(ctx.typeArgs[0]));
   switch (target.kind) {
@@ -718,6 +721,19 @@ function utf8Failure(ctx: NativeContext, bytes: Uint8Array): StructValue {
 
 const natives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {};
 for (const [name, native] of Object.entries(strNatives)) natives[`str::${name}`] = native;
+natives['std::ffi::c_str_literal'] = ([bytes]) => {
+  const storage = deref(bytes);
+  const { base, start } = sliceBase(storage);
+  return new SliceView(base, start, start + sliceLength(storage) - 1);
+};
+natives['CStr::to_bytes'] = ([self]) => deref(self);
+natives['CStr::to_bytes_with_nul'] = ([self]) => {
+  const { base, start, end } = deref(self) as SliceView;
+  return new SliceView(base, start, end + 1);
+};
+natives['CStr::count_bytes'] = ([self]) => BigInt(sliceLength(deref(self)));
+natives['CStr::is_empty'] = ([self]) => sliceLength(deref(self)) === 0;
+natives['CStr::to_str'] = ([self], ctx) => natives['std::str::from_utf8']([self], ctx);
 natives['std::str::from_utf8'] = ([value], ctx) => {
   const bytes = Uint8Array.from(sliceItems(deref(value)) as bigint[], Number);
   try {
@@ -733,12 +749,12 @@ natives['FromUtf8Error::into_utf8_lossy'] = ([self], ctx) => recoverUtf8(ctx, de
 natives['FromUtf8Error::utf8_error'] = ([self]) => (deref(self) as StructValue).fields[1];
 natives['Utf8Error::valid_up_to'] = ([self]) => (deref(self) as StructValue).fields[0];
 natives['Utf8Error::error_len'] = ([self]) => (deref(self) as StructValue).fields[1];
-natives['Write::write_str'] = (args, ctx) => {
-  natives['String::push_str'](args, ctx);
+natives['Write::write_str'] = ([self, text], ctx) => {
+  natives['String::push_str']([writtenString(self), text], ctx);
   return ok(ctx, UNIT_VALUE);
 };
-natives['Write::write_char'] = (args, ctx) => {
-  natives['String::push'](args, ctx);
+natives['Write::write_char'] = ([self, c], ctx) => {
+  natives['String::push']([writtenString(self), c], ctx);
   return ok(ctx, UNIT_VALUE);
 };
 for (const [name, native] of Object.entries(charNatives)) natives[`char::${name}`] = native;
@@ -769,3 +785,28 @@ export function isStrType(type: Type): boolean {
 }
 
 export { charIndex, isPlace };
+
+/**
+ * The place of the `String` a `fmt::Write` method writes into, through the `&mut` references and the `&mut dyn Write`
+ * it is reached by.
+ */
+function writtenString(self: Value): Place {
+  let place = placeOf(self);
+  for (;;) {
+    const held = place.get();
+    if (isPlace(held)) place = held;
+    else if (held instanceof DynValue && isPlace(held.value)) place = held.value;
+    else if (held instanceof DynValue) return dynHeld(place);
+    else return place;
+  }
+}
+
+/** The place of what a `&mut dyn Write`'s place holds, which writes back inside its `DynValue`. */
+export function dynHeld(place: Place): Place {
+  const held = (): DynValue => place.get() as DynValue;
+  return new AccessorPlace(
+    () => held().value,
+    (value) => place.set(new DynValue(held().type, value)),
+    place
+  );
+}
