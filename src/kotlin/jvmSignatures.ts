@@ -23,6 +23,7 @@ interface PropertyAccessors {
 }
 
 const OBJECT = 'Ljava/lang/Object;';
+const CONTINUATION = 'Lkotlin/coroutines/Continuation;';
 
 const PRIMITIVES: Record<string, string> = {
   Boolean: 'Z',
@@ -128,11 +129,16 @@ function functionSignature(core: Core, member: FunctionSymbol, name = member.nam
     ...member.params.map((parameter) => parameter.type),
   ];
   const result = member.returnType && resolved(member.returnType);
-  const descriptor = isNonNullClass(result, core.unit) ? 'V' : memberResultDescriptor(core, member, result);
+  const descriptor = member.isSuspend
+    ? OBJECT
+    : isNonNullClass(result, core.unit)
+      ? 'V'
+      : memberResultDescriptor(core, member, result);
   const boxed = boxesJvmParameters(core, member);
   const parameters = [
     ...(member.extensionReceiver ? [typeDescriptor(core, member.extensionReceiver)] : []),
     ...member.params.map((param) => jvmParameterDescriptor(core, param, boxed)),
+    ...(member.isSuspend ? [CONTINUATION] : []),
   ].join('');
   return `${jvmName(member, name, [...inputs, ...(result && member.owner ? [result] : [])])}(${parameters})${descriptor}`;
 }

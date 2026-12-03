@@ -10587,6 +10587,23 @@ suspend fun main() {
   });
 });
 
+test('checks JVM signatures of Kotlin suspend declarations after lowering them', () => {
+  const source = `fun pick(values: List<Int>): String = "numbers"
+suspend fun pick(values: List<String>): String = "words"
+suspend fun main() { println(pick(listOf(1))); println(pick(listOf("a"))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'numbers\nwords\n' });
+  const conflicting = source.replace(
+    'fun pick(values: List<Int>): String = "numbers"',
+    'suspend fun pick(values: List<Int>): Int = 42'
+  );
+  expect(executeProgram('kotlin', conflicting)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      { message: expect.stringContaining('pick(Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;') },
+    ],
+  });
+});
+
 test('counts continuations in the erased signatures of Kotlin suspend function parameters', () => {
   const source = `fun pick(f: () -> Unit) = "ordinary"
 fun pick(f: suspend () -> Unit) = "suspend"
