@@ -178,6 +178,23 @@ fun main() {
   });
 });
 
+test('rejects outer type arguments on static Kotlin nested types', () => {
+  const source = `package sample
+class Outer<T> {
+    class Nested<U>(val value: U)
+    inner class Inner(val value: T)
+}
+fun main() {
+    val nested: Outer.Nested<Int> = Outer.Nested(4)
+    val inner: Outer<String>.Inner = Outer<String>().Inner("x")
+    println(nested.value to inner.value)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '(4, x)\n' });
+  for (const type of ['Outer<String>.Nested<Int>', 'sample.Outer<String>.Nested<Int>']) {
+    expect(executeProgram('kotlin', source.replace('Outer.Nested<Int>', type))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('retains the type arguments of Kotlin inner classes and their outer instances', () => {
   const source = `package sample
 class Outer<A>(val first: A) {

@@ -456,14 +456,8 @@ export abstract class CompilerCore {
     }
     const local = this.findClassBinding(scope, first.name);
     const names = ref.parts.map((part) => part.name);
-    const argumentPart = rest.at(-1);
-    if (!local && argumentPart) {
-      const qualifier = names.slice(0, -1);
-      const alias =
-        this.packages.get(qualifier.join('.'))?.typeAliases.get(argumentPart.name) ??
-        this.findQualifiedClass(qualifier)?.typeAliases.get(argumentPart.name);
-      if (alias) return this.expandTypeAlias(scope, alias, argumentPart.args, ref.nullable, ref.row);
-    }
+    const alias = !local && rest.length > 0 ? this.resolveQualifiedTypeAlias(scope, ref, names) : undefined;
+    if (alias) return alias;
     const found = local ? undefined : this.findQualifiedClass(names);
     const qualified = found && this.canName(found) ? this.qualifiedClassRoot(found) : undefined;
     const cls = local?.cls ?? qualified?.cls;
@@ -477,6 +471,17 @@ export abstract class CompilerCore {
     const consumed = qualified ? ref.parts.length - qualified.depth : 1;
     const contract = local ? local.contract : this.commonContractOf(cls);
     return this.resolveClassType(scope, ref, cls, consumed, allowsBareClass, contract);
+  }
+
+  private resolveQualifiedTypeAlias(scope: Scope, ref: NamedTypeRef, names: string[]): KType | undefined {
+    const qualifier = names.slice(0, -1);
+    const part = ref.parts[qualifier.length];
+    const alias =
+      this.packages.get(qualifier.join('.'))?.typeAliases.get(part.name) ??
+      this.findQualifiedClass(qualifier)?.typeAliases.get(part.name);
+    if (!alias) return undefined;
+    this.checkStaticQualifierArguments(ref, qualifier.length);
+    return this.expandTypeAlias(scope, alias, part.args, ref.nullable, ref.row);
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Type parameters, Nothing, and aliases share precedence over the remaining lookup.
@@ -530,10 +535,13 @@ export abstract class CompilerCore {
       const nestedContract = commonContract?.nested.get(part.name);
       if (commonContract && !nestedContract) this.error(ref.row, `型 ${cls.name}.${part.name} が見つかりません。`);
       const nestedAlias = cls.typeAliases.get(part.name);
-      if (nestedAlias && index === ref.parts.length - consumed - 1)
+      if (nestedAlias && index === ref.parts.length - consumed - 1) {
+        this.checkStaticQualifierArguments(ref, consumed + index);
         return this.expandTypeAlias(scope, nestedAlias, part.args, ref.nullable, ref.row);
+      }
       const nested: ClassSymbol | undefined = cls.nested.get(part.name);
       if (!nested) this.error(ref.row, `型 ${cls.name}.${part.name} が見つかりません。`);
+      if (!nested.isInner) this.checkStaticQualifierArguments(ref, consumed + index);
       if (nested.isInner && args.length !== cls.typeParameters.length)
         this.error(ref.row, `内部クラス ${nested.name} の前に、型 ${cls.name} の型引数を書いてください。`);
       outer = nested.isInner ? { kind: 'class', cls, args, outer, nullable: false, commonContract } : undefined;
@@ -544,18 +552,26 @@ export abstract class CompilerCore {
     }
     this.checkNestedAccessible(scope, cls, ref.row);
     this.requireOptIn(cls.optInMarkers, cls.name, ref.row);
-    // A program's FunctionN<P..., R> is the function type (P...) -> R, as kotlinc reads it, which lambdas then fit.
-    const arity = this.core.functionInterfaces.indexOf(cls);
+    const type: ClassType = { kind: 'class', cls, args, nullable: ref.nullable, outer, commonContract };
+    return this.functionTypeOfClass(type) ?? this.typeInSource(type);
+  }
+
+  private functionTypeOfClass({ cls, args, nullable }: ClassType): KType | undefined {
+    if (this.file.isLibrary || !this.core.functionInterfaces.includes(cls)) return undefined;
     const types = args.flatMap((argument) => (argument.variance === 'star' ? [] : [argument.type]));
-    if (arity !== -1 && !this.file.isLibrary && types.length === args.length)
-      return {
-        kind: 'function',
-        receiver: undefined,
-        params: types.slice(0, -1),
-        returnType: types.at(-1) as KType,
-        nullable: ref.nullable,
-      };
-    return this.typeInSource({ kind: 'class', cls, args, nullable: ref.nullable, outer, commonContract });
+    if (types.length !== args.length) return undefined;
+    return {
+      kind: 'function',
+      receiver: undefined,
+      params: types.slice(0, -1),
+      returnType: types.at(-1) as KType,
+      nullable,
+    };
+  }
+
+  private checkStaticQualifierArguments(ref: NamedTypeRef, qualifierCount: number): void {
+    const explicit = ref.parts.slice(0, qualifierCount).find((part) => part.args.length > 0);
+    if (explicit) this.error(ref.row, `入れ子の型の前に書く ${explicit.name} には、型引数を書けません。`);
   }
 
   // code-gauge-allow functionParameterCount -- the qualifiers and the optional inference context determine omitted type arguments.
