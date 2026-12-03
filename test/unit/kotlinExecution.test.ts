@@ -11203,9 +11203,14 @@ test.each([
   ],
   [String.raw`\\q`, /^java\.util\.regex\.PatternSyntaxException: Illegal escape sequence/],
   ['[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class/],
+  ['🙂[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 1\n🙂\[\n \^$/],
   [
     '(?<word>cat)|(?<word>dog)',
     /^java\.util\.regex\.PatternSyntaxException: Named capturing group <word> is already defined near index 20\n/,
+  ],
+  [
+    '🙂(?<word>cat)|(?<word>dog)',
+    /^java\.util\.regex\.PatternSyntaxException: Named capturing group <word> is already defined near index 21\n/,
   ],
 ])('distinguishes unsupported Kotlin regex constructs from malformed syntax for %s', (pattern, exception) => {
   expect(executeProgram('kotlin', `fun main() { Regex("${pattern}") }`)).toMatchObject({

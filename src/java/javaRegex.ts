@@ -252,7 +252,8 @@ class Translator {
   }
 
   private fail(reason: string, index = this.index): never {
-    throw new RegexTranslationError(reason, index);
+    const supplementary = index > 0 ? this.pattern.slice(0, index).match(/[\u{10000}-\u{10FFFF}]/gu) : undefined;
+    throw new RegexTranslationError(reason, index - (supplementary?.length ?? 0));
   }
 
   /** Translates the next token outside a class. */
@@ -462,8 +463,7 @@ class Translator {
     this.index += prefix.length;
     if (name !== undefined) {
       if (this.groupNames.has(name)) {
-        const closingBracket = this.pattern.slice(0, this.index).length - 1;
-        this.fail(`Named capturing group <${name}> is already defined`, closingBracket);
+        this.fail(`Named capturing group <${name}> is already defined`, this.index - 1);
       }
       this.capturingGroups++;
       this.groupNames.add(name);
