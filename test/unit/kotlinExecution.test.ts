@@ -1712,8 +1712,9 @@ test('resolves Kotlin annotation array literals using the entire call', () => {
   const source = `annotation class Part(val numbers: LongArray, val labels: Array<String>, val title: String)
 fun Part(numbers: IntArray, labels: Array<out String>, title: Boolean): Part = Part(longArrayOf(), arrayOf("wrong"), "wrong")
 fun Part(numbers: IntArray, labels: IntArray, title: String): Part = Part(longArrayOf(), arrayOf("wrong"), "wrong")
+fun Part(numbers: IntArray, labels: Array<String>, title: String): Part = Part(longArrayOf(), arrayOf("wrong"), "wrong")
 annotation class Tag(val part: Part = Part([1], ["label"], "title"))
-@Tag(Part(numbers = [2], labels = ["annotation"], title = "tag"))
+@Tag(Part(numbers = [], labels = ["annotation"], title = "tag"))
 fun main() {
     val part = Tag().part
     println(part.numbers[0])
@@ -1721,6 +1722,10 @@ fun main() {
     println(part.title)
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\nlabel\ntitle\n' });
+  expect(executeProgram('kotlin', source.replace('Part([1]', 'Part(intArrayOf(1)'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'アノテーションの引数には、定数を書いてください。' }],
+  });
 });
 
 test('validates the retention and targets of Kotlin opt-in marker declarations', () => {
