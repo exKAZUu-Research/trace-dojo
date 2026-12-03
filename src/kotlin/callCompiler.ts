@@ -1155,7 +1155,7 @@ export abstract class CallCompiler extends CompilerCore {
    * The array a vararg parameter holds, whose class its declared type decides: `IntArray` for `vararg xs: Int`, and
    * `Array<out T>` for `vararg xs: T` whatever `T` is.
    */
-  private varargArrayOf(param: ParameterSymbol, paramType: KType): KType {
+  protected varargArrayOf(param: ParameterSymbol, paramType: KType): KType {
     if (resolved(param.type).kind === 'class') return this.varargType(paramType);
     return { kind: 'class', cls: this.core.array, args: [{ variance: 'out', type: paramType }], nullable: false };
   }

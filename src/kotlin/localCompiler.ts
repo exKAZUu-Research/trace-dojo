@@ -529,7 +529,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         symbol,
         params: symbol.params.map((param) => {
           const type = substitute(param.type, substitution);
-          return param.isVararg ? this.varargType(type) : type;
+          return param.isVararg ? this.varargArrayOf(param, type) : type;
         }),
         returnType,
         isMutable: false,

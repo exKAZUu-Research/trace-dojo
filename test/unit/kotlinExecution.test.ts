@@ -13455,10 +13455,11 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\n12\n12\ntrue\n' });
 });
 
-test('preserves Kotlin vararg array signatures in projected callable references', () => {
+test('preserves Kotlin vararg array signatures in projected and inferred callable references', () => {
   const source = `import kotlin.reflect.KFunction1
 fun total(vararg n: Int) = n.sum()
 class Box { fun words(vararg text: String) = text.size }
+class Counter<T> { fun count(vararg values: T) = values.size }
 fun main() {
     val projected: KFunction1<*, Int> = ::total
     val typed: KFunction1<IntArray, Int> = ::total
@@ -13469,8 +13470,10 @@ fun main() {
     val typedBound: KFunction1<Array<out String>, Int> = receiver::words
     println(projectedBound == typedBound)
     println(typedBound(arrayOf("a", "b")))
+    val inferred = Counter<Int>()::count
+    println(inferred(arrayOf(1, 2, 3)))
 }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n5\ntrue\n2\n' });
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n5\ntrue\n2\n3\n' });
 });
 
 test('ranks Kotlin callable references without treating projected inputs as array constraints', () => {
