@@ -1,6 +1,7 @@
 #include <iostream>
 #include <map>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -19,6 +20,9 @@ int main() {
   std::set<int> set;
   set.insert({3, 2, 1, 2});
   for (int n : set) std::cout << n;
+  std::set<std::string> words;
+  words.insert({"b", "c"});
+  std::cout << words.size();
   std::map<int, int> map;
   map.insert({{3, 4}, {1, 2}});
   map.insert({5, 6});

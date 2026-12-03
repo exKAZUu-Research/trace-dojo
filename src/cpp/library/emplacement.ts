@@ -70,7 +70,8 @@ export function emplacementCall<T, Position>(
   if (mappedLocation && args.length !== 2)
     return compiler.error(row, 'insert_or_assign にはキーと値を書いてください。');
   // `m.insert({key, value})` makes a temporary entry, which insert(value_type&&) then moves in.
-  const braced = member === 'insert' ? bracedEntry(compiler, args, call.types.entryType, row) : undefined;
+  const braced =
+    member === 'insert' ? bracedEntry(compiler, args, call.types.entryType, call.table.ops, row) : undefined;
   if (braced) args = [braced];
   const isConstructingInsert = member === 'insert' && constructsEntry(args, call.types);
   if (member !== 'emplace' && member !== 'try_emplace' && !isConstructingInsert && !mappedLocation) return;
@@ -97,11 +98,40 @@ export function emplacementCall<T, Position>(
   };
 }
 
-/** The temporary entry a braced argument of `insert` initializes (`{key, value}`), if it initializes one. */
-function bracedEntry(compiler: ExpressionCompiler, args: Expr[], entryType: Type, row: number): Expr | undefined {
+/**
+ * The temporary entry a braced argument of `insert` initializes (`{key, value}`), if it initializes one and
+ * `insert(initializer_list<value_type>)`, which C++20 [over.ics.rank]p3.1 ranks first, does not take the list.
+ */
+function bracedEntry(
+  compiler: ExpressionCompiler,
+  args: Expr[],
+  entryType: Type,
+  ops: () => ElementOperations,
+  row: number
+): Expr | undefined {
   const [arg] = args;
-  if (args.length !== 1 || !arg.braced || !implicitConversion(compiler, arg, entryType)) return undefined;
+  if (
+    args.length !== 1 ||
+    !arg.braced ||
+    listInsertion(compiler, entryType, arg.braced, ops) ||
+    !implicitConversion(compiler, arg, entryType)
+  )
+    return undefined;
   return compiler.convert(arg, entryType, row);
+}
+
+function listInsertion(
+  compiler: ExpressionCompiler,
+  entryType: Type,
+  list: Syntax,
+  ops: () => ElementOperations
+): ReturnType<typeof initializerList> | undefined {
+  try {
+    return initializerList(compiler, unqualified(entryType), list, ops);
+  } catch (error) {
+    if (error instanceof CompileError) return undefined;
+    throw error;
+  }
 }
 
 /** Whether `insert(args...)` constructs its entry: from an rvalue entry, or from a map's pair of another type. */
@@ -155,14 +185,8 @@ export function addRangeMembers<T extends Store, Position>(
     ...native('insert', [], VOID, () => {}),
     instantiate: (args) => {
       const braced = args.length === 1 ? args[0].braced : undefined;
-      if (!braced) return;
-      let list: ReturnType<typeof initializerList>;
-      try {
-        list = initializerList(compiler, unqualified(entryType), braced, table.ops);
-      } catch (error) {
-        if (error instanceof CompileError) return;
-        throw error;
-      }
+      const list = braced && listInsertion(compiler, entryType, braced, table.ops);
+      if (!list) return;
       return native(
         'insert',
         [{ kind: 'function', ret: VOID, params: [] }],
