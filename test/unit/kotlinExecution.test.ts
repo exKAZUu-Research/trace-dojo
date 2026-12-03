@@ -1737,6 +1737,19 @@ fun main() { println(Tag().part.labels[0]) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'constant\n' });
 });
 
+test('prefers an equally specific Kotlin fixed overload before counting omitted defaults', () => {
+  const source = `fun pick(vararg words: String): String = "variadic"
+fun pick(words: Array<out String>, first: Int = 0, second: Int = 1): String = "fixed"
+fun narrow(vararg words: String): String = "narrow"
+fun narrow(words: Array<out CharSequence>, first: Int = 0): String = "wide"
+fun main() {
+    val words = arrayOf("yes")
+    println(pick(words = words))
+    println(narrow(words = words))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'fixed\nnarrow\n' });
+});
+
 test('validates the retention and targets of Kotlin opt-in marker declarations', () => {
   const source = `import kotlin.annotation.AnnotationRetention.SOURCE as SourceRetention
 @RequiresOptIn(level = RequiresOptIn.Level.WARNING)

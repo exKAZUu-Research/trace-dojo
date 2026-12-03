@@ -1477,9 +1477,10 @@ export abstract class CallCompiler extends CompilerCore {
       attempts.every((other) => other === attempt || this.isAsSpecific(attempt, other, compiledArgs, args))
     );
     if (best.length > 1) {
-      // Without a vararg or default parameter left unused, a candidate is more specific.
-      const fewest = Math.min(...best.map(unusedParameters));
-      best = best.filter((attempt) => unusedParameters(attempt) === fewest);
+      const fixed = best.filter(({ candidate }) => !candidate.symbol.params.some((param) => param.isVararg));
+      if (fixed.length > 0) best = fixed;
+      const fewest = Math.min(...best.map(omittedDefaults));
+      best = best.filter((attempt) => omittedDefaults(attempt) === fewest);
     }
     const declared = best.filter(({ candidate }) => !candidate.isSamConstructor);
     if (declared.length > 0) best = declared;
@@ -2430,10 +2431,9 @@ function referenceBindingKey(mapping: number[][], args: ArgumentSyntax[]): strin
 }
 
 /** The default and vararg parameters an attempt leaves unused, which make a candidate less specific. */
-function unusedParameters(attempt: Attempt): number {
+function omittedDefaults(attempt: Attempt): number {
   const { params } = attempt.candidate.symbol;
-  const defaults = attempt.mapping.filter((indexes, index) => indexes.length === 0 && params[index].hasDefault).length;
-  return defaults + (params.some((param) => param.isVararg) ? 1 : 0);
+  return attempt.mapping.filter((indexes, index) => indexes.length === 0 && params[index].hasDefault).length;
 }
 
 function isLiteralAt(compiledArgs: (Compiled | undefined)[], index: number): boolean {
