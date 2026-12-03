@@ -11243,6 +11243,25 @@ test('matches Unicode POSIX aliases and complements in Kotlin regexes', () => {
   });
 });
 
+test('keeps Unicode script membership exact inside case-insensitive Kotlin regex classes', () => {
+  const source = String.raw`fun main() {
+    val letters = listOf("µ", "μ", "Μ", "\u0345", "Ι", "a")
+    for (pattern in listOf(
+        """\p{IsGreek}""",
+        """\P{sc=Greek}""",
+        """[\p{IsGreek}µ]""",
+        """[\p{IsGreek}&&[^Μ]]""",
+        """[^\P{script=Greek}]""",
+        """[\p{IsGreek}\p{sc=Inherited}]"""
+    )) println(letters.filter { Regex(pattern, RegexOption.IGNORE_CASE).matches(it) }.joinToString(""))
+    println(Regex("""(?<=[\p{IsGreek}&&[^Μ]])!""", RegexOption.IGNORE_CASE).findAll("µ!μ!Μ!Ι!a!").map { it.range.first }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'μΜΙ\nµ\u0345a\nµμΜΙ\nΙ\nμΜΙ\nμΜ\u0345Ι\n[7]\n',
+  });
+});
+
 test('reports Kotlin regex syntax positions in the learner pattern even with options', () => {
   const source = `fun main() {
     for (pattern in listOf("[", "*", "(x", "a{3,2}")) {
