@@ -459,11 +459,15 @@ class Translator {
   }
 
   private openPlainGroup(group: Group, prefix: string, name: string | undefined): string {
+    this.index += prefix.length;
     if (name !== undefined) {
+      if (this.groupNames.has(name)) {
+        const closingBracket = this.pattern.slice(0, this.index).length - 1;
+        this.fail(`Named capturing group <${name}> is already defined`, closingBracket);
+      }
       this.capturingGroups++;
       this.groupNames.add(name);
     }
-    this.index += prefix.length;
     // Java can quantify an assertion directly. Unicode-mode JavaScript can only quantify a group around it.
     const assertion = name === undefined && prefix !== '?:';
     const wrapper = assertion ? '(?:' : '';
