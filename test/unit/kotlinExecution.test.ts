@@ -10601,6 +10601,23 @@ fun main() {
   });
 });
 
+test('reports malformed Kotlin console input when a file reader took the continuation bytes', () => {
+  const source = `import java.io.File
+import java.io.IOException
+fun main() {
+    println(readln().length)
+    println(File("/dev/fd/0").readText().length)
+    try { println(readlnOrNull()?.length) }
+    catch (e: IOException) { println(e::class.simpleName) }
+    println(readlnOrNull())
+}`;
+  const stdin = `a\n${'😀'.repeat(5000)}\ntail\n`;
+  expect(executeProgram('kotlin', source, { stdin })).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n5912\nMalformedInputException\nnull\n',
+  });
+});
+
 test('rejects reads after a buffered reader is closed by use', () => {
   const source = `import java.io.File
 import java.io.IOException

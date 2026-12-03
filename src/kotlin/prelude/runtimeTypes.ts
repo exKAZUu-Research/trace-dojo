@@ -472,6 +472,13 @@ export const EXCEPTIONS: [kotlinPackage: string, name: string, parent: string, j
   ['kotlin', 'InstantiationError', 'Error', 'java.lang.InstantiationError'],
   ['java.lang', 'LinkageError', 'Error', 'java.lang.LinkageError'],
   ['java.io', 'IOException', 'Exception', 'java.io.IOException'],
+  ['java.nio.charset', 'CharacterCodingException', 'java.io.IOException', 'java.nio.charset.CharacterCodingException'],
+  [
+    'java.nio.charset',
+    'MalformedInputException',
+    'CharacterCodingException',
+    'java.nio.charset.MalformedInputException',
+  ],
   ['java.util.regex', 'PatternSyntaxException', 'IllegalArgumentException', 'java.util.regex.PatternSyntaxException'],
   ['java.io', 'FileNotFoundException', 'IOException', 'java.io.FileNotFoundException'],
   ['kotlin.io', 'ReadAfterEOFException', 'RuntimeException', 'kotlin.io.ReadAfterEOFException'],

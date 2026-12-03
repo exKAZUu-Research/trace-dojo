@@ -16,7 +16,7 @@ import { BufferedFileWriter } from './fileWriters';
 import { defineNative, defineNativeProperty, libraryClass, newObjectArray, throwError } from './registry';
 
 const INPUT_BUFFER_SIZE = 8192;
-const consoleReaders = new WeakMap<ProgramIO, TextReader>();
+const consoleReaders = new WeakMap<StandardInput, ConsoleReader>();
 
 // The host's clocks, as the Java interpreter's System gives them.
 defineNative('java.lang.System.currentTimeMillis()', () => BigInt(Date.now()));
@@ -27,20 +27,61 @@ defineNative('kotlin.system.exitProcess(Int)', (_frame, _receiver, [status]) => 
 });
 
 /** The standard input that `readln` and `readLine` read, a line at a time. */
-defineNative('kotlin.io.readLine()', (frame) => readConsoleLine(frame.runtime.io) ?? NULL);
-defineNative('kotlin.io.readlnOrNull()', (frame) => readConsoleLine(frame.runtime.io) ?? NULL);
+defineNative('kotlin.io.readLine()', (frame) => readConsoleLine(frame) ?? NULL);
+defineNative('kotlin.io.readlnOrNull()', (frame) => readConsoleLine(frame) ?? NULL);
 defineNative('kotlin.io.readln()', (frame) => {
-  const line = readConsoleLine(frame.runtime.io);
+  const line = readConsoleLine(frame);
   return line ?? throwError(frame, 'kotlin.io.ReadAfterEOFException', 'EOF has already been reached');
 });
 
-function readConsoleLine(io: ProgramIO): string | undefined {
-  let reader = consoleReaders.get(io);
+function readConsoleLine(frame: Frame): string | undefined {
+  const { stdin } = frame.runtime.io;
+  let reader = consoleReaders.get(stdin);
   if (!reader) {
-    reader = openInputTextReader(io);
-    consoleReaders.set(io, reader);
+    reader = new ConsoleReader(stdin);
+    consoleReaders.set(stdin, reader);
   }
-  return reader.readLine('lf');
+  return reader.readLine(frame);
+}
+
+class ConsoleReader {
+  private bytes: Uint8Array = new Uint8Array(0);
+  private offset = 0;
+  private decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+  constructor(private readonly stdin: StandardInput) {}
+
+  readLine(frame: Frame): string | undefined {
+    let text = '';
+    let pendingBytes = 0;
+    while (this.offset < this.bytes.length || this.refill()) {
+      const newline = this.bytes.indexOf(10, this.offset);
+      const end = newline === -1 ? this.bytes.length : newline;
+      const line = this.bytes.subarray(this.offset, end);
+      this.offset = newline === -1 ? end : end + 1;
+      text += this.decode(frame, line, newline === -1, pendingBytes);
+      if (newline !== -1) return text.endsWith('\r') ? text.slice(0, -1) : text;
+      pendingBytes = line.length - utf8CompleteEnd(line);
+    }
+    if (text === '' && pendingBytes === 0) return undefined;
+    return text + this.decode(frame, this.bytes, false, pendingBytes);
+  }
+
+  private refill(): boolean {
+    this.bytes = this.stdin.readBytes(INPUT_BUFFER_SIZE);
+    this.offset = 0;
+    return this.bytes.length > 0;
+  }
+
+  private decode(frame: Frame, bytes: Uint8Array, stream: boolean, pending: number): string {
+    try {
+      return this.decoder.decode(bytes, { stream });
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      this.decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+      return throwError(frame, 'java.nio.charset.MalformedInputException', `Input length = ${pending || 1}`);
+    }
+  }
 }
 
 function openInputTextReader(io: ProgramIO): TextReader {
