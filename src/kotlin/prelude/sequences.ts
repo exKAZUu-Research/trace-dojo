@@ -1,4 +1,4 @@
-import { kotlin } from './source';
+import { forwardingSelectorExtrema, kotlin } from './source';
 
 /** `kotlin.sequences`: lazily evaluated sequences, transcribed from Kotlin's standard library. */
 export const SEQUENCES_SOURCE = kotlin`
@@ -795,6 +795,8 @@ fun <T : Comparable<T>> Sequence<T>.maxOrNull(): T? = asIterable().maxOrNull()
 fun <T : Comparable<T>> Sequence<T>.minOrNull(): T? = asIterable().minOrNull()
 
 ${floatingSequenceExtrema()}
+
+${forwardingSelectorExtrema('Sequence<T>', 'T', 'asIterable()', 'T, ').join('\n')}
 
 inline fun <T, R : Comparable<R>> Sequence<T>.maxBy(selector: (T) -> R): T = asIterable().maxBy(selector)
 

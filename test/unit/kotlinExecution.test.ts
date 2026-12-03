@@ -597,6 +597,20 @@ test('stops Kotlin nullable sequence queries at a second element or match', () =
   });
 });
 
+test('selects Kotlin sequence extrema with the matching floating-point overload', () => {
+  const source = `fun main() {
+    println(sequenceOf("a", "kotlin").maxOf { it.length })
+    println(emptySequence<Int>().minOfOrNull { it.toDouble() })
+    println(sequenceOf(1f, Float.NaN, 2f).minOf { it })
+    println(sequenceOf(0.0, -0.0).minOfOrNull { it })
+    println(sequenceOf("b", "a").maxOfOrNull { it })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '6\nnull\nNaN\n-0.0\nb\n',
+  });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()
