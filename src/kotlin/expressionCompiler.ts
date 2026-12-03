@@ -2370,7 +2370,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected?: KType
   ): { call: ResolvedCall; compiled: Compiled } {
     const levels = this.syntaxCandidateLevels(scope, receiver, name, row, shown, 'isOperator');
-    const call = this.resolveCall(scope, context, levels, args, false, [], expected, receiver, row, shown);
+    const call = this.resolveCall(scope, context, levels, args, false, [], expected, receiver, row, shown, {
+      deferOptIn: context.isCompoundAssignmentProbe,
+    });
     if (call.symbol.isSuspend && !context.isProbeRoot) this.unavailable(row, 'suspend 演算子の暗黙の呼び出し');
     return {
       call,

@@ -396,7 +396,7 @@ export abstract class CallCompiler extends CompilerCore {
       receiverOf,
       row,
       name,
-      fallbackError
+      { fallbackError }
     );
     return this.finishCall(chosen, receiverOf(chosen.candidate), row);
   }
@@ -474,7 +474,7 @@ export abstract class CallCompiler extends CompilerCore {
     receiver: Compiled | ((candidate: Candidate) => Compiled | undefined) | undefined,
     row: number,
     name: string,
-    fallbackError?: CompileError
+    options?: { fallbackError?: CompileError; deferOptIn?: boolean }
   ): ResolvedCall {
     const receiverOf = (candidate: Candidate): Compiled | undefined =>
       typeof receiver === 'function' ? receiver(candidate) : receiver;
@@ -487,7 +487,7 @@ export abstract class CallCompiler extends CompilerCore {
     };
     const { all, compiledArgs, chosen } = this.selectCall(scope, context, levels, call, receiverOf, expected);
     if (!chosen) {
-      if (fallbackError) throw fallbackError;
+      if (options?.fallbackError) throw options.fallbackError;
       return this.reportInapplicable(
         all,
         args,
@@ -499,7 +499,7 @@ export abstract class CallCompiler extends CompilerCore {
         name
       );
     }
-    this.checkAccessible(scope, chosen.candidate.symbol, row, chosen.candidate.receiverType);
+    this.checkAccessible(scope, chosen.candidate.symbol, row, chosen.candidate.receiverType, options?.deferOptIn);
     const { candidate } = chosen;
     if (candidate.typeAlias) this.checkTypeAliasUse(candidate.typeAlias.declaration, row);
     this.recordInlineCall(context, candidate.symbol, row);
@@ -1527,10 +1527,11 @@ export abstract class CallCompiler extends CompilerCore {
     scope: Scope,
     member: FunctionSymbol | PropertySymbol,
     row: number,
-    receiverType: KType | undefined
+    receiverType: KType | undefined,
+    deferOptIn = false
   ): void {
     if (!this.isDeclarationInFileScope(member)) this.error(row, `${member.name} はこのファイルから使えません。`);
-    this.requireMemberOptIn(member, row);
+    if (!deferOptIn) this.requireMemberOptIn(member, row);
     this.checkDeprecated(member, row);
     this.checkInlineVisibility(scope.context, member, row);
     const { owner, visibility } = member;

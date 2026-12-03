@@ -1292,6 +1292,20 @@ fun main() { value += 2; println(value.n) }`;
     kind: 'executed',
     stdout: '3\n',
   });
+  for (const name of ['plus', 'plusAssign']) {
+    const experimentalOperator = operators.replace(`operator fun ${name}(`, `@Risk operator fun ${name}(`);
+    expect(executeProgram('kotlin', experimentalOperator)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('plusAssign と plus') })],
+    });
+  }
+  const loneExperimentalOperator = operators
+    .replace('operator fun plus(other: Int) = Bag(n + other)', '')
+    .replace('operator fun plusAssign', '@Risk operator fun plusAssign');
+  expect(executeProgram('kotlin', loneExperimentalOperator)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(Risk::class)') })],
+  });
 });
 
 test('applies Kotlin nested opt-in markers and the annotations of local functions', () => {

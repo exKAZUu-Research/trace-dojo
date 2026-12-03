@@ -518,10 +518,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
         assignName
       );
     if (!this.isApplicableAssignment(context, mutating))
-      return this.compileStoredCompoundAssignment(scope, context, statement, operation, savedTarget, true);
+      return this.compileStoredCompoundAssignment(scope, context, statement, operation, savedTarget);
     if (
       this.isApplicableAssignment(context, (owner) =>
-        this.compileStoredCompoundAssignment(scope, owner, statement, operation, savedTarget, false)
+        this.compileStoredCompoundAssignment(scope, owner, statement, operation, savedTarget)
       )
     ) {
       this.error(
@@ -556,7 +556,16 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   private isApplicableAssignment(context: FunctionContext, compile: (probe: FunctionContext) => Exec): boolean {
-    return this.probeApplicability(context, compile, true) === undefined;
+    return (
+      this.probeApplicability(
+        context,
+        (probe) => {
+          probe.isCompoundAssignmentProbe = true;
+          compile(probe);
+        },
+        true
+      ) === undefined
+    );
   }
 
   private compileStoredCompoundAssignment(
@@ -564,12 +573,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
     context: FunctionContext,
     statement: AssignmentStatement,
     operation: keyof typeof ASSIGN_OPERATORS,
-    savedTarget: Expression | undefined,
-    checkSetter: boolean
+    savedTarget: Expression | undefined
   ): Exec {
     const { row, target } = statement;
     const place = this.compilePlace(scope, context, target, row, true);
-    if (checkSetter) place.checkSetterOptIn?.();
+    if (!context.isCompoundAssignmentProbe) place.checkSetterOptIn?.();
     const skipped = place.canSkip ? this.flow.copy() : undefined;
     const current = new Handoff<BoundPlace>();
     const currentHolder: Compiled = savedTarget
