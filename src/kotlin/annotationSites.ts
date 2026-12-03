@@ -6,6 +6,7 @@ export interface AnnotationSite {
   useSites: ReadonlySet<string>;
   unavailableUseSites?: ReadonlySet<string>;
   defaultUseSite?: string;
+  mutableProperty?: boolean;
 }
 
 export function annotationSite(

@@ -143,6 +143,11 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     if (this.file.isLibrary) return;
     if (!cls.isLibrary) return;
     if (UNAVAILABLE_BUILTIN_ANNOTATIONS.has(cls.qualifiedName)) this.unavailable(annotation.row, `@${cls.name} `);
+    if (
+      site.mutableProperty === false &&
+      (cls.qualifiedName === 'kotlin.jvm.Volatile' || cls.qualifiedName === 'kotlin.concurrent.Volatile')
+    )
+      this.error(annotation.row, '@Volatile は var で宣言したプロパティにだけ付けられます。');
     if (cls.qualifiedName === 'kotlin.Deprecated') {
       const accessor =
         annotation.useSiteTarget === 'get' ||

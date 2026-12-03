@@ -1495,10 +1495,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       scope,
       param.modifiers,
       binding
-        ? annotationSite(
-            ['VALUE_PARAMETER', 'PROPERTY', 'FIELD'],
-            ['param', 'property', 'field', 'get', ...(binding === 'var' ? ['set', 'setparam'] : [])]
-          )
+        ? {
+            ...annotationSite(
+              ['VALUE_PARAMETER', 'PROPERTY', 'FIELD'],
+              ['param', 'property', 'field', 'get', ...(binding === 'var' ? ['set', 'setparam'] : [])]
+            ),
+            mutableProperty: binding === 'var',
+          }
         : annotationSite(['VALUE_PARAMETER'], ['param'])
     );
     if (!param.type) this.error(param.row, `引数 ${param.name} の型を書いてください。`);

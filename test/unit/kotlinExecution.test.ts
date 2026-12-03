@@ -1607,6 +1607,25 @@ fun main() { println("ran") }`;
   ).toMatchObject({ kind: 'executed', stdout: 'ran\n' });
 });
 
+test('requires mutable properties for Kotlin Volatile annotations', () => {
+  const source = `import kotlin.concurrent.Volatile as ConcurrentVolatile
+class Counter(@field:Volatile var a: Int) {
+    @ConcurrentVolatile var b = 2
+}
+fun main() { val counter = Counter(1); println(counter.a + counter.b) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  for (const declaration of ['var a', 'var b']) {
+    expect(executeProgram('kotlin', source.replace(declaration, declaration.replace('var', 'val')))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('@Volatile') })],
+    });
+  }
+  const custom = `@Target(AnnotationTarget.FIELD) annotation class Volatile
+class Counter(@field:Volatile val value: Int)
+fun main() { println(Counter(1).value) }`;
+  expect(executeProgram('kotlin', custom)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('rejects Kotlin opt-in requirement markers on a getter', () => {
   for (const requirement of ['@RequiresOptIn', '@RequiresOptIn(level = RequiresOptIn.Level.WARNING)']) {
     for (const property of ['@get:Risk val value = 1', 'val value: Int\n    @Risk get() = 1']) {
