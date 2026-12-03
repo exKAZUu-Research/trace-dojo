@@ -97,7 +97,7 @@ export function checkPythonIndentation(
   futureFeatures: readonly string[],
   scanned = logicalLines(source)
 ): void {
-  const indentationError = findIndentationError(source, scanned.lines, scanned.limitError);
+  const indentationError = findIndentationError(source, scanned.lines, scanned.lexicalError);
   if (!indentationError) return;
   const first = findFirstSyntaxError(
     source,

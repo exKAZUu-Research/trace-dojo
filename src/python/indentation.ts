@@ -21,13 +21,12 @@ export interface IndentationError {
 
 /**
  * Finds the first indentation error CPython's tokenizer and parser report: an unexpected indent, a missing indented
- * block, a dedent to no enclosing level, or tabs and spaces mixed ambiguously, or the first nesting of brackets or
- * f-strings deeper than its tokenizer allows.
+ * block, a dedent to no enclosing level, or tabs and spaces mixed ambiguously, or a lexical error that stops tokenization.
  */
 export function findIndentationError(
   source: string,
   lines: LogicalLine[],
-  limitError?: SourceDiagnostic
+  lexicalError?: SourceDiagnostic
 ): IndentationError | undefined {
   const stack: Indent[] = [{ column: 0, altColumn: 0 }];
   let previous: LogicalLine | undefined;
@@ -38,7 +37,7 @@ export function findIndentationError(
     if (line.misplacedClause) return undefined;
     previous = line;
   }
-  if (limitError) return { kind: 'SyntaxError', diagnostic: limitError, lineIndex: Math.max(0, lines.length - 1) };
+  if (lexicalError) return { kind: 'SyntaxError', diagnostic: lexicalError, lineIndex: Math.max(0, lines.length - 1) };
   // At the end of the input, CPython reports the last line.
   if (previous?.isDecorator)
     return {
@@ -117,9 +116,9 @@ export interface LogicalLine {
 
 /**
  * Splits a source into its logical lines, skipping blank lines and lines holding only a comment, up to the line where
- * the tokenizer stops at a nesting too deep.
+ * the tokenizer stops.
  */
-export function logicalLines(source: string): { lines: LogicalLine[]; limitError?: SourceDiagnostic } {
+export function logicalLines(source: string): { lines: LogicalLine[]; lexicalError?: SourceDiagnostic } {
   const lines: LogicalLine[] = [];
   const scanner = new Scanner(source);
   const previous = new Map<number, string>();
@@ -145,7 +144,7 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
       const opensBlock = lastToken === ':' && BLOCK_KEYWORDS.has(keyword) && !misplacedClause;
       lines.push({ row, offset, start, indent, opensBlock, isDecorator: ch === '@', misplacedClause, ...tokens });
     } catch (error) {
-      if (!(error instanceof NestingLimitError)) throw error;
+      if (!(error instanceof TokenizationError)) throw error;
       lines.push({
         row,
         endRow: scanner.row,
@@ -157,7 +156,7 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
         hasColon: false,
         isDecorator: false,
       });
-      return { lines, limitError: { row: error.row, message: error.message } };
+      return { lines, lexicalError: { row: error.row, message: error.message } };
     }
   }
   return { lines };
@@ -212,8 +211,7 @@ const BLOCK_KEYWORDS = new Set([
   'case',
 ]);
 
-/** Stops the scan where the tokenizer refuses a nesting too deep. */
-class NestingLimitError extends Error {
+class TokenizationError extends Error {
   constructor(
     readonly row: number,
     message: string
@@ -347,7 +345,7 @@ class Scanner {
   private openBracket(): void {
     this.bracketLevel++;
     if (this.bracketLevel > MAX_BRACKET_LEVELS) {
-      throw new NestingLimitError(this.row, `括弧の入れ子が深すぎます（${MAX_BRACKET_LEVELS} 段まで）。`);
+      throw new TokenizationError(this.row, `括弧の入れ子が深すぎます（${MAX_BRACKET_LEVELS} 段まで）。`);
     }
   }
 
@@ -360,6 +358,8 @@ class Scanner {
     if (ch === '\\' && (this.peek(1) === '\n' || (this.peek(1) === '\r' && this.peek(2) === '\n'))) {
       this.index++;
       if (this.peek() === '\r') this.index++;
+      if (this.index + 1 === this.source.length)
+        throw new TokenizationError(this.row, '行を続けるバックスラッシュの後に、次の行が必要です。');
       this.advance();
       return true;
     }
@@ -384,7 +384,7 @@ class Scanner {
   /** Skips a string literal whose opening quote is next, including the expressions an f-string holds. */
   private readString(isFormatted: boolean, isRaw: boolean): void {
     if (isFormatted && ++this.fstringLevel >= MAX_FSTRING_LEVELS) {
-      throw new NestingLimitError(this.row, `f 文字列の入れ子が深すぎます（${MAX_FSTRING_LEVELS - 1} 段まで）。`);
+      throw new TokenizationError(this.row, `f 文字列の入れ子が深すぎます（${MAX_FSTRING_LEVELS - 1} 段まで）。`);
     }
     try {
       const startRow = this.row;
