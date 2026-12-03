@@ -333,6 +333,8 @@ export class Compiler extends CoroutineCompiler {
     if (!mainFunction) return this.error(0, 'main 関数の本体がありません。');
     if (main.functions.length > 1) return this.error(mainFunction.row, 'main 関数はオーバーロードできません。');
     for (const [fn, row] of this.usedFunctions) {
+      // A class template's member used before its out-of-class definition gets its body only at that definition.
+      if (fn.lazyCompile) this.checkDefined(fn, row);
       // A declaration of a C library function (`extern "C" int abs(int);`) links to the library's.
       const linked = !fn.isDefined && !fn.native && !fn.owner ? this.library.cLibraryFunction(fn) : undefined;
       if (linked) fn.native = linked.native;

@@ -90,6 +90,11 @@ template <class V> template <class Y> Y Cell<V>::as() const {
   V copy = v;
   return static_cast<Y>(copy) / 2;
 }
+template <class T> struct Late {
+  T v;
+  void show() const;
+  T get() const;
+};
 int main() {
   std::cout << twice(3) << " " << twice(1.5) << " " << twice<long>(4) << "\n";
   std::cout << maxOf(3, 7) << " " << maxOf(std::string("a"), std::string("b")) << "\n";
@@ -118,4 +123,7 @@ int main() {
   Printer printer;
   printer.put(scaled(2), ' ');
   printer.put(scaled(1.5, 2));
+  Late<int>{3}.show();
 }
+template <class T> void Late<T>::show() const { std::cout << "late " << get() << "\n"; }
+template <class T> T Late<T>::get() const { return v; }
