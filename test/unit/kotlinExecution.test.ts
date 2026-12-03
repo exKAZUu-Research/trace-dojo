@@ -12567,6 +12567,24 @@ test('reads hexadecimal, octal, and control escapes in Kotlin regex comments mod
   });
 });
 
+test('reports Kotlin regex range errors after octal escape lookahead', () => {
+  const source = String.raw`fun main() {
+    for (endpoint in listOf("""\07""", """\077""", """\012""", """\0141""")) {
+        val pattern = "(?x)[z-" + endpoint + " # end\n ]"
+        try {
+            Regex(pattern)
+            println("accepted")
+        } catch (error: IllegalArgumentException) {
+            println(error.message?.substringBefore('\n'))
+        }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: [17, 18, 18, 11].map((index) => `Illegal character range near index ${index}\n`).join(''),
+  });
+});
+
 test('reads Kotlin regex group headers under the active comments flag', () => {
   const source = String.raw`fun main() {
     val capture = Regex("(?x)(?< word > [a-z]+)").matchEntire("abc")

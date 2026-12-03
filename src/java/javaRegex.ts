@@ -743,13 +743,11 @@ class Translator {
     let value = Number.parseInt(this.readSignificantCharacter() ?? '', 8);
     if (Number.isNaN(value)) this.fail('Illegal octal escape sequence', this.index - 1);
     const limit = value <= 3 ? 3 : 2;
-    for (let count = 1; count < limit; count++) {
-      const end = this.index;
-      const digit = Number.parseInt(this.readSignificantCharacter() ?? '', 8);
-      if (Number.isNaN(digit)) {
-        this.index = end;
-        break;
-      }
+    for (let count = 1; count < 3; count++) {
+      this.skipIgnoredComments();
+      const digit = Number.parseInt(this.pattern[this.index] ?? '', 8);
+      if (Number.isNaN(digit) || count === limit) break;
+      this.index++;
       value = value * 8 + digit;
     }
     return value;
