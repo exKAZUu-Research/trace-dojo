@@ -446,12 +446,13 @@ export abstract class CompilerCore {
   protected checkInlineVisibility(
     context: FunctionContext | undefined,
     symbol: ClassSymbol | FunctionSymbol | PropertySymbol,
-    row: number
+    row: number,
+    visibility = symbol.visibility
   ): void {
     if (this.file.isLibrary) return;
     const caller = this.enclosingInlineDeclaration(context);
     if (!caller || caller.visibility === 'private' || !isPublishedDeclaration(caller.symbol)) return;
-    if (!isPublishedDeclaration(symbol) || (caller.visibility === 'public' && symbol.visibility === 'protected'))
+    if (!isPublishedDeclaration(symbol, visibility) || (caller.visibility === 'public' && visibility === 'protected'))
       this.error(row, `公開されたインライン関数から ${symbol.name} にはアクセスできません。`);
   }
 
@@ -1389,8 +1390,11 @@ export abstract class CompilerCore {
   }
 }
 
-function isPublishedDeclaration(symbol: ClassSymbol | FunctionSymbol | PropertySymbol): boolean {
-  if (symbol.visibility === 'private' || (symbol.visibility === 'internal' && !symbol.isPublishedApi)) return false;
+function isPublishedDeclaration(
+  symbol: ClassSymbol | FunctionSymbol | PropertySymbol,
+  visibility = symbol.visibility
+): boolean {
+  if (visibility === 'private' || (visibility === 'internal' && !symbol.isPublishedApi)) return false;
   const owner = 'owner' in symbol ? symbol.owner : symbol.outer;
   return !owner || isPublishedDeclaration(owner);
 }

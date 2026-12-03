@@ -2074,6 +2074,27 @@ test.each([
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('checks Kotlin property setter visibility in public inline functions', () => {
+  const source = `class Counter {
+    var count = 0
+        private set
+    inline fun read() = count
+    inline fun change() { count++ }
+}
+fun main() { val counter = Counter(); counter.change(); println(counter.read()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  const internal = source.replace('private set', 'internal set').replace('count++', 'count = 5');
+  expect(executeProgram('kotlin', internal)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('inline fun change', 'fun change'))).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+  });
+  expect(executeProgram('kotlin', internal.replace('var count', '@PublishedApi internal var count'))).toMatchObject({
+    kind: 'executed',
+    stdout: '5\n',
+  });
+});
+
 test('lets a public Kotlin inline function use an internal PublishedApi declaration', () => {
   const source = `import kotlin.PublishedApi as Share
 @Share internal fun detail() = 3

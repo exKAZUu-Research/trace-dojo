@@ -845,6 +845,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (symbol.isVar && !this.isVisible(scope, symbol, receiverType, symbol.setterVisibility)) {
       this.error(row, `${symbol.name} の set は ${symbol.setterVisibility} なので、ここからは代入できません。`);
     }
+    if (symbol.isVar && symbol.setterVisibility !== symbol.visibility)
+      this.checkInlineVisibility(scope.context, symbol, row, symbol.setterVisibility);
     const receiverEval: Eval = receiver ? convertRepr(receiver.eval, receiver.repr, receiverRepr(symbol)) : () => NULL;
     const repr = this.propertyReprOf(symbol);
     return {
