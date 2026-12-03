@@ -44,6 +44,7 @@ const POSIX_CLASSES: Record<string, string> = {
 interface ClassSet {
   source: string;
   withoutAsciiOnly?: string;
+  withoutCombiningIotaFold?: string;
 }
 
 /** The `java.lang.Character` classes, such as `\p{javaLowerCase}`, as the Unicode properties that decide them. */
@@ -91,6 +92,9 @@ const UNICODE_POSIX_CLASSES: Record<string, string> = {
 };
 
 const GENERAL_CATEGORY = /^(?:L[ultmo]?|M[nce]?|N[dlo]?|P[cdseifo]?|S[mcko]?|Z[slp]?|C[cfsno]?)$/;
+const CASED_LETTER_CATEGORIES = new Set(['Lu', 'Ll', 'Lt']);
+const CASED_LETTERS = String.raw`\p{LC}`;
+const COMBINING_IOTA = '\u0345';
 
 /** Java's predefined classes that JavaScript reads differently, as `v`-mode classes. */
 const ESCAPED_CLASSES: Record<string, string> = {
@@ -670,7 +674,10 @@ class Translator {
     const foldsAscii = this.current().isCaseInsensitive && (name === 'Lower' || name === 'Upper');
     const set = foldsAscii ? '[a-zA-Z]' : (posix ?? JAVA_CLASSES[name] ?? this.unicodeClass(name));
     const source = isNegated ? `[^${set}]` : set;
-    return posix ? this.asciiClassSet(source, isNegated) : { source };
+    if (posix) return this.asciiClassSet(source, isNegated);
+    if (set === CASED_LETTERS && foldsUnicodeCase(this.current()))
+      return { source, withoutCombiningIotaFold: isNegated ? '[^[]]' : '[]' };
+    return { source };
   }
 
   private unicodeClass(name: string): string {
@@ -682,7 +689,10 @@ class Translator {
       const posix = UNICODE_POSIX_CLASSES[alias];
       if (posix) return posix;
     }
-    return `\\p{${this.unicodeProperty(name)}}`;
+    const property = this.unicodeProperty(name);
+    return this.current().isCaseInsensitive && CASED_LETTER_CATEGORIES.has(property)
+      ? CASED_LETTERS
+      : `\\p{${property}}`;
   }
 
   private asciiClassSet(source: string, isNegated: boolean): ClassSet {
@@ -728,12 +738,10 @@ class Translator {
     }
     const unions = operands.filter((items) => items.length > 0);
     if (unions.length === 0) this.fail('Empty character class');
-    const source = joinClassSets(unions, isNegated, ({ source: item }) => item);
-    if (!unions.some((items) => items.some(({ withoutAsciiOnly }) => withoutAsciiOnly !== undefined)))
-      return { source };
     return {
-      source,
-      withoutAsciiOnly: joinClassSets(unions, isNegated, (item) => item.withoutAsciiOnly ?? item.source),
+      source: joinClassSets(unions, isNegated, (item) => item.source),
+      withoutAsciiOnly: joinClassVariant(unions, isNegated, 'withoutAsciiOnly'),
+      withoutCombiningIotaFold: joinClassVariant(unions, isNegated, 'withoutCombiningIotaFold'),
     };
   }
 
@@ -801,16 +809,35 @@ class Translator {
   }
 }
 
-function renderClassSet({ source, withoutAsciiOnly }: ClassSet): string {
-  if (withoutAsciiOnly === undefined) return source;
-  // ECMAScript folds Kelvin sign and long s to ASCII. Reinsert their fold groups with the JVM's exact membership.
-  const ascii = new RegExp(source, 'iv');
-  const unicode = new RegExp(withoutAsciiOnly, 'iv');
-  const matches =
-    ['K', 'k', 'S', 's'].filter((letter) => ascii.test(letter)).join('') +
-    ['K', 'ſ'].filter((letter) => unicode.test(letter)).join('');
-  const rest = `[${source}&&[^Kſ]]`;
-  return matches ? `(?:${rest}|(?-i:[${matches}]))` : rest;
+function renderClassSet({ source, withoutAsciiOnly, withoutCombiningIotaFold }: ClassSet): string {
+  if (withoutAsciiOnly === undefined && withoutCombiningIotaFold === undefined) return source;
+  const ordinary = new RegExp(source, 'iv');
+  const excludedGroups: string[] = [];
+  const matches: string[] = [];
+  // ECMAScript folds these Unicode characters into groups whose members Java tests separately.
+  if (withoutAsciiOnly !== undefined) {
+    excludedGroups.push('Kſ');
+    const unicode = new RegExp(withoutAsciiOnly, 'iv');
+    matches.push(...['K', 'k', 'S', 's'].filter((letter) => ordinary.test(letter)));
+    matches.push(...['K', 'ſ'].filter((letter) => unicode.test(letter)));
+  }
+  if (withoutCombiningIotaFold !== undefined) {
+    excludedGroups.push(COMBINING_IOTA);
+    const exact = new RegExp(withoutCombiningIotaFold, 'iv');
+    matches.push(...['Ι', 'ι', 'ι'].filter((letter) => ordinary.test(letter)));
+    if (exact.test(COMBINING_IOTA)) matches.push(COMBINING_IOTA);
+  }
+  const rest = `[${source}&&[^${excludedGroups.join('')}]]`;
+  return matches.length > 0 ? `(?:${rest}|(?-i:[${matches.join('')}]))` : rest;
+}
+
+function joinClassVariant(
+  unions: ClassSet[][],
+  isNegated: boolean,
+  key: Exclude<keyof ClassSet, 'source'>
+): string | undefined {
+  if (!unions.some((items) => items.some((item) => item[key] !== undefined))) return undefined;
+  return joinClassSets(unions, isNegated, (item) => item[key] ?? item.source);
 }
 
 function joinClassSets(unions: ClassSet[][], isNegated: boolean, render: (item: ClassSet) => string): string {

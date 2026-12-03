@@ -11196,6 +11196,26 @@ test('keeps POSIX classes ASCII when Kotlin regexes fold Unicode case', () => {
   });
 });
 
+test('matches Java cased letter categories exactly in Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    val samples = listOf("a", "Α", "ǅ", "\u0345", "Ⅰ", "1")
+    for (pattern in listOf(
+        """(?i)\p{Lu}""",
+        """(?i)\p{gc=Ll}""",
+        """(?i)\p{IsLt}""",
+        """(?i)[\p{Lu}\d]""",
+        """(?iu)\P{Lu}""",
+        """(?iu)[\p{Lu}\u0345]""",
+        """(?iu)[\p{Lu}\p{IsASCII}]""",
+        """\p{Lu}"""
+    )) println(samples.filter { Regex(pattern).matches(it) }.joinToString(""))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'aΑǅ\naΑǅ\naΑǅ\naΑǅ1\n\u0345Ⅰ1\naΑǅ\u0345\naΑǅ1\nΑ\n',
+  });
+});
+
 test('matches Unicode POSIX aliases and complements in Kotlin regexes', () => {
   const source = String.raw`fun main() {
     println(Regex("\\p{IsAlpha}+").matches("日本é"))
