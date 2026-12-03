@@ -10835,6 +10835,23 @@ fun main() {
   });
 });
 
+test('keeps simple names and omits qualified names inside local Kotlin classes', () => {
+  const source = `package demo
+class Global { inner class Nested }
+fun main() {
+    class Local { inner class Nested { inner class Deeper } }
+    val nested = Local().Nested()
+    println(nested::class.simpleName)
+    println(nested::class.qualifiedName)
+    println(nested.Deeper()::class.qualifiedName)
+    println(Global().Nested()::class.qualifiedName)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'Nested\nnull\nnull\ndemo.Global.Nested\n',
+  });
+});
+
 test('preserves JVM object-array class identity and Kotlin reflection names', () => {
   const source = `inline fun <reified T : Any> type() = T::class
 fun main() {

@@ -99,7 +99,9 @@ function simpleName(reference: ClassReference): string | undefined {
 
 function qualifiedName(cls: ClassReference): string | undefined {
   if (typeof cls === 'string') return cls;
-  if (cls.isAnonymous || cls.isLocal) return undefined;
+  for (let enclosing: ClassSymbol | undefined = cls; enclosing; enclosing = enclosing.outer) {
+    if (enclosing.isAnonymous || enclosing.isLocal) return undefined;
+  }
   return mappedName(cls) ?? cls.qualifiedName.replaceAll('$', '.');
 }
 
