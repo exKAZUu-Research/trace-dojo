@@ -554,6 +554,22 @@ test('constructs empty and singleton read-only Kotlin sequence lists without cha
   });
 });
 
+test('probes filtered Kotlin windows and chunks when opening their iterators', () => {
+  const source = `fun main() {
+    for (chunked in listOf(false, true)) {
+        val source = sequenceOf(1, 2, 3).filter { println("checked $it"); true }
+        val batches = if (chunked) source.chunked(2) else source.windowed(2)
+        val iterator = batches.iterator()
+        println("opened")
+        println(iterator.next())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'checked 1\nopened\nchecked 2\n[1, 2]\n'.repeat(2),
+  });
+});
+
 test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
   const source = `fun main() {
     val once = listOf(1, 2, 3).iterator().asSequence()

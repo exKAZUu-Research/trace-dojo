@@ -355,6 +355,7 @@ private fun <T, R> Sequence<T>.windowedBuffers(
     checkWindowSizeStep(size, step)
     return Sequence {
         val source = iterator()
+        if (!source.hasNext()) return@Sequence emptyList<R>().iterator()
         val buffer = SequenceWindow<T>(size)
         var skip = 0
         var advancePending = false
