@@ -1078,7 +1078,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (decl.classKind !== 'class') this.error(decl.row, 'annotation 修飾子は、クラスにだけ付けられます。');
     if (decl.supers.length > 0) this.error(decl.supers[0].row, 'アノテーションクラスは、ほかの型を継承できません。');
     if (decl.typeParameters.length > 0 && !entry.file.isLibrary)
-      this.error(decl.row, 'アノテーションクラスには型引数を書けません。');
+      this.unavailable(decl.row, '型引数を持つアノテーションクラス');
     for (const member of decl.members) {
       if (member.kind === 'class') continue;
       this.error(member.row, 'アノテーションクラスの本体には、入れ子のクラスと companion object だけを書けます。');
