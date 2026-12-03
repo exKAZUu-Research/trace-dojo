@@ -10258,6 +10258,28 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'first\nfirst\n' });
 });
 
+test('defers refilling a Kotlin buffered file after a carriage return ends the buffer', () => {
+  const source = String.raw`import java.io.File
+
+fun main() {
+    val file = File("input.txt")
+    for (poll in listOf(false, true)) {
+        file.writeText("a".repeat(8191) + "\r\nold")
+        file.bufferedReader().use { reader ->
+            println(reader.readLine()?.length)
+            if (poll) println(reader.ready())
+            file.writeText("b".repeat(8191) + "\r\nnew")
+            println(reader.read())
+            println(reader.readText())
+        }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '8191\n110\new\n8191\ntrue\n111\nld\n',
+  });
+});
+
 test('rejects reads after a buffered reader is closed by use', () => {
   const source = `import java.io.File
 import java.io.IOException

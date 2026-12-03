@@ -158,6 +158,7 @@ export function encodeJvmText(text: string): string {
 /** Reads a text from its start, one UTF-16 code unit or one line at a time. */
 export class TextReader {
   position = 0;
+  private pendingLineFeed = false;
 
   /**
    * @param source The text as it is now, which a file's writes may change while it is read.
@@ -223,31 +224,39 @@ export class TextReader {
 
   read(): string | undefined {
     this.budget.spend();
+    this.skipPendingLineFeed();
     if (this.isAtEnd) return undefined;
     return this.text[this.position++];
   }
 
   /** Reads through LF or CRLF, also accepting standalone CR for readers that recognize it as a line terminator. */
-  readLine(lineEnding: 'any' | 'lf' = 'any'): string | undefined {
+  readLine(lineEnding: 'any' | 'lf' | 'buffered' = 'any'): string | undefined {
+    this.skipPendingLineFeed();
     if (this.isAtEnd) return undefined;
     for (;;) {
       const { text } = this;
-      const match = lineEnding === 'lf' ? /\r?\n/g : /\r\n?|\n/g;
+      const match = lineEnding === 'lf' ? /\r?\n/g : lineEnding === 'buffered' ? /[\r\n]/g : /\r\n?|\n/g;
       match.lastIndex = this.position;
       const terminator = match.exec(text);
       // A line, or a `\r` that a `\n` may follow, that reaches the end of the text may continue in the next part.
-      const isComplete = terminator && (terminator[0] !== '\r' || terminator.index + 1 < text.length);
-      if (isComplete || !this.refill?.()) {
-        const end = terminator ? terminator.index : text.length;
-        const line = text.slice(this.position, end);
-        this.position = terminator ? end + terminator[0].length : end;
-        this.budget.spend(Math.ceil((line.length + 1) / 64));
-        return line;
-      }
+      const isComplete =
+        terminator && (lineEnding === 'buffered' || terminator[0] !== '\r' || terminator.index + 1 < text.length);
+      if (isComplete || !this.refill?.()) return this.consumeLine(text, terminator, lineEnding === 'buffered');
     }
   }
 
+  private consumeLine(text: string, terminator: RegExpExecArray | null, buffered: boolean): string {
+    const end = terminator?.index ?? text.length;
+    const line = text.slice(this.position, end);
+    this.position = end + (terminator?.[0].length ?? 0);
+    // BufferedReader checks for LF after CR when it is read or polled again.
+    this.pendingLineFeed = buffered && terminator?.[0] === '\r';
+    this.budget.spend(Math.ceil((line.length + 1) / 64));
+    return line;
+  }
+
   readRest(): string {
+    this.skipPendingLineFeed();
     while (this.refill?.()) {
       // Each refill adds a part until none remains.
     }
@@ -257,6 +266,18 @@ export class TextReader {
     this.position = text.length;
     this.budget.spend(Math.ceil((rest.length + 1) / 64));
     return rest;
+  }
+
+  readyAfterLine(sourceReady: () => boolean): boolean {
+    this.skipPendingLineFeed(sourceReady);
+    return this.position < this.text.length || sourceReady();
+  }
+
+  private skipPendingLineFeed(mayRefill?: () => boolean): void {
+    if (!this.pendingLineFeed) return;
+    if (this.position >= this.text.length && (mayRefill?.() === false || this.isAtEnd)) return;
+    this.pendingLineFeed = false;
+    if (this.text[this.position] === '\n') this.position++;
   }
 }
 

@@ -197,16 +197,17 @@ defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
     if (!caller) throw new Error('Buffered text was read outside a Kotlin reader operation');
     return buffer.readMore(reader, (length, added) => caller.runtime.allocateString(caller, length, added));
   });
+  const read = <T>(caller: Frame, operation: (text: TextReader) => T): T => {
+    activeFrame = caller;
+    try {
+      return operation(buffer.reader);
+    } finally {
+      activeFrame = undefined;
+    }
+  };
   const source: BufferedReaderSource = {
-    isReady: () => buffer.hasUnreadText || reader.position < reader.text.length,
-    read: (caller, operation) => {
-      activeFrame = caller;
-      try {
-        return operation(buffer.reader);
-      } finally {
-        activeFrame = undefined;
-      }
-    },
+    isReady: (caller) => read(caller, (text) => text.readyAfterLine(() => reader.position < reader.text.length)),
+    read,
   };
   const value = new KObject(libraryClass('java.io.BufferedReader'), 0);
   value.native = { source };
@@ -232,7 +233,7 @@ defineNative('kotlin.io.File.bufferedWriter()', (frame, receiver) =>
 defineNative('kotlin.io.File.printWriter()', (frame, receiver) => openWriter(frame, receiver, 'java.io.PrintWriter'));
 
 interface BufferedReaderSource {
-  isReady: () => boolean;
+  isReady: (frame: Frame) => boolean;
   read: (frame: Frame, operation: (reader: TextReader) => Value) => Value;
 }
 
@@ -258,12 +259,12 @@ function printing(frame: Frame, value: Value, run: (writer: BufferedFileWriter) 
 }
 
 defineNative('java.io.BufferedReader.readLine()', (frame, receiver) =>
-  openReaderOf(frame, receiver).read(frame, (reader) => reader.readLine() ?? NULL)
+  openReaderOf(frame, receiver).read(frame, (reader) => reader.readLine('buffered') ?? NULL)
 );
 defineNative('java.io.BufferedReader.read()', (frame, receiver) =>
   openReaderOf(frame, receiver).read(frame, (reader) => reader.read()?.codePointAt(0) ?? -1)
 );
-defineNative('java.io.BufferedReader.ready()', (frame, receiver) => openReaderOf(frame, receiver).isReady());
+defineNative('java.io.BufferedReader.ready()', (frame, receiver) => openReaderOf(frame, receiver).isReady(frame));
 defineNative('kotlin.io.BufferedReader.readText()', (frame, receiver) =>
   openReaderOf(frame, receiver).read(frame, (reader) => reader.readRest())
 );
