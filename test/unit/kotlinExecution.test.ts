@@ -10662,6 +10662,25 @@ fun main() {
   });
 });
 
+test('distinguishes Kotlin array class components with the same generated name', () => {
+  const source = `fun first(): Any { class Local; return arrayOf(Local())::class }
+fun second(): Any { class Local; return arrayOf(Local())::class }
+fun nestedFirst(): Any { class Local; return arrayOf(arrayOf(Local()))::class }
+fun nestedSecond(): Any { class Local; return arrayOf(arrayOf(Local()))::class }
+fun anonymousFirst(): Any = arrayOf(object {})::class
+fun anonymousSecond(): Any = arrayOf(object {})::class
+fun main() {
+    println(first() == second())
+    println(nestedFirst() == nestedSecond())
+    println(anonymousFirst() == anonymousSecond())
+    println(first() == first() && first().hashCode() == first().hashCode())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false\nfalse\nfalse\ntrue\n',
+  });
+});
+
 test('uses the same JVM class for read-only and mutable collection class literals', () => {
   const source = `fun main() {
     val list = MutableList::class

@@ -55,11 +55,14 @@ const COLLECTION_CLASS_ALIASES: Readonly<Record<string, string>> = {
 };
 
 type ClassReference = ClassSymbol | 'java.lang.Void' | 'kotlin.jvm.functions.FunctionN';
+interface ArrayClassReference {
+  arrayOf: ArrayComponent;
+}
 
 export function classReference(reference: ArrayComponent): KObject {
   const value = new KObject(libraryClass('kotlin.reflect.KClass'), 0);
   if (typeof reference !== 'string' && 'arrayOf' in reference) {
-    value.native = { reference: libraryClass('kotlin.Array'), arrayClassName: componentClassName(reference) };
+    value.native = { reference: libraryClass('kotlin.Array'), arrayClass: reference };
     return value;
   }
   const alias = typeof reference !== 'string' && reference.isLibrary && COLLECTION_CLASS_ALIASES[reference.kotlinName];
@@ -77,8 +80,16 @@ function referenceOf(value: Value): ClassReference {
   return (value as KObject).native?.reference as ClassReference;
 }
 
-function classIdentity(value: Value): ClassSymbol | string {
-  return ((value as KObject).native?.arrayClassName as string | undefined) ?? referenceOf(value);
+function arrayClassOf(value: Value): ArrayClassReference | undefined {
+  return (value as KObject).native?.arrayClass as ArrayClassReference | undefined;
+}
+
+function sameComponent(left: ArrayComponent, right: ArrayComponent): boolean {
+  if (left === right) return true;
+  if (typeof left === 'string' || typeof right === 'string') return false;
+  if ('arrayOf' in left) return 'arrayOf' in right && sameComponent(left.arrayOf, right.arrayOf);
+  if ('arrayOf' in right) return false;
+  return left.isLibrary && right.isLibrary && jvmClassName(left) === jvmClassName(right);
 }
 
 function simpleName(reference: ClassReference): string | undefined {
@@ -93,7 +104,7 @@ function qualifiedName(cls: ClassReference): string | undefined {
 }
 
 /** The name `toString` of a `KClass` tells, which is the JVM's binary name for a class that Kotlin does not map. */
-function binaryName(cls: ClassSymbol | string): string {
+function binaryName(cls: ClassReference): string {
   if (typeof cls === 'string') return cls;
   return (cls.isLibrary ? mappedName(cls) : undefined) ?? cls.qualifiedName;
 }
@@ -114,9 +125,13 @@ defineNativeProperty(
 );
 defineNative('kotlin.reflect.KClass.equals(Any?)', (_frame, receiver, [other]) => {
   if (!(other instanceof KObject) || other.cls !== libraryClass('kotlin.reflect.KClass')) return false;
-  return classIdentity(receiver) === classIdentity(other);
+  const left = arrayClassOf(receiver);
+  const right = arrayClassOf(other);
+  if (left && right) return sameComponent(left, right);
+  return !left && !right && referenceOf(receiver) === referenceOf(other);
 });
-defineNative('kotlin.reflect.KClass.hashCode()', (frame, receiver) =>
-  stringHash(binaryName(classIdentity(receiver)), frame)
-);
+defineNative('kotlin.reflect.KClass.hashCode()', (frame, receiver) => {
+  const array = arrayClassOf(receiver);
+  return stringHash(array ? componentClassName(array) : binaryName(referenceOf(receiver)), frame);
+});
 defineNative('kotlin.reflect.KClass.toString()', (_frame, receiver) => `class ${binaryName(referenceOf(receiver))}`);
