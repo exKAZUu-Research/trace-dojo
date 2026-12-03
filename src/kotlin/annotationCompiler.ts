@@ -50,8 +50,12 @@ const UNAVAILABLE_BUILTIN_ANNOTATIONS = new Set([
 export abstract class AnnotationCompiler extends BodyCompiler {
   private readonly targetsOfClass = new Map<ClassSymbol, ReadonlySet<string>>();
 
-  protected checkAnnotations(scope: Scope, annotations: Annotation[], site: AnnotationSite): void {
-    const seen = new Set<string>();
+  protected checkAnnotations(
+    scope: Scope,
+    annotations: Annotation[],
+    site: AnnotationSite,
+    seen = new Set<string>()
+  ): void {
     for (const annotation of annotations) {
       const cls = this.annotationClass(scope, annotation);
       if (cls) this.checkKotlinAnnotationSupport(cls, annotation, site);

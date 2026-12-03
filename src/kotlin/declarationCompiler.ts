@@ -123,6 +123,7 @@ export interface FunctionEntry {
 
 export interface PropertyEntry {
   kind: 'property';
+  annotationKeys: Set<string>;
   declarationIndex: number;
   decl: PropertyDecl;
   symbol: PropertySymbol;
@@ -433,6 +434,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       property: (declaration, symbol, scope) => {
         const { keywords } = declaration.modifiers;
         const visibility = visibilityOfKeywords(keywords);
+        const annotationKeys = new Set<string>();
         this.validateAnnotations(
           scope,
           declaration.modifiers,
@@ -444,9 +446,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
               ...(declaration.isVar ? ['set', 'setparam'] : []),
               ...(declaration.receiver ? ['receiver'] : []),
             ]
-          )
+          ),
+          annotationKeys
         );
-        this.validateAccessorAnnotations(scope, declaration);
+        this.validateAccessorAnnotations(scope, declaration, annotationKeys);
         this.validateExpectedTypeParameters(scope, declaration.typeParameters);
         this.bindCommonMember(
           symbol,
@@ -832,18 +835,23 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.validatePendingCommonClassifierUses();
   }
 
-  protected validateAnnotations(scope: Scope, modifiers: Modifiers, site: AnnotationSite): void {
-    this.checkAnnotationAfterHeaders(scope, modifiers.annotations, site);
+  protected validateAnnotations(scope: Scope, modifiers: Modifiers, site: AnnotationSite, seen?: Set<string>): void {
+    this.checkAnnotationAfterHeaders(scope, modifiers.annotations, site, seen);
   }
 
-  protected checkAnnotationAfterHeaders(scope: Scope, annotations: Annotation[], site: AnnotationSite): void {
+  protected checkAnnotationAfterHeaders(
+    scope: Scope,
+    annotations: Annotation[],
+    site: AnnotationSite,
+    seen?: Set<string>
+  ): void {
     if (this.file.isLibrary || annotations.length === 0) return;
     if (this.membersDeclared) {
-      this.checkAnnotations(scope, annotations, site);
+      this.checkAnnotations(scope, annotations, site, seen);
       return;
     }
     this.pendingAnnotationChecks.push(
-      this.preserveAnnotationContext(() => this.checkAnnotations(scope, annotations, site))
+      this.preserveAnnotationContext(() => this.checkAnnotations(scope, annotations, site, seen))
     );
   }
 
@@ -1709,7 +1717,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     cls: ClassEntry | undefined,
     file: FileContext
   ): PropertyEntry {
-    this.validateAccessorAnnotations(ownerScope, decl);
+    const annotationKeys = new Set<string>();
+    this.validateAccessorAnnotations(ownerScope, decl, annotationKeys);
     const symbol = new PropertySymbol(decl.name);
     symbol.owner = cls?.symbol;
     symbol.row = decl.row;
@@ -1752,6 +1761,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!file.isLibrary) this.checkPropertyModifiers(decl, symbol, cls?.symbol, scope);
     const entry: PropertyEntry = {
       kind: 'property',
+      annotationKeys,
       declarationIndex: this.propertyEntries.length,
       decl,
       symbol,
@@ -1767,11 +1777,17 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return entry;
   }
 
-  private validateAccessorAnnotations(scope: Scope, decl: PropertyDecl): void {
-    if (decl.getter) this.validateAnnotations(scope, decl.getter.modifiers, annotationSite(['PROPERTY_GETTER']));
+  private validateAccessorAnnotations(scope: Scope, decl: PropertyDecl, seen: Set<string>): void {
+    if (decl.getter)
+      this.validateAnnotations(scope, decl.getter.modifiers, annotationSite(['PROPERTY_GETTER'], [], 'get'), seen);
     if (!decl.setter) return;
-    this.validateAnnotations(scope, decl.setter.modifiers, annotationSite(['PROPERTY_SETTER']));
-    this.checkAnnotationAfterHeaders(scope, decl.setter.parameterAnnotations, annotationSite(['VALUE_PARAMETER']));
+    this.validateAnnotations(scope, decl.setter.modifiers, annotationSite(['PROPERTY_SETTER'], [], 'set'), seen);
+    this.checkAnnotationAfterHeaders(
+      scope,
+      decl.setter.parameterAnnotations,
+      annotationSite(['VALUE_PARAMETER'], [], 'setparam'),
+      seen
+    );
   }
 
   private recordDeclarationAnnotations(

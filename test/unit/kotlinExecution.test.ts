@@ -1347,6 +1347,23 @@ fun main() { println(Sample().value) }`;
   );
 });
 
+test('checks Kotlin accessor annotations alongside property use-site annotations', () => {
+  const header = `@Target(AnnotationTarget.PROPERTY_GETTER, AnnotationTarget.PROPERTY_SETTER, AnnotationTarget.VALUE_PARAMETER)
+annotation class Tag`;
+  for (const property of [
+    '@get:Tag val value: Int @Tag get() = 1',
+    '@set:Tag var value: Int = 1; @Tag set',
+    '@setparam:Tag var value: Int = 1; set(@Tag v) { field = v }',
+  ]) {
+    const source = `${header}\nclass C { ${property} }\nfun main() { println(C().value) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const distinct = `${header}
+class C { @get:Tag var value: Int = 1; @Tag set }
+fun main() { println(C().value) }`;
+  expect(executeProgram('kotlin', distinct)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('checks JvmStatic on Kotlin object overrides, including property accessors', () => {
   const functionOverride = `import kotlin.jvm.JvmStatic as Static
 interface Resettable { fun reset() }

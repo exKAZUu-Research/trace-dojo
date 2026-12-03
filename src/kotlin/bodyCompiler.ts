@@ -713,7 +713,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       ...(decl.receiver ? ['receiver'] : []),
     ]);
     if (!hasBackingField) site.unavailableUseSites = new Set(['field']);
-    this.validateAnnotations(scope.parent ?? scope, decl.modifiers, site);
+    this.validateAnnotations(scope.parent ?? scope, decl.modifiers, site, entry.annotationKeys);
   }
 
   private bindGlobal(entry: PropertyEntry): void {

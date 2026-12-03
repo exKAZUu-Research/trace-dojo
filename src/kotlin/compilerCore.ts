@@ -188,7 +188,12 @@ export abstract class CompilerCore {
   }
 
   protected abstract validateAnnotations(scope: Scope, modifiers: Modifiers, site: AnnotationSite): void;
-  protected abstract checkAnnotations(scope: Scope, annotations: Annotation[], site: AnnotationSite): void;
+  protected abstract checkAnnotations(
+    scope: Scope,
+    annotations: Annotation[],
+    site: AnnotationSite,
+    seen?: Set<string>
+  ): void;
   protected abstract checkAnnotationAfterHeaders(scope: Scope, annotations: Annotation[], site: AnnotationSite): void;
 
   protected resolvedAnnotationClass(scope: Scope, annotation: Annotation): ClassSymbol | undefined {
