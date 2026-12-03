@@ -1616,7 +1616,7 @@ fun <K, V> MutableMap<K, V>.computeIfAbsent(key: K, mappingFunction: (K) -> V): 
     return new
 }
 
-fun <K, V> MutableMap<K, V>.computeIfPresent(key: K, remappingFunction: (K, V) -> V?): V? {
+fun <K, V> MutableMap<K, V>.computeIfPresent(key: K, remappingFunction: (K, V & Any) -> V?): V? {
     val old = get(key) ?: return null
     val new = checkRemapping { remappingFunction(key, old) }
     if (new == null) remove(key) else put(key, new)

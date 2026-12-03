@@ -8389,13 +8389,16 @@ test("runs Java's default map methods with its null rules, and a map's default f
     val groups = mutableMapOf<Int, MutableList<String>>()
     for (s in listOf("aa", "b", "cc")) groups.computeIfAbsent(s.length) { mutableListOf() }.add(s)
     println(listOf(counts, groups, counts.putIfAbsent("a", 9), groups.computeIfPresent(9) { _, v -> v }))
+    val nullableCounts = mutableMapOf<String, Int?>("red" to 2, "blue" to null)
+    println(nullableCounts.computeIfPresent("red") { _, count -> count + 1 })
+    println(nullableCounts.computeIfPresent("blue") { _, count -> count + 1 })
     val withDefault = mutableMapOf<String, Int>().withDefault { 0 }
     withDefault["k"] = withDefault.getValue("k") + 1
     println(listOf(withDefault, withDefault["q"], withDefault.getValue("q")))
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'null\n[{a=2, b=1}, {2=[aa, cc], 1=[b]}, 2, null]\n[{k=1}, null, 0]\n',
+    stdout: 'null\n[{a=2, b=1}, {2=[aa, cc], 1=[b]}, 2, null]\n3\nnull\n[{k=1}, null, 0]\n',
   });
 });
 
