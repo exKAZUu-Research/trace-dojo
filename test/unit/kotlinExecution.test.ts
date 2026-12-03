@@ -9395,6 +9395,21 @@ fun main() {
   });
 });
 
+test('resolves Kotlin invoke extensions through nullable type parameter bounds', () => {
+  const source = `open class Task(val n: Int)
+class Holder<T>(val value: T)
+operator fun Task?.invoke(fallback: Int = 4) = this?.n ?: fallback
+fun <T : Task?> perform(task: T): List<Int> = listOf(task(), (task)(), Holder(task).value(), task(8))
+fun main() { println(perform(null as Task?)); println(perform(Task(3))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[4, 4, 4, 8]\n[3, 3, 3, 3]\n',
+  });
+  expect(executeProgram('kotlin', source.replace('Task?.invoke', 'Task.invoke'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('finds and merges the elements of sorted sets and maps by their order, as java.util.TreeSet and TreeMap do', () => {
   const source = `fun main() {
     val t = sortedSetOf(5, 2, 9, 7)

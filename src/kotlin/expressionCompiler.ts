@@ -2160,7 +2160,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
    * call of `invoke` on such a value resolves among: its members and the extensions in scope.
    */
   protected hasInvokeOperator(scope: Scope, type: KType, row: number): boolean {
-    if (type.kind !== 'class') return false;
+    if (type.kind !== 'class' && type.kind !== 'param') return false;
     const value: Compiled = { type, repr: 'ref', eval: () => UNIT };
     return this.memberCallLevels(scope, value, 'invoke', row).some(
       (level) => 'candidates' in level && level.candidates.some(isOperator)
@@ -2182,7 +2182,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     const explicitReceiver = receiverSyntax === 'invoke' ? undefined : receiverSyntax;
     const type = resolved(functionValue.type);
-    if (type.kind === 'class' && this.hasInvokeOperator(scope, type, row)) {
+    if (this.hasInvokeOperator(scope, type, row)) {
       if (explicitReceiver) return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
       return this.compileOperatorInvocation(scope, context, functionValue, args, hasTrailingLambda, row);
     }
