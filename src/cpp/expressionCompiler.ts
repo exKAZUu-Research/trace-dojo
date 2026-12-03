@@ -82,6 +82,7 @@ import {
   type FunctionInfo,
   type GlobalInfo,
   holdsEmptySecondaryBase,
+  holdsTuple,
   holdsVirtualBases,
   INT,
   isArithmetic,
@@ -2752,6 +2753,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (holdsVirtualBases(type)) this.unsupported(row, `${operator} による、仮想基底クラスを持つクラスの${property}`);
     if (holdsEmptySecondaryBase(type))
       this.unsupported(row, `${operator} による、2 番目以降に空の基底クラスを持つクラスの${property}`);
+    if (holdsTuple(type)) this.unsupported(row, `${operator} による、std::tuple を持つ型の${property}`);
   }
 
   private sizeofOperandType(node: Syntax): Type {

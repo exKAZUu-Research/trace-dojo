@@ -19,7 +19,7 @@ struct Pair {
 };
 int main() {
   std::tuple<int, double, char> t(1, 2.5, 'c');
-  std::cout << std::get<0>(t) << " " << std::get<1>(t) << " " << std::get<2>(t) << " " << sizeof(t) << "\n";
+  std::cout << std::get<0>(t) << " " << std::get<1>(t) << " " << std::get<2>(t) << "\n";
   std::get<0>(t) = 10;
   std::cout << std::get<int>(t) << " " << std::tuple_size_v<decltype(t)> << "\n";
   auto m = std::make_tuple(3, std::string("x"), 4.5);
@@ -41,7 +41,7 @@ int main() {
   std::cout << std::get<1>(joined) << std::tuple_size_v<decltype(joined)> << "\n";
   std::tuple deduced{1, 2.0};
   std::tuple_element_t<1, decltype(deduced)> dv = std::get<1>(deduced);
-  std::cout << dv << " " << sizeof(std::tuple<char, int>) << " " << sizeof(std::tuple<>) << "\n";
+  std::cout << dv << "\n";
   std::tuple<int, int> p = std::make_pair(5, 6);
   std::cout << std::get<1>(p) << "\n";
   std::tuple<const int, int> fixed{3, 4};

@@ -853,6 +853,19 @@ export function holdsVirtualBases(type: Type): boolean {
  * Whether an object of a type holds a class with an empty base after the first, which the Itanium ABI places at the
  * start of the object while `classLayout` gives it a byte of its own.
  */
+/**
+ * Whether an object of the type holds a `std::tuple`, whose element layout follows its leaf bases rather than libc++'s
+ * (padding differs, `sizeof(std::tuple<char, char, int>)` among them).
+ */
+export function holdsTuple(type: Type): boolean {
+  while (type.kind === 'array') type = type.of;
+  if (type.kind !== 'class' || type.cls.library) return false;
+  const { cls } = type;
+  if (cls.isLibrarySource) return typeName(type).startsWith('std::tuple<');
+  if (cls.base && holdsTuple(classType(cls.base))) return true;
+  return cls.ownFields.some((field) => field.type.kind !== 'reference' && holdsTuple(field.type));
+}
+
 export function holdsEmptySecondaryBase(type: Type): boolean {
   while (type.kind === 'array') type = type.of;
   if (type.kind !== 'class' || type.cls.library) return false;

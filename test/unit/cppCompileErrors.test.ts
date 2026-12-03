@@ -962,6 +962,15 @@ int main() { ${statement} }`;
   }
 );
 
+test('reports sizeof of a std::tuple as unsupported', () => {
+  const program = `#include <tuple>
+int main() { return sizeof(std::tuple<char, char, int>); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
