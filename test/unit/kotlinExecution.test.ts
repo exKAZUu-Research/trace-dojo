@@ -1623,6 +1623,23 @@ fun selected() = X`;
   }
 });
 
+test('rejects defaults written on Kotlin actual functions and constructors', () => {
+  const common = `expect fun platform(name: String): String
+expect class Item(value: Int)`;
+  const jvm = `actual fun platform(name: String) = name
+actual class Item actual constructor(value: Int)
+fun ordinary(value: Int = 7) = value
+fun main() { Item(1); println(platform("ok")); println(ordinary()) }`;
+  const input = { kotlinSources: { common: [common] } };
+  expect(executeProgram('kotlin', jvm, input)).toMatchObject({ kind: 'executed', stdout: 'ok\n7\n' });
+  for (const [before, after] of [
+    ['name: String', 'name: String = "default"'],
+    ['value: Int)', 'value: Int = 0)'],
+  ]) {
+    expect(executeProgram('kotlin', jvm.replace(before, after), input)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('allows a visible import to replace a hidden entry inside an enclosing Kotlin enum', () => {
   const source = `import Visible.*
 enum class Visible { X; override fun toString() = "visible" }

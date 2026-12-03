@@ -427,6 +427,8 @@ function markMatched(
   actual: ActualDeclaration,
   matched: Set<ActualDeclaration>
 ): void {
+  if ('params' in actual && actual.params.some((parameter) => parameter.hasDefault && !parameter.defaultOwner))
+    throw compileError(actual.row, 'actual 宣言にはデフォルト引数を書けません。');
   if (matched.has(actual)) throw compileError(expected.row, `expect ${expected.name} が2回宣言されています。`);
   matched.add(actual);
 }
