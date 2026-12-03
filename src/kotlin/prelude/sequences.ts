@@ -718,6 +718,10 @@ fun <T> Sequence<T>.indexOf(element: T): Int {
     return -1
 }
 
+inline fun <T> Sequence<T>.indexOfFirst(predicate: (T) -> Boolean): Int = asIterable().indexOfFirst(predicate)
+
+inline fun <T> Sequence<T>.indexOfLast(predicate: (T) -> Boolean): Int = asIterable().indexOfLast(predicate)
+
 fun <T> Sequence<T>.count(): Int {
     var count = 0
     for (element in this) count++

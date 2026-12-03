@@ -611,6 +611,16 @@ test('selects Kotlin sequence extrema with the matching floating-point overload'
   });
 });
 
+test('finds Kotlin sequence indices by predicate with early exit for the first match', () => {
+  const source = `fun main() {
+    val values = sequenceOf(5, 8, 11)
+    println(values.indexOfFirst { if (it == 11) error("past match") else it > 6 })
+    println(values.indexOfLast { it > 6 })
+    println(values.indexOfLast { it < 0 })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n-1\n' });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()
