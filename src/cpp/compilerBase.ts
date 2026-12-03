@@ -1145,10 +1145,7 @@ export abstract class CompilerBase {
         return inner ? this.applyDeclarator(base, inner) : { name: undefined, nameNode: undefined, type: base };
       }
       case 'abstract_function_declarator': {
-        // `int (g)(int)` as a parameter: the grammar reads the parenthesized name `(g)` as a parameter list.
-        const onlyName = namesOneParameterOnly(declarator);
-        if (onlyName !== undefined && this.findName(onlyName, true) === undefined)
-          return this.unsupported(declarator.row, '括弧で囲んだ引数の名前');
+        this.rejectParenthesizedParameterName(declarator);
         const type = this.functionType(base, declarator);
         const inner = fieldOf(declarator, 'declarator');
         return inner ? this.applyDeclarator(type, inner) : { name: undefined, nameNode: undefined, type };
@@ -1224,6 +1221,13 @@ export abstract class CompilerBase {
         return this.error(declarator.row, `${declarator.text} は、この書き方では宣言できません。`);
       }
     }
+  }
+
+  /** `int (g)(int)` as a parameter: the grammar reads the parenthesized name `(g)` as a parameter list. */
+  rejectParenthesizedParameterName(declarator: Syntax): void {
+    const onlyName = namesOneParameterOnly(declarator);
+    if (onlyName !== undefined && this.findName(onlyName, true) === undefined)
+      this.unsupported(declarator.row, '括弧で囲んだ引数の名前');
   }
 
   private applyInner(type: Type, declarator: Syntax): Declared {

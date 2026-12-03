@@ -1044,15 +1044,16 @@ int main() { run(); }`;
   });
 });
 
-test.each(['int (g)(int)', 'int (g), int x'])(
-  'reports a parenthesized parameter name as unsupported: %s',
-  (parameter) => {
-    expect(executeProgram('cpp', `void f(${parameter});\nint main() {}`)).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [{ row: 0, message: '括弧で囲んだ引数の名前は、この採点環境では使えません。' }],
-    });
-  }
-);
+test.each([
+  ['void f(int (g)(int));', ''],
+  ['void f(int (g), int x);', ''],
+  ['template <class T> int f(T (g), int x) { return x; }', 'f(0, 3);'],
+])('reports a parenthesized parameter name as unsupported: %s', (declaration, use) => {
+  expect(executeProgram('cpp', `${declaration}\nint main() { ${use} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: '括弧で囲んだ引数の名前は、この採点環境では使えません。' }],
+  });
+});
 
 test.each(['int h(int);', 'int h();', 'int (h)(int);'])(
   'reports a function declared in a block as unsupported: %s',
