@@ -41,6 +41,7 @@ export function inlineDocError(source: string, node: Node): string | undefined {
     : 'ドキュメントコメントは、コードと同じ行には書けません（行の先頭から書いてください）。';
 }
 
+export const CONTAINER_DOC_PLACEMENT_ERROR = '//! のドキュメントコメントは、ファイルや型の宣言の先頭にだけ書けます。';
 export const DOC_PLACEMENT_ERROR =
   '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。';
 

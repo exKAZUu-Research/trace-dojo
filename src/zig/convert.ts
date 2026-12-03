@@ -29,6 +29,7 @@ import type {
   VariableDeclaration,
 } from './ast';
 import {
+  CONTAINER_DOC_PLACEMENT_ERROR,
   DOC_PLACEMENT_ERROR,
   docTargetError,
   inlineDocError,
@@ -127,8 +128,7 @@ function checkDocComments(root: Node): void {
     if (inlineError) fail(node, inlineError);
     const parent = node.parent as Node;
     if (node.type === 'container_doc_comment') {
-      if (!atContainerStart(node, parent))
-        fail(node, '//! のドキュメントコメントは、ファイルや型の宣言の先頭にだけ書けます。');
+      if (!atContainerStart(node, parent)) fail(node, CONTAINER_DOC_PLACEMENT_ERROR);
       continue;
     }
     checkDeclarationDoc(node, parent);

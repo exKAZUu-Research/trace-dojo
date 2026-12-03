@@ -6,7 +6,13 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { SourceFile } from './ast';
 import { ASSIGN_OPERATORS, convertFile, INITIALIZER_SUFFIX_ERROR } from './convert';
-import { DOC_PLACEMENT_ERROR, docTargetError, inlineDocError, isComment } from './literals';
+import {
+  CONTAINER_DOC_PLACEMENT_ERROR,
+  DOC_PLACEMENT_ERROR,
+  docTargetError,
+  inlineDocError,
+  isComment,
+} from './literals';
 
 const parser = await loadParser('@willbooster/tree-sitter-zig/tree-sitter-zig.wasm');
 
@@ -106,7 +112,10 @@ function initializerSuffixError(token: Node | undefined, source: string): Source
 function recoveredDocumentationError(error: Node, source: string): SourceDiagnostic | undefined {
   const inlineError = inlineDocError(source, error);
   if (inlineError) return { row: error.startPosition.row, message: inlineError };
-  if (isMisplacedParameterDoc(error)) return { row: error.startPosition.row, message: DOC_PLACEMENT_ERROR };
+  const marker = error.firstChild;
+  if (marker?.type === '//!') return { row: marker.startPosition.row, message: CONTAINER_DOC_PLACEMENT_ERROR };
+  if (marker?.isError && /^\/\/\/(?!\/)/.test(error.text))
+    return { row: marker.startPosition.row, message: DOC_PLACEMENT_ERROR };
   let doc = error.previousNamedSibling;
   while (doc?.type === 'comment') doc = doc.previousNamedSibling;
   let target = error.firstChild;
@@ -117,14 +126,6 @@ function recoveredDocumentationError(error: Node, source: string): SourceDiagnos
   if (doc?.type !== 'doc_comment') return undefined;
   const message = docTargetError(target?.type);
   return message ? { row: doc.startPosition.row, message } : undefined;
-}
-
-function isMisplacedParameterDoc(error: Node): boolean {
-  if (!error.firstChild?.isError || !/^\/\/\/(?!\/)/.test(error.text)) return false;
-  for (let parent = error.parent; parent; parent = parent.parent) {
-    if (parent.type === 'parameters') return true;
-  }
-  return false;
 }
 
 function nextCodeSibling(first: Node | null): Node | null {
