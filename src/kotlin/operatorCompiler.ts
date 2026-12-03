@@ -217,7 +217,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     const current = new Handoff<Value>();
     const receiver: Compiled = { type: readType, repr: place.repr, eval: () => current.get() };
     const call = this.compileOperatorCall(scope, context, receiver, delta === 1 ? 'inc' : 'dec', [], row, shown);
-    if (!isSubtype(call.type, readType)) this.error(row, typeMismatchMessage(readType, call.type));
+    if (!isSubtype(call.type, place.type)) this.error(row, typeMismatchMessage(place.type, call.type));
     place.recordAssignment?.(call);
     const next = convertRepr(call.eval, call.repr, place.repr);
     return {

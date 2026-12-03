@@ -3236,6 +3236,25 @@ fun main() {
   });
 });
 
+test('allows overloaded increments to store a wider value in a smart-cast Kotlin local', () => {
+  const source = `open class Count(val number: Int) {
+    operator fun inc(): Count = Count(number + 1)
+}
+class Initial : Count(0) {
+    fun announce() = "initial"
+}
+fun main() {
+    var value: Count = Initial()
+    value = Initial()
+    val previous = value++
+    println(previous.announce())
+    println(value.number)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'initial\n1\n' });
+  const invalid = source.replace('println(value.number)', 'println(value.announce())');
+  expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+});
+
 test('keeps earlier arguments of suspend function values alive while evaluating later ones', () => {
   const source = `fun probe(): Int {
     val turtle = Turtle(0, 0)
