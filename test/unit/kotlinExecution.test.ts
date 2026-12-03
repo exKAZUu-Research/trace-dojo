@@ -10163,6 +10163,17 @@ test("runs sequences' indexed filters and overloads chosen by their lambdas' res
   });
 });
 
+test('rejects Kotlin lateinit properties and locals with a value class type', () => {
+  const valueClass = '@JvmInline value class User(val name: String)';
+  const declarations = [
+    'class Person { lateinit var user: User }\nfun main() { val p = Person(); p.user = User("Ada"); println(p.user.name) }',
+    'fun main() { lateinit var user: User; user = User("Ada"); println(user.name) }',
+  ];
+  for (const source of declarations) {
+    expect(executeProgram('kotlin', `${valueClass}\n${source}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('checks lateinit initialization only where the backing field is accessible', () => {
   const source = `lateinit var global: String
 open class Config {
