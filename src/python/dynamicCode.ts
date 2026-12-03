@@ -204,7 +204,8 @@ function parseTree(support: AstSupport, text: string, mode: Mode, filename: stri
   const { lines, limitError } = logicalLines(text);
   const indentationError = findIndentationError(text, lines, limitError);
   if (indentationError) {
-    throw syntaxError(unshownIndentationErrorClass, filename, reasonOf(indentationError.diagnostic));
+    const cls = indentationError.kind === 'SyntaxError' ? unshownSyntaxErrorClass : unshownIndentationErrorClass;
+    throw syntaxError(cls, filename, reasonOf(indentationError.diagnostic));
   }
   return support.parse(text, mode, (reason) => syntaxError(unshownSyntaxErrorClass, filename, reason));
 }
@@ -408,7 +409,9 @@ function parseSource(
   if (indentationError) {
     // In eval mode, the parser rejects a statement at its first token, before the tokenizer reads its indentation.
     const cls =
-      mode === 'eval' && STATEMENT_START.test(source) ? unshownSyntaxErrorClass : unshownIndentationErrorClass;
+      indentationError.kind === 'SyntaxError' || (mode === 'eval' && STATEMENT_START.test(source))
+        ? unshownSyntaxErrorClass
+        : unshownIndentationErrorClass;
     throw syntaxError(cls, filename, reasonOf(indentationError.diagnostic));
   }
   try {

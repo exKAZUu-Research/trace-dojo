@@ -13,6 +13,7 @@ interface Indent {
 }
 
 export interface IndentationError {
+  kind: 'SyntaxError' | 'IndentationError';
   diagnostic: SourceDiagnostic;
   /** The index of the logical line where the error is found, or the number of lines for one at the end. */
   lineIndex: number;
@@ -32,20 +33,25 @@ export function findIndentationError(
   let previous: LogicalLine | undefined;
   for (const [lineIndex, line] of lines.entries()) {
     const diagnostic = indentError(stack, line, previous);
-    if (diagnostic) return { diagnostic, lineIndex };
+    if (diagnostic) return { kind: 'IndentationError', diagnostic, lineIndex };
     // A clause where none may stand is the parser's error, which comes before the indentation of the lines after it.
     if (line.misplacedClause) return undefined;
     previous = line;
   }
-  if (limitError) return { diagnostic: limitError, lineIndex: Math.max(0, lines.length - 1) };
+  if (limitError) return { kind: 'SyntaxError', diagnostic: limitError, lineIndex: Math.max(0, lines.length - 1) };
   // At the end of the input, CPython reports the last line.
   if (previous?.isDecorator)
     return {
+      kind: previous.indent.column === 0 ? 'SyntaxError' : 'IndentationError',
       diagnostic: { row: lastRow(source), message: 'デコレータの後には関数かクラスの定義が必要です。' },
       lineIndex: lines.length,
     };
   if (!previous?.opensBlock) return undefined;
-  return { diagnostic: { row: lastRow(source), message: expectedBlock(previous) }, lineIndex: lines.length };
+  return {
+    kind: 'IndentationError',
+    diagnostic: { row: lastRow(source), message: expectedBlock(previous) },
+    lineIndex: lines.length,
+  };
 }
 
 /** The error a line's indentation makes after `previous`, keeping `stack` the indentation levels open. */
