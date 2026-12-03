@@ -536,6 +536,24 @@ test('releases the abandoned lookahead buffer while a Kotlin chunk transform rea
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'upstream\ntrue\n2\n' });
 });
 
+test('constructs empty and singleton read-only Kotlin sequence lists without changing mutable conversion', () => {
+  const source = `fun main() {
+    for (count in 0..2) {
+        val sequence = (1..count).asSequence()
+        val result = sequence.toList()
+        try { (result as MutableList<Int>).add(3); println(result) }
+        catch (e: Exception) { println(e::class.simpleName) }
+        val mutable = sequence.toMutableList()
+        mutable.add(3)
+        println(mutable)
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'ClassCastException\n[3]\nUnsupportedOperationException\n[1, 3]\n[1, 2, 3]\n[1, 2, 3]\n',
+  });
+});
+
 test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
   const source = `fun main() {
     val once = listOf(1, 2, 3).iterator().asSequence()
