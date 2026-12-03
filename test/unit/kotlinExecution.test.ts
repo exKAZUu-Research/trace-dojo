@@ -582,6 +582,21 @@ test('maps Kotlin sequence indices before discarding null results', () => {
   });
 });
 
+test('stops Kotlin nullable sequence queries at a second element or match', () => {
+  const source = `fun main() {
+    val lines = "user=1\\nuser=2\\nadmin=7".lineSequence()
+    println(lines.filter { it.startsWith("admin=") }.singleOrNull())
+    println(lines.singleOrNull { it.startsWith("user=") })
+    val multiple = sequence { yield(1); yield(2); error("past second") }
+    println(multiple.singleOrNull())
+    println(multiple.singleOrNull { it > 0 })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'admin=7\nnull\nnull\nnull\n',
+  });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()

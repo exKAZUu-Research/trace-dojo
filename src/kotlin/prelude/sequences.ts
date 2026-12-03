@@ -691,6 +691,10 @@ inline fun <T> Sequence<T>.single(predicate: (T) -> Boolean): T {
     return single as T
 }
 
+fun <T> Sequence<T>.singleOrNull(): T? = asIterable().singleOrNull()
+
+inline fun <T> Sequence<T>.singleOrNull(predicate: (T) -> Boolean): T? = asIterable().singleOrNull(predicate)
+
 fun <T> Sequence<T>.elementAt(index: Int): T =
     elementAtOrElse(index) { throw IndexOutOfBoundsException("Sequence doesn't contain element at index $it.") }
 
