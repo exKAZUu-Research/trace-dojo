@@ -743,7 +743,6 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const error = this.probeApplicability(
       context,
       (probe) => {
-        probe.invokesExactlyOnce = true;
         compiled = this.compileAny(scope, probe, expression, expected, use);
       },
       true

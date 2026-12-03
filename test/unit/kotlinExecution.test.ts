@@ -63,6 +63,17 @@ suspend fun main() { verify(true); verify(false) }`;
       stdout: '3\n3\n',
     });
   }
+  const statement = suspended.replace(
+    'TRY',
+    `when (ready(skip)) {
+        true -> { value = 3; return@out }
+        else -> { value = 4 }
+    }; println("fallthrough")`
+  );
+  expect(executeProgram('kotlin', statement)).toMatchObject({
+    kind: 'executed',
+    stdout: '3\nfallthrough\n4\n',
+  });
 });
 
 test('checks Kotlin catch assignments after a suspend call can throw', () => {

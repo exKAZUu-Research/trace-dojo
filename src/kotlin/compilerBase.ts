@@ -272,7 +272,7 @@ export class FunctionContext {
 
   canInitializeIn(owner: FunctionContext | undefined): boolean {
     if (this === owner) return true;
-    return this.invokesExactlyOnce && this.parent?.canInitializeIn(owner) === true;
+    return (this.isProbeRoot || this.invokesExactlyOnce) && this.parent?.canInitializeIn(owner) === true;
   }
 
   /** Whether `context` is this function or a function around it. */
