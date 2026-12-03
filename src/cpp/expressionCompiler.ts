@@ -2201,7 +2201,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   private commaExpression(node: Syntax): Expr {
     const left = this.compileExpression(fieldOf(node, 'left') as Syntax);
     const right = this.compileExpression(fieldOf(node, 'right') as Syntax);
-    return this.comma(left, right);
+    return this.commaWithOverloads(left, right, node.row);
+  }
+
+  /** `a, b`, calling a declared `operator,` when an operand's class or enumeration has one (C++20 [over.match.oper]). */
+  private commaWithOverloads(left: Expr, right: Expr, row: number): Expr {
+    return overloadedOperator(this, ',', [left, right], row)?.expr ?? this.comma(left, right);
   }
 
   comma(left: Expr, right: Expr): Expr {
@@ -2671,7 +2676,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   private foldOperation(operator: string, left: Expr, right: Expr, row: number): Expr {
-    if (operator === ',') return this.comma(left, right);
+    if (operator === ',') return this.commaWithOverloads(left, right, row);
     if (operator.endsWith('=') && !['==', '!=', '<=', '>='].includes(operator))
       return this.assign(operator, left, right, row);
     return this.binary(ALTERNATIVE_TOKENS[operator] ?? operator, left, right, row);

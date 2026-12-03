@@ -34,7 +34,18 @@ struct Index {
 };
 enum Color { RED, GREEN };
 std::ostream& operator<<(std::ostream& os, Color c) { return os << (c == RED ? "red" : "green"); }
+struct Sequenced {
+  int v;
+  Sequenced& operator,(const Sequenced&) { return *this; }
+};
+struct Tagged {
+  int v = 5;
+};
+int operator,(int a, Tagged t) { return a + 100 + t.v; }
 int main() {
+  Sequenced first{1}, second{2};
+  Tagged tagged;
+  std::cout << (first, second).v << " " << (1, tagged) << "\n";
   V a{1, 2}, b{3, 4};
   V c = a + b;
   std::cout << c << " " << -a << " " << 2 * b << "\n";
