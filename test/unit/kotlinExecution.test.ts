@@ -12179,6 +12179,23 @@ test('reads Kotlin regex group headers under the active comments flag', () => {
   });
 });
 
+test('reads Kotlin regex property delimiters in comments mode', () => {
+  const source = String.raw`fun main() {
+    println(Regex("(?x)\\p {L}+").matches("abc"))
+    println(Regex("(?x)[\\P{# letters\n L}]+").matches("123"))
+    println(Regex("(?x)\\p L+").matches("abc"))
+    try {
+        println(Regex("(?x)\\p{L }").matches("a"))
+    } catch (e: IllegalArgumentException) {
+        println(e.message?.lineSequence()?.first())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\nUnknown character property name {L } near index 9\n',
+  });
+});
+
 test('uses JVM whitespace and line endings for Kotlin regex comments', () => {
   const source = String.raw`fun main() {
     val flags = setOf(RegexOption.COMMENTS)

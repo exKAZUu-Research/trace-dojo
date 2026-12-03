@@ -743,16 +743,7 @@ class Translator {
 
   /** Translates `\p{Name}`, `\pL`, or their negations, after the `p` or `P`. */
   private property(isNegated: boolean): ClassSet {
-    let name: string;
-    if (this.pattern[this.index] === '{') {
-      const end = this.pattern.indexOf('}', this.index);
-      if (end === -1) this.fail('Unclosed character family');
-      name = this.pattern.slice(this.index + 1, end);
-      this.index = end + 1;
-    } else {
-      name = this.pattern[this.index] ?? '';
-      this.index++;
-    }
+    const name = this.readPropertyName();
     const posix = name === 'IsASCII' ? POSIX_CLASSES.ASCII : POSIX_CLASSES[name];
     this.searchCodePoints ||= isNegated || posix === undefined;
     const { isCaseInsensitive } = this.current();
@@ -763,6 +754,28 @@ class Translator {
         : JAVA_CLASSES[name];
     const set = foldsAscii ? '[a-zA-Z]' : (posix ?? javaClass ?? this.unicodeClass(name));
     return this.exactClassSet(isNegated ? `[^${set}]` : set);
+  }
+
+  private readPropertyName(): string {
+    this.skipIgnoredComments();
+    if (this.pattern[this.index] !== '{') {
+      const name = String.fromCodePoint(this.pattern.codePointAt(this.index) ?? 0);
+      this.index += name.length;
+      return name;
+    }
+    this.index++;
+    this.skipIgnoredComments();
+    const start = this.index;
+    for (
+      let character = this.readSignificantCharacter();
+      character !== '}';
+      character = this.readSignificantCharacter()
+    ) {
+      if (character === undefined) this.fail('Unclosed character family', this.index - 1);
+    }
+    const name = this.pattern.slice(start, this.index - 1);
+    if (name.length === 0) this.fail('Empty character family', this.index - 1);
+    return name;
   }
 
   private unicodeClass(name: string): string {
