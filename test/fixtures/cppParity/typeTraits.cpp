@@ -42,10 +42,16 @@ const char* describe() {
   else return "other";
 }
 struct StaticLambda { static constexpr auto next = [](int x) { return x + 1; }; };
+struct VirtualBase {};
+struct VirtualDerived : virtual VirtualBase {};
+struct HoldsVirtual {
+  VirtualDerived d;
+};
 struct AbstractShape {
   virtual double area() const = 0;
 };
 int main() {
+  std::cout << std::is_trivially_copyable_v<VirtualDerived> << std::is_trivially_copyable_v<HoldsVirtual> << "\n";
   std::cout << std::is_copy_constructible_v<AbstractShape> << std::is_constructible_v<AbstractShape, AbstractShape&>
             << std::is_copy_assignable_v<AbstractShape> << "\n";
   std::cout << std::boolalpha;

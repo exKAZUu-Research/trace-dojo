@@ -170,10 +170,13 @@ function isTriviallyCopyable(type: Type, row: number, answersLibrarySource = fal
     return unsupported(row, `${typeName(type)} のトリビアルなコピーの判定`);
   return (
     !cls.isPolymorphic &&
+    // A class with a virtual base has no trivial copy or move constructor (C++20 [class.copy.ctor]p12).
+    cls.virtualBases.length === 0 &&
     (!cls.hasUserDestructor || cls.destructor?.isDefaulted === true) &&
     !cls.constructors.some((fn) => !fn.native && isUserProvided(fn) && copiesOrMoves(fn.params[0]?.type, cls)) &&
     !(cls.methods.get('operator=') ?? []).some((fn) => isUserProvided(fn) && copiesOrMoves(fn.params[0]?.type, cls)) &&
     (!cls.base || isTriviallyCopyable(classType(cls.base), row, answersLibrarySource)) &&
+    cls.secondaryBases.every(({ cls: base }) => isTriviallyCopyable(classType(base), row, answersLibrarySource)) &&
     cls.ownFields.every((field) => isTriviallyCopyable(field.type, row, answersLibrarySource))
   );
 }
