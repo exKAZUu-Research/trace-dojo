@@ -43,6 +43,26 @@ fun main() {
   expect(suspended.traceItems.map(({ line }) => line)).toEqual(ordinary.traceItems.map(({ line }) => line));
 });
 
+test('traces named Kotlin when subjects without a synthetic write step', () => {
+  const source = `fun next() = 1
+fun read(value: Int) = value
+fun main() {
+    when (val value = next()) {
+        1 -> println(read(value))
+        else -> println(0)
+    }
+}`;
+  const ordinary = traceProgram('kotlin', source, source);
+  const snapshot = ordinary.traceItems.map(({ line, vars }) => [line, vars.value]);
+  for (const suspend of [/^fun /gm, /^fun (?=read|main)/gm]) {
+    const program = source.replace(suspend, 'suspend fun ');
+    const trace = traceProgram('kotlin', program, program);
+    expect(trace.stdout).toBe('1\n');
+    expect(trace.traceItems.map(({ line, vars }) => [line, vars.value])).toEqual(snapshot);
+    expect(trace.traceItems.some(({ vars }) => vars.value === 1)).toBe(true);
+  }
+});
+
 test('keeps Kotlin trace line numbers in the primary source when calling a JVM implementation', () => {
   const source = 'fun main() {\n    println(platform())\n}';
   const actual = `

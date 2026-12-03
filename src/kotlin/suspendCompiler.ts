@@ -469,7 +469,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const run = this.applySuspendValue(value, (result) =>
       this.initializeLocalProperty(scope, context, statement, declared, result)
     );
-    return this.withSuspendWriteStep(statement.row, statement.name, value, run);
+    return this.withSuspendStep(statement.isSynthetic ? undefined : statement.row, value.isCreation === true, run);
   }
 
   private applySuspendValue(value: SuspendValue, finish: (result: Compiled) => (frame: Frame) => void): Gen {

@@ -305,7 +305,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
     const initializer = this.compileExpression(scope, context, statement.initializer, declared);
     const initialize = this.initializeLocalProperty(scope, context, statement, declared, initializer);
-    return name.startsWith('\0') ? initialize : this.withStep(row, initialize, initializer.isCreation === true);
+    return statement.isSynthetic ? initialize : this.withStep(row, initialize, initializer.isCreation === true);
   }
 
   protected validateLocalProperty(scope: Scope, statement: PropertyDecl): KType | undefined {
