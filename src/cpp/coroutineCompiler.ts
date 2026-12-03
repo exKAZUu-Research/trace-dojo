@@ -816,15 +816,15 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     return replaceChildren(args, replacements);
   }
 
-  /**
-   * Whether a call passes each argument by value rather than by reference, as every function it may call does, or
-   * undefined when they differ or the call's functions are unknown.
-   */
   /** Whether the function a callee names has candidates whose parameters are known. */
   private hasKnownCandidates(callee: Syntax): boolean {
     return (this.compileExpression(callee).functions?.candidates.length ?? 0) > 0;
   }
 
+  /**
+   * Whether a call passes each argument by value rather than by reference, as every function it may call does, or
+   * undefined when they differ or the call's functions are unknown.
+   */
   private passesByValue(callee: Syntax, args: readonly Syntax[]): (index: number) => boolean | undefined {
     const calleeExpr = this.compileExpression(callee);
     const argExprs = args.map((arg) => this.compileExpression(arg));
