@@ -636,13 +636,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
     scope: Scope,
     name: string,
     row: number
-  ): { holder: ClassSymbol; property: MemberRef<PropertySymbol> } | undefined {
+  ): { holder: ClassType; property: MemberRef<PropertySymbol> } | undefined {
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (let cls = current.staticClass; cls; cls = cls.outer) {
-        for (const holder of staticHolders(cls)) {
-          const property = this.findProperty(holder.type, name, row);
-          if (property) return { holder, property };
-        }
+        const holder = this.singletonType(cls);
+        const property = holder && this.findProperty(holder, name, row);
+        if (holder && property) return { holder, property };
       }
     }
     return undefined;
@@ -660,26 +659,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private findStaticMember(scope: Scope, name: string, row: number): Compiled | undefined {
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (let cls = current.staticClass; cls; cls = cls.outer) {
-        if (cls.kind === 'enum' && cls.enumEntries.some((entry) => entry.name === name)) {
-          return this.readEnumEntry(cls, name, row);
-        }
+        if (cls.kind === 'enum' && this.canNameEnumEntry(cls, name)) return this.readEnumEntry(cls, name, row);
         if (cls.kind === 'enum' && name === 'entries') return this.compileEnumEntries(cls);
-        for (const holder of staticHolders(cls)) {
-          const property = this.findProperty(holder.type, name, row);
-          if (!property) continue;
-          const instance = this.objectInstance(holder);
-          return this.readProperty(
-            scope,
-            property,
-            {
-              type: holder.type,
-              repr: 'ref',
-              eval: instance,
-              stableKey: keyOf(holder),
-            },
-            row
-          );
-        }
+        const holder = this.singletonType(cls);
+        const property = holder && this.findProperty(holder, name, row);
+        if (holder && property) return this.readProperty(scope, property, this.singletonValue(holder), row);
       }
     }
     return undefined;
@@ -916,11 +900,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     name: string,
     row: number
   ): Compiled {
-    if (
-      cls.kind === 'enum' &&
-      (!contract || contract.enumEntries.has(name)) &&
-      cls.enumEntries.some((entry) => entry.name === name)
-    )
+    if (cls.kind === 'enum' && this.canNameEnumEntry(cls, name, contract))
       return this.readEnumEntry(cls, name, row, contract);
     const nestedContract = contract?.nested.get(name);
     const nested = !contract || nestedContract ? cls.nested.get(name) : undefined;

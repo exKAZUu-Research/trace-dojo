@@ -1468,6 +1468,34 @@ fun selected() = X`;
   }
 });
 
+test('allows a visible import to replace a hidden entry inside an enclosing Kotlin enum', () => {
+  const source = `import Visible.*
+enum class Visible { X; override fun toString() = "visible" }
+enum class Old {
+    @Deprecated("old", level = DeprecationLevel.HIDDEN) X;
+    class Reader { fun read() = X }
+}
+fun main() { println(Old.Reader().read()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'visible\n' });
+});
+
+test('uses common Kotlin contracts for qualified object and companion assignments', () => {
+  const common = `package demo
+expect object Settings { var shared: Int }
+expect class Config { companion object { var shared: Int } }
+fun update() { ASSIGNMENT }`;
+  const jvm = `package demo
+actual object Settings { var secret = 0; actual var shared = 0 }
+actual class Config { actual companion object { var secret = 0; actual var shared = 0 } }
+fun main() { update(); println(Settings.shared); println(Config.shared) }`;
+  const run = (assignment: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', jvm, { kotlinSources: { common: [common.replace('ASSIGNMENT', assignment)] } });
+  expect(run('demo.Settings.shared = 3; Config.shared += 4')).toMatchObject({ kind: 'executed', stdout: '3\n4\n' });
+  for (const assignment of ['demo.Settings.secret = 3', 'Config.secret += 4']) {
+    expect(run(assignment)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('resolves Kotlin nested annotations through package scope and classifier imports', () => {
   const source = `package sample
 import sample.Markers as Alias
@@ -11450,6 +11478,20 @@ class Last {
 }
 fun main() { println(listOf(Value(-1).late, Value(2).late, Value(true).late, Last(4).value)) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[0, 3, 2, 4]\n' });
+});
+
+test('binds a free Kotlin property reference to a visible declaration behind a hidden member', () => {
+  const source = `var name = "top"
+class Sample {
+    @Deprecated("old", level = DeprecationLevel.HIDDEN) val name = 42
+    fun run() { println(::name.get()); ::name.set("changed") }
+}
+fun main() { Sample().run(); println(name) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'top\nchanged\n',
+    uncaughtException: undefined,
+  });
 });
 
 test('binds references to members of objects and companion objects', () => {

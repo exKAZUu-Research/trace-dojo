@@ -278,7 +278,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const { receiver, name } = expression;
     if (!receiver) {
       // A name the class's code calls through its companion object, as `parse` of `xs.map(::parse)`, is bound to it.
-      const free = this.freeFunctions(scope, name, expression.row).length > 0 || this.freeProperty(scope, name);
+      const free =
+        this.freeFunctions(scope, name, expression.row).length > 0 || this.freeProperty(scope, name, expression.row);
       const companion = free
         ? undefined
         : this.receiversOf(scope)
@@ -516,7 +517,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         spread: referenceSpread(symbol),
       };
     }
-    const property = receiverType ? this.findProperty(receiverType, name, row) : this.freeProperty(scope, name);
+    const property = receiverType ? this.findProperty(receiverType, name, row) : this.freeProperty(scope, name, row);
     if (!property) {
       if (!receiverType && this.findVariable(scope, name)) this.error(row, 'ローカル変数は :: で参照できません。');
       // A name of what this environment does not run is unavailable, as its call and its value are.
@@ -579,11 +580,17 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     );
   }
 
-  private freeProperty(scope: Scope, name: string): { symbol: PropertySymbol; substitution: Substitution } | undefined {
+  private freeProperty(
+    scope: Scope,
+    name: string,
+    row: number
+  ): { symbol: PropertySymbol; substitution: Substitution } | undefined {
     for (const receiver of this.receiversOf(scope)) {
-      const member = this.membersOf<PropertySymbol>(this.receiverTypeOf(receiver), name, 'property')[0];
+      const member = this.findProperty(this.receiverTypeOf(receiver), name, row);
       if (member) return member;
     }
+    const companion = this.findCompanionProperty(scope, name, row);
+    if (companion) return companion.property;
     const symbol = this.topLevelPlainProperty(name);
     return symbol && { symbol, substitution: new Map() };
   }

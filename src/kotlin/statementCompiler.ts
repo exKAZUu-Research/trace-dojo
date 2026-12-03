@@ -33,6 +33,7 @@ import {
   Scope,
   typeMismatchMessage,
 } from './compilerBase';
+import type { ClassBinding } from './compilerCore';
 import { discardResult, ifEval, tryEval, whenEval } from './controlEvaluation';
 import { getPropertyValue, receiverRepr, setPropertyValue } from './dispatch';
 import { type BoundPlace, type Place } from './expressionCompiler';
@@ -640,14 +641,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       }
     }
     const companion = this.findCompanionProperty(scope, target.name, row);
-    if (companion) {
-      const holder: Compiled = {
-        type: companion.holder.type,
-        repr: 'ref',
-        eval: this.objectInstance(companion.holder),
-      };
-      return this.propertyPlace(companion.property, holder, row, scope);
-    }
+    if (companion) return this.propertyPlace(companion.property, this.singletonValue(companion.holder), row, scope);
     const property = this.topLevelPlainProperty(target.name);
     if (property) return this.topLevelPlace(scope, context, property, row, isCompound);
     return this.error(row, `${target.name} が見つかりません。`);
@@ -668,13 +662,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
     const qualified = this.compileQualifier(scope, target.receiver);
     if (qualified?.kind === 'class')
-      return this.classPropertyPlace(scope, context, qualified.cls, target.name, row, isCompound);
+      return this.classPropertyPlace(scope, context, qualified, target.name, row, isCompound);
     if (qualified) {
       const property = qualified.scope?.properties
         .get(target.name)
         ?.find((candidate) => !candidate.extensionReceiver && !this.isHidden(candidate));
       if (!property) this.error(row, `${qualified.path}.${target.name} が見つかりません。`);
-      return this.topLevelPlace(scope, context, property, row, isCompound);
+      return this.topLevelPlace(scope, context, this.memberInSource(property), row, isCompound);
     }
     const receiver = this.compileExpression(scope, context, target.receiver);
     const property = this.findProperty(target.isSafe ? nonNull(receiver.type) : receiver.type, target.name, row);
@@ -690,22 +684,17 @@ export abstract class StatementCompiler extends OperatorCompiler {
   private classPropertyPlace(
     scope: Scope,
     context: FunctionContext,
-    cls: ClassSymbol,
+    { cls, contract }: ClassBinding,
     name: string,
     row: number,
     isCompound: boolean
   ): Place {
-    const holder = cls.isObject ? cls : cls.companion;
-    const property = holder && this.findProperty(holder.type, name, row);
+    const holder = this.singletonType(cls, contract);
+    const property = holder && this.findProperty(holder, name, row);
     if (!property || !holder) this.error(row, `${cls.name}.${name} が見つかりません。`);
     // A compound write reads the property first, which the object's own initializer may not do before it is set.
     if (isCompound) this.checkInitialized(context, property.symbol, name, row);
-    return this.propertyPlace(
-      property,
-      { type: holder.type, repr: 'ref', eval: this.objectInstance(holder) },
-      row,
-      scope
-    );
+    return this.propertyPlace(property, this.singletonValue(holder), row, scope);
   }
 
   private topLevelPlace(

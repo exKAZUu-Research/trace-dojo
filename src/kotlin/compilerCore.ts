@@ -872,11 +872,19 @@ export abstract class CompilerCore {
     const levels = this.file.importedEnumEntries.get(name);
     if (!levels) return undefined;
     const visible = ({ owner, entry, contract }: ImportedEnumEntry): boolean =>
-      this.file.isLibrary || this.enumEntryAnnotations(owner, entry, contract)?.deprecation !== 'HIDDEN';
+      this.canNameEnumEntry(owner, entry, contract);
     const explicit = levels.explicit.filter(visible);
     const candidates = explicit.length > 0 ? explicit : levels.wildcard.filter(visible);
     if (candidates.length > 1) this.error(row, `${name} が、どの enum エントリーか決められません。`);
     return candidates[0];
+  }
+
+  protected canNameEnumEntry(owner: ClassSymbol, name: string, contract = this.commonContractOf(owner)): boolean {
+    if (contract && !contract.enumEntries.has(name)) return false;
+    const entry = owner.enumEntries.find((candidate) => candidate.name === name);
+    if (!entry) return false;
+    const annotations = contract ? contract.enumEntries.get(name) : entry.annotations;
+    return this.file.isLibrary || annotations?.deprecation !== 'HIDDEN';
   }
 
   protected enumEntryAnnotations(
