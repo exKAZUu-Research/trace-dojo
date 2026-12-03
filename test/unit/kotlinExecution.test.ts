@@ -10728,6 +10728,7 @@ fun main() {
   for (const call of [
     'MalformedInputException()',
     'MalformedInputException("bad")',
+    'MalformedInputException(inputLength = 3)',
     'CharacterCodingException("bad")',
   ]) {
     const program = source.replace('MalformedInputException(3).message', `${call}.message`);

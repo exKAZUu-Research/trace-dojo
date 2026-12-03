@@ -948,6 +948,15 @@ export abstract class CallCompiler extends CompilerCore {
     explicitTypeArgs: KType[]
   ): Attempt | undefined {
     const { symbol } = candidate;
+    const owner = symbol.owner;
+    if (
+      symbol.isConstructor &&
+      owner?.isLibrary &&
+      owner.isNative &&
+      owner.qualifiedName.startsWith('java.') &&
+      args.some(({ name }) => name !== undefined)
+    )
+      return undefined;
     const mapping = mapArguments(symbol.params, args, hasTrailingLambda);
     if (!mapping) return undefined;
     const substitution = new Map(candidate.substitution);
