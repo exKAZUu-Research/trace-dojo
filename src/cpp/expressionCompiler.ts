@@ -1613,8 +1613,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    * `condition` does, so an explicit `operator bool` takes part.
    */
   private logicalOperand(expr: Expr): Expr {
-    // A function's name decays to its pointer, which converts to bool as any pointer does.
-    if (expr.functions) return decayedFunction(this, expr);
+    this.rejectCallableTruth(expr, expr.row);
     return expr.type.kind === 'class' && !expr.type.cls.isLambda ? expr : this.builtinOperand(expr);
   }
 
@@ -2388,9 +2387,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /** Converts a value to `bool` as a condition does (contextual conversion). */
   condition(expr: Expr, row: number): Eval<boolean> {
-    // A function's name converts to bool through its pointer, which is never null (C++20 [conv.bool]).
-    const decayed = expr.functions ? decayedFunction(this, expr) : expr;
-    if (decayed !== expr && !decayed.functions) return this.condition(decayed, row);
+    this.rejectCallableTruth(expr, row);
     const value = this.rvalue(expr);
     const type = value.type;
     const run = value.run;

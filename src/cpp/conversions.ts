@@ -185,14 +185,6 @@ function convertWithoutFunctions(
   const pointee = to.kind === 'pointer' && to.to.kind === 'function' ? to.to : undefined;
   if (pointee && allowUser && expr.type.kind === 'class' && expr.type.cls.isLambda)
     return lambdaPointer(host, expr, to as Extract<Type, { kind: 'pointer' }>, pointee);
-  // A captureless lambda converts to bool through its function pointer, which is never null.
-  if (isBool(to) && allowUser && expr.type.kind === 'class' && expr.type.cls.isLambda) {
-    const [call] = expr.type.cls.methods.get('operator()') ?? [];
-    const type = call && !call.instantiate ? functionTypeOf(call) : undefined;
-    const pointer = type && lambdaPointer(host, expr, pointerTo(type), type);
-    const toBool = pointer && standardConversion(host, pointer.apply(expr), to);
-    return toBool && sequence(Rank.UserDefined, (e) => toBool.apply(pointer.apply(e)), { trailingStandard: toBool });
-  }
   if (to.kind === 'reference')
     return to.isRvalue
       ? rvalueReferenceBinding(host, expr, to.to, allowUser)
@@ -222,12 +214,6 @@ function functionNameConversion(
 ): ConversionSequence | undefined {
   if (to.kind === 'function') return sequence(Rank.Exact, (e) => e);
   if (to.kind === 'pointer' && to.to.kind === 'function') return functionPointer(host, expr, to, to.to);
-  // A function's name converts to bool through its pointer, which is never null (C++20 [conv.bool]).
-  if (isBool(to)) {
-    const decayed = decayedFunction(host, expr);
-    const toBool = decayed.functions ? undefined : standardConversion(host, decayed, to);
-    return toBool && { ...toBool, apply: (e) => toBool.apply(decayedFunction(host, e)) };
-  }
   if (to.kind === 'memberPointer')
     return expr.functions?.isMemberAddress ? memberFunctionPointer(host, expr, to) : undefined;
   // A const or rvalue reference binds the pointer or the object the name converts to as a temporary, as a forwarding
@@ -271,10 +257,9 @@ function memberFunctionPointer(
   expr: Expr,
   to: Extract<Type, { kind: 'memberPointer' }>
 ): ConversionSequence | undefined {
-  const fn = expr.functions?.candidates.find(
-    (candidate) => !candidate.templatePattern && sameType(memberFunctionType(candidate), to.to, false)
-  );
-  if (!fn) return undefined;
+  // Choosing among overloads by the target's type is left out (ObjectCompiler.convert reports it as unsupported).
+  const [fn, other] = expr.functions?.candidates ?? [];
+  if (!fn || other || fn.templatePattern || !sameType(memberFunctionType(fn), to.to, false)) return undefined;
   const value = new MemberPointer(undefined, fn);
   const member: Expr = {
     type: { kind: 'memberPointer', cls: fn.owner as ClassInfo, to: memberFunctionType(fn) },
@@ -883,8 +868,4 @@ export function bestOf<T>(candidates: T[], compare: (a: T, b: T) => number): T |
 
 export function unbeaten<T>(candidates: T[], compare: (a: T, b: T) => number): T[] {
   return candidates.filter((candidate) => candidates.every((other) => compare(candidate, other) >= 0));
-}
-
-function isBool(type: Type): boolean {
-  return type.kind === 'int' && type.name === 'bool';
 }

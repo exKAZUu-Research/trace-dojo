@@ -2,7 +2,7 @@ import { isFloatUnderflow, isSpaceByte, parseFloatPrefix } from '../../c/library
 import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { type FileHandle, FileSystemError } from '../../interpreter/programIo';
 import { byteArray, byteAt } from '../bytes';
-import { decayedFunction, scalarValue } from '../conversions';
+import { scalarValue } from '../conversions';
 import { CppRuntimeError, unsupportedMessage } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
@@ -838,21 +838,18 @@ export class Streams {
     written: Expr,
     row: number
   ): (frame: Frame, stream: StreamValue) => void {
-    // A function's name, or its address, writes as the bool its pointer converts to.
-    const right = written.functions ? decayedFunction(compiler, written) : written;
-    if (right.functions)
-      return compiler.error(row, `関数 ${right.functions.name} の後に (...) を書いて呼び出してください。`);
-    const type = right.type;
+    if (written.functions) return compiler.unsupported(row, '関数の名前やアドレスの出力');
+    const type = written.type;
     if (type.kind === 'class' && [this.manipulator, this.outputManipulator].includes(type.cls)) {
-      const run = compiler.rvalue(right).run;
+      const run = compiler.rvalue(written).run;
       return (frame, stream) => (run(frame) as ManipulatorValue).apply(stream, frame);
     }
     if (type.kind === 'class' && type.cls === this.library.stringClass) {
       // A temporary string lives until the end of the full expression, as the reference parameter binding it does.
-      const run = compiler.materialize(right).run;
+      const run = compiler.materialize(written).run;
       return (frame, stream) => stream.writeField(frame, ((run(frame) as Ptr).read() as StringValue).bytes);
     }
-    const value = scalarValue(compiler, right);
+    const value = scalarValue(compiler, written);
     const run = value.run;
     const valueType = value.type;
     if (valueType.kind === 'void') return compiler.error(row, '値を返さない関数（void）の結果は表示できません。');

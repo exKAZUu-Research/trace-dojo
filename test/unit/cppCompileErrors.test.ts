@@ -991,6 +991,23 @@ test.each(['extern double g;', 'extern int* g;'])('rejects a block-scope extern 
   });
 });
 
+test.each([
+  'bool b = f;',
+  'if (!f) return 1;',
+  'auto l = [] { return 1; }; if (l) return 1;',
+  'std::cout << &f;',
+  'void (S::*p)(int) = &S::m;',
+])('reports a function name or lambda used as a value outside a call as unsupported: %s', (statement) => {
+  const program = `#include <iostream>
+int f() { return 1; }
+struct S { void m(int) {} void m(double) {} };
+int main() { ${statement} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません。') }],
+  });
+});
+
 test('reports a function declared in a block as unsupported', () => {
   const program = `int main() {
   int h(int);

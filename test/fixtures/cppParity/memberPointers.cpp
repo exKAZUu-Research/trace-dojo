@@ -18,9 +18,8 @@ struct Counter {
 };
 struct Printer {
   int print(int) { return 1; }
-  int print(double) { return 2; }
+  int scaled(double) { return 2; }
   int mode() const { return 3; }
-  int mode() { return 4; }
 };
 int printWith(Printer& printer, int (Printer::*method)(double)) { return (printer.*method)(1); }
 template <class T, class K>
@@ -35,10 +34,10 @@ int main() {
   Printer printer;
   int (Printer::*printInt)(int) = &Printer::print;
   int (Printer::*constMode)() const = &Printer::mode;
-  int (Printer::*mode)() = nullptr;
-  mode = &Printer::mode;
-  std::printf("%d%d%d%d\n", (printer.*printInt)(1), printWith(printer, &Printer::print), (printer.*constMode)(),
-              (printer.*mode)());
+  int (Printer::*scale)(double) = nullptr;
+  scale = &Printer::scaled;
+  std::printf("%d%d%d%d\n", (printer.*printInt)(1), printWith(printer, &Printer::scaled), (printer.*constMode)(),
+              (printer.*scale)(1.5));
   Counter counter;
   std::printf("%d %d\n", readMember(&Counter::count, counter), callMember(&Counter::plus, counter, 4));
   P p;

@@ -710,11 +710,13 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   convert(expr: Expr, to: Type, row: number, what = '値'): Expr {
     const target = nonReference(to);
     if (target.kind === 'function') return this.unsupported(row, '関数への参照');
+    if (target.kind === 'int' && target.name === 'bool') this.rejectCallableTruth(expr, row);
+    if (target.kind === 'memberPointer' && expr.functions?.isMemberAddress && expr.functions.candidates.length > 1)
+      return this.unsupported(row, `オーバーロードされたメンバ関数のアドレス（&${expr.functions.name}）`);
     // A function's name converts to a pointer to it, or to a class whose constructor takes one (`std::function`), and
     // `&C::f` to a pointer to a member.
     const convertsName =
       (target.kind === 'pointer' && target.to.kind === 'function') ||
-      (target.kind === 'int' && target.name === 'bool') ||
       target.kind === 'class' ||
       (target.kind === 'memberPointer' && expr.functions?.isMemberAddress === true);
     if (expr.functions && !convertsName)
@@ -730,6 +732,12 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       return this.unsupported(row, `${FUNCTION_TEMPLATE_DECAY}（${expr.functions?.name ?? ''}）`);
     if (!conversion) return this.error(row, this.conversionMessage(expr, to, what));
     return conversion.apply(expr);
+  }
+
+  /** Stops at a function's name or a lambda converted to bool, which is always true and is left out. */
+  rejectCallableTruth(expr: Expr, row: number): void {
+    const isLambda = expr.type.kind === 'class' && expr.type.cls.isLambda;
+    if (expr.functions || isLambda) this.unsupported(row, '関数の名前やラムダ式の、bool への変換');
   }
 
   private conversionMessage(expr: Expr, to: Type, what: string): string {
