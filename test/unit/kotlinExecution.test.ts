@@ -12393,6 +12393,21 @@ test('keeps Kotlin regex alternatives at their source nesting after standalone f
   });
 });
 
+test('matches JVM Unicode word and emoji properties in Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    println(Regex("""\p{IsWord}+""").matches("café_42\u0301\u200c"))
+    println(Regex("""\p{IsJoin_Control}""").matches("\u200c"))
+    println(Regex("""\p{IsJoinControl}""").matches("\u200d"))
+    println(Regex("""\p{IsEmoji}""").matches("🙂"))
+    println(Regex("""\p{IsEmoji_Modifier}""").matches("🏽"))
+    println(Regex("""\p{IsWord}""").matches("🙂"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\ntrue\ntrue\nfalse\n',
+  });
+});
+
 test('reads Kotlin regex property delimiters in comments mode', () => {
   const source = String.raw`fun main() {
     println(Regex("(?x)\\p {L}+").matches("abc"))

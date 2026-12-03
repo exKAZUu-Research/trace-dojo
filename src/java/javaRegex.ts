@@ -71,6 +71,14 @@ const BINARY_PROPERTIES: Record<string, string> = {
   white_space: 'White_Space',
   whitespace: 'White_Space',
   digit: 'Nd',
+  join_control: 'Join_Control',
+  joincontrol: 'Join_Control',
+  emoji: 'Emoji',
+  emoji_presentation: 'Emoji_Presentation',
+  emoji_modifier: 'Emoji_Modifier',
+  emoji_modifier_base: 'Emoji_Modifier_Base',
+  emoji_component: 'Emoji_Component',
+  extended_pictographic: 'Extended_Pictographic',
   noncharacter_code_point: 'Noncharacter_Code_Point',
   assigned: 'Assigned',
 };
@@ -804,6 +812,7 @@ class Translator {
       if (this.current().isCaseInsensitive && /^(?:lower(?:case)?|upper(?:case)?|titlecase)$/.test(alias))
         return CASED_CHARACTERS;
       if (alias === 'hexdigit' || alias === 'hex_digit') return UNICODE_POSIX_CLASSES.xdigit;
+      if (alias === 'word') return String.raw`[\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control}]`;
       const posix = UNICODE_POSIX_CLASSES[alias];
       if (posix) return posix;
     }
