@@ -1994,27 +1994,7 @@ export class DeclarationBinder extends BinderBase {
     if (method.isAsync && !hasBody)
       this.error(position, 'CS1994', "async' 修飾子は、本体があるメソッドでのみ使用できます。");
     if (method.owner.kind === 'interface') {
-      // A body makes an interface member its default implementation (C# spec §19.4), which classes need not write.
-      if (
-        hasBody &&
-        method.isAbstract &&
-        !(method.declaration && 'modifiers' in method.declaration && method.declaration.modifiers.set.has('abstract'))
-      ) {
-        method.isAbstract = false;
-        method.isVirtual = method.access !== 'private' && !method.isSealed && !method.isStatic;
-      } else if (hasBody && method.isAbstract) {
-        this.error(
-          position,
-          'CS0500',
-          `'${displayMethod(method)}' は abstract に指定されているため本体を宣言できません`
-        );
-      } else if (!hasBody && !method.isAbstract) {
-        this.error(
-          position,
-          'CS0501',
-          `'${displayMethod(method)}' は abstract、extern、または partial に指定されていないため、本体を宣言する必要があります`
-        );
-      }
+      this.checkInterfaceMethodBody(method, hasBody, position);
       return;
     }
     if (!hasBody && !method.isAbstract && !method.isExtern && !method.callsAreRemoved) {
@@ -2026,6 +2006,26 @@ export class DeclarationBinder extends BinderBase {
     }
     if (hasBody && method.isAbstract)
       this.error(position, 'CS0500', `'${displayMethod(method)}' は abstract に指定されているため本体を宣言できません`);
+  }
+
+  private checkInterfaceMethodBody(method: MethodSymbol, hasBody: boolean, position: Position): void {
+    // A body makes an interface member its default implementation (C# spec §19.4), which classes need not write.
+    if (
+      hasBody &&
+      method.isAbstract &&
+      !(method.declaration && 'modifiers' in method.declaration && method.declaration.modifiers.set.has('abstract'))
+    ) {
+      method.isAbstract = false;
+      method.isVirtual = method.access !== 'private' && !method.isSealed && !method.isStatic;
+    } else if (hasBody && method.isAbstract) {
+      this.error(position, 'CS0500', `'${displayMethod(method)}' は abstract に指定されているため本体を宣言できません`);
+    } else if (!hasBody && !method.isAbstract) {
+      this.error(
+        position,
+        'CS0501',
+        `'${displayMethod(method)}' は abstract、extern、または partial に指定されていないため、本体を宣言する必要があります`
+      );
+    }
   }
 
   /** Links a library method without a body to its TypeScript implementation. */

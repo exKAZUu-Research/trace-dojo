@@ -18,10 +18,6 @@ export function bindAwaitPattern(
 ): BoundExpression {
   const { row } = node;
   const failed: BoundExpression = { kind: 'default', type: ERROR_TYPE, row };
-  if (operand.type.kind === 'void') {
-    binder.error(node, 'CS4008', "void' を待機することができません");
-    return failed;
-  }
   const getAwaiter = bindGetAwaiter(binder, node, operand.type, context);
   if (!getAwaiter) return failed;
   const awaiterType = getAwaiter.type;

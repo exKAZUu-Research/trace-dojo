@@ -2304,7 +2304,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private bindAwait(node: Extract<Expression, { kind: 'await' }>, context: BindContext): BoundExpression {
     this.checkAwaitContext(node, context.fn);
     const operand = this.bindTypedValue(node.operand, context);
-    if (operand.type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    if (operand.type.kind === 'void') this.error(node, 'CS4008', "void' を待機することができません");
+    if (operand.type.kind === 'error' || operand.type.kind === 'void')
+      return { kind: 'default', type: ERROR_TYPE, row: node.row };
     if (isDynamicType(operand.type)) return this.bindDynamicAwait(node, operand, context);
     return bindAwaitPattern(this, node, operand, context);
   }
