@@ -1728,6 +1728,33 @@ test('suggests resolvable Kotlin annotations for nested opt-in markers', () => {
   }
 });
 
+test('checks Kotlin classifier opt-ins when qualifying a value or reading an object', () => {
+  const definitions = `package lesson
+@RequiresOptIn annotation class Risk
+@Risk object Experimental {
+    val score = 6
+    fun value() = 7
+}
+@Risk enum class Color { RED }
+`;
+  for (const [value, stdout] of [
+    ['Experimental.value()', '7\n'],
+    ['lesson.Experimental.score', '6\n'],
+    ['Color.RED.name', 'RED\n'],
+    ['Experimental === lesson.Experimental', 'true\n'],
+  ]) {
+    const main = `fun main() { println(${value}) }`;
+    expect(executeProgram('kotlin', definitions + main)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(lesson.Risk::class)') })],
+    });
+    expect(executeProgram('kotlin', `${definitions}@OptIn(Risk::class) ${main}`)).toMatchObject({
+      kind: 'executed',
+      stdout,
+    });
+  }
+});
+
 test('checks Kotlin setter opt-in only when a resolved source operation writes a property', () => {
   const marker = '@RequiresOptIn annotation class Risk';
   const reference = `${marker}

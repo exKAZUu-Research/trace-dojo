@@ -691,7 +691,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected classAsValue(cls: ClassSymbol, row: number, contract = this.commonContractOf(cls)): Compiled | undefined {
     if (!contract && !this.canName(cls)) return undefined;
     if (contract) this.checkCommonClassifierAnnotations(cls, row, contract);
-    else this.checkDeprecated(cls, row);
+    else {
+      this.checkDeprecated(cls, row);
+      this.requireOptIn(cls.optInMarkers, cls.name, row);
+    }
     const type = this.singletonType(cls, contract);
     return type && this.singletonValue(type);
   }
@@ -1020,8 +1023,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (outer.kind === 'class') {
       const contract = outer.contract?.nested.get(expression.name);
       const nested = (!outer.contract || contract) && outer.cls.nested.get(expression.name);
-      if (nested) this.checkNestedAccessible(scope, nested, expression.row, contract);
-      return nested ? { kind: 'class', cls: nested, contract } : undefined;
+      return nested ? this.classQualifier(scope, { cls: nested, contract }, expression.row) : undefined;
     }
     const path = `${outer.path}.${expression.name}`;
     const packageScope = this.packages.get(path);
@@ -1033,10 +1035,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
         ? resolved(this.checkTypeAliasUse(alias, expression.row))
         : undefined;
     const cls = expansion?.kind === 'class' ? expansion.cls : outer.scope?.classes.get(expression.name);
-    if (cls && (expansion || this.canName(cls))) {
-      this.checkNestedAccessible(scope, cls, expression.row);
-      return { kind: 'class', cls, contract: this.commonContractOf(alias ?? cls) };
-    }
+    if (cls && (expansion || this.canName(cls)))
+      return this.classQualifier(scope, { cls, contract: this.commonContractOf(alias ?? cls) }, expression.row);
     this.rejectUnavailableLibraryReference(path, expression.row);
     return undefined;
   }
@@ -1051,15 +1051,22 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (this.topLevelProperties(name).length > 0) return undefined;
     const binding = this.findClassBinding(scope, name);
     if (binding) {
-      this.checkNestedAccessible(scope, binding.cls, row, binding.contract);
+      const qualifier = this.classQualifier(scope, binding, row);
       const alias = this.findTypeAlias(scope, name);
       if (alias) this.checkTypeAliasUse(alias, row);
-      return { kind: 'class', ...binding };
+      return qualifier;
     }
     const packageScope = this.packages.get(name);
     if (packageScope || name === 'java' || name === 'javax')
       return { kind: 'package', path: name, scope: packageScope };
     return undefined;
+  }
+
+  private classQualifier(scope: Scope, binding: ClassBinding, row: number): ClassQualifier {
+    const { cls, contract } = binding;
+    this.checkNestedAccessible(scope, cls, row, contract);
+    if (!contract) this.requireOptIn(cls.optInMarkers, cls.name, row);
+    return { kind: 'class', ...binding };
   }
 
   /** The place of `a?.b`, which binds to nothing when `a` is null. */
