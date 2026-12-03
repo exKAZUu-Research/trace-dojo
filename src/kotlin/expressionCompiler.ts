@@ -1848,12 +1848,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const memberProperty = this.membersOf<PropertySymbol>(memberType, name, 'property').find(
       ({ symbol }) => !this.isHidden(symbol)
     );
-    const visible: Candidate[] = [];
-    const inaccessible: Candidate[] = [];
-    for (const candidate of members) {
-      const matching = this.isVisible(scope, candidate.symbol, receiver.type) ? visible : inaccessible;
-      matching.push(candidate);
-    }
+    const { visible, inaccessible } = this.partitionCandidates(members, (candidate) =>
+      this.isVisible(scope, candidate.symbol, receiver.type)
+    );
     const memberLevels: CallLevel[] = visible.length === 0 ? [] : [{ candidates: visible, receiver }];
     // Only the instance an initializer builds may be uninitialized: an implicit `this`, or an object, which is one.
     const building = this.uninitializedProperties?.context;
@@ -2048,6 +2045,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Classifier visibility and constructor, companion, and diagnostic levels stay in resolution order.
   private withNestedCallables(
     scope: Scope,
     { cls, contract }: ClassQualifier,
@@ -2071,18 +2069,29 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     const constructors = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
     const candidates = this.aliasConstructors(alias, constructors, row);
-    const preferred: Candidate[] = [];
-    const inaccessible: Candidate[] = [];
-    for (const candidate of candidates) {
-      const target = visible && this.isVisible(scope, candidate.symbol, undefined) ? preferred : inaccessible;
-      target.push(candidate);
-    }
+    const { visible: preferred, inaccessible } = this.partitionCandidates(
+      candidates,
+      (candidate) => visible && this.isVisible(scope, candidate.symbol, undefined)
+    );
     return [
       ...(preferred.length > 0 ? [{ candidates: preferred, receiver: undefined }] : []),
       ...levels,
       ...(visible ? this.singletonInvokeLevels(scope, nested, row, nestedContract) : []),
       ...(inaccessible.length > 0 ? [{ candidates: inaccessible, receiver: undefined }] : []),
     ];
+  }
+
+  private partitionCandidates(
+    candidates: Candidate[],
+    isVisible: (candidate: Candidate) => boolean
+  ): { visible: Candidate[]; inaccessible: Candidate[] } {
+    const visible: Candidate[] = [];
+    const inaccessible: Candidate[] = [];
+    for (const candidate of candidates) {
+      const level = isVisible(candidate) ? visible : inaccessible;
+      level.push(candidate);
+    }
+    return { visible, inaccessible };
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
