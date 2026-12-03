@@ -215,6 +215,10 @@ function functionsOf(kind: ArrayKind): string {
     `fun ${g()}${r}.sliceArray(indices: IntRange): ${r.replace('out ', '')} = if (indices.isEmpty()) copyOfRange(0, 0) else copyOfRange(indices.first, indices.last + 1)`,
     ...[1, 2, 3, 4, 5].map((n) => `operator fun ${g()}${r}.component${n}(): ${e} = get(${n - 1})`),
   ];
+  if (!e.startsWith('U'))
+    lines.push(
+      `fun ${g()}${r}.asSequence(): Sequence<${e}> = if (isEmpty()) emptySequence() else Sequence { iterator() }`
+    );
   if (!kind.typeParameters) lines.push(`fun ${r}.toTypedArray(): Array<${e}> = asList().toTypedArray()`);
   if (kind.typeParameters) {
     lines.push(

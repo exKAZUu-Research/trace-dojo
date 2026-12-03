@@ -108,12 +108,6 @@ private object EmptySequence : Sequence<Nothing> {
 
 fun <T> Iterable<T>.asSequence(): Sequence<T> = IteratorSequence { this.iterator() }
 
-fun <T> Array<out T>.asSequence(): Sequence<T> =
-    if (size == 0) emptySequence() else IteratorSequence { this.iterator() }
-
-fun IntArray.asSequence(): Sequence<Int> =
-    if (size == 0) emptySequence() else IteratorSequence { this.iterator() }
-
 fun CharSequence.asSequence(): Sequence<Char> =
     if (this is String && length == 0) emptySequence() else IteratorSequence { this.iterator() }
 

@@ -527,6 +527,19 @@ fun main() {
   });
 });
 
+test('wraps Kotlin primitive arrays as lazy sequences through the collections import', () => {
+  const source = `import kotlin.collections.asSequence
+fun main() {
+    val array = longArrayOf(2L, 5L)
+    val sequence = array.asSequence().filter { it > 2 }
+    array[1] = 7L
+    println(sequence.sum())
+    println(charArrayOf('a').asSequence().toList())
+    println(longArrayOf().asSequence() === emptySequence<Long>())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n[a]\ntrue\n' });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()
