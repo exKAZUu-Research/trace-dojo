@@ -3827,6 +3827,11 @@ fun main() { Runner { println("ok") }() }`;
       kind: 'executed',
       stdout: 'ok\n',
     });
+    const invalid = `typealias Task = () -> Unit
+val task: Task = {}
+interface Runner : ${parent} by task
+fun main() {}`;
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
   }
   const extension = `typealias Repeat = String.(Int) -> String
 class Runner : Repeat { override fun invoke(text: String, count: Int) = text.repeat(count) }

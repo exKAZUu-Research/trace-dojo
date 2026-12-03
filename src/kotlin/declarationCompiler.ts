@@ -1052,6 +1052,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private declareSupertypesOpted(entry: ClassEntry): void {
     const { symbol } = entry;
     for (const spec of entry.decl.supers) {
+      if (spec.kind === 'delegated' && symbol.isInterface)
+        this.error(spec.row, 'インターフェースの宣言では、委譲（by）を使えません。');
       const written = this.resolveType(entry.scope, spec.type);
       this.checkVariance(symbol, written, 'out', spec.row);
       const type = written.kind === 'function' ? this.functionInterfaceType(written, spec.row) : (written as ClassType);
