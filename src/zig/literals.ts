@@ -14,7 +14,7 @@ export function validateCommentText(root: Node, source: string, budget: Executio
   budget.spend();
   while (pending.length > 0) {
     const node = pending.pop() as Node;
-    if (node.type === 'comment' || node.type === 'doc_comment' || node.type === 'container_doc_comment') {
+    if (isComment(node)) {
       const end = node.endIndex;
       budget.spend(end - node.startIndex);
       const text = node.text;
@@ -27,13 +27,42 @@ export function validateCommentText(root: Node, source: string, budget: Executio
   }
 }
 
+export function isComment(node: Node): boolean {
+  return node.type === 'comment' || node.type === 'doc_comment' || node.type === 'container_doc_comment';
+}
+
+export function inlineDocError(source: string, node: Node): string | undefined {
+  const start = node.startIndex;
+  const marker = source.slice(start, start + 4);
+  if (!/^(?:\/\/!|\/\/\/(?!\/))/.test(marker)) return undefined;
+  const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+  return source.slice(lineStart, start).trim() === ''
+    ? undefined
+    : 'ドキュメントコメントは、コードと同じ行には書けません（行の先頭から書いてください）。';
+}
+
+export const CONTAINER_DOC_PLACEMENT_ERROR = '//! のドキュメントコメントは、ファイルや型の宣言の先頭にだけ書けます。';
+export const DOC_PLACEMENT_ERROR =
+  '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。';
+
+export function docTargetError(keyword: string | undefined): string | undefined {
+  if (keyword === 'test' || keyword === 'test_declaration')
+    return '/// のドキュメントコメントは、test には付けられません。';
+  if (keyword === 'comptime' || keyword === 'comptime_declaration')
+    return '/// のドキュメントコメントは、comptime ブロックには付けられません。';
+  return undefined;
+}
+
 export class LiteralDecoder {
   private allocated = 0;
 
-  constructor(private readonly budget: ExecutionBudget) {}
+  constructor(
+    private readonly budget: ExecutionBudget,
+    private readonly source: string
+  ) {}
 
   decodeIdentifier(node: Node): string {
-    if (!node.text.startsWith('@')) return node.text;
+    if (this.source[node.startIndex] !== '@') return this.source.slice(node.startIndex, node.endIndex);
     const bytes = this.decodeQuoted(node);
     if (bytes.length === 0) fail(node, '名前を空にはできません。');
     this.budget.spend(bytes.length);

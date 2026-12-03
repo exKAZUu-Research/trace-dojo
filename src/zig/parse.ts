@@ -3,9 +3,16 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { ExecutionBudget } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { SourceFile } from './ast';
-import { convertFile } from './convert';
+import { ASSIGN_OPERATORS, convertFile, INITIALIZER_SUFFIX_ERROR } from './convert';
+import {
+  CONTAINER_DOC_PLACEMENT_ERROR,
+  DOC_PLACEMENT_ERROR,
+  docTargetError,
+  inlineDocError,
+  isComment,
+} from './literals';
 
 const parser = await loadParser('@willbooster/tree-sitter-zig/tree-sitter-zig.wasm');
 
@@ -18,42 +25,138 @@ const MISSING_TOKEN_NAMES: Record<string, string> = {
 /** Parses a source file, throwing a `CompileError` for invalid or unsupported syntax. */
 export function parseZig(source: string, budget = new ExecutionBudget()): SourceFile {
   budget.spend(1 + Math.floor(source.length / 64));
-  const file = parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => convertFile(root, source, budget), {
-    locateErrors: (root, errors) => zigSyntaxErrors(root, source, errors),
+  const parsedSource = maskBitpackNames(source, budget);
+  const file = parseSource(parser, parsedSource, MISSING_TOKEN_NAMES, (root) => convertFile(root, source, budget), {
+    locateErrors: (root, errors) => zigSyntaxErrors(root, parsedSource, errors, budget),
     progress: (cost) => budget.spend(cost),
   });
   budget.spend();
   return file;
 }
 
+/** Zig 0.17 permits bitpack as a name. Keep token offsets so the converter can read its original spelling. */
+function maskBitpackNames(source: string, budget: ExecutionBudget): string {
+  if (!source.includes('bitpack')) return source;
+  const tree = parseTree(parser, source, () => budget.spend());
+  try {
+    let start = 0;
+    const parts: string[] = [];
+    for (const token of tree.rootNode.descendantsOfType('bitpack')) {
+      budget.spend();
+      let next = token.nextSibling;
+      while (next?.type === 'comment') next = next.nextSibling;
+      if (next?.type === 'struct' || next?.type === 'union') continue;
+      parts.push(source.slice(start, token.startIndex), 'bitpacK');
+      start = token.endIndex;
+    }
+    return start === 0 ? source : parts.join('') + source.slice(start);
+  } finally {
+    tree.delete();
+  }
+}
+
 /**
  * Zig's parser reports the first syntax error: a missing `;` at the end of the line before the next statement, and an
  * unclosed block at the end of the file. tree-sitter's recovery reports the token after the gap, and often several.
  */
-function zigSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+function zigSyntaxErrors(
+  root: Node,
+  source: string,
+  errors: SourceDiagnostic[],
+  budget: ExecutionBudget
+): SourceDiagnostic[] {
   if (errors.length === 0) return errors;
   const first = errors.toSorted((a, b) => a.row - b.row)[0];
   const node = firstErrorNode(root);
   if (!node) return [first];
+  const token = previousCodeToken(node);
+  if (token && separatesStatements(node, token)) return [{ ...first, row: token.endPosition.row }];
+  const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
+  if (targeted) return [targeted];
   const opens = (node.text.match(/\{/g) ?? []).length;
   const closes = (node.text.match(/\}/g) ?? []).length;
   if (node.isError && node.endIndex >= source.trimEnd().length && opens > closes) {
     return [{ ...first, row: root.endPosition.row }];
   }
-  const before = source.slice(0, node.startIndex);
-  const lineStart = before.lastIndexOf('\n') + 1;
-  const previous = before.trimEnd();
-  // A `}` ends a literal that needs `;` inside a function, but a declaration at the top level.
-  const endsStatement = /[\w)\]"']$/.test(previous) || (previous.endsWith('}') && insideBlock(node));
-  if (before.slice(lineStart).trim() === '' && endsStatement) {
-    return [{ row: previous.split('\n').length - 1, message: '「;」が足りません。' }];
+  if (!token || token.endPosition.row >= node.startPosition.row) return [first];
+  if (semicolonRepairsError(source, token.endIndex, node.startIndex, budget)) {
+    return [{ row: token.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
 }
 
-function insideBlock(node: Node): boolean {
-  for (let current = node.parent; current; current = current.parent) if (current.type === 'block') return true;
+function separatesStatements(missing: Node, previous: Node): boolean {
+  if (!missing.isMissing || missing.type !== ';') return false;
+  const next = nextCodeSibling(missing.parent && missing.parent.nextNamedSibling);
+  if (!next) return false;
+  if (!next.hasError && next.startPosition.row > previous.endPosition.row) return true;
+  for (const child of next.children) {
+    if (child.hasError) return false;
+    if (ASSIGN_OPERATORS.has(child.type)) return true;
+  }
   return false;
+}
+
+function initializerSuffixError(token: Node | undefined, source: string): SourceDiagnostic | undefined {
+  if (token?.type !== '}') return undefined;
+  for (let part = token.parent; part?.endIndex === token.endIndex; part = part.parent) {
+    if (
+      part.type === 'struct_initializer' &&
+      /^(?:\s|\/\/[^\n]*\n)*(?:\.(?!\.)|\[|\()/.test(source.slice(part.endIndex))
+    )
+      return { row: part.startPosition.row, message: INITIALIZER_SUFFIX_ERROR };
+  }
+  return undefined;
+}
+
+function recoveredDocumentationError(error: Node, source: string): SourceDiagnostic | undefined {
+  const inlineError = inlineDocError(source, error);
+  if (inlineError) return { row: error.startPosition.row, message: inlineError };
+  const marker = error.firstChild;
+  if (marker?.type === '//!') return { row: marker.startPosition.row, message: CONTAINER_DOC_PLACEMENT_ERROR };
+  if (marker?.isError && /^\/\/\/(?!\/)/.test(error.text))
+    return { row: marker.startPosition.row, message: DOC_PLACEMENT_ERROR };
+  let doc = error.previousNamedSibling;
+  while (doc?.type === 'comment') doc = doc.previousNamedSibling;
+  let target = error.firstChild;
+  if (target?.type === 'doc_comment') {
+    doc = target;
+    target = nextCodeSibling(doc.nextSibling) ?? nextCodeSibling(error.nextNamedSibling);
+  }
+  if (doc?.type !== 'doc_comment') return undefined;
+  const message = docTargetError(target?.type);
+  return message ? { row: doc.startPosition.row, message } : undefined;
+}
+
+function nextCodeSibling(first: Node | null): Node | null {
+  let node = first;
+  while (node && isComment(node)) node = node.nextSibling;
+  return node;
+}
+
+function previousCodeToken(node: Node): Node | undefined {
+  let cursor: Node | null = node;
+  while (cursor) {
+    if (!cursor.previousSibling) {
+      cursor = cursor.parent;
+      continue;
+    }
+    cursor = cursor.previousSibling;
+    while (!isComment(cursor) && cursor.lastChild) cursor = cursor.lastChild;
+    if (!isComment(cursor) && !cursor.isMissing) return cursor;
+  }
+  return undefined;
+}
+
+function semicolonRepairsError(source: string, offset: number, errorIndex: number, budget: ExecutionBudget): boolean {
+  const repaired = parseTree(parser, source.slice(0, offset) + ';' + source.slice(offset), () => budget.spend());
+  try {
+    if (!repaired.rootNode.hasError) return true;
+    const remaining = firstErrorNode(repaired.rootNode);
+    return remaining !== undefined && remaining.startIndex > errorIndex + 1;
+  } finally {
+    repaired.delete();
+  }
 }
 
 /** The first node in source order that is a parse error or a token the parser inserted. */

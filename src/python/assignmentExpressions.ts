@@ -8,6 +8,10 @@ export function assignmentExpressionError(node: Node): string | undefined {
   for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
     if (ancestor.type === 'type') return '型ヒントの中では := を使えません。';
   }
+  return unparenthesizedAssignmentError(node);
+}
+
+export function unparenthesizedAssignmentError(node: Node): string | undefined {
   return isBareAllowed(node) ? undefined : ':= を使った式は、( ) で囲んでください。';
 }
 

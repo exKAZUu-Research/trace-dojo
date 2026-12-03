@@ -38,7 +38,9 @@ const OPERATOR_TYPES = new Set([
   'await',
 ]);
 
-/** Whether a lambda is an operand of an operator without parentheses, as in `not lambda: x`, which CPython refuses. */
-export function isOperatorOperand(lambda: Node): boolean {
-  return lambda.parent !== null && OPERATOR_TYPES.has(lambda.parent.type);
+/** The diagnostic for a lambda used as an operand of an operator without parentheses, as in `not lambda: x`, which CPython refuses. */
+export function lambdaOperandError(lambda: Node): string | undefined {
+  return lambda.parent && OPERATOR_TYPES.has(lambda.parent.type)
+    ? '演算子の前後に lambda を書くときは、( ) で囲んでください。'
+    : undefined;
 }

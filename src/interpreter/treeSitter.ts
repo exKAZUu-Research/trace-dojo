@@ -159,7 +159,7 @@ function findTooDeepNode(root: Node, maxDepth: number, progress?: () => void): N
  * The syntax errors a tree shows, and with `includeHidden` also where only a node's error flag shows one: a token the
  * parser inserted to recover is invisible when its grammar rule is hidden, like Python's newline and dedent.
  */
-function collectSyntaxErrors(
+export function collectSyntaxErrors(
   root: Node,
   missingTokenNames: Record<string, string>,
   includeHidden: boolean,
@@ -180,7 +180,8 @@ function collectSyntaxErrors(
     progress?.(node.childCount);
     for (const child of node.children) visit(child);
     if (includeHidden && errors.length === found) {
-      errors.push({ row: hiddenErrorRow(node), message: '書き方に誤りがあります。' });
+      const location = hiddenErrorNode(node);
+      errors.push(sourceDiagnostic(location.startPosition.row, location.startIndex, '書き方に誤りがあります。'));
     }
   };
   visit(root);
@@ -213,18 +214,18 @@ function ownError(node: Node, missingTokenNames: Record<string, string>): Source
 }
 
 /**
- * The row of an error the parser recovered from with a hidden token: where two of the node's parts share a line with
- * nothing between them, as two statements do when the newline between them is missing, or else the node's own row.
+ * The node at an error the parser recovered from with a hidden token: where two of the node's parts share a line with
+ * nothing between them, as two statements do when the newline between them is missing, or else the node itself.
  */
-function hiddenErrorRow(node: Node): number {
+function hiddenErrorNode(node: Node): Node {
   const { children } = node;
   for (const [index, part] of children.slice(1).entries()) {
     const previous = children[index];
     if (previous.isNamed && part.isNamed && previous.endPosition.row === part.startPosition.row) {
-      return part.startPosition.row;
+      return part;
     }
   }
-  return node.startPosition.row;
+  return node;
 }
 
 /** The row where the code before a missing token ends, since the parser places that token at the next one. */

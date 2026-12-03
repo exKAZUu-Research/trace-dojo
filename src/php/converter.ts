@@ -236,6 +236,7 @@ export class Converter extends DeclarationConverter {
   private untickedStatement(node: Node, topLevel: boolean): Stmt[] {
     const row = node.startPosition.row;
     switch (node.type) {
+      case 'void_cast_statement':
       case 'expression_statement': {
         const expression = node.namedChildren.find((child) => child.type !== 'comment');
         if (!expression) return [{ k: 'nop', row }];
@@ -909,7 +910,7 @@ export class Converter extends DeclarationConverter {
   }
 
   private discard(value: Expr, row: number): Expr {
-    if (value.k === 'var' && value.name !== 'this') return { k: 'lit', v: null, row };
+    if (!this.preserveSyntax && value.k === 'var' && value.name !== 'this') return { k: 'lit', v: null, row };
     return { k: 'cast', type: 'void', e: value, row };
   }
 
@@ -1244,6 +1245,9 @@ export class Converter extends DeclarationConverter {
           alternate: this.expr(node.childForFieldName('alternative') as Node),
           row,
         };
+      }
+      case 'void_cast': {
+        return this.discard(this.expr(node.childForFieldName('value') as Node), row);
       }
       case 'cast_expression': {
         const { type } = castType(node);
