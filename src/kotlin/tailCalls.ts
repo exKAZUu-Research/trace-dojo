@@ -11,7 +11,7 @@ export class TailCallSignal {
 }
 
 /** The code a tail call cannot leave from, whose calls are not the function's own result. */
-const OPAQUE_KINDS = new Set(['lambda', 'anonymousFunction', 'object', 'try', 'class', 'function']);
+const OPAQUE_KINDS = new Set(['anonymousFunction', 'object', 'try', 'class', 'function']);
 
 /**
  * The calls in tail position of a function's body: whose result is the function's, as the value of `return` or of an

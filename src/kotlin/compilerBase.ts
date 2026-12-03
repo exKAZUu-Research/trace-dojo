@@ -203,7 +203,7 @@ export class FunctionContext {
   isSuspend = false;
   restrictedScope: { cls: ClassSymbol; receiver: ReceiverSymbol } | undefined;
   /** For a `tailrec` function, the function and the calls in tail position of its body. */
-  tailrec: { symbol: FunctionSymbol; calls: ReadonlySet<Expression> } | undefined;
+  tailrec: { symbol: FunctionSymbol; calls: ReadonlySet<Expression>; owner?: FunctionContext } | undefined;
   /** For a lambda, what its `return@label` must give and has given, which its result type joins. */
   lambdaResult:
     | {

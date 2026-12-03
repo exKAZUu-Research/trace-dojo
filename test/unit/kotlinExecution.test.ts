@@ -12820,6 +12820,29 @@ suspend fun main() {
   });
 });
 
+test('restarts Kotlin tail calls returned nonlocally from inline lambdas', () => {
+  const source = `tailrec fun runCount(n: Int): Int {
+    if (n == 0) return 7
+    run { return runCount(n - 1) }
+}
+tailrec fun loopCount(n: Int): Int {
+    if (n == 0) return 5
+    listOf(n).forEach { return loopCount(it - 1) }
+    return 0
+}
+suspend fun previous(n: Int) = n - 1
+tailrec suspend fun pauseCount(n: Int): Int {
+    if (n == 0) return 3
+    run { return pauseCount(previous(n)) }
+}
+suspend fun main() {
+    println(runCount(1000))
+    println(loopCount(1000))
+    println(pauseCount(1000))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n5\n3\n' });
+});
+
 test('keeps an explicit Kotlin tailrec receiver when another argument suspends', () => {
   const source = `suspend fun smaller(n: Int) = n - 1
 tailrec suspend fun Int.total(n: Int): Int = if (n == 0) this else this.total(smaller(n))

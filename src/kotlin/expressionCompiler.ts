@@ -1258,7 +1258,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     const outerTailCall = this.tailCallSite;
     const tailrec = context.tailrec;
-    this.tailCallSite = tailrec?.calls.has(expression) ? { symbol: tailrec.symbol, context } : undefined;
+    const owner = tailrec?.owner ?? context;
+    this.tailCallSite = tailrec?.calls.has(expression)
+      ? { symbol: tailrec.symbol, context: owner, frameOf: this.frameAccess(context, owner) }
+      : undefined;
     try {
       return this.compileCallSite(scope, context, expression, expected, delegate);
     } finally {
@@ -1267,7 +1270,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** A call of a `tailrec` function by itself in tail position, which `finishCall` makes restart the function. */
-  private tailCallSite: { symbol: FunctionSymbol; context: FunctionContext } | undefined;
+  private tailCallSite:
+    | {
+        symbol: FunctionSymbol;
+        context: FunctionContext;
+        frameOf: (frame: Frame) => Frame;
+      }
+    | undefined;
 
   private compileCallSite(
     scope: Scope,
@@ -1833,7 +1842,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         repr: 'ref',
         callArguments: call.callArguments,
         eval: (frame) => {
-          throw new TailCallSignal(frame, evaluateArgs(frame));
+          throw new TailCallSignal(tailCall.frameOf(frame), evaluateArgs(frame));
         },
       };
     }
@@ -2576,7 +2585,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const returnType = target.returnType;
     let evaluate: Eval = returnUnit;
     if (expression.value) {
-      const value = this.compileExpression(scope, context, expression.value, returnType);
+      const operand = expression.value;
+      const value = this.withReturnTailCalls(context, target, () =>
+        this.compileExpression(scope, context, operand, returnType)
+      );
       if (returnType) {
         evaluate = convertRepr(
           this.expectType(value, returnType, expression.value.row),
@@ -2604,6 +2616,17 @@ export abstract class ExpressionCompiler extends CallCompiler {
         throw new ReturnSignal(frameOf(frame), evaluate(frame));
       },
     };
+  }
+
+  protected withReturnTailCalls<T>(context: FunctionContext, target: FunctionContext, compile: () => T): T {
+    if (context === target || !target.tailrec) return compile();
+    const saved = context.tailrec;
+    context.tailrec = { ...target.tailrec, owner: target };
+    try {
+      return compile();
+    } finally {
+      context.tailrec = saved;
+    }
   }
 
   protected functionReturnTarget(

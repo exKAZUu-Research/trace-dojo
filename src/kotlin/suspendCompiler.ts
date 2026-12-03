@@ -1362,7 +1362,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
     }
     const target = this.functionReturnTarget(context, expression, labeled);
     const returnType = target.returnType;
-    const value = this.compileSuspendDestination(scope, context, operand, returnType);
+    const value = this.withReturnTailCalls(context, target, () =>
+      this.compileSuspendDestination(scope, context, operand, returnType)
+    );
     const to = target.returnRepr ?? reprOf(this.core, returnType ?? value.type);
     let convert = this.reprConverter(value.repr, to);
     if (!returnType) {
