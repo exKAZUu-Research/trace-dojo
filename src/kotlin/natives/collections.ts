@@ -53,7 +53,7 @@ import { listEquals } from './listEquality';
 import { defineNativeEntry, newEntry } from './mapEntries';
 import { mapEquals } from './mapEquality';
 import { defineMapForEach } from './mapForEach';
-import { defineNative, defineNativeProperty, libraryClass, throwError } from './registry';
+import { defineNative, defineNativeProperty, defineTraceShape, fieldValue, libraryClass, throwError } from './registry';
 
 /**
  * The native lists of the library share one implementation, whose behavior depends on the class the JVM would use:
@@ -340,6 +340,17 @@ function findListValue(frame: Frame, list: KObject, element: Value, fromEnd = fa
 
 defineNative('kotlin.sequences.hasIntrinsicExclusionEquality(Any?)', (_frame, _receiver, [value]) => {
   return !(value instanceof KObject);
+});
+
+defineTraceShape('kotlin.sequences.SequenceWindow', (window) => {
+  const slots = fieldValue(window, 'slots') as KObject;
+  const head = fieldValue(window, 'head') as number;
+  const size = fieldValue(window, 'size') as number;
+  const capacity = fieldValue(window, 'capacity') as number;
+  return {
+    kind: 'array',
+    items: Array.from({ length: size }, (_, index) => indexedItem(slots, (head + index) % capacity)),
+  };
 });
 
 /** What changes a list of the library, which only its resizable and mutable kinds allow. */

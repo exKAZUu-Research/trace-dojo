@@ -549,6 +549,22 @@ suspend fun main() {
   ]);
 });
 
+test('shows the active elements of an overlapping sequence window in logical order', () => {
+  const source = `fun inspect(window: List<Int>): Int {
+    val first = window[0]
+    return first
+}
+fun main() {
+    val values = (1..4).asSequence().windowed(3, partialWindows = true) { inspect(it) }
+    println(values.toList())
+}`;
+  const [windows, snapshots] = [source, source.replace('true) {', 'true).map {')].map((program) =>
+    traceProgram('kotlin', program, program).traceItems.flatMap(({ referenceVars }) => referenceVars.window ?? [])
+  );
+  expect(snapshots).toHaveLength(4);
+  expect(windows).toEqual(snapshots);
+});
+
 test('shows a custom-ordered descending view in its iteration order', () => {
   const program = `fun main() {
     val all = sortedSetOf(compareBy<Int> { -it }, 1, 3, 2)
