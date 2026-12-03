@@ -282,25 +282,13 @@ export class Library {
    * or undefined when they deduce none. A class template that takes an array bound gives its element type, then its
    * bound. `isList` tells a braced initializer, whose elements are the container's elements even when they are iterators.
    */
-  deduceTemplateArguments(
-    name: string,
-    args: readonly Expr[],
-    isList: boolean,
-    isListArgument = false
-  ): Type[] | undefined {
-    // `std::vector v({1, 2})` passes a braced list to the `std::initializer_list<T>` constructor, whose elements
-    // deduce T as a list initializer's do ([temp.deduct.call]p1).
+  deduceTemplateArguments(name: string, args: readonly Expr[], isList: boolean): Type[] | undefined {
     const [only] = args;
-    if (args.length === 1 && only.braced && DEDUCIBLE_CONTAINERS.has(name)) {
-      const elements = only.braced.children.filter((node) => node.isNamed);
-      if (elements.some((node) => node.type === 'initializer_list')) return undefined;
-      return this.deduceTemplateArguments(
-        name,
-        elements.map((node) => this.compiler.compileExpression(node)),
-        true,
-        true
+    if (args.length === 1 && only.braced && DEDUCIBLE_CONTAINERS.has(name))
+      return this.compiler.unsupported(
+        only.row,
+        `std::${name} のテンプレート引数を、( ) の中の {...} から推論すること`
       );
-    }
     if (args.some((arg) => arg.braced)) return undefined;
     const types = args.map((arg) => decay(unqualified(nonReference(arg.type))));
     const [first, second] = types;
@@ -308,7 +296,7 @@ export class Library {
     if (!first) return FUNCTOR_NAMES.includes(name) ? [] : undefined;
     // An instance of the template deduces itself.
     const library = first.kind === 'class' ? first.cls.library : undefined;
-    if (types.length === 1 && library?.kind === name && !isListArgument) {
+    if (types.length === 1 && library?.kind === name) {
       const bound = library.aggregateArray?.type.length;
       return bound === undefined ? [...library.args] : [library.args[0], arrayBound(bound)];
     }
@@ -321,10 +309,8 @@ export class Library {
     if (iterated) return isMap ? pairArguments(unqualified(iterated)) : [unqualified(iterated)];
     // A list's elements deduce the `std::initializer_list<T>` constructor's T; no constructor takes one element alone.
     if (isList && allSame && !isMap) return [first];
-    // `std::vector v(3, 2.5)` (and `v{3, 2.5}`) takes a count, then the value of each element: a sequence's
-    // `(size_type, const T&)` constructor.
-    const takesCount = COUNTED_CONTAINERS.has(name) && types.length === 2 && first.kind === 'int' && second;
-    if (takesCount && !isListArgument) return [second];
+    if (types.length === 2 && first.kind === 'int' && second && !isMap)
+      return this.compiler.unsupported(args[0].row, `std::${name} のテンプレート引数を、要素の数と値から推論すること`);
     return isMap && allSame ? pairArguments(first) : undefined;
   }
 
@@ -694,9 +680,6 @@ const MANIPULATORS: Record<string, (stream: StreamValue, frame: Frame) => void> 
   ws: skipWhitespace,
   noskipws: (stream) => (stream.flags &= ~FLAGS.skipws),
 };
-
-/** The containers with a `(size_type n, const T& value)` constructor. */
-const COUNTED_CONTAINERS = new Set(['vector', 'deque', 'list', 'forward_list']);
 
 /** The library's class templates whose deduction guides take the elements of an initializer list. */
 const DEDUCIBLE_CONTAINERS = new Set([

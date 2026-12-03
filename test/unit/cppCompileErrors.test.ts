@@ -888,15 +888,6 @@ test('reports converting a generic lambda to a function pointer as unsupported',
   });
 });
 
-test('rejects deducing a container from a braced list of different element types', () => {
-  const program = `#include <vector>
-int main() { std::vector v({1, 2.5}); }`;
-  expect(executeProgram('cpp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 1, message: expect.stringContaining('テンプレート引数を、初期値から推論できません') }],
-  });
-});
-
 test('rejects a built-in three-way comparison without <compare>', () => {
   const program = `#include <cstdio>
 int main() { std::printf("%d", (2 <=> 1) > 0); }`;
@@ -927,7 +918,7 @@ int main() { Outer::In i; return i.f(); }`;
   }
 );
 
-test.each(['std::vector v(5);', 'std::set s{1, 2.5};', 'std::set s(3, 2);'])(
+test.each(['std::vector v(5);'])(
   'rejects deducing a container from arguments no constructor takes: %s',
   (statement) => {
     const program = `#include <vector>
@@ -958,6 +949,18 @@ int main() { try { Bad b; } catch (int) {} }`;
     uncaughtException: expect.stringContaining('この採点環境では使えません'),
   });
 });
+
+test.each(['std::vector v({1, 2, 3});', 'std::vector v(3, 2.5);', 'std::vector v{1, 2.5};'])(
+  'reports deducing a container from a braced argument or a count and value as unsupported: %s',
+  (statement) => {
+    const program = `#include <vector>
+int main() { ${statement} }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+);
 
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };

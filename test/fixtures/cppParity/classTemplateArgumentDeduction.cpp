@@ -58,10 +58,6 @@ int main() {
   Listed listed({1, 2, 3});
   Row row{{7, 8, 9}};
   std::cout << listed.n << " " << row.cells[2] << " " << countOf({1, 2, 3, 4}) << "\n";
-  std::vector fromList({1, 2, 3});
-  std::set sortedList({3, 1, 2});
-  std::vector nested({std::vector<int>{1, 2}});
-  std::cout << fromList.size() << " " << *sortedList.begin() << " " << nested[0].size() << "\n";
   Box b(3);
   Box c{2.5};
   Box d = b;
@@ -73,13 +69,12 @@ int main() {
   Holder h(1.5, 0);
   std::cout << b.v << " " << c.v << " " << d.v << " " << e.v << " " << f.v << " " << t.b << " " << a.y << " " << n.value.size() << " " << h.v << "\n";
   std::vector v{1, 2, 3};
-  std::vector w(3, 2.5);
   std::pair p(1, 2.5);
   std::array arr{1, 2, 3, 4};
   std::set s{3, 1, 2};
   std::vector copy = v;
   std::pair q{std::string("k"), 'c'};
-  std::cout << v.size() << " " << w[2] << " " << p.second << " " << arr.size() << " " << *s.begin() << " " << copy.size() << " " << q.first << q.second << "\n";
+  std::cout << v.size() << " " << p.second << " " << arr.size() << " " << *s.begin() << " " << copy.size() << " " << q.first << q.second << "\n";
   List list{1, 2, 3};
   auto words = List{std::string("a"), std::string("b")};
   std::cout << list.items.size() << " " << words.items[1] << "\n";
