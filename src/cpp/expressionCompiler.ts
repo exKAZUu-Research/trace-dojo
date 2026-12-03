@@ -1257,12 +1257,13 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   private builtinBinary(operator: string, written: Expr, writtenRight: Expr, row: number): Expr {
-    let left = this.builtinOperand(written);
-    let right = this.builtinOperand(writtenRight);
+    const isLogical = operator === '&&' || operator === '||';
+    let left = isLogical ? this.logicalOperand(written) : this.builtinOperand(written);
+    let right = isLogical ? this.logicalOperand(writtenRight) : this.builtinOperand(writtenRight);
     if (COMPARISONS.has(operator)) [left, right] = this.withFunctionPointers(left, right, row);
     const libraryResult = this.libraryOperator(operator, [left, right], row);
     if (libraryResult) return libraryResult;
-    if (operator === '&&' || operator === '||') return this.logical(operator, left, right, row);
+    if (isLogical) return this.logical(operator, left, right, row);
     const members = [left, right].flatMap((operand) =>
       operand.type.kind === 'memberPointer' ? [unqualified(operand.type)] : []
     );
@@ -1591,8 +1592,16 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return only && others.length === 0 ? this.callConversion(expr, only) : expr;
   }
 
+  /**
+   * The operand of `!`, `&&` or `||`, which converts an object of a program's class to `bool` contextually, as
+   * `condition` does, so an explicit `operator bool` takes part.
+   */
+  private logicalOperand(expr: Expr): Expr {
+    return expr.type.kind === 'class' && !expr.type.cls.isLambda ? expr : this.builtinOperand(expr);
+  }
+
   private builtinUnary(operator: string, writtenOperand: Expr, row: number): Expr {
-    const operand = this.builtinOperand(writtenOperand);
+    const operand = operator === '!' ? this.logicalOperand(writtenOperand) : this.builtinOperand(writtenOperand);
     const libraryResult = this.libraryOperator(operator, [operand], row);
     if (libraryResult) return libraryResult;
     if (operator === '!') {

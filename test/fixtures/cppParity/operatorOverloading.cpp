@@ -42,6 +42,12 @@ struct Tagged {
   int v = 5;
 };
 int operator,(int a, Tagged t) { return a + 100 + t.v; }
+struct Result {
+  int value;
+  bool ok;
+  explicit operator bool() const { return ok; }
+  operator int() const { return value; }
+};
 int main() {
   Sequenced first{1}, second{2};
   Tagged tagged;
@@ -76,4 +82,6 @@ int main() {
   }
   delete[] grown;
   std::cout << RED << " " << GREEN << "\n";
+  Result result{0, true};
+  std::cout << !result << (result && true) << (result || false) << (result ? 1 : 0) << "\n";
 }
