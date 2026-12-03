@@ -18,7 +18,7 @@ const OPAQUE_KINDS = new Set(['lambda', 'anonymousFunction', 'object', 'try', 'c
  * expression body, through `if`, `when`, and parentheses, and the last statement of a `Unit` function's block.
  */
 // code-gauge-allow functionNcss -- Tail-position expressions and explicit returns contribute to the same set of calls.
-export function tailCallsOf(body: FunctionBody, returnsUnit: boolean): Set<Expression> {
+export function tailCallsOf(body: FunctionBody, name: string, returnsUnit: boolean): Set<Expression> {
   const calls = new Set<Expression>();
   const inTail = (expression: Expression): void => {
     switch (expression.kind) {
@@ -50,25 +50,25 @@ export function tailCallsOf(body: FunctionBody, returnsUnit: boolean): Set<Expre
   };
   if (body.kind === 'expression') {
     inTail(body.expression);
-    visitUnlabelledReturns(body.expression, inTail);
+    visitFunctionReturns(body.expression, name, inTail);
   } else {
     if (returnsUnit) inTailBlock(body.block);
-    visitUnlabelledReturns(body.block, inTail);
+    visitFunctionReturns(body.block, name, inTail);
   }
   return calls;
 }
 
-function visitUnlabelledReturns(node: unknown, consume: (expression: Expression) => void): void {
+function visitFunctionReturns(node: unknown, name: string, consume: (expression: Expression) => void): void {
   if (!node || typeof node !== 'object') return;
   if (Array.isArray(node)) {
-    for (const child of node) visitUnlabelledReturns(child, consume);
+    for (const child of node) visitFunctionReturns(child, name, consume);
     return;
   }
   const { kind } = node as { kind?: string };
   if (kind !== undefined && OPAQUE_KINDS.has(kind)) return;
   if (kind === 'return') {
     const { value, label } = node as Extract<Expression, { kind: 'return' }>;
-    if (value && label === undefined) consume(value);
+    if (value && (label === undefined || label === name)) consume(value);
   }
-  for (const child of Object.values(node)) visitUnlabelledReturns(child, consume);
+  for (const child of Object.values(node)) visitFunctionReturns(child, name, consume);
 }

@@ -923,7 +923,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (symbol.isTailrec)
       functionContext.tailrec = {
         symbol,
-        calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)),
+        calls: tailCallsOf(decl.body, symbol.name, isNonNullClass(symbol.returnType, this.core.unit)),
       };
     this.registerLocalFunction(scope, symbol, decl.row);
     const envVariable = this.newVariable(

@@ -333,7 +333,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     context.label = symbol.name;
     if (symbol.isInline) context.inlineDeclaration = { symbol, visibility: symbol.visibility };
     if (symbol.isTailrec && decl.body)
-      context.tailrec = { symbol, calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)) };
+      context.tailrec = {
+        symbol,
+        calls: tailCallsOf(decl.body, symbol.name, isNonNullClass(symbol.returnType, this.core.unit)),
+      };
     context.info.isAtomic = symbol.isAtomic;
     // An extension declared in a class sees the class's instance, which calls pass, around its extension receiver.
     const dispatch =

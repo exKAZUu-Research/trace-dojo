@@ -10212,6 +10212,15 @@ test.each([
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout });
 });
 
+test.each(['', 'suspend '])('runs labeled returns in Kotlin %stailrec functions', (modifier) => {
+  const source = `tailrec ${modifier}fun count(n: Int): Int {
+    if (n == 0) return 0
+    return@count count(n - 1)
+}
+${modifier}fun main() { println(count(1000)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\n' });
+});
+
 test('keeps an explicit Kotlin tailrec receiver when another argument suspends', () => {
   const source = `suspend fun smaller(n: Int) = n - 1
 tailrec suspend fun Int.total(n: Int): Int = if (n == 0) this else this.total(smaller(n))
