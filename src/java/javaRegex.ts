@@ -373,6 +373,7 @@ class Translator {
 
   /** The `?` of a lazy quantifier, or a failure for Java's possessive `+`, which JavaScript lacks. */
   private quantifierSuffix(): string {
+    this.skipIgnoredComments();
     const next = this.pattern[this.index];
     if (next === '+') throw new UnsupportedRegexError('Possessive quantifiers are not supported', this.index);
     if (next !== '?') return '';
@@ -381,11 +382,33 @@ class Translator {
   }
 
   private braceQuantifier(): string {
-    const match = /^(\d+)(,(\d*))?\}/.exec(this.rest());
-    if (!match) this.fail('Illegal repetition');
-    this.index += match[0].length;
-    if (match[3] && Number(match[3]) < Number(match[1])) this.fail('Illegal repetition range', this.index - 1);
-    return `{${match[0]}${this.quantifierSuffix()}`;
+    const minimum = this.repetitionCount();
+    if (minimum === undefined) this.fail('Illegal repetition');
+    const hasRange = this.pattern[this.index] === ',';
+    let maximum: number | undefined = minimum;
+    if (hasRange) {
+      this.index++;
+      this.skipIgnoredComments();
+      maximum = this.repetitionCount();
+    }
+    if (this.pattern[this.index] !== '}') this.fail('Unclosed counted closure');
+    if (maximum !== undefined && maximum < minimum) this.fail('Illegal repetition range');
+    this.index++;
+    const bounds = hasRange ? `${minimum},${maximum ?? ''}` : String(minimum);
+    return `{${bounds}}${this.quantifierSuffix()}`;
+  }
+
+  private repetitionCount(): number | undefined {
+    let count: number | undefined;
+    while (this.index < this.pattern.length) {
+      const digit = (this.pattern.codePointAt(this.index) ?? 0) - 0x30;
+      if (digit < 0 || digit > 9) break;
+      count = (count ?? 0) * 10 + digit;
+      if (count > 0x7f_ff_ff_ff) this.fail('Illegal repetition range');
+      this.index++;
+      this.skipIgnoredComments();
+    }
+    return count;
   }
 
   // code-gauge-allow functionNcss -- Group prefixes share the scanner and restore the same scoped flags.

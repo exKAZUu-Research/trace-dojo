@@ -9638,6 +9638,22 @@ test('reports Kotlin regex syntax positions in the learner pattern even with opt
   });
 });
 
+test('reads counted and lazy quantifiers in Kotlin regex comments mode', () => {
+  const source = String.raw`fun main() {
+    for (pattern in listOf("a{2, 3}", "a+ # lazy\n ?", "a{2 # lower\n, 3} ?")) {
+        println(Regex(pattern, RegexOption.COMMENTS).find("aaaa")?.value)
+    }
+    for (pattern in listOf("a{ 2}", "a{2, x}")) {
+        try { Regex(pattern, RegexOption.COMMENTS) }
+        catch (error: IllegalArgumentException) { println(error.message?.lineSequence()?.first()) }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'aaa\na\naa\nIllegal repetition near index 2\nUnclosed counted closure near index 5\n',
+  });
+});
+
 test('uses JVM whitespace and line endings for Kotlin regex comments', () => {
   const source = String.raw`fun main() {
     val flags = setOf(RegexOption.COMMENTS)
