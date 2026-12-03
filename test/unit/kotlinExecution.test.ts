@@ -1743,6 +1743,16 @@ fun Part(numbers: Any, kind: KClass<String>): Part = error("function")`;
   }
 });
 
+test('prefers the nongeneric Kotlin annotation constructor over a generic fallback', () => {
+  const source = `import kotlin.reflect.KClass
+annotation class Part(vararg val numbers: Long, val kind: KClass<*>)
+fun <T> Part(numbers: T, kind: KClass<String>): Part = error("function")
+annotation class Tag(val part: Part = Part(numbers = [1], kind = String::class))
+@Tag(Part(kind = String::class, numbers = []))
+fun main() { println(Tag().part.numbers[0]) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('ranks Kotlin named varargs as packed arrays in annotation calls', () => {
   const source = `annotation class Part(val labels: Array<String>)
 fun Part(vararg labels: String): Part = Part(arrayOf("runtime"))

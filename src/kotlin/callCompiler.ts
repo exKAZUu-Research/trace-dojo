@@ -1499,9 +1499,14 @@ export abstract class CallCompiler extends CompilerCore {
     row: number,
     name: string
   ): Attempt {
-    let best = attempts.filter((attempt) =>
-      attempts.every((other) => other === attempt || this.isAsSpecific(attempt, other, compiledArgs, args))
-    );
+    let best = this.mostApplicable(attempts, compiledArgs, args);
+    if (best.length === 1) return best[0];
+    let contenders = best.length > 0 ? best : attempts;
+    const preferred = this.resolveGenericTie(contenders, args, scope, context);
+    if (preferred) {
+      contenders = preferred;
+      best = best.length > 0 ? preferred : this.mostApplicable(preferred, compiledArgs, args);
+    }
     if (best.length > 1) {
       const fixed = best.filter(({ candidate }) => !candidate.symbol.params.some((param) => param.isVararg));
       if (fixed.length > 0) best = fixed;
@@ -1511,7 +1516,7 @@ export abstract class CallCompiler extends CompilerCore {
     const declared = best.filter(({ candidate }) => !candidate.isSamConstructor);
     if (declared.length > 0) best = declared;
     if (best.length === 1) return best[0];
-    const byLambda = this.chooseByLambdaResult(best.length > 0 ? best : attempts, args, scope, context);
+    const byLambda = this.chooseByLambdaResult(best.length > 0 ? best : contenders, args, scope, context);
     if (byLambda) return byLambda;
     if (
       best.length > 1 &&
@@ -1519,6 +1524,28 @@ export abstract class CallCompiler extends CompilerCore {
     )
       return best[0];
     return this.error(row, `${name} の呼び出しが、どの関数のことか決められません。`);
+  }
+
+  private resolveGenericTie(
+    contenders: Attempt[],
+    args: ArgumentSyntax[],
+    scope: Scope,
+    context: FunctionContext
+  ): Attempt[] | undefined {
+    const nonGeneric = contenders.filter(({ candidate }) => this.inferredTypeParameters(candidate).length === 0);
+    if (nonGeneric.length === 0 || nonGeneric.length === contenders.length) return undefined;
+    const byLambda = this.chooseByLambdaResult(contenders, args, scope, context);
+    return byLambda ? [byLambda] : nonGeneric;
+  }
+
+  private mostApplicable(
+    attempts: Attempt[],
+    compiledArgs: (Compiled | undefined)[],
+    args: ArgumentSyntax[]
+  ): Attempt[] {
+    return attempts.filter((attempt) =>
+      attempts.every((other) => other === attempt || this.isAsSpecific(attempt, other, compiledArgs, args))
+    );
   }
 
   /**
