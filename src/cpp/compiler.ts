@@ -183,7 +183,7 @@ export class Compiler extends CoroutineCompiler {
   private readonly implicitDefaults = new WeakMap<ClassInfo, () => FunctionInfo | undefined>();
   private readonly delegatedConstructors = new WeakMap<FunctionInfo, FunctionInfo>();
   private pendingObjectUses: (() => void)[] | undefined = [];
-  private readonly programComparisons = new Map<string, ValueComparison<boolean> | undefined>();
+  private readonly programComparisons = new Map<string, ValueComparison<boolean>>();
   private readonly lambdaCaptures = new WeakMap<ClassInfo, CaptureLookup>();
   private readonly explicitlySpecialized = new WeakSet<FunctionInfo>();
   /** The defaulted comparison operators that are friends of a class, which compare its objects. */
@@ -379,7 +379,8 @@ export class Compiler extends CoroutineCompiler {
    */
   private programComparison(cls: ClassInfo, operator: '<' | '=='): ValueComparison<boolean> | undefined {
     const key = `${cls.id}${operator}`;
-    if (this.programComparisons.has(key)) return this.programComparisons.get(key);
+    const cached = this.programComparisons.get(key);
+    if (cached) return cached;
     const operands: Ptr[][] = [];
     const operand = (index: number): Expr => ({
       type: classType(cls, true),
@@ -404,7 +405,8 @@ export class Compiler extends CoroutineCompiler {
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
     }
-    this.programComparisons.set(key, comparison);
+    // A comparison missing now may be declared later in the program, so only a found one is kept.
+    if (comparison) this.programComparisons.set(key, comparison);
     return comparison;
   }
 

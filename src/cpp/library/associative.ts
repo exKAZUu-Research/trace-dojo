@@ -575,16 +575,18 @@ export function orderedClass(
   cls.isComplete = true;
   const compiler = library.compiler;
   // A container of keys without `<` and with the default comparator stops only at a member that compares them, as
-  // libc++ instantiates members on use.
-  const hasOrder = custom !== undefined || lessThan(unqualified(keyType)) !== undefined;
+  // libc++ instantiates members on use; the program may declare the key's `<` after naming the container's type.
+  let order =
+    custom !== undefined || lessThan(unqualified(keyType)) !== undefined
+      ? comparatorLess(compiler, keyType, custom, 0)
+      : undefined;
   const checkOrder = (compiler_: ExpressionCompiler, row: number): void => {
-    if (!hasOrder) compiler_.error(row, keyWithoutOrder(keyType));
+    order ??= comparatorLess(compiler_, keyType, undefined, row);
   };
-  const less: KeyLess = hasOrder
-    ? comparatorLess(compiler, keyType, custom, 0)
-    : () => {
-        throw new CppRuntimeError('custom', keyWithoutOrder(keyType));
-      };
+  const less: KeyLess = (a, b, frame, container) => {
+    if (!order) throw new CppRuntimeError('custom', keyWithoutOrder(keyType));
+    return order(a, b, frame, container);
+  };
   const isMap = valueType !== undefined;
   const isMulti = kind.startsWith('multi');
   const isSelf = (expr: Expr | undefined): boolean => expr?.type.kind === 'class' && expr.type.cls === cls;

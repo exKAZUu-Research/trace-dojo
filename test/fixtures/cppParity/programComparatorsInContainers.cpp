@@ -8,6 +8,13 @@
 #include <string>
 struct ByLen { bool operator()(const std::string& a, const std::string& b) const { return a.size() < b.size(); } };
 struct Desc { bool operator()(int a, int b) const { return a > b; } };
+struct Late { int x; };
+struct LateStore {
+  std::map<Late, char> m;
+  std::priority_queue<Late> q;
+};
+std::set<Late> lateSet;
+bool operator<(const Late& a, const Late& b) { return a.x > b.x; }
 int main() {
   auto cmp = [](int a, int b) { return a > b; };
   std::set<int, decltype(cmp)> s(cmp);
@@ -44,4 +51,13 @@ int main() {
   braced.insert(1);
   braced.insert(2);
   std::printf("%d\n", *braced.begin());
+  LateStore store;
+  store.m[{1}] = 'x';
+  store.m[{3}] = 'z';
+  for (const auto& [key, value] : store.m) std::cout << key.x << value << " ";
+  store.q.push({4});
+  store.q.push({2});
+  lateSet.insert({5});
+  lateSet.insert({6});
+  std::cout << store.q.top().x << " " << lateSet.begin()->x << "\n";
 }

@@ -1,4 +1,5 @@
 import { CppException, CppRuntimeError } from '../errors';
+import type { ExpressionCompiler } from '../expressionCompiler';
 import { withTemporaries } from '../objectCompiler';
 import { type Frame, holdAll } from '../runtime';
 import {
@@ -13,6 +14,7 @@ import {
   sizeOf,
   type Type,
   typeName,
+  unqualified,
   VOID,
   withConst,
 } from '../types';
@@ -25,6 +27,7 @@ import {
   type ElementOperations,
   elementOperations,
   functionObjectKeeper,
+  lessThan,
   moveAssignElement,
   movedArgument,
   requireDefaultConstruction,
@@ -64,7 +67,14 @@ export function adapterClass(
   library.instances.set(key, cls);
   cls.isComplete = true;
   const compiler = library.compiler;
-  const less = kind === 'priority_queue' ? comparatorLess(compiler, element, comparator, 0) : undefined;
+  // The program may declare the elements' `<` after naming the queue's type, before a member that compares them.
+  let less =
+    kind === 'priority_queue' && (comparator !== undefined || lessThan(unqualified(element)) !== undefined)
+      ? comparatorLess(compiler, element, comparator, 0)
+      : undefined;
+  const requireOrder = (compiler_: ExpressionCompiler, row: number): void => {
+    if (kind === 'priority_queue') less ??= comparatorLess(compiler_, element, comparator, row);
+  };
   const lessIn =
     (self: SequenceValue): ValueComparison<boolean> =>
     (a, b, frame) =>
@@ -128,7 +138,10 @@ export function adapterClass(
     },
     memberCall: (compiler_, object, member, args, row) => {
       const appends = member === 'push' || member === 'emplace';
-      if (kind === 'priority_queue' && (appends || member === 'pop')) requireMoves(compiler_, element, row);
+      if (kind === 'priority_queue' && (appends || member === 'pop')) {
+        requireOrder(compiler_, row);
+        requireMoves(compiler_, element, row);
+      }
       if (!appends) return;
       if (storageKind === 'vector') requireRelocation(compiler_, element, row);
       const source = member === 'push' && args.length === 1 ? movedArgument(compiler_, element, args[0]) : undefined;
@@ -201,7 +214,10 @@ export function adapterClass(
         }
       });
     };
-    const uses = (row: number): void => requireMoves(compiler, element, row);
+    const uses = (row: number): void => {
+      requireOrder(compiler, row);
+      requireMoves(compiler, element, row);
+    };
     const keepFunctionObject = functionObjectKeeper(compiler, compareType);
     const isProgramClass = compareType.kind === 'class' && !compareType.cls.library;
     const keep = (frame: Frame, sequence: SequenceValue, comparison: unknown): SequenceValue =>
