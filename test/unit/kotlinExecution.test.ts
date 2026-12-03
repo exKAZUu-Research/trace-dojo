@@ -536,14 +536,14 @@ test('releases the abandoned lookahead buffer while a Kotlin chunk transform rea
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'upstream\ntrue\n2\n' });
 });
 
-test('constructs empty and singleton read-only Kotlin sequence lists without changing mutable conversion', () => {
+test.each(['List', 'Set'])('constructs short read-only Kotlin sequence %ss and keeps mutable conversion', (kind) => {
   const source = `fun main() {
     for (count in 0..2) {
         val sequence = (1..count).asSequence()
-        val result = sequence.toList()
-        try { (result as MutableList<Int>).add(3); println(result) }
+        val result = sequence.to${kind}()
+        try { (result as Mutable${kind}<Int>).add(3); println(result) }
         catch (e: Exception) { println(e::class.simpleName) }
-        val mutable = sequence.toMutableList()
+        val mutable = sequence.toMutable${kind}()
         mutable.add(3)
         println(mutable)
     }

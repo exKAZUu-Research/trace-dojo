@@ -5,6 +5,7 @@ export const SEQUENCES_SOURCE = kotlin`
 package kotlin.sequences
 
 import kotlin.collections.optimizeReadOnlyList
+import kotlin.collections.optimizeReadOnlySet
 
 interface Sequence<out T> {
     operator fun iterator(): Iterator<T>
@@ -528,7 +529,7 @@ fun <T> Sequence<T>.toList(): List<T> = toMutableList().optimizeReadOnlyList()
 
 fun <T> Sequence<T>.toMutableList(): MutableList<T> = toCollection(ArrayList<T>())
 
-fun <T> Sequence<T>.toSet(): Set<T> = toCollection(LinkedHashSet<T>())
+fun <T> Sequence<T>.toSet(): Set<T> = toMutableSet().optimizeReadOnlySet()
 
 fun <T> Sequence<T>.toMutableSet(): MutableSet<T> = toCollection(LinkedHashSet<T>())
 

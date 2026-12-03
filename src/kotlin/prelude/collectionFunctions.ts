@@ -20,6 +20,12 @@ internal fun <T> List<T>.optimizeReadOnlyList(): List<T> = when (size) {
     else -> this
 }
 
+internal fun <T> Set<T>.optimizeReadOnlySet(): Set<T> = when (size) {
+    0 -> emptySet()
+    1 -> setOf(iterator().next())
+    else -> this
+}
+
 val <T> Collection<T>.indices: IntRange get() = 0..size - 1
 val <T> List<T>.lastIndex: Int get() = this.size - 1
 
@@ -717,12 +723,7 @@ fun <T> Iterable<T>.toSet(): Set<T> {
             else -> toCollection(LinkedHashSet<T>(mapCapacity(size)))
         }
     }
-    val set = toCollection(LinkedHashSet<T>())
-    return when (set.size) {
-        0 -> emptySet()
-        1 -> setOf(set.iterator().next())
-        else -> set
-    }
+    return toCollection(LinkedHashSet<T>()).optimizeReadOnlySet()
 }
 
 fun <T> Iterable<T>.toMutableSet(): MutableSet<T> = when (this) {
