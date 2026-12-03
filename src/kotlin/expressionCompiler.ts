@@ -821,6 +821,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       unnarrowedType: narrowed && type,
       repr: propertyRepr(symbol),
       eval: (frame) => getPropertyValue(symbol, frame, receiverEval(frame)),
+      readProperty: symbol,
       stableKey: key,
     };
   }
@@ -2771,18 +2772,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return this.error(expression.row, '[...] は、アノテーションの引数にだけ書けます。');
     const factory =
       actual.cls === this.core.array ? 'arrayOf' : `${actual.cls.name[0].toLowerCase()}${actual.cls.name.slice(1)}Of`;
-    return this.compileExpression(
+    const functions = this.packages.get('kotlin.collections')?.functions.get(factory) ?? [];
+    const candidates = this.plainFunctionCandidates(functions.filter((symbol) => symbol.isLibrary));
+    return this.resolveInLevels(
       scope,
       context,
-      {
-        kind: 'call',
-        row: expression.row,
-        callee: { kind: 'name', row: expression.row, name: factory },
-        typeArgs: [],
-        args: expression.elements.map((value) => ({ row: value.row, name: undefined, value, isSpread: false })),
-        trailingLambda: undefined,
-      },
-      expected
+      [{ candidates, receiver: undefined }],
+      expression.elements.map((value) => ({ row: value.row, name: undefined, value, isSpread: false })),
+      false,
+      [],
+      expected,
+      expression.row,
+      factory
     );
   }
 

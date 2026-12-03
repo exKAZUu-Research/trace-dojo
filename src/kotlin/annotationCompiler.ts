@@ -398,6 +398,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     dependencies?: Set<PropertySymbol>
   ): boolean {
     const check = (part: Expression): boolean => this.isConstantExpression(scope, part, undefined, dependencies);
+    const resolvedValue = (): Compiled => compiled ?? this.compileAnnotationExpression(scope, expression);
     switch (expression.kind) {
       case 'integer':
       case 'real':
@@ -412,23 +413,31 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         return this.isConstantExpression(scope, expression.expression, compiled, dependencies);
       }
       case 'prefix': {
-        return ['-', '+', '!'].includes(expression.operator) && check(expression.operand);
+        return (
+          ['-', '+', '!'].includes(expression.operator) &&
+          check(expression.operand) &&
+          this.isConstantOperator(resolvedValue())
+        );
       }
       case 'binary': {
         return (
           !['?:', '..', '..<', '===', '!=='].includes(expression.operator) &&
           check(expression.left) &&
-          check(expression.right)
+          check(expression.right) &&
+          this.isConstantOperator(resolvedValue())
         );
       }
       case 'infix': {
-        return CONSTANT_INFIX_OPERATORS.has(expression.name) && check(expression.left) && check(expression.right);
+        return (
+          CONSTANT_INFIX_OPERATORS.has(expression.name) &&
+          check(expression.left) &&
+          check(expression.right) &&
+          this.isConstantOperator(resolvedValue())
+        );
       }
       case 'member':
       case 'name': {
-        if (expression.kind === 'member' && CONSTANT_PROPERTIES.has(expression.name) && check(expression.receiver))
-          return true;
-        return this.checkConstantProperty(scope, expression, dependencies);
+        return this.checkConstantProperty(scope, expression, compiled, dependencies);
       }
       case 'call': {
         return this.isConstantConversion(scope, expression, check, compiled);
@@ -439,7 +448,33 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     }
   }
 
-  private checkConstantProperty(scope: Scope, expression: Expression, dependencies?: Set<PropertySymbol>): boolean {
+  private isConstantOperator(compiled: Compiled): boolean {
+    const symbol = compiled.calledFunction;
+    if (!symbol) return true;
+    const { owner } = symbol;
+    return (
+      symbol.isLibrary &&
+      owner !== undefined &&
+      (this.core.primitives.has(owner) || owner === this.core.boolean || owner === this.core.string)
+    );
+  }
+
+  private checkConstantProperty(
+    scope: Scope,
+    expression: Extract<Expression, { kind: 'member' | 'name' }>,
+    compiled: Compiled | undefined,
+    dependencies?: Set<PropertySymbol>
+  ): boolean {
+    if (
+      expression.kind === 'member' &&
+      !expression.isSafe &&
+      CONSTANT_PROPERTIES.has(expression.name) &&
+      this.isConstantExpression(scope, expression.receiver, undefined, dependencies)
+    ) {
+      const property = (compiled ?? this.compileAnnotationExpression(scope, expression)).readProperty;
+      const owner = expression.name === 'length' ? this.core.string : this.core.primitiveClasses.Char;
+      if (property?.isLibrary && property.owner === owner) return true;
+    }
     const property = this.constantProperty(scope, expression);
     if (!property?.isConst) return false;
     dependencies?.add(this.implementationMemberOf(property));

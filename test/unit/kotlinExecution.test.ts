@@ -11686,6 +11686,31 @@ fun main() { println("ran") }`;
   }
 });
 
+test('rejects user-defined operations in Kotlin constants and annotation arguments', () => {
+  const extensions = `annotation class Capacity(val size: Int)
+val Int.length: Int get() = this + 1
+infix fun String.shl(bits: Int): Int = bits + 1
+operator fun String.unaryMinus(): Int = 4
+operator fun String.times(n: Int): Int = n
+fun main() { println("ran") }`;
+  for (const expression of ['3.length', '"x" shl 3', '-"x"', '"x" * 4']) {
+    for (const declaration of [`const val SIZE = ${expression}`, `@Capacity(${expression}) fun fixture() {}`]) {
+      expect(executeProgram('kotlin', `${extensions}\n${declaration}`)).toMatchObject({ kind: 'compileError' });
+    }
+  }
+});
+
+test('constructs Kotlin annotation array literals regardless of functions in scope', () => {
+  const source = `fun intArrayOf(vararg values: Int) = IntArray(1) { 9 }
+fun arrayOf(vararg values: String): Array<String> = Array(1) { "shadowed" }
+annotation class Values(val numbers: IntArray = [1, 2], val names: Array<String> = ["one", "two"])
+fun main() {
+    println(Values().numbers.toList())
+    println(Values().names.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 2]\n[one, two]\n' });
+});
+
 test('initializes dependent Kotlin constants before use regardless of file order', () => {
   const main = `const val ANSWER = BASE + 1
 fun main() { println(ANSWER) }`;
@@ -11707,10 +11732,13 @@ test('folds the conversions of constants into const vals as kotlinc does', () =>
   const source = `const val INF = 1e18.toLong()
 const val MOD = 1e9.toInt() + 7
 const val A = 'a'.code
-fun main() { println(listOf(INF, MOD, A)) }`;
+const val SIZE = "text".length
+const val SHIFTED = 1 shl 2
+const val SORTED = "a" < "b"
+fun main() { println(listOf(INF, MOD, A, SIZE, SHIFTED, SORTED)) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[1000000000000000000, 1000000007, 97]\n',
+    stdout: '[1000000000000000000, 1000000007, 97, 4, 4, true]\n',
   });
 });
 

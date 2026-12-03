@@ -686,6 +686,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     return {
       type: this.booleanType,
       repr: 'ref',
+      calledFunction: compared.calledFunction,
       eval: (frame) => test(evaluate(frame) as number),
     };
   }

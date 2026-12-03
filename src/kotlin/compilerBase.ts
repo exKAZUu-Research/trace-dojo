@@ -54,6 +54,7 @@ export interface Compiled {
   /** Whether the expression only calls a function or creates an object, which the step rules read. */
   isCall?: boolean;
   calledFunction?: FunctionSymbol;
+  readProperty?: PropertySymbol;
   referenceArguments?: ReferenceArgumentBinding;
   inlineArgument?: VariableSymbol;
   callArguments?: CallArguments;
