@@ -73,7 +73,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.checkAnnotationArguments(argumentScope, cls, annotation.args ?? [], annotation.row);
       this.checkRepeatedAnnotation(cls, annotation, elements, seen);
     }
-    if (site.targets.includes('ANNOTATION_CLASS')) this.checkOptInMarkerDeclaration(scope, annotations);
+    if (site.targets.includes('ANNOTATION_CLASS')) this.checkAnnotationDeclaration(scope, annotations);
   }
 
   private annotationArgumentScope(scope: Scope, site: AnnotationSite): Scope {
@@ -109,20 +109,24 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return cls;
   }
 
-  private checkOptInMarkerDeclaration(scope: Scope, annotations: Annotation[]): void {
-    if (!this.builtinAnnotation(scope, annotations, 'kotlin.RequiresOptIn')) return;
+  private checkAnnotationDeclaration(scope: Scope, annotations: Annotation[]): void {
+    const marker = this.builtinAnnotation(scope, annotations, 'kotlin.RequiresOptIn');
+    const target = this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Target');
+    const targets = target ? this.annotationTargetNames(scope, target) : [];
+    const targetsExpression = targets.includes('EXPRESSION');
+    if (!marker && !targetsExpression) return;
     const retention = this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Retention');
     const value = retention?.args?.[0]?.value;
     const retentionEnum = this.findQualifiedClass(['kotlin', 'annotation', 'AnnotationRetention']);
-    if (retention && value && this.enumEntryNames(scope, retentionEnum, value).includes('SOURCE'))
+    const isSource = value !== undefined && this.enumEntryNames(scope, retentionEnum, value).includes('SOURCE');
+    if (marker && retention && isSource)
       this.error(retention.row, 'オプトインを要求するアノテーションには SOURCE 保持を使えません。');
-    const target = this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Target');
     if (!target) return;
-    const forbidden = this.annotationTargetNames(scope, target).filter((name) =>
-      FORBIDDEN_OPT_IN_DECLARATION_TARGETS.has(name)
-    );
+    const forbidden = marker ? targets.filter((name) => FORBIDDEN_OPT_IN_DECLARATION_TARGETS.has(name)) : [];
     if (forbidden.length > 0)
       this.error(target.row, `オプトインを要求するアノテーションには ${forbidden.join('、')} を対象に指定できません。`);
+    if (targetsExpression && !isSource)
+      this.error(target.row, '式を対象にするアノテーションには SOURCE 保持を指定してください。');
   }
 
   private checkRepeatedAnnotation(

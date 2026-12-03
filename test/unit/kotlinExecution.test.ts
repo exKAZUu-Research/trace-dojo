@@ -1624,6 +1624,22 @@ fun main() { println("ran") }`;
   ).toMatchObject({ kind: 'executed', stdout: 'ran\n' });
 });
 
+test('requires source retention for Kotlin expression annotations', () => {
+  const source = `import kotlin.annotation.AnnotationRetention.SOURCE as SourceRetention
+@Target(AnnotationTarget.EXPRESSION)
+annotation class Mark(val label: String)
+fun main() { println(@Mark("sample") 1 + 2) }`;
+  for (const retention of ['', '@Retention(AnnotationRetention.BINARY) ']) {
+    expect(executeProgram('kotlin', source.replace('annotation class', `${retention}annotation class`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('SOURCE') })],
+    });
+  }
+  expect(
+    executeProgram('kotlin', source.replace('annotation class', '@Retention(SourceRetention) annotation class'))
+  ).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
 test('requires mutable properties for Kotlin Volatile annotations', () => {
   const source = `import kotlin.concurrent.Volatile as ConcurrentVolatile
 class Counter(@field:Volatile var a: Int) {
