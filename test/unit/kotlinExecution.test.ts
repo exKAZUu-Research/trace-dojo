@@ -49,6 +49,20 @@ fun main() { verify(true) }`;
     'try { if (skip) return@run } finally { value = 3 }'
   );
   expect(executeProgram('kotlin', finalized)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  const suspended = `suspend fun ready(skip: Boolean) = skip
+suspend fun verify(skip: Boolean) {
+    val value: Int
+    run out@ { TRY }
+    println(value)
+}
+suspend fun main() { verify(true); verify(false) }`;
+  const tail = 'try { if (ready(skip)) return@out } finally { value = 3 }';
+  for (const expression of [tail, `run { ${tail} }`]) {
+    expect(executeProgram('kotlin', suspended.replace('TRY', expression))).toMatchObject({
+      kind: 'executed',
+      stdout: '3\n3\n',
+    });
+  }
 });
 
 test('checks Kotlin catch assignments after a suspend call can throw', () => {
