@@ -10458,10 +10458,10 @@ test.each(['regex.containsMatchIn(input)', 'regex.replace(input, "x")'])(
   (expression) => {
     const source = `fun main() {
     val regex = Regex("(a+)+b")
-    val input = "a".repeat(30)
+    val input = "a".repeat(18)
     println(${expression})
 }`;
-    expect(executeProgram('kotlin', source).kind).toBe('limitExceeded');
+    expect(executeProgram('kotlin', source)).toEqual({ kind: 'limitExceeded', limit: 'operations' });
   }
 );
 
