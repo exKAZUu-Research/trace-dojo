@@ -43,6 +43,28 @@ fun main() {
   expect(suspended.traceItems.map(({ line }) => line)).toEqual(ordinary.traceItems.map(({ line }) => line));
 });
 
+test('records Kotlin safe assignments that skip a suspending operation', () => {
+  const source = `class Box(var n: Int)
+fun next(): Int { println("next"); return 3 }
+fun missing(): Box? = null
+fun main() {
+    val box: Box? = null
+    box?.n = next()
+    box?.n += next()
+    missing()?.n = 1
+    val present: Box? = Box(1)
+    present?.n += next()
+    println(present?.n)
+}`;
+  const ordinary = traceProgram('kotlin', source, source);
+  const suspendedSource = source.replaceAll(/^fun /gm, 'suspend fun ');
+  const suspended = traceProgram('kotlin', suspendedSource, suspendedSource);
+  expect(suspended.stdout).toBe('next\n4\n');
+  expect(suspended.traceItems.map(({ line, callLines }) => [line, callLines])).toEqual(
+    ordinary.traceItems.map(({ line, callLines }) => [line, callLines])
+  );
+});
+
 test('records one Kotlin safe-call completion across suspension', () => {
   const sources = [
     `fun word() = "there"

@@ -854,7 +854,19 @@ export abstract class SuspendCompiler extends LocalCompiler {
                 right: { kind: 'null', row },
               },
               thenBranch: { row, endRow: row, isBraced: true, statements: [assignment] },
-              elseBranch: undefined,
+              elseBranch: {
+                row,
+                endRow: row,
+                isBraced: true,
+                statements: [
+                  {
+                    kind: 'expressionStatement',
+                    row,
+                    isSynthetic: statement.isSynthetic,
+                    expression: { kind: 'unit', row },
+                  },
+                ],
+              },
             },
           },
         ]);
