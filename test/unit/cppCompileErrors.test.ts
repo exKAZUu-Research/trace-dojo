@@ -950,6 +950,15 @@ int main() { std::unordered_map<P, int> m; }`;
   });
 });
 
+test('reports a destructor declared noexcept(false) as unsupported', () => {
+  const program = `struct Bad { ~Bad() noexcept(false) { throw 7; } };
+int main() { Bad b; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

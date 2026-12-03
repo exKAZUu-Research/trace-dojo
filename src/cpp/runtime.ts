@@ -348,11 +348,6 @@ export class Runtime implements TracedRuntime<Frame> {
     return new ProgramAbort(message);
   }
 
-  /** Whether an exception is on its way to a handler, unwinding the stack. */
-  get isUnwindingAny(): boolean {
-    return this.unwinding.size > 0;
-  }
-
   isUnwinding(exception: CppException): boolean {
     return this.unwinding.has(exception);
   }
