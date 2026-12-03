@@ -1065,12 +1065,16 @@ test.each([
   });
 });
 
-test.each(['Point p', 'Point* p'])(
-  'suggests the variable declaration a block-scope declaration reads as: %s();',
-  (declaration) => {
-    expect(executeProgram('cpp', `struct Point { int x; };\nint main() { ${declaration}(); }`)).toMatchObject({
+test.each([
+  ['Point p();', '関数の中での関数の宣言（変数を作るなら Point p; と書きます）は、この採点環境では使えません。'],
+  ['const Point p();', '関数の中での関数の宣言は、この採点環境では使えません。'],
+  ['Point* p() noexcept;', '関数の中での関数の宣言は、この採点環境では使えません。'],
+])(
+  'suggests a variable only for a block-scope declaration whose plain reading is valid: %s',
+  (declaration, message) => {
+    expect(executeProgram('cpp', `struct Point { int x; };\nint main() { ${declaration} }`)).toMatchObject({
       kind: 'compileError',
-      diagnostics: [{ row: 1, message: expect.stringContaining(`変数を作るなら ${declaration}; と書きます`) }],
+      diagnostics: [{ row: 1, message }],
     });
   }
 );
