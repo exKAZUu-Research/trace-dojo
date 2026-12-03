@@ -154,10 +154,11 @@ const nameOf = (row: number, name: string): Expression => ({ kind: 'name', row, 
 
 const block = (row: number, statements: Statement[]): Block => ({ row, endRow: row, isBraced: true, statements });
 
-const expressionStatement = (expression: Expression): Statement => ({
+const expressionStatement = (expression: Expression, isSynthetic?: true): Statement => ({
   kind: 'expressionStatement',
   row: expression.row,
   expression,
+  isSynthetic,
 });
 
 const ifStatement = (row: number, condition: Expression, thenBranch: Block, elseBranch?: Block): Statement =>
@@ -230,18 +231,19 @@ export function safeCallAsIf(call: Extract<Expression, { kind: 'call' }>): Expre
   const callee = call.callee as Extract<Expression, { kind: 'member' }>;
   const held = hiddenName('receiver');
   const unsafe: Expression = { ...call, callee: { ...callee, receiver: nameOf(row, held), isSafe: false } };
+  const skipped = block(row, [expressionStatement({ kind: 'null', row }, true)]);
   const test: Expression = {
     kind: 'if',
     row,
     condition: isNotNull(row, held),
-    thenBranch: block(row, [expressionStatement(unsafe)]),
-    elseBranch: block(row, [expressionStatement({ kind: 'null', row })]),
+    thenBranch: block(row, [expressionStatement(unsafe, true)]),
+    elseBranch: skipped,
   };
   return {
     kind: 'if',
     row,
     condition: { kind: 'boolean', row, value: true },
     thenBranch: block(row, [propertyStatement(row, held, callee.receiver), expressionStatement(test)]),
-    elseBranch: block(row, [expressionStatement({ kind: 'null', row })]),
+    elseBranch: skipped,
   };
 }

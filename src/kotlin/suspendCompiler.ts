@@ -397,7 +397,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         const value = this.compileSuspendValue(scope, context, statement.expression, undefined, true);
         // A statement whose value never comes, as a call of an inline function whose lambda returns, ends the code.
         if (isNothing(resolved(value.type))) this.flow.isDead = true;
-        const traceRow = this.recordsStepOf(statement.expression) ? statement.row : undefined;
+        const traceRow = this.recordsExpressionStep(statement) ? statement.row : undefined;
         return this.withSuspendStep(traceRow, value.isCall === true || value.isCreation === true, value.gen, true);
       }
       case 'property': {
@@ -690,8 +690,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.compileSuspendValue(scope, context, expression.expression, expected, innerUse);
       }
       case 'call': {
-        if (this.isYieldingSafeCall(scope, expression))
-          return this.compileSuspendValue(scope, context, safeCallAsIf(expression), expected, use);
+        if (this.isYieldingSafeCall(scope, expression)) {
+          const call = this.compileSuspendValue(scope, context, safeCallAsIf(expression), expected, use);
+          return { ...call, isCall: true };
+        }
         return this.compileHoisted(scope, context, expression, expected);
       }
       case 'binary': {

@@ -43,6 +43,32 @@ fun main() {
   expect(suspended.traceItems.map(({ line }) => line)).toEqual(ordinary.traceItems.map(({ line }) => line));
 });
 
+test('records one Kotlin safe-call completion across suspension', () => {
+  const sources = [
+    `fun word() = "there"
+fun main() {
+    val text: StringBuilder? = StringBuilder()
+    text?.append(word())
+    println(text)
+}`,
+    `fun value(): Int { println("argument"); return 1 }
+fun main() {
+    val seen: MutableList<Int>? = mutableListOf()
+    seen?.add(value())
+    println(seen)
+}`,
+  ];
+  for (const source of [...sources, sources[1].replace('mutableListOf()', 'null')]) {
+    const program = source.replaceAll(/^fun /gm, 'suspend fun ');
+    const ordinary = traceProgram('kotlin', source, source);
+    const suspended = traceProgram('kotlin', program, program);
+    expect(suspended.stdout).toBe(ordinary.stdout);
+    expect(suspended.traceItems.map(({ line, callLines }) => [line, callLines])).toEqual(
+      ordinary.traceItems.map(({ line, callLines }) => [line, callLines])
+    );
+  }
+});
+
 test('traces Kotlin branch values at their enclosing write across suspension', () => {
   for (const branch of [
     'if (ready()) {\n        1\n    } else {\n        2\n    }',

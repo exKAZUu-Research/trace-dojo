@@ -189,14 +189,16 @@ export abstract class StatementCompiler extends OperatorCompiler {
   ): Compiled {
     this.recordExceptionEntry(scope, context, statement);
     const value = this.compileAny(scope, context, statement.expression, expected, use);
-    if (use !== 'discardValue' || !this.recordsStepOf(statement.expression)) return value;
+    if (use !== 'discardValue' || !this.recordsExpressionStep(statement)) return value;
     const onlyCalls = value.isCall === true || value.isCreation === true;
     return { ...value, eval: this.withStep(statement.row, value.eval, onlyCalls) };
   }
 
   /** Whether an expression statement records a step: `if`, `when`, `try`, and jumps record none, as Java's do not. */
-  protected recordsStepOf(expression: Expression): boolean {
-    if (expression.kind === 'parenthesized') return this.recordsStepOf(expression.expression);
+  protected recordsExpressionStep(statement: Extract<Statement, { kind: 'expressionStatement' }>): boolean {
+    if (statement.isSynthetic) return false;
+    let { expression } = statement;
+    while (expression.kind === 'parenthesized') expression = expression.expression;
     return !['if', 'when', 'try', 'return', 'throw', 'break', 'continue', 'lambda'].includes(expression.kind);
   }
 
@@ -247,7 +249,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
         const exec: Exec = (frame) => {
           evaluate(frame);
         };
-        if (!this.recordsStepOf(statement.expression)) return exec;
+        if (!this.recordsExpressionStep(statement)) return exec;
         return this.withStep(statement.row, exec, compiled.isCall === true || compiled.isCreation === true);
       }
       case 'function': {

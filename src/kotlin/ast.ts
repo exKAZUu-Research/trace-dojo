@@ -231,7 +231,7 @@ export interface Block {
 
 export type Statement =
   | Declaration
-  | { kind: 'expressionStatement'; row: number; expression: Expression }
+  | { kind: 'expressionStatement'; row: number; expression: Expression; isSynthetic?: true }
   | AssignmentStatement
   | ForStatement
   | WhileStatement
