@@ -873,8 +873,9 @@ class Translator {
         this.index++;
         break;
       }
-      if (this.rest().startsWith('&&')) {
-        this.index += 2;
+      const intersection = this.classIntersectionEnd();
+      if (intersection !== undefined) {
+        this.index = intersection;
         operands.push([]);
         continue;
       }
@@ -898,13 +899,22 @@ class Translator {
     if (this.pattern[dash] !== '-') return this.singleClassItem(start);
     this.index++;
     this.skipIgnoredComments();
-    if (this.pattern[this.index] === ']' || this.rest().startsWith('&&')) {
+    if (this.pattern[this.index] === ']' || this.classIntersectionEnd() !== undefined) {
       this.index = dash;
       return this.singleClassItem(start);
     }
     const end = this.classCharacter('Illegal character range');
     if (typeof end !== 'number' || end < start) this.fail('Illegal character range', this.index - 1);
     return { source: this.classRange(start, end, true) };
+  }
+
+  private classIntersectionEnd(): number | undefined {
+    if (this.pattern[this.index] !== '&') return undefined;
+    const start = this.index++;
+    const next = this.readSignificantCharacter();
+    const end = this.index;
+    this.index = start;
+    return next === '&' ? end : undefined;
   }
 
   private singleClassItem(point: number): ClassSet {
