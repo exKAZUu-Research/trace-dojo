@@ -10699,6 +10699,24 @@ fun main() {
   });
 });
 
+test('uses JVM constructors for Kotlin charset decoding exceptions', () => {
+  const source = `import java.nio.charset.MalformedInputException
+import java.nio.charset.CharacterCodingException
+fun main() {
+    println(CharacterCodingException().message)
+    println(MalformedInputException(3).message)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'null\nInput length = 3\n' });
+  for (const call of [
+    'MalformedInputException()',
+    'MalformedInputException("bad")',
+    'CharacterCodingException("bad")',
+  ]) {
+    const program = source.replace('MalformedInputException(3).message', `${call}.message`);
+    expect(executeProgram('kotlin', program)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('retains unread Kotlin console data after malformed input', () => {
   const source = `import java.io.File
 fun main() {

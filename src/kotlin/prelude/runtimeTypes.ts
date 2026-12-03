@@ -443,7 +443,15 @@ external class Turtle {
 `;
 
 /** The exceptions of the JVM and of Kotlin that the library throws and programs catch, with their JVM names. */
-export const EXCEPTIONS: [kotlinPackage: string, name: string, parent: string, jvmName: string][] = [
+type ExceptionConstructors = 'empty' | 'inputLength';
+
+export const EXCEPTIONS: [
+  kotlinPackage: string,
+  name: string,
+  parent: string,
+  jvmName: string,
+  constructors?: ExceptionConstructors,
+][] = [
   ['kotlin', 'Exception', 'Throwable', 'java.lang.Exception'],
   ['kotlin', 'Error', 'Throwable', 'java.lang.Error'],
   ['kotlin', 'RuntimeException', 'Exception', 'java.lang.RuntimeException'],
@@ -472,12 +480,19 @@ export const EXCEPTIONS: [kotlinPackage: string, name: string, parent: string, j
   ['kotlin', 'InstantiationError', 'Error', 'java.lang.InstantiationError'],
   ['java.lang', 'LinkageError', 'Error', 'java.lang.LinkageError'],
   ['java.io', 'IOException', 'Exception', 'java.io.IOException'],
-  ['java.nio.charset', 'CharacterCodingException', 'java.io.IOException', 'java.nio.charset.CharacterCodingException'],
+  [
+    'java.nio.charset',
+    'CharacterCodingException',
+    'java.io.IOException',
+    'java.nio.charset.CharacterCodingException',
+    'empty',
+  ],
   [
     'java.nio.charset',
     'MalformedInputException',
     'CharacterCodingException',
     'java.nio.charset.MalformedInputException',
+    'inputLength',
   ],
   ['java.util.regex', 'PatternSyntaxException', 'IllegalArgumentException', 'java.util.regex.PatternSyntaxException'],
   ['java.io', 'FileNotFoundException', 'IOException', 'java.io.FileNotFoundException'],
@@ -502,7 +517,7 @@ export const EXCEPTIONS: [kotlinPackage: string, name: string, parent: string, j
   ].map((name): [string, string, string, string] => ['java.util', name, 'IllegalFormatException', `java.util.${name}`]),
 ];
 
-/** The exception classes of the prelude, each with Throwable's four constructors, as one source per package. */
+/** The prelude's exception classes and their constructors, as one source per package. */
 export function exceptionSources(): string[] {
   const packages = Map.groupBy(EXCEPTIONS, ([packageName]) => packageName);
   return [...packages].map(([packageName, exceptions]) => {
@@ -511,13 +526,22 @@ export function exceptionSources(): string[] {
         ,
         name,
         parent,
+        ,
+        constructors,
       ]) => `${name === 'IllegalFormatArgumentIndexException' ? 'internal ' : ''}open external class ${name} : ${parent} {
-    external constructor()
-    external constructor(message: String?)
-    external constructor(message: String?, cause: Throwable?)
-    external constructor(cause: Throwable?)
+${exceptionConstructorSource(constructors)}
 }`
     );
     return `package ${packageName}\n\n${classes.join('\n\n')}\n`;
   });
+}
+
+function exceptionConstructorSource(constructors: ExceptionConstructors | undefined): string {
+  if (constructors === 'inputLength') return '    external constructor(inputLength: Int)';
+  const empty = '    external constructor()';
+  if (constructors === 'empty') return empty;
+  return `${empty}
+    external constructor(message: String?)
+    external constructor(message: String?, cause: Throwable?)
+    external constructor(cause: Throwable?)`;
 }

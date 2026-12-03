@@ -10,7 +10,7 @@ import {
 } from '../../interpreter/programIo';
 import { javaFileKind, javaFileLength, normalizeSlashes, parentPathOf } from '../../java/builtinIoSupport';
 import { stringHash, stringOf } from '../format';
-import { type Frame, ProgramExit } from '../runtime';
+import { type Frame, KotlinThrow, ProgramExit } from '../runtime';
 import { KObject, NULL, type Value } from '../values';
 import { BufferedFileWriter } from './fileWriters';
 import { defineNative, defineNativeProperty, libraryClass, newObjectArray, throwError } from './registry';
@@ -97,7 +97,10 @@ class ConsoleReader {
       return this.decoder.decode(bytes);
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
-      return throwError(frame, 'java.nio.charset.MalformedInputException', `Input length = ${pending || 1}`);
+      const [constructor] = libraryClass('java.nio.charset.MalformedInputException').constructors;
+      const exception = constructor?.invoke?.(frame, undefined, [pending || 1], undefined);
+      if (!(exception instanceof KObject)) throw new TypeError('MalformedInputException could not be constructed');
+      throw new KotlinThrow(exception);
     }
   }
 }

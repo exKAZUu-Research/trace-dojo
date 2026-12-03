@@ -464,10 +464,20 @@ export function arrayIterator(_frame: Frame, source: KObject, kind?: PrimitiveKi
 }
 
 function defineThrowables(): void {
-  const names = [['kotlin', 'Throwable'], ...EXCEPTIONS.map(([packageName, name]) => [packageName, name])];
-  for (const [packageName, name] of names) {
+  const declarations = [
+    ['kotlin', 'Throwable', undefined] as const,
+    ...EXCEPTIONS.map((exception) => [exception[0], exception[1], exception[4]] as const),
+  ];
+  for (const [packageName, name, constructors] of declarations) {
     const key = `${packageName}.${name}.<init>`;
+    if (constructors === 'inputLength') {
+      defineNative(`${key}(Int)`, (_frame, instance, [length]) =>
+        setThrowable(instance, `Input length = ${length as number}`, undefined)
+      );
+      continue;
+    }
     defineNative(`${key}()`, (_frame, instance) => setThrowable(instance, undefined, undefined));
+    if (constructors === 'empty') continue;
     defineNative(`${key}(String?)`, (_frame, instance, [message]) => setThrowable(instance, message, undefined));
     defineNative(`${key}(String?, Throwable?)`, (_frame, instance, [message, cause]) =>
       setThrowable(instance, message, cause)
