@@ -2321,6 +2321,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (type.nullable) this.error(row, 'null かもしれない関数は、?.invoke() か !! を使って呼び出してください。');
     if (args.some((argument) => argument.name !== undefined))
       this.error(row, '関数型の値の呼び出しには、引数の名前を書けません。');
+    const spread = args.find((argument) => argument.isSpread);
+    if (spread) this.error(spread.row, '* は vararg の引数にだけ使えます。');
     // A function type with a receiver takes it before its arguments: written as `r.f(x)`, or implicit as `f(x)`.
     const receiverType = type.receiver;
     const receiver =

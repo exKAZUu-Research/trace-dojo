@@ -3638,6 +3638,21 @@ fun main() { println(label()) }`;
   expect(executeProgram('kotlin', custom)).toMatchObject({ kind: 'executed', stdout: 'sample\n' });
 });
 
+test('rejects Kotlin spreads for function values and permits vararg invoke operators', () => {
+  const source = `class Head { operator fun invoke(vararg nums: Int) = nums[0] }
+fun main() {
+    val head: (IntArray) -> Int = { it[0] }
+    println(head(intArrayOf(7)))
+    println(Head()(*intArrayOf(9)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n9\n' });
+  for (const call of ['head(*intArrayOf(7))', 'head.invoke(*intArrayOf(7))']) {
+    expect(executeProgram('kotlin', source.replace('head(intArrayOf(7))', call))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
 test('checks Kotlin protected receiver classes across generic arguments and bounds', () => {
   const source = `open class Base(protected val number: Int)
 class Child<T>(number: Int) : Base(number) {
