@@ -570,6 +570,30 @@ test('probes filtered Kotlin windows and chunks when opening their iterators', (
   });
 });
 
+test('keeps failed Kotlin sequence folds and adjacent-pair transforms terminal', () => {
+  const source = `fun main() {
+    val adjacent = sequenceOf(1, 2, 3).zipWithNext { a, b ->
+        require(b != 2) { "invalid pair" }
+        a + b
+    }.iterator()
+    val folded = sequenceOf(1, 2).runningFold(0) { acc, value ->
+        require(value != 1) { "invalid value" }
+        acc + value
+    }.iterator()
+    println(folded.next())
+    for (iterator in listOf(adjacent, folded)) {
+        try { println(iterator.hasNext()) } catch (e: Exception) { println(e.message) }
+        try { println(iterator.next()) } catch (e: Exception) { println(e.message) }
+    }
+    val filtered = sequenceOf(1, 2).filter { require(it != 1); true }.iterator()
+    try { filtered.hasNext() } catch (e: IllegalArgumentException) { println(filtered.next()) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '0\ninvalid pair\nIterator has failed.\ninvalid value\nIterator has failed.\n2\n',
+  });
+});
+
 test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
   const source = `fun main() {
     val once = listOf(1, 2, 3).iterator().asSequence()

@@ -12,7 +12,7 @@ interface Sequence<out T> {
 }
 
 /** An iterator that computes its next element only when asked, as Kotlin's AbstractIterator does. */
-internal class StepIterator<T>(step: (StepIterator<T>) -> Unit) : Iterator<T> {
+internal class StepIterator<T>(private val terminalOnFailure: Boolean = false, step: (StepIterator<T>) -> Unit) : Iterator<T> {
     private var step: ((StepIterator<T>) -> Unit)? = step
     private var state = 2
     private var nextValue: Any? = null
@@ -20,8 +20,13 @@ internal class StepIterator<T>(step: (StepIterator<T>) -> Unit) : Iterator<T> {
     override fun hasNext(): Boolean {
         if (state == 1) return false
         if (state == 0) return true
+        if (state == 3 && terminalOnFailure) throw IllegalStateException("Iterator has failed.")
         state = 3
-        step?.invoke(this)
+        try { step?.invoke(this) }
+        catch (failure: Throwable) {
+            if (terminalOnFailure) { state = 3; nextValue = null; step = null }
+            throw failure
+        }
         return state == 0
     }
 
@@ -328,7 +333,7 @@ fun <T, R> Sequence<T>.zipWithNext(transform: (a: T, b: T) -> R): Sequence<R> = 
     var source: Iterator<T>? = null
     var hasPrevious = false
     var previous: Any? = null
-    StepIterator<R> { step ->
+    StepIterator<R>(terminalOnFailure = true) { step ->
         val input = source ?: iterator().also { source = it }
         if (!hasPrevious && input.hasNext()) { previous = input.next(); hasPrevious = true }
         @Suppress("UNCHECKED_CAST")
@@ -362,7 +367,6 @@ private fun <T, R> Sequence<T>.windowedBuffers(
         var advancePending = false
         var activeTransforms = 0
         var finished = false
-        var sourceFailed = false
         fun advanceWindow() {
             val discard = minOf(step, buffer.size)
             buffer.discard(discard)
@@ -377,12 +381,11 @@ private fun <T, R> Sequence<T>.windowedBuffers(
             if (activeTransforms != 0) return
             if (finished) buffer.discard(buffer.size) else advanceConsumedWindow()
         }
-        fun finishWindows(emitter: StepIterator<List<T>>) {
+        fun finishWindows() {
             finished = true
-            emitter.finish()
             releaseConsumedWindow()
         }
-        val windows = StepIterator<List<T>> { emitter ->
+        val windows = StepIterator<List<T>>(terminalOnFailure = true) { emitter ->
             // The JVM leaves a final partial window of at most step elements as it was when yielding it.
             if (!advancePending || buffer.size > step) {
                 advanceConsumedWindow()
@@ -390,8 +393,7 @@ private fun <T, R> Sequence<T>.windowedBuffers(
                     while (skip > 0 && source.hasNext()) { source.next(); skip-- }
                     while (buffer.size < size && source.hasNext()) buffer.add(source.next())
                 } catch (failure: Throwable) {
-                    sourceFailed = true
-                    finishWindows(emitter)
+                    finishWindows()
                     throw failure
                 }
                 if (buffer.size == size || (partialWindows && buffer.isNotEmpty())) {
@@ -400,15 +402,12 @@ private fun <T, R> Sequence<T>.windowedBuffers(
                     return@StepIterator
                 }
             }
-            finishWindows(emitter)
+            finishWindows()
+            emitter.finish()
         }
         object : Iterator<R> {
-            override fun hasNext(): Boolean {
-                if (sourceFailed) throw IllegalStateException("Iterator has failed.")
-                return windows.hasNext()
-            }
+            override fun hasNext(): Boolean = windows.hasNext()
             override fun next(): R {
-                if (sourceFailed) throw IllegalStateException("Iterator has failed.")
                 val window = windows.next()
                 if (!reuseBuffer) return transform(window)
                 advancePending = true
@@ -459,7 +458,7 @@ fun <T, R> Sequence<T>.runningFold(initial: R, operation: (acc: R, T) -> R): Seq
     var source: Iterator<T>? = null
     var accumulator = initial
     var started = false
-    StepIterator<R> { step ->
+    StepIterator<R>(terminalOnFailure = true) { step ->
         if (!started) { started = true; step.emit(accumulator) }
         else {
             val input = source ?: iterator().also { source = it }
