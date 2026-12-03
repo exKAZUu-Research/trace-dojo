@@ -616,7 +616,7 @@ class Translator {
           : this.hexEscape(/^([0-9a-fA-F]{2})/);
       }
       case 'u': {
-        return this.hexEscape(/^([0-9a-fA-F]{4})/);
+        return this.unicodeEscape();
       }
       case '0': {
         const octal = /^[0-3]?[0-7]{1,2}/.exec(this.rest())?.[0];
@@ -645,6 +645,21 @@ class Translator {
     const point = Number.parseInt(match[1] as string, 16);
     if (point > 0x10_ff_ff) this.fail('Hexadecimal codepoint is too big');
     return point;
+  }
+
+  private unicodeEscape(): number {
+    const first = this.hexEscape(/^([0-9a-fA-F]{4})/);
+    if (first < 0xd8_00 || first > 0xdb_ff) return first;
+    const end = this.index;
+    this.skipIgnoredComments();
+    const second = /^\\u([dD][c-fC-F][0-9a-fA-F]{2})/.exec(this.rest());
+    if (!second) {
+      this.index = end;
+      return first;
+    }
+    this.index += second[0].length;
+    const low = Number.parseInt(second[1], 16);
+    return 0x1_00_00 + (first - 0xd8_00) * 0x4_00 + (low - 0xdc_00);
   }
 
   /** Translates `\p{Name}`, `\pL`, or their negations, after the `p` or `P`. */

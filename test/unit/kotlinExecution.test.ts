@@ -12096,6 +12096,23 @@ test('reports a missing Kotlin regex group when it is accessed through groupValu
   });
 });
 
+test('matches supplementary characters expressed as UTF-16 surrogate escapes in Kotlin regex', () => {
+  const source = String.raw`fun main() {
+    for (pattern in listOf(
+        """\uD83D\uDE42""",
+        """[\uD83D\uDE42]""",
+        """[\uD83D\uDE42-\uD83D\uDE43]""",
+        """(?x)\uD83D \uDE42""",
+        """\uD83D""",
+        """\uDE42"""
+    )) println(Regex(pattern).matches("🙂"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\ntrue\nfalse\nfalse\n',
+  });
+});
+
 test('advances zero-width regex matches by UTF-16 offsets', () => {
   const source = `fun main() {
     println(Regex("").findAll("🙂").take(5).map { it.range.first }.toList())
