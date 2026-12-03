@@ -514,6 +514,7 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   protected readonly referenceCalls = new WeakMap<ArgumentSyntax[], ReferenceCall>();
+  protected readonly referenceReceiverTypes = new WeakMap<ReferenceCall, KType>();
   protected readonly reflectiveReferenceResults = new WeakMap<ReferenceCall, KType>();
   protected readonly projectedReferenceCalls = new WeakMap<
     ReferenceCall,

@@ -1,6 +1,6 @@
 // code-gauge-allow-file fileNcss -- expression compilation shares name resolution, call dispatch, and type inference.
 import { CompileError } from '../interpreter/diagnostics';
-import type { Block, Expression, LambdaExpression } from './ast';
+import type { Block, Expression, LambdaExpression, ReferenceCall } from './ast';
 import {
   allowsSuspendCalls,
   type ArgumentSyntax,
@@ -1334,12 +1334,27 @@ export abstract class ExpressionCompiler extends CallCompiler {
         undefined,
         callee.name === 'invoke' ? 'invoke' : undefined
       );
-      return this.withSafeReceiver(receiver, callee.isSafe, row, (target) =>
-        this.compileMethodCall(scope, context, target, callee.name, args, hasTrailingLambda, typeArgs, expected, row)
+      return this.withSafeReceiver(
+        this.referenceLookupReceiver(receiver, expression.referenceCall, row),
+        callee.isSafe,
+        row,
+        (target) =>
+          this.compileMethodCall(scope, context, target, callee.name, args, hasTrailingLambda, typeArgs, expected, row)
       );
     }
     const functionValue = this.compileExpression(scope, context, callee, undefined, 'invoke');
     return this.compileInvoke(scope, context, functionValue, args, hasTrailingLambda, row);
+  }
+
+  private referenceLookupReceiver(receiver: Compiled, reference: ReferenceCall | undefined, row: number): Compiled {
+    const writtenType = reference && this.referenceReceiverTypes.get(reference);
+    if (!writtenType) return receiver;
+    return {
+      ...receiver,
+      type: writtenType,
+      repr: reprOf(this.core, writtenType),
+      eval: this.expectType(receiver, writtenType, row),
+    };
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.

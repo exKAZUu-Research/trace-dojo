@@ -13842,6 +13842,29 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'kotlin.Unit\n' });
 });
 
+test('looks up Kotlin callable references on the written receiver and dispatches overrides', () => {
+  const source = `open class Base {
+    fun pick(n: Number) = "base"
+    open fun render(n: Number) = "base render"
+}
+class Child : Base() {
+    fun pick(n: Int) = "child"
+    override fun render(n: Number) = "override"
+    fun render(n: Int) = "unrelated overload"
+}
+open class Box<T>(val value: T) { fun read(n: Int): T = value }
+class TextBox : Box<String>("generic")
+fun main() {
+    val ref: (Child, Int) -> String = Base::pick
+    val virtual: (Child, Int) -> String = Base::render
+    val generic: (TextBox, Int) -> String = Box<String>::read
+    println(ref(Child(), 1))
+    println(virtual(Child(), 1))
+    println(generic(TextBox(), 1))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'base\noverride\ngeneric\n' });
+});
+
 test('captures a bound callable reference before a later argument suspends', () => {
   const source = `class Holder(val n: String) {
     fun get(): String = n

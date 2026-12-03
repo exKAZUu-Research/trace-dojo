@@ -44,7 +44,7 @@ import { type CallableReference, KObject, UNIT, type Value } from './values';
 /** What is written before `::`, as the compiler reads it. */
 type ReferenceTarget =
   | { kind: 'free' }
-  | { kind: 'unbound'; type: KType }
+  | { kind: 'unbound'; type: KType; inferReceiverArguments: boolean }
   | { kind: 'bound'; receiver: Compiled; slot: number };
 
 /** The signature of what a reference names, which gives the reference its type without an expected one. */
@@ -170,6 +170,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   ): Compiled {
     const fitted = this.fitReferenceParameters(target, expected);
     const referenceCall: ReferenceCall = { typed: true };
+    if (target.kind === 'unbound')
+      this.referenceReceiverTypes.set(referenceCall, this.referenceLookupType(target, fitted.params[0]));
     if (reflective) this.reflectiveReferenceResults.set(referenceCall, fitted.returnType);
     const lambda = referenceLambda(target, name, fitted.params.length, row, false, undefined, referenceCall);
     const inferred = this.fitProjectedReference(scope, context, { lambda, referenceCall }, fitted, target, reflective);
@@ -191,6 +193,21 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       : this.typedReferenceObject(callable, type, name, row, reflective !== undefined);
     const result = reference ?? callable;
     return this.withReferenceIdentity(scope, context, target, result, declaration, adaptation);
+  }
+
+  private referenceLookupType(
+    { type, inferReceiverArguments }: Extract<ReferenceTarget, { kind: 'unbound' }>,
+    expected: KType | undefined
+  ): KType {
+    if (!inferReceiverArguments || type.kind !== 'class' || !expected) return type;
+    const fitted = this.supertypeAs(expected, type.cls);
+    if (!fitted) return type;
+    return {
+      ...type,
+      args: type.args.map((argument, index) =>
+        argument.variance === 'star' ? (fitted.args[index] ?? argument) : argument
+      ),
+    };
   }
 
   private typedReferenceObject(
@@ -291,12 +308,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     }
     if (receiver.kind === 'type') {
       const type = resolved(this.resolveType(scope, receiver.type, true));
-      return this.typeReferenceTarget(scope, context, type, name, expression.row);
+      const inferArguments = receiver.type.kind === 'named' && receiver.type.parts.at(-1)?.args.length === 0;
+      return this.typeReferenceTarget(scope, context, type, name, expression.row, inferArguments);
     }
     const qualifier = this.compileQualifier(scope, receiver.expression);
     if (qualifier?.kind === 'class') {
       const type = this.starredClassType(qualifier.cls, qualifier.contract);
-      return this.typeReferenceTarget(scope, context, type, name, expression.row);
+      return this.typeReferenceTarget(scope, context, type, name, expression.row, true);
     }
     return this.boundTarget(
       scope,
@@ -311,12 +329,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     context: FunctionContext,
     type: KType,
     name: string,
-    row: number
+    row: number,
+    inferReceiverArguments: boolean
   ): ReferenceTarget {
     const singleton = type.kind === 'class' && this.referenceObjectQualifier(type, name);
     return singleton
       ? this.boundTarget(scope, context, this.singletonValue(singleton), row)
-      : { kind: 'unbound', type };
+      : { kind: 'unbound', type, inferReceiverArguments };
   }
 
   protected referenceObjectQualifier(type: ClassType, name: string): ClassType | undefined {
@@ -895,7 +914,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
-  // code-gauge-allow functionCognitiveComplexity -- The local declaration, return inference, and capture frame share compilation state.
   private compileLocalFunctionOpted(
     scope: Scope,
     context: FunctionContext,
