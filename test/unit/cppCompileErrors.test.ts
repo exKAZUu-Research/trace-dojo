@@ -984,6 +984,13 @@ int main() { run(); }`;
   });
 });
 
+test.each(['extern double g;', 'extern int* g;'])('rejects a block-scope extern of another type: %s', (declaration) => {
+  expect(executeProgram('cpp', `int g = 1;\nint main() { ${declaration} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '変数 g の型が、前の宣言と違います。' }],
+  });
+});
+
 test('reports a function declared in a block as unsupported', () => {
   const program = `int main() {
   int h(int);

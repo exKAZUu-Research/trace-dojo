@@ -47,7 +47,6 @@ import {
   type FunctionInfo,
   type GlobalInfo,
   hasVacuousInitialization,
-  INT,
   intMax,
   intMin,
   isArithmetic,
@@ -506,11 +505,18 @@ export abstract class StatementCompiler extends ExpressionCompiler {
 
   /** `extern int g;` in a block, which names the namespace's variable of that name. */
   private blockExtern(node: Syntax): { exec: Exec; recordsStep: boolean } {
+    const base = this.declarationType(node);
     for (const declarator of fieldsOf(node, 'declarator')) {
-      const { name } = this.applyDeclarator(INT, declarator);
+      const { name, type } = this.applyDeclarator(base, declarator);
       const entity = name === undefined ? undefined : this.globalScope.names.get(name);
       if (!name || entity?.kind !== 'global')
         return this.unsupported(node.row, '関数の中の extern の宣言で、まだ宣言されていない変数を宣言すること');
+      // `extern int a[];` names an array of any bound.
+      const matches =
+        type.kind === 'array' && type.length === undefined && entity.global.type.kind === 'array'
+          ? sameType(type.of, entity.global.type.of)
+          : sameType(type, entity.global.type);
+      if (!matches) return this.error(declarator.row, `変数 ${name} の型が、前の宣言と違います。`);
       this.context.scope.names.set(name, entity);
     }
     return { exec: () => {}, recordsStep: false };
