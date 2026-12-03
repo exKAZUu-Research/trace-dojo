@@ -898,8 +898,13 @@ class Translator {
     if (this.pattern[this.index] !== '-' || afterDash === ']' || afterDash === '[') return this.singleClassItem(start);
     this.index++;
     this.skipIgnoredComments();
+    const isEscapedEndpoint = this.pattern[this.index] === '\\';
     const end = this.classCharacter('Illegal character range');
-    if (typeof end !== 'number' || end < start) this.fail('Illegal character range', this.index - 1);
+    if (typeof end !== 'number' || end < start) {
+      // OpenJDK peeks past a literal endpoint before comparing the bounds. An escape advances its own cursor.
+      if (!isEscapedEndpoint) this.skipIgnoredComments();
+      this.fail('Illegal character range', this.index - 1);
+    }
     return { source: this.classRange(start, end, true) };
   }
 

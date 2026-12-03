@@ -12648,13 +12648,13 @@ test('reads ampersand endpoints before class intersections in Kotlin regexes', (
             Regex("(?x)[a-" + end + "]")
             println("accepted")
         } catch (error: IllegalArgumentException) {
-            println("invalid range")
+            println(error.message?.substringBefore('\\n'))
         }
     }
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[true, true, true]\ninvalid range\n'.repeat(3),
+    stdout: [7, 8, 17].map((index) => `[true, true, true]\nIllegal character range near index ${index}\n`).join(''),
   });
 });
 
