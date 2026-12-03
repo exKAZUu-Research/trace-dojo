@@ -741,6 +741,7 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   /** The arguments other than lambdas, which compile against the parameter types the attempts agree on. */
+  // code-gauge-allow functionCognitiveComplexity -- Type hints and gradual overload narrowing share each argument's position and prior compiled values.
   private compileArguments(
     scope: Scope,
     context: FunctionContext,
@@ -757,14 +758,16 @@ export abstract class CallCompiler extends CompilerCore {
         continue;
       }
       const siblings = siblingArguments(viable, index);
-      const expectedType = expectedArgumentType(
-        viable,
-        compiledArgs,
-        index,
-        argument.value,
-        isOverloaded && viable.length > 1,
-        siblings.length === 0 || isBareCallExpression(argument.value)
-      );
+      const expectedType =
+        (context.isAnnotationValue ? this.annotationArrayArgumentHint(viable, argument, index) : undefined) ??
+        expectedArgumentType(
+          viable,
+          compiledArgs,
+          index,
+          argument.value,
+          isOverloaded && viable.length > 1,
+          siblings.length === 0 || isBareCallExpression(argument.value)
+        );
       const sibling = this.siblingArgumentHint(scope, context, argument, expectedType, args, compiledArgs, siblings);
       const known = expectedType && !hasOpenVariables(expectedType) ? expectedType : undefined;
       const expected =
@@ -781,6 +784,21 @@ export abstract class CallCompiler extends CompilerCore {
         viable = viable.filter((attempt) => this.constrainArgumentHint(attempt, index, compiled, argument));
     }
     return compiledArgs;
+  }
+
+  private annotationArrayArgumentHint(attempts: Attempt[], argument: ArgumentSyntax, index: number): KType | undefined {
+    let value = argument.value;
+    while (value.kind === 'parenthesized') value = value.expression;
+    if (value.kind !== 'collectionLiteral') return undefined;
+    const types = attempts.flatMap((attempt) => {
+      const param = parameterOf(attempt, index);
+      if (!param) return [];
+      const type = resolved(substitute(param.type, attempt.substitution));
+      const array = passesArray(argument, param) ? this.varargArrayOf(param, type) : type;
+      return this.arrayElementType(array) ? [array] : [];
+    });
+    const [first] = types;
+    return first && types.every((type) => isSameType(type, first)) ? first : undefined;
   }
 
   private laterArgumentHint(

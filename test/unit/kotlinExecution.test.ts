@@ -1679,6 +1679,26 @@ fun main() {
   }
 });
 
+test('checks that nested Kotlin annotation calls resolve to constructors', () => {
+  const declarations = `annotation class Part(vararg val labels: String)
+fun Part(label: String): Part = Part(*arrayOf(label))`;
+  for (const tag of [
+    'annotation class Tag(val part: Part = Part("runtime"))',
+    'annotation class Tag(val part: Part)\n@Tag(Part("runtime"))',
+  ]) {
+    const source = `${declarations}\n${tag}\nfun main() {}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: 'アノテーションの引数には、定数を書いてください。' }],
+    });
+  }
+  const source = `${declarations}
+annotation class Tag(val part: Part = Part(labels = ["constant"]))
+@Tag(Part(labels = ["annotation"]))
+fun main() { println(Tag().part.labels[0]) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'constant\n' });
+});
+
 test('validates the retention and targets of Kotlin opt-in marker declarations', () => {
   const source = `import kotlin.annotation.AnnotationRetention.SOURCE as SourceRetention
 @RequiresOptIn(level = RequiresOptIn.Level.WARNING)

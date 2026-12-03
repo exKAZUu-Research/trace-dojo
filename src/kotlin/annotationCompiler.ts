@@ -358,7 +358,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
 
   /** Checks one value of an annotation's argument, which must be a constant of the parameter's type. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
-  // code-gauge-allow functionNcss -- Constant checking pairs each accepted expression shape with its annotation type.
   protected checkAnnotationValue(
     scope: Scope,
     value: Expression,
@@ -377,15 +376,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     ) {
       return;
     }
-    if (value.kind === 'call' && expected.kind === 'class' && expected.cls.isAnnotation) {
-      const callee = this.compileQualifier(scope, value.callee);
-      if (callee?.kind === 'class' && callee.cls.isAnnotation) {
-        const annotationType = this.typeInSource({ ...callee.cls.type, commonContract: callee.contract });
-        if (!isSubtype(annotationType, expected)) this.error(row, typeMismatchMessage(expected, annotationType));
-        this.checkAnnotationArguments(scope, callee.cls, value.args, value.row);
-        return;
-      }
-    }
     if (value.kind === 'reference' && value.name === 'class' && this.isLibraryMarkerReference(scope, value)) {
       const kClass = this.findQualifiedClass(['kotlin', 'reflect', 'KClass']);
       const annotation = this.findQualifiedClass(['kotlin', 'Annotation']);
@@ -399,7 +389,14 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const compiled = this.compileAnnotationExpression(scope, value, expected);
     // An integer literal fits only the integer types it can be, as an argument of a call does.
     if (!this.acceptsArgument(compiled, expected)) this.error(row, typeMismatchMessage(expected, compiled.type));
-    if (value.kind === 'call' && this.checkAnnotationArrayCall(scope, value, compiled)) return;
+    if (value.kind === 'call') {
+      const called = compiled.calledFunction;
+      if (called?.isConstructor && called.owner?.isAnnotation) {
+        this.checkAnnotationArguments(scope, called.owner, value.args, value.row);
+        return;
+      }
+      if (this.checkAnnotationArrayCall(scope, value, compiled)) return;
+    }
     if (!this.isConstantExpression(scope, value, compiled) && !isAnnotationConstant(compiled, value))
       this.error(row, 'アノテーションの引数には、定数を書いてください。');
   }
