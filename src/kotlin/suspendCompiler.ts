@@ -406,12 +406,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         );
       }
       case 'assignment': {
-        const variable = statement.target.kind === 'name' ? this.findVariable(scope, statement.target.name) : undefined;
-        if (statement.operator !== '=' || !variable) return this.compileSuspendAssignment(scope, context, statement);
-        const place = this.compilePlace(scope, context, statement.target, statement.row, 'assignment');
-        const value = this.compileSuspendValue(scope, context, statement.value, place.type);
-        const run = this.applySuspendValue(value, (result) => this.assignToPlace(statement, place, result));
-        return this.withSuspendWriteStep(statement.row, variable.name, value, run);
+        return this.compileSuspendAssignment(scope, context, statement);
       }
       case 'while':
       case 'doWhile': {
@@ -474,8 +469,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
     };
   }
 
-  private withSuspendWriteStep(row: number, name: string, value: SuspendValue, run: Gen): Gen {
-    return this.withSuspendStep(name.startsWith('\0') ? undefined : row, value.isCreation === true, run);
+  private withSuspendWriteStep(row: number, name: string | undefined, value: SuspendValue, run: Gen): Gen {
+    return this.withSuspendStep(name?.startsWith('\0') ? undefined : row, value.isCreation === true, run);
   }
 
   private withSuspendStep(row: number | undefined, onlyCalls: boolean, run: Gen, isExpressionStatement = false): Gen {
@@ -853,23 +848,50 @@ export abstract class SuspendCompiler extends LocalCompiler {
       target = { ...target, receiver: held(target.receiver), indices: target.indices.map(held) };
     }
     const savedTarget = statement.operator === '=' ? undefined : held(target);
-    const value = held(statement.value);
+    const value = savedTarget ? held(statement.value) : statement.value;
     const assignment = { ...statement, target, value };
-    if (!savedTarget) return this.compileSuspendStatements(scope, context, [...before, assignment]);
+    if (!savedTarget && before.length === 0) return this.compileSuspendStore(scope, context, assignment);
     const firstSlot = context.info.slotCount;
     const assignmentScope = new Scope(scope, context);
     const prepare = this.compileSuspendStatements(assignmentScope, context, before, 'shared');
-    const assign = this.withStep(
-      row,
-      this.compileCompoundAssignment(assignmentScope, context, assignment, savedTarget),
-      false
-    );
+    const assign = savedTarget
+      ? this.compilePreparedCompoundAssignment(assignmentScope, context, assignment, savedTarget)
+      : this.compileSuspendStore(assignmentScope, context, assignment);
     const run: Gen = function* (frame) {
       yield* prepare(frame);
-      assign(frame);
+      yield* assign(frame);
       return UNIT;
     };
     return releaseScopedSlots(run, firstSlot, context.info.slotCount);
+  }
+
+  private compilePreparedCompoundAssignment(
+    scope: Scope,
+    context: FunctionContext,
+    statement: Extract<Statement, { kind: 'assignment' }>,
+    savedTarget: Expression
+  ): Gen {
+    const assign = this.withStep(
+      statement.row,
+      this.compileCompoundAssignment(scope, context, statement, savedTarget),
+      false
+    );
+    return synchronous((frame) => {
+      assign(frame);
+      return UNIT;
+    });
+  }
+
+  private compileSuspendStore(
+    scope: Scope,
+    context: FunctionContext,
+    statement: Extract<Statement, { kind: 'assignment' }>
+  ): Gen {
+    const { row, target } = statement;
+    const place = this.compilePlace(scope, context, target, row, 'assignment');
+    const value = this.compileSuspendValue(scope, context, statement.value, place.type);
+    const run = this.applySuspendValue(value, (result) => this.assignToPlace(statement, place, result));
+    return this.withSuspendWriteStep(row, target.kind === 'name' ? target.name : undefined, value, run);
   }
 
   /** A safe call settles its arguments and result only on the non-null path. */

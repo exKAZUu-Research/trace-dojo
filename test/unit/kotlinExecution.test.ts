@@ -13677,6 +13677,29 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 0, 2, 2, 3, 3]\n' });
 });
 
+test('infers the value type of suspending Kotlin property and indexed assignments', () => {
+  const source = `class Box(var words: List<String> = listOf("word"))
+class Store {
+    operator fun set(index: Int, value: List<String>) { println("set " + index + ": " + value) }
+}
+suspend fun <T> cleared(): List<T> { println("clear"); return emptyList() }
+fun box(value: Box?): Box? { println("box"); return value }
+fun store(): Store { println("store"); return Store() }
+suspend fun index(): Int { println("index"); return 3 }
+suspend fun main() {
+    val value = Box()
+    value.words = cleared()
+    println(value.words)
+    box(null)?.words = cleared()
+    box(value)?.words = cleared()
+    store()[index()] = cleared()
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'clear\n[]\nbox\nbox\nclear\nstore\nindex\nclear\nset 3: []\n',
+  });
+});
+
 test('initializes a selected Kotlin companion before its suspending arguments', () => {
   const source = `class Item private constructor() {
     companion object {
