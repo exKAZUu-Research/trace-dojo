@@ -10584,6 +10584,23 @@ test('decodes Kotlin console lines spanning the input read-ahead boundary', () =
   expect(executeProgram('kotlin', source, { stdin })).toMatchObject({ kind: 'executed', stdout: '8192\né\ntail\n' });
 });
 
+test('reserves partial UTF-8 bytes in the Kotlin buffered reader before refilling shared input', () => {
+  const source = `import java.io.File
+fun main() {
+    val reader = File("/dev/stdin").bufferedReader()
+    println(reader.readLine())
+    val line = readlnOrNull()
+    println(line?.length)
+    println(line?.first()?.code)
+    println(reader.readLine()?.length)
+}`;
+  const stdin = `a\n${'😀'.repeat(5000)}\ntail\n`;
+  expect(executeProgram('kotlin', source, { stdin })).toMatchObject({
+    kind: 'executed',
+    stdout: 'a\n1810\n55357\n8190\n',
+  });
+});
+
 test('rejects reads after a buffered reader is closed by use', () => {
   const source = `import java.io.File
 import java.io.IOException

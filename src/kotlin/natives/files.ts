@@ -249,27 +249,58 @@ defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
 class BufferedReaderInput {
   private readonly decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   private pending = '';
+  private partial = new Uint8Array(0);
 
   constructor(private readonly source: FileHandle | StandardInput) {}
 
   get isReady(): boolean {
-    return this.pending !== '' || this.source.hasUnreadBytes;
+    return this.pending !== '' || this.partial.length > 0 || this.source.hasUnreadBytes;
   }
 
   readChunk(): string {
     let text = this.pending;
     while (text.length < INPUT_BUFFER_SIZE) {
-      const bytes = this.source.readBytes(INPUT_BUFFER_SIZE);
+      // OpenJDK's StreamDecoder keeps partial UTF-8 bytes in the buffer it refills.
+      const bytes = this.source.readBytes(INPUT_BUFFER_SIZE - this.partial.length);
       if (bytes.length === 0) {
-        text += this.decoder.decode();
+        text += this.decoder.decode(this.partial);
+        this.partial = new Uint8Array(0);
         break;
       }
-      text += this.decoder.decode(bytes, { stream: true });
+      text += this.decodeCompleteBytes(bytes);
     }
     let end = Math.min(INPUT_BUFFER_SIZE, text.length);
     if (end < text.length && /[\uD800-\uDBFF]/u.test(text[end - 1])) end--;
     this.pending = text.slice(end);
     return text.slice(0, end);
+  }
+
+  private decodeCompleteBytes(bytes: Uint8Array): string {
+    let combined = bytes;
+    if (this.partial.length > 0) {
+      combined = new Uint8Array(this.partial.length + bytes.length);
+      combined.set(this.partial);
+      combined.set(bytes, this.partial.length);
+    }
+    const end = utf8CompleteEnd(combined);
+    this.partial = combined.slice(end);
+    return this.decoder.decode(combined.subarray(0, end));
+  }
+}
+
+function utf8CompleteEnd(bytes: Uint8Array): number {
+  const { length } = bytes;
+  let start = length - 1;
+  while (start > 0 && length - start < 4 && (bytes[start] & 0xc0) === 0x80) start--;
+  const lead = bytes[start];
+  if (lead < 0xc2 || lead > 0xf4) return length;
+  const width = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+  if (length - start >= width) return length;
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(start), { stream: true });
+    return start;
+  } catch {
+    return length;
   }
 }
 
