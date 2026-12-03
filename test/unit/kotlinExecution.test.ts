@@ -1904,6 +1904,29 @@ test('checks Kotlin classifier opt-ins when using members, types, and annotation
   }
 });
 
+test('checks enclosing Kotlin classifier opt-ins in signatures', () => {
+  const declarations = `@RequiresOptIn annotation class Experimental
+@Experimental class API { class Result(val code: Int) }
+@OptIn(Experimental::class)
+fun result(): API.Result = API.Result(42)
+@OptIn(Experimental::class)
+fun use(value: API.Result? = null) = value == null`;
+  for (const [call, stdout] of [
+    ['result().code', '42\n'],
+    ['use()', 'true\n'],
+  ]) {
+    const main = `fun main() { println(${call}) }`;
+    expect(executeProgram('kotlin', `${declarations}\n${main}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Experimental へのオプトイン') })],
+    });
+    expect(executeProgram('kotlin', `${declarations}\n@OptIn(Experimental::class) ${main}`)).toMatchObject({
+      kind: 'executed',
+      stdout,
+    });
+  }
+});
+
 test('identifies private Kotlin opt-in markers at their use sites', () => {
   const sources = [
     {

@@ -1514,9 +1514,43 @@ export abstract class CallCompiler extends CompilerCore {
           ? [symbol.extensionReceiver, symbol.returnType, ...symbol.params.map((parameter) => parameter.type)]
           : [symbol.extensionReceiver, symbol.type];
       const seen = new Set<KType>();
-      for (const type of signature) collectTypeOptIns(type, markers, seen);
+      for (const type of signature) this.collectTypeOptIns(type, markers, seen);
     }
     this.requireOptIn([...markers], symbol.name, row);
+  }
+
+  private collectTypeOptIns(type: KType | undefined, markers: Set<ClassSymbol>, seen: Set<KType>): void {
+    if (!type || seen.has(type)) return;
+    seen.add(type);
+    const actual = resolved(type);
+    switch (actual.kind) {
+      case 'class': {
+        this.collectClassifierOptIns(actual, markers);
+        this.collectTypeOptIns(actual.outer, markers, seen);
+        const arguments_ = actual.args.filter((argument) => argument.variance !== 'star');
+        for (const argument of arguments_) this.collectTypeOptIns(argument.type, markers, seen);
+        return;
+      }
+      case 'function': {
+        for (const part of [actual.receiver, actual.returnType, ...actual.params])
+          this.collectTypeOptIns(part, markers, seen);
+        return;
+      }
+      case 'param': {
+        for (const bound of actual.param.bounds) this.collectTypeOptIns(bound, markers, seen);
+        return;
+      }
+      default: {
+        return;
+      }
+    }
+  }
+
+  private collectClassifierOptIns(type: ClassType, markers: Set<ClassSymbol>): void {
+    for (const { owner, common } of this.classifierOwnersWithContracts(type.cls, type.commonContract)) {
+      const requiredMarkers = common ? common.annotations?.optInMarkers : owner.optInMarkers;
+      for (const marker of requiredMarkers ?? []) markers.add(marker);
+    }
   }
 
   /**
@@ -2179,33 +2213,6 @@ function hasProtectedReceiverClass(type: KType, target: ClassSymbol): boolean {
 }
 
 export { KObject };
-
-function collectTypeOptIns(type: KType | undefined, markers: Set<ClassSymbol>, seen: Set<KType>): void {
-  if (!type || seen.has(type)) return;
-  seen.add(type);
-  const actual = resolved(type);
-  switch (actual.kind) {
-    case 'class': {
-      const own = actual.commonContract ? actual.commonContract.annotations?.optInMarkers : actual.cls.optInMarkers;
-      for (const marker of own ?? []) markers.add(marker);
-      collectTypeOptIns(actual.outer, markers, seen);
-      const arguments_ = actual.args.filter((argument) => argument.variance !== 'star');
-      for (const argument of arguments_) collectTypeOptIns(argument.type, markers, seen);
-      return;
-    }
-    case 'function': {
-      for (const part of [actual.receiver, actual.returnType, ...actual.params]) collectTypeOptIns(part, markers, seen);
-      return;
-    }
-    case 'param': {
-      for (const bound of actual.param.bounds) collectTypeOptIns(bound, markers, seen);
-      return;
-    }
-    default: {
-      return;
-    }
-  }
-}
 
 /** The parts of a call that resolving it reads. */
 interface CallSyntax {

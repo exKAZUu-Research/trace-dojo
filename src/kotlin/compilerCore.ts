@@ -262,10 +262,18 @@ export abstract class CompilerCore {
   }
 
   protected requireClassifierOptIn(cls: ClassSymbol, row: number, contract = this.commonContractOf(cls)): void {
-    for (let owner: ClassSymbol | undefined = cls; owner; owner = owner.outer) {
-      const common = owner === cls ? contract : this.commonContractOf(owner);
+    for (const { owner, common } of this.classifierOwnersWithContracts(cls, contract)) {
       if (common) this.checkCommonClassifierAnnotations(owner, row, common);
       else this.requireOptIn(owner.optInMarkers, owner.name, row);
+    }
+  }
+
+  protected *classifierOwnersWithContracts(
+    cls: ClassSymbol,
+    contract = this.commonContractOf(cls)
+  ): Iterable<{ owner: ClassSymbol; common: CommonClassContract | undefined }> {
+    for (let owner: ClassSymbol | undefined = cls; owner; owner = owner.outer) {
+      yield { owner, common: owner === cls ? contract : this.commonContractOf(owner) };
     }
   }
 
@@ -1437,13 +1445,12 @@ export abstract class CompilerCore {
     contract = this.commonContractOf(nested),
     checksOptIn = false
   ): void {
-    for (let current: ClassSymbol | undefined = nested; current; current = current.outer) {
-      if (!this.isDeclarationInFileScope(current)) this.error(row, `${current.name} はこのファイルから使えません。`);
-      const common = current === nested ? contract : this.commonContractOf(current);
-      if (common) this.checkCommonClassifierAnnotations(current, row, common);
+    for (const { owner, common } of this.classifierOwnersWithContracts(nested, contract)) {
+      if (!this.isDeclarationInFileScope(owner)) this.error(row, `${owner.name} はこのファイルから使えません。`);
+      if (common) this.checkCommonClassifierAnnotations(owner, row, common);
       else {
-        this.checkDeprecated(current, row);
-        if (checksOptIn) this.requireOptIn(current.optInMarkers, current.name, row);
+        this.checkDeprecated(owner, row);
+        if (checksOptIn) this.requireOptIn(owner.optInMarkers, owner.name, row);
       }
     }
     this.checkInlineVisibility(scope?.context, nested, row);
