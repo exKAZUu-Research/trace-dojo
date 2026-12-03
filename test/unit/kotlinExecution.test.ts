@@ -2678,6 +2678,15 @@ test('rejects inline-only modifiers on Kotlin anonymous function parameters', ()
   }
 });
 
+test('allows one scalar vararg modifier on a Kotlin anonymous function', () => {
+  const source = `fun main() {
+    val add = fun(vararg a: Int, b: Int) { println(a + b) }
+    add(7, 8)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '15\n' });
+  expect(executeProgram('kotlin', source.replace('b: Int', 'vararg b: Int'))).toMatchObject({ kind: 'compileError' });
+});
+
 test('validates annotations on Kotlin anonymous function parameters', () => {
   const source = `@Target(AnnotationTarget.VALUE_PARAMETER) annotation class Mark
 fun main() {

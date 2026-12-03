@@ -1685,7 +1685,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (misplaced) this.error(decl.row, `関数には ${misplaced} 修飾子を付けられません。`);
   }
 
-  private rejectMultipleVarargs(params: ParameterDecl[], row: number): void {
+  protected rejectMultipleVarargs(params: ParameterDecl[], row: number): void {
     if (params.filter((param) => param.modifiers.keywords.has('vararg')).length > 1)
       this.error(row, 'vararg の引数は1つだけ書けます。');
   }

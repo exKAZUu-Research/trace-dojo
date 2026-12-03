@@ -940,6 +940,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (expectedParams && expectedParams.length !== decl.params.length)
       this.error(decl.row, `この関数には引数が ${expectedParams.length} 個要ります。`);
     this.rejectDuplicateNames(decl.params);
+    this.rejectMultipleVarargs(decl.params, decl.row);
     const params = decl.params.map((param, index) => {
       this.validateAnnotations(functionScope, param.modifiers, annotationSite(['VALUE_PARAMETER']));
       const written = param.type ? this.resolveType(functionScope, param.type) : undefined;
