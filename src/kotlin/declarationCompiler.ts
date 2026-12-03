@@ -2143,7 +2143,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   /** Links a member to the members of the supertypes that it overrides, checking that it may override them. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private linkMember(symbol: ClassSymbol, member: MemberSymbol): void {
-    const overridden = aliasedOverrides(symbol, this.findOverridden(symbol, member));
+    const direct = this.findOverridden(symbol, member);
+    const overridden = aliasedOverrides(symbol, direct);
     if (overridden.length === 0) {
       if (member.isOverride && !(member.kind === 'function' && symbol.isLibrary)) {
         this.error(member.row, `override を付けた ${member.name} は、親のクラスやインターフェースにありません。`);
@@ -2155,7 +2156,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(member.row, `${member.name} は親の ${member.name} を上書きするので、override を付けてください。`);
     }
     for (const base of overridden) this.checkOverridable(member, base);
-    this.checkOverrideOptIns(symbol, member, overridden);
+    this.checkOverrideOptIns(symbol, member, direct);
     member.overridden = overridden;
     member.root = overridden[0].root;
     // An override of an operator or infix function is one as well, as Kotlin inherits these modifiers.

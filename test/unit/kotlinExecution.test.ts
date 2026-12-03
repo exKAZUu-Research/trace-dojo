@@ -808,6 +808,11 @@ fun main() { println(Adapter().process()) }`;
   expect(executeProgram('kotlin', acknowledgedClass)).toMatchObject({ kind: 'executed', stdout: '42\n' });
   const acknowledgedMembers = acknowledgedFunction.replace('override val', '@OptIn(Experimental::class) override val');
   expect(executeProgram('kotlin', acknowledgedMembers)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  const specialized = acknowledgedMembers
+    .replace('class Adapter', 'open class Adapter')
+    .replace('fun main()', 'class Specialized : Adapter() { override fun process() = 43 }\nfun main()')
+    .replace('println(Adapter()', 'println(Specialized()');
+  expect(executeProgram('kotlin', specialized)).toMatchObject({ kind: 'executed', stdout: '43\n' });
 });
 
 test('honors a warning-level Kotlin opt-in marker through its scoped enum name', () => {
