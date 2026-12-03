@@ -46,11 +46,6 @@ interface FunctionTemplateInfo extends ProgramTemplate {
   readonly specializations: Syntax[];
   /** The default arguments of the declaration that the definition replacing `node` redeclares, by parameter. */
   declaredDefaults?: readonly (Syntax | undefined)[];
-  /**
-   * The instances made while `node` was only a declaration, with their parameters' names then, which the definition
-   * may change.
-   */
-  declaredInstances?: { instance: FunctionInfo; bindings: TemplateBindings; names: (string | undefined)[] }[];
 }
 
 /**
@@ -628,8 +623,10 @@ function instantiateFunction(
   if (specialization)
     instance = compiler.declareTemplateFunction(info, new TemplateBindings(), withPlainFunctionName(specialization));
   else if (instance && node.type !== 'function_definition') {
-    info.declaredInstances ??= [];
-    info.declaredInstances.push({ instance, bindings, names: info.parameters.map((parameter) => parameter.name) });
+    // An unevaluated operand (`decltype(std::declval<T>())`) needs no definition; the instance is not kept, so that a
+    // use after the definition makes it with its body.
+    if (compiler.isUnevaluated) return instance;
+    return compiler.unsupported(args[0]?.row ?? node.row, `定義より前で使う関数テンプレート ${info.name}`);
   }
   info.instances.set(key, instance);
   return instance;
@@ -974,22 +971,6 @@ function redefine(compiler: Compiler, info: FunctionTemplateInfo, definition: Sy
     );
   }
   info.node = definition;
-  defineDeclaredInstances(compiler, info);
-}
-
-/** Gives the instances made from a function template's declaration the body of its definition, `info.node`. */
-export function defineDeclaredInstances(compiler: Compiler, info: FunctionTemplateInfo): void {
-  for (const { instance, bindings, names } of info.declaredInstances ?? []) {
-    const renamed = new TemplateBindings();
-    renamed.args.push(...bindings.args);
-    for (const [index, parameter] of info.parameters.entries()) {
-      const name = names[index];
-      const entity = name === undefined ? undefined : bindings.scope.names.get(name);
-      if (parameter.name && entity) renamed.scope.names.set(parameter.name, entity);
-    }
-    compiler.defineTemplateInstance(info, instance, renamed, info.node as Syntax);
-  }
-  info.declaredInstances = undefined;
 }
 
 export function withDeclaredDefaults(info: FunctionTemplateInfo, params: ParamInfo[]): ParamInfo[] {

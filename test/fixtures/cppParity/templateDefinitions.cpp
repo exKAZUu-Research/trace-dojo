@@ -90,15 +90,6 @@ template <class V> template <class Y> Y Cell<V>::as() const {
   V copy = v;
   return static_cast<Y>(copy) / 2;
 }
-template <class T> struct Late {
-  T v;
-  void show() const;
-  T get() const;
-};
-template <class T> T thrice(T x, int k = 3);
-struct Late2 {
-  template <class T> void put(T x, char end = '\n');
-};
 template <class T = int>
 class Renamed;
 template <class U>
@@ -136,14 +127,4 @@ int main() {
   Printer printer;
   printer.put(scaled(2), ' ');
   printer.put(scaled(1.5, 2));
-  Late<int>{3}.show();
-  Late2{}.put(thrice(2), ' ');
-  Late2{}.put(thrice(1.5, 2));
-}
-template <class T> void Late<T>::show() const { std::cout << "late " << get() << "\n"; }
-template <class T> T Late<T>::get() const { return v; }
-template <class U> U thrice(U y, int k) { return y * k; }
-template <class X> void Late2::put(X x, char end) {
-  X copy = x;
-  std::cout << copy << end;
 }

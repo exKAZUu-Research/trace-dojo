@@ -1017,7 +1017,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     return this.evaluateConstant(initialize, false) ? box : undefined;
   }
   /** Whether the expression compiled now is an unevaluated operand (`sizeof`, `decltype`, `noexcept`). */
-  protected isUnevaluated = false;
+  isUnevaluated = false;
 
   private get isImmediateContext(): boolean {
     return this.context.fn?.isConsteval === true || this.isUnevaluated || this.isEvaluatingConstant;

@@ -1067,6 +1067,19 @@ int main() {}`;
   });
 });
 
+test.each([
+  ['template <class T> T twice(T);', 'twice(3);', 'template <class T> T twice(T x) { return x; }'],
+  ['template <class T> struct B { int f(); };', 'B<int> b; b.f();', 'template <class T> int B<T>::f() { return 7; }'],
+])('reports a template used before its definition as unsupported: %s', (declaration, use, definition) => {
+  const program = `${declaration}
+int main() { ${use} }
+${definition}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('定義より前で使う') }],
+  });
+});
+
 test('reports a class template used before its definition as unsupported', () => {
   const program = `template <class T> class Box;
 Box<int>* p = nullptr;
