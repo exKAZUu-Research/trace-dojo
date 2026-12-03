@@ -169,6 +169,8 @@ for ((kotlinName, javaType) in mapOf(
     "java.lang.LinkageError" to java.lang.LinkageError::class.java,
     "java.lang.NegativeArraySizeException" to java.lang.NegativeArraySizeException::class.java,
     "java.lang.NoClassDefFoundError" to java.lang.NoClassDefFoundError::class.java,
+    "java.nio.charset.CharacterCodingException" to java.nio.charset.CharacterCodingException::class.java,
+    "java.nio.charset.MalformedInputException" to java.nio.charset.MalformedInputException::class.java,
     "java.util.DuplicateFormatFlagsException" to java.util.DuplicateFormatFlagsException::class.java,
     "java.util.FormatFlagsConversionMismatchException" to java.util.FormatFlagsConversionMismatchException::class.java,
     "java.util.IllegalFormatCodePointException" to java.util.IllegalFormatCodePointException::class.java,
