@@ -3,6 +3,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import { CompileError, diagnosticIndex, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { unparenthesizedAssignmentError } from './assignmentExpressions';
 import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
 import { argumentContainerError, ArgumentOrder, namedChildren } from './convertNodes';
@@ -10,6 +11,7 @@ import { findFirstSyntaxError } from './headerColons';
 import { deepNestingError, isHostStackOverflow } from './hostStack';
 import { findIndentationError, logicalLines } from './indentation';
 import { lambdaOperandError } from './lambdaPositions';
+import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
 import { numberSyntaxError } from './numberLiterals';
 import { parameterSyntaxError } from './parameterSyntax';
 import { ProgramConverter } from './programConverter';
@@ -220,16 +222,14 @@ function syntaxErrorsOf(text: string): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
     const errors = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
     let first: { node: Node; message: string } | undefined;
-    for (const args of root.descendantsOfType([
+    for (const node of root.descendantsOfType([
+      ...Object.keys(expressionSyntaxChecks),
       'argument_list',
       'generator_expression',
       'parameters',
       'lambda_parameters',
-      'integer',
-      'float',
-      'lambda',
     ])) {
-      const problem = grammarSyntaxError(args);
+      const problem = grammarSyntaxError(node);
       if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
     }
     if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
@@ -238,9 +238,19 @@ function syntaxErrorsOf(text: string): SourceDiagnostic[] {
   });
 }
 
+const expressionSyntaxChecks: Record<string, ((node: Node) => string | undefined) | undefined> = {
+  integer: (node) => numberSyntaxError(node.text),
+  float: (node) => numberSyntaxError(node.text),
+  lambda: lambdaOperandError,
+  dictionary: dictionarySyntaxError,
+  named_expression: unparenthesizedAssignmentError,
+  string: (node) => stringPrefixError(stringPrefix(node)),
+};
+
 function grammarSyntaxError(node: Node): { node: Node; message: string } | undefined {
-  if (node.type === 'integer' || node.type === 'float' || node.type === 'lambda') {
-    const message = node.type === 'lambda' ? lambdaOperandError(node) : numberSyntaxError(node.text);
+  const check = expressionSyntaxChecks[node.type];
+  if (check) {
+    const message = check(node);
     return message ? { node, message } : undefined;
   }
   if (node.type.endsWith('parameters')) return parameterSyntaxError(node);

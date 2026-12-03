@@ -31,6 +31,7 @@ import {
   unsupported,
 } from './convertNodes';
 import { hasUnbracketedLambda, lambdaOperandError } from './lambdaPositions';
+import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
 import { parseNumber } from './numberLiterals';
 import { parameterSites } from './parameterSyntax';
 import { fail, ScopeBuilder } from './scopes';
@@ -55,12 +56,6 @@ export interface Context {
 }
 
 const BINARY_OPERATORS = new Set(['+', '-', '*', '/', '//', '%', '**', '@', '<<', '>>', '&', '|', '^']);
-
-/** What the parameters converted so far allow next, as CPython checks their order. */
-/** Converts expressions, targets, and parameters, registering the names they use and bind in their scopes. */
-
-/** The string prefixes CPython 3.14 accepts, in lowercase. */
-const STRING_PREFIXES = new Set(['', 'r', 'u', 'b', 'f', 't', 'br', 'rb', 'fr', 'rf', 'tr', 'rt']);
 
 export abstract class ExpressionConverter {
   syntaxStorage?: SyntaxStorage;
@@ -380,7 +375,8 @@ export abstract class ExpressionConverter {
   }
 
   private dictionary(node: Node, row: number): Expression {
-    if (children(node)[1]?.type === ',') fail(row, '辞書の { の直後に「,」は書けません。');
+    const error = dictionarySyntaxError(node);
+    if (error) fail(row, error);
     return { kind: 'dict', items: namedChildren(node).map((child) => this.dictItem(child)), row };
   }
 
@@ -469,22 +465,15 @@ export abstract class ExpressionConverter {
         fail(rowOf(string), 'バッククォート（`...`）は Python 3 では使えません。repr(...) を使ってください。');
       }
     }
-    const prefixes = strings.map((string) =>
-      children(string)[0]
-        .text.replace(/['"]+$/, '')
-        .toLowerCase()
-    );
+    const prefixes = strings.map(stringPrefix);
     if (prefixes.some((prefix) => prefix.includes('b'))) return this.bytesLiteral(node, strings, prefixes);
     const parts: (string | FormattedValue)[] = [];
     let isFormatted = false;
     const isTemplate = prefixes.some((prefix) => prefix.includes('t'));
     for (const [index, string] of strings.entries()) {
       const prefix = prefixes[index];
-      if (prefix.includes('u') && prefix !== 'u') {
-        fail(rowOf(string), '接頭辞 u は、ほかの接頭辞と組み合わせられません。');
-      }
-      if (prefix.includes('t') && prefix.includes('f')) fail(rowOf(string), '接頭辞 t と f は、組み合わせられません。');
-      if (!STRING_PREFIXES.has(prefix)) fail(rowOf(string), `文字列の接頭辞「${prefix}」は使えません。`);
+      const error = stringPrefixError(prefix);
+      if (error) fail(rowOf(string), error);
       if (prefix.includes('t') !== isTemplate) {
         fail(rowOf(string), "テンプレート文字列（t'...'）は、ほかの文字列のリテラルと続けて書けません。");
       }
@@ -510,7 +499,8 @@ export abstract class ExpressionConverter {
     if (incompatible) fail(rowOf(incompatible), 'bytes のリテラルには、接頭辞 b と f・u・t を一緒に付けられません。');
     for (const [index, string] of strings.entries()) {
       const prefix = prefixes[index];
-      if (!STRING_PREFIXES.has(prefix)) fail(rowOf(string), `文字列の接頭辞「${prefix}」は使えません。`);
+      const error = stringPrefixError(prefix);
+      if (error) fail(rowOf(string), error);
     }
     const parts: Uint8Array[] = [];
     for (const [index, string] of strings.entries()) {
