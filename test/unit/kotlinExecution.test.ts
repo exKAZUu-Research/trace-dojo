@@ -1737,6 +1737,17 @@ fun main() { println(Tag().part.labels[0]) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'constant\n' });
 });
 
+test('uses Kotlin primitive array literal context at annotation constructors', () => {
+  const declarations = `annotation class Part(vararg val values: Long)
+annotation class Tag(val part: Part = Part(*[1]), val words: Array<String> = arrayOf(*["hello"]))`;
+  const source = `${declarations}\nfun main() { println(Tag().part.values[0]); println(Tag().words[0]) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\nhello\n' });
+  for (const argument of ['*[1]', 'elements = [1L]', '*[]']) {
+    const invalid = `annotation class Tag(val values: LongArray = longArrayOf(${argument}))\nfun main() {}`;
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('prefers an equally specific Kotlin fixed overload before counting omitted defaults', () => {
   const source = `fun pick(vararg words: String): String = "variadic"
 fun pick(words: Array<out String>, first: Int = 0, second: Int = 1): String = "fixed"

@@ -657,7 +657,7 @@ export abstract class CallCompiler extends CompilerCore {
         args.every((argument, index) => {
           if (!collectionLiteralOf(argument.value)) return true;
           const actual = compiledArgs[index];
-          const expected = this.annotationArrayArgumentType(attempt, argument, index);
+          const expected = this.mappedArgumentType(attempt, argument, index);
           return actual !== undefined && expected !== undefined && this.acceptsArgument(actual, expected);
         })
       )
@@ -863,7 +863,7 @@ export abstract class CallCompiler extends CompilerCore {
       const annotationAttempt =
         context.isAnnotationValue && viable.length === 1 && collectionLiteralOf(argument.value) ? viable[0] : undefined;
       const expectedType =
-        (annotationAttempt && this.annotationArrayArgumentType(annotationAttempt, argument, index)) ??
+        (annotationAttempt && this.annotationLiteralType(annotationAttempt, argument, index)) ??
         expectedArgumentType(
           viable,
           compiledArgs,
@@ -890,7 +890,15 @@ export abstract class CallCompiler extends CompilerCore {
     return compiledArgs;
   }
 
-  private annotationArrayArgumentType(attempt: Attempt, argument: ArgumentSyntax, index: number): KType | undefined {
+  private annotationLiteralType(attempt: Attempt, argument: ArgumentSyntax, index: number): KType | undefined {
+    const type = this.mappedArgumentType(attempt, argument, index);
+    const { symbol } = attempt.candidate;
+    if (symbol.isConstructor && symbol.owner?.isAnnotation) return type;
+    if (type?.kind !== 'class' || type.cls === this.core.array || !this.arrayElementType(type)) return type;
+    return { kind: 'class', cls: this.core.array, args: [{ variance: 'star' }], nullable: false };
+  }
+
+  private mappedArgumentType(attempt: Attempt, argument: ArgumentSyntax, index: number): KType | undefined {
     const param = parameterOf(attempt, index);
     if (!param) return undefined;
     const type = resolved(substitute(param.type, attempt.substitution));
@@ -2256,13 +2264,12 @@ export abstract class CallCompiler extends CompilerCore {
           this.error(row, `${typeToString(resolved(receiver.type))} には ${name} がありません。`);
         }
       }
-      for (const [paramIndex, indexes] of attempt.mapping.entries()) {
-        const param = symbol.params[paramIndex];
+      for (const indexes of attempt.mapping) {
         for (const index of indexes) {
           const compiled = compiledArgs[index];
           if (!compiled) continue;
-          const paramType = substitute(param.type, attempt.substitution);
-          if (!this.acceptsArgument(compiled, paramType)) {
+          const paramType = this.mappedArgumentType(attempt, args[index], index);
+          if (paramType && !this.acceptsArgument(compiled, paramType)) {
             this.error(args[index].row, typeMismatchMessage(paramType, compiled.type));
           }
         }
