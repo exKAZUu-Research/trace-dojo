@@ -421,6 +421,21 @@ test('counts leading zeros in integer batches within the Kotlin execution budget
   });
 });
 
+test.each([
+  ['(-value).countOneBits()', '(-value).countOneBits()', '451360\n575392\n'],
+  ['(value shl 20).countTrailingZeroBits()', '(value shl 52).countTrailingZeroBits()', '377992\n529994\n'],
+])('counts integer bits in Kotlin batches within the operation budget using %s', (intCall, longCall, stdout) => {
+  const source = `fun main() {
+    var ints = 0
+    var longs = 0
+    for (value in 1..18000) ints += ${intCall}
+    for (value in 1L..10000L) longs += ${longCall}
+    println(ints)
+    println(longs)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()

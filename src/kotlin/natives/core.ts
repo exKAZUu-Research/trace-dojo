@@ -1,3 +1,4 @@
+import { countOneBits32, countTrailingZeroBits32 } from '../../interpreter/integerBits';
 import { TURTLE_METHOD_NAMES, type TurtleState } from '../../interpreter/turtleWorld';
 import { runtimeClassOf } from '../dispatch';
 import { defaultToString, formatPrimitive, hashOf, identityHash, stringHash, stringOf, valueEquals } from '../format';
@@ -192,14 +193,37 @@ function definePrimitives(): void {
   defineNativeProperty('kotlin.Char.code', (_frame, receiver) => receiver as number);
   defineCharOperators();
   for (const kind of ['Int', 'Long', 'UInt', 'ULong'] as const) defineBits(kind);
+  defineBitCounts();
+  defineRanges();
+  defineBooleans();
+}
+
+function defineBitCounts(): void {
   defineNative('kotlin.Int.countLeadingZeroBits()', (_frame, receiver) => Math.clz32(receiver as number));
   defineNative('kotlin.Long.countLeadingZeroBits()', (_frame, receiver) => {
     const bits = receiver as bigint;
     const high = Number(bits >> 32n);
     return high === 0 ? 32 + Math.clz32(Number(BigInt.asUintN(32, bits))) : Math.clz32(high);
   });
-  defineRanges();
-  defineBooleans();
+  defineNative('kotlin.Int.countOneBits()', (frame, receiver) => {
+    frame.runtime.spend();
+    return countOneBits32(receiver as number);
+  });
+  defineNative('kotlin.Long.countOneBits()', (frame, receiver) => {
+    frame.runtime.spend(2);
+    const bits = receiver as bigint;
+    return countOneBits32(Number(BigInt.asUintN(32, bits))) + countOneBits32(Number(bits >> 32n));
+  });
+  defineNative('kotlin.Int.countTrailingZeroBits()', (frame, receiver) => {
+    frame.runtime.spend();
+    return countTrailingZeroBits32(receiver as number);
+  });
+  defineNative('kotlin.Long.countTrailingZeroBits()', (frame, receiver) => {
+    frame.runtime.spend(2);
+    const bits = receiver as bigint;
+    const low = Number(BigInt.asUintN(32, bits));
+    return low === 0 ? 32 + countTrailingZeroBits32(Number(bits >> 32n)) : countTrailingZeroBits32(low);
+  });
 }
 
 function defineCharOperators(): void {

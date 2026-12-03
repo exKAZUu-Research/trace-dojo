@@ -131,28 +131,11 @@ operator fun <T, V> kotlin.reflect.KMutableProperty1<T, V>.setValue(
 }
 
 // The bits of integers, as Java's Integer and Long count and move them.
-fun Int.countOneBits(): Int {
-    var bits = this
-    var count = 0
-    while (bits != 0) {
-        bits = bits and (bits - 1)
-        count++
-    }
-    return count
-}
+external fun Int.countOneBits(): Int
 
 external fun Int.countLeadingZeroBits(): Int
 
-fun Int.countTrailingZeroBits(): Int {
-    if (this == 0) return 32
-    var count = 0
-    var bits = this
-    while ((bits and 1) == 0) {
-        bits = bits ushr 1
-        count++
-    }
-    return count
-}
+external fun Int.countTrailingZeroBits(): Int
 
 fun Int.takeHighestOneBit(): Int = if (this == 0) 0 else Int.MIN_VALUE ushr countLeadingZeroBits()
 
@@ -162,28 +145,11 @@ fun Int.rotateLeft(bitCount: Int): Int = (this shl bitCount) or (this ushr -bitC
 
 fun Int.rotateRight(bitCount: Int): Int = (this ushr bitCount) or (this shl -bitCount)
 
-fun Long.countOneBits(): Int {
-    var bits = this
-    var count = 0
-    while (bits != 0L) {
-        bits = bits and (bits - 1L)
-        count++
-    }
-    return count
-}
+external fun Long.countOneBits(): Int
 
 external fun Long.countLeadingZeroBits(): Int
 
-fun Long.countTrailingZeroBits(): Int {
-    if (this == 0L) return 64
-    var count = 0
-    var bits = this
-    while ((bits and 1L) == 0L) {
-        bits = bits ushr 1
-        count++
-    }
-    return count
-}
+external fun Long.countTrailingZeroBits(): Int
 
 fun Long.takeHighestOneBit(): Long = if (this == 0L) 0L else Long.MIN_VALUE ushr countLeadingZeroBits()
 
