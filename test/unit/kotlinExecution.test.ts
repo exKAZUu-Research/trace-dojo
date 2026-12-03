@@ -558,6 +558,15 @@ test('flattens Kotlin sequences of iterables only as their elements are requeste
   });
 });
 
+test('reduces a Kotlin sequence with a nullable result without consuming its elements twice', () => {
+  const source = `fun main() {
+    println(listOf(1, 2, 3).iterator().asSequence().reduceOrNull { a, b -> a + b })
+    println(emptySequence<Int>().reduceOrNull { a, b -> a + b })
+    println(sequenceOf<String?>(null, "a", "b").reduceOrNull { a, b -> (a ?: "_") + (b ?: "_") })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\nnull\n_ab\n' });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()

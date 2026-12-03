@@ -753,6 +753,9 @@ inline fun <S, T : S> Sequence<T>.reduce(operation: (acc: S, T) -> S): S {
     return accumulator
 }
 
+inline fun <S, T : S> Sequence<T>.reduceOrNull(operation: (acc: S, T) -> S): S? =
+    asIterable().reduceOrNull(operation)
+
 ${sequenceNumericAggregates()}
 
 @JvmName("sumOfInt")
