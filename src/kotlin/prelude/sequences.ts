@@ -4,7 +4,6 @@ import { kotlin } from './source';
 export const SEQUENCES_SOURCE = kotlin`
 package kotlin.sequences
 
-import kotlin.collections.optimizeReadOnlyList
 
 interface Sequence<out T> {
     operator fun iterator(): Iterator<T>
@@ -523,7 +522,16 @@ fun <T> Sequence<T>.ifEmpty(defaultValue: () -> Sequence<T>): Sequence<T> = sequ
     if (source.hasNext()) yieldAll(source) else yieldAll(defaultValue())
 }
 
-fun <T> Sequence<T>.toList(): List<T> = toMutableList().optimizeReadOnlyList()
+fun <T> Sequence<T>.toList(): List<T> {
+    val source = iterator()
+    if (!source.hasNext()) return emptyList()
+    val first = source.next()
+    if (!source.hasNext()) return listOf(first)
+    val list = ArrayList<T>()
+    list.add(first)
+    while (source.hasNext()) list.add(source.next())
+    return list
+}
 
 fun <T> Sequence<T>.toMutableList(): MutableList<T> = toCollection(ArrayList<T>())
 
@@ -534,7 +542,7 @@ fun <T> Sequence<T>.toSet(): Set<T> {
     if (!source.hasNext()) return setOf(first)
     val set = LinkedHashSet<T>()
     set.add(first)
-    do { set.add(source.next()) } while (source.hasNext())
+    while (source.hasNext()) set.add(source.next())
     return set
 }
 

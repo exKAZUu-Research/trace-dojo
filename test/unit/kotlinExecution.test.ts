@@ -569,6 +569,18 @@ test.each(['List', 'Set'])('constructs short read-only Kotlin sequence %ss and k
   });
 });
 
+test.each(['List', 'Set'])('checks iterator availability before collecting a Kotlin sequence into a %s', (kind) => {
+  const source = `fun main() {
+    val source = Sequence { object : Iterator<Int> {
+        var n = 0
+        override fun hasNext(): Boolean { print("h$n "); return n < 2 }
+        override fun next(): Int { print("n$n "); return n++ }
+    } }
+    println(source.to${kind}())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'h0 n0 h1 h1 n1 h2 [0, 1]\n' });
+});
+
 test('keeps a linked set when a Kotlin sequence has duplicate elements', () => {
   const source = `fun main() {
     val result = listOf(1, 1).iterator().asSequence().toSet()
@@ -10544,6 +10556,18 @@ test('matches quantified lookarounds in Kotlin regexes', () => {
     println(Regex("(?<=.)+!").find("🙂!")?.range?.first)
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'a\n3\na\n2\n' });
+});
+
+test('matches quantified boundary escapes in Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    for (pattern in listOf("\\b?a", "\\B?a", "\\A?a", "a\\z?", "a\\Z?")) {
+        println(Regex(pattern).matches("a"))
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\ntrue\ntrue\n',
+  });
 });
 
 test('checks Kotlin regex lookbehind candidates from the nearest possible start', () => {

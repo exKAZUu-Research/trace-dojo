@@ -517,19 +517,19 @@ class Translator {
         if (char === 'b' && this.rest().startsWith('b{g}'))
           throw new UnsupportedRegexError('Grapheme boundaries are not supported', this.index);
         this.index++;
-        return this.asciiWordAtom(`\\${char}`);
+        return `(?:${this.asciiWordAtom(`\\${char}`)})`;
       }
       case 'A': {
         this.index++;
-        return '^';
+        return '(?:^)';
       }
       case 'z': {
         this.index++;
-        return String.raw`(?![\s\S])`;
+        return String.raw`(?:(?![\s\S]))`;
       }
       case 'Z': {
         this.index++;
-        return this.inputEnd();
+        return `(?:${this.inputEnd()})`;
       }
       case 'R': {
         this.index++;
