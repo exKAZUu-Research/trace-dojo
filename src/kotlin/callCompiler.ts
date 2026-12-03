@@ -8,7 +8,7 @@ import {
   firstAttempts,
   siblingArguments,
 } from './argumentTypes';
-import type { Expression, LambdaExpression } from './ast';
+import type { Expression, LambdaExpression, ReferenceCall } from './ast';
 import {
   type Compiled,
   type Eval,
@@ -86,6 +86,7 @@ export interface ArgumentSyntax {
   value: Expression;
   /** Whether the argument is `*array`, which passes the array's elements to a `vararg` parameter. */
   isSpread?: boolean;
+  referenceCall?: ReferenceCall;
 }
 
 export interface DelegateContext {
@@ -516,8 +517,11 @@ export abstract class CallCompiler extends CompilerCore {
     return this.completeCall(scope, context, chosen, chosen.referenceArguments ?? args, compiledArgs, expected, row);
   }
 
-  protected readonly referenceCalls = new WeakMap<ArgumentSyntax[], object>();
-  protected readonly projectedReferenceCalls = new WeakMap<object, { selection?: ProjectedReferenceSelection }>();
+  protected readonly referenceCalls = new WeakMap<ArgumentSyntax[], ReferenceCall>();
+  protected readonly projectedReferenceCalls = new WeakMap<
+    ReferenceCall,
+    { selection?: ProjectedReferenceSelection }
+  >();
   protected readonly projectedReferenceInput: KType = { kind: 'nothing', nullable: false };
 
   private selectCall(
@@ -1879,7 +1883,14 @@ export abstract class CallCompiler extends CompilerCore {
           const arrayType = this.varargArrayOf(param, paramType);
           if (!this.acceptsArgument(compiled, arrayType))
             this.error(args[index].row, typeMismatchMessage(arrayType, compiled.type));
-          return { index, paramIndex, eval: compiled.eval, isSpread, expectedType: arrayType };
+          return {
+            index,
+            paramIndex,
+            eval: compiled.eval,
+            isSpread,
+            expectedType: arrayType,
+            referenceCall: args[index].referenceCall,
+          };
         }
         if (!this.acceptsArgument(compiled, elementType)) {
           this.error(args[index].row, typeMismatchMessage(elementType, compiled.type));

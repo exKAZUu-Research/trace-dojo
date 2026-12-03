@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
 import { AnnotationCompiler } from './annotationCompiler';
 import { annotationSite } from './annotationSites';
-import type { ClassDecl, Expression, FunctionDecl, LambdaExpression, Statement } from './ast';
+import type { ClassDecl, Expression, FunctionDecl, LambdaExpression, ReferenceCall, Statement } from './ast';
 import { restartingOnTailCalls } from './bodyCompiler';
 import type { Candidate } from './callCompiler';
 import {
@@ -165,7 +165,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     reflective: ClassType | undefined
   ): Compiled {
     const fitted = this.fitReferenceParameters(target, expected);
-    const referenceCall = {};
+    const referenceCall: ReferenceCall = { typed: true };
     const lambda = referenceLambda(target, name, fitted.params.length, row, false, undefined, referenceCall);
     const inferred = this.fitProjectedReference(scope, context, { lambda, referenceCall }, fitted, target, reflective);
     const getter = this.compileLambda(scope, context, lambda, inferred, false, false, true);
@@ -176,6 +176,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       (declaration.isConstructor || !isNonNullClass(declaration.returnType, this.core.unit));
     const adaptsToSuspend = fitted.isSuspend && !declaration.isSuspend;
     const adapted = coercesToUnit || adaptsToSuspend || referenceArguments?.direct === false;
+    if (!adapted) referenceCall.forwardsVarargArray = true;
     const adaptation = adapted
       ? `${coercesToUnit ? 'unit' : ''}:${adaptsToSuspend ? 'suspend' : ''}:${referenceArguments?.key ?? ''}`
       : undefined;
@@ -203,7 +204,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private fitProjectedReference(
     scope: Scope,
     context: FunctionContext,
-    { lambda, referenceCall }: { lambda: LambdaExpression; referenceCall: object },
+    { lambda, referenceCall }: { lambda: LambdaExpression; referenceCall: ReferenceCall },
     fitted: FunctionType,
     target: ReferenceTarget,
     reflective: ClassType | undefined
@@ -1192,7 +1193,7 @@ function referenceLambda(
   row: number,
   isProperty: boolean,
   spread?: ReferenceSpread,
-  referenceCall?: object
+  referenceCall?: ReferenceCall
 ): LambdaExpression {
   const names = Array.from({ length: arity }, (_, index) => parameterName(index));
   const argument = (parameter: string): Expression => ({ kind: 'name', row, name: parameter });
@@ -1207,7 +1208,7 @@ function referenceLambda(
         kind: 'call',
         row,
         callee,
-        referenceCall,
+        referenceCall: referenceCall ?? (spread ? { typed: false, forwardsVarargArray: true } : undefined),
         typeArgs: [],
         args: values.map((value, index) => ({
           row,

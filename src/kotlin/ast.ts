@@ -413,12 +413,17 @@ export interface ObjectExpression {
   decl: ClassDecl;
 }
 
+export interface ReferenceCall {
+  typed: boolean;
+  forwardsVarargArray?: true;
+}
+
 export interface CallExpression {
   kind: 'call';
   row: number;
   callee: Expression;
   isLoopOperator?: true;
-  referenceCall?: object;
+  referenceCall?: ReferenceCall;
   typeArgs: TypeRef[];
   args: Argument[];
   /** A lambda written after the parentheses, which is the last argument. */

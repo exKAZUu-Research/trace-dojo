@@ -1236,8 +1236,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
       name: argument.name,
       value: argument.value,
       isSpread: argument.isSpread,
+      referenceCall: expression.referenceCall,
     }));
-    if (expression.referenceCall) this.referenceCalls.set(args, expression.referenceCall);
+    if (expression.referenceCall?.typed) this.referenceCalls.set(args, expression.referenceCall);
     if (expression.trailingLambda)
       args.push({
         row: expression.trailingLambda.row,

@@ -10402,6 +10402,29 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n4\nstr!\n' });
 });
 
+test('passes the original vararg array through genuine Kotlin callable references', () => {
+  const source = `fun update(vararg values: Int) { values[0] *= 2 }
+fun withDefault(vararg values: Int, extra: Int = 5) { values[0] += extra }
+fun pack(vararg values: Any): Any = values
+fun main() {
+    val values = intArrayOf(3)
+    val typed: (IntArray) -> Unit = ::update
+    val inferred = ::update
+    val adapted: (IntArray) -> Unit = ::withDefault
+    typed(values)
+    println(values[0])
+    inferred(values)
+    println(values[0])
+    adapted(values)
+    update(*values)
+    println(values[0])
+    val words = arrayOf("a")
+    val packWords: (Array<String>) -> Any = ::pack
+    println(packWords(words) === words)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\n12\n12\ntrue\n' });
+});
+
 test('preserves Kotlin vararg array signatures in projected callable references', () => {
   const source = `import kotlin.reflect.KFunction1
 fun total(vararg n: Int) = n.sum()

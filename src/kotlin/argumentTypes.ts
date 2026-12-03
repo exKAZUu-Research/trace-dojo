@@ -1,4 +1,4 @@
-import type { Expression } from './ast';
+import type { Expression, ReferenceCall } from './ast';
 import { type Compiled, type Eval, isBareCallExpression } from './compilerBase';
 import { type Frame, MISSING } from './runtime';
 import type { FunctionSymbol } from './symbols';
@@ -151,6 +151,7 @@ export interface ArgumentEvaluation {
   expectedType: KType;
   eval: Eval;
   isSpread: boolean;
+  referenceCall?: ReferenceCall;
 }
 
 /**
@@ -169,9 +170,11 @@ export function argumentEvaluator(
   const varargArray = varargIndex === -1 ? undefined : varargArrayFactory(symbol.params[varargIndex].type);
   const varargArguments = evaluations.filter(({ paramIndex }) => paramIndex === varargIndex);
   const forwardsOneArray = varargArguments.length === 1 && varargArguments[0].isSpread;
+  const referenceCall = forwardsOneArray ? varargArguments[0].referenceCall : undefined;
   return (frame) => {
     const values: Value[] = Array.from({ length: paramCount }, () => MISSING);
     const varargs: Value[] = [];
+    const forwardsArray = referenceCall?.forwardsVarargArray === true;
     let singleSpread: KObject | undefined;
     const { temporaries } = frame;
     const mark = temporaries.length;
@@ -182,11 +185,12 @@ export function argumentEvaluator(
         if (isSpread) {
           const array = value as KObject;
           if (forwardsOneArray) singleSpread = array;
-          for (const item of array.items as Value[]) varargs.push(item);
+          if (!forwardsArray) for (const item of array.items as Value[]) varargs.push(item);
         } else if (paramIndex === varargIndex) varargs.push(value);
         else values[paramIndex] = value;
       }
-      if (varargArray) values[varargIndex] = varargArray(frame, varargs, singleSpread);
+      if (varargArray)
+        values[varargIndex] = forwardsArray && singleSpread ? singleSpread : varargArray(frame, varargs, singleSpread);
       return values;
     } finally {
       temporaries.length = mark;
