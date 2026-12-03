@@ -64,7 +64,12 @@ function zigSyntaxErrors(
   const node = firstErrorNode(root);
   if (!node) return [first];
   const token = previousCodeToken(node);
-  if (node.isMissing && node.type === ';') return [{ ...first, row: token?.endPosition.row ?? first.row }];
+  if (node.isMissing && node.type === ';' && token) {
+    let next = node.parent?.nextNamedSibling;
+    while (next && isComment(next)) next = next.nextNamedSibling;
+    if (next && !next.hasError && next.startPosition.row > token.endPosition.row)
+      return [{ ...first, row: token.endPosition.row }];
+  }
   const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
   if (targeted) return [targeted];
   const opens = (node.text.match(/\{/g) ?? []).length;
