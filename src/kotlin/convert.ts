@@ -24,7 +24,6 @@ import type {
   SuperSpec,
   TypeAliasDecl,
   TypeParameterDecl,
-  TypeRef,
 } from './ast';
 import { ExpressionConverter } from './convertExpression';
 import {
@@ -434,7 +433,7 @@ export class Converter extends ExpressionConverter {
           return {
             kind: 'constructorCall',
             row,
-            type: this.requireNamedSupertype(typeNode, this.convertType(typeNode)),
+            type: this.constructorSupertype(typeNode),
             args: namedOfType(argumentsNode, 'value_argument').map((argument) => this.convertArgument(argument)),
           };
         }
@@ -443,20 +442,19 @@ export class Converter extends ExpressionConverter {
           return {
             kind: 'delegated',
             row,
-            type: this.requireNamedSupertype(typeNode, this.convertType(typeNode)),
+            type: this.convertType(typeNode),
             delegate: this.convertExpression(delegateNode),
           };
         }
         default: {
-          const type = this.convertType(inner);
-          if (type.kind === 'function' && !type.nullable) return { kind: 'functionType', row, type };
-          return { kind: 'type', row, type: this.requireNamedSupertype(inner, type) };
+          return { kind: 'type', row, type: this.convertType(inner) };
         }
       }
     });
   }
 
-  private requireNamedSupertype(node: Node, type: TypeRef): NamedTypeRef {
+  private constructorSupertype(node: Node): NamedTypeRef {
+    const type = this.convertType(node);
     if (type.kind !== 'named' || type.nullable)
       throw syntaxError(node, '親にはクラスかインターフェースを書いてください。');
     return type;

@@ -3804,14 +3804,37 @@ fun main() { println(Identity()(3)) }`;
 });
 
 test('reports suspend function inheritance consistently through Kotlin type parentheses', () => {
-  for (const parent of ['suspend () -> Unit', '(suspend () -> Unit)', '((suspend () -> Unit))']) {
-    const source = `class Runner : ${parent} {
-    override suspend fun invoke() { println("ok") }
-}
-suspend fun main() { Runner()() }`;
-    expect(executeProgram('kotlin', source)).toMatchObject({
+  const declaration = `class Runner : (suspend () -> Unit) { override suspend fun invoke() {} }`;
+  for (const source of [
+    declaration,
+    declaration.replace('(suspend () -> Unit)', 'suspend () -> Unit'),
+    declaration.replace('(suspend () -> Unit)', '((suspend () -> Unit))'),
+    'class Runner(task: suspend () -> Unit) : (suspend () -> Unit) by task',
+  ]) {
+    expect(executeProgram('kotlin', `${source}\nfun main() {}`)).toMatchObject({
       kind: 'compileError',
       diagnostics: [expect.objectContaining({ message: 'suspend 関数型の継承は、この採点環境では使えません。' })],
+    });
+  }
+});
+
+test('checks Kotlin function supertypes across delegation and type aliases', () => {
+  const delegated = `typealias Task = () -> Unit
+class Runner(task: Task) : Task by task
+fun main() { Runner { println("ok") }() }`;
+  for (const parent of ['Task', '() -> Unit', '(() -> Unit)']) {
+    expect(executeProgram('kotlin', delegated.replace(': Task by', `: ${parent} by`))).toMatchObject({
+      kind: 'executed',
+      stdout: 'ok\n',
+    });
+  }
+  const extension = `typealias Repeat = String.(Int) -> String
+class Runner : Repeat { override fun invoke(text: String, count: Int) = text.repeat(count) }
+fun main() { println(Runner()("ok", 2)) }`;
+  for (const parent of ['Repeat', '(String.(Int) -> String)', '((String.(Int) -> String))']) {
+    expect(executeProgram('kotlin', extension.replace(': Repeat', `: ${parent}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: '拡張関数型は、親に書けません。' })],
     });
   }
 });

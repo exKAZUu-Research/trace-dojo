@@ -128,10 +128,8 @@ export interface ClassParameterDecl extends ParameterDecl {
 
 export type SuperSpec =
   | { kind: 'constructorCall'; row: number; type: NamedTypeRef; args: Argument[] }
-  | { kind: 'type'; row: number; type: NamedTypeRef }
-  /** A function type, as `(Int) -> Int` of `class Twice : (Int) -> Int`, which is its `FunctionN` interface. */
-  | { kind: 'functionType'; row: number; type: FunctionTypeRef }
-  | { kind: 'delegated'; row: number; type: NamedTypeRef; delegate: Expression };
+  | { kind: 'type'; row: number; type: TypeRef }
+  | { kind: 'delegated'; row: number; type: TypeRef; delegate: Expression };
 
 export interface EnumEntryDecl {
   row: number;
