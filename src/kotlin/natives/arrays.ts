@@ -337,7 +337,7 @@ function arrayStorageValue(kind: PrimitiveKind, value: number | bigint): number 
 
 const SIGNED_STORAGE = { UByte: 'Byte', UShort: 'Short', UInt: 'Int', ULong: 'Long' } as const;
 
-function cloneArray(frame: Frame, array: Value): KObject {
+export function cloneArray(frame: Frame, array: Value): KObject {
   const items = (array as KObject).items as Value[];
   return copyArray(frame, array, items.length, () => [...items]);
 }

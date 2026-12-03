@@ -282,6 +282,7 @@ export interface Argument {
   name: string | undefined;
   value: Expression;
   isSpread: boolean;
+  preparedSpread?: true;
 }
 
 export interface LambdaParameter {
@@ -361,6 +362,7 @@ type ExpressionKind =
   | { kind: 'as'; row: number; isSafe: boolean; operand: Expression; type: TypeRef }
   /** Only a callee keeps its parentheses, as `(f)()` invokes the value `f` rather than calling a function `f`. */
   | { kind: 'parenthesized'; row: number; expression: Expression }
+  | { kind: 'spreadSnapshot'; row: number; expression: Expression }
   | { kind: 'if'; row: number; condition: Expression; thenBranch: Block; elseBranch: Block | undefined }
   | {
       kind: 'when';

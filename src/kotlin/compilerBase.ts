@@ -52,6 +52,7 @@ export interface Compiled {
   referenceArguments?: ReferenceArgumentBinding;
   inlineArgument?: VariableSymbol;
   callArgumentTypes?: readonly KType[];
+  callSpreadArguments?: readonly number[];
   functionInvocation?: {
     capture: Eval;
     invoke: (frame: Frame, target: Value) => Value;

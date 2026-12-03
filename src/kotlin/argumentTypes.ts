@@ -151,6 +151,7 @@ export interface ArgumentEvaluation {
   expectedType: KType;
   eval: Eval;
   isSpread: boolean;
+  preparedSpread?: true;
   referenceCall?: ReferenceCall;
 }
 
@@ -170,11 +171,11 @@ export function argumentEvaluator(
   const varargArray = varargIndex === -1 ? undefined : varargArrayFactory(symbol.params[varargIndex].type);
   const varargArguments = evaluations.filter(({ paramIndex }) => paramIndex === varargIndex);
   const forwardsOneArray = varargArguments.length === 1 && varargArguments[0].isSpread;
-  const referenceCall = forwardsOneArray ? varargArguments[0].referenceCall : undefined;
+  const entireArray = forwardsOneArray ? varargArguments[0] : undefined;
   return (frame) => {
     const values: Value[] = Array.from({ length: paramCount }, () => MISSING);
     const varargs: Value[] = [];
-    const forwardsArray = referenceCall?.forwardsVarargArray === true;
+    const forwardsArray = entireArray?.preparedSpread || entireArray?.referenceCall?.forwardsVarargArray === true;
     let singleSpread: KObject | undefined;
     const { temporaries } = frame;
     const mark = temporaries.length;

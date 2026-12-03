@@ -10419,6 +10419,20 @@ fun main() {
   }
 );
 
+test.each(['*values', 'values = values'])(
+  'copies Kotlin spread elements before a later argument suspends (%s)',
+  (spread) => {
+    const source = `suspend fun change(values: IntArray): Int { values[0] = 9; return 0 }
+fun consume(vararg values: Int, ignored: Int) { println(values[0]) }
+suspend fun main() {
+    val values = intArrayOf(1)
+    consume(${spread}, ignored = change(values))
+    println(values[0])
+}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n9\n' });
+  }
+);
+
 test('passes the original vararg array through genuine Kotlin callable references', () => {
   const source = `fun update(vararg values: Int) { values[0] *= 2 }
 fun withDefault(vararg values: Int, extra: Int = 5) { values[0] += extra }

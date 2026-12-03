@@ -932,7 +932,6 @@ export abstract class SuspendCompiler extends LocalCompiler {
    * kotlinc's order: a part before one that suspends, which may have effects or read what the suspend call changes,
    * runs into a variable first as well.
    */
-  // code-gauge-allow functionCognitiveComplexity -- one case per kind of expression whose parts may suspend.
   // code-gauge-allow functionNcss -- one case per kind of expression whose parts may suspend.
   private hoistParts(
     scope: Scope,
@@ -943,24 +942,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
   ): Expression {
     const hold = (part: Expression, type?: KType): Expression => this.holdSuspendPart(part, before, type);
     const hoist = (part: Expression, type?: KType): Expression => this.hoistSuspendingPart(scope, part, before, type);
-    const inOrder = (
-      parts: Expression[],
-      types?: readonly (KType | undefined)[],
-      afterReceiver?: () => void
-    ): Expression[] => this.hoistPartsInOrder(scope, parts, before, types, afterReceiver);
+    const inOrder = (parts: Expression[]): Expression[] => this.hoistPartsInOrder(scope, parts, before);
     switch (expression.kind) {
       case 'call': {
-        const operand = this.callOperand(scope, expression.callee);
-        const types = this.callArgumentTypes(scope, expression, expected);
-        const afterReceiver =
-          operand && preparation
-            ? () => {
-                preparation.receiverSteps = before.length;
-              }
-            : undefined;
-        return withCallParts(expression, operand, (parts) =>
-          inOrder(parts, operand ? [undefined, ...types] : types, afterReceiver)
-        );
+        return this.hoistCallParts(scope, expression, before, expected, preparation);
       }
       case 'member': {
         return { ...expression, receiver: hoist(expression.receiver) };
@@ -1015,23 +1000,66 @@ export abstract class SuspendCompiler extends LocalCompiler {
     }
   }
 
+  private hoistCallParts(
+    scope: Scope,
+    expression: Extract<Expression, { kind: 'call' }>,
+    before: Statement[],
+    expected: KType | undefined,
+    preparation: { receiverSteps: number } | undefined
+  ): Expression {
+    const operand = this.callOperand(scope, expression.callee);
+    const offset = Number(operand !== undefined);
+    const { callArgumentTypes: types = [], callSpreadArguments: spreads = [] } = this.callArgumentInfo(
+      scope,
+      expression,
+      expected
+    );
+    const afterReceiver =
+      operand && preparation
+        ? () => {
+            preparation.receiverSteps = before.length;
+          }
+        : undefined;
+    let snapshots: ReadonlySet<number> = new Set();
+    const call = withCallParts(expression, operand, (parts) => {
+      if (spreads.length > 0) {
+        const last = parts.findLastIndex((part) => this.mayYield(scope, part));
+        snapshots = new Set(spreads.map((index) => index + offset).filter((index) => index < last));
+      }
+      return this.hoistPartsInOrder(scope, parts, before, {
+        types: operand ? [undefined, ...types] : types,
+        afterReceiver,
+        snapshots,
+      });
+    });
+    if (snapshots.size === 0) return call;
+    const args = call.args.map((argument, index) =>
+      snapshots.has(index + offset) ? { ...argument, preparedSpread: true as const } : argument
+    );
+    return { ...call, args };
+  }
+
   private hoistPartsInOrder(
     scope: Scope,
     parts: Expression[],
     before: Statement[],
-    types?: readonly (KType | undefined)[],
-    afterReceiver?: () => void
+    preparation?: { types: readonly (KType | undefined)[]; afterReceiver?: () => void; snapshots: ReadonlySet<number> }
   ): Expression[] {
     const holdIfRead = (part: Expression, type?: KType): Expression =>
       readsState(part) ? this.holdSuspendPart(part, before, type) : part;
     const last = parts.findLastIndex((part) => this.mayYield(scope, part));
     return parts.map((part, index) => {
       if (index > last) return part;
+      const type = preparation?.types[index];
+      if (preparation?.snapshots.has(index)) {
+        const expression = this.hoistSuspendingPart(scope, part, before, type);
+        return this.holdSuspendPart({ kind: 'spreadSnapshot', row: part.row, expression }, before, type);
+      }
       const prepared =
         index < last && !this.mayYield(scope, part)
-          ? this.holdEarlyPart(scope, part, holdIfRead, types?.[index])
-          : this.hoistSuspendingPart(scope, part, before, types?.[index]);
-      if (index === 0) afterReceiver?.();
+          ? this.holdEarlyPart(scope, part, holdIfRead, type)
+          : this.hoistSuspendingPart(scope, part, before, type);
+      if (index === 0) preparation?.afterReceiver?.();
       return prepared;
     });
   }
@@ -1056,17 +1084,17 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return { kind: 'name', row: part.row, name };
   }
 
-  private callArgumentTypes(
+  private callArgumentInfo(
     scope: Scope,
     expression: Extract<Expression, { kind: 'call' }>,
     expected: KType | undefined
-  ): readonly KType[] {
-    if (!scope.context || !this.mayYield(scope, expression.args)) return [];
-    let types: readonly KType[] = [];
+  ): Pick<Compiled, 'callArgumentTypes' | 'callSpreadArguments'> {
+    if (!scope.context || !this.mayYield(scope, expression.args)) return {};
+    let arguments_: Pick<Compiled, 'callArgumentTypes' | 'callSpreadArguments'> = {};
     this.probeApplicability(scope.context, (probe) => {
-      types = this.compileExpression(scope, probe, expression, expected).callArgumentTypes ?? [];
+      arguments_ = this.compileExpression(scope, probe, expression, expected);
     });
-    return types;
+    return arguments_;
   }
 
   private holdEarlyPart(
@@ -1339,7 +1367,7 @@ function withCallParts(
   call: Extract<Expression, { kind: 'call' }>,
   operand: Expression | undefined,
   inOrder: (parts: Expression[]) => Expression[]
-): Expression {
+): Extract<Expression, { kind: 'call' }> {
   const { callee } = call;
   const lambda = call.trailingLambda ? [call.trailingLambda] : [];
   const parts = inOrder([...(operand ? [operand] : []), ...call.args.map((argument) => argument.value), ...lambda]);

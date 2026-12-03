@@ -86,6 +86,7 @@ export interface ArgumentSyntax {
   value: Expression;
   /** Whether the argument is `*array`, which passes the array's elements to a `vararg` parameter. */
   isSpread?: boolean;
+  preparedSpread?: true;
   referenceCall?: ReferenceCall;
 }
 
@@ -146,6 +147,7 @@ export interface ResolvedCall {
   /** The compiled arguments in the order they are written. */
   compiledArgs: (Compiled | undefined)[];
   argumentTypes: KType[];
+  spreadArguments: number[];
   referenceArguments?: ReferenceArgumentBinding;
   /** The argument of the first parameter, whose smart casts the library's contracts, as `require`'s, carry on. */
   firstParameterArg: Compiled | undefined;
@@ -1697,6 +1699,7 @@ export abstract class CallCompiler extends CompilerCore {
       ),
       compiledArgs,
       argumentTypes,
+      spreadArguments: evaluations.flatMap((argument) => (argument.isSpread ? [argument.index] : [])),
       referenceArguments: attempt.referenceArguments && referenceBindingOf(attempt, args, argumentTypes),
       firstParameterArg: compiledArgs[attempt.mapping[0]?.[0] ?? -1],
       receiverRepr: receiverRepr(symbol),
@@ -1889,6 +1892,7 @@ export abstract class CallCompiler extends CompilerCore {
             eval: compiled.eval,
             isSpread,
             expectedType: arrayType,
+            preparedSpread: args[index].preparedSpread,
             referenceCall: args[index].referenceCall,
           };
         }

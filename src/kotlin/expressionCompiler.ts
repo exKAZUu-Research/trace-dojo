@@ -46,6 +46,7 @@ import { mostSpecificProperties } from './inheritedMembers';
 import { invokeFunctionValue, lambdaValue } from './lambdaValue';
 import { isKnownLibraryPackage, unavailableLibraryMember, unavailableQualifiedLibraryMember } from './libraryApi';
 import { literalFits } from './literals';
+import { cloneArray } from './natives/arrays';
 import { floatRangeBounds } from './rangeBounds';
 import { type Frame, KotlinThrow, LoopSignal, ReturnSignal, SuspendCall, UNASSIGNED } from './runtime';
 import {
@@ -309,6 +310,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     use: ExpressionUse
   ): Compiled {
     switch (expression.kind) {
+      case 'spreadSnapshot': {
+        const operand = this.compileExpression(scope, context, expression.expression, expected);
+        return { type: operand.type, repr: 'ref', eval: (frame) => cloneArray(frame, operand.eval(frame)) };
+      }
       case 'integer': {
         return this.compileInteger(expression, expected);
       }
@@ -1236,6 +1241,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       name: argument.name,
       value: argument.value,
       isSpread: argument.isSpread,
+      preparedSpread: argument.preparedSpread,
       referenceCall: expression.referenceCall,
     }));
     if (expression.referenceCall?.typed) this.referenceCalls.set(args, expression.referenceCall);
@@ -1766,6 +1772,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       calledFunction: symbol,
       referenceArguments: call.referenceArguments,
       callArgumentTypes: call.argumentTypes,
+      callSpreadArguments: call.spreadArguments,
       isCreation:
         call.candidate.kind === 'constructor' ||
         symbol.isConstructor ||
