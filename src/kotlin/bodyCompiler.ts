@@ -228,7 +228,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const deferOptIns = this.optInChecksDeferred && local?.context.isProbe === true;
     const optIns = [...this.classOptIns(entry.cls?.symbol), ...entry.symbol.optIns, ...(local?.optIns ?? [])];
     try {
-      return this.withOptInChecksDeferred(deferOptIns, () => this.withOptInScope(optIns, compile));
+      return this.withOptInChecksDeferred(deferOptIns, () => this.withOptInScope(optIns, compile, entry.scope.parent));
     } catch (error) {
       entry.state = 'pending';
       throw error;
@@ -564,7 +564,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   }
 
   private withAccessorOptIns<T>(entry: PropertyEntry, kind: 'get' | 'set', compile: () => T): T {
-    return this.withOptIns(this.optInsOf(entry.scope, this.accessorAnnotations(entry.decl, kind)), compile);
+    return this.withOptIns(
+      this.optInsOf(entry.scope, this.accessorAnnotations(entry.decl, kind)),
+      compile,
+      entry.scope
+    );
   }
 
   private preparePropertyInitializer(entry: PropertyEntry, initializer: Expression): void {
@@ -978,7 +982,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   // Classes' initializers.
 
   private compileClassInitializer(entry: ClassEntry): void {
-    this.withOptIns(this.classOptIns(entry.symbol), () => this.compileClassInitializerOpted(entry));
+    this.withOptIns(this.classOptIns(entry.symbol), () => this.compileClassInitializerOpted(entry), entry.scope);
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.

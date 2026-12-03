@@ -99,3 +99,44 @@ export function identifierName(node: Node): string {
   const { text } = node;
   return text.startsWith('`') ? text.slice(1, -1) : text;
 }
+
+const HARD_KEYWORDS = new Set([
+  'as',
+  'break',
+  'class',
+  'continue',
+  'do',
+  'else',
+  'false',
+  'for',
+  'fun',
+  'if',
+  'in',
+  'interface',
+  'is',
+  'null',
+  'object',
+  'package',
+  'return',
+  'super',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typealias',
+  'typeof',
+  'val',
+  'var',
+  'when',
+  'while',
+]);
+
+export function sourceIdentifierPath(path: string[]): string {
+  return path.map(sourceIdentifier).join('.');
+}
+
+function sourceIdentifier(name: string): string {
+  return /^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(name) && !/^_+$/.test(name) && !HARD_KEYWORDS.has(name)
+    ? name
+    : `\`${name}\``;
+}

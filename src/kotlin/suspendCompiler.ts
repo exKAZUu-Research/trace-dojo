@@ -401,8 +401,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.withSuspendStep(traceRow, value.isCall === true || value.isCreation === true, value.gen, true);
       }
       case 'property': {
-        return this.withOptIns(this.optInsOf(scope, statement.modifiers.annotations), () =>
-          this.compileSuspendProperty(scope, context, statement)
+        return this.withOptIns(
+          this.optInsOf(scope, statement.modifiers.annotations),
+          () => this.compileSuspendProperty(scope, context, statement),
+          scope
         );
       }
       case 'assignment': {

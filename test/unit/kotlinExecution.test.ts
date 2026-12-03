@@ -1757,8 +1757,11 @@ class Container`,
     },
   };
   const main = 'fun main() { println(greeting()) }';
+  const read = 'fun read() { println(greeting()) }';
+  const quietMain = 'fun main() { println("hi") }';
   const importGreeting = 'import `lesson plans`.greeting';
   const shadowedPackage = 'import `lesson plans`.Container as `lesson plans`';
+  const markerAlias = 'import `lesson plans`.`Outer API`.`when` as Risk';
   const sources = [
     { source: `${definitions}\n${main}`, input: undefined },
     {
@@ -1767,21 +1770,48 @@ class Container`,
     },
     { source: `${importGreeting}\n${main}`, input: escaped },
     {
-      source: `${importGreeting}\n${shadowedPackage}\nimport \`lesson plans\`.\`Outer API\`.\`when\` as Risk\n${main}`,
+      source: `${importGreeting}\n${shadowedPackage}\n${markerAlias}\n${main}`,
       input: escaped,
     },
     { source: `${importGreeting}\n${shadowedPackage}\n${main}`, input: escaped },
+    {
+      source: `${importGreeting}\n${shadowedPackage}\nclass Service { class OptInMarker; ${read} }\n${quietMain}`,
+      input: escaped,
+      site: read,
+    },
+    {
+      source: `${importGreeting}\n${markerAlias}\nclass Service { class \`lesson plans\`; class OptIn; ${read} }\n${quietMain}`,
+      input: escaped,
+      site: read,
+    },
+    {
+      source: `${importGreeting}\n${markerAlias}\nfun main() { class \`lesson plans\`; ${read}; println("hi") }`,
+      input: escaped,
+      site: read,
+    },
+    {
+      source: `${definitions}
+class Service {
+    class Outer
+    annotation class OptIn
+    class kotlin { annotation class OptIn }
+    ${read}
+}
+${quietMain}`,
+      input: undefined,
+      site: read,
+    },
   ];
-  for (const { source, input } of sources) {
+  for (const { source, input, site = main } of sources) {
     const result = executeProgram('kotlin', source, input);
     if (result.kind !== 'compileError') throw new Error('The marker must require opt-in');
     const message = result.diagnostics[0].message;
-    const suggestedImport = message.match(/(import .+?) を追加/)?.[1];
-    const suggestions = message.match(/@OptIn\(.+?::class\)|@(?:[\w.]+|`[^`]+`)+/g);
+    const suggestedImports = message.match(/(import .+?) を追加/)?.[1].split(' と ');
+    const suggestions = message.match(/@(?:[\w.]+|`[^`]+`)+\(.+?::class\)|@(?:[\w.]+|`[^`]+`)+/g);
     expect(suggestions).toHaveLength(2);
     for (const annotation of suggestions ?? []) {
-      const annotated = source.replace(main, `${annotation} ${main}`);
-      const complete = suggestedImport ? `${suggestedImport}\n${annotated}` : annotated;
+      const annotated = source.replace(site, `${annotation} ${site}`);
+      const complete = [...(suggestedImports ?? []), annotated].join('\n');
       expect(executeProgram('kotlin', complete, input)).toMatchObject({
         kind: 'executed',
         stdout: 'hi\n',

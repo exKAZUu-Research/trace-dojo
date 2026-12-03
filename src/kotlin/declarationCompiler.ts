@@ -594,8 +594,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.validateAnnotations(scope, decl.modifiers, annotationSite(['TYPEALIAS']));
         symbol.deprecation = this.deprecationLevel(scope, decl.modifiers);
         symbol.optInMarkers = this.optInMarkersOf(scope, decl.modifiers.annotations);
-        const expansion = this.withOptIns(this.optInsOf(scope, decl.modifiers.annotations), () =>
-          this.resolveTypeAliasExpansion(scope, decl.type, typeParameters)
+        const expansion = this.withOptIns(
+          this.optInsOf(scope, decl.modifiers.annotations),
+          () => this.resolveTypeAliasExpansion(scope, decl.type, typeParameters),
+          scope
         );
         return { typeParameters, expansion };
       } finally {
@@ -1020,12 +1022,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
    */
   private validateClassAnnotations(entry: ClassEntry): void {
     const { symbol } = entry;
-    this.withOptIns(this.classOptIns(symbol), () =>
-      this.validateAnnotations(
-        entry.scope,
-        entry.decl.modifiers,
-        annotationSite(symbol.isAnnotation ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS'])
-      )
+    this.withOptIns(
+      this.classOptIns(symbol),
+      () =>
+        this.validateAnnotations(
+          entry.scope,
+          entry.decl.modifiers,
+          annotationSite(symbol.isAnnotation ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS'])
+        ),
+      entry.scope
     );
   }
 
@@ -1034,7 +1039,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!entry.file.isLibrary) this.checkValueClassAnnotation(entry);
     symbol.optInMarkers = this.optInMarkersOf(entry.scope, entry.decl.modifiers.annotations);
     symbol.optIns = this.optInsOf(entry.scope, entry.decl.modifiers.annotations);
-    this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry));
+    this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry), entry.scope);
   }
 
   private checkValueClassAnnotation({ decl, scope, symbol }: ClassEntry): void {
@@ -1167,7 +1172,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private declareMembers(entry: ClassEntry): void {
-    this.withOptIns(this.classOptIns(entry.symbol), () => this.declareMembersOpted(entry));
+    this.withOptIns(this.classOptIns(entry.symbol), () => this.declareMembersOpted(entry), entry.scope);
   }
 
   private declareMembersOpted(entry: ClassEntry): void {
@@ -1555,8 +1560,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): FunctionEntry {
     const markers = this.optInMarkersOf(ownerScope, decl.modifiers.annotations);
     const optIns = this.optInsOf(ownerScope, decl.modifiers.annotations);
-    const entry = this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
-      this.declareFunctionOpted(decl, ownerScope, cls, file)
+    const entry = this.withOptIns(
+      [...this.classOptIns(cls?.symbol), ...optIns],
+      () => this.declareFunctionOpted(decl, ownerScope, cls, file),
+      ownerScope
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
@@ -1808,8 +1815,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const { annotations } = propertyModifiers(decl.modifiers);
     const markers = this.optInMarkersOf(ownerScope, annotations);
     const optIns = this.optInsOf(ownerScope, annotations);
-    const entry = this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
-      this.declarePropertyOpted(decl, ownerScope, cls, file)
+    const entry = this.withOptIns(
+      [...this.classOptIns(cls?.symbol), ...optIns],
+      () => this.declarePropertyOpted(decl, ownerScope, cls, file),
+      ownerScope
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
@@ -2318,8 +2327,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (owner.isLibrary) return;
     const markers = overridden.flatMap((base) => base.optInMarkers);
     if (markers.length === 0) return;
-    this.withOptIns([...this.classOptIns(owner), ...member.optIns], () =>
-      this.requireOptIn(markers, member.name, member.row)
+    this.withOptIns(
+      [...this.classOptIns(owner), ...member.optIns],
+      () => this.requireOptIn(markers, member.name, member.row),
+      this.entryOfClass.get(owner)?.scope
     );
   }
 

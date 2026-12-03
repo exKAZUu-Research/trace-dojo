@@ -270,8 +270,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
   protected readonly hoistedTypes = new WeakMap<Statement, KType>();
 
   private compileLocalProperty(scope: Scope, context: FunctionContext, statement: PropertyDecl): Exec {
-    return this.withOptIns(this.optInsOf(scope, statement.modifiers.annotations), () =>
-      this.compileLocalPropertyOpted(scope, context, statement)
+    return this.withOptIns(
+      this.optInsOf(scope, statement.modifiers.annotations),
+      () => this.compileLocalPropertyOpted(scope, context, statement),
+      scope
     );
   }
 
