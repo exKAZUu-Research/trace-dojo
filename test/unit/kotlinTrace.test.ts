@@ -693,6 +693,19 @@ fun main() {
   );
   const stored = traceProgram('kotlin', withStore, withStore);
   expect(stored.traceItems.find(({ vars }) => vars.count === 1)?.line).toBe(12);
+
+  const helper = 'suspend fun SequenceScope<Int>.emitAgain() {\n    yield(2)\n}\n';
+  const primary = program.replace(helper, '');
+  const acrossFiles = traceProgram('kotlin', primary, primary, { kotlinSources: { common: [], jvm: [helper] } });
+  expect(acrossFiles.stdout).toBe(trace.stdout);
+  expect(acrossFiles.traceItems.map(({ line, turtles }) => [line, turtles[0]?.y])).toEqual([
+    [0, undefined],
+    [1, 2],
+    [7, 2],
+    [8, 2],
+    [8, 3],
+    [10, 4],
+  ]);
 });
 
 test('shows the active elements of an overlapping sequence window in logical order', () => {

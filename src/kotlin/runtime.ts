@@ -139,7 +139,10 @@ export interface ExceptionFactory {
 }
 
 export class Runtime implements TracedRuntime<Frame> {
-  resumedTraceState: { mark: number; isCurrent: () => boolean } | undefined;
+  sequenceTrace:
+    | { recordedYield: boolean; resumed: { mark: number; isCurrent: () => boolean } | undefined }
+    | undefined;
+  steppingFrame: Frame | undefined;
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
   readonly budget = new ExecutionBudget();
@@ -199,6 +202,29 @@ export class Runtime implements TracedRuntime<Frame> {
     input?: ProgramInput
   ) {
     this.io = new ProgramIO(this.budget, input, 'jvm-utf8');
+  }
+
+  beginSequenceTrace(resuming: boolean): void {
+    const { recorder } = this.steps;
+    if (recorder) {
+      this.sequenceTrace = {
+        recordedYield: false,
+        resumed: resuming ? { mark: this.steps.statementMark(), isCurrent: recorder.captureState() } : undefined,
+      };
+    }
+  }
+
+  stepYield(frame: Frame, row: number, yielded: Value): void {
+    const { sequenceTrace } = this;
+    if (!sequenceTrace || sequenceTrace.recordedYield) return;
+    sequenceTrace.recordedYield = true;
+    const previous = this.steppingFrame;
+    this.steppingFrame = frame;
+    try {
+      this.withNativeRoots([yielded], () => this.steps.step(row));
+    } finally {
+      this.steppingFrame = previous;
+    }
   }
 
   withNativeRoots<T>(roots: (Value | readonly Value[])[], evaluate: () => T): T {

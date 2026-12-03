@@ -15,7 +15,6 @@ import { type FunctionEntry } from './declarationCompiler';
 import { instanceOf, returnRepr } from './dispatch';
 import { LocalCompiler } from './localCompiler';
 import {
-  currentUserFrame,
   type Frame,
   KotlinThrow,
   LoopSignal,
@@ -58,19 +57,12 @@ function* settle(frame: Frame, value: Value, traceRow: number | undefined): Susp
   const invocation = (value as unknown as SuspendCall).run(frame);
   if (traceRow === undefined) return yield* invocation;
   const { runtime } = frame;
-  const { steps } = runtime;
   let progress = invocation.next();
   try {
     while (!progress.done) {
       const yielded = progress.value;
-      const mark = steps.statementMark();
-      if (currentUserFrame(runtime.frames) === frame) {
-        runtime.withNativeRoots([yielded], () => steps.step(traceRow));
-      }
-      const recordedSuspension = steps.statementMark() !== mark;
+      runtime.stepYield(frame, traceRow, yielded);
       yield yielded;
-      if (recordedSuspension && steps.recorder)
-        runtime.resumedTraceState = { mark: steps.statementMark(), isCurrent: steps.recorder.captureState() };
       progress = invocation.next();
     }
     return progress.value;
@@ -487,12 +479,13 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return function* (frame) {
       const { runtime } = frame;
       runtime.spend();
-      const { steps, resumedTraceState } = runtime;
+      const { steps, sequenceTrace } = runtime;
       const mark = steps.statementMark();
       const result = yield* run(frame);
       if (traceRow !== undefined) {
-        const resumed = isExpressionStatement ? runtime.resumedTraceState : undefined;
-        const showedSuspension = resumed !== undefined && resumed !== resumedTraceState;
+        const resumed =
+          isExpressionStatement && runtime.sequenceTrace !== sequenceTrace ? runtime.sequenceTrace?.resumed : undefined;
+        const showedSuspension = resumed !== undefined;
         const showsState = showedSuspension && resumed.mark === steps.statementMark() ? resumed.isCurrent : undefined;
         steps.completeStatement(traceRow, onlyCalls || showedSuspension, mark, showsState);
       }

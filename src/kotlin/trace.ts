@@ -25,7 +25,7 @@ export function traceKotlinProgram(program: string, trace: TraceOptions, input?:
   const snapshotter = new Snapshotter(runtime, compiled);
   return recordTrace(runtime, {
     isAtomic: (frame) => frame.info.isAtomic,
-    currentFrame: currentUserFrame,
+    currentFrame: (frames) => runtime.steppingFrame ?? currentUserFrame(frames),
     variablesOf: (frame) => snapshotter.variablesOf(frame, true),
     run: (keepFinalVars) =>
       runProgram(runtime, compiled, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false).vars)),
