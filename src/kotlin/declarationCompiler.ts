@@ -1201,6 +1201,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     property.isVar = param.binding === 'var';
     this.applyMemberModifiers(property, param.modifiers, symbol);
     this.recordDeclarationAnnotations(property, entry.scope, param.modifiers);
+    property.optInMarkers = this.optInMarkersOf(entry.scope, param.modifiers.annotations);
+    property.optIns = this.optInsOf(entry.scope, param.modifiers.annotations);
     property.row = param.row;
     property.isLibrary = entry.file.isLibrary;
     this.checkPropertyVariance(property);
@@ -2153,6 +2155,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(member.row, `${member.name} は親の ${member.name} を上書きするので、override を付けてください。`);
     }
     for (const base of overridden) this.checkOverridable(member, base);
+    this.checkOverrideOptIns(symbol, member, overridden);
     member.overridden = overridden;
     member.root = overridden[0].root;
     // An override of an operator or infix function is one as well, as Kotlin inherits these modifiers.
@@ -2167,6 +2170,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     for (const base of overridden) symbol.vtable.set(base.root, member);
     symbol.vtable.set(member.root, member);
+  }
+
+  private checkOverrideOptIns(owner: ClassSymbol, member: MemberSymbol, overridden: MemberSymbol[]): void {
+    if (owner.isLibrary) return;
+    const markers = overridden.flatMap((base) => base.optInMarkers);
+    if (markers.length === 0) return;
+    this.withOptIns([...this.classOptIns(owner), ...member.optIns], () =>
+      this.requireOptIn(markers, member.name, member.row)
+    );
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each inherited parameter must agree on the default owner.

@@ -790,6 +790,26 @@ suspend fun main() {
   });
 });
 
+test('requires opt-in when Kotlin functions and properties override experimental members', () => {
+  const source = `@RequiresOptIn annotation class Experimental
+interface Library {
+    @Experimental fun process(): Int
+    @Experimental val count: Int
+}
+class Adapter : Library {
+    override fun process() = count
+    override val count = 42
+}
+fun main() { println(Adapter().process()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  const acknowledgedFunction = source.replace('override fun', '@OptIn(Experimental::class) override fun');
+  expect(executeProgram('kotlin', acknowledgedFunction)).toMatchObject({ kind: 'compileError' });
+  const acknowledgedClass = source.replace('class Adapter', '@OptIn(Experimental::class) class Adapter');
+  expect(executeProgram('kotlin', acknowledgedClass)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  const acknowledgedMembers = acknowledgedFunction.replace('override val', '@OptIn(Experimental::class) override val');
+  expect(executeProgram('kotlin', acknowledgedMembers)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+});
+
 test('honors a warning-level Kotlin opt-in marker through its scoped enum name', () => {
   const source = `@RequiresOptIn(level = RequiresOptIn.Level.WARNING) annotation class Experimental
 @Experimental fun greeting() = "hi"
