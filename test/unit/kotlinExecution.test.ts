@@ -1728,6 +1728,21 @@ fun main() {
   });
 });
 
+test('keeps Kotlin annotation overloads that accept the contextual array through a supertype', () => {
+  const declarations = `import kotlin.reflect.KClass
+annotation class Part(val numbers: LongArray, val kind: KClass<*>)
+fun Part(numbers: Any, kind: KClass<String>): Part = error("function")`;
+  for (const tag of [
+    'annotation class Tag(val part: Part = Part([1], String::class))',
+    'annotation class Tag(val part: Part)\n@Tag(Part(numbers = [1], kind = String::class))',
+  ]) {
+    expect(executeProgram('kotlin', `${declarations}\n${tag}\nfun main() {}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: 'Part の呼び出しが、どの関数のことか決められません。' }],
+    });
+  }
+});
+
 test('ranks Kotlin named varargs as packed arrays in annotation calls', () => {
   const source = `annotation class Part(val labels: Array<String>)
 fun Part(vararg labels: String): Part = Part(arrayOf("runtime"))

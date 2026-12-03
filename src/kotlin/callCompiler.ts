@@ -165,6 +165,11 @@ interface Attempt {
   hasMismatchedLambda?: boolean;
 }
 
+interface ApplicableAnnotationCall {
+  attempt: Attempt;
+  compiledArgs: (Compiled | undefined)[];
+}
+
 interface ProjectedReferenceSelection {
   candidate: Candidate;
   bindingKey: string;
@@ -586,25 +591,21 @@ export abstract class CallCompiler extends CompilerCore {
   ): { chosen: Attempt; compiledArgs: (Compiled | undefined)[] } | undefined {
     const { args, row, name, hasTrailingLambda } = call;
     for (const level of levels) {
-      const matches = level.flatMap((candidate) => {
-        const match = this.probeAnnotationArrayCall(scope, context, candidate, call, receiverOf(candidate), expected);
-        return match ? [match] : [];
-      });
-      if (matches.length === 0) continue;
-      const annotation = matches.find(
-        ({
-          attempt: {
-            candidate: { symbol },
-          },
-        }) => symbol.isConstructor && symbol.owner?.isAnnotation
+      const { matches, annotation, annotationArrayTypes } = this.probeAnnotationArrayLevel(
+        scope,
+        context,
+        level,
+        call,
+        receiverOf,
+        expected
       );
+      if (matches.length === 0) continue;
       const attempts = matches.map(({ attempt }) => attempt);
-      const fitting = annotation ? this.annotationArrayCandidates(args, annotation.compiledArgs, attempts) : attempts;
       const chosenAttempt =
-        call.checkingApplicability || fitting.length === 1
-          ? fitting[0]
+        call.checkingApplicability || attempts.length === 1
+          ? attempts[0]
           : this.mostSpecific(
-              fitting,
+              attempts,
               annotation?.compiledArgs ?? matches[0].compiledArgs,
               args,
               scope,
@@ -614,7 +615,7 @@ export abstract class CallCompiler extends CompilerCore {
             );
       const receiver = receiverOf(chosenAttempt.candidate);
       const chosen = this.startLoneAttempt(chosenAttempt.candidate, call, receiver, expected);
-      const compiledArgs = this.compileArguments(scope, context, args, [chosen], false);
+      const compiledArgs = this.compileArguments(scope, context, args, [chosen], false, annotationArrayTypes);
       if (this.isApplicable(chosen, args, compiledArgs, receiver)) return { chosen, compiledArgs };
       return this.reportInapplicable(
         [chosen.candidate],
@@ -630,6 +631,38 @@ export abstract class CallCompiler extends CompilerCore {
     return undefined;
   }
 
+  private probeAnnotationArrayLevel(
+    scope: Scope,
+    context: FunctionContext,
+    level: Candidate[],
+    call: CallSyntax,
+    receiverOf: (candidate: Candidate) => Compiled | undefined,
+    expected: KType | undefined
+  ): {
+    matches: ApplicableAnnotationCall[];
+    annotation: ApplicableAnnotationCall | undefined;
+    annotationArrayTypes: (KType | undefined)[] | undefined;
+  } {
+    const constructor = level.find(({ symbol }) => symbol.isConstructor && symbol.owner?.isAnnotation);
+    const annotation =
+      constructor &&
+      this.probeAnnotationArrayCall(scope, context, constructor, call, receiverOf(constructor), expected);
+    const annotationArrayTypes =
+      annotation &&
+      call.args.map(({ value }, index) =>
+        collectionLiteralOf(value) ? annotation.compiledArgs[index]?.type : undefined
+      );
+    const contextualCall = { ...call, annotationArrayTypes };
+    const matches = level.flatMap((candidate) => {
+      const match =
+        candidate === constructor
+          ? annotation
+          : this.probeAnnotationArrayCall(scope, context, candidate, contextualCall, receiverOf(candidate), expected);
+      return match ? [match] : [];
+    });
+    return { matches, annotation, annotationArrayTypes };
+  }
+
   private probeAnnotationArrayCall(
     scope: Scope,
     context: FunctionContext,
@@ -637,31 +670,14 @@ export abstract class CallCompiler extends CompilerCore {
     call: CallSyntax,
     receiver: Compiled | undefined,
     expected: KType | undefined
-  ): { attempt: Attempt; compiledArgs: (Compiled | undefined)[] } | undefined {
-    let match: { attempt: Attempt; compiledArgs: (Compiled | undefined)[] } | undefined;
+  ): ApplicableAnnotationCall | undefined {
+    let match: ApplicableAnnotationCall | undefined;
     this.probeApplicability(context, (probe) => {
       const attempt = this.startLoneAttempt(candidate, call, receiver, expected);
-      const compiledArgs = this.compileArguments(scope, probe, call.args, [attempt], false);
+      const compiledArgs = this.compileArguments(scope, probe, call.args, [attempt], false, call.annotationArrayTypes);
       if (this.isApplicable(attempt, call.args, compiledArgs, receiver)) match = { attempt, compiledArgs };
     });
     return match;
-  }
-
-  private annotationArrayCandidates(
-    args: ArgumentSyntax[],
-    compiledArgs: (Compiled | undefined)[],
-    attempts: Attempt[]
-  ): Attempt[] {
-    return attempts.filter((attempt) =>
-      this.withTemporaryInference(attempt, () =>
-        args.every((argument, index) => {
-          if (!collectionLiteralOf(argument.value)) return true;
-          const actual = compiledArgs[index];
-          const expected = this.mappedArgumentType(attempt, argument, index);
-          return actual !== undefined && expected !== undefined && this.acceptsArgument(actual, expected);
-        })
-      )
-    );
   }
 
   // code-gauge-allow functionParameterCount -- Overload selection needs the reference target, arguments, and lexical and function scopes.
@@ -849,7 +865,8 @@ export abstract class CallCompiler extends CompilerCore {
     context: FunctionContext,
     args: ArgumentSyntax[],
     attempts: Attempt[],
-    isOverloaded: boolean
+    isOverloaded: boolean,
+    annotationArrayTypes?: (KType | undefined)[]
   ): (Compiled | undefined)[] {
     const compiledArgs: (Compiled | undefined)[] = [];
     let viable = attempts;
@@ -863,6 +880,7 @@ export abstract class CallCompiler extends CompilerCore {
       const annotationAttempt =
         context.isAnnotationValue && viable.length === 1 && collectionLiteralOf(argument.value) ? viable[0] : undefined;
       const expectedType =
+        annotationArrayTypes?.[index] ??
         (annotationAttempt && this.annotationLiteralType(annotationAttempt, argument, index)) ??
         expectedArgumentType(
           viable,
@@ -2404,6 +2422,7 @@ export { KObject };
 /** The parts of a call that resolving it reads. */
 interface CallSyntax {
   args: ArgumentSyntax[];
+  annotationArrayTypes?: (KType | undefined)[];
   hasTrailingLambda: boolean;
   explicitTypeArgs: KType[];
   row: number;
