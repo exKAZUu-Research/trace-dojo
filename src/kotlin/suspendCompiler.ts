@@ -4,6 +4,7 @@ import { restartTailCall } from './bodyCompiler';
 import {
   type Compiled,
   convertRepr,
+  type ExpressionUse,
   Flow,
   FunctionContext,
   Handoff,
@@ -35,7 +36,7 @@ import {
   whenAsIf,
 } from './suspendRewrites';
 import type { ClassSymbol, FunctionSymbol, VariableSymbol } from './symbols';
-import { commonSupertype, lambdaResultHint } from './typeRelations';
+import { acceptsInferredUnit, commonSupertype, lambdaResultHint } from './typeRelations';
 import { type FunctionType, hasOpenVariables, isNonNullClass, isNothing, type KType, NOTHING, resolved } from './types';
 import { KObject, UNIT, type Value } from './values';
 
@@ -275,7 +276,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
       };
     }
     const before = this.compileSuspendStatements(scope, context, statements.slice(0, -1), 'shared');
-    const value = this.compileSuspendValue(scope, context, last.expression, returnsUnit ? undefined : hint);
+    const use = acceptsInferredUnit(this.unitType, result.expected ?? hint) ? 'inferUnit' : false;
+    const value = this.compileSuspendValue(scope, context, last.expression, returnsUnit ? undefined : hint, use);
     const resultType = returnsUnit
       ? this.unitType
       : returned.length === 0
@@ -392,7 +394,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     this.checkLoopAnnotations(scope, statement);
     switch (statement.kind) {
       case 'expressionStatement': {
-        const value = this.compileSuspendValue(scope, context, statement.expression, undefined, false);
+        const value = this.compileSuspendValue(scope, context, statement.expression, undefined, true);
         // A statement whose value never comes, as a call of an inline function whose lambda returns, ends the code.
         if (isNothing(resolved(value.type))) this.flow.isDead = true;
         const traceRow = this.recordsStepOf(statement.expression) ? statement.row : undefined;
@@ -651,10 +653,6 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return { gen, whenTrue: this.flow.copy(), whenFalse: this.flow.copy() };
   }
 
-  /**
-   * An expression's value, which a suspend call that is the expression, or the result of its branches, may give. An
-   * expression whose value is not used (`asValue` false) runs its branches as statements.
-   */
   // code-gauge-allow functionCognitiveComplexity -- one case per kind of expression that suspends in its own way.
   // code-gauge-allow functionNcss -- one case per kind of expression that suspends in its own way.
   private compileSuspendValue(
@@ -662,20 +660,20 @@ export abstract class SuspendCompiler extends LocalCompiler {
     context: FunctionContext,
     expression: Expression,
     expected: KType | undefined,
-    asValue = true
+    use: ExpressionUse = false
   ): SuspendValue {
     if (expression.annotations?.length) {
       return this.withExpressionAnnotations(scope, expression.annotations, () =>
-        this.compileSuspendValue(scope, context, { ...expression, annotations: undefined }, expected, asValue)
+        this.compileSuspendValue(scope, context, { ...expression, annotations: undefined }, expected, use)
       );
     }
     switch (expression.kind) {
       case 'parenthesized': {
-        return this.compileSuspendValue(scope, context, expression.expression, expected, asValue);
+        return this.compileSuspendValue(scope, context, expression.expression, expected, use);
       }
       case 'call': {
         if (this.isYieldingSafeCall(scope, expression))
-          return this.compileSuspendValue(scope, context, safeCallAsIf(expression), expected, asValue);
+          return this.compileSuspendValue(scope, context, safeCallAsIf(expression), expected, use);
         return this.compileHoisted(scope, context, expression, expected);
       }
       case 'binary': {
@@ -684,7 +682,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.compileHoisted(scope, context, expression, expected);
       }
       case 'if': {
-        if (asValue && expression.elseBranch) return this.compileBranchValue(scope, context, expression, expected);
+        if (use !== true) return this.compileBranchValue(scope, context, expression, expected, use);
         const condition = this.compileSuspendCondition(scope, context, expression.condition);
         this.flow = condition.whenTrue;
         const thenBranch = this.compileSuspendBlock(scope, context, expression.thenBranch);
@@ -704,7 +702,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         };
       }
       case 'when': {
-        if (asValue) return this.compileBranchValue(scope, context, expression, expected);
+        if (use !== true) return this.compileBranchValue(scope, context, expression, expected, use);
         const error = this.probeApplicability(
           context,
           (probe) => this.compileForEffect(scope, probe, expression),
@@ -718,7 +716,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         };
       }
       case 'try': {
-        if (asValue) return this.compileBranchValue(scope, context, expression, expected);
+        if (use !== true) return this.compileBranchValue(scope, context, expression, expected, use);
         return this.compileSuspendTry(scope, context, expression);
       }
       case 'return': {
@@ -738,18 +736,21 @@ export abstract class SuspendCompiler extends LocalCompiler {
     scope: Scope,
     context: FunctionContext,
     expression: Expression,
-    expected: KType | undefined
+    expected: KType | undefined,
+    use: Exclude<ExpressionUse, true> = false
   ): SuspendValue {
-    let type: KType = this.unitType;
-    // The expression's type, and the errors kotlinc reports for it, such as a `when` that covers too little.
+    let compiled: Compiled | undefined;
     const error = this.probeApplicability(
       context,
       (probe) => {
-        type = this.compileExpression(scope, probe, expression, expected).type;
+        compiled = this.compileAny(scope, probe, expression, expected, use);
       },
       true
     );
     if (error) throw error;
+    if (!compiled) throw new Error('A branch probe must produce a compiled expression');
+    if (compiled.inferredUnit) return this.compileSuspendValue(scope, context, expression, undefined, true);
+    const { type } = compiled;
     const firstSlot = context.info.slotCount;
     const holderScope = new Scope(scope, context);
     const name = hiddenName('value');

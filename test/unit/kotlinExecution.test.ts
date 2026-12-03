@@ -107,6 +107,28 @@ suspend fun main() { println(C("ok").get()) }`;
   }
 });
 
+test('requires else when a Kotlin suspend if must supply a value', () => {
+  const header = 'suspend fun ready() = true\n';
+  for (const source of [
+    'suspend fun main() { val value = if (ready()) 1; println(value) }',
+    'suspend fun value(): Unit = if (ready()) println("called")\nsuspend fun main() { value() }',
+  ]) {
+    expect(executeProgram('kotlin', header + source)).toMatchObject({ kind: 'compileError' });
+  }
+  const allowed = `${header}suspend fun main() {
+    if (ready()) println("statement")
+    val typed: suspend () -> Unit = { if (ready()) println("typed") }
+    typed()
+    val inferred = run { if (ready()) println("inferred") }
+    println(inferred == Unit)
+    println(if (ready()) 1 else 2)
+}`;
+  expect(executeProgram('kotlin', allowed)).toMatchObject({
+    kind: 'executed',
+    stdout: 'statement\ntyped\ninferred\ntrue\n1\n',
+  });
+});
+
 test('requires a declared result type for direct Kotlin suspend expression-body returns', () => {
   const source = `suspend fun value() = 3
 suspend fun result() = if (true) return value() else 2
