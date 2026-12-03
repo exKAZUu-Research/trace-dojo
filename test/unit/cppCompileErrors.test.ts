@@ -2145,15 +2145,16 @@ test.each(['#if __has_include(<optional>\n#endif', '#if __has_include\n#endif'])
   }
 );
 
-test.each(['#if __cpp_lib_ranges >= 201911L\n#endif', '#ifdef __cpp_lib_format\n#endif'])(
-  'rejects a library feature-test macro, whose value the interpreter does not know: %s',
-  (directive) => {
-    expect(executeProgram('cpp', `${directive}\nint main() {}`)).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません。') }],
-    });
-  }
-);
+test.each([
+  '#if __cpp_lib_ranges >= 201911L\n#endif',
+  '#ifdef __cpp_lib_format\n#endif',
+  '#if defined(__SIZEOF_INT128__)\n#endif',
+])('rejects a predefined macro whose value the interpreter does not know: %s', (directive) => {
+  expect(executeProgram('cpp', `${directive}\nint main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません。') }],
+  });
+});
 
 test('rejects a library literal suffix without a using-directive that makes it visible', () => {
   expect(executeProgram('cpp', '#include <string>\nint main() { auto s = "abc"s; }')).toMatchObject({

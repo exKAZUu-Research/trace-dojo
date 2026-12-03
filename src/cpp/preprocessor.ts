@@ -71,11 +71,14 @@ const PUNCTUATORS = [
 /** The macros clang++ defines before a program's first line (`-std=c++20` on arm64 macOS). */
 const PREDEFINED_MACROS: Record<string, string> = {
   __cplusplus: '202002L',
+  __STDC__: '1',
   __STDC_HOSTED__: '1',
+  __STRICT_ANSI__: '1',
   __clang__: '1',
   __clang_major__: '21',
   __GNUC__: '4',
   __GNUC_MINOR__: '2',
+  __GNUG__: '4',
   __APPLE__: '1',
   __MACH__: '1',
   __aarch64__: '1',
@@ -96,8 +99,26 @@ const PREDEFINED = new RegExp(
   `\\b(?:${[...Object.keys(PREDEFINED_MACROS), ...DYNAMIC_MACROS, '_Pragma'].join('|')})\\b`
 );
 
-/** The names of the feature-test macros and the `__has_` operators that clang++ defines, which are left out. */
-const UNKNOWN_PREDEFINED = /^__(?:cpp_\w+|has_\w+)$/;
+/**
+ * The names of the macros and the `__has_` operators clang++ may predefine that {@link PREDEFINED_MACROS} leaves out:
+ * the feature-test macros and the names of the `__NAME__` form but {@link OTHER_PLATFORM_MACROS}.
+ */
+const UNKNOWN_PREDEFINED = /^__(?:cpp_\w+|has_\w+|\w+__)$/;
+
+/** The names identifying other platforms that portable programs test, which clang++ leaves undefined on arm64 macOS. */
+const OTHER_PLATFORM_MACROS = new Set([
+  '__linux__',
+  '__gnu_linux__',
+  '__unix__',
+  '__ANDROID__',
+  '__FreeBSD__',
+  '__CYGWIN__',
+  '__MINGW32__',
+  '__MINGW64__',
+  '__EMSCRIPTEN__',
+  '__x86_64__',
+  '__i386__',
+]);
 
 /** The name a program's file has, which `__FILE__` gives. */
 const FILE_NAME = 'main.cpp';
@@ -119,12 +140,17 @@ class Preprocessor {
   private readonly errors: SourceDiagnostic[] = [];
   private lineOffset = 0;
   private row = 0;
+  /** The names the program's `#define` directives define, which are no predefined macros of clang++. */
+  private programMacros = new Set<string>();
 
   constructor() {
     for (const [name, value] of Object.entries(PREDEFINED_MACROS)) this.macros.set(name, { body: tokenize(value) });
   }
 
   run(source: string): string {
+    this.programMacros = new Set(
+      Array.from(source.matchAll(/^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)/gm), ([, name]) => name)
+    );
     const lines = logicalLines(source);
     const output: string[] = [];
     const conditionals: Conditional[] = [];
@@ -297,7 +323,7 @@ class Preprocessor {
     const expanded = this.expand(tokens).map((token): Token => {
       if (token.kind !== 'identifier') return token;
       // The compiler, not the preprocessor, knows the values of the macros the headers define.
-      if (isLibcHeaderMacro(token.text, this.headers) || UNKNOWN_PREDEFINED.test(token.text))
+      if (isLibcHeaderMacro(token.text, this.headers) || this.isUnknownPredefined(token.text))
         return unsupported(this.row, `#${kind} の条件での ${token.text} の値`);
       // The names left after expansion are 0, but for C++'s `true` (C++20 [cpp.cond]p12).
       return { ...token, kind: 'number', text: token.text === 'true' ? '1' : '0' };
@@ -313,8 +339,12 @@ class Preprocessor {
 
   private isDefined(name: string): boolean {
     if (this.macros.has(name) || isDynamic(name) || isLibcHeaderMacro(name, this.headers)) return true;
-    if (UNKNOWN_PREDEFINED.test(name)) return unsupported(this.row, `${name} が定義されているかの判定`);
+    if (this.isUnknownPredefined(name)) return unsupported(this.row, `${name} が定義されているかの判定`);
     return false;
+  }
+
+  private isUnknownPredefined(name: string): boolean {
+    return UNKNOWN_PREDEFINED.test(name) && !OTHER_PLATFORM_MACROS.has(name) && !this.programMacros.has(name);
   }
 
   /** Replaces `defined X` and `defined(X)` with 1 or 0, before macros expand. */

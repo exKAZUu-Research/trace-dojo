@@ -61,6 +61,9 @@ int main() {
 #ifdef __APPLE__
   std::cout << "apple " << __APPLE__ << "\n";
 #endif
+#if defined(__GNUG__) && __STDC__ && !defined(__linux__)
+  std::cout << "gnu c++\n";
+#endif
   std::cout << traced(4) << ' ' << __func__ << "\n";
 #if /* open close */ 1
   std::cout << SPLIT << SPLIT_ADD(1, 2) << ' ' << __LINE__ << "\n";
