@@ -393,6 +393,28 @@ test('counts leading zeros in integer batches within the Kotlin execution budget
   });
 });
 
+test('releases discarded components of consumed Kotlin sequence windows', () => {
+  const source = `fun main() {
+    val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()
+    println(windows.hasNext())
+    println(windows.next())
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(windows.next())
+}`;
+  for (const operation of ['windowed(2).map', 'windowed(2)']) {
+    const counted = source.replace('OPERATION', `${operation} { print("count "); it.size }`);
+    expect(executeProgram('kotlin', counted)).toMatchObject({
+      kind: 'executed',
+      stdout: 'true\ncount 2\ntrue\ncount 2\n',
+    });
+  }
+  const overlapping = source
+    .replace('OPERATION', 'windowed(2) { it.size }')
+    .replace('yield(Turtle(0, 1)); yield(Turtle(2, 0))', 'yield(Turtle(2, 0)); yield(Turtle(0, 1))');
+  expect(executeProgram('kotlin', overlapping)).toMatchObject({ kind: 'executed', stdout: 'true\n2\nfalse\n2\n' });
+});
+
 test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
   const source = `fun main() {
     val once = listOf(1, 2, 3).iterator().asSequence()

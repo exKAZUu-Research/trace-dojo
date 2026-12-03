@@ -342,27 +342,42 @@ fun <T> Sequence<T>.chunked(size: Int): Sequence<List<T>> = windowed(size, size,
 fun <T, R> Sequence<T>.chunked(size: Int, transform: (List<T>) -> R): Sequence<R> = windowed(size, size, true, transform)
 
 fun <T> Sequence<T>.windowed(size: Int, step: Int = 1, partialWindows: Boolean = false): Sequence<List<T>> =
-    windowedBuffers(size, step, partialWindows, reuseBuffer = false)
+    windowedBuffers(size, step, partialWindows, reuseBuffer = false) { it }
 
 fun <T, R> Sequence<T>.windowed(size: Int, step: Int = 1, partialWindows: Boolean = false, transform: (List<T>) -> R): Sequence<R> =
-    windowedBuffers(size, step, partialWindows, reuseBuffer = step < size).map(transform)
+    windowedBuffers(size, step, partialWindows, reuseBuffer = step < size, transform = transform)
 
-private fun <T> Sequence<T>.windowedBuffers(size: Int, step: Int, partialWindows: Boolean, reuseBuffer: Boolean): Sequence<List<T>> {
+private fun <T, R> Sequence<T>.windowedBuffers(
+    size: Int, step: Int, partialWindows: Boolean, reuseBuffer: Boolean, transform: (List<T>) -> R
+): Sequence<R> {
     checkWindowSizeStep(size, step)
     return Sequence {
         val source = iterator()
         val buffer = SequenceWindow<T>(size)
-        var advance = 0
-        StepIterator<List<T>> { emitter ->
-            val discard = minOf(advance, buffer.size)
+        var skip = 0
+        fun advanceWindow() {
+            val discard = minOf(step, buffer.size)
             buffer.discard(discard)
-            var skip = advance - discard
+            skip = step - discard
+        }
+        val windows = StepIterator<List<T>> { emitter ->
             while (skip > 0 && source.hasNext()) { source.next(); skip-- }
             while (buffer.size < size && source.hasNext()) buffer.add(source.next())
             if (buffer.size == size || (partialWindows && buffer.isNotEmpty())) {
                 emitter.emit(if (reuseBuffer) buffer else ArrayList(buffer))
-                advance = step
-            } else emitter.finish()
+                if (!reuseBuffer) advanceWindow()
+            } else {
+                buffer.discard(buffer.size)
+                emitter.finish()
+            }
+        }
+        object : Iterator<R> {
+            override fun hasNext(): Boolean = windows.hasNext()
+            override fun next(): R {
+                val window = windows.next()
+                try { return transform(window) }
+                finally { if (reuseBuffer) advanceWindow() }
+            }
         }
     }
 }
