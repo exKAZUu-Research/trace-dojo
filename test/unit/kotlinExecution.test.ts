@@ -11289,6 +11289,8 @@ test.each([
   ],
   ['[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class/],
   ['🙂[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 1\n🙂\[\n \^$/],
+  [String.raw`[🙂\\`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 3\n/],
+  [String.raw`[a-\\`, /^java\.util\.regex\.PatternSyntaxException: Illegal character range near index 4\n/],
   [String.raw`\\Q[🙂]\\E[`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 5\n/],
   [String.raw`\\Q12\\E[`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 5\n/],
   [

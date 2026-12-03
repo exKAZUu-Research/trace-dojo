@@ -756,9 +756,7 @@ class Translator {
     this.skipIgnoredComments();
     if (this.pattern[this.index] === ']' || this.rest().startsWith('&&'))
       return { source: this.classRange(start, start, false) + literal(0x2d) };
-    // A range that the pattern ends before its end character is illegal, as `[a-` is.
-    if (this.index >= this.pattern.length) this.fail('Illegal character range');
-    const end = this.classCharacter();
+    const end = this.classCharacter('Illegal character range');
     if (typeof end !== 'number' || end < start) this.fail('Illegal character range', this.index - 1);
     return { source: this.classRange(start, end, true) };
   }
@@ -789,14 +787,16 @@ class Translator {
   }
 
   /** The character at the cursor inside a class, or the translation of an escape that stands for a set. */
-  private classCharacter(): number | ClassSet {
-    const point = this.pattern.codePointAt(this.index) as number;
+  private classCharacter(incomplete = 'Unclosed character class'): number | ClassSet {
+    const point = this.pattern.codePointAt(this.index);
+    if (point === undefined) this.fail(incomplete);
     if (point !== 0x5c) {
       this.index += String.fromCodePoint(point).length;
       return point;
     }
     this.index++;
-    const char = this.pattern[this.index] as string;
+    const char = this.pattern[this.index];
+    if (char === undefined) this.fail(incomplete);
     if (ESCAPED_CLASSES[char] !== undefined || char === 'p' || char === 'P' || char === 'Q')
       return this.classEscape(true);
     this.index++;
