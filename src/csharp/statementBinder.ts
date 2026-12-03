@@ -3240,7 +3240,6 @@ function labelsOf(statements: Statement[]): Set<string> {
   return new Set(statements.flatMap((statement) => labeledChain(statement).map(({ label }) => label)));
 }
 
-/** The labeled statements a statement starts with, as `L: M: statement` declares both labels. */
 /** The using declaration that a statement is, under any labels. */
 function usingDeclarationIn(statement: Statement): Extract<Statement, { kind: 'localDeclaration' }> | undefined {
   const chain = labeledChain(statement);
@@ -3248,6 +3247,7 @@ function usingDeclarationIn(statement: Statement): Extract<Statement, { kind: 'l
   return inner.kind === 'localDeclaration' && inner.using ? inner : undefined;
 }
 
+/** The labeled statements a statement starts with, as `L: M: statement` declares both labels. */
 function labeledChain(statement: Statement): Extract<Statement, { kind: 'labeled' }>[] {
   const chain: Extract<Statement, { kind: 'labeled' }>[] = [];
   for (let current = statement; current.kind === 'labeled'; current = current.statement) chain.push(current);

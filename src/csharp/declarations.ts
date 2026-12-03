@@ -2981,7 +2981,6 @@ function derivesFromClass(type: TypeSymbol, base: TypeSymbol): boolean {
   return false;
 }
 
-/** The operators C# requires to be declared together. */
 /**
  * The kinds of declaration that may have each modifier that only some kinds may, apart from `file`, which a top-level
  * type alone may have and a nested one reports as CS9054.
@@ -3004,6 +3003,7 @@ function invalidModifiers(member: Exclude<MemberDeclaration, DestructorDeclarati
   return invalid;
 }
 
+/** The operators C# requires to be declared together. */
 const OPERATOR_PAIRS: Record<string, string> = {
   '==': '!=',
   '!=': '==',

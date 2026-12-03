@@ -695,11 +695,6 @@ const KEYWORD_NAMES: Partial<Record<SpecialType, string>> = {
   void: 'void',
 };
 
-/**
- * A type as Roslyn's diagnostics show it. With `qualified`, as its conversion errors do, a type outside the global
- * namespace carries its namespace, such as `System.Collections.Generic.List<int>`; `annotated` adds the `?` of a
- * nullable reference type, which Roslyn shows for the types that declarations write.
- */
 /** Whether a type is `dynamic`, which the library's hidden `__Dynamic` stands for. */
 export function isDynamicType(type: Type): boolean {
   return type.kind === 'named' && type.symbol.isLibrary && type.symbol.name === '__Dynamic';
@@ -721,6 +716,11 @@ export function pointeeOf(type: Type): Type | undefined {
   return type.kind === 'named' && isPointerType(type) ? type.args[0] : undefined;
 }
 
+/**
+ * A type as Roslyn's diagnostics show it. With `qualified`, as its conversion errors do, a type outside the global
+ * namespace carries its namespace, such as `System.Collections.Generic.List<int>`; `annotated` adds the `?` of a
+ * nullable reference type, which Roslyn shows for the types that declarations write.
+ */
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
 export function displayType(type: Type, qualified = false, annotated = false): string {

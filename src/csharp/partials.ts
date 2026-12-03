@@ -325,10 +325,6 @@ function parameterText(parameters: Parameter[]): string {
   return parameters.map((parameter) => typeNodeKey(parameter.type)).join(', ');
 }
 
-/**
- * A type as written, without positions, which tells two declarations' types apart where they cannot be resolved: a
- * keyword and its System type's name are one, as `int` and `System.Int32`.
- */
 /** A type parameter's constraints in one part, in an order of their own, which parts agree on when they are the same. */
 function constraintsKey(clauses: readonly ConstraintClause[], name: string): string {
   const constraints = clauses.find((clause) => clause.name === name)?.constraints ?? [];
@@ -338,6 +334,10 @@ function constraintsKey(clauses: readonly ConstraintClause[], name: string): str
     .join(', ');
 }
 
+/**
+ * A type as written, without positions, which tells two declarations' types apart where they cannot be resolved: a
+ * keyword and its System type's name are one, as `int` and `System.Int32`.
+ */
 export function typeNodeKey(node: TypeNode | undefined): string {
   if (!node) return '';
   switch (node.kind) {
