@@ -29,6 +29,7 @@ import type {
   VariableDeclaration,
 } from './ast';
 import {
+  DOC_PLACEMENT_ERROR,
   docTargetError,
   inlineDocError,
   isComment,
@@ -147,7 +148,7 @@ function checkDeclarationDoc(node: Node, parent: Node): void {
     if (message) fail(node, message);
     if (next && DOCUMENTED_TYPES.has(next.type)) return;
   } else if (parent.type === 'error_set_declaration' && next?.type === 'identifier') return;
-  fail(node, '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。');
+  fail(node, DOC_PLACEMENT_ERROR);
 }
 
 function atContainerStart(comment: Node, parent: Node): boolean {

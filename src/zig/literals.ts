@@ -41,6 +41,9 @@ export function inlineDocError(source: string, node: Node): string | undefined {
     : 'ドキュメントコメントは、コードと同じ行には書けません（行の先頭から書いてください）。';
 }
 
+export const DOC_PLACEMENT_ERROR =
+  '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。';
+
 export function docTargetError(keyword: string | undefined): string | undefined {
   if (keyword === 'test' || keyword === 'test_declaration')
     return '/// のドキュメントコメントは、test には付けられません。';
