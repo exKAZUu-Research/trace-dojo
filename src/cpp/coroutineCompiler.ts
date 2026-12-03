@@ -1024,7 +1024,9 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     else if (suspendType.kind === 'class' && this.isLibraryInstance(suspendType.cls, 'coroutine_handle'))
       return this.unsupported(row, 'std::coroutine_handle を返す await_suspend（対称転送）');
     else return this.error(row, 'await_suspend は void・bool・std::coroutine_handle のどれかを返してください。');
-    const awaitSuspend = this.fullExpression(suspendExpr.run as Eval<Value | Ptr>);
+    // Not a full-expression of its own: await_suspend may resume the coroutine, whose next statements retain their
+    // temporaries in the same frame, and its own temporaries belong to the statement that awaits.
+    const awaitSuspend = suspendExpr.run as Eval<Value | Ptr>;
     const suspension: Suspension = { awaitSuspend, result, isFinal };
     return function* (frame): Resumption {
       if (!ready(frame)) yield suspension;
