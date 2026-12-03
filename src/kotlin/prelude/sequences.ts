@@ -147,8 +147,12 @@ fun <T, R> Sequence<T>.map(transform: (T) -> R): Sequence<R> =
     Sequence { TransformingIterator(iterator(), transform) }
 
 fun <T, R> Sequence<T>.mapIndexed(transform: (index: Int, T) -> R): Sequence<R> = Sequence {
+    val source = iterator()
     var index = 0
-    TransformingIterator(iterator()) { element -> transform(index++, element) }
+    object : Iterator<R> {
+        override fun hasNext(): Boolean = source.hasNext()
+        override fun next(): R = transform(index++, source.next())
+    }
 }
 
 fun <T, R : Any> Sequence<T>.mapNotNull(transform: (T) -> R?): Sequence<R> = map(transform).filterNotNull()
@@ -176,11 +180,8 @@ private fun <T> Sequence<T>.filterWithFailureMode(failureMode: StepFailure, pred
 
 fun <T> Sequence<T>.filterNot(predicate: (T) -> Boolean): Sequence<T> = filter { !predicate(it) }
 
-// The index starts over at each iteration, as mapIndexed's does.
-fun <T> Sequence<T>.filterIndexed(predicate: (index: Int, T) -> Boolean): Sequence<T> = Sequence {
-    var index = 0
-    this@filterIndexed.filter { predicate(index++, it) }.iterator()
-}
+fun <T> Sequence<T>.filterIndexed(predicate: (index: Int, T) -> Boolean): Sequence<T> =
+    withIndex().filter { predicate(it.index, it.value) }.map { it.value }
 
 @Suppress("UNCHECKED_CAST")
 fun <T : Any> Sequence<T?>.filterNotNull(): Sequence<T> = filter { it != null } as Sequence<T>

@@ -657,6 +657,27 @@ test('keeps Kotlin sequence searches and running reductions lazy', () => {
   });
 });
 
+test('advances Kotlin sequence indices before an upstream read can fail', () => {
+  const source = `fun readings() = sequenceOf("bad", "10", "20").map { it.toInt() }
+fun recover(rows: Iterator<*>) {
+    try { rows.next() } catch (e: NumberFormatException) { println("bad") }
+    println(rows.next())
+}
+fun main() {
+    recover(readings().mapIndexed { index, value -> index.toString() + ":" + value }.iterator())
+    recover(readings().withIndex().map { it.index }.iterator())
+    recover(readings().mapIndexedNotNull { index, value -> value.takeIf { index == 1 } }.iterator())
+    val filtered = readings().filterIndexed { index, _ -> index == 1 }.iterator()
+    try { filtered.hasNext() } catch (e: NumberFormatException) { println("bad") }
+    println(filtered.hasNext())
+    println(filtered.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'bad\n1:10\nbad\n1\nbad\n10\nbad\ntrue\n10\n',
+  });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()
