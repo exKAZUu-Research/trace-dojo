@@ -92,15 +92,24 @@ fun <T> sequence(block: suspend SequenceScope<T>.() -> Unit): Sequence<T> = Sequ
 
 fun <T> sequenceOf(vararg elements: T): Sequence<T> = elements.asSequence()
 
-fun <T> emptySequence(): Sequence<T> = IteratorSequence { emptyList<T>().iterator() }
+fun <T> emptySequence(): Sequence<T> = EmptySequence
+
+private object EmptySequence : Sequence<Nothing> {
+    private val empty = emptyList<Nothing>().iterator()
+
+    override fun iterator(): Iterator<Nothing> = empty
+}
 
 fun <T> Iterable<T>.asSequence(): Sequence<T> = IteratorSequence { this.iterator() }
 
-fun <T> Array<out T>.asSequence(): Sequence<T> = IteratorSequence { this.iterator() }
+fun <T> Array<out T>.asSequence(): Sequence<T> =
+    if (size == 0) emptySequence() else IteratorSequence { this.iterator() }
 
-fun IntArray.asSequence(): Sequence<Int> = IteratorSequence { this.iterator() }
+fun IntArray.asSequence(): Sequence<Int> =
+    if (size == 0) emptySequence() else IteratorSequence { this.iterator() }
 
-fun CharSequence.asSequence(): Sequence<Char> = IteratorSequence { this.iterator() }
+fun CharSequence.asSequence(): Sequence<Char> =
+    if (this is String && length == 0) emptySequence() else IteratorSequence { this.iterator() }
 
 fun <K, V> Map<out K, V>.asSequence(): Sequence<Map.Entry<K, V>> = entries.asSequence()
 
@@ -182,7 +191,7 @@ inline fun <reified R> Sequence<*>.filterIsInstance(): Sequence<R> = filter { it
 
 fun <T> Sequence<T>.take(n: Int): Sequence<T> {
     require(n >= 0) { "Requested element count $n is less than zero." }
-    if (n == 0) return emptySequence()
+    if (n == 0 || this === EmptySequence) return emptySequence()
     return if (this is SlicedSequence<T>) limit(n) else SlicedSequence(this, 0, n)
 }
 
@@ -199,7 +208,7 @@ fun <T> Sequence<T>.takeWhile(predicate: (T) -> Boolean): Sequence<T> = Sequence
 
 fun <T> Sequence<T>.drop(n: Int): Sequence<T> {
     require(n >= 0) { "Requested element count $n is less than zero." }
-    if (n == 0) return this
+    if (n == 0 || this === EmptySequence) return this
     return if (this is SlicedSequence<T>) skipPrefix(n) else SlicedSequence(this, n, null)
 }
 

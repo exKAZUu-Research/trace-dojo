@@ -447,6 +447,29 @@ test('keeps empty slices from consuming their Kotlin sequence source', () => {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[]\n[]\n[]\n1\n2\n3\n[3]\n' });
 });
 
+test('shares the Kotlin empty sequence across factories and known-empty slices', () => {
+  const source = `fun main() {
+    val empty = emptySequence<Int>()
+    val seen = hashSetOf(empty)
+    println(emptySequence<Int>() in seen)
+    println(sequenceOf<Int>() in seen)
+    println(sequenceOf(1).take(0) in seen)
+    println(sequenceOf(1).take(1).drop(1) in seen)
+    println(empty.take(2).drop(1) in seen)
+    println(emptyArray<Int>().asSequence() in seen)
+    println(intArrayOf().asSequence() in seen)
+    println("".asSequence() === emptySequence<Char>())
+    val list = mutableListOf<Int>()
+    val lazy = list.asSequence()
+    list.add(9)
+    println(lazy.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n[9]\n',
+  });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()
