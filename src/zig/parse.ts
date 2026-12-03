@@ -5,7 +5,7 @@ import { ExecutionBudget } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { SourceFile } from './ast';
-import { convertFile, INITIALIZER_SUFFIX_ERROR } from './convert';
+import { ASSIGN_OPERATORS, convertFile, INITIALIZER_SUFFIX_ERROR } from './convert';
 import { DOC_PLACEMENT_ERROR, docTargetError, inlineDocError, isComment } from './literals';
 
 const parser = await loadParser('@willbooster/tree-sitter-zig/tree-sitter-zig.wasm');
@@ -64,11 +64,7 @@ function zigSyntaxErrors(
   const node = firstErrorNode(root);
   if (!node) return [first];
   const token = previousCodeToken(node);
-  if (node.isMissing && node.type === ';' && token) {
-    const next = nextCodeSibling(node.parent && node.parent.nextNamedSibling);
-    if (next && !next.hasError && next.startPosition.row > token.endPosition.row)
-      return [{ ...first, row: token.endPosition.row }];
-  }
+  if (token && separatesStatements(node, token)) return [{ ...first, row: token.endPosition.row }];
   const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
   if (targeted) return [targeted];
   const opens = (node.text.match(/\{/g) ?? []).length;
@@ -81,6 +77,16 @@ function zigSyntaxErrors(
     return [{ row: token.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
+}
+
+function separatesStatements(missing: Node, previous: Node): boolean {
+  if (!missing.isMissing || missing.type !== ';') return false;
+  const next = nextCodeSibling(missing.parent && missing.parent.nextNamedSibling);
+  if (!next) return false;
+  const assignment =
+    next.firstNamedChild?.type === 'parenthesized_expression' &&
+    next.children.some((child) => ASSIGN_OPERATORS.has(child.type));
+  return assignment || (!next.hasError && next.startPosition.row > previous.endPosition.row);
 }
 
 function initializerSuffixError(token: Node | undefined, source: string): SourceDiagnostic | undefined {

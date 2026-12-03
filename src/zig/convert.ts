@@ -517,7 +517,7 @@ function variableStatement(node: Node): Statement {
   };
 }
 
-const ASSIGN_OPERATORS = new Set<string>([
+export const ASSIGN_OPERATORS: ReadonlySet<string> = new Set<string>([
   '=',
   '*=',
   '*%=',
