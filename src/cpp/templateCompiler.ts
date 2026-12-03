@@ -27,6 +27,7 @@ import {
   sameType,
   type Type,
   typeName,
+  unqualified,
   VOID,
 } from './types';
 
@@ -428,7 +429,10 @@ function innerParameters(parameter: TemplateParameter): TemplateParameter[] {
  */
 function valueShape(compiler: Compiler, parameter: TemplateParameter, list: TemplateParameter[]): string {
   const declaration = parameter.valueDeclaration as Syntax;
-  const declarator = fieldOf(declaration, 'declarator');
+  const written = fieldOf(declaration, 'declarator');
+  // A pack's declarator (`... Ns`) holds the declarator of each element.
+  const declarator =
+    written?.type === 'variadic_declarator' ? written.children.find((child) => child.isNamed) : written;
   // The declarator without the parameter's own name (`* N` gives `*`).
   let shape = `${parameter.valueType?.text ?? ''} ${declarator?.text.replace(/\w+\s*$/, '') ?? ''}`;
   let isDependent = false;
@@ -438,12 +442,13 @@ function valueShape(compiler: Compiler, parameter: TemplateParameter, list: Temp
     isDependent ||= replaced !== shape;
     shape = replaced;
   }
-  if (isDependent) return shape.replaceAll(/\s+/g, ' ').trim();
+  if (isDependent || parameter.valueType?.text === 'auto') return shape.replaceAll(/\s+/g, ' ').trim();
   const base = compiler.typeDescriptor({
     ...declaration,
     all: declaration.all.filter((child) => child.field !== 'declarator' && child.field !== 'default_value'),
   });
-  return typeName(declarator ? compiler.applyDeclarator(base, declarator).type : base);
+  // The parameter's top-level cv-qualifiers are not part of its type (C++20 [temp.param]p6).
+  return typeName(unqualified(declarator ? compiler.applyDeclarator(base, declarator).type : base));
 }
 
 function wordPattern(word: string): RegExp {

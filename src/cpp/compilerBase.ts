@@ -1201,7 +1201,10 @@ export abstract class CompilerBase {
           });
           base = trailingType;
         }
-        const inner = fieldOf(declarator, 'declarator');
+        let inner = fieldOf(declarator, 'declarator');
+        // `int (h)(int)` declares the function h, its name only parenthesized.
+        while (inner?.type === 'parenthesized_declarator' && isParenthesizedName(inner))
+          inner = inner.children.find((child) => child.isNamed);
         // `int (*fp)(int)` declares a pointer to a function type rather than a function.
         if (inner?.type === 'parenthesized_declarator' || inner?.type === 'abstract_parenthesized_declarator')
           return this.applyDeclarator(this.functionType(base, declarator), inner);
@@ -1446,4 +1449,15 @@ const ITERATOR_TAGS = {
 function needsObject(member: Entity): boolean {
   if (member.kind === 'field') return true;
   return member.kind === 'functions' && member.functions.every((fn) => fn.owner !== undefined && !fn.isStatic);
+}
+
+/** Whether a parenthesized declarator holds only a name, possibly in more parentheses (`(h)`, `((h))`). */
+function isParenthesizedName(declarator: Syntax): boolean {
+  const named = declarator.children.filter((child) => child.isNamed);
+  const [only] = named;
+  if (named.length !== 1 || !only) return false;
+  if (only.type === 'parenthesized_declarator') return isParenthesizedName(only);
+  // `(C::*p)` is a pointer to a member, which the grammar reads as a qualified name.
+  const isName = ['identifier', 'field_identifier', 'qualified_identifier', 'operator_name', 'destructor_name'];
+  return isName.includes(only.type) && !only.text.includes('*');
 }

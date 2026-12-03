@@ -1025,16 +1025,31 @@ int main() { ${statement} }`;
   }
 );
 
-test.each(['int h(int);', 'int h();'])('reports a function declared in a block as unsupported: %s', (declaration) => {
-  const program = `int main() {
+test.each(['int h(int);', 'int h();', 'int (h)(int);'])(
+  'reports a function declared in a block as unsupported: %s',
+  (declaration) => {
+    const program = `int main() {
   ${declaration}
 }`;
-  expect(executeProgram('cpp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [
-      { row: 1, message: expect.stringMatching(/^関数の中での関数の宣言.*は、この採点環境では使えません。$/) },
-    ],
-  });
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        { row: 1, message: expect.stringMatching(/^関数の中での関数の宣言.*は、この採点環境では使えません。$/) },
+      ],
+    });
+  }
+);
+
+test.each([
+  ['template <const int N>', 'template <int N>'],
+  ['template <int* N>', 'template <int* const N>'],
+  ['template <auto N>', 'template <auto M>'],
+  ['template <int... Ns>', 'template <int... Ms>'],
+])('accepts a class template definition whose parameters match its declaration: %s', (declared, defined) => {
+  const program = `${declared} struct A;
+${defined} struct A {};
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed' });
 });
 
 test.each([
