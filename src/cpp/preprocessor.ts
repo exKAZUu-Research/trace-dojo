@@ -76,8 +76,8 @@ const PREDEFINED = new RegExp(
 );
 
 /**
- * The names of the macros and the `__has_` operators clang++ may predefine (compiler, platform, size and feature-test
- * macros), whose values depend on the compiler and its target, so a test of one is rejected unless it is in
+ * The reserved names of the shapes clang++ gives its predefined macros and operators (`__cpp_*`, `__has_*`, `__*__`),
+ * whose values depend on the compiler and its target, so a test of one is rejected unless it is in
  * {@link OTHER_PLATFORM_MACROS} or the program defines it.
  */
 const UNKNOWN_PREDEFINED = /^__(?:cpp_\w+|has_\w+|\w+__)$/;
