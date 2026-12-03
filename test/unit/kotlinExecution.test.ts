@@ -12142,6 +12142,26 @@ test('reads hexadecimal, octal, and control escapes in Kotlin regex comments mod
   });
 });
 
+test('reads Kotlin regex group headers under the active comments flag', () => {
+  const source = String.raw`fun main() {
+    val capture = Regex("(?x)(?< word > [a-z]+)").matchEntire("abc")
+    println(capture!!.groups["word"]!!.value)
+    val backref = Regex("(?x)(?< wo # part of the header\nrd > [a-z]+)\\k < word >")
+    println(backref.matches("abcabc"))
+    println(Regex("(?x)(?i : a)").matches("A"))
+    println(Regex("(?x)(?i # enable case folding\n -x:a b) c").matches("A Bc"))
+    try {
+        Regex("(?x)(?-x : a)")
+    } catch (e: IllegalArgumentException) {
+        println(e.message?.lineSequence()?.first())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'abc\ntrue\ntrue\ntrue\nUnknown inline modifier near index 8\n',
+  });
+});
+
 test('uses JVM whitespace and line endings for Kotlin regex comments', () => {
   const source = String.raw`fun main() {
     val flags = setOf(RegexOption.COMMENTS)

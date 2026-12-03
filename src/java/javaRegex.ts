@@ -378,14 +378,14 @@ class Translator {
     return point >= 0x41 && point <= 0x5a ? point + 32 : undefined;
   }
 
-  private skipIgnoredComments(): void {
-    if (!this.current().isComments) return;
+  private skipIgnoredComments(group = this.current()): void {
+    if (!group.isComments) return;
     while (this.index < this.pattern.length) {
       const char = this.pattern[this.index];
       if (/[\t-\r ]/.test(char)) {
         this.index++;
       } else if (char === '#') {
-        const lineEnd = this.current().isUnixLines ? /\n/g : /[\n\r\u0085\u2028\u2029]/g;
+        const lineEnd = group.isUnixLines ? /\n/g : /[\n\r\u0085\u2028\u2029]/g;
         lineEnd.lastIndex = this.index + 1;
         this.index = lineEnd.exec(this.pattern)?.index ?? this.pattern.length;
       } else {
@@ -435,33 +435,72 @@ class Translator {
   }
 
   private openGroup(): string {
-    const rest = this.rest();
+    this.skipIgnoredComments();
     const group: Group = { ...this.current(), extraCloses: 0 };
-    if (!rest.startsWith('?')) {
+    if (this.pattern[this.index] !== '?') {
       this.capturingGroups++;
       this.groups.push(group);
       return '(';
     }
-    if (/^\?<[^a-zA-Z=!]/.test(rest))
-      this.fail('capturing group name does not start with a Latin letter', this.index + 2);
-    const plain = /^\?(?::|=|!|<=|<!|<([a-zA-Z][a-zA-Z0-9]*)>)/.exec(rest);
-    if (plain) return this.openPlainGroup(group, plain[0], plain[1]);
-    if (rest.startsWith('?>')) throw new UnsupportedRegexError('Atomic groups are not supported', this.index);
-    const flagged = /^\?([a-zA-Z]*)(?:-([a-zA-Z]*))?([:)])/.exec(rest);
-    if (!flagged) this.fail('Unknown inline modifier');
-    this.index += flagged[0].length;
-    const modifiers = this.modifiers(flagged[1] ?? '', flagged[2] ?? '', group);
-    if (flagged[3] === ':') {
-      this.groups.push(group);
-      return `(?${modifiers}:`;
+    const kind = this.pattern[++this.index];
+    switch (kind) {
+      case ':':
+      case '=':
+      case '!': {
+        this.index++;
+        return this.openPlainGroup(group, `?${kind}`);
+      }
+      case '<': {
+        this.index++;
+        const first = this.readSignificantCharacter();
+        if (first === '=' || first === '!') return this.openPlainGroup(group, `?<${first}`);
+        const name = this.readGroupName(first);
+        return this.openPlainGroup(group, `?<${name}>`, name);
+      }
+      case '>': {
+        throw new UnsupportedRegexError('Atomic groups are not supported', this.index - 1);
+      }
+      case '$':
+      case '@': {
+        this.fail('Unknown group type');
+      }
+      default: {
+        return this.openFlagGroup(group);
+      }
     }
-    // `(?i)` inside the expression sets the flags for the rest of the group around it.
-    Object.assign(this.current(), { ...group, extraCloses: this.current().extraCloses + 1 });
+  }
+
+  private openFlagGroup(group: Group): string {
+    const foldedBefore = foldsUnicodeCase(group);
+    this.readGroupFlags(group, true);
+    if (this.pattern[this.index] === '-') {
+      this.index++;
+      this.readGroupFlags(group, false);
+    }
+    const end = this.pattern[this.index];
+    if (end !== ':' && end !== ')') this.fail('Unknown inline modifier');
+    this.index++;
+    const foldedAfter = foldsUnicodeCase(group);
+    const modifiers = foldedAfter === foldedBefore ? '' : foldedAfter ? 'i' : '-i';
+    if (end === ':') {
+      this.groups.push(group);
+    } else {
+      Object.assign(this.current(), { ...group, extraCloses: this.current().extraCloses + 1 });
+    }
     return `(?${modifiers}:`;
   }
 
-  private openPlainGroup(group: Group, prefix: string, name: string | undefined): string {
-    this.index += prefix.length;
+  private readGroupFlags(group: Group, isOn: boolean): void {
+    for (;;) {
+      this.skipIgnoredComments(group);
+      const flag = this.pattern[this.index];
+      if (flag === undefined || !(Object.hasOwn(GROUP_FLAGS, flag) || flag === 'c' || flag === 'U')) return;
+      this.setGroupFlag(group, flag, isOn);
+      this.index++;
+    }
+  }
+
+  private openPlainGroup(group: Group, prefix: string, name?: string): string {
     if (name !== undefined) {
       if (this.groupNames.has(name)) {
         this.fail(`Named capturing group <${name}> is already defined`, this.index - 1);
@@ -479,15 +518,6 @@ class Translator {
     }
     this.groups.push(group);
     return `${wrapper}(${prefix}`;
-  }
-
-  /** Applies the flags of an inline modifier to `group`, returning those JavaScript's modifiers take. */
-  private modifiers(on: string, off: string, group: Group): string {
-    const foldedBefore = foldsUnicodeCase(group);
-    for (const flag of on) this.setGroupFlag(group, flag, true);
-    for (const flag of off) this.setGroupFlag(group, flag, false);
-    if (!foldedBefore && foldsUnicodeCase(group)) return 'i';
-    return foldedBefore && !foldsUnicodeCase(group) ? '-i' : '';
   }
 
   private setGroupFlag(group: Group, flag: string, isOn: boolean): void {
@@ -561,20 +591,32 @@ class Translator {
         throw new UnsupportedRegexError(`Escape \\${char} is not supported`, this.index);
       }
       case 'k': {
-        const name = /^k<([a-zA-Z][a-zA-Z0-9]*)>/.exec(this.rest());
-        if (!name) this.fail('Illegal named-group reference');
-        this.index += name[0].length;
-        if (!this.groupNames.has(name[1] as string)) {
-          this.fail(`named capturing group <${name[1]}> does not exist`, this.index - 1);
-        }
+        this.index++;
+        if (this.readSignificantCharacter() !== '<')
+          this.fail(String.raw`\k is not followed by '<' for named capturing group`, this.index - 1);
+        const name = this.readGroupName(this.readSignificantCharacter());
+        if (!this.groupNames.has(name)) this.fail(`named capturing group <${name}> does not exist`, this.index - 1);
         this.markBackreference();
-        return `\\${name[0]}`;
+        return `\\k<${name}>`;
       }
       default: {
         if (char !== undefined && /[1-9]/.test(char)) return this.backReference();
         return this.classEscape().source;
       }
     }
+  }
+
+  private readGroupName(first: string | undefined): string {
+    if (first === undefined || !/[a-zA-Z]/.test(first))
+      this.fail('capturing group name does not start with a Latin letter', this.index - 1);
+    let name = first;
+    let next = this.readSignificantCharacter();
+    while (next !== undefined && /[a-zA-Z0-9]/.test(next)) {
+      name += next;
+      next = this.readSignificantCharacter();
+    }
+    if (next !== '>') this.fail("named capturing group is missing trailing '>'", this.index - 1);
+    return name;
   }
 
   /**
