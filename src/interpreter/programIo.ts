@@ -323,9 +323,13 @@ export class ReadAheadBuffer {
       terminator.lastIndex = position;
       if (terminator.test(text)) end = Math.min(end, terminator.lastIndex);
     }
-    const part = text.slice(position, end);
-    const kept = this.buffered.slice(this.reader.position);
     source.position = end;
+    return this.append(text.slice(position, end), reserve);
+  }
+
+  append(part: string, reserve: (length: number, added: number) => void): boolean {
+    if (part === '') return false;
+    const kept = this.buffered.slice(this.reader.position);
     reserve(kept.length + part.length, part.length);
     this.buffered = kept + part;
     this.reader.position = 0;

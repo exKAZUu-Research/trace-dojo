@@ -4,6 +4,7 @@ import {
   FileSystemError,
   ReadAheadBuffer,
   type TextReader,
+  UTF8_ENCODER,
 } from '../../interpreter/programIo';
 import { javaFileKind, javaFileLength, normalizeSlashes, parentPathOf } from '../../java/builtinIoSupport';
 import { stringHash, stringOf } from '../format';
@@ -68,7 +69,8 @@ function rethrown(frame: Frame, path: string, error: unknown): never {
 function writeFile(frame: Frame, path: string, text: string, append: boolean): void {
   try {
     // A lone surrogate encodes as `?` in UTF-8 on the JVM, as the Java interpreter's file sink writes it.
-    frame.runtime.io.files.open(path, { create: 'always', truncate: !append, append }).write(encodeJvmText(text));
+    const file = frame.runtime.io.files.open(path, { create: 'always', truncate: !append, append });
+    file.writeBytes(UTF8_ENCODER.encode(encodeJvmText(text)));
   } catch (error) {
     rethrown(frame, path, error);
   }
@@ -185,17 +187,18 @@ defineNative('kotlin.io.File.appendText(String)', (frame, receiver, [text]) => {
 });
 defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
   const path = pathOf(receiver);
-  let reader: TextReader;
+  let sourceFile: FileHandle;
   try {
-    reader = frame.runtime.io.openReader(path);
+    sourceFile = frame.runtime.io.files.open(path, { create: 'never', truncate: false, append: false }, true);
   } catch (error) {
     return rethrown(frame, path, error);
   }
+  const reader = new FileReaderStream(sourceFile);
   let activeFrame: Frame | undefined;
   const buffer = new ReadAheadBuffer(frame.runtime.io, () => {
     const caller = activeFrame;
     if (!caller) throw new Error('Buffered text was read outside a Kotlin reader operation');
-    return buffer.readMore(reader, (length, added) => caller.runtime.allocateString(caller, length, added));
+    return buffer.append(reader.readChunk(), (length, added) => caller.runtime.allocateString(caller, length, added));
   });
   const read = <T>(caller: Frame, operation: (text: TextReader) => T): T => {
     activeFrame = caller;
@@ -206,13 +209,44 @@ defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
     }
   };
   const source: BufferedReaderSource = {
-    isReady: (caller) => read(caller, (text) => text.readyAfterLine(() => reader.position < reader.text.length)),
+    isReady: (caller) => read(caller, (text) => text.readyAfterLine(() => reader.isReady)),
     read,
   };
   const value = new KObject(libraryClass('java.io.BufferedReader'), 0);
   value.native = { source };
   return value;
 });
+
+const FILE_READER_BUFFER_SIZE = 8192;
+
+class FileReaderStream {
+  private readonly decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  private position = 0;
+  private pending = '';
+
+  constructor(private readonly file: FileHandle) {}
+
+  get isReady(): boolean {
+    return this.pending !== '' || this.position < this.file.byteLength;
+  }
+
+  readChunk(): string {
+    let text = this.pending;
+    while (text.length < FILE_READER_BUFFER_SIZE) {
+      const bytes = this.file.readBytes(FILE_READER_BUFFER_SIZE, this.position);
+      if (bytes.length === 0) {
+        text += this.decoder.decode();
+        break;
+      }
+      this.position += bytes.length;
+      text += this.decoder.decode(bytes, { stream: true });
+    }
+    let end = Math.min(FILE_READER_BUFFER_SIZE, text.length);
+    if (end < text.length && /[\uD800-\uDBFF]/u.test(text[end - 1])) end--;
+    this.pending = text.slice(end);
+    return text.slice(0, end);
+  }
+}
 
 function openWriter(frame: Frame, file: Value, className: string): KObject {
   const path = pathOf(file);

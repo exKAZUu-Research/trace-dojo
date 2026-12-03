@@ -1,4 +1,4 @@
-import { encodeJvmText, type FileHandle } from '../../interpreter/programIo';
+import { encodeJvmText, type FileHandle, UTF8_ENCODER } from '../../interpreter/programIo';
 import { utf8CodePointWidth } from '../../java/builtinIoSupport';
 import type { Frame } from '../runtime';
 
@@ -101,7 +101,7 @@ export class BufferedFileWriter {
 
   private passOnEncoded(): void {
     if (this.encoded === '') return;
-    this.handle.write(this.encoded);
+    this.handle.writeBytes(UTF8_ENCODER.encode(this.encoded));
     this.encoded = '';
     this.encodedBytes = 0;
   }

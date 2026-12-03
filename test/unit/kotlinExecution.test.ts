@@ -10391,6 +10391,48 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '500000\n2\n6\n' });
 });
 
+test('checks byte quotas while appending to Kotlin files within the operation limit', () => {
+  const source = String.raw`import java.io.File
+fun main() {
+    val file = File("rows.txt")
+    file.writeText("")
+    val row = "é".repeat(249) + "x\n"
+    var written = 0
+    repeat(900) {
+        if (file.length() < 450000L) {
+            file.appendText(row)
+            written++
+        }
+    }
+    println(written)
+    println(file.length())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '900\n450000\n' });
+});
+
+test('keeps Kotlin buffered file offsets in bytes across rewrites', () => {
+  const source = `import java.io.File
+fun main() {
+    val file = File("input.txt")
+    file.bufferedWriter().use { writer ->
+        writer.write("é")
+        writer.flush()
+        file.writeText("abc")
+        writer.write("z")
+    }
+    println(file.readText())
+    file.writeText("é".repeat(8192) + "old")
+    file.bufferedReader().use { reader ->
+        println(reader.read().toChar())
+        file.writeText("a".repeat(16384) + "new")
+        val remaining = reader.readText()
+        println(remaining.length)
+        println(remaining.takeLast(5))
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'abz\né\n8194\néénew\n' });
+});
+
 test('consumes only requested lines from a virtual file', () => {
   const source = String.raw`import java.io.File
 
