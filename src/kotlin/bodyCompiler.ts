@@ -401,14 +401,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     hiddenEnd: number
   ): void;
 
-  /**
-   * The type a declaration infers from an object expression: its anonymous type only when the declaration is private,
-   * and otherwise the one supertype it names, or `Any`.
-   */
-  protected approximatedDeclarationType(type: KType, visibility: string): KType {
+  private approximatedDeclarationType(type: KType, { visibility, row }: FunctionSymbol | PropertySymbol): KType {
     if (visibility === 'private' || type.kind !== 'class' || !type.cls.isAnonymous) return type;
     const supertypes = type.cls.supertypes.filter((supertype) => supertype.cls !== this.core.any);
-    const approximated = supertypes.length === 1 ? supertypes[0] : this.core.any.type;
+    if (supertypes.length > 1) this.error(row, '親の型が複数ある匿名オブジェクトは、宣言の型を明示してください。');
+    const approximated = supertypes[0] ?? this.core.any.type;
     return type.nullable ? { ...approximated, nullable: true } : approximated;
   }
 
@@ -420,7 +417,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   protected functionResultType(symbol: FunctionSymbol, inferred: KType): KType {
     if (symbol.returnType) return symbol.returnType;
-    symbol.returnType = symbol.localEnv ? inferred : this.approximatedDeclarationType(inferred, symbol.visibility);
+    symbol.returnType = symbol.localEnv ? inferred : this.approximatedDeclarationType(inferred, symbol);
     this.checkResultVariance(symbol);
     return symbol.returnType;
   }
@@ -578,7 +575,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     );
     entry.initializer = compiled;
     if (!symbol.type) {
-      const type = this.approximatedDeclarationType(resolved(compiled.type), symbol.visibility);
+      const type = this.approximatedDeclarationType(resolved(compiled.type), symbol);
       symbol.type = compiled.integerLiteral ? this.primitiveType(this.primitiveOf(type) ?? 'Int') : type;
     }
     if (symbol.isConst && !entry.file.isLibrary) {

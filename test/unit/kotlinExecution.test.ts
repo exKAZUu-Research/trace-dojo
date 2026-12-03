@@ -136,6 +136,23 @@ test('resolves inline suspend callbacks after captured immutable variables are i
   expect(executeProgram('kotlin', argument)).toMatchObject(expected);
 });
 
+test('requires an explicit exposed Kotlin type for anonymous objects with multiple supertypes', () => {
+  const header = `interface Named { val name: String }
+interface Sized
+`;
+  const object = 'object : Named, Sized { override val name = "tag" }';
+  const main = 'fun main() { println(item().name); println(value.name) }';
+  const valid = `${header}fun item(): Named = ${object}\nval value: Named = ${object}\n${main}`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: 'tag\ntag\n' });
+  for (const declaration of ['item(): Named', 'value: Named']) {
+    expect(executeProgram('kotlin', valid.replace(declaration, declaration.replace(': Named', '')))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  const privateTypes = `${header}private fun item() = ${object}\nprivate val value = ${object}\n${main}`;
+  expect(executeProgram('kotlin', privateTypes)).toMatchObject({ kind: 'executed', stdout: 'tag\ntag\n' });
+});
+
 test('checks Kotlin suspend expression body result types after inference', () => {
   const anonymous = `suspend fun f() = object { val x = 1 }
 suspend fun main() { println(f().x) }`;
