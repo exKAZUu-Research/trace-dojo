@@ -98,7 +98,7 @@ type IndexedAccessor = ReturnType<StatementCompiler['resolveOperator']>;
 
 export abstract class StatementCompiler extends OperatorCompiler {
   /** Records the step of a statement after it runs, as `StepTracker.runStatement` says. */
-  protected withStep(row: number, exec: Exec, onlyCalls: boolean): Exec {
+  protected withStep<T>(row: number, exec: (frame: Frame) => T, onlyCalls: boolean): (frame: Frame) => T {
     if (!this.recordsSteps || this.file.isLibrary) return exec;
     return (frame) => frame.runtime.steps.runStatement(row, onlyCalls, () => exec(frame));
   }
@@ -145,6 +145,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
         if (isLast && use !== true && statement.kind === 'expressionStatement') {
           this.recordExceptionEntry(scope, context, statement);
           last = this.compileAny(scope, context, statement.expression, expected, use);
+          if (use === 'discardValue' && this.recordsStepOf(statement.expression)) {
+            const onlyCalls = last.isCall === true || last.isCreation === true;
+            last = { ...last, eval: this.withStep(statement.row, last.eval, onlyCalls) };
+          }
         } else {
           execs.push(this.compileStatement(scope, context, statement));
         }
@@ -1329,7 +1333,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   ): Compiled {
     const { row } = expression;
     const branchUse = use === 'inferUnit' && !expression.elseBranch ? true : use;
-    if (branchUse === false && !expression.elseBranch)
+    if (branchUse !== true && !expression.elseBranch)
       this.error(row, 'if を式として使うときは、else も書いてください。');
     const condition = this.compileCondition(scope, context, expression.condition);
     const before = this.flow.copy();

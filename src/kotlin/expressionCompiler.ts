@@ -373,7 +373,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
         return this.compileString(scope, context, expression);
       }
       case 'parenthesized': {
-        return this.compileExpression(scope, context, expression.expression, expected);
+        const innerUse = use === true || use === 'discardValue' ? 'discardValue' : false;
+        return this.compileAny(scope, context, expression.expression, expected, innerUse);
       }
       case 'name': {
         return this.compileName(scope, context, expression.name, expression.row);

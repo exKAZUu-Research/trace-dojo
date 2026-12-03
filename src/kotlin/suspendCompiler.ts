@@ -669,7 +669,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
     }
     switch (expression.kind) {
       case 'parenthesized': {
-        return this.compileSuspendValue(scope, context, expression.expression, expected);
+        const innerUse = use === true || use === 'discardValue' ? 'discardValue' : false;
+        return this.compileSuspendValue(scope, context, expression.expression, expected, innerUse);
       }
       case 'call': {
         if (this.isYieldingSafeCall(scope, expression))
@@ -749,7 +750,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
     );
     if (error) throw error;
     if (!compiled) throw new Error('A branch probe must produce a compiled expression');
-    if (compiled.inferredUnit) return this.compileSuspendValue(scope, context, expression, undefined, true);
+    if (compiled.inferredUnit || use === 'discardValue')
+      return this.compileSuspendValue(scope, context, expression, undefined, true);
     const { type } = compiled;
     const firstSlot = context.info.slotCount;
     const holderScope = new Scope(scope, context);

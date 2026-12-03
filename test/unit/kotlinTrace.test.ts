@@ -4,6 +4,27 @@ import { traceProgram } from '../../src/interpreter/program';
 import { misplacedAtomicMessage } from '../../src/interpreter/traceAnnotations';
 import type { TraceItem } from '../../src/problems/trace';
 
+test('traces writes that end a Kotlin branch whose grouped value is discarded', () => {
+  const branches = [
+    'if (ready()) {\n        n++\n    } else {\n        n--\n    }',
+    'when {\n        ready() -> n++\n        else -> n--\n    }',
+    'try {\n        n++\n    } finally {\n        println(ready())\n    }',
+  ];
+  for (const branch of branches) {
+    for (const modifier of ['', 'suspend ']) {
+      const source = `${modifier}fun ready() = true
+${modifier}fun main() {
+    var n = 0
+    (${branch})
+    println(n)
+}`;
+      const write = source.split('\n').findIndex((line) => line.includes('n++')) + 1;
+      const result = traceProgram('kotlin', source, source);
+      expect(result.traceItems.find(({ vars }) => vars.n === 1)?.line).toBe(write);
+    }
+  }
+});
+
 test('traces Kotlin expressions and object loop bindings alike when their calls suspend', () => {
   const source = `data class Box(val text: String)
 fun show(value: String) = value.uppercase()

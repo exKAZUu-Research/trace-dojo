@@ -31,7 +31,7 @@ export type Repr = 'ref' | PrimitiveKind;
 
 export type EnumFunctionName = 'values' | 'valueOf' | 'enumValues' | 'enumValueOf';
 
-export type ExpressionUse = boolean | 'inferUnit';
+export type ExpressionUse = boolean | 'inferUnit' | 'discardValue';
 export type InlineParameterUse = 'invoke' | 'argument';
 
 export interface ReferenceArgumentBinding {
