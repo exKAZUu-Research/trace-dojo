@@ -13,4 +13,7 @@ int main() {
   auto shared = std::make_shared<S>();
   auto bound = std::bind(&S::get, shared, std::placeholders::_1);
   std::cout << bound(2) << std::mem_fn(&S::v)(shared) << std::invoke(&S::get, S{}, 1) << "\n";
+  auto member = &S::get;
+  const auto constMember = &S::get;
+  std::cout << std::invoke(member, s, 1) << std::invoke(constMember, s, 2) << "\n";
 }

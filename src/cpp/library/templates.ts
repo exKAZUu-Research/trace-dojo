@@ -19,7 +19,7 @@ export function typeKey(type: Type): string {
       return `${typeKey(type.of)}[${type.length ?? ''}]`;
     }
     case 'memberPointer': {
-      return `${typeKey(type.to)} ${type.cls.name}#${type.cls.id}::*`;
+      return `${typeKey(type.to)} ${type.cls.name}#${type.cls.id}::*${type.isConst ? ' const' : ''}`;
     }
     case 'void': {
       if (!type.template?.program) return typeName(type);
