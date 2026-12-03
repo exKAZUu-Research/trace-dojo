@@ -1154,11 +1154,19 @@ export abstract class SuspendCompiler extends LocalCompiler {
   }
 
   /** Whether an expression is a call that suspends: of a suspend function, or of a suspend function value. */
-  private isSuspendingCall(scope: Scope, expression: Expression): boolean {
-    return (
-      expression.kind === 'call' &&
-      (this.isSuspendCallee(scope, expression.callee) || this.passesSuspendingFunction(scope, expression))
-    );
+  private isSuspendingCall(scope: Scope, expression: Expression, unresolvedNamesMaySuspend = false): boolean {
+    if (expression.kind !== 'call') return false;
+    if (
+      this.isSuspendCallee(scope, expression.callee, unresolvedNamesMaySuspend) ||
+      this.passesSuspendingFunction(scope, expression)
+    )
+      return true;
+    if (expression.callee.kind !== 'member' || !scope.context) return false;
+    let suspends = false;
+    const failure = this.probeApplicability(scope.context, (probe) => {
+      suspends = this.compileExpression(scope, probe, expression).invocationSuspends === true;
+    });
+    return suspends || (failure !== undefined && unresolvedNamesMaySuspend);
   }
 
   /** Whether an expression gives its value through branches, some of which suspend. */
@@ -1299,14 +1307,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     if (!node || typeof node !== 'object') return false;
     if (Array.isArray(node)) return node.some((child) => this.mayYield(scope, child, unresolvedNamesMaySuspend));
     const { kind } = node as { kind?: string };
-    if (kind === 'call') {
-      const call = node as Extract<Expression, { kind: 'call' }>;
-      if (
-        this.isSuspendCallee(scope, call.callee, unresolvedNamesMaySuspend) ||
-        this.passesSuspendingFunction(scope, call)
-      )
-        return true;
-    }
+    if (kind === 'call' && this.isSuspendingCall(scope, node as Expression, unresolvedNamesMaySuspend)) return true;
     if (kind !== undefined && OPAQUE_KINDS.has(kind)) return false;
     return Object.values(node).some((child) => this.mayYield(scope, child, unresolvedNamesMaySuspend));
   }

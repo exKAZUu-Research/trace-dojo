@@ -1126,6 +1126,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         }
       },
       isCall: result.isCall,
+      invocationSuspends: result.invocationSuspends,
     };
   }
 
@@ -1795,6 +1796,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       floatRangeBounds: floatRangeBounds(call, receiverEval),
       isCall: true,
       calledFunction: symbol,
+      invocationSuspends: symbol.isSuspend,
       referenceArguments: call.referenceArguments,
       callArguments: call.callArguments,
       isCreation:
@@ -2245,6 +2247,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       eval: (frame) => invoke(frame, target(frame)),
       functionInvocation: { capture: target, invoke, precedesReceiver: explicitReceiver ? true : undefined },
       isCall: true,
+      invocationSuspends: suspends,
       callArguments: { types: params, spreads: [] },
     };
   }

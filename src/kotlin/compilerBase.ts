@@ -63,6 +63,7 @@ export interface Compiled {
     invoke: (frame: Frame, target: Value) => Value;
     precedesReceiver?: true;
   };
+  invocationSuspends?: boolean;
   isCreation?: boolean;
   floatRangeBounds?: (frame: Frame) => readonly [number, number];
   /** The value of an integer literal, which may also stand for a `Long`, `Short`, `Byte`, or unsigned value. */

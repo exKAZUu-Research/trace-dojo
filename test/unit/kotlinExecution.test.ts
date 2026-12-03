@@ -3339,6 +3339,21 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
 });
 
+test('runs Kotlin suspend calls through function-valued and callable-object properties', () => {
+  const source = `class Holder<T>(val task: T)
+class Work(val value: Int) {
+    suspend operator fun invoke() = value
+}
+suspend fun main() {
+    val callback: suspend () -> Int = { println("called"); 4 }
+    println(Holder(callback).task())
+    println(Holder(Work(5)).task())
+    val missing: Holder<suspend () -> Int>? = null
+    println(missing?.task())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'called\n4\n5\nnull\n' });
+});
+
 test('keeps pending exceptions alive through a suspending finally block', () => {
   const source = `class Stop(val turtle: Turtle) : RuntimeException()
 
