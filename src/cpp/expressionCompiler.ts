@@ -795,9 +795,17 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   private fieldExpression(node: Syntax): Expr {
     const isArrow = tokenOf(node, ['->', '.']) === '->';
     const argument = this.compileExpression(fieldOf(node, 'argument') as Syntax);
-    const object = isArrow ? this.arrow(argument, node.row) : argument;
     const fieldNode = fieldOf(node, 'field') as Syntax;
-    if (fieldNode.type === 'destructor_name') return this.destructorCall(object, fieldNode, node.row);
+    if (fieldNode.type === 'destructor_name') {
+      // A pseudo-destructor call (`p->~T()` for a scalar `T`) goes through a pointer `arrow` rejects.
+      const destroyed = !isArrow
+        ? argument
+        : argument.type.kind === 'pointer'
+          ? this.dereference(this.rvalue(argument), node.row)
+          : this.arrow(argument, node.row);
+      return this.destructorCall(destroyed, fieldNode, node.row);
+    }
+    const object = isArrow ? this.arrow(argument, node.row) : argument;
     if (fieldNode.type === 'qualified_identifier') return this.qualifiedMember(object, fieldNode);
     // `obj.f<int>` and `obj.template f<int>` name a member function template with template arguments.
     const method = fieldNode.type === 'dependent_name' ? fieldNode.children[0] : fieldNode;

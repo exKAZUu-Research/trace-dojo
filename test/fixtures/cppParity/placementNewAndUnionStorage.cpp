@@ -29,6 +29,10 @@ struct Noisy {
 };
 struct Shape { virtual ~Shape() { std::cout << "~Shape\n"; } };
 struct Circle : Shape { ~Circle() override { std::cout << "~Circle\n"; } };
+template <class T> void replace(T* p, const T& v) {
+  p->~T();
+  new (p) T(v);
+}
 int main() {
   Maybe<std::string> a("hello");
   std::cout << a.get() << " " << sizeof(a) << "\n";
@@ -54,4 +58,7 @@ int main() {
   shape->~Shape();
   new (&circle) Circle;
   std::cout << "rebuilt\n";
+  int number = 1;
+  replace(&number, 5);
+  std::cout << number << "\n";
 }
