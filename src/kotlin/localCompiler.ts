@@ -21,7 +21,7 @@ import { returnRepr, runtimeClassOf } from './dispatch';
 import { lambdaValue } from './lambdaValue';
 import { classReference } from './natives/reflection';
 import { mentionsReified, runtimeType } from './reified';
-import { type Frame, LocalEnv, localEnvOf, MISSING, type Suspension } from './runtime';
+import { type Frame, LocalEnv, localEnvOf, MISSING, type Suspension, UNASSIGNED } from './runtime';
 import type { Exec } from './statementCompiler';
 import { type ClassSymbol, FunctionSymbol, type PropertySymbol, type VariableSymbol } from './symbols';
 import { tailCallsOf } from './tailCalls';
@@ -42,7 +42,10 @@ import {
 import { type CallableReference, KObject, UNIT, type Value } from './values';
 
 /** What is written before `::`, as the compiler reads it. */
-type ReferenceTarget = { kind: 'free' } | { kind: 'unbound'; type: KType } | { kind: 'bound'; receiver: Compiled };
+type ReferenceTarget =
+  | { kind: 'free' }
+  | { kind: 'unbound'; type: KType }
+  | { kind: 'bound'; receiver: Compiled; slot: number };
 
 /** The signature of what a reference names, which gives the reference its type without an expected one. */
 interface ReferencedSignature {
@@ -344,6 +347,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return {
       kind: 'bound',
       receiver: { ...compiled, repr: 'ref', eval: convertRepr(store, repr, 'ref') },
+      slot: variable.slot,
     };
   }
 
@@ -390,16 +394,20 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return {
       ...reference,
       eval: (frame) => {
-        const binding: CallableReference['binding'] = captured ? { receiver: captured(frame) } : undefined;
-        const value = create(frame);
-        if (value instanceof KObject && declaration)
-          value.callableReference = {
-            declaration: this.implementationMemberOf(declaration),
-            owner,
-            binding,
-            adaptation,
-          };
-        return value;
+        try {
+          const binding: CallableReference['binding'] = captured ? { receiver: captured(frame) } : undefined;
+          const value = create(frame);
+          if (value instanceof KObject && declaration)
+            value.callableReference = {
+              declaration: this.implementationMemberOf(declaration),
+              owner,
+              binding,
+              adaptation,
+            };
+          return value;
+        } finally {
+          if (target.kind === 'bound') frame.locals[target.slot] = UNASSIGNED;
+        }
       },
     };
   }

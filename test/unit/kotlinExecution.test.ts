@@ -8994,6 +8994,17 @@ fun main() {
   });
 });
 
+test('releases a Kotlin callable reference receiver when the reference is discarded', () => {
+  const source = `fun main() {
+    var move: (() -> Boolean)? = Turtle(0, 1)::canMoveForward
+    println(move?.invoke())
+    move = null
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n' });
+});
+
 test('resolves bound and unbound Kotlin callable references to local extensions', () => {
   const source = `fun twice() = "top-level"
 fun main() {
