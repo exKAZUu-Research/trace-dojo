@@ -881,12 +881,12 @@ export abstract class CallCompiler extends CompilerCore {
         continue;
       }
       const siblings = siblingArguments(viable, index);
-      const annotationAttempt =
-        context.isAnnotationValue && viable.length === 1 && collectionLiteralOf(argument.value) ? viable[0] : undefined;
+      const isAnnotationLiteral = context.isAnnotationValue && collectionLiteralOf(argument.value) !== undefined;
+      const annotationAttempt = isAnnotationLiteral && viable.length === 1 ? viable[0] : undefined;
       const contextualArray = annotationArrayTypes?.[index];
       const expectedType =
         contextualArray ??
-        (annotationAttempt && this.annotationLiteralType(context, annotationAttempt, argument, index)) ??
+        (annotationAttempt && this.mappedArgumentType(annotationAttempt, argument, index)) ??
         expectedArgumentType(
           viable,
           compiledArgs,
@@ -905,11 +905,21 @@ export abstract class CallCompiler extends CompilerCore {
         (containsBareCall(argument.value) || isTrailingLambdaCall(argument.value)
           ? this.checkArgumentHints(scope, context, argument.value, argumentTypeHints(viable, index))
           : undefined);
-      const ordinaryLiteral =
-        annotationAttempt && !contextualArray && !isAnnotationConstructor(annotationAttempt.candidate);
+      const receivesAnnotationContext =
+        contextualArray !== undefined ||
+        (context.allowsPrimitiveAnnotationArrayLiterals &&
+          annotationAttempt !== undefined &&
+          isAnnotationConstructor(annotationAttempt.candidate));
+      const ordinaryLiteral = isAnnotationLiteral && !receivesAnnotationContext;
       const compiled = ordinaryLiteral
         ? this.withOrdinaryAnnotationArray(context, () =>
-            this.compileArgument(scope, context, argument.value, expected, isOverloaded)
+            this.compileArgument(
+              scope,
+              context,
+              argument.value,
+              this.ordinaryAnnotationArrayType(expected),
+              isOverloaded
+            )
           )
         : this.compileArgument(scope, context, argument.value, expected, isOverloaded);
       compiledArgs.push(compiled);
@@ -919,15 +929,9 @@ export abstract class CallCompiler extends CompilerCore {
     return compiledArgs;
   }
 
-  private annotationLiteralType(
-    context: FunctionContext,
-    attempt: Attempt,
-    argument: ArgumentSyntax,
-    index: number
-  ): KType | undefined {
-    const type = this.mappedArgumentType(attempt, argument, index);
-    if (context.allowsPrimitiveAnnotationArrayLiterals && isAnnotationConstructor(attempt.candidate)) return type;
-    if (type?.kind !== 'class' || type.cls === this.core.array || !this.arrayElementType(type)) return type;
+  private ordinaryAnnotationArrayType(expected: KType | undefined): KType | undefined {
+    const type = expected && resolved(expected);
+    if (type?.kind !== 'class' || type.cls === this.core.array || !this.arrayElementType(type)) return expected;
     return { kind: 'class', cls: this.core.array, args: [{ variance: 'star' }], nullable: false };
   }
 

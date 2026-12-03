@@ -1789,6 +1789,20 @@ fun main() {
     println(Tag().factory[0].values[0])
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n' });
+  const overloaded = `import kotlin.reflect.KClass
+annotation class Leaf(val numbers: LongArray, val kind: KClass<*>)
+fun Leaf(numbers: LongArray, kind: KClass<String>): Leaf = error("factory")
+annotation class Outer(val value: Array<Leaf> = arrayOf(*[Leaf([1], Int::class)]))
+fun main() { println(Outer().value[0].numbers[0]) }`;
+  for (const candidate of [
+    overloaded,
+    overloaded.replace('Leaf([1], Int::class)', 'Leaf(numbers = [1], kind = Int::class)'),
+  ]) {
+    expect(executeProgram('kotlin', candidate)).toMatchObject({ kind: 'compileError' });
+  }
+  expect(
+    executeProgram('kotlin', overloaded.replace('arrayOf(*[Leaf([1], Int::class)])', '[Leaf([1], Int::class)]'))
+  ).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
 test('prefers an equally specific Kotlin fixed overload before counting omitted defaults', () => {
