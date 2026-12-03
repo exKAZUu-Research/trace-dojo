@@ -203,6 +203,7 @@ function matchClassContract(
 
 // code-gauge-allow functionCognitiveComplexity -- Candidate selection compares one signature across the expected and implementation contexts.
 // code-gauge-allow functionParameterCount -- Candidate selection compares one signature across the expected and implementation contexts.
+// code-gauge-allow duplicateLines -- Function candidates compare value parameters and allow an unwritten Unit result.
 function matchFunction(
   declaration: FunctionDecl,
   functions: FunctionSymbol[],
@@ -248,6 +249,7 @@ function matchesFunctionModifiers({ keywords }: Modifiers, symbol: FunctionSymbo
 
 // code-gauge-allow functionCognitiveComplexity -- Candidate selection compares property type, receiver, and access in the expected and implementation contexts.
 // code-gauge-allow functionParameterCount -- Candidate selection compares property type, receiver, and access in the expected and implementation contexts.
+// code-gauge-allow duplicateLines -- Property candidates check setter visibility and always require a written type.
 function matchProperty(
   declaration: PropertyDecl,
   properties: PropertySymbol[],
