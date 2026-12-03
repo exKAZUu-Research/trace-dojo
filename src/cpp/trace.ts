@@ -360,7 +360,9 @@ class Snapshotter {
     if (!(data instanceof Ptr) || data.isNull) return '';
     const size = Number(memberOf(value, '__size')?.value ?? 0);
     this.take(size);
-    return new TextDecoder().decode(Uint8Array.from(elementsFrom(data, size), (byte) => Number(byte) & 0xff));
+    const bytes = elementsFrom(data, size);
+    if (!bytes.every((byte) => typeof byte === 'number' || typeof byte === 'bigint')) return;
+    return new TextDecoder().decode(Uint8Array.from(bytes, (byte) => Number(byte) & 0xff));
   }
 
   private bitsOf(bitset: CObject): Scalar | typeof NOT_SCALAR {

@@ -1777,6 +1777,19 @@ int main() {
   expect(traceProgram('cpp', program, program)).toMatchObject({ stdout: 'ok' });
 });
 
+test('tracing continues past a string_view of dead or unwritten characters', () => {
+  const program = `#include <iostream>
+#include <string>
+#include <string_view>
+int main() {
+  std::string_view dangling = std::string("hello world, long string beyond sso");
+  char buf[8];
+  std::string_view unwritten(buf, 8);
+  std::cout << "ok";
+}`;
+  expect(traceProgram('cpp', program, program)).toMatchObject({ stdout: 'ok' });
+});
+
 test('a character pointer can refer to one character without representing a C string', () => {
   const program = `int main() {
   char c = 'A';
