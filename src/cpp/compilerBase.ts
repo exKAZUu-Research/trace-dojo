@@ -1145,6 +1145,10 @@ export abstract class CompilerBase {
         return inner ? this.applyDeclarator(base, inner) : { name: undefined, nameNode: undefined, type: base };
       }
       case 'abstract_function_declarator': {
+        // `int (g)(int)` as a parameter: the grammar reads the parenthesized name `(g)` as a parameter list.
+        const onlyName = namesOneParameterOnly(declarator);
+        if (onlyName !== undefined && this.findName(onlyName, true) === undefined)
+          return this.unsupported(declarator.row, '括弧で囲んだ引数の名前');
         const type = this.functionType(base, declarator);
         const inner = fieldOf(declarator, 'declarator');
         return inner ? this.applyDeclarator(type, inner) : { name: undefined, nameNode: undefined, type };
@@ -1460,4 +1464,14 @@ function isParenthesizedName(declarator: Syntax): boolean {
   // `(C::*p)` is a pointer to a member, which the grammar reads as a qualified name.
   const isName = ['identifier', 'field_identifier', 'qualified_identifier', 'operator_name', 'destructor_name'];
   return isName.includes(only.type) && !only.text.includes('*');
+}
+
+/** The identifier an abstract function declarator's parameter list holds alone (`(g)`), if that is all it holds. */
+function namesOneParameterOnly(declarator: Syntax): string | undefined {
+  const parameters = (fieldOf(declarator, 'parameters')?.children ?? []).filter((child) => child.isNamed);
+  const [only] = parameters;
+  if (parameters.length !== 1 || only?.type !== 'parameter_declaration' || fieldOf(only, 'declarator'))
+    return undefined;
+  const type = fieldOf(only, 'type');
+  return type?.type === 'type_identifier' && only.text === type.text ? type.text : undefined;
 }
