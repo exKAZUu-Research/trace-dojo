@@ -3241,6 +3241,19 @@ test.each([
   expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
 });
 
+test('rejects Kotlin type projections that conflict with declared variance', () => {
+  const source = `fun show(names: List<out String>) = println(names.size)
+fun compare(value: Comparable<in String>) = println(value.compareTo("hello"))
+fun main() { show(listOf("hello")); compare("hello") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n0\n' });
+  for (const [type, conflicting] of [
+    ['List<out String>', 'List<in String>'],
+    ['Comparable<in String>', 'Comparable<out String>'],
+  ]) {
+    expect(executeProgram('kotlin', source.replace(type, conflicting))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('checks Kotlin variance through function types, while allowing private storage and UnsafeVariance', () => {
   const source = `import kotlin.UnsafeVariance as AllowVariance
 class Producer<out T>(private var element: T) {

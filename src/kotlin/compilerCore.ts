@@ -679,9 +679,16 @@ export abstract class CompilerCore {
       if (refs.length === 0) this.error(row, `型 ${cls.name} には型引数が ${cls.typeParameters.length} 個要ります。`);
       this.error(row, `型 ${cls.name} の型引数の数が違います。`);
     }
-    const args = refs.map((projection): TypeArgument => {
+    const args = refs.map((projection, index): TypeArgument => {
       if (projection.star) return { variance: 'star' };
-      return { variance: projection.variance ?? 'inv', type: this.resolveType(scope, projection.type) };
+      const variance = projection.variance ?? 'inv';
+      const parameter = cls.typeParameters[index];
+      if (variance !== 'inv' && parameter.variance !== 'inv' && variance !== parameter.variance)
+        this.error(
+          row,
+          `型 ${cls.name} の型引数 ${parameter.name} では ${parameter.variance} と ${variance} が競合します。`
+        );
+      return { variance, type: this.resolveType(scope, projection.type) };
     });
     if (!this.file.isLibrary && cls.typeParameters.some((param) => param.bounds.length > 0)) {
       const type: ClassType = { kind: 'class', cls, args, nullable: false, outer };
