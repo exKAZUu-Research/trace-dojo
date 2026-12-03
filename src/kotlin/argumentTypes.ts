@@ -185,7 +185,11 @@ export function argumentEvaluator(
         if (isSpread) {
           const array = value as KObject;
           if (forwardsOneArray) singleSpread = array;
-          if (!forwardsArray) for (const item of array.items as Value[]) varargs.push(item);
+          if (forwardsArray) continue;
+          for (const item of array.items as Value[]) {
+            varargs.push(item);
+            temporaries.push(item);
+          }
         } else if (paramIndex === varargIndex) varargs.push(value);
         else values[paramIndex] = value;
       }

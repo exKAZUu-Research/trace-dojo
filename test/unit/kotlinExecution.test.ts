@@ -10402,6 +10402,23 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n4\nstr!\n' });
 });
 
+test.each(['*values', 'values = values'])(
+  'keeps Kotlin spread elements alive while evaluating later arguments (%s)',
+  (spread) => {
+    const source = `fun replace(values: Array<Turtle>): Boolean {
+    values[0] = Turtle(2, 1)
+    val probe = Turtle(0, 0)
+    return probe.canMoveForward()
+}
+fun check(vararg values: Turtle, clear: Boolean) { println(values.size to clear) }
+fun main() {
+    val values = arrayOf(Turtle(0, 1))
+    check(${spread}, clear = replace(values))
+}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '(1, false)\n' });
+  }
+);
+
 test('passes the original vararg array through genuine Kotlin callable references', () => {
   const source = `fun update(vararg values: Int) { values[0] *= 2 }
 fun withDefault(vararg values: Int, extra: Int = 5) { values[0] += extra }
