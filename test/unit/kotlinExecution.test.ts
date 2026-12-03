@@ -672,6 +672,26 @@ fun main() {
   });
 });
 
+test('decodes Kotlin PrintStream bytes across writes and keeps text in byte order', () => {
+  const source = `fun main() {
+    System.out.write(0xC3)
+    System.out.write(0xA9)
+    println()
+    System.err.write(0xE3)
+    System.err.write(0x81)
+    System.err.write(0x82)
+    System.err.write(0xC3)
+    System.err.print("!")
+    System.err.write(0xA9)
+    System.out.write(0xE3)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'é\n�',
+    stderr: 'あ�!�',
+  });
+});
+
 test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
   const source = `fun main() {
     val once = listOf(1, 2, 3).iterator().asSequence()
@@ -1611,6 +1631,18 @@ test.each(['class', 'interface'])('allows direct Kotlin sealed %s cases only in 
   ).toMatchObject({ kind: 'compileError' });
   expect(executeProgram('kotlin', `sealed ${kind} Shape\nfun main() { ${child}; println(Circle()) }`)).toMatchObject({
     kind: 'compileError',
+  });
+});
+
+test('keeps ordinary Kotlin sealed subclasses in the declaring source set', () => {
+  const source = `package shapes\nobject Square : Shape\nfun main() { println(Square is Shape) }`;
+  const common = ['package shapes\nsealed interface Shape\nobject Circle : Shape'];
+  expect(executeProgram('kotlin', source, { kotlinSources: { common } })).toMatchObject({ kind: 'compileError' });
+  const expected = ['package shapes\nexpect sealed interface Shape\nobject Circle : Shape'];
+  const actual = source.replace('object Square', 'actual sealed interface Shape\nobject Square');
+  expect(executeProgram('kotlin', actual, { kotlinSources: { common: expected } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n',
   });
 });
 

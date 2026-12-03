@@ -527,6 +527,11 @@ function defineOutput(): void {
     (isError ? frame.runtime.io.stderr : frame.runtime.io.stdout).write(text as string);
     return UNIT;
   });
+  defineNative('java.lang.writeStreamByte(Boolean, Int)', (frame, _receiver, [isError, byte]) => {
+    const stream = isError ? frame.runtime.io.stderr : frame.runtime.io.stdout;
+    stream.writeBytes(Uint8Array.of(byte as number));
+    return UNIT;
+  });
   defineNative('java.lang.runtimeClassName(Any)', (_frame, _receiver, [value]) => runtimeClassOf(value).qualifiedName);
   defineNativeProperty(
     'kotlin.reflect.PropertyReference.name',

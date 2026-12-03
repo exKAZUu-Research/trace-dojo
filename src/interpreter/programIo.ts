@@ -122,21 +122,37 @@ export class OutputChannel {
 
   write(text: string, transform?: (text: string) => string): void {
     if (this.isClosed) return;
-    this.written.length += text.length;
-    if (this.written.length > LIMITS.maxOutputLength) throw new ExecutionLimitError('output');
+    this.charge(text.length);
     const transformed = transform ? transform(text) : text;
-    this.text += this.encoding === 'jvm-utf8' ? this.encodeJvmChunk(transformed) : transformed;
+    const encoded = this.encoding === 'jvm-utf8' ? this.encodeJvmChunk(transformed) : transformed;
+    if (this.decoder && this.encoding === 'jvm-utf8') {
+      const decoded = this.decoder.decode(UTF8_ENCODER.encode(encoded), { stream: true });
+      this.charge(decoded.length - encoded.length);
+      this.text += decoded;
+    } else this.text += encoded;
   }
 
   /** Writes UTF-8 bytes as the text they decode to, keeping a partly written character for the next write. */
   writeBytes(bytes: Uint8Array): void {
+    if (this.isClosed) return;
     this.decoder ??= new TextDecoder('utf-8', { ignoreBOM: true });
-    this.write(this.decoder.decode(bytes, { stream: true }));
+    const decoded = this.decoder.decode(bytes, { stream: true });
+    this.charge(decoded.length);
+    this.text += decoded;
   }
 
   /** Writes what a partly written character left, at close or when the program ends. */
   finishBytes(): void {
-    if (this.decoder) this.write(this.decoder.decode());
+    if (!this.decoder || this.isClosed) return;
+    const decoded = this.decoder.decode();
+    this.decoder = undefined;
+    this.charge(decoded.length);
+    this.text += decoded;
+  }
+
+  private charge(length: number): void {
+    this.written.length += length;
+    if (this.written.length > LIMITS.maxOutputLength) throw new ExecutionLimitError('output');
   }
 
   private encodeJvmChunk(text: string): string {

@@ -70,6 +70,8 @@ export function runProgram(
   } catch (error) {
     uncaughtException = describeUncaught(root, error);
   }
+  runtime.io.stdout.finishBytes();
+  runtime.io.stderr.finishBytes();
   return programRunOf(runtime, uncaughtException, finalTurtles);
 }
 

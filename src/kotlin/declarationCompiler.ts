@@ -1102,9 +1102,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private declareSealedCase(symbol: ClassSymbol, parent: ClassSymbol, spec: SuperSpec, what: string): void {
-    const parentPackage = this.entryOfClass.get(parent)?.file.packageName;
-    const subclassPackage = this.entryOfClass.get(symbol)?.file.packageName ?? this.file.packageName;
-    if (symbol.isLocal || parent.isLibrary !== symbol.isLibrary || parentPackage !== subclassPackage)
+    const root = this.entryOfClass.get(parent)?.file;
+    const child = this.entryOfClass.get(symbol)?.file ?? this.file;
+    const differentSourceSet = root?.sourceSet !== child.sourceSet && !this.commonContractOf(parent);
+    if (
+      symbol.isLocal ||
+      parent.isLibrary !== symbol.isLibrary ||
+      root?.packageName !== child.packageName ||
+      differentSourceSet
+    )
       this.error(spec.row, `${what} ${parent.name} は継承できません。`);
     parent.sealedSubclasses.push(symbol);
   }

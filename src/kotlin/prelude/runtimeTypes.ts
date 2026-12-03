@@ -213,7 +213,7 @@ class PrintStream internal constructor(private val isError: Boolean) : kotlin.te
         print(value.toString())
         return this
     }
-    fun write(byte: Int) { writeStream(isError, (byte and 0xFF).toChar().toString()) }
+    fun write(byte: Int) { writeStreamByte(isError, byte) }
 
     private fun renderChars(message: CharArray?): String {
         if (message == null) throw NullPointerException("Cannot read the array length because \\"cbuf\\" is null")
@@ -301,6 +301,7 @@ object System {
 }
 
 internal external fun writeStream(isError: Boolean, text: String)
+internal external fun writeStreamByte(isError: Boolean, byte: Int)
 internal external fun runtimeClassName(value: Any): String
 internal external fun formatStream(isError: Boolean, pattern: String, args: Array<out Any?>)
 `;
