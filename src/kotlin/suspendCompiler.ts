@@ -1164,7 +1164,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
       this.passesSuspendingFunction(scope, expression)
     )
       return true;
-    if (expression.callee.kind !== 'member' || !scope.context) return false;
+    const { callee } = expression;
+    const mayCallProperty =
+      callee.kind === 'name' && (this.propertyNames.has(callee.name) || this.file.importedProperties.has(callee.name));
+    if (!scope.context || (callee.kind !== 'member' && !mayCallProperty)) return false;
     let suspends = false;
     const failure = this.probeApplicability(scope.context, (probe) => {
       suspends = this.compileExpression(scope, probe, expression).invocationSuspends === true;

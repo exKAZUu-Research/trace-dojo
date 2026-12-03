@@ -3422,7 +3422,12 @@ suspend fun main() {
 });
 
 test('runs Kotlin suspend calls through function-valued and callable-object properties', () => {
-  const source = `class Holder<T>(val task: T)
+  const source = `open class Holder<T>(val task: T)
+class Runner(callback: suspend () -> Int) : Holder<suspend () -> Int>(callback) {
+    suspend fun inherited() = task()
+}
+suspend fun Holder<suspend () -> Int>.extension() = task()
+
 class Work(val value: Int) {
     suspend operator fun invoke() = value
 }
@@ -3432,8 +3437,13 @@ suspend fun main() {
     println(Holder(Work(5)).task())
     val missing: Holder<suspend () -> Int>? = null
     println(missing?.task())
+    println(Runner(callback).inherited())
+    println(Holder(callback).extension())
 }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'called\n4\n5\nnull\n' });
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'called\n4\n5\nnull\ncalled\n4\ncalled\n4\n',
+  });
 });
 
 test('keeps pending exceptions alive through a suspending finally block', () => {

@@ -311,6 +311,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   /** The names of the suspend functions the program and a sequence builder's scope declare, whose calls may suspend. */
   protected readonly suspendFunctionNames = new Set(['yield', 'yieldAll']);
   protected readonly inferredPropertyNames = new Set<string>();
+  protected readonly propertyNames = new Set<string>();
 
   /** The type aliases of the program, whose expansions are checked even when nothing uses them. */
   protected readonly typeAliasSymbols: TypeAliasSymbol[] = [];
@@ -1293,7 +1294,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const property = new PropertySymbol(param.name);
     property.owner = symbol;
     property.type = type;
-    this.noteSuspendProperty(property);
+    this.notePropertyForCallResolution(property);
     property.isVar = param.binding === 'var';
     this.applyMemberModifiers(property, param.modifiers, symbol);
     this.recordDeclarationAnnotations(property, entry.scope, param.modifiers);
@@ -1311,8 +1312,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     entry.parameterProperties.push({ param, symbol: property, index });
   }
 
-  /** Counts a property of a suspend function type among the names whose calls may suspend, as `h.g(3)` calls it. */
-  protected noteSuspendProperty(property: PropertySymbol): void {
+  protected notePropertyForCallResolution(property: PropertySymbol): void {
+    this.propertyNames.add(property.name);
     const type = property.type && resolved(property.type);
     if (type?.kind === 'function' && type.isSuspend) this.suspendFunctionNames.add(property.name);
     if (!type && !this.file.isLibrary) this.inferredPropertyNames.add(property.name);
@@ -1843,7 +1844,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (decl.receiver) symbol.extensionReceiver = this.resolveType(scope, decl.receiver);
     if (decl.type) symbol.type = this.resolveType(scope, decl.type);
     this.checkPropertyVariance(symbol);
-    this.noteSuspendProperty(symbol);
+    this.notePropertyForCallResolution(symbol);
     symbol.hasCustomGetter = decl.getter?.body !== undefined || decl.delegate !== undefined;
     if (decl.setter) symbol.setterVisibility = visibilityOf(decl.setter.modifiers);
     if (
