@@ -1,7 +1,8 @@
+import { holdsForOrder } from '../interpreter/comparison';
 import { AsyncExecutor } from './asyncExecutor';
 import type { BoundExpression, BoundLValue } from './bound';
 import { NULL_REFERENCE } from './evaluatorBase';
-import { PendingException, relation } from './numeric';
+import { PendingException } from './numeric';
 import { CsPointer, layoutOf, type MemoryBlock, readAt, sizeOf } from './pointers';
 import type { Frame } from './runtime';
 import { isValueType, type Type } from './types';
@@ -63,7 +64,7 @@ export abstract class PointerEvaluator extends AsyncExecutor {
       case 'pointerCompare': {
         const left = (this.evaluate(expression.left, frame) as CsPointer | undefined)?.address ?? 0n;
         const right = (this.evaluate(expression.right, frame) as CsPointer | undefined)?.address ?? 0n;
-        return relation(expression.operator, left < right ? -1 : left > right ? 1 : 0);
+        return holdsForOrder(expression.operator, left < right ? -1 : left > right ? 1 : 0);
       }
       case 'stackalloc': {
         const length = Number(this.evaluate(expression.length, frame));

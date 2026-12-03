@@ -1,8 +1,9 @@
 import type { TraceItem, TraceItemVariable, TurtleTrace } from '../problems/trace';
-import type { SourceDiagnostic } from './diagnostics';
-import type { ExecutionLimitError } from './limits';
-import type { ProgramInput, ProgramOutput } from './programIo';
+import { CompileError, type SourceDiagnostic } from './diagnostics';
+import { ExecutionLimitError } from './limits';
+import type { ProgramInput, ProgramIO, ProgramOutput } from './programIo';
 import { atomicAnnotationsOf, removeAnnotations, type TraceAnnotation, type TraceOptions } from './traceAnnotations';
+import type { TurtleWorld } from './turtleWorld';
 
 export interface ProgramRun extends ProgramOutput {
   finalBoard: string;
@@ -16,6 +17,33 @@ export type ProgramExecution =
   | { kind: 'compileError'; diagnostics: SourceDiagnostic[] }
   | { kind: 'limitExceeded'; limit: ExecutionLimitError['limit'] }
   | ({ kind: 'executed' } & ProgramRun);
+
+/**
+ * Compiles a learner's program and runs it, reporting a compile error or an exceeded limit from either phase as how
+ * the program ended.
+ */
+export function executeCompiled<Compiled>(
+  compile: () => Compiled,
+  run: (compiled: Compiled) => ProgramRun
+): ProgramExecution {
+  try {
+    const compiled = compile();
+    return { kind: 'executed', ...run(compiled) };
+  } catch (error) {
+    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
+    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
+    throw error;
+  }
+}
+
+/** Collects what a program left on its runtime's board, turtles, and streams when it ended. */
+export function programRunOf(
+  runtime: { readonly world: TurtleWorld; readonly io: ProgramIO },
+  uncaughtException: string | undefined,
+  finalTurtles: TurtleTrace[] = runtime.world.turtleTraces()
+): ProgramRun {
+  return { finalBoard: runtime.world.boardText(), finalTurtles, uncaughtException, ...runtime.io.output() };
+}
 
 /** What an interpreter records while running a model program. */
 export interface ProgramRecording extends ProgramRun {

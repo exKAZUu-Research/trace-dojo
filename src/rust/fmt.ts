@@ -1,31 +1,49 @@
 // code-gauge-allow-file fileNcss -- Follows std::fmt's formatting rules case by case.
-import type { FormatPiece, FormatSpec } from './ast';
+import type { FormatPiece, FormatSpec, Span } from './ast';
 import { type DebugPart, emit, list, rangeText, structText, tupleText, type WriteChunk } from './debugText';
 import { debugEscapesUnicode } from './debugUnicode';
 import { floatNumber } from './floatBits';
 import { debugFloat, displayFloat, expFloat, fixedFloat } from './floatFormat';
 import { normalize } from './infer';
 import { iteratorDebug } from './iterDebug';
+import { ioErrorDebug, ioErrorDisplay, ioErrorKindDisplay, ioErrorPads, ioErrorPayload } from './natives/io';
+import { durationDebug } from './natives/threads';
 import { wrap } from './ops';
-import { FmtFailure } from './runtime';
+import { FmtFailure, UnsupportedAtRun } from './runtime';
 import { ERROR_TYPES } from './traits';
 import { type AdtDef, type IntName, shallow, type Type } from './types';
 import {
+  type BorrowGuard,
+  type CellBox,
   type DynValue,
   type EntryValue,
   EnumValue,
+  type IoStream,
   isPlace,
   type IterValue,
   type MapValue,
   type RangeValue,
   type SetValue,
+  type SharedBox,
   sliceItems,
   StructValue,
   textOf,
   type Value,
 } from './values';
 
-/** The options of a placeholder, with counts resolved to numbers. */
+/** std's I/O handles, whose `Debug` shows nothing they hold (`Stdin { .. }`) or what this environment does not keep. */
+const IO_HANDLES = new Set([
+  'Stdin',
+  'StdinLock',
+  'Stdout',
+  'StdoutLock',
+  'Stderr',
+  'StderrLock',
+  'BufReader',
+  'BufWriter',
+  'OpenOptions',
+]);
+
 export interface Spec {
   fill: string;
   align: '<' | '>' | '^' | undefined;
@@ -57,12 +75,12 @@ export interface FormatHooks {
   /** Checks the length of a string the formatting builds, and charges for the `written` characters. */
   allocateString(length: number, written?: number): void;
   withActiveBorrows<T>(values: Value[], use: () => T): T;
+  withDebugLock<T>(cell: CellBox, mutable: boolean, render: () => T): T;
 }
 
 export class Formatter {
   constructor(private readonly hooks: FormatHooks) {}
 
-  /** Formats a format string's pieces with the values and types of its arguments. */
   format(pieces: FormatPiece[], values: Value[], types: Type[], write?: WriteChunk): string {
     return this.hooks.withActiveBorrows(values, () => this.formatArguments(pieces, values, types, write));
   }
@@ -155,11 +173,24 @@ export class Formatter {
         const user = this.hooks.userFmt('Display', t, v, spec, write);
         if (user !== undefined) return user;
         switch (t.def.builtin) {
-          case 'String': {
+          case 'String':
+          case 'PathDisplay': {
             return padString(textOf(v), spec, write);
           }
-          case 'Box': {
+          case 'Box':
+          case 'Pin': {
             return this.display(v, t.args[0], spec, write);
+          }
+          case 'Rc':
+          case 'Arc': {
+            return this.display((v as SharedBox).value, t.args[0], spec, write);
+          }
+          case 'Ref':
+          case 'RefMut':
+          case 'MutexGuard':
+          case 'RwLockReadGuard':
+          case 'RwLockWriteGuard': {
+            return this.display((v as BorrowGuard).cell.value, t.args[0], spec, write);
           }
           case 'CaseIter':
           case 'EscapeDefault':
@@ -170,9 +201,7 @@ export class Formatter {
             return text;
           }
           default: {
-            if (ERROR_TYPES.has(t.def.builtin as string))
-              return padString(errorDisplay(t.def.builtin as string, v), spec, write);
-            return '';
+            return this.stdErrorDisplayText(t.def.builtin as string, v, spec, write);
           }
         }
       }
@@ -253,6 +282,8 @@ export class Formatter {
         return list('[', ']', items, indent, write);
       }
       case 'dyn': {
+        // A thread's panic payload, `Box<dyn Any + Send>`, shows none of what it holds.
+        if (t.trait.trait.builtin === 'Any') return emit('Any { .. }', write);
         const dynValue = v as DynValue;
         return this.debug(dynValue.value, dynValue.type, spec, indent, write);
       }
@@ -263,6 +294,27 @@ export class Formatter {
         return '';
       }
     }
+  }
+  private stdErrorDisplayText(builtin: string, v: Value, spec: Spec, write?: WriteChunk): string {
+    const wrapped = builtin === 'IoError' ? ioErrorPayload(v).wrapped : undefined;
+    if (wrapped) return this.display(wrapped.value, wrapped.type, spec, write);
+    return stdErrorText(builtin, v, spec, write);
+  }
+
+  private ioErrorText(v: Value, spec: Spec, indent: number | undefined, write?: WriteChunk): string {
+    const { kind, wrapped } = ioErrorPayload(v);
+    if (!wrapped) return emit(ioErrorDebug(v, indent), write);
+    const error: DebugPart = (inner, sink) => this.debug(wrapped.value, wrapped.type, spec, inner, sink);
+    return structText(
+      'Custom',
+      [
+        ['kind', textPart(kind)],
+        ['error', error],
+      ],
+      indent,
+      false,
+      write
+    );
   }
 
   // code-gauge-allow functionNcss -- Follows std::fmt's formatting rules case by case.
@@ -288,7 +340,8 @@ export class Formatter {
         );
         return list('[', ']', items, indent, write);
       }
-      case 'Box': {
+      case 'Box':
+      case 'Pin': {
         return this.debug(v, t.args[0], spec, indent, write);
       }
       case 'HashMap':
@@ -333,6 +386,9 @@ export class Formatter {
       case 'Turtle': {
         return 'Turtle';
       }
+      case 'IoError': {
+        return this.ioErrorText(v, spec, indent, write);
+      }
       case 'Iter': {
         return this.iteratorText(v as IterValue, t, spec, indent, write);
       }
@@ -341,8 +397,132 @@ export class Formatter {
         return this.entryText(v as EntryValue, t, spec, indent, write);
       }
       default: {
-        return this.debugUserAdt(v, t, spec, indent, write);
+        return this.debugRuntimeAdt(v, t, spec, indent, write) ?? this.debugUserAdt(v, t, spec, indent, write);
       }
+    }
+  }
+
+  // code-gauge-allow functionNcss -- One case per runtime type of the standard library.
+  private debugRuntimeAdt(
+    v: Value,
+    t: Type & { kind: 'adt' },
+    spec: Spec,
+    indent: number | undefined,
+    write?: WriteChunk
+  ): string | undefined {
+    const { def } = t;
+    switch (def.builtin) {
+      case 'Path':
+      case 'PathBuf':
+      case 'PathDisplay': {
+        return quotedDebug(textOf(v), false, write);
+      }
+      case 'Rc':
+      case 'Arc': {
+        return this.debug((v as SharedBox).value, t.args[0], spec, indent, write);
+      }
+      case 'MutexGuard':
+      case 'RwLockReadGuard':
+      case 'RwLockWriteGuard': {
+        return this.debug((v as BorrowGuard).cell.value, t.args[0], spec, indent, write);
+      }
+      case 'Mutex':
+      case 'RwLock': {
+        return this.debugLock(def.builtin, v as CellBox, t.args[0], spec, indent, write);
+      }
+      case 'ConstPtr':
+      case 'MutPtr': {
+        // A pointer shows its address, which differs between machines and runs.
+        throw new UnsupportedFormat('生ポインタの {:?} による表示');
+      }
+      case 'Duration': {
+        const text = durationDebug(v, spec.precision, spec.sign === '+', (length) =>
+          this.hooks.allocateString(length, 0)
+        );
+        return pad(text, spec, '<', write);
+      }
+      case 'CStr': {
+        // std writes it with `write_str`, which ignores the width and the precision.
+        const text = `"${cStrDebugText(sliceItems(v).map(Number))}"`;
+        return padString(text, { ...spec, width: undefined, precision: undefined }, write);
+      }
+      case 'File': {
+        const stream = v as IoStream;
+        const { fd, path } = stream.file ?? { fd: 0, path: '' };
+        return structText(
+          'File',
+          [
+            ['fd', textPart(String(fd))],
+            ['path', textPart(JSON.stringify(path))],
+            ['read', textPart(String(stream.reader !== undefined))],
+            ['write', textPart(String(stream.writer !== undefined))],
+          ],
+          indent,
+          false,
+          write
+        );
+      }
+      case 'Thread': {
+        const id: DebugPart = (_inner, sink) => emit(`ThreadId(${String(v)})`, sink);
+        const name: DebugPart = (_inner, sink) => emit(v === 1 ? 'Some("main")' : 'None', sink);
+        return structText(
+          'Thread',
+          [
+            ['id', id],
+            ['name', name],
+          ],
+          indent,
+          true,
+          write
+        );
+      }
+      case 'TryLockError': {
+        return emit((v as EnumValue).variant === 0 ? 'Poisoned(..)' : 'WouldBlock', write);
+      }
+      case 'Sender':
+      case 'SendError':
+      case 'PoisonError':
+      case 'Receiver':
+      case 'JoinHandle':
+      case 'ScopedJoinHandle':
+      case 'Condvar': {
+        return emit(`${def.name} { .. }`, write);
+      }
+      case 'Ref':
+      case 'RefMut': {
+        return this.debug((v as BorrowGuard).cell.value, t.args[0], spec, indent, write);
+      }
+      case 'Weak': {
+        return emit('(Weak)', write);
+      }
+      case 'RefCell':
+      case 'Cell': {
+        return this.debugCell(def.builtin, v as CellBox, t.args[0], spec, indent, write);
+      }
+      default: {
+        if (IO_HANDLES.has(t.def.builtin as string)) return ioHandleDebug(t.def.builtin as string, spec, write);
+        return undefined;
+      }
+    }
+  }
+
+  private debugCell(
+    name: 'RefCell' | 'Cell',
+    cell: CellBox,
+    type: Type,
+    spec: Spec,
+    indent: number | undefined,
+    write?: WriteChunk
+  ): string {
+    const render = (part: DebugPart): string => structText(name, [['value', part]], indent, false, write);
+    const value: DebugPart = (inner, sink) => this.debug(cell.value, type, spec, inner, sink);
+    if (name === 'Cell') return render(value);
+    if (cell.borrows < 0) return render(textPart('<borrowed>'));
+    cell.borrows++;
+    try {
+      return render(value);
+    } finally {
+      cell.borrows--;
     }
   }
 
@@ -392,6 +572,30 @@ export class Formatter {
     const debug = (value: Value, type: Type, inner: number | undefined, sink?: WriteChunk): string =>
       this.debug(value, type, spec, inner, sink);
     return this.hooks.withActiveBorrows([iter], () => iteratorDebug(iter, t.args[0], t.args[1], debug, indent, write));
+  }
+
+  private debugLock(
+    name: 'Mutex' | 'RwLock',
+    cell: CellBox,
+    type: Type,
+    spec: Spec,
+    indent: number | undefined,
+    write?: WriteChunk
+  ): string {
+    const locked = lockedText(name, cell);
+    const data: DebugPart = locked ?? ((inner, sink) => this.debug(cell.value, type, spec, inner, sink));
+    const render = (): string =>
+      structText(
+        name,
+        [
+          ['data', data],
+          ['poisoned', (_inner, sink) => emit(String(cell.poisoned), sink)],
+        ],
+        indent,
+        true,
+        write
+      );
+    return locked ? render() : this.hooks.withDebugLock(cell, name === 'Mutex', render);
   }
 
   private debugUserAdt(
@@ -489,7 +693,6 @@ function deref(value: Value): Value {
   return current;
 }
 
-/** The chars `ToUppercase` or `ToLowercase` has left, which it displays. */
 function caseIterText(value: Value): string {
   return ((value as IterValue).rest?.() ?? []).join('');
 }
@@ -596,6 +799,48 @@ function escapeChar(char: string, isChar: boolean): string {
   }
 }
 
+/** What a lock's `Debug` shows for its data while held where std cannot take it (quoted for `Mutex` alone). */
+function lockedText(builtin: string, cell: CellBox): DebugPart | undefined {
+  if (builtin === 'Mutex') return cell.borrows === 0 ? undefined : textPart('"<locked>"');
+  return cell.borrows < 0 ? textPart('<locked>') : undefined;
+}
+
+function textPart(text: string): DebugPart {
+  return (_inner, sink) => emit(text, sink);
+}
+
+function stdErrorDisplay(builtin: string, value: Value): string | undefined {
+  switch (builtin) {
+    case 'IoError': {
+      return ioErrorDisplay(value);
+    }
+    case 'IoErrorKind': {
+      const kind = value as EnumValue;
+      return ioErrorKindDisplay(kind.def.variants[kind.variant].name);
+    }
+    case 'SendError': {
+      return 'sending on a closed channel';
+    }
+    case 'RecvError': {
+      return 'receiving on a closed channel';
+    }
+    case 'TryRecvError': {
+      return (value as EnumValue).variant === 0 ? 'receiving on an empty channel' : 'receiving on a closed channel';
+    }
+    case 'PoisonError': {
+      return 'poisoned lock: another task failed inside';
+    }
+    case 'TryLockError': {
+      return (value as EnumValue).variant === 0
+        ? 'poisoned lock: another task failed inside'
+        : 'try_lock failed because the operation would block';
+    }
+    default: {
+      return ERROR_TYPES.has(builtin) ? errorDisplay(builtin, value) : undefined;
+    }
+  }
+}
+
 export function errorDisplay(builtin: string, value: Value): string {
   const kind = (value as StructValue | undefined)?.fields?.[0] as string | undefined;
   switch (builtin) {
@@ -684,5 +929,95 @@ function errorDebug(builtin: string, value: Value, indent: number | undefined): 
     default: {
       return builtin;
     }
+  }
+}
+
+/**
+ * A `CStr`'s bytes as its `Debug` shows them: an ASCII byte as `u8::escape_ascii` writes it, a valid UTF-8 sequence
+ * of a non-ASCII character as that character's `Debug` (`é`, but `\u{feff}`), and any other byte as `\xNN`.
+ */
+function cStrDebugText(bytes: number[]): string {
+  let text = '';
+  for (let at = 0; at < bytes.length;) {
+    const char = utf8CharAt(bytes, at);
+    text += char ? escapeChar(char, false) : escapeAscii(bytes[at]);
+    at += char ? new TextEncoder().encode(char).length : 1;
+  }
+  return text;
+}
+
+/** The non-ASCII character whose valid UTF-8 sequence starts at `at`, if one does. */
+function utf8CharAt(bytes: number[], at: number): string | undefined {
+  if (bytes[at] < 0x80) return undefined;
+  // A byte order mark is a character here, which the decoder would otherwise drop.
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  for (const length of [2, 3, 4]) {
+    try {
+      const char = decoder.decode(new Uint8Array(bytes.slice(at, at + length)));
+      if ([...char].length === 1 && new TextEncoder().encode(char).length === length) return char;
+    } catch {
+      // Not a whole character of this length.
+    }
+  }
+  return undefined;
+}
+
+/** A byte as `u8::escape_ascii` writes it, which `CStr`'s `Debug` shows for an ASCII or invalid byte. */
+function escapeAscii(byte: number): string {
+  const escapes: Record<number, string> = {
+    9: String.raw`\t`,
+    10: String.raw`\n`,
+    13: String.raw`\r`,
+    34: String.raw`\"`,
+    39: String.raw`\'`,
+    92: String.raw`\\`,
+  };
+  if (escapes[byte]) return escapes[byte];
+  if (byte >= 0x20 && byte < 0x7f) return String.fromCodePoint(byte);
+  return `\\x${byte.toString(16).padStart(2, '0')}`;
+}
+
+/**
+ * The `Display` of an error type of std; `ErrorKind` and an `io::Error` std made write theirs with `write_str`, which
+ * ignores the width.
+ */
+function stdErrorText(builtin: string, v: Value, spec: Spec, write: WriteChunk | undefined): string {
+  const text = stdErrorDisplay(builtin, v);
+  if (text === undefined) return '';
+  const unpadded = builtin === 'IoErrorKind' || (builtin === 'IoError' && !ioErrorPads(v));
+  if (!unpadded) return padString(text, spec, write);
+  write?.(text);
+  return text;
+}
+
+/** The `Debug` of std's I/O handles: `Stdin { .. }`; the buffers and platform flags others show are not kept here. */
+function ioHandleDebug(builtin: string, spec: Spec, write: WriteChunk | undefined): string {
+  if (builtin === 'BufReader' || builtin === 'BufWriter' || builtin === 'OpenOptions') {
+    throw new UnsupportedFormat(`${builtin} の {:?} での表示`);
+  }
+  return padString(`${builtin} { .. }`, spec, write);
+}
+
+/** A value whose formatting this environment does not support, which the formatting macro reports where it is. */
+/**
+ * Formatting the interpreter does not model, which ends the run with the unavailable diagnostic wherever it escapes;
+ * the first caller that knows its source position attaches it with {@link withFormatSpan}.
+ */
+export class UnsupportedFormat extends UnsupportedAtRun {
+  constructor(
+    readonly what: string,
+    readonly located?: Span
+  ) {
+    super(`${what}は、この採点環境では使えません。`, located ?? { row: 0, col: 1 });
+  }
+}
+
+/** Runs a formatting at `span`, which an {@link UnsupportedFormat} from it reports unless an inner caller already did. */
+export function withFormatSpan<T>(span: Span, render: () => T): T {
+  try {
+    return render();
+  } catch (error) {
+    if (error instanceof UnsupportedFormat && !error.located) throw new UnsupportedFormat(error.what, span);
+    throw error;
   }
 }

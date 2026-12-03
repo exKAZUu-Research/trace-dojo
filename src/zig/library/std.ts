@@ -17,12 +17,17 @@ import {
   TYPE,
   type Type,
   U8,
+  U64,
   USIZE,
   VOID,
 } from '../types';
 import { decodeUtf8 } from '../utf8';
 import { ErrorValue, NativeHandle, Pointer, type Slice, type Value, ZArray, ZStruct } from '../values';
+import { addDirMembers, DIR, FILE_KIND, FILE_STAT, fileDescriptor } from './dir';
+import { configureIo, FILE_READER, LIMIT, READER, readerValue } from './files';
 import { ALLOCATOR, allocatorMembers, ARENA_ALLOCATOR, arenaValue, heapNamespace } from './heap';
+import { asyncMember, CANCELABLE, CONCURRENT_ERROR, futureType, GROUP } from './ioAsync';
+import { FILE_OPEN_ERROR, FILE_STAT_ERROR, fileSystemErrorSet } from './ioErrors';
 import {
   addMembers,
   compileArgs,
@@ -39,6 +44,7 @@ import {
   unavailableMember,
 } from './native';
 import { compilePrint, printInto } from './print';
+import { testingNamespace } from './testing';
 import {
   bufferedBytes,
   bufferedSlice,
@@ -56,11 +62,9 @@ import {
   writeTo,
 } from './writer';
 
-let std: StructType | undefined;
-
 /** `@import("std")`: the standard library's namespace, whose members resolve on first use. */
-export function importStd(): StructType {
-  std ??= nativeStruct('std', {
+export function importStd(langNamespace: () => StructType): StructType {
+  return nativeStruct('std', {
     debug: typeMember(() => DEBUG),
     Io: typeMember(() => IO),
     process: typeMember(() => PROCESS),
@@ -74,6 +78,9 @@ export function importStd(): StructType {
     meta: typeMember(() => lazyNamespace('meta')),
     enums: typeMember(() => lazyNamespace('enums')),
     Random: typeMember(() => lazyNamespace('Random')),
+    lang: typeMember(langNamespace),
+    builtin: typeMember(langNamespace),
+    testing: typeMember(() => testingNamespace()),
     ArrayList: lazyMember('ArrayList'),
     ArrayListUnmanaged: lazyMember('ArrayList'),
     AutoHashMap: lazyMember('AutoHashMap'),
@@ -89,26 +96,23 @@ export function importStd(): StructType {
     ...unavailableMembers({
       Thread: 'スレッド（std.Thread）',
       atomic: 'アトミック操作（std.atomic）',
-      fs: 'ファイルの読み書き（std.fs）',
+      fs: 'std.fs（ファイルの読み書きには std.Io.Dir を使ってください）',
       http: 'ネットワーク（std.http）',
       os: 'OS の機能（std.os）',
       posix: 'OS の機能（std.posix）',
       c: 'C との連携（std.c）',
       Build: 'std.Build',
       time: '時刻（std.time）',
-      testing: 'テスト（std.testing）',
       json: 'JSON（std.json）',
       crypto: '暗号（std.crypto）',
       compress: '圧縮（std.compress）',
       zig: 'std.zig',
-      builtin: 'std.builtin',
       start: 'std.start',
       log: 'ログ（std.log）',
       Target: 'std.Target',
       Progress: 'std.Progress',
     }),
   });
-  return std;
 }
 
 /** Members that exist in Zig's library but that this grader rejects, with what learners call them. */
@@ -143,6 +147,7 @@ const DEBUG = nativeStruct('std.debug', {
   print: fnMember('std.debug.print', (sema, call) => {
     const [format, args] = expectArgs(sema, call, 2, 'std.debug.print');
     const print = compilePrint(sema, format, args, call.span);
+    if (typeof print !== 'function') return print;
     return runtime(
       VOID,
       (frame) => {
@@ -168,6 +173,7 @@ const DEBUG = nativeStruct('std.debug', {
   panic: fnMember('std.debug.panic', (sema, call) => {
     const [format, args] = expectArgs(sema, call, 2, 'std.debug.panic');
     const print = compilePrint(sema, format, args, call.span);
+    if (typeof print !== 'function') return print;
     return runtime(
       { kind: 'noreturn' },
       (frame) => {
@@ -191,7 +197,6 @@ const DEBUG = nativeStruct('std.debug', {
 /** `std.Io`, whose values (`init.io`) the program passes to I/O functions. */
 export const IO: StructType = nativeStruct('Io', {}, [], { kind: 'io', args: [], storageSlots: 1, byteSize: 16 });
 
-/** `std.Io.File`, of which only the standard output and standard error are available. */
 const FILE: StructType = nativeStruct('Io.File', {}, [], {
   kind: 'file',
   args: [],
@@ -200,7 +205,7 @@ const FILE: StructType = nativeStruct('Io.File', {}, [], {
   byteAlignment: 4,
 });
 
-const FILE_WRITE_ERROR = errorSetOf([
+const FILE_WRITE_ERROR = fileSystemErrorSet([
   'AccessDenied',
   'BrokenPipe',
   'Canceled',
@@ -229,14 +234,16 @@ const FILE_WRITER: StructType = nativeStruct(
 
 const WRITE_ERROR = errorSetOf(['WriteFailed']);
 
+configureIo(IO);
 addIoMembers();
+addDirMembers(IO, FILE, FILE_WRITE_ERROR);
 
+// code-gauge-allow functionNcss -- Declares the members of one library namespace, each a short closure.
 function addIoMembers(): void {
   addMembers(IO, {
     File: typeMember(() => FILE),
     Writer: typeMember(() => WRITER),
-    Reader: unavailableMember('標準入力やファイルからの読み込み（std.Io.Reader）'),
-    Dir: unavailableMember('ファイルの読み書き（std.Io.Dir）'),
+
     net: unavailableMember('ネットワーク（std.Io.net）'),
     Clock: unavailableMember('時刻（std.Io.Clock）'),
   });
@@ -257,16 +264,67 @@ function addIoMembers(): void {
       },
       () => ({ type: fnType([], FILE) })
     ),
-    stdin: unavailableMember('標準入力（std.Io.File.stdin）'),
+    stdin: fnMember(
+      'std.Io.File.stdin',
+      (sema, call) => {
+        expectArgs(sema, call, 0, 'std.Io.File.stdin');
+        return known(FILE, handle('file', { fd: 0 }), call.span);
+      },
+      () => ({ type: fnType([], FILE) })
+    ),
+    reader: fnMember(
+      'File.reader',
+      (sema, call) => fileReader(sema, call, false),
+      () => ({ type: fnType([FILE, IO, sliceOf(U8, false)], FILE_READER), receiver: true })
+    ),
+    readerStreaming: fnMember(
+      'File.readerStreaming',
+      (sema, call) => fileReader(sema, call, true),
+      () => ({ type: fnType([FILE, IO, sliceOf(U8, false)], FILE_READER), receiver: true })
+    ),
+    close: fnMember(
+      'File.close',
+      (sema, call) => {
+        const file = fileOf(sema, call);
+        const [io] = compileArgs(sema, expectArgs(sema, call, 1, 'close'), [IO]);
+        return runtime(
+          VOID,
+          (frame) => {
+            const fd = fileDescriptor(file.eval(frame));
+            io.eval(frame);
+            frame.runtime.closeDescriptor(fd);
+          },
+          call.span
+        );
+      },
+      () => ({ type: fnType([FILE, IO], VOID), receiver: true })
+    ),
+    length: fnMember(
+      'File.length',
+      (sema, call) => {
+        const file = fileOf(sema, call);
+        const [io] = compileArgs(sema, expectArgs(sema, call, 1, 'length'), [IO]);
+        return runtime(
+          errorUnionOf(FILE_STAT_ERROR, U64),
+          (frame) => {
+            const fd = fileDescriptor(file.eval(frame));
+            io.eval(frame);
+            return frame.runtime.fileLength(fd);
+          },
+          call.span
+        );
+      },
+      () => ({ type: fnType([FILE, IO], errorUnionOf(FILE_STAT_ERROR, U64)), receiver: true })
+    ),
     Writer: typeMember(() => FILE_WRITER),
     writer: fnMember(
       'File.writer',
-      (sema, call) => fileWriter(sema, call),
+      (sema, call) => fileWriter(sema, call, false),
       () => ({ type: fnType([FILE, IO, sliceOf(U8, false)], FILE_WRITER), receiver: true })
     ),
     writerStreaming: fnMember(
       'File.writerStreaming',
-      (sema, call) => fileWriter(sema, call),
+      (sema, call) => fileWriter(sema, call, true),
       () => ({ type: fnType([FILE, IO, sliceOf(U8, false)], FILE_WRITER), receiver: true })
     ),
     writeStreamingAll: fnMember(
@@ -281,20 +339,42 @@ function addIoMembers(): void {
             const file = evaluate(frame) as NativeHandle;
             io.eval(frame);
             const value = bytes.eval(frame);
-            frame.runtime.writeOutput(file.state.fd as number, writerBytes(frame, value as Slice));
-            return;
+            const written = frame.runtime.writeOutput(file.state.fd as number, writerBytes(frame, value as Slice));
+            return written === undefined ? ErrorValue.of('NotOpenForWriting') : undefined;
           },
           call.span
         );
       },
       () => ({ type: fnType([FILE, IO, CONST_U8_SLICE], errorUnionOf(FILE_WRITE_ERROR, VOID)), receiver: true })
     ),
-    reader: unavailableMember('標準入力やファイルからの読み込み'),
+  });
+  addMembers(IO, {
+    Reader: typeMember(() => READER),
+    Dir: typeMember(() => DIR),
+    Limit: typeMember(() => LIMIT),
+    Group: typeMember(() => GROUP),
+    Cancelable: typeMember(() => CANCELABLE),
+    ConcurrentError: typeMember(() => CONCURRENT_ERROR),
+    Future: fnMember('std.Io.Future', (sema, call) => {
+      const [result] = expectArgs(sema, call, 1, 'std.Io.Future');
+      return known(TYPE, futureType(sema.compileType(result)), call.span);
+    }),
+    async: asyncMember('async'),
+    concurrent: asyncMember('concurrent'),
+  });
+  addMembers(FILE, {
+    Reader: typeMember(() => FILE_READER),
+    OpenError: typeMember(() => FILE_OPEN_ERROR),
+    StatError: typeMember(() => FILE_STAT_ERROR),
+    LengthError: typeMember(() => FILE_STAT_ERROR),
+    Kind: typeMember(() => FILE_KIND),
+    Stat: typeMember(() => FILE_STAT),
   });
   addWriterMembers();
 }
 
 // code-gauge-allow functionNcss -- Defines the methods of one library type, each a short closure over its state.
+// code-gauge-allow functionCognitiveComplexity -- Each writer method owns its state checks and error conversion.
 function addWriterMembers(): void {
   addMembers(WRITER, {
     Error: typeMember(() => WRITE_ERROR),
@@ -302,6 +382,8 @@ function addWriterMembers(): void {
       const [format, args] = expectArgs(sema, call, 2, 'print');
       const writer = writerOf(sema, call);
       const print = compilePrint(sema, format, args, call.span);
+      if (typeof print !== 'function')
+        return sema.completeWithTerminalOperand(call.span, call.receiver ? [call.receiver] : [], print);
       return nativeStateCall(errorUnionOf(WRITE_ERROR, VOID), [], call.span, writer, (state, _, frame) =>
         printInto(frame, state, print)
       );
@@ -404,15 +486,7 @@ function addWriterMembers(): void {
       (sema, call) => {
         const writer = writerOf(sema, call);
         expectArgs(sema, call, 0, 'flush');
-        return runtime(
-          errorUnionOf(WRITE_ERROR, VOID),
-          (frame) => {
-            const state = writer(frame);
-            flushWriter(frame, state);
-            return;
-          },
-          call.span
-        );
+        return runtime(errorUnionOf(WRITE_ERROR, VOID), (frame) => flushWriter(frame, writer(frame)), call.span);
       },
       () => ({ type: fnType([pointerTo(WRITER, false)], errorUnionOf(WRITE_ERROR, VOID)), receiver: true })
     ),
@@ -459,8 +533,27 @@ function fileOf(sema: SemaApi, call: NativeCall): TExpr {
   return runtime(FILE, (frame) => (evaluate(frame) as Pointer).load(), receiver.span);
 }
 
+/** `file.reader(io, &buffer)`: a File.Reader whose interface reads into the buffer. */
+function fileReader(sema: SemaApi, call: NativeCall, streaming: boolean): TExpr {
+  const file = fileOf(sema, call);
+  const [, buffer] = expectArgs(sema, call, 2, 'reader');
+  const [io] = compileArgs(sema, [call.args[0]], [IO]);
+  const slice = sema.coerce(sema.compile(buffer, sliceOf(U8, false)), sliceOf(U8, false), buffer);
+  const evaluateFile = file.eval;
+  const evaluateBuffer = slice.eval;
+  return runtime(
+    FILE_READER,
+    (frame) => {
+      const descriptor = fileDescriptor(evaluateFile(frame));
+      io.eval(frame);
+      return new ZStruct([readerValue(evaluateBuffer(frame) as Slice, descriptor, streaming)]);
+    },
+    call.span
+  );
+}
+
 /** `file.writer(io, &buffer)`: a File.Writer whose interface buffers up to the buffer's length. */
-function fileWriter(sema: SemaApi, call: NativeCall): TExpr {
+function fileWriter(sema: SemaApi, call: NativeCall, streaming: boolean): TExpr {
   const file = fileOf(sema, call);
   const [, buffer] = expectArgs(sema, call, 2, 'writer');
   const [io] = compileArgs(sema, [call.args[0]], [IO]);
@@ -475,7 +568,13 @@ function fileWriter(sema: SemaApi, call: NativeCall): TExpr {
       io.eval(frame);
       const buffer = evaluateBuffer(frame) as Slice;
       const capacity = buffer.length;
-      const state: WriterState = { fd: target.state.fd as number, buffer, end: 0, capacity };
+      const state: WriterState = {
+        fd: target.state.fd as number,
+        buffer,
+        end: 0,
+        capacity,
+        filePosition: streaming ? undefined : 0,
+      };
       return new ZStruct([writerValue(state)]);
     },
     call.span

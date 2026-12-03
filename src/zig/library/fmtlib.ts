@@ -1,7 +1,7 @@
 import { PANIC, panic } from '../arith';
 import { BigFloat, parseFloatLiteral, toNumber } from '../floats';
 import { spendIntegerOperation, spendIntegerWidth } from '../integerWork';
-import { runtime } from '../semaBase';
+import { runtime, staticResultOf } from '../semaBase';
 import {
   CONST_U8_SLICE,
   errorSetOf,
@@ -11,24 +11,26 @@ import {
   intType,
   maxInt,
   minInt,
+  nativeErrorSetOf,
   sliceOf,
   type StructType,
   type Type,
   typeName,
   U8,
   USIZE,
+  VOID,
 } from '../types';
 import { createUtf8Decoder } from '../utf8';
 import { ErrorValue, Slice, type Value } from '../values';
 import { allocatingWriter, freeWriter, ownWriterSlice } from './allocatingWriter';
-import { allocating, allocatorArg, computed, constSlice, generic, mutableSlice, nativeBudget } from './common';
-import { allocatorState, ERROR_OUT_OF_MEMORY, nativeEnum } from './heap';
+import { allocating, computed, constSlice, generic, nativeBudget } from './common';
+import { ALLOCATOR, allocatorState, ERROR_OUT_OF_MEMORY, nativeEnum } from './heap';
 import { compileArgs, expectArgs, fnMember, type Member, nativeCall, nativeStruct, typeMember } from './native';
 import { compilePrint } from './print';
 import { discardedBytes, discardingWriter, type WriterState, WriterWriteError } from './writer';
 
 const CASE = nativeEnum('fmt.Case', ['lower', 'upper']);
-const PARSE_INT_ERRORS = errorSetOf(['Overflow', 'InvalidCharacter']);
+const PARSE_INT_ERRORS = nativeErrorSetOf(['Overflow', 'InvalidCharacter']);
 const INVALID_CHARACTER = ErrorValue.of('InvalidCharacter');
 const OVERFLOW = ErrorValue.of('Overflow');
 
@@ -200,10 +202,43 @@ const MEMBERS: Record<string, () => Member> = {
     },
     () => ({ type: fnType([U8, U8], errorUnionOf(errorSetOf(['InvalidCharacter']), U8)) })
   ),
+  comptimePrint: fnMember('std.fmt.comptimePrint', (sema, call) => {
+    const [format, args] = expectArgs(sema, call, 2, 'std.fmt.comptimePrint');
+    const print = compilePrint(sema, format, args, call.span, true);
+    if (typeof print !== 'function') return print;
+    let bytes: number[] = [];
+    sema.knownValue(
+      runtime(
+        VOID,
+        (frame) => {
+          bytes = print(frame);
+          return;
+        },
+        call.span
+      ),
+      '書式の出力'
+    );
+    const result = sema.stringLiteral(bytes, call.span);
+    const effects = print.argumentEffects;
+    if (!effects) return result;
+    return {
+      ...runtime(
+        result.type,
+        (frame) => {
+          effects(frame);
+          return result.eval(frame);
+        },
+        call.span
+      ),
+      staticResult: staticResultOf(result),
+    };
+  }),
   bufPrint: fnMember('std.fmt.bufPrint', (sema, call) => {
     const [bufferArg, format, args] = expectArgs(sema, call, 3, 'std.fmt.bufPrint');
-    const buffer = mutableSlice(sema, bufferArg, U8);
+    const buffer = sema.compileValueOperand(bufferArg, sliceOf(U8, false));
+    if (buffer.type.kind === 'noreturn') return buffer;
     const print = compilePrint(sema, format, args, call.span);
+    if (typeof print !== 'function') return sema.completeWithTerminalOperand(call.span, [buffer], print);
     return nativeCall(
       errorUnionOf(errorSetOf(['NoSpaceLeft']), sliceOf(U8, false)),
       [buffer],
@@ -223,8 +258,10 @@ const MEMBERS: Record<string, () => Member> = {
   }),
   allocPrint: fnMember('std.fmt.allocPrint', (sema, call) => {
     const [allocatorArgument, format, args] = expectArgs(sema, call, 3, 'std.fmt.allocPrint');
-    const allocator = allocatorArg(sema, allocatorArgument);
+    const allocator = sema.compileValueOperand(allocatorArgument, ALLOCATOR);
+    if (allocator.type.kind === 'noreturn') return allocator;
     const print = compilePrint(sema, format, args, call.span);
+    if (typeof print !== 'function') return sema.completeWithTerminalOperand(call.span, [allocator], print);
     return nativeCall(allocating(sliceOf(U8, false)), [allocator], call.span, ([value], frame) => {
       const allocator = allocatorState(value);
       const prepared = print.prepare(frame);
@@ -244,6 +281,7 @@ const MEMBERS: Record<string, () => Member> = {
   count: fnMember('std.fmt.count', (sema, call) => {
     const [format, args] = expectArgs(sema, call, 2, 'std.fmt.count');
     const print = compilePrint(sema, format, args, call.span);
+    if (typeof print !== 'function') return print;
     return runtime(
       USIZE,
       (frame) => {

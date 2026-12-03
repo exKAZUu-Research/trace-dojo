@@ -42,6 +42,11 @@ export function evaluateConstants(checker: Checker, budget: ExecutionBudget): vo
   }
 }
 
+/** Whether a constant's value depends on type arguments, which only its uses give. */
+function isGeneric(def: ConstDef): boolean {
+  return Boolean(def.impl?.params.length || def.trait);
+}
+
 class ConstantEvaluation {
   readonly interpreter: Interpreter;
   private readonly checked = new Map<ConstDef | FnDef, Set<string>>();
@@ -59,8 +64,8 @@ class ConstantEvaluation {
 
   run(constants: ConstDef[]): void {
     for (const def of this.checker.coverageChecks.keys()) this.checkCoverage(def);
-    for (const def of constants) if (!def.impl?.params.length) this.validate(def, []);
-    if (!constants.some((def) => def.impl?.params.length)) return;
+    for (const def of constants) if (!isGeneric(def)) this.validate(def, []);
+    if (!constants.some(isGeneric)) return;
     const { paths, unevaluatedRepeatOperands } = this.checker.annotations;
     for (const [node, res] of paths) {
       if (res.kind === 'const' && !unevaluatedRepeatOperands.has(node)) {
@@ -126,20 +131,22 @@ class ConstantEvaluation {
     const body = fn.ast?.body;
     if (!body || !this.firstInstance(fn, typeArgs)) return;
     const subst = new Map(fn.params.map((param, index) => [param, typeArgs[index]]));
+    walkBlock(body, (expr) => this.walkExpression(expr, subst));
+  }
+
+  private walkExpression(expr: Expr, subst: Subst): void {
     const { annotations } = this.checker;
-    const visit = (expr: Expr): void => {
-      this.budget.spend();
-      if (annotations.unevaluatedRepeatOperands.has(expr)) return;
-      const path = annotations.paths.get(expr);
-      if (path?.kind === 'const') this.validate(path.def, instantiations(path.typeArgs, subst));
-      if (path?.kind === 'fn' && this.usedFunctionValue(expr)) this.enqueue(path, subst);
-      const method = annotations.methods.get(expr);
-      if (method) this.enqueue(method, subst);
-      const coercion = annotations.coercions.get(expr);
-      if (coercion?.kind === 'dyn') this.enqueueVtable(coercion, subst);
-      forEachDirect(expr, visit);
-    };
-    walkBlock(body, visit);
+    this.budget.spend();
+    if (annotations.unevaluatedRepeatOperands.has(expr)) return;
+    const path = annotations.paths.get(expr);
+    if (path?.kind === 'const') this.validate(path.def, instantiations(path.typeArgs, subst));
+    if (path?.kind === 'fn' && this.usedFunctionValue(expr)) this.enqueue(path, subst);
+    const call =
+      annotations.methods.get(expr) ?? annotations.operators.get(expr) ?? annotations.indexes.get(expr)?.call;
+    if (call) this.enqueue(call, subst);
+    const coercion = annotations.coercions.get(expr);
+    if (coercion?.kind === 'dyn') this.enqueueVtable(coercion, subst);
+    forEachDirect(expr, (child) => this.walkExpression(child, subst));
   }
 
   private usedFunctionValue(expr: Expr): boolean {
@@ -172,7 +179,7 @@ class ConstantEvaluation {
   }
 
   private validate(def: ConstDef, types: Type[]): void {
-    if (!def.ast.value || !types.every(concrete) || !this.firstInstance(def, types)) return;
+    if ((!def.ast.value && !def.trait) || !types.every(concrete) || !this.firstInstance(def, types)) return;
     this.interpreter.evaluateCheckedConstant(def, types);
   }
 

@@ -1,8 +1,6 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
-import { type CompiledProgram, compileProgram } from './compiler';
+import { compileProgram } from './compiler';
 import { Evaluator } from './evaluator';
 import { runtimeTypeName } from './objects';
 import { parseCSharp } from './parse';
@@ -13,22 +11,10 @@ import { arrayType, namedType, type TypeSymbol } from './types';
 import { CsArray, CsObject, meterStructs, type Value } from './values';
 
 export function executeCSharpProgram(source: string, input?: ProgramInput): ProgramExecution {
-  let compiled: CompiledProgram;
-  try {
-    compiled = compileProgram(parseCSharp(source));
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    throw error;
-  }
-  try {
-    const runtime = new Runtime(compiled.library, input);
-    return { kind: 'executed', ...runProgram(new Evaluator(runtime, compiled)) };
-  } catch (error) {
-    // A library call whose arguments use what this environment cannot run, such as a regular expression's construct.
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => compileProgram(parseCSharp(source)),
+    (compiled) => runProgram(new Evaluator(new Runtime(compiled.library, input), compiled))
+  );
 }
 
 /**
@@ -57,7 +43,7 @@ export function runProgram(evaluator: Evaluator, onMainExit?: (frame: Frame) => 
   } finally {
     meterStructs(undefined);
   }
-  return { finalBoard: runtime.world.boardText(), finalTurtles, uncaughtException, ...runtime.io.output() };
+  return programRunOf(runtime, uncaughtException, finalTurtles);
 }
 
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.

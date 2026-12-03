@@ -1,9 +1,9 @@
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { LIMITS } from '../interpreter/limits';
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordSizedTrace, TRACE_NODE_COST, traceBudget, type TraceVariables } from '../interpreter/traceRecorder';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import type { DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
 import { type CompiledProgram, compileProgram } from './compiler';
@@ -43,37 +43,25 @@ import {
   type VariableReference,
 } from './values';
 
-// code-gauge-allow duplicateLines -- Each language wires its own runtime into the shared TraceRecorder alike.
+// code-gauge-allow duplicateLines -- Each language wires its own compiler, runtime, and snapshots into the shared recordTrace alike.
 export function traceCSharpProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const compiled = compileProgram(parseCSharp(program), { trace });
   const runtime = new Runtime(compiled.library, input);
   const evaluator = new Evaluator(runtime, compiled);
   evaluator.tracing = true;
   const snapshotter = new Snapshotter(runtime, compiled);
-  // The trace keeps every step's snapshot, so a large array shown at each step adds up past what the run allocates:
-  // each recorded item is charged once for all it stores.
-  let remaining = LIMITS.maxCSharpTraceSize;
-  const charge = (cost: number): void => {
-    remaining -= cost;
-    if (remaining < 0) throw new ExecutionLimitError('trace');
-  };
-  const recorder = new TraceRecorder(runtime, {
-    isAtomic: (frame) => frame.method?.isAtomic === true,
-    variablesOf: (frame) => guardedSnapshot(runtime, () => snapshotter.variablesOf(frame, true)),
-    recordItem: (item) => {
-      charge(item.board.length + NODE_COST * (item.callLines.length + item.turtles.length * 4 + 1));
-      charge(traceCost(item.vars) + traceCost(item.referenceVars));
-      return item;
+  return recordSizedTrace(
+    runtime,
+    {
+      isAtomic: (frame) => frame.method?.isAtomic === true,
+      variablesOf: (frame) => guardedSnapshot(runtime, () => snapshotter.variablesOf(frame, true)),
+      run: (keepFinalVars) =>
+        runProgram(evaluator, (frame) =>
+          keepFinalVars(guardedSnapshot(runtime, () => snapshotter.variablesOf(frame, false)).vars)
+        ),
     },
-  });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with an uncaught exception to show how one stops the program.
-  const run = runProgram(evaluator, (frame) => {
-    finalVars = guardedSnapshot(runtime, () => snapshotter.variablesOf(frame, false)).vars;
-  });
-  charge(traceCost(finalVars));
-  return { traceItems: recorder.traceItems, finalVars, ...run };
+    LIMITS.maxCSharpTraceSize
+  );
 }
 
 /**
@@ -84,11 +72,7 @@ export function traceCSharpProgram(program: string, trace: TraceOptions, input?:
  */
 function guardedSnapshot<T>(runtime: Runtime, build: () => T): T {
   // One snapshot gets the budget the C++ and Rust recorders give a whole trace, far more than a model program shows.
-  let remaining = LIMITS.maxTraceSize;
-  chargeSnapshot = (cost) => {
-    remaining -= cost;
-    if (remaining < 0) throw new ExecutionLimitError('trace');
-  };
+  chargeSnapshot = traceBudget(LIMITS.maxTraceSize);
   const recorder = runtime.steps.recorder;
   runtime.steps.recorder = undefined;
   try {
@@ -98,17 +82,6 @@ function guardedSnapshot<T>(runtime: Runtime, build: () => T): T {
     chargeSnapshot = undefined;
   }
 }
-
-/** The cost of trace data, in the units of {@link LIMITS.maxCSharpTraceSize}: its text, plus a node's cost per object. */
-function traceCost(data: unknown): number {
-  if (typeof data !== 'object' || data === null) return String(data).length;
-  let cost = NODE_COST;
-  for (const [key, child] of Object.entries(data)) cost += key.length + traceCost(child);
-  return cost;
-}
-
-/** The cost of a node in the trace, as the C++ and Rust recorders count it. */
-const NODE_COST = 32;
 
 /** What building the current snapshot spends of its budget; set only while a snapshot is being built. */
 let chargeSnapshot: ((cost: number) => void) | undefined;
@@ -308,7 +281,7 @@ function byDimensions<T>(array: CsArray, leaf: (item: Value) => T, nest: (items:
     containers += rows;
     rows *= length;
   }
-  chargeSnapshot?.(NODE_COST * (containers + array.values.length));
+  chargeSnapshot?.(TRACE_NODE_COST * (containers + array.values.length));
   const build = (dimension: number, offset: number): T => {
     const length = array.lengths[dimension];
     if (dimension === array.lengths.length - 1)
@@ -346,7 +319,7 @@ const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
 function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNode | undefined {
-  chargeSnapshot?.(NODE_COST);
+  chargeSnapshot?.(TRACE_NODE_COST);
   if (value === undefined) return NULL_NODE;
   const scalar = scalarOf(value, type);
   if (scalar !== NOT_SCALAR && !Array.isArray(scalar)) return { kind: 'value', value: scalar as TraceScalar };

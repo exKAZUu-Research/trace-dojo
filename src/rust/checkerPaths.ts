@@ -1,36 +1,50 @@
 import type { PathRes } from './annotations';
+import { lookupAssociatedConst } from './assocConsts';
 import type { Expr, PathAst, Span, TypeAst } from './ast';
 import type { Checker } from './checker';
 import { selfParamType } from './checkerCalls';
-import { checkFieldVisible } from './checkerPlaces';
+import { checkFieldVisible, rejectGuardMutReborrow } from './checkerPlaces';
+import { argumentFor } from './genericArgs';
 import { normalize } from './infer';
 import {
   compileError,
   globAnonymousTraits,
   globTypeNames,
-  lookupAssociatedConst,
   lookupQualifiedValue,
   lookupType,
   lookupValue,
+  lowerAliasPath,
   type Module,
+  resolveTraitPath,
   resolveTypePath,
   type TypeBinding,
-  unavailableStdItem,
   type ValueBinding,
+  variantOf,
   visibilityScope,
   visibleFrom,
 } from './items';
 import { boundsOf, lookupAssociated } from './methods';
 import {
+  INTERNAL_STD_HELPERS,
+  isInternalStdHelper,
+  reportUnavailableGlobs,
+  reportUnavailableQualifiedItem,
+  unavailableStdItem,
+} from './stdNames';
+import {
   adt,
   type AdtDef,
+  allSupertraits,
   CHAR,
+  type ConstDef,
   type FnDef,
   freshVar,
   intType,
+  sameTraitInputs,
   shallow,
   substitute,
   type TraitDef,
+  type TraitRef,
   type Type,
   type TypeParam,
   typeToString,
@@ -39,7 +53,25 @@ import {
 export function pathExpr(c: Checker, expr: Extract<Expr, { kind: 'path' }>, expected: Type | undefined): Type {
   const res = resolveValuePath(c, expr.path, expr.span);
   c.annotations.paths.set(expr, res);
+  // A destructor is not a value either (`let f = D::drop;`).
+  if (res.kind === 'fn') rejectDropCall(res.fn, expr.span);
+  checkStaticAccess(c, expr, res);
+  if (res.kind === 'local' || res.kind === 'capture') rejectGuardMutReborrow(res.local, expr.span, expected);
   return typeOfRes(c, res, expr.span, expected);
+}
+
+export function checkStaticAccess(c: Checker, expr: Extract<Expr, { kind: 'path' }>, res: PathRes): void {
+  // Only `&raw const S` of the whole static reads nothing of it; `&raw const S.x` does.
+  if (res.kind === 'const' && res.def.ast.isMutable && c.body.rawBorrowing !== expr) {
+    c.requireUnsafe(expr.span, 'static mut を使うこと');
+  }
+}
+
+/** Rejects naming a `Drop` impl's `drop`, which rustc calls only itself (E0040). */
+export function rejectDropCall(fn: FnDef, span: Span): void {
+  if (fn.trait?.builtin === 'Drop' || fn.impl?.trait?.trait.builtin === 'Drop') {
+    compileError(span, 'drop メソッドは直接呼べません（std::mem::drop(x) を使ってください。E0040）。');
+  }
 }
 
 export function typeOfRes(c: Checker, res: PathRes, span: Span, expected: Type | undefined): Type {
@@ -78,7 +110,8 @@ export function typeOfRes(c: Checker, res: PathRes, span: Span, expected: Type |
     case 'const': {
       return res.type;
     }
-    case 'builtinConst': {
+    case 'builtinConst':
+    case 'constParam': {
       return res.type;
     }
     case 'discard': {
@@ -87,7 +120,6 @@ export function typeOfRes(c: Checker, res: PathRes, span: Span, expected: Type |
   }
 }
 
-/** The type arguments for a generic item: those written in the path, or fresh variables. */
 export function typeArgsFor(
   c: Checker,
   params: TypeParam[],
@@ -96,10 +128,32 @@ export function typeArgsFor(
   what: string
 ): Type[] {
   if (!written) return params.map(() => freshVar());
-  if (written.length !== params.length) {
+  // Parameters left out at the end take their defaults (`M::<3>` of `struct M<const N: usize, const B: bool = true>`).
+  const defaulted = written.length < params.length && params.slice(written.length).every((param) => param.defaultType);
+  if (written.length !== params.length && !defaulted) {
     compileError(span, `${what} の型引数の数が合いません（${params.length} 個です）。`);
   }
-  return written.map((arg) => c.lowerType(arg));
+  const args = written.map((arg, index) => c.lowerType(argumentFor(arg, params[index], c.typeScope())));
+  const subst = new Map(params.slice(0, args.length).map((param, index) => [param, args[index]]));
+  for (const param of params.slice(args.length)) {
+    const type = substitute(param.defaultType as Type, subst);
+    subst.set(param, type);
+    args.push(type);
+  }
+  return args;
+}
+
+/** The type an alias stands for in an expression, with its written arguments or fresh ones that inference fills. */
+function aliasType(
+  c: Checker,
+  binding: TypeBinding & { kind: 'alias' },
+  segment: PathAst['segments'][number],
+  span: Span
+): Type {
+  const args =
+    segment.args?.map((arg, index) => c.lowerType(argumentFor(arg, binding.params[index], c.typeScope()))) ??
+    binding.params.map(() => freshVar());
+  return lowerAliasPath(segment, span, binding, args, c.budget);
 }
 
 export function applyWrittenFnArgs(
@@ -122,11 +176,12 @@ export function resolveValuePath(c: Checker, path: PathAst, span: Span): PathRes
   // A path whose last segment names a value in a module, a variant of an enum, or an associated item of a type.
   const names = segments.map((segment) => segment.name);
   const last = segments.at(-1)!;
+  const qualified = segments[0].qualified;
+  if (qualified && segments.length === 2) return qualifiedValueRes(c, qualified, last, span);
   const owner = resolvePrefix(c, segments.slice(0, -1), span);
   if (owner.kind === 'mod') return moduleValueRes(c, owner.module, names, last, span);
   if (owner.kind === 'trait') {
-    const fn = owner.def.methods.get(last.name);
-    if (!fn) compileError(span, `トレイト ${owner.def.name} にメソッド ${last.name} がありません。`);
+    const fn = owner.def.methods.get(last.name) ?? missingTraitItem(owner.def, last.name, span);
     const typeArgs = [freshVar(), ...owner.typeArgs, ...fn.params.slice(fn.parentParamCount).map(() => freshVar())];
     applyWrittenFnArgs(c, fn, typeArgs, last.args, span);
     return { kind: 'fn', fn, typeArgs };
@@ -134,18 +189,55 @@ export function resolveValuePath(c: Checker, path: PathAst, span: Span): PathRes
   return associatedValueRes(c, normalize(shallow(owner.type)), last, span);
 }
 
+/** `<T as Trait>::name` or `<T>::name`: an associated function or constant of `T`, of the trait if one is named. */
+function qualifiedValueRes(
+  c: Checker,
+  qualified: NonNullable<PathAst['segments'][number]['qualified']>,
+  last: PathAst['segments'][number],
+  span: Span
+): PathRes {
+  const self = c.lowerType(qualified.self);
+  if (!qualified.trait) return associatedValueRes(c, normalize(shallow(self)), last, span);
+  const ref = resolveTraitPath(qualified.trait, c.typeScope(), self);
+  c.require(self, ref, span);
+  const constant = ref.trait.consts.get(last.name);
+  if (constant) {
+    const subst = new Map([
+      [ref.trait.self, self],
+      ...ref.trait.params.map((param, index): [TypeParam, Type] => [param, ref.args[index]]),
+    ]);
+    return { kind: 'const', def: constant, type: substitute(constant.type, subst), typeArgs: [self, ...ref.args] };
+  }
+  const fn = ref.trait.methods.get(last.name) ?? missingTraitItem(ref.trait, last.name, span);
+  const typeArgs = [self, ...ref.args, ...fn.params.slice(fn.parentParamCount).map(() => freshVar())];
+  applyWrittenFnArgs(c, fn, typeArgs, last.args, span);
+  return { kind: 'fn', fn, typeArgs };
+}
+
+/** A std trait's declarations here omit items Rust gives it, so a name missing from one is unavailable, not absent. */
+function missingTraitItem(trait: TraitDef, name: string, span: Span): never {
+  const module = trait.module as Module;
+  if (module.isStd) unavailableStdItem([...module.path.split('::'), trait.name, name], span);
+  return compileError(span, `トレイト ${trait.name} に ${name} がありません。`);
+}
+
 function singleNameRes(c: Checker, segment: PathAst['segments'][number], span: Span): PathRes {
-  const name = segment.name;
-  if (name === '_') return { kind: 'discard' };
-  const local = c.findLocal(name);
+  if (segment.name === '_') return { kind: 'discard' };
+  const local = c.findLocal(segment.name);
   if (local) return c.localRes(local);
+  const name = c.macroNames.written(segment.name);
+  const constParam = c.body.typeParams.get(name);
+  if (constParam?.constType) return { kind: 'constParam', param: constParam, type: constParam.constType() };
   if (name === 'self') compileError(span, 'self は、self を引数に取るメソッドの中にだけ書けます。');
   if (name === 'Self') return selfCtor(c, span);
-  const binding = lookupValue(c.body.module, name, span);
+  const found = lookupValue(c.body.module, name, span);
+  // A glob of `std::pin` brings no helper that only macro expansions call.
+  const binding = found && isInternalStdHelper(found) ? undefined : found;
   if (!binding) {
     if (lookupType(c.body.module, name, span)) {
       compileError(span, `${name} は型の名前で、値ではありません。`);
     }
+    reportUnavailableGlobs(c.body.module, name, span, 'value');
     compileError(span, `${name} が見つかりません。`);
   }
   return valueBindingRes(c, binding, segment.args, span, name);
@@ -158,9 +250,11 @@ function moduleValueRes(
   last: PathAst['segments'][number],
   span: Span
 ): PathRes {
-  const binding = lookupQualifiedValue(module, c.body.module, last.name, span);
+  // The helpers that macro expansions call (`pin!`, C string literals) are not part of std for programs.
+  const hidden = module.isStd && INTERNAL_STD_HELPERS.has(last.name) && !last.internal;
+  const binding = hidden ? undefined : lookupQualifiedValue(module, c.body.module, last.name, span);
   if (!binding) {
-    if (module.isStd) unavailableStdItem([...module.path.split('::'), last.name], span);
+    reportUnavailableQualifiedItem(c.body.module, module, last.name, span, 'value');
     compileError(span, `${names.join('::')} が見つかりません。`);
   }
   return valueBindingRes(c, binding, last.args, span, names.join('::'));
@@ -168,7 +262,7 @@ function moduleValueRes(
 
 function associatedValueRes(c: Checker, t: Type, last: PathAst['segments'][number], span: Span): PathRes {
   if (t.kind === 'adt' && t.def.kind === 'enum') {
-    const variant = t.def.variants.find((v) => v.name === last.name);
+    const variant = variantOf(t.def, last.name, span);
     if (variant) {
       const typeArgs = last.args ? typeArgsFor(c, t.def.params, last.args, span, t.def.name) : t.args;
       return { kind: 'ctor', def: t.def, variant: variant.index, typeArgs };
@@ -234,7 +328,6 @@ export function checkMethodVisible(c: Checker, fn: FnDef, span: Span): void {
   }
 }
 
-/** A method of the program's own trait impl is callable only where the trait is in scope, as rustc requires. */
 /**
  * Rejects a function of a trait that is not in scope: the program's traits by their impls, and the standard library's
  * outside the prelude. A bound of a type parameter, a trait object, or an opaque type brings its traits into scope.
@@ -262,15 +355,37 @@ function associatedConst(c: Checker, t: Type, name: string, span: Span): PathRes
     return { kind: 'builtinConst', type: t, name: `${t.name}::${name}` };
   }
   if (t.kind === 'char' && name === 'MAX') return { kind: 'builtinConst', type: CHAR, name: 'char::MAX' };
-  const found = lookupAssociatedConst(c.solver, c.body.module, t, name, span);
+  const bounds = boundsOf(t);
+  const bounded = bounds && boundConst(bounds, t, name, span);
+  if (bounded) return bounded;
+  const found = lookupAssociatedConst(c.solver, c.body.module, t, name, span, (trait) => traitInScope(c, trait));
   if (!found) return undefined;
   const { def, subst } = found;
+  if (found.trait) return traitDefault(def, found.trait, t);
   return {
     kind: 'const',
     def,
     type: substitute(def.type, subst),
     typeArgs: def.impl!.params.map((param) => subst.get(param) ?? { kind: 'param', param }),
   };
+}
+
+function boundConst(bounds: TraitRef[], t: Type, name: string, span: Span): PathRes | undefined {
+  const refs = allSupertraits(bounds, t).filter((ref) => ref.trait.consts.has(name));
+  const [first] = refs;
+  if (first && refs.some((ref) => !sameTraitInputs(ref, first))) {
+    compileError(span, `定数 ${name} が、複数のトレイトにあります（E0034）。`);
+  }
+  return first && traitDefault(first.trait.consts.get(name)!, first, t);
+}
+
+/** A trait's constant, of the trait reference `ref` on `t`. */
+function traitDefault(def: ConstDef, ref: TraitRef, t: Type): PathRes {
+  const subst = new Map([
+    [ref.trait.self, t],
+    ...ref.trait.params.map((param, index): [TypeParam, Type] => [param, ref.args[index]]),
+  ]);
+  return { kind: 'const', def, type: substitute(def.type, subst), typeArgs: [t, ...ref.args] };
 }
 
 function selfCtor(c: Checker, span: Span): PathRes {
@@ -299,6 +414,12 @@ function resolvePrefix(
     if (!c.body.selfType) compileError(span, 'Self は、impl やトレイトの中にだけ書けます。');
     return { kind: 'type', type: c.body.selfType };
   }
+  // An associated type of `Self`, a type parameter, or a qualified type (`Self::Out::default()`,
+  // `<S as Tr>::Out::default()`), as it is in a type's place.
+  const projected = names[0] === 'Self' || c.body.typeParams.has(names[0]) || prefix[0].qualified !== undefined;
+  if (names.length === 2 && projected) {
+    return { kind: 'type', type: c.lowerType({ kind: 'path', path: { segments: prefix, span }, span }) };
+  }
   const binding = resolveTypePath(names, c.body.module, span);
   switch (binding.kind) {
     case 'adt': {
@@ -311,7 +432,7 @@ function resolvePrefix(
       return { kind: 'type', type: binding.type };
     }
     case 'alias': {
-      return { kind: 'type', type: binding.resolve() };
+      return { kind: 'type', type: aliasType(c, binding, last, span) };
     }
     case 'trait': {
       const typeArgs = typeArgsFor(c, binding.def.params, last.args, span, binding.def.name);
@@ -381,8 +502,14 @@ export function structExpr(c: Checker, expr: Extract<Expr, { kind: 'struct' }>, 
   c.annotations.paths.set(expr, { kind: 'ctor', def, variant, typeArgs });
   if (expr.base) {
     if (def.kind === 'enum') compileError(expr.base.span, '列挙子には .. を書けません。');
+    if (def.isUnion) compileError(expr.base.span, '共用体の式には .. を書けません（E0436）。');
     for (const field of variantDef.fields) if (!seen.has(field.name)) checkFieldVisible(c, def, field, expr.base.span);
     c.coerceExpr(expr.base, self);
+    return self;
+  }
+  if (def.isUnion) {
+    if (expr.fields.length !== 1)
+      compileError(expr.span, '共用体は、フィールドを1つだけ書いて作ってください（E0784）。');
     return self;
   }
   const missing = variantDef.fields.filter((field) => !seen.has(field.name)).map((field) => field.name);
@@ -400,7 +527,7 @@ interface StructPathRes {
 
 // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
 export function resolveStructPath(c: Checker, path: PathAst, span: Span): StructPathRes {
-  const names = path.segments.map((segment) => segment.name);
+  const names = path.segments.map((segment) => c.macroNames.written(segment.name));
   const last = path.segments.at(-1)!;
   if (names.length === 1 && names[0] === 'Self') {
     const self = c.body.selfType ? shallow(c.body.selfType) : undefined;
@@ -408,7 +535,8 @@ export function resolveStructPath(c: Checker, path: PathAst, span: Span): Struct
     return { def: self.def, variant: 0, typeArgs: self.args };
   }
   if (names.length > 1) {
-    const variant = enumVariantPath(c, path, span);
+    const prefix = path.segments.slice(0, -1).map((segment, index) => ({ ...segment, name: names[index] }));
+    const variant = enumVariantPath(c, prefix, last.name, span);
     if (variant) return variant;
   }
   const binding =
@@ -421,7 +549,7 @@ export function resolveStructPath(c: Checker, path: PathAst, span: Span): Struct
     };
   }
   if (binding?.kind === 'alias') {
-    const type = normalize(shallow(binding.resolve()));
+    const type = normalize(shallow(aliasType(c, binding, last, span)));
     if (type.kind === 'adt') return { def: type.def, variant: 0, typeArgs: type.args };
   }
   const value = names.length === 1 ? lookupValue(c.body.module, names[0], span) : undefined;
@@ -435,21 +563,12 @@ export function resolveStructPath(c: Checker, path: PathAst, span: Span): Struct
   return compileError(span, `構造体 ${names.join('::')} が見つかりません。`);
 }
 
-/** The variant of an enum a path names, or undefined when its prefix names no enum or fails to resolve. */
-function enumVariantPath(c: Checker, path: PathAst, span: Span): StructPathRes | undefined {
-  const last = path.segments.at(-1)!;
-  try {
-    const owner = resolvePrefix(c, path.segments.slice(0, -1), span);
-    if (owner.kind === 'type') {
-      const t = normalize(shallow(owner.type));
-      if (t.kind === 'adt' && t.def.kind === 'enum') {
-        const variant = t.def.variants.find((v) => v.name === last.name);
-        if (!variant) compileError(span, `${t.def.name} に列挙子 ${last.name} がありません。`);
-        return { def: t.def, variant: variant.index, typeArgs: t.args };
-      }
-    }
-  } catch (error) {
-    if (!(error instanceof Error) || !('diagnostics' in error)) throw error;
-  }
-  return undefined;
+function enumVariantPath(c: Checker, prefix: PathAst['segments'], name: string, span: Span): StructPathRes | undefined {
+  const owner = resolvePrefix(c, prefix, span);
+  if (owner.kind !== 'type') return undefined;
+  const type = normalize(shallow(owner.type));
+  if (type.kind !== 'adt' || type.def.kind !== 'enum') return undefined;
+  const variant = variantOf(type.def, name, span);
+  if (!variant) compileError(span, `${type.def.name} に列挙子 ${name} がありません。`);
+  return { def: type.def, variant: variant.index, typeArgs: type.args };
 }

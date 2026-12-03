@@ -1,10 +1,13 @@
-import { type Annotations, type FnContext, type LocalVar } from './annotations';
+import { type Annotations, type FnContext, localScope, type LocalVar } from './annotations';
 import type { Expr, MacroCall, Pattern, Span } from './ast';
 import { forEachDirect, patternBindingParts } from './astWalk';
+import { BorrowChecker } from './borrowck';
 import type { Checker } from './checker';
 import { checkParamPatterns } from './checkerPatterns';
+import { neverCompletes } from './divergence';
+import { dropImplTypes } from './dropGlue';
 import { compileError } from './items';
-import { type CaptureMode, captureProjections, projectedBindings } from './loanCaptures';
+import { type CaptureMode, captureProjections, ignoresCaptureInput, projectedBindings } from './loanCaptures';
 import { receiverReborrow } from './receiverReborrow';
 import { typeAfter } from './regions';
 import type { TraitSolver } from './traits';
@@ -12,7 +15,9 @@ import {
   callableSignature,
   type ClosureType,
   freshVar,
+  NEVER,
   newClosureType,
+  ref,
   resolve,
   settleClosure,
   shallow,
@@ -20,8 +25,9 @@ import {
   UNIT,
 } from './types';
 
+// code-gauge-allow functionCognitiveComplexity -- Closures and async blocks share the capture and signature checks.
 export function checkClosure(c: Checker, expr: Extract<Expr, { kind: 'closure' }>, expected: Type | undefined): Type {
-  const expectedSig = expected && closureSignature(c, expected);
+  const expectedSig = expected && !expr.isAsync ? closureSignature(c, expected) : undefined;
   const parentBody = c.body;
   const fn: FnContext = {
     name: '{closure}',
@@ -34,7 +40,9 @@ export function checkClosure(c: Checker, expr: Extract<Expr, { kind: 'closure' }
     isMove: expr.isMove,
     closureKind: 'Fn',
   };
-  const retType = expr.ret ? c.lowerType(expr.ret) : (expectedSig?.ret ?? freshVar());
+  const retType = expr.ret
+    ? c.lowerType(expr.ret)
+    : (expectedSig?.ret ?? (expr.isAsync && expected ? futureOutput(expected) : undefined) ?? freshVar());
   if (expectedSig && expectedSig.params.length !== expr.params.length) {
     compileError(expr.span, `クロージャの引数の数が合いません（${expectedSig.params.length} 個が必要です）。`);
   }
@@ -51,7 +59,7 @@ export function checkClosure(c: Checker, expr: Extract<Expr, { kind: 'closure' }
     fn,
     retType,
     loops: parentBody.loops,
-    scopes: [...parentBody.scopes, new Map()],
+    scopes: [...parentBody.scopes, localScope()],
     isClosure: true,
   };
   try {
@@ -61,36 +69,63 @@ export function checkClosure(c: Checker, expr: Extract<Expr, { kind: 'closure' }
       paramTypes
     );
     c.coerceExpr(expr.body, retType);
+    // A body that never finishes leaves its return type open; edition 2024 falls back to `!`, as for a `let`.
+    const ret = shallow(retType);
+    if (ret.kind === 'var' && !ret.v.literal && neverCompletes(expr.body)) ret.v.fallback ??= NEVER;
   } finally {
     c.body = parentBody;
   }
-  analyzeCaptures(c, fn, expr, (closureType as Type & { kind: 'closure' }).closure);
+  const state: Type[] = [];
+  analyzeCaptures(c, fn, expr, closureType.closure, expr.isAsync ? state : undefined);
   c.annotations.closures.set(expr, {
     context: fn,
+    signature: closureType.closure,
+    expectedSignature: expectedSig !== undefined,
     params: expr.params.flatMap((param) =>
       c.annotations.bindings.get(param.pattern) ? [c.annotations.bindings.get(param.pattern)!] : []
     ),
   });
-  return closureType;
+  return expr.isAsync ? c.program.builtinType('AsyncFuture', [retType, { kind: 'tuple', elems: state }]) : closureType;
 }
 
-/** Decides how a closure captures and which closure trait it implements, again later while a type it needs is unknown. */
+function futureOutput(expected: Type): Type | undefined {
+  const t = shallow(expected);
+  return t.kind === 'adt' && t.def.builtin === 'AsyncFuture' ? t.args[0] : undefined;
+}
+
+/** How a closure captures and which closure trait it implements, decided again while a type it needs is unknown. */
 function analyzeCaptures(
   c: Checker,
   fn: FnContext,
   expr: Extract<Expr, { kind: 'closure' }>,
-  closure: ClosureType
+  closure: ClosureType,
+  futureState?: Type[]
 ): void {
   closure.span = expr.span;
   const analyze = (): boolean => {
-    const { isSettled, ...captureInfo } = closureKindOf(fn, expr.body, c.annotations, c.solver);
+    const { isSettled, ...captureInfo } = closureKindOf(fn, expr, c.annotations, c.solver);
     fn.closureKind = captureInfo.kind;
     Object.assign(closure, captureInfo);
+    if (futureState) updateFutureState(c, fn, expr, closure, futureState);
     return isSettled;
   };
   if (analyze()) return;
   closure.unsettled = [];
   c.unsettledClosures.push({ closure, analyze });
+}
+
+function updateFutureState(
+  c: Checker,
+  fn: FnContext,
+  expr: Extract<Expr, { kind: 'closure' }>,
+  closure: ClosureType,
+  state: Type[]
+): void {
+  state.length = 0;
+  for (const { type, mode } of closure.captures ?? []) state.push(mode === 'value' ? type : ref(type, mode === 'mut'));
+  if (!fn.awaitLocals) return;
+  const moves = new BorrowChecker(c.annotations, c.solver, c.budget);
+  for (const type of moves.suspendedTypes(expr, fn, fn.awaitLocals)) state.push(type);
 }
 
 /** Repeats the capture analysis of closures that waited for a type, and returns whether one became final. */
@@ -117,18 +152,26 @@ export function closureSignature(c: Checker, type: Type): { params: Type[]; ret:
  */
 function closureKindOf(
   fn: FnContext,
-  body: Expr,
+  expr: Extract<Expr, { kind: 'closure' }>,
   annotations: Annotations,
   solver: TraitSolver
 ): Pick<ClosureType, 'kind' | 'movedAt' | 'captures'> & { isSettled: boolean } {
   const uses = new CaptureUses(new Set(fn.captures), annotations, solver);
-  uses.visit(body, true);
+  uses.visit(expr.body, true);
   fn.movedCaptures = [...uses.moved];
-  const modeOf = (place: Expr, binding?: LocalVar): CaptureMode => (fn.isMove ? 'value' : uses.modeOf(place, binding));
+  const ownership = { isCopy: uses.isCopy, dropImpls: dropImplTypes(solver.program.impls) };
+  fn.ignoredCapturePaths = new Map();
+  const ignoredCapturePaths = fn.ignoredCapturePaths;
   fn.projectedCaptures = new Map(
     fn.captures.map((local) => {
-      const fallback = fn.isMove || uses.moved.has(local) ? 'value' : uses.mutated.has(local) ? 'mut' : 'ref';
-      return [local, captureProjections(annotations, body, local, modeOf, fallback)];
+      const ownsInput = expr.isAsync === 'fn' && local.owner === fn.parent;
+      const byValue = fn.isMove || ownsInput;
+      const modeOf = (place: Expr, binding?: LocalVar): CaptureMode =>
+        byValue ? 'value' : uses.modeOf(place, binding);
+      const fallback = byValue || uses.moved.has(local) ? 'value' : uses.mutated.has(local) ? 'mut' : 'ref';
+      const { captures, ignoredPaths } = captureProjections(annotations, expr.body, local, modeOf, fallback, ownership);
+      ignoredCapturePaths.set(local, ignoredPaths);
+      return [local, captures];
     })
   );
   const captures = [...fn.projectedCaptures.values()].flat();
@@ -136,13 +179,12 @@ function closureKindOf(
   return { kind, movedAt: uses.firstMove, captures, isSettled: !uses.dependsOnInference };
 }
 
-/** How a closure's body uses the variables it captures: those it moves out and those it modifies. */
 class CaptureUses {
   readonly moved = new Set<LocalVar>();
   readonly mutated = new Set<LocalVar>();
   readonly modes = new Map<Expr, CaptureMode>();
   firstMove: { name: string; span: Span } | undefined;
-  /** Whether a type not inferred yet, or a closure whose own analysis waits for one, can still turn a use into a move. */
+  /** Whether a type not inferred yet, or a closure whose analysis waits for one, can still turn a use into a move. */
   dependsOnInference = false;
 
   constructor(
@@ -178,15 +220,19 @@ class CaptureUses {
     forEachDirect(
       expr,
       (child) => this.visit(child, consumes(child, consumed)),
-      (pattern, source) => {
-        if (!this.capturedLocal(source)) return false;
-        const parts = projectedBindings(pattern, this.annotations);
-        if (!parts) return false;
-        const moves = parts.some(({ local, throughRef }) => !throughRef && !this.isCopy(local.type));
-        this.visit(source, moves);
-        return true;
-      }
+      (patterns, source) => this.visitPatternSource(patterns, source)
     );
+  }
+
+  private visitPatternSource(patterns: Pattern[], source: Expr): boolean {
+    if (!this.capturedLocal(source)) return false;
+    if (ignoresCaptureInput(this.annotations, source, patterns)) return true;
+    if (patterns.length !== 1) return false;
+    const parts = projectedBindings(patterns[0], this.annotations);
+    if (!parts) return false;
+    const moves = parts.some(({ local, throughRef }) => !throughRef && !this.isCopy(local.type));
+    this.visit(source, moves);
+    return true;
   }
 
   /** Calling a captured `FnOnce` closure moves it. */
@@ -222,7 +268,7 @@ class CaptureUses {
     return res?.kind === 'capture' && this.captured.has(res.local) ? res.local : undefined;
   };
 
-  private readonly isCopy = (type: Type): boolean => {
+  readonly isCopy = (type: Type): boolean => {
     // Defaulting number literals' types here would fix them too early; the solver knows they are `Copy` anyway.
     const t = resolve(type);
     if (t.kind !== 'var' || t.v.literal) return this.solver.isCopy(t);

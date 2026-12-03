@@ -1,3 +1,4 @@
+import { holdsForOrder } from '../interpreter/comparison';
 import type { OperandKind } from './bound';
 import { CsDecimal, DecimalOverflowError } from './decimal';
 import type { SpecialType } from './types';
@@ -316,41 +317,16 @@ export function decimalArithmetic(operator: string, a: CsDecimal, b: CsDecimal):
 export function compareNumeric(operator: string, kind: OperandKind, left: NumericValue, right: NumericValue): boolean {
   if (kind === 'decimal') {
     const order = (left as CsDecimal).compare(right as CsDecimal);
-    return relation(operator, order);
+    return holdsForOrder(operator, order);
   }
   if (typeof left === 'number' && typeof right === 'number') {
     // NaN is neither below, equal to, nor above anything, so only `!=` holds.
     if (Number.isNaN(left) || Number.isNaN(right)) return operator === '!=';
-    return relation(operator, left < right ? -1 : left > right ? 1 : 0);
+    return holdsForOrder(operator, left < right ? -1 : left > right ? 1 : 0);
   }
   const a = BigInt(left as bigint);
   const b = BigInt(right as bigint);
-  return relation(operator, a < b ? -1 : a > b ? 1 : 0);
-}
-
-// code-gauge-allow duplicateLines -- Each interpreter maps comparison operators on its own.
-/** Whether a comparison operator holds for an order: negative, zero, or positive as the left is less, equal, or more. */
-export function relation(operator: string, order: number): boolean {
-  switch (operator) {
-    case '==': {
-      return order === 0;
-    }
-    case '!=': {
-      return order !== 0;
-    }
-    case '<': {
-      return order < 0;
-    }
-    case '<=': {
-      return order <= 0;
-    }
-    case '>': {
-      return order > 0;
-    }
-    default: {
-      return order >= 0;
-    }
-  }
+  return holdsForOrder(operator, a < b ? -1 : a > b ? 1 : 0);
 }
 
 /** Negates or complements an operand of a promoted kind. */
