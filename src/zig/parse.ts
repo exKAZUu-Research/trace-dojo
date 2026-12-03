@@ -84,10 +84,11 @@ function separatesStatements(missing: Node, previous: Node): boolean {
   const next = nextCodeSibling(missing.parent && missing.parent.nextNamedSibling);
   if (!next) return false;
   if (!next.hasError && next.startPosition.row > previous.endPosition.row) return true;
-  const target = nextCodeSibling(next.firstChild);
-  if (!target?.isNamed || target.hasError) return false;
-  const operator = nextCodeSibling(target.nextSibling);
-  return operator !== null && ASSIGN_OPERATORS.has(operator.type);
+  for (const child of next.children) {
+    if (child.hasError) return false;
+    if (ASSIGN_OPERATORS.has(child.type)) return true;
+  }
+  return false;
 }
 
 function initializerSuffixError(token: Node | undefined, source: string): SourceDiagnostic | undefined {
