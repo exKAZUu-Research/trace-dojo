@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Annotation argument and target checks share resolved symbols and declaration scopes.
 import type { AnnotationSite } from './annotationSites';
 import type { Annotation, Argument, Expression, Modifiers } from './ast';
 import { BodyCompiler } from './bodyCompiler';
