@@ -12185,6 +12185,54 @@ class Cursor {
   }
 });
 
+test('releases a suspend delegate provider after installing the delegate', () => {
+  const source = `import kotlin.reflect.KProperty
+class Provider(private val turtle: Turtle) {
+    operator fun provideDelegate(owner: Any?, property: KProperty<*>): Delegate {
+        println(turtle.canMoveForward())
+        return Delegate()
+    }
+}
+class Delegate {
+    operator fun getValue(owner: Any?, property: KProperty<*>) = 7
+}
+suspend fun provider() = Provider(Turtle(0, 1))
+suspend fun main() {
+    val value by provider()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(value)
+}`;
+  const result = executeProgram('kotlin', source);
+  expect(result).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n7\n' });
+  if (result.kind === 'executed') expect(result.finalTurtles).toHaveLength(1);
+});
+
+test('evaluates the container before the element in suspend membership tests', () => {
+  const source = `var needle = 1
+fun element(): Int { println("element $needle"); return needle }
+suspend fun container(): List<Int> { println("container"); needle = 2; return listOf(2) }
+suspend fun main() {
+    println(element() in container())
+    needle = 1
+    println(element() !in container())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'container\nelement 2\ntrue\ncontainer\nelement 2\nfalse\n',
+  });
+});
+
+test('uses the implicit Kotlin Unit for suspend branches ending in declarations', () => {
+  const source = `data class Unit(val name: String)
+suspend fun ready() = true
+suspend fun main() {
+    val result = if (ready()) { val left = Unit("left") } else { val right = Unit("right") }
+    println(result)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'kotlin.Unit\n' });
+});
+
 test('captures a bound callable reference before a later argument suspends', () => {
   const source = `class Holder(val n: String) {
     fun get(): String = n

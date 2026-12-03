@@ -425,7 +425,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
   private compileSuspendProperty(scope: Scope, context: FunctionContext, statement: PropertyDecl): Gen {
     if (statement.delegate) {
       const held = hiddenName('delegate');
-      return this.compileSuspendStatements(
+      const run = this.compileSuspendStatements(
         scope,
         context,
         [
@@ -434,6 +434,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
         ],
         'shared'
       );
+      const { slot } = scope.variables.get(held) as VariableSymbol;
+      return releaseScopedSlots(run, slot, slot + 1);
     }
     if (!statement.initializer) return this.unsupportedSuspension(statement.row);
     const declared = this.validateLocalProperty(scope, statement);
@@ -943,11 +945,14 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.mapReferenceReceiver(scope, expression, hoist);
       }
       case 'binary':
-      case 'infix':
-      case 'in': {
+      case 'infix': {
         // A right side that suspends runs only when the left side asks; a left side alone runs first anyway.
         if (isShortCircuit(expression) && this.mayYield(scope, expression.right)) return hold(expression);
         const [left, right] = inOrder([expression.left, expression.right]);
+        return { ...expression, left, right } as Expression;
+      }
+      case 'in': {
+        const [right, left] = inOrder([expression.right, expression.left]);
         return { ...expression, left, right } as Expression;
       }
       case 'prefix':

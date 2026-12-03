@@ -346,6 +346,7 @@ type ExpressionKind =
   | { kind: 'string'; row: number; parts: (string | Expression)[] }
   | { kind: 'boolean'; row: number; value: boolean }
   | { kind: 'null'; row: number }
+  | { kind: 'unit'; row: number }
   | { kind: 'name'; row: number; name: string }
   | { kind: 'this'; row: number; label: string | undefined }
   | { kind: 'super'; row: number; type: NamedTypeRef | undefined; label: string | undefined }

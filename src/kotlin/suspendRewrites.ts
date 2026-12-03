@@ -176,7 +176,7 @@ export function assignedForm(expression: Expression, assign: (value: Expression)
     const statements =
       last?.kind === 'expressionStatement'
         ? [...body.statements.slice(0, -1), assign(last.expression)]
-        : [...body.statements, assign(nameOf(body.endRow, 'Unit'))];
+        : [...body.statements, assign({ kind: 'unit', row: body.endRow })];
     return { ...body, statements };
   };
   switch (expression.kind) {

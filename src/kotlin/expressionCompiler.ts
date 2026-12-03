@@ -353,6 +353,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
           constant: undefined,
         };
       }
+      case 'unit': {
+        return { type: this.unitType, repr: 'ref', eval: returnUnit };
+      }
       case 'string': {
         return this.compileString(scope, context, expression);
       }
