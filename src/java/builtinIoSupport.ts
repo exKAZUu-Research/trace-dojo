@@ -415,9 +415,9 @@ export function javaFileKind(files: VirtualFileSystem, path: string): 'file' | '
 }
 
 export function javaFileLength(files: VirtualFileSystem, path: string): bigint {
-  const kind = javaFileKind(files, path);
-  if (kind === 'directory') return 4096n;
-  return kind === 'file' ? BigInt(utf8Length(files.readFile(path))) : 0n;
+  const file = path === '' ? undefined : files.stat(path);
+  if (!file) return 0n;
+  return file.kind === 'directory' ? 4096n : BigInt(file.byteLength);
 }
 
 /** The number of bytes that a text takes in UTF-8, in which files hold it. */

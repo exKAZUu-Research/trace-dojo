@@ -10242,6 +10242,25 @@ fun main() {
   });
 });
 
+test('queries Kotlin file byte lengths repeatedly and after changing the file', () => {
+  const source = String.raw`import java.io.File
+
+fun main() {
+    val file = File("rows.txt")
+    file.writeText(("x".repeat(499) + "\n").repeat(1000))
+    var offset = 0L
+    file.bufferedReader().use { reader ->
+        while (offset < file.length()) offset += reader.readLine()!!.length + 1
+    }
+    println(offset)
+    file.writeText("é")
+    println(file.length())
+    file.appendText("🙂")
+    println(file.length())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '500000\n2\n6\n' });
+});
+
 test('consumes only requested lines from a virtual file', () => {
   const source = String.raw`import java.io.File
 
