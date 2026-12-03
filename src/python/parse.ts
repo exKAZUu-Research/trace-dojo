@@ -223,9 +223,9 @@ function normalizeIdentifiers(source: string): string {
 function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
     const errors = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
-    const first = firstGrammarSyntaxError(root);
     const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
-    if (converted && (!first || converted[0].row <= first.node.startPosition.row)) return converted;
+    if (converted) return converted;
+    const first = firstGrammarSyntaxError(root);
     if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
       return [{ row: first.node.startPosition.row, message: first.message }];
     return errors;
