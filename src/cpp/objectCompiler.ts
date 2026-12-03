@@ -8,10 +8,12 @@ import {
   type ConversionHost,
   type ConversionSequence,
   convertArithmetic,
+  decayedFunction,
   functionTypeOf,
   implicitConversion,
   needsSubsumption,
   Rank,
+  singleFunction,
   SUBSUMPTION,
   unbeaten,
 } from './conversions';
@@ -718,9 +720,13 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       this.error(row, `関数 ${expr.functions.name} の後に (...) を書いて呼び出してください。`);
     if (expr.type.kind === 'void' && !expr.braced && !expr.functions)
       this.error(row, '値を返さない関数（void）の結果は使えません。');
+    // A specialization its explicit template arguments name (`twice<int>`) decays as a function's name does.
+    const isTemplateName = expr.functions?.candidates.some((fn) => fn.templatePattern) === true;
+    const named = isTemplateName && !isFunctionPointer(to) && singleFunction(expr) ? decayedFunction(this, expr) : expr;
+    if (named !== expr) return this.convert(named, to, row, what);
     const conversion = implicitConversion(this, expr, to);
-    if (!conversion && expr.functions?.candidates.some((fn) => fn.templatePattern) && !isFunctionPointer(to))
-      return this.unsupported(row, `${FUNCTION_TEMPLATE_DECAY}（${expr.functions.name}）`);
+    if (!conversion && isTemplateName && !isFunctionPointer(to))
+      return this.unsupported(row, `${FUNCTION_TEMPLATE_DECAY}（${expr.functions?.name ?? ''}）`);
     if (!conversion) return this.error(row, this.conversionMessage(expr, to, what));
     return conversion.apply(expr);
   }

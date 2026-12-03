@@ -1,7 +1,7 @@
 import { CompileError } from '../interpreter/diagnostics';
 import type { DeductionGuide } from './classTemplateDeduction';
 import type { Compiler } from './compiler';
-import { functionTypeOf } from './conversions';
+import { functionTypeOf, singleFunction } from './conversions';
 import { UnsupportedFeatureError } from './errors';
 import { constantExpr, type Expr } from './expr';
 import type { LibraryTemplate } from './library/registry';
@@ -421,8 +421,8 @@ export class Deduction {
     }
     let type = arg.type;
     if (arg.functions) {
-      const [fn, ...others] = arg.functions.candidates;
-      if (others.length > 0 || (fn.owner && !fn.isStatic) || fn.templatePattern) return pattern.kind === 'nondeduced';
+      const fn = singleFunction(arg);
+      if (!fn) return pattern.kind === 'nondeduced';
       type = functionTypeOf(fn);
     }
     if (pattern.kind === 'reference') {

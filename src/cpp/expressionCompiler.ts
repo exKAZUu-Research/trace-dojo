@@ -19,6 +19,7 @@ import {
   Rank,
   scalarValue,
   sequence,
+  singleFunction,
 } from './conversions';
 import { CppRuntimeError, unsupportedMessage } from './errors';
 import {
@@ -3778,8 +3779,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.error(row, `${init.functions.name} はオーバーロードされているので、auto の型が決まりません。`);
       if (fn.owner && !fn.isStatic)
         return this.error(row, 'メンバ関数へのポインタは、&クラス名::関数名 と書いて作ってください。');
-      if (fn.templatePattern) return this.unsupported(row, `${FUNCTION_TEMPLATE_DECAY}（${init.functions.name}）`);
-      return this.deduceAutoPattern(declared, pointerTo(functionTypeOf(fn)), row);
+      const instance = singleFunction(init);
+      if (!instance) return this.unsupported(row, `${FUNCTION_TEMPLATE_DECAY}（${init.functions.name}）`);
+      return this.deduceAutoPattern(declared, pointerTo(functionTypeOf(instance)), row);
     }
     if (init.type.kind === 'void')
       return this.error(row, 'auto の変数の初期値に、値を返さない関数（void）の結果は使えません。');

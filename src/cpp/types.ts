@@ -233,7 +233,7 @@ export interface FunctionInfo {
    * Deduces a library function template's parameter types from the arguments of a call, giving the function the call
    * uses, or undefined when deduction fails.
    */
-  instantiate?: (args: Expr[], templateArgs: Type[] | undefined) => FunctionInfo | undefined;
+  instantiate?: (args: Expr[], templateArgs: Type[] | undefined, isAddress?: boolean) => FunctionInfo | undefined;
   /** Whether the function is an instance of a template, which overload resolution likes less than a function. */
   isTemplate?: boolean;
   /** The function template a template's pattern declares, whose `instantiate` makes its instances. */

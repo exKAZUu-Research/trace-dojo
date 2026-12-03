@@ -285,10 +285,29 @@ function memberFunctionPointer(
  * with no pointer operand takes it, or else the expression itself.
  */
 export function decayedFunction(host: ConversionHost, expr: Expr): Expr {
-  const [only, ...others] = expr.functions?.candidates ?? [];
-  if (!only || others.length > 0 || (only.owner && !only.isStatic) || only.templatePattern) return expr;
+  const only = singleFunction(expr);
+  if (!only) return expr;
   const pointee = functionTypeOf(only);
   return functionPointer(host, expr, pointerTo(pointee), pointee)?.apply(expr) ?? expr;
+}
+
+/**
+ * The one function a name denotes on its own: a single function that is no non-static member, or the specialization a
+ * function template's explicit template arguments name (`twice<int>`); undefined for an overload set or a template
+ * whose arguments are left to deduce.
+ */
+export function singleFunction(expr: Expr): FunctionInfo | undefined {
+  const [only, ...others] = expr.functions?.candidates ?? [];
+  if (!only || others.length > 0 || (only.owner && !only.isStatic)) return undefined;
+  if (!only.templatePattern) return only;
+  const explicit = expr.functions?.templateArgs;
+  if (!explicit || !only.instantiate) return undefined;
+  try {
+    return only.instantiate([], explicit, true);
+  } catch (error) {
+    if (error instanceof CompileError) return undefined;
+    throw error;
+  }
 }
 
 /** A function's name converted to a pointer to the overload whose type is the pointee's (C++20 [over.over]). */

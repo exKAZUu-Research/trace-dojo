@@ -511,7 +511,7 @@ export function declareFunctionTemplate(
     isDefined: false,
     isTemplate: true,
     templatePattern: info,
-    instantiate: (args, explicit) => instantiateFunction(compiler, info, args, explicit),
+    instantiate: (args, explicit, isAddress) => instantiateFunction(compiler, info, args, explicit, isAddress),
   };
   compiler.declareFunctionTemplate(pattern);
 }
@@ -524,7 +524,8 @@ function instantiateFunction(
   compiler: Compiler,
   info: FunctionTemplateInfo,
   args: Expr[],
-  explicit: Type[] | undefined
+  explicit: Type[] | undefined,
+  isAddress = false
 ): FunctionInfo | undefined {
   const node = info.node as Syntax;
   const deduction = new Deduction(compiler, info.parameters);
@@ -532,7 +533,7 @@ function instantiateFunction(
   deduction.compileBracedArguments(args);
   // The names in the parameters' types are those the template's declaration sees, not the call's.
   const deduced = compiler.inTemplate(info, undefined, () =>
-    deduceFromArguments(deduction, node, args, info.declaredDefaults)
+    deduceFromArguments(deduction, node, args, info.declaredDefaults, isAddress)
   );
   if (!deduced) return undefined;
   const bindings = completeBindings(compiler, info, deduction);
@@ -620,7 +621,8 @@ function deduceFromArguments(
   deduction: Deduction,
   node: Syntax,
   args: Expr[],
-  declaredDefaults: FunctionTemplateInfo['declaredDefaults']
+  declaredDefaults: FunctionTemplateInfo['declaredDefaults'],
+  isAddress = false
 ): boolean {
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax) as Syntax;
   const declarations = fieldOf(declarator, 'parameters')?.children ?? [];
@@ -639,7 +641,8 @@ function deduceFromArguments(
     }
     const arg = args[index];
     if (!arg) {
-      if (declaration.type === 'optional_parameter_declaration' || declaredDefaults?.[position]) continue;
+      // Taking a specialization's address (`&f<int>`) gives no arguments; its explicit arguments decide it.
+      if (isAddress || declaration.type === 'optional_parameter_declaration' || declaredDefaults?.[position]) continue;
       return false;
     }
     index++;

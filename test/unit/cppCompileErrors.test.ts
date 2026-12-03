@@ -726,16 +726,6 @@ int main() { int (*fp)(int) = f; return fp == f; }`;
   });
 });
 
-test('rejects a function template name converted to std::function', () => {
-  const program = `#include <functional>
-template <class T> T sq(T x) { return x * x; }
-int main() { std::function<int(int)> f = sq<int>; return f(2); }`;
-  expect(executeProgram('cpp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
-  });
-});
-
 test.each([
   'template <class T> template <class U> struct Outer<T>::Inner { U u; };',
   'template <class T> template <class U> void Outer<T>::Inner<U>::f() {}',
