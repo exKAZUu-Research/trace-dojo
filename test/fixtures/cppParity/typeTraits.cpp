@@ -7,6 +7,9 @@ struct E {};
 union U { int i; };
 enum class C { X };
 struct NoDestroy { ~NoDestroy() = delete; };
+struct DefaultedDestructor { int x; ~DefaultedDestructor() = default; };
+struct DeletedCopy { int x; DeletedCopy(const DeletedCopy&) = delete; };
+struct WrittenDestructor { int x; ~WrittenDestructor() {} };
 struct Getter { int get() const { return 1; } };
 class Hidden { ~Hidden() {} };
 template <class T>
@@ -61,6 +64,8 @@ int main() {
             << std::extent_v<int[2][3], 1> << "\n";
   std::cout << std::is_same_v<std::make_unsigned_t<int>, unsigned> << std::is_default_constructible_v<std::string>
             << std::is_copy_constructible_v<std::string> << std::is_trivially_copyable_v<E> << "\n";
+  std::cout << std::is_trivially_copyable_v<DefaultedDestructor> << std::is_trivially_copyable_v<DeletedCopy>
+            << std::is_trivially_copyable_v<WrittenDestructor> << "\n";
   std::cout << std::is_copy_assignable_v<int> << std::is_assignable_v<int&, double> << std::is_assignable_v<int, int>
             << std::is_move_assignable_v<std::string> << std::is_copy_assignable_v<const int> << "\n";
   std::cout << std::is_destructible_v<NoDestroy> << std::is_destructible_v<Hidden> << std::is_destructible_v<A>

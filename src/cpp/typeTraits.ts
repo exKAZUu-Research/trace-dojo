@@ -9,6 +9,7 @@ import { isSubstitutionFailure } from './programTemplates';
 import {
   type ClassInfo,
   classType,
+  type FunctionInfo,
   isArithmetic,
   isConstType,
   isSigned,
@@ -169,12 +170,16 @@ function isTriviallyCopyable(type: Type, row: number, answersLibrarySource = fal
     return unsupported(row, `${typeName(type)} のトリビアルなコピーの判定`);
   return (
     !cls.isPolymorphic &&
-    !cls.hasUserDestructor &&
-    !cls.constructors.some((fn) => !fn.native && !fn.isDefaulted && copiesOrMoves(fn.params[0]?.type, cls)) &&
-    !(cls.methods.get('operator=') ?? []).some((fn) => !fn.isDefaulted && copiesOrMoves(fn.params[0]?.type, cls)) &&
+    (!cls.hasUserDestructor || cls.destructor?.isDefaulted === true) &&
+    !cls.constructors.some((fn) => !fn.native && isUserProvided(fn) && copiesOrMoves(fn.params[0]?.type, cls)) &&
+    !(cls.methods.get('operator=') ?? []).some((fn) => isUserProvided(fn) && copiesOrMoves(fn.params[0]?.type, cls)) &&
     (!cls.base || isTriviallyCopyable(classType(cls.base), row, answersLibrarySource)) &&
     cls.ownFields.every((field) => isTriviallyCopyable(field.type, row, answersLibrarySource))
   );
+}
+
+function isUserProvided(fn: FunctionInfo): boolean {
+  return !fn.isDefaulted && !fn.isDeleted;
 }
 
 function copiesOrMoves(type: Type | undefined, cls: ClassInfo): boolean {
