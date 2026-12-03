@@ -236,6 +236,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.isFunInterface = decl.isFunInterface;
     symbol.isAnnotation = keywords.has('annotation');
     symbol.isInner = keywords.has('inner');
+    if (symbol.isInner && symbol.isValue) this.error(decl.row, 'value class には inner を付けられません。');
     if (symbol.isInner && (!outer || outer.symbol.isInterface || outer.symbol.isObject || decl.classKind !== 'class'))
       this.error(decl.row, 'inner は、クラスの中のクラスにだけ付けられます。');
     symbol.isNative = file.isLibrary && keywords.has('external');

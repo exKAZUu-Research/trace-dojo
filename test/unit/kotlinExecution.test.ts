@@ -11309,6 +11309,17 @@ test('infers comparator callback types from later arguments of overloaded calls'
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[ccc, aa, b]\n{a=1, bb=2}\n' });
 });
 
+test('rejects Kotlin value classes that capture an enclosing instance', () => {
+  const source = `class Outer { inner class Item(val name: String) }
+fun main() { println(Outer().Item("x").name) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'x\n' });
+  for (const modifiers of ['@JvmInline inner value', 'inner inline']) {
+    expect(executeProgram('kotlin', source.replace('inner class', `${modifiers} class`))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
 test('accepts Kotlin legacy inline classes as value classes', () => {
   const source = `inline class Measure(val number: Int)
 fun main() { println(Measure(1)); println(Measure(1) == Measure(1)) }`;
