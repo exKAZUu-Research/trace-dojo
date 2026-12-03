@@ -1708,6 +1708,21 @@ fun main() { println(Tag().part.labels[0]) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'constant\n' });
 });
 
+test('resolves Kotlin annotation array literals using the entire call', () => {
+  const source = `annotation class Part(val numbers: LongArray, val labels: Array<String>, val title: String)
+fun Part(numbers: IntArray, labels: Array<out String>, title: Boolean): Part = Part(longArrayOf(), arrayOf("wrong"), "wrong")
+fun Part(numbers: IntArray, labels: IntArray, title: String): Part = Part(longArrayOf(), arrayOf("wrong"), "wrong")
+annotation class Tag(val part: Part = Part([1], ["label"], "title"))
+@Tag(Part(numbers = [2], labels = ["annotation"], title = "tag"))
+fun main() {
+    val part = Tag().part
+    println(part.numbers[0])
+    println(part.labels[0])
+    println(part.title)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\nlabel\ntitle\n' });
+});
+
 test('validates the retention and targets of Kotlin opt-in marker declarations', () => {
   const source = `import kotlin.annotation.AnnotationRetention.SOURCE as SourceRetention
 @RequiresOptIn(level = RequiresOptIn.Level.WARNING)

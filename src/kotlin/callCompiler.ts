@@ -263,6 +263,11 @@ function isLambdaArgument(expression: Expression): expression is LambdaExpressio
   return expression.kind === 'lambda';
 }
 
+function collectionLiteralOf(expression: Expression): Extract<Expression, { kind: 'collectionLiteral' }> | undefined {
+  while (expression.kind === 'parenthesized') expression = expression.expression;
+  return expression.kind === 'collectionLiteral' ? expression : undefined;
+}
+
 /**
  * Whether an argument waits until the call's other arguments give its function type, as a lambda does and a callable
  * reference, whose overloads that type selects, does too.
@@ -555,6 +560,10 @@ export abstract class CallCompiler extends CompilerCore {
     }
     // A lone candidate gives its parameter types to the arguments, which literals and nested generic calls need.
     const lone = all.length === 1 ? all[0] : undefined;
+    if (!lone && context.isAnnotationValue && args.some(({ value }) => collectionLiteralOf(value))) {
+      const annotationCall = this.selectAnnotationArrayCall(scope, context, levels, call, receiverOf, expected);
+      if (annotationCall) return { all, ...annotationCall };
+    }
     const loneAttempt = lone ? this.startLoneAttempt(lone, call, receiverOf(lone), expected) : undefined;
     // The candidates of the first level that take the arguments, or the lone one, give an argument the type they agree
     // on, as members come before extensions.
@@ -565,6 +574,80 @@ export abstract class CallCompiler extends CompilerCore {
     const compiledArgs = this.compileArguments(scope, context, args, attempts, !lone);
     const chosen = this.chooseAttempt(scope, context, levels, call, compiledArgs, loneAttempt, receiverOf);
     return { all, compiledArgs, chosen };
+  }
+
+  private selectAnnotationArrayCall(
+    scope: Scope,
+    context: FunctionContext,
+    levels: Candidate[][],
+    call: CallSyntax,
+    receiverOf: (candidate: Candidate) => Compiled | undefined,
+    expected: KType | undefined
+  ): { chosen: Attempt; compiledArgs: (Compiled | undefined)[] } | undefined {
+    const { args, row, name, hasTrailingLambda } = call;
+    for (const level of levels) {
+      const matches = level.flatMap((candidate) => {
+        let match: { attempt: Attempt; compiledArgs: (Compiled | undefined)[] } | undefined;
+        this.probeApplicability(context, (probe) => {
+          const receiver = receiverOf(candidate);
+          const attempt = this.startLoneAttempt(candidate, call, receiver, expected);
+          const compiledArgs = this.compileArguments(scope, probe, args, [attempt], false);
+          if (this.isApplicable(attempt, args, compiledArgs, receiver)) match = { attempt, compiledArgs };
+        });
+        return match ? [match] : [];
+      });
+      if (matches.length === 0) continue;
+      const preferred = this.annotationArrayPreferences(
+        scope,
+        context,
+        args,
+        matches.map(({ attempt }) => attempt)
+      );
+      const chosenAttempt =
+        call.checkingApplicability || preferred.length === 1
+          ? preferred[0]
+          : this.mostSpecific(preferred, matches[0].compiledArgs, args, scope, context, row, name);
+      const receiver = receiverOf(chosenAttempt.candidate);
+      const chosen = this.startLoneAttempt(chosenAttempt.candidate, call, receiver, expected);
+      const compiledArgs = this.compileArguments(scope, context, args, [chosen], false);
+      if (this.isApplicable(chosen, args, compiledArgs, receiver)) return { chosen, compiledArgs };
+      return this.reportInapplicable(
+        [chosen.candidate],
+        args,
+        compiledArgs,
+        hasTrailingLambda,
+        call.explicitTypeArgs,
+        receiver,
+        row,
+        name
+      );
+    }
+    return undefined;
+  }
+
+  private annotationArrayPreferences(
+    scope: Scope,
+    context: FunctionContext,
+    args: ArgumentSyntax[],
+    attempts: Attempt[]
+  ): Attempt[] {
+    if (attempts.length < 2) return attempts;
+    const arrays = args.flatMap(({ value }, index) => {
+      const literal = collectionLiteralOf(value);
+      if (!literal) return [];
+      const types = literal.elements.map((element) =>
+        this.probeResultType(context, (probe) => this.compileExpression(scope, probe, element))
+      );
+      return [{ index, types }];
+    });
+    const preferred = attempts.filter((attempt) =>
+      arrays.every(({ index, types }) => {
+        const type = this.annotationArrayArgumentType(attempt, args[index], index);
+        const element = type && this.arrayElementType(type);
+        return element && types.every((actual) => actual && isSameType(actual, element));
+      })
+    );
+    return preferred.length > 0 ? preferred : attempts;
   }
 
   // code-gauge-allow functionParameterCount -- Overload selection needs the reference target, arguments, and lexical and function scopes.
@@ -763,10 +846,10 @@ export abstract class CallCompiler extends CompilerCore {
         continue;
       }
       const siblings = siblingArguments(viable, index);
+      const annotationAttempt =
+        context.isAnnotationValue && viable.length === 1 && collectionLiteralOf(argument.value) ? viable[0] : undefined;
       const expectedType =
-        (context.isAnnotationValue
-          ? this.annotationArrayArgumentHint(scope, context, viable, argument, index)
-          : undefined) ??
+        (annotationAttempt && this.annotationArrayArgumentType(annotationAttempt, argument, index)) ??
         expectedArgumentType(
           viable,
           compiledArgs,
@@ -793,41 +876,11 @@ export abstract class CallCompiler extends CompilerCore {
     return compiledArgs;
   }
 
-  private annotationArrayArgumentHint(
-    scope: Scope,
-    context: FunctionContext,
-    attempts: Attempt[],
-    argument: ArgumentSyntax,
-    index: number
-  ): KType | undefined {
-    let value = argument.value;
-    while (value.kind === 'parenthesized') value = value.expression;
-    if (value.kind !== 'collectionLiteral') return undefined;
-    const candidates = attempts.flatMap((attempt) => {
-      const param = parameterOf(attempt, index);
-      if (!param) return [];
-      const type = resolved(substitute(param.type, attempt.substitution));
-      const array = passesArray(argument, param) ? this.varargArrayOf(param, type) : type;
-      const element = this.arrayElementType(array);
-      return element ? [{ attempt, array, element }] : [];
-    });
-    const [first] = candidates;
-    if (!first || candidates.every(({ array }) => isSameType(array, first.array))) return first?.array;
-    const matching = candidates.filter(({ attempt, array }) =>
-      this.withTemporaryInference(attempt, () => {
-        const result = this.probeResultType(context, (probe) =>
-          this.compileExpression(scope, probe, argument.value, array, 'argument')
-        );
-        return result !== undefined && isSubtype(result, array);
-      })
-    );
-    const [only] = matching;
-    if (!only || matching.every(({ array }) => isSameType(array, only.array))) return only?.array;
-    const types = value.elements.map((element) =>
-      this.probeResultType(context, (probe) => this.compileExpression(scope, probe, element))
-    );
-    const preferred = matching.filter(({ element }) => types.every((type) => type && isSameType(type, element)));
-    return preferred.length === 1 ? preferred[0].array : undefined;
+  private annotationArrayArgumentType(attempt: Attempt, argument: ArgumentSyntax, index: number): KType | undefined {
+    const param = parameterOf(attempt, index);
+    if (!param) return undefined;
+    const type = resolved(substitute(param.type, attempt.substitution));
+    return passesArray(argument, param) ? this.varargArrayOf(param, type) : type;
   }
 
   private laterArgumentHint(
