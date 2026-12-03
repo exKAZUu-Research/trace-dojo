@@ -448,8 +448,7 @@ export class Converter extends ExpressionConverter {
         }
         case 'function_type': {
           const type = this.convertType(inner);
-          if (type.kind !== 'function' || type.isSuspend)
-            throw syntaxError(inner, '親にはクラスかインターフェースを書いてください。');
+          if (type.kind !== 'function') throw syntaxError(inner, '親にはクラスかインターフェースを書いてください。');
           return { kind: 'functionType', row, type };
         }
         default: {
