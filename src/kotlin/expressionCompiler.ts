@@ -592,11 +592,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (property) return this.readTopLevelProperty(context, property, row);
     const imported = this.importedEnumEntry(name, row);
     if (imported) {
-      this.checkNestedAccessible(scope, imported.owner, row);
+      this.checkNestedAccessible(scope, imported.owner, row, imported.contract);
       return this.readEnumEntry(imported.owner, imported.entry, imported.contract);
     }
     const binding = this.findClassBinding(scope, name);
-    if (binding) this.checkNestedAccessible(scope, binding.cls, row);
+    if (binding) this.checkNestedAccessible(scope, binding.cls, row, binding.contract);
     const alias = binding && this.findTypeAlias(scope, name);
     const value = binding && this.classAsValue(binding.cls, row, binding.contract);
     if (value) {
@@ -688,7 +688,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
   /** An object, a companion object through its class's name, or an enum entry used as a value. */
   protected classAsValue(cls: ClassSymbol, row: number, contract = this.commonContractOf(cls)): Compiled | undefined {
     if (!contract && !this.canName(cls)) return undefined;
-    this.checkDeprecated(cls, row);
+    if (contract) this.checkCommonClassifierAnnotations(cls, row, contract);
+    else this.checkDeprecated(cls, row);
     const type = this.singletonType(cls, contract);
     return type && this.singletonValue(type);
   }
@@ -1009,7 +1010,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (outer.kind === 'class') {
       const contract = outer.contract?.nested.get(expression.name);
       const nested = (!outer.contract || contract) && outer.cls.nested.get(expression.name);
-      if (nested) this.checkNestedAccessible(scope, nested, expression.row);
+      if (nested) this.checkNestedAccessible(scope, nested, expression.row, contract);
       return nested ? { kind: 'class', cls: nested, contract } : undefined;
     }
     const path = `${outer.path}.${expression.name}`;
@@ -1040,7 +1041,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (this.topLevelProperties(name).length > 0) return undefined;
     const binding = this.findClassBinding(scope, name);
     if (binding) {
-      this.checkNestedAccessible(scope, binding.cls, row);
+      this.checkNestedAccessible(scope, binding.cls, row, binding.contract);
       const alias = this.findTypeAlias(scope, name);
       if (alias) this.checkTypeAliasUse(alias, row);
       return { kind: 'class', ...binding };

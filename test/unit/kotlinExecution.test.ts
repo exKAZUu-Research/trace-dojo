@@ -1040,6 +1040,32 @@ actual typealias Token = JvmToken`;
   expect(result).toMatchObject({ kind: 'executed', stdout: 'jvm-3\n' });
 });
 
+test('applies annotations on Kotlin expect declarations in their common source', () => {
+  const deprecated = '@Deprecated("Use new", level = DeprecationLevel.ERROR)';
+  const expected = 'expect fun old(): Int';
+  const actual = 'actual fun old(): Int = 1';
+  const commonCall = 'fun readOld() = old()';
+  const jvmCall = 'fun main() { println(old()) }';
+  const sharedCall = 'fun main() { println(readOld()) }';
+  const execute = (common: string, jvm = `${actual}\n${jvmCall}`): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } });
+  expect(execute(`${deprecated}\n${expected}\n${commonCall}`, `${actual}\n${sharedCall}`)).toMatchObject({
+    kind: 'compileError',
+  });
+  expect(execute(`${deprecated}\n${expected}`)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+  });
+  expect(execute(`${expected}\n${commonCall}`, `${deprecated}\n${actual}\n${sharedCall}`)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+  });
+  expect(execute(`@Missing\n${expected}`)).toMatchObject({ kind: 'compileError' });
+  expect(
+    execute(`${deprecated}\nexpect class Old\nfun takesOld(value: Old) = Unit`, 'actual class Old\nfun main() {}')
+  ).toMatchObject({ kind: 'compileError' });
+});
+
 test('accepts a Kotlin Suppress annotation on type parameters', () => {
   const source = `class Box<@Suppress("UNUSED") T>(val value: T)
 fun <@Suppress("UNUSED") T> box(value: T) = Box(value)

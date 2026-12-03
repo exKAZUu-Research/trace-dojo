@@ -394,18 +394,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const parent = enclosing(scope);
         const contract = parent ? parent.nested.get(declaration.name) : this.commonContractOf(classifier);
         if (!contract) return;
+        this.validateExpectedClassAnnotations(scope, declaration);
+        contract.annotations = this.expectedAnnotationEffects(scope, declaration.modifiers);
         contract.supertypes = this.implicitExpectedSupertypes(declaration, { ...type, commonContract: contract });
-        const aliasParameters = new Map<TypeParameterSymbol, KType>();
-        if (classifier instanceof TypeAliasSymbol) {
-          for (const [index, argument] of type.args.entries()) {
-            if (argument.variance === 'inv' && argument.type.kind === 'param')
-              aliasParameters.set(argument.type.param, {
-                kind: 'param',
-                param: type.cls.typeParameters[index],
-                nullable: false,
-              });
-          }
-        }
+        const aliasParameters = classifier instanceof TypeAliasSymbol ? this.expectedAliasParameters(type) : new Map();
         scopes.set(scope, { contract, aliasParameters });
         if (parent) this.bindNestedContract(classifier, contract);
       },
@@ -415,9 +407,17 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       },
       function: (declaration, symbol, scope) => {
         const { keywords } = declaration.modifiers;
+        this.validateAnnotations(
+          scope,
+          declaration.modifiers,
+          annotationSite(['FUNCTION'], declaration.receiver ? ['receiver'] : [])
+        );
+        this.validateExpectedTypeParameters(scope, declaration.typeParameters);
+        this.validateExpectedParameters(scope, declaration.params);
         this.bindCommonMember(
           symbol,
           {
+            ...this.expectedAnnotationEffects(scope, declaration.modifiers),
             params: parameters(scope, declaration.params, symbol),
             returnType: receiverType(scope, declaration.returnType) ?? this.unitType,
             extensionReceiver: receiverType(scope, declaration.receiver),
@@ -432,9 +432,25 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       property: (declaration, symbol, scope) => {
         const { keywords } = declaration.modifiers;
         const visibility = visibilityOfKeywords(keywords);
+        this.validateAnnotations(
+          scope,
+          declaration.modifiers,
+          annotationSite(
+            ['PROPERTY'],
+            [
+              'property',
+              'get',
+              ...(declaration.isVar ? ['set', 'setparam'] : []),
+              ...(declaration.receiver ? ['receiver'] : []),
+            ]
+          )
+        );
+        this.validateAccessorAnnotations(scope, declaration);
+        this.validateExpectedTypeParameters(scope, declaration.typeParameters);
         this.bindCommonMember(
           symbol,
           {
+            ...this.expectedAnnotationEffects(scope, declaration.modifiers),
             type: receiverType(scope, declaration.type),
             extensionReceiver: receiverType(scope, declaration.receiver),
             visibility,
@@ -448,9 +464,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       constructor: (declaration, symbol, scope) => {
         const contract = scopes.get(scope)?.contract;
         if (contract) {
+          this.validateAnnotations(scope, declaration.modifiers, annotationSite(['CONSTRUCTOR']));
+          this.validateExpectedParameters(scope, declaration.params);
           this.bindCommonMember(
             symbol,
             {
+              ...this.expectedAnnotationEffects(scope, declaration.modifiers),
               params: parameters(scope, declaration.params, symbol),
               visibility: visibilityOfKeywords(declaration.modifiers.keywords),
             },
@@ -459,6 +478,50 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         }
       },
     };
+  }
+
+  private expectedAliasParameters(type: ClassType): Substitution {
+    const parameters = new Map<TypeParameterSymbol, KType>();
+    for (const [index, argument] of type.args.entries()) {
+      if (argument.variance === 'inv' && argument.type.kind === 'param')
+        parameters.set(argument.type.param, { kind: 'param', param: type.cls.typeParameters[index], nullable: false });
+    }
+    return parameters;
+  }
+
+  private validateExpectedClassAnnotations(scope: Scope, declaration: ClassDecl): void {
+    const { modifiers } = declaration;
+    this.validateAnnotations(
+      scope,
+      modifiers,
+      annotationSite(modifiers.keywords.has('annotation') ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS'])
+    );
+    this.validateExpectedTypeParameters(scope, declaration.typeParameters);
+    for (const entry of declaration.enumEntries)
+      this.validateAnnotations(scope, entry.modifiers, annotationSite(['FIELD', 'PROPERTY'], ['field'], 'field'));
+  }
+
+  private expectedAnnotationEffects(
+    scope: Scope,
+    modifiers: Modifiers
+  ): Pick<FunctionSymbol, 'deprecation' | 'optInMarkers' | 'isPublishedApi'> {
+    return {
+      deprecation: this.deprecationLevel(scope, modifiers),
+      optInMarkers: this.optInMarkersOf(scope, modifiers.annotations),
+      isPublishedApi:
+        modifiers.keywords.has('internal') &&
+        this.builtinAnnotation(scope, modifiers.annotations, 'kotlin.PublishedApi') !== undefined,
+    };
+  }
+
+  private validateExpectedTypeParameters(scope: Scope, parameters: TypeParameterDecl[]): void {
+    for (const { annotations } of parameters)
+      this.checkAnnotationAfterHeaders(scope, annotations, annotationSite(['TYPE_PARAMETER']));
+  }
+
+  private validateExpectedParameters(scope: Scope, parameters: ParameterDecl[]): void {
+    for (const { modifiers } of parameters)
+      this.validateAnnotations(scope, modifiers, annotationSite(['VALUE_PARAMETER'], ['param']));
   }
 
   private implicitExpectedSupertypes(declaration: ClassDecl, self: ClassType): ClassType[] {
@@ -763,6 +826,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   protected validatePendingAnnotations(): void {
     for (const check of this.pendingAnnotationChecks.splice(0)) check();
+    this.validatePendingCommonClassifierUses();
   }
 
   protected validateAnnotations(scope: Scope, modifiers: Modifiers, site: AnnotationSite): void {
@@ -775,16 +839,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.checkAnnotations(scope, annotations, site);
       return;
     }
-    const { file, currentOptIns } = this;
-    this.pendingAnnotationChecks.push(() => {
-      const saved = this.file;
-      this.file = file;
-      try {
-        this.withOptIns(currentOptIns, () => this.checkAnnotations(scope, annotations, site));
-      } finally {
-        this.file = saved;
-      }
-    });
+    this.pendingAnnotationChecks.push(
+      this.preserveAnnotationContext(() => this.checkAnnotations(scope, annotations, site))
+    );
   }
 
   private resolveClassHierarchy(): ClassEntry[] {
@@ -1647,15 +1704,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     cls: ClassEntry | undefined,
     file: FileContext
   ): PropertyEntry {
-    if (decl.getter) this.validateAnnotations(ownerScope, decl.getter.modifiers, annotationSite(['PROPERTY_GETTER']));
-    if (decl.setter) {
-      this.validateAnnotations(ownerScope, decl.setter.modifiers, annotationSite(['PROPERTY_SETTER']));
-      this.checkAnnotationAfterHeaders(
-        ownerScope,
-        decl.setter.parameterAnnotations,
-        annotationSite(['VALUE_PARAMETER'])
-      );
-    }
+    this.validateAccessorAnnotations(ownerScope, decl);
     const symbol = new PropertySymbol(decl.name);
     symbol.owner = cls?.symbol;
     symbol.row = decl.row;
@@ -1711,6 +1760,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.propertyEntries.push(entry);
     this.entryOfProperty.set(symbol, entry);
     return entry;
+  }
+
+  private validateAccessorAnnotations(scope: Scope, decl: PropertyDecl): void {
+    if (decl.getter) this.validateAnnotations(scope, decl.getter.modifiers, annotationSite(['PROPERTY_GETTER']));
+    if (!decl.setter) return;
+    this.validateAnnotations(scope, decl.setter.modifiers, annotationSite(['PROPERTY_SETTER']));
+    this.checkAnnotationAfterHeaders(scope, decl.setter.parameterAnnotations, annotationSite(['VALUE_PARAMETER']));
   }
 
   private recordDeclarationAnnotations(

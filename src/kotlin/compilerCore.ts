@@ -258,6 +258,7 @@ export abstract class CompilerCore {
   private readonly commonMemberViews = new WeakMap<MemberSymbol, MemberSymbol>();
   private readonly jvmMemberViews = new WeakMap<MemberSymbol, MemberSymbol>();
   private readonly implementationMembers = new WeakMap<MemberSymbol, MemberSymbol>();
+  private readonly pendingCommonClassifierUses: (() => void)[] = [];
 
   protected recordDeclarationOrigin(
     symbol: FileDeclaration,
@@ -371,7 +372,7 @@ export abstract class CompilerCore {
     if (
       !this.isDeclarationInFileScope(alias) ||
       !this.isDeclarationInSourceSet(alias) ||
-      (!this.file.isLibrary && alias.deprecation === 'HIDDEN')
+      (!this.file.isLibrary && this.effectiveDeprecation(alias) === 'HIDDEN')
     )
       return false;
     const owner = this.declarationOrigins.get(alias)?.owner;
@@ -383,13 +384,13 @@ export abstract class CompilerCore {
     return (
       !this.isDeclarationInFileScope(symbol) ||
       !this.isDeclarationInSourceSet(symbol) ||
-      (!this.file.isLibrary && symbol.deprecation === 'HIDDEN')
+      (!this.file.isLibrary && this.effectiveDeprecation(symbol) === 'HIDDEN')
     );
   }
 
-  protected checkDeprecated(symbol: FileDeclaration, row: number): void {
+  protected checkDeprecated(symbol: FileDeclaration, row: number, contract?: CommonClassContract): void {
     if (this.file.isLibrary) return;
-    const level = symbol.deprecation;
+    const level = this.effectiveDeprecation(symbol, contract);
     if (level === 'HIDDEN') this.error(row, `${symbol.name} が見つかりません。`);
     if (level === 'ERROR')
       this.error(
@@ -398,6 +399,40 @@ export abstract class CompilerCore {
           ? `${symbol.name} は Kotlin で非推奨になり、使用できません。`
           : `${symbol.name} は @Deprecated で使えなくされています。`
       );
+  }
+
+  private effectiveDeprecation(symbol: FileDeclaration, contract?: CommonClassContract): DeprecationLevel | undefined {
+    if ('root' in symbol) return this.memberInSource(symbol).deprecation;
+    const common = contract ?? this.commonContractOf(symbol);
+    return common ? common.annotations?.deprecation : symbol.deprecation;
+  }
+
+  protected checkCommonClassifierAnnotations(symbol: Classifier, row: number, contract: CommonClassContract): void {
+    if (contract.annotations) {
+      this.checkDeprecated(symbol, row, contract);
+      this.requireOptIn(contract.annotations.optInMarkers, symbol.name, row);
+      return;
+    }
+    this.pendingCommonClassifierUses.push(
+      this.preserveAnnotationContext(() => this.checkCommonClassifierAnnotations(symbol, row, contract))
+    );
+  }
+
+  protected preserveAnnotationContext(check: () => void): () => void {
+    const { file, currentOptIns } = this;
+    return () => {
+      const saved = this.file;
+      this.file = file;
+      try {
+        this.withOptIns(currentOptIns, check);
+      } finally {
+        this.file = saved;
+      }
+    };
+  }
+
+  protected validatePendingCommonClassifierUses(): void {
+    for (const check of this.pendingCommonClassifierUses.splice(0)) check();
   }
 
   protected enclosingInlineDeclaration(context: FunctionContext | undefined): FunctionContext['inlineDeclaration'] {
@@ -550,8 +585,8 @@ export abstract class CompilerCore {
       const qualifiesNested = index < ref.parts.length - consumed - 1;
       args = this.resolveClassPartArguments(scope, cls, part, outer, ref.row, qualifiesNested, allowsBareClass);
     }
-    this.checkNestedAccessible(scope, cls, ref.row);
-    this.requireOptIn(cls.optInMarkers, cls.name, ref.row);
+    this.checkNestedAccessible(scope, cls, ref.row, commonContract);
+    if (!commonContract) this.requireOptIn(cls.optInMarkers, cls.name, ref.row);
     const type: ClassType = { kind: 'class', cls, args, nullable: ref.nullable, outer, commonContract };
     return this.functionTypeOfClass(type) ?? this.typeInSource(type);
   }
@@ -697,8 +732,12 @@ export abstract class CompilerCore {
 
   protected checkTypeAliasUse(alias: TypeAliasSymbol, row: number): KType {
     const expansion = this.typeAliasExpansion(alias, row);
-    this.checkDeprecated(alias, row);
-    this.requireOptIn(alias.optInMarkers, alias.name, row);
+    const contract = this.commonContractOf(alias);
+    if (contract) this.checkCommonClassifierAnnotations(alias, row, contract);
+    else {
+      this.checkDeprecated(alias, row);
+      this.requireOptIn(alias.optInMarkers, alias.name, row);
+    }
     return expansion;
   }
 
@@ -1304,10 +1343,17 @@ export abstract class CompilerCore {
     }
   }
 
-  protected checkNestedAccessible(scope: Scope | undefined, nested: ClassSymbol, row: number): void {
+  protected checkNestedAccessible(
+    scope: Scope | undefined,
+    nested: ClassSymbol,
+    row: number,
+    contract = this.commonContractOf(nested)
+  ): void {
     for (let current: ClassSymbol | undefined = nested; current; current = current.outer) {
       if (!this.isDeclarationInFileScope(current)) this.error(row, `${current.name} はこのファイルから使えません。`);
-      this.checkDeprecated(current, row);
+      const common = current === nested ? contract : this.commonContractOf(current);
+      if (common) this.checkCommonClassifierAnnotations(current, row, common);
+      else this.checkDeprecated(current, row);
     }
     this.checkInlineVisibility(scope?.context, nested, row);
     const inaccessible = this.inaccessibleNestedClass(scope, nested);
