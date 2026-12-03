@@ -65,8 +65,7 @@ function zigSyntaxErrors(
   if (!node) return [first];
   const token = previousCodeToken(node);
   if (node.isMissing && node.type === ';' && token) {
-    let next = node.parent?.nextNamedSibling;
-    while (next && isComment(next)) next = next.nextNamedSibling;
+    const next = nextCodeSibling(node.parent && node.parent.nextNamedSibling);
     if (next && !next.hasError && next.startPosition.row > token.endPosition.row)
       return [{ ...first, row: token.endPosition.row }];
   }
@@ -105,10 +104,7 @@ function recoveredDocumentationError(error: Node, source: string): SourceDiagnos
   let target = error.firstChild;
   if (target?.type === 'doc_comment') {
     doc = target;
-    target = doc.nextSibling;
-    while (target && isComment(target)) target = target.nextSibling;
-    target ??= error.nextNamedSibling;
-    while (target && isComment(target)) target = target.nextSibling;
+    target = nextCodeSibling(doc.nextSibling) ?? nextCodeSibling(error.nextNamedSibling);
   }
   if (doc?.type !== 'doc_comment') return undefined;
   const message = docTargetError(target?.type);
@@ -118,9 +114,15 @@ function recoveredDocumentationError(error: Node, source: string): SourceDiagnos
 function isMisplacedParameterDoc(error: Node): boolean {
   if (!error.firstChild?.isError || !/^\/\/\/(?!\/)/.test(error.text)) return false;
   for (let parent = error.parent; parent; parent = parent.parent) {
-    if (parent.type === 'parameter') return true;
+    if (parent.type === 'parameters') return true;
   }
   return false;
+}
+
+function nextCodeSibling(first: Node | null): Node | null {
+  let node = first;
+  while (node && isComment(node)) node = node.nextSibling;
+  return node;
 }
 
 function previousCodeToken(node: Node): Node | undefined {
