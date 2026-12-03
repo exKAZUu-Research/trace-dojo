@@ -25,7 +25,6 @@ import type {
   TypeAliasDecl,
   TypeParameterDecl,
 } from './ast';
-import { visibilityOfKeywords, writtenVisibility } from './ast';
 import { ExpressionConverter } from './convertExpression';
 import {
   firstOfType,
@@ -282,11 +281,6 @@ export class Converter extends ExpressionConverter {
     if (getterNode && setterNode) checkAccessorsSeparated(node, getterNode, setterNode);
     if (!isTopLevel && this.isLocal && (getterNode || setterNode))
       throw syntaxError(node, 'ローカル変数には get・set を書けません。');
-    const getter = getterNode ? this.convertAccessor(getterNode) : undefined;
-    // A getter is as visible as its property, as kotlinc requires.
-    const getterVisibility = getter && writtenVisibility(getter.modifiers.keywords);
-    if (!this.isLibrary && getterVisibility && getterVisibility !== visibilityOfKeywords(modifiers.keywords))
-      throw syntaxError(required(getterNode), 'get の公開範囲は、プロパティと同じにしてください。');
     return {
       kind: 'property',
       row: rowOf(node),
@@ -301,7 +295,7 @@ export class Converter extends ExpressionConverter {
       ),
       initializer: initializerNode ? this.convertExpression(initializerNode) : undefined,
       delegate: delegateNode ? this.convertExpression(named(delegateNode)[0]) : undefined,
-      getter,
+      getter: getterNode ? this.convertAccessor(getterNode) : undefined,
       setter: setterNode ? this.convertAccessor(setterNode) : undefined,
     };
   }

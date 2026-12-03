@@ -3697,6 +3697,28 @@ fun main() {
   }
 });
 
+test('checks Kotlin getters against the visibility inherited by the property', () => {
+  const declarations = `open class Parent {
+    protected open val value: Int = 1
+    internal open val count = 2
+}
+open class Child : Parent() {
+    override val value: Int protected get() = 3
+    @PublishedApi override val count: Int internal get() = 4
+    fun show() = value + count
+}
+class Grandchild : Child() { override val value: Int get() = 5 }
+class Exposed : Parent() { public override val value: Int get() = 6 }`;
+  const source = `${declarations}\nfun main() { println(Child().show() + Grandchild().show() + Exposed().value) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '22\n' });
+  expect(executeProgram('kotlin', `${declarations}\nfun main() { println(Grandchild().value) }`)).toMatchObject({
+    kind: 'compileError',
+  });
+  expect(executeProgram('kotlin', source.replace('protected get()', 'public get()'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('checks Kotlin protected receiver classes across generic arguments and bounds', () => {
   const source = `open class Base(protected val number: Int)
 class Child<T>(number: Int) : Base(number) {

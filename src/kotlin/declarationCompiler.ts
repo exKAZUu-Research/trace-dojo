@@ -8,6 +8,7 @@ import {
 } from './annotationSites';
 import { visibilityOfKeywords, writtenVisibility } from './ast';
 import type {
+  Accessor,
   Annotation,
   ClassDecl,
   ClassParameterDecl,
@@ -183,6 +184,10 @@ const PROPERTY_ONLY_MODIFIERS = new Set(['lateinit', 'const']);
 
 function visibilityOf(modifiers: Modifiers): Visibility {
   return visibilityOfKeywords(modifiers.keywords);
+}
+
+function inheritsPropertyVisibility(symbol: PropertySymbol, modifiers: Modifiers): boolean {
+  return symbol.isOverride && writtenVisibility(modifiers.keywords) === undefined;
 }
 
 export function propertyModifiers(modifiers: Modifiers): Modifiers {
@@ -1297,6 +1302,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.notePropertyForCallResolution(property);
     property.isVar = param.binding === 'var';
     this.applyMemberModifiers(property, param.modifiers, symbol);
+    property.setterVisibility = property.visibility;
     this.recordDeclarationAnnotations(property, entry.scope, param.modifiers);
     const { annotations } = propertyModifiers(param.modifiers);
     property.optInMarkers = this.optInMarkersOf(entry.scope, annotations);
@@ -1842,7 +1848,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.checkPropertyVariance(symbol);
     this.notePropertyForCallResolution(symbol);
     symbol.hasCustomGetter = decl.getter?.body !== undefined || decl.delegate !== undefined;
-    if (decl.setter) symbol.setterVisibility = visibilityOf(decl.setter.modifiers);
+    symbol.setterVisibility = this.propertySetterVisibility(decl.setter, symbol.visibility);
+    if (!inheritsPropertyVisibility(symbol, decl.modifiers)) this.checkGetterVisibility(decl.getter, symbol.visibility);
     if (
       !decl.type &&
       !decl.initializer &&
@@ -1885,6 +1892,17 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return entry;
   }
 
+  private propertySetterVisibility(setter: Accessor | undefined, propertyVisibility: Visibility): Visibility {
+    return (setter && writtenVisibility(setter.modifiers.keywords)) ?? propertyVisibility;
+  }
+
+  private checkGetterVisibility(getter: Accessor | undefined, propertyVisibility: Visibility): void {
+    if (!getter || this.file.isLibrary) return;
+    const visibility = writtenVisibility(getter.modifiers.keywords);
+    if (visibility && visibility !== propertyVisibility)
+      this.error(getter.row, 'get の公開範囲は、プロパティと同じにしてください。');
+  }
+
   private validateAccessorAnnotations(scope: Scope, decl: PropertyDecl, seen: Set<string>): void {
     if (decl.getter) this.validateAnnotations(scope, decl.getter.modifiers, accessorAnnotationSite('get'), seen);
     if (!decl.setter) return;
@@ -1904,7 +1922,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): void {
     symbol.deprecation = this.deprecationLevel(scope, modifiers);
     this.recordDeclaration(symbol, modifiers);
-    symbol.isPublishedApi = this.publishedApi(scope, modifiers, symbol.visibility);
+    if (symbol.kind !== 'property' || !inheritsPropertyVisibility(symbol, modifiers))
+      symbol.isPublishedApi = this.publishedApi(scope, modifiers, symbol.visibility);
   }
 
   protected publishedApi(scope: Scope, modifiers: Modifiers, visibility: Visibility | 'local'): boolean {
@@ -2224,7 +2243,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         if (prefersImplementation(implementation, inherited)) symbol.vtable.set(root, implementation);
       }
     }
-    for (const members of symbol.members.values()) for (const member of members) this.linkMember(symbol, member);
+    for (const members of symbol.members.values()) for (const member of members) this.linkMember(entry, member);
     this.linkDelegates(entry);
     if (!symbol.isLibrary) {
       this.inheritedBridges.push(
@@ -2272,7 +2291,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   /** Links a member to the members of the supertypes that it overrides, checking that it may override them. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
-  private linkMember(symbol: ClassSymbol, member: MemberSymbol): void {
+  private linkMember(entry: ClassEntry, member: MemberSymbol): void {
+    const { symbol } = entry;
     const direct = this.findOverridden(symbol, member);
     const overridden = aliasedOverrides(symbol, direct);
     if (overridden.length === 0) {
@@ -2286,6 +2306,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(member.row, `${member.name} は親の ${member.name} を上書きするので、override を付けてください。`);
     }
     for (const base of overridden) this.checkOverridable(member, base);
+    if (member.kind === 'property') this.inheritPropertyVisibility(entry, member, overridden);
     this.checkOverrideOptIns(symbol, member, direct);
     member.overridden = overridden;
     member.root = overridden[0].root;
@@ -2300,7 +2321,22 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (!member.isOverride && this.isGenerated(member)) member.isOverride = true;
     }
     for (const base of overridden) symbol.vtable.set(base.root, member);
-    symbol.vtable.set(member.root, member);
+  }
+
+  private inheritPropertyVisibility(entry: ClassEntry, property: PropertySymbol, overridden: MemberSymbol[]): void {
+    const decl = this.entryOfProperty.get(property)?.decl;
+    const modifiers =
+      decl?.modifiers ?? entry.parameterProperties.find(({ symbol }) => symbol === property)?.param.modifiers;
+    if (!modifiers || !inheritsPropertyVisibility(property, modifiers)) return;
+    let visibility: Visibility = 'private';
+    for (const base of overridden) {
+      if (base.visibility === 'public' || VISIBILITY_RANK[base.visibility] > VISIBILITY_RANK[visibility])
+        visibility = base.visibility;
+    }
+    property.visibility = visibility;
+    property.setterVisibility = this.propertySetterVisibility(decl?.setter, visibility);
+    this.checkGetterVisibility(decl?.getter, visibility);
+    property.isPublishedApi = this.publishedApi(entry.scope, modifiers, visibility);
   }
 
   private checkOverrideOptIns(owner: ClassSymbol, member: MemberSymbol, overridden: MemberSymbol[]): void {
