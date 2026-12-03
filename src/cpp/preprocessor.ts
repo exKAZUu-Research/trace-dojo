@@ -129,6 +129,12 @@ class Preprocessor {
     const output: string[] = [];
     const conditionals: Conditional[] = [];
     const isActive = (): boolean => conditionals.every((conditional) => conditional.active);
+    // The row of a block comment a line left out of the output opened and that has not closed yet.
+    let openedOnLeftOut: number | undefined;
+    const leaveOut = (line: LogicalLine): void => {
+      if (line.endsInComment && !line.startsInComment) openedOnLeftOut = line.row;
+      else if (!line.endsInComment) openedOnLeftOut = undefined;
+    };
     for (const [index, line] of lines.entries()) {
       this.row = line.row;
       this.budget.spend(Math.ceil((line.text.length + 1) / 64));
@@ -138,15 +144,17 @@ class Preprocessor {
         if (directive && !line.startsInComment && line.rawContinuation === undefined) {
           const [, name, rest] = directive;
           const kept = this.directive(name, rest.trim(), conditionals, isActive()) && isActive();
-          if (!kept) this.rejectCommentLeftOpen(line);
+          if (kept) this.rejectCommentLeftOpen(openedOnLeftOut);
+          else leaveOut(line);
           output.push(kept ? line.text + continuationRows : continuationRows);
           continue;
         }
         if (!isActive()) {
-          this.rejectCommentLeftOpen(line);
+          leaveOut(line);
           output.push(continuationRows);
           continue;
         }
+        if (line.startsInComment) this.rejectCommentLeftOpen(openedOnLeftOut);
         output.push(this.expandLine(line, lines[index + 1]) + continuationRows);
       } catch (error) {
         if (!(error instanceof CompileError)) throw error;
@@ -164,9 +172,10 @@ class Preprocessor {
    * Rejects a line left out of the output that opens a block comment going on past it, which the lines after it would
    * no longer be in. A line left out that starts in a comment follows the line left out that opened it.
    */
-  private rejectCommentLeftOpen(line: LogicalLine): void {
-    if (line.endsInComment && !line.startsInComment)
-      unsupported(this.row, 'プリプロセッサの指令の行や #if で除外される行から次の行へ続く /* */ コメント');
+  /** Rejects a kept line that starts inside a block comment a left-out line opened, whose start the output lacks. */
+  private rejectCommentLeftOpen(openedRow: number | undefined): void {
+    if (openedRow !== undefined)
+      unsupported(openedRow, 'プリプロセッサの指令の行や #if で除外される行から、残る行へ続く /* */ コメント');
   }
 
   /** Handles a directive, telling whether its line stays for the compiler (an `#include`). */

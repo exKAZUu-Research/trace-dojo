@@ -1,5 +1,5 @@
 36 7 hello world 5 5
-debug3 3 47 202002
+debug3 3 51 202002
 5
 
 #N N /* not a comment
@@ -8,4 +8,4 @@ debug3 3 47 202002
 100005 7 20000
 apple 1
 traced traced 4 main
-33 62
+33 66

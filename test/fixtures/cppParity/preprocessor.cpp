@@ -40,6 +40,10 @@ int traced(int a) {
 }
 #define SPLIT /* a comment */ 3
 #define SPLIT_ADD(a, b) /* another one */ ((a) + (b))
+#if 0 /* disabled for now
+  because of a bug */
+int broken( {
+#endif
 int main() {
   int myVar = N;
   int arr[N] = {};
