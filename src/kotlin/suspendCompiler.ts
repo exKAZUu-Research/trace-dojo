@@ -649,8 +649,24 @@ export abstract class SuspendCompiler extends LocalCompiler {
         whenFalse: isAnd ? Flow.merge([left.whenFalse, right.whenFalse]) : right.whenFalse,
       };
     }
+    return this.compileSuspendingTest(scope, context, expression);
+  }
+
+  private compileSuspendingTest(scope: Scope, context: FunctionContext, expression: Expression): SuspendCondition {
+    let facts: Compiled['narrowing'];
+    this.probeApplicability(
+      context,
+      (probe) => {
+        facts = this.compileCondition(scope, probe, expression).compiled.narrowing;
+      },
+      true
+    );
     const { gen } = this.compileSuspendDestination(scope, context, expression, this.core.boolean.type);
-    return { gen, whenTrue: this.flow.copy(), whenFalse: this.flow.copy() };
+    return {
+      gen,
+      whenTrue: facts ? this.withNarrowing(this.flow, facts.whenTrue) : this.flow.copy(),
+      whenFalse: facts ? this.withNarrowing(this.flow, facts.whenFalse) : this.flow.copy(),
+    };
   }
 
   // code-gauge-allow functionCognitiveComplexity -- one case per kind of expression that suspends in its own way.

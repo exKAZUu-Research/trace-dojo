@@ -13620,6 +13620,22 @@ suspend fun main() {
   });
 });
 
+test('smart-casts Kotlin receivers after safe conditions with suspending arguments', () => {
+  const source = `class Box(val n: Int) {
+    fun valid(i: Int) = i > 0
+    fun text(i: Int): String? = if (i > 0) "yes" else null
+}
+suspend fun one() = 1
+suspend fun show(box: Box?) {
+    if (box?.valid(one()) == true) println(box.n)
+    if (box?.text(one()) != null) println(box.n + 1)
+    if (box?.valid(one()) != true) return
+    println(box.n + 2)
+}
+suspend fun main() { show(Box(7)); show(null) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n8\n9\n' });
+});
+
 test('uses the implicit Kotlin Unit for suspend branches ending in declarations', () => {
   const source = `data class Unit(val name: String)
 suspend fun ready() = true
