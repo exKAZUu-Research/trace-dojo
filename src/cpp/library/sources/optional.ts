@@ -132,9 +132,8 @@ public:
   }
   void swap(optional& other) {
     if (__engaged && other.__engaged) {
-      T moved = std::move(__storage.__value);
-      __storage.__value = std::move(other.__storage.__value);
-      other.__storage.__value = std::move(moved);
+      using std::swap;
+      swap(__storage.__value, other.__storage.__value);
     } else if (__engaged) {
       other.__construct(std::move(__storage.__value));
       reset();

@@ -12,6 +12,13 @@ std::optional<int> find(const std::vector<int>& v, int x) {
     if (v[i] == x) return i;
   return std::nullopt;
 }
+struct Swapped {
+  int id;
+};
+void swap(Swapped& a, Swapped& b) {
+  std::cout << "swap ";
+  std::swap(a.id, b.id);
+}
 struct P {
   int x, y;
   P(int a, int b) : x(a), y(b) {}
@@ -57,4 +64,7 @@ int main() {
   relocated.emplace_back(Relocated());
   relocated.emplace_back(Relocated());
   std::cout << "\n";
+  std::optional<Swapped> left = Swapped{1}, right = Swapped{2};
+  left.swap(right);
+  std::cout << left->id << right->id << "\n";
 }
