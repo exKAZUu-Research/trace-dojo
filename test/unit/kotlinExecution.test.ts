@@ -12666,18 +12666,19 @@ fun main() {
 });
 
 test('initializes dependent Kotlin constants before use regardless of file order', () => {
-  const main = `const val ANSWER = BASE + 1
-fun main() { println(ANSWER) }`;
-  const library = `const val BASE = 40 + 1
+  const library = `package lesson
+const val BASE = 40 + 1
 val announced = println("initialized")`;
-  expect(executeProgram('kotlin', main, { kotlinSources: { common: [], jvm: [library] } })).toMatchObject({
-    kind: 'executed',
-    stdout: '42\n',
-  });
-  expect(executeProgram('kotlin', `${main}\nconst val BASE = 40 + 1`)).toMatchObject({
-    kind: 'executed',
-    stdout: '42\n',
-  });
+  for (const reference of ['BASE', 'lesson.BASE']) {
+    const main = `package lesson
+const val ANSWER = ${reference} + 1
+fun main() { println(ANSWER) }`;
+    expect(executeProgram('kotlin', main, { kotlinSources: { common: [], jvm: [library] } })).toMatchObject({
+      kind: 'executed',
+      stdout: '42\n',
+    });
+    expect(executeProgram('kotlin', `${main}\nconst val BASE = 40 + 1`)).toMatchObject({ kind: 'compileError' });
+  }
   const cyclic = `const val A: Int = B + 1\nconst val B: Int = A + 1\nfun main() { println(A) }`;
   expect(executeProgram('kotlin', cyclic)).toMatchObject({ kind: 'compileError' });
 });

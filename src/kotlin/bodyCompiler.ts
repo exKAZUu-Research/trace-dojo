@@ -634,7 +634,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const entry = this.entryOfProperty.get(this.implementationMemberOf(property));
     if (!initializer || !entry || initializer.file !== entry.file) return;
     const { decl } = entry;
-    if (decl.modifiers.keywords.has('const') || (!decl.delegate && !decl.initializer)) return;
+    if (entry.symbol.isConst && (entry.cls || !initializer.symbol.isConst)) return;
+    if (!decl.delegate && !decl.initializer) return;
     if (initializer.declarationIndex <= entry.declarationIndex)
       this.error(row, `プロパティ ${property.name} には、まだ値が入っていません。`);
   }
