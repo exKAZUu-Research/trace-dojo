@@ -83,8 +83,11 @@ function separatesStatements(missing: Node, previous: Node): boolean {
   if (!missing.isMissing || missing.type !== ';') return false;
   const next = nextCodeSibling(missing.parent && missing.parent.nextNamedSibling);
   if (!next) return false;
-  const assignment = next.children.some((child) => !child.isNamed && ASSIGN_OPERATORS.has(child.type));
-  return assignment || (!next.hasError && next.startPosition.row > previous.endPosition.row);
+  if (!next.hasError && next.startPosition.row > previous.endPosition.row) return true;
+  const target = nextCodeSibling(next.firstChild);
+  if (!target?.isNamed || target.hasError) return false;
+  const operator = nextCodeSibling(target.nextSibling);
+  return operator !== null && ASSIGN_OPERATORS.has(operator.type);
 }
 
 function initializerSuffixError(token: Node | undefined, source: string): SourceDiagnostic | undefined {
