@@ -216,6 +216,7 @@ export abstract class CompilerCore {
 
   /** The opt-in markers the code being compiled is opted in to. */
   protected currentOptIns: ReadonlySet<ClassSymbol> = new Set();
+  protected optInChecksDeferred = false;
 
   protected withExpressionAnnotations<T>(scope: Scope, annotations: Annotation[], run: () => T): T {
     const optIns = this.optInsOf(scope, annotations);
@@ -244,10 +245,20 @@ export abstract class CompilerCore {
 
   /** Rejects a use of a declaration that an opt-in marker marks, in code that is not opted in to the marker. */
   protected requireOptIn(markers: readonly ClassSymbol[], name: string, row: number): void {
-    if (this.file.isLibrary) return;
+    if (this.file.isLibrary || this.optInChecksDeferred) return;
     for (const marker of markers) {
       if (!this.currentOptIns.has(marker))
         this.error(row, `${name} を使うには、@OptIn(${marker.name}::class) か @${marker.name} が必要です。`);
+    }
+  }
+
+  protected withOptInChecksDeferred<T>(deferred: boolean, run: () => T): T {
+    const saved = this.optInChecksDeferred;
+    this.optInChecksDeferred = deferred;
+    try {
+      return run();
+    } finally {
+      this.optInChecksDeferred = saved;
     }
   }
 

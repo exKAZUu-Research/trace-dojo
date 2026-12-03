@@ -556,16 +556,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   private isApplicableAssignment(context: FunctionContext, compile: (probe: FunctionContext) => Exec): boolean {
-    return (
-      this.probeApplicability(
-        context,
-        (probe) => {
-          probe.isCompoundAssignmentProbe = true;
-          compile(probe);
-        },
-        true
-      ) === undefined
-    );
+    return this.withOptInChecksDeferred(true, () => this.probeApplicability(context, compile, true) === undefined);
   }
 
   private compileStoredCompoundAssignment(
@@ -577,7 +568,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   ): Exec {
     const { row, target } = statement;
     const place = this.compilePlace(scope, context, target, row, true);
-    if (!context.isCompoundAssignmentProbe) place.checkSetterOptIn?.();
+    place.checkSetterOptIn?.();
     const skipped = place.canSkip ? this.flow.copy() : undefined;
     const current = new Handoff<BoundPlace>();
     const currentHolder: Compiled = savedTarget

@@ -210,7 +210,6 @@ export class FunctionContext {
   invokesExactlyOnce = false;
   /** Whether the context is a probe's own, which stands in the place of the code it compiles only for its types. */
   isProbeRoot = false;
-  isCompoundAssignmentProbe = false;
   readonly inlineWrites = new Set<VariableSymbol>();
 
   constructor(

@@ -223,8 +223,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     this.file = file;
     this.startFlow();
     this.uninitializedProperties = undefined;
+    const deferOptIns = this.optInChecksDeferred && this.captureParentOf(entry.cls?.symbol)?.isProbe === true;
     try {
-      return this.withOptIns([...this.classOptIns(entry.cls?.symbol), ...entry.symbol.optIns], compile);
+      return this.withOptInChecksDeferred(deferOptIns, () =>
+        this.withOptIns([...this.classOptIns(entry.cls?.symbol), ...entry.symbol.optIns], compile)
+      );
     } catch (error) {
       entry.state = 'pending';
       throw error;

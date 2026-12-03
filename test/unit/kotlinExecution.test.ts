@@ -1308,6 +1308,33 @@ fun main() { value += 2; println(value.n) }`;
   });
 });
 
+test('preserves Kotlin compound assignment candidates when an operand lambda needs opt-in', () => {
+  const source = `@RequiresOptIn annotation class Risk
+class A { @Risk operator fun unaryPlus() = 1 }
+class B { operator fun unaryPlus() = 2 }
+class Bag(var n: Int) {
+    operator fun plus(f: (A) -> Int) = Bag(f(A()))
+    operator fun plusAssign(f: (B) -> Int) { n = f(B()) }
+}
+fun main() { var value = Bag(0); value += { +it }; println(value.n) }`;
+  const markB = source.replace('A { @Risk operator', 'A { operator').replace('B { operator', 'B { @Risk operator');
+  for (const program of [source, markB]) {
+    expect(executeProgram('kotlin', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('plusAssign と plus') })],
+    });
+  }
+  const mutationOnly = markB.replace('operator fun plus(f: (A) -> Int) = Bag(f(A()))', '');
+  expect(executeProgram('kotlin', mutationOnly)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(Risk::class)') })],
+  });
+  const separateDeclaration = `${mutationOnly.replace('B { @Risk operator', 'B { operator').replace('{ +it }', '{ later() }')}
+@Risk fun risky() = 1
+fun later() = risky()`;
+  expect(executeProgram('kotlin', separateDeclaration)).toMatchObject({ kind: 'compileError' });
+});
+
 test('applies Kotlin nested opt-in markers and the annotations of local functions', () => {
   const source = `class Outer { @RequiresOptIn annotation class Experimental }
 @Outer.Experimental fun greeting() = "hi"
