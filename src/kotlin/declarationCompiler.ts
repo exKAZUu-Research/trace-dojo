@@ -110,7 +110,12 @@ export interface ClassEntry {
   scope: Scope;
   outer: ClassEntry | undefined;
   /** The fields of the delegates of `: I by expression`, by the interface. */
-  delegateFields: { type: ClassType; slot: number; spec: Extract<SuperSpec, { kind: 'delegated' }> }[];
+  delegateFields: {
+    type: ClassType;
+    expressionType: KType;
+    slot: number;
+    spec: Extract<SuperSpec, { kind: 'delegated' }>;
+  }[];
   constructorSymbol: FunctionSymbol | undefined;
   /** Parameters of the primary constructor that declare properties, with those properties. */
   parameterProperties: { param: ClassParameterDecl; symbol: PropertySymbol; index: number }[];
@@ -1061,7 +1066,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (type.nullable) this.error(spec.row, '親には null かもしれない型を書けません。');
       if (type.args.some(({ variance }) => variance !== 'inv'))
         this.error(spec.row, '親の型引数に in・out・* は直接書けません。');
-      if (type.cls.isInterface) this.declareInterface(entry, spec, type);
+      if (type.cls.isInterface) this.declareInterface(entry, spec, type, written);
       else if (symbol.kind === 'enum' && !entry.file.isLibrary)
         this.error(spec.row, 'enum class は、ほかのクラスを継承できません。');
       else this.declareSuperclass(entry, spec, type);
@@ -1107,7 +1112,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return found;
   }
 
-  private declareInterface(entry: ClassEntry, spec: SuperSpec, type: ClassType): void {
+  private declareInterface(entry: ClassEntry, spec: SuperSpec, type: ClassType, expressionType: KType): void {
     const { symbol } = entry;
     const parent = type.cls;
     if (spec.kind === 'constructorCall')
@@ -1116,7 +1121,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(spec.row, `${parent.name} が2回書かれています。`);
     symbol.interfaces.push(type);
     if (parent.isSealed) this.declareSealedCase(symbol, parent, spec, 'sealed interface');
-    if (spec.kind === 'delegated') entry.delegateFields.push({ type, slot: -1, spec });
+    if (spec.kind === 'delegated') entry.delegateFields.push({ type, expressionType, slot: -1, spec });
   }
 
   private declareSuperclass(entry: ClassEntry, spec: SuperSpec, type: ClassType): void {

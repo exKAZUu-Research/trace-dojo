@@ -3844,6 +3844,19 @@ fun main() { println(Runner()("ok", 2)) }`;
   }
 });
 
+test('infers parameters from Kotlin function types of delegated lambdas', () => {
+  const source = `typealias Increment = (Int) -> Int
+class Implicit : ((Int) -> Int) by ({ it + 1 })
+class Named : Increment by ({ number -> number + 2 })
+class Pairwise : ((Int, Int) -> Int) by ({ left, right -> left + right })
+fun main() {
+    println(Implicit()(2))
+    println(Named()(3))
+    println(Pairwise()(4, 5))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n5\n9\n' });
+});
+
 test('rejects Kotlin type projections that conflict with declared variance', () => {
   const source = `fun show(names: List<out String>) = println(names.size)
 fun compare(value: Comparable<in String>) = println(value.compareTo("hello"))

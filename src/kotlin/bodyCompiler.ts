@@ -1306,7 +1306,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   private compileFieldSteps(entry: ClassEntry, scope: Scope, context: FunctionContext): ((frame: Frame) => void)[] {
     const steps: ((frame: Frame) => void)[] = [];
     for (const field of entry.delegateFields) {
-      const compiled = this.compileExpression(scope, context, field.spec.delegate, field.type);
+      const compiled = this.compileExpression(scope, context, field.spec.delegate, field.expressionType);
       const evaluate = this.expectType(compiled, field.type, field.spec.row);
       const { slot } = field;
       steps.push((frame) => {
