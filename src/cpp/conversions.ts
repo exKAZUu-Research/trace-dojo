@@ -4,7 +4,7 @@ import { convertNumeric, type NumericValue } from './arithmetic';
 import { unsupported } from './errors';
 import { type Expr, mapMemberConstants } from './expr';
 import { erasePointee } from './pointerCasts';
-import { fieldOf, type Syntax } from './syntax';
+import type { Syntax } from './syntax';
 import {
   type ClassInfo,
   firstBaseChain,
@@ -315,8 +315,9 @@ function lambdaPointer(
     pointee.kind === 'function'
       ? { ...pointee, params: pointee.params.map((param) => (param.kind === 'reference' ? param : unqualified(param))) }
       : pointee;
-  // A generic lambda's call operator converts through the instance the pointee's parameters deduce.
-  const call = pattern?.instantiate ? genericCallInstance(host, pattern, adjusted, expr.row) : pattern;
+  // Which instance of a generic lambda's call operator a function type names is left out.
+  if (pattern?.instantiate) return unsupported(expr.row, 'ジェネリックラムダ（auto の引数）の関数ポインタへの変換');
+  const call = pattern;
   if (!call || cls.fields.length > 0 || !sameType(functionTypeOf(call), adjusted, false)) return undefined;
   const value = new FunctionRef([call]);
   return sequence(Rank.UserDefined, (e) => {
@@ -331,69 +332,6 @@ function lambdaPointer(
       },
     };
   });
-}
-
-/**
- * The instance of a generic lambda's call operator whose function type is the pointee's, its `auto` return type
- * deduced, or undefined when none is. The arguments carry the pointee's value categories, so `auto&` and `const auto&`
- * deduce as from a function type ([temp.deduct.funcaddr]); a forwarding `auto&&` against an lvalue reference, which
- * only a call deduces, matches nothing; and when every `auto` parameter is a plain by-value `auto`, which a call cannot
- * deduce as a reference, the pointee's types at those parameters are taken as the template arguments.
- */
-function genericCallInstance(
-  host: ConversionHost,
-  pattern: FunctionInfo,
-  pointee: Type,
-  row: number
-): FunctionInfo | undefined {
-  if (pointee.kind !== 'function') return undefined;
-  const args = pointee.params.map((param): Expr => ({
-    type: param.kind === 'reference' ? param.to : param,
-    isLvalue: param.kind === 'reference' && !param.isRvalue,
-    row,
-    run: () => {},
-  }));
-  const shapes = parameterShapes(pattern);
-  const isForwarded = (param: Type, index: number): boolean =>
-    param.kind === 'reference' && !param.isRvalue && shapes[index] === 'rvalueReference';
-  if (pointee.params.some(isForwarded)) return undefined;
-  const matching = (explicit: Type[] | undefined): FunctionInfo | undefined => {
-    const instance = pattern.instantiate?.(args, explicit);
-    if (!instance) return undefined;
-    host.useFunction(instance, row);
-    return sameType(functionTypeOf(instance), pointee, false) ? instance : undefined;
-  };
-  const byValue = shapes.every((shape) => shape !== 'otherAuto' && shape !== 'rvalueReference');
-  const explicit = pointee.params.filter((_, index) => shapes[index] === 'plainAuto');
-  return matching(undefined) ?? (byValue && explicit.length > 0 ? matching(explicit) : undefined);
-}
-
-/**
- * The shape of each parameter of a generic lambda's call operator: a plain by-value `auto`, another form of `auto`,
- * any parameter written `&&` (a forwarding `auto&&`; an rvalue reference of a written type never binds the lvalue an
- * lvalue reference pointee gives anyway), or a parameter of a written type.
- */
-function parameterShapes(pattern: FunctionInfo): ('plainAuto' | 'otherAuto' | 'rvalueReference' | 'written')[] {
-  const list = findNode(pattern.templatePattern?.node ?? pattern.definition, 'parameter_list');
-  return (list?.children ?? [])
-    .filter((child) => child.isNamed)
-    .map((declaration) => {
-      const declarator = fieldOf(declaration, 'declarator');
-      if (declarator?.text.startsWith('&&')) return 'rvalueReference';
-      // A placeholder parameter's type is its invented template parameter (`\0auto0`).
-      if (!fieldOf(declaration, 'type')?.text.startsWith('\0auto')) return 'written';
-      const isPlain = declaration.children.length <= 2 && (!declarator || declarator.type === 'identifier');
-      return isPlain ? 'plainAuto' : 'otherAuto';
-    });
-}
-
-function findNode(node: Syntax | undefined, type: string): Syntax | undefined {
-  if (!node || node.type === type) return node;
-  for (const child of node.children) {
-    const found = findNode(child, type);
-    if (found) return found;
-  }
-  return undefined;
 }
 
 export function scalarValue(host: ConversionHost, expr: Expr): Expr {

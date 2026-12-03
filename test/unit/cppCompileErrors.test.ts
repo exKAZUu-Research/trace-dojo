@@ -881,10 +881,10 @@ test.each(['[=](int x) { return x; }', '[&](auto x) { return x; }'])(
   }
 );
 
-test('rejects converting a generic lambda whose const auto& parameter differs from the pointer type', () => {
-  expect(executeProgram('cpp', 'int main() {\n  void (*p)(int&) = [](const auto& x) {};\n}')).toMatchObject({
+test('reports converting a generic lambda to a function pointer as unsupported', () => {
+  expect(executeProgram('cpp', 'int main() {\n  int (*p)(int) = [](auto x) { return x; };\n}')).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 1, message: expect.stringContaining('型に変換できません') }],
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
   });
 });
 
