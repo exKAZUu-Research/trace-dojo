@@ -1,5 +1,7 @@
 #include <iostream>
 [[noreturn]] void fail();
+void stop() __attribute__((noreturn));
+auto halt [[noreturn]] () -> void;
 struct [[nodiscard]] S { int v = 4; };
 [[nodiscard]] int g() { return 1; }
 void h(int a [[maybe_unused]]) {}

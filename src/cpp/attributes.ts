@@ -16,30 +16,32 @@ const ATTRIBUTE_NODES = new Set(['attribute_declaration', 'attribute_specifier']
  * (`[[likely]]`).
  */
 export function stripAttributes(root: Syntax): Syntax {
-  return strip(root, false);
+  return strip(root, false, false);
 }
 
-function strip(node: Syntax, inSwitch: boolean): Syntax {
+function strip(node: Syntax, inSwitch: boolean, isFunctionName: boolean): Syntax {
   if (node.type === 'attributed_statement') {
     const names = attributeNames(node.children.filter((child) => ATTRIBUTE_NODES.has(child.type)));
     if (names.includes('fallthrough') && !inSwitch)
       compileError(node.row, '[[fallthrough]] は switch 文の中にしか書けません。');
     const statement = node.children.find((child) => !ATTRIBUTE_NODES.has(child.type)) as Syntax;
-    return { ...strip(statement, inSwitch), field: node.field };
+    return { ...strip(statement, inSwitch, false), field: node.field };
   }
   if (node.type === 'attributed_declarator') {
     const inner = node.children.find((child) => !ATTRIBUTE_NODES.has(child.type)) as Syntax;
     checkAttributes(
       node.children.filter((child) => ATTRIBUTE_NODES.has(child.type)),
-      false
+      isFunctionName
     );
-    return { ...strip(inner, inSwitch), field: node.field };
+    return { ...strip(inner, inSwitch, false), field: node.field };
   }
   const attributes = node.all.filter((child) => ATTRIBUTE_NODES.has(child.type));
   if (attributes.length > 0) checkAttributes(attributes, declaresFunction(node));
   if (attributes.length === 0 && !node.all.some(needsStripping)) return node;
   const childInSwitch = node.type === 'switch_statement' || (inSwitch && !isFunctionBoundary(node.type));
-  const all = node.all.filter((child) => !ATTRIBUTE_NODES.has(child.type)).map((child) => strip(child, childInSwitch));
+  const all = node.all
+    .filter((child) => !ATTRIBUTE_NODES.has(child.type))
+    .map((child) => strip(child, childInSwitch, node.type === 'function_declarator' && child.field === 'declarator'));
   return { ...node, all, children: all.filter((child) => child.isNamed) };
 }
 
@@ -54,7 +56,7 @@ function isFunctionBoundary(type: string): boolean {
 }
 
 function declaresFunction(node: Syntax): boolean {
-  if (node.type === 'function_definition') return true;
+  if (node.type === 'function_definition' || node.type === 'function_declarator') return true;
   const declarator = fieldOf(node, 'declarator');
   return declarator?.type === 'function_declarator';
 }
