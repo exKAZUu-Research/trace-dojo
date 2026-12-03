@@ -483,6 +483,27 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\ntrue\n' });
 });
 
+test('keeps Kotlin sequence lookahead lazy when no elements are excluded', () => {
+  const source = `fun main() {
+    val source = sequenceOf(1).map { println("map"); it }
+    val empty = source - emptyArray<Int>()
+    println(empty === source)
+    val exclusions = sequence<Int> { println("scan") }
+    val difference = source - exclusions
+    println("planned")
+    for (value in listOf(empty, difference)) {
+        val iterator = value.iterator()
+        println(iterator.hasNext())
+        println("after")
+        println(iterator.next())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\nplanned\ntrue\nafter\nmap\n1\nscan\ntrue\nafter\nmap\n1\n',
+  });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()

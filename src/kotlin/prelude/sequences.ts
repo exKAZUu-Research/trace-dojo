@@ -507,18 +507,21 @@ operator fun <T> Sequence<T>.minus(elements: Iterable<T>): Sequence<T> = Sequenc
     if (elements is Collection<T>) {
         if (elements.isEmpty()) this@minus.iterator() else this@minus.filterNot { it in elements }.iterator()
     } else {
-        val snapshot = elements.toList()
-        if (snapshot.isEmpty()) this@minus.iterator() else this@minus.filterNot(snapshot.exclusionPredicate()).iterator()
+        this@minus.iteratorWithout(elements.toList())
     }
 }
 
-operator fun <T> Sequence<T>.minus(elements: Array<out T>): Sequence<T> = Sequence {
-    this@minus.filterNot { it in elements }.iterator()
+operator fun <T> Sequence<T>.minus(elements: Array<out T>): Sequence<T> {
+    if (elements.size == 0) return this
+    return filterNot { it in elements }
 }
 
 operator fun <T> Sequence<T>.minus(elements: Sequence<T>): Sequence<T> = Sequence {
-    this@minus.filterNot(elements.toList().exclusionPredicate()).iterator()
+    this@minus.iteratorWithout(elements.toList())
 }
+
+private fun <T> Sequence<T>.iteratorWithout(exclusions: List<T>): Iterator<T> =
+    if (exclusions.isEmpty()) iterator() else filterNot(exclusions.exclusionPredicate()).iterator()
 
 private external fun hasIntrinsicExclusionEquality(value: Any?): Boolean
 
