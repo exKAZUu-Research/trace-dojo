@@ -38,6 +38,8 @@ int main() {
   std::cout << (std::get_if<int>(&v) == nullptr) << "\n";
   std::variant<std::monostate, int> empty;
   std::cout << empty.index() << " " << std::holds_alternative<std::monostate>(empty) << "\n";
+  std::variant<std::monostate, int> otherEmpty;
+  std::cout << (empty > otherEmpty) << (empty <= otherEmpty) << (empty >= otherEmpty) << (empty != otherEmpty) << "\n";
   std::variant<int, std::string> a = 5, b = 5, c = std::string("x");
   std::cout << (a == b) << (a != c) << (a < c) << "\n";
   std::cout << (a <= b) << (a >= c) << (c >= a) << (a > c) << "\n";

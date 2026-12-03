@@ -23,8 +23,7 @@ export const VARIANT: LibrarySource = {
   source: String.raw`
 struct monostate {};
 constexpr bool operator==(monostate, monostate) noexcept { return true; }
-constexpr bool operator!=(monostate, monostate) noexcept { return false; }
-constexpr bool operator<(monostate, monostate) noexcept { return false; }
+constexpr std::strong_ordering operator<=>(monostate, monostate) noexcept { return std::strong_ordering::equal; }
 
 inline constexpr unsigned long variant_npos = -1;
 
