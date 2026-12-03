@@ -817,8 +817,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
   /** Reads a property on a compiled receiver, with smart casts for stable ones. */
   protected readProperty(scope: Scope, member: MemberRef<PropertySymbol>, receiver: Compiled, row: number): Compiled {
     const { symbol, substitution } = member;
-    this.checkAccessible(scope, symbol, row, receiver.type);
     const declaredType = this.ensurePropertyType(symbol, row);
+    this.checkAccessible(scope, symbol, row, receiver.type);
     const type = approximatedReadType(substitute(declaredType, substitution));
     const evaluate = symbol.owner === this.core.array ? this.checkedArrayReceiver(receiver) : receiver.eval;
     const receiverEval = convertRepr(evaluate, receiver.repr, receiverRepr(symbol));
@@ -848,9 +848,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected readTopLevelProperty(context: FunctionContext, symbol: PropertySymbol, row: number): Compiled {
     this.checkDeprecated(symbol, row);
     this.checkInlineVisibility(context, symbol, row);
-    this.requireMemberOptIn(symbol, row);
     this.checkGlobalInitialized(context, symbol, row);
     const type = this.ensurePropertyType(symbol, row);
+    this.requireMemberOptIn(symbol, row);
     const key = keyOf(symbol);
     const narrowed = this.isStableProperty(symbol) ? this.flow.narrowed.get(key) : undefined;
     return {

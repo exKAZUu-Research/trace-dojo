@@ -544,11 +544,13 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         this.preparePropertyInitializer(entry, decl.initializer);
       if (decl.delegate) this.compileMemberDelegate(entry);
       else if (!symbol.type && decl.getter?.body) {
-        symbol.type = this.compileAccessorType(entry);
+        symbol.type = this.withAccessorOptIns(entry, 'get', () => this.compileAccessorType(entry));
       }
       this.noteSuspendProperty(symbol);
-      if (decl.getter?.body) this.withSavedState(entry, () => this.compileGetter(entry));
-      if (decl.setter?.body) this.withSavedState(entry, () => this.compileSetter(entry));
+      if (decl.getter?.body)
+        this.withSavedState(entry, () => this.withAccessorOptIns(entry, 'get', () => this.compileGetter(entry)));
+      if (decl.setter?.body)
+        this.withSavedState(entry, () => this.withAccessorOptIns(entry, 'set', () => this.compileSetter(entry)));
       if (!decl.type) this.checkPropertyVariance(symbol);
       this.validatePropertyStorage(entry);
       if (!entry.cls && !symbol.isConst) {
@@ -557,6 +559,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       }
       entry.state = 'done';
     });
+  }
+
+  private withAccessorOptIns<T>(entry: PropertyEntry, kind: 'get' | 'set', compile: () => T): T {
+    const accessor = kind === 'get' ? entry.decl.getter : entry.decl.setter;
+    return this.withOptIns(this.optInsOf(entry.scope, accessor?.modifiers.annotations ?? []), compile);
   }
 
   private preparePropertyInitializer(entry: PropertyEntry, initializer: Expression): void {
@@ -983,12 +990,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const headerScope = this.constructorHeaderScopes.get(scope) ?? scope;
     // Without a primary constructor, each `constructor(...)` calls the superclass's own constructor.
     const delegatesToSecondaries = !entry.decl.primaryConstructor && entry.secondaryConstructors.length > 0;
-    const { defaults, superCall, fieldSteps } = this.compileConstructorHeader(
-      entry,
-      scope,
-      headerScope,
-      context,
-      delegatesToSecondaries
+    const { defaults, superCall, fieldSteps } = this.withOptIns(entry.constructorSymbol?.optIns ?? [], () =>
+      this.compileConstructorHeader(entry, scope, headerScope, context, delegatesToSecondaries)
     );
     const steps = [...fieldSteps, ...this.compileMemberSteps(entry, scope, context)];
     const initializedFlow = this.flow.copy();
@@ -1066,8 +1069,12 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       let delegate: ((frame: Frame, instance: Value) => void) | undefined;
       let defaults: (Eval | undefined)[];
       try {
-        defaults = this.compileParameterDefaults(decl.params, ctor.params, variables, headerScope, context);
-        delegate = this.compileConstructorDelegation(entry, ctor, decl, headerScope, context, targets);
+        defaults = this.withOptIns(ctor.optIns, () =>
+          this.compileParameterDefaults(decl.params, ctor.params, variables, headerScope, context)
+        );
+        delegate = this.withOptIns(ctor.optIns, () =>
+          this.compileConstructorDelegation(entry, ctor, decl, headerScope, context, targets)
+        );
       } finally {
         this.headerInstance = undefined;
       }
@@ -1084,12 +1091,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       const bodyScope = new Scope(headerScope, context);
       bodyScope.receiver = new ReceiverSymbol(thisType, context, entry.symbol, entry.symbol.name);
       const initializeClass = decl.delegation?.kind === 'this' ? undefined : classSteps?.initialize;
-      const body = this.compileSecondaryBody(
-        entry,
-        bodyScope,
-        context,
-        decl.body?.statements ?? [],
-        initializeClass !== undefined
+      const body = this.withOptIns(ctor.optIns, () =>
+        this.compileSecondaryBody(entry, bodyScope, context, decl.body?.statements ?? [], initializeClass !== undefined)
       );
       const fillsDefaults = defaults.some((evaluate) => evaluate !== undefined);
       const run = (frame: Frame): Value => {

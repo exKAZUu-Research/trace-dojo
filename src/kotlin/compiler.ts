@@ -15,7 +15,6 @@ import {
 } from './compilerBase';
 import { type FileContext, TURTLE_PACKAGE } from './compilerCore';
 import { callFunction, parameterReprs, receiverRepr } from './dispatch';
-import { jvmParameterDescriptor } from './jvmSignatures';
 import { libraryClass } from './natives/registry';
 import type { NativeFunction, NativeProperty } from './nativeTypes';
 import { hasNonNullReceiver, nonNullParameterIndexes, rejectNullArguments } from './nullArguments';
@@ -31,7 +30,7 @@ import {
   VariableSymbol,
 } from './symbols';
 import { isSubtype } from './typeRelations';
-import { type ClassType, type CommonClassContract, isNonNullClass, type KType, resolved } from './types';
+import { type ClassType, type CommonClassContract, type KType, resolved } from './types';
 import { KObject, NULL, type Value } from './values';
 
 /** Adds a symbol to the imports of a name, once, since a file's imports are resolved before and after its headers. */
@@ -193,6 +192,7 @@ export class Compiler extends SuspendCompiler {
     this.linkClasses(classOrder);
     afterHeaders();
     this.compileBodies();
+    this.validateMainOverloads();
     this.validateMultiplatformDeclarations(prepared);
     return {
       contexts: prepared.map(({ context }) => context),
@@ -374,20 +374,12 @@ export class Compiler extends SuspendCompiler {
   findMain(context: FileContext): FunctionSymbol | undefined {
     const candidates = this.packages.get(context.packageName)?.functions.get('main') ?? [];
     const entryPoints = candidates.filter(
-      (symbol) =>
-        !symbol.isLibrary &&
-        this.isDeclarationInFileScope(symbol, context) &&
-        !symbol.extensionReceiver &&
-        isNonNullClass(symbol.returnType, this.core.unit)
+      (symbol) => !symbol.isLibrary && this.isDeclarationInFileScope(symbol, context) && this.isJvmMain(symbol)
     );
     return (
-      entryPoints.find((symbol) => symbol.visibility !== 'private' && this.isArgsParameter(symbol)) ??
-      entryPoints.find((symbol) => symbol.params.length === 0)
+      chooseMain(entryPoints.filter((symbol) => this.entryOfFunction.get(symbol)?.file === context)) ??
+      chooseMain(entryPoints)
     );
-  }
-
-  private isArgsParameter(symbol: FunctionSymbol): boolean {
-    return symbol.params.length === 1 && jvmParameterDescriptor(this.core, symbol.params[0]) === '[Ljava/lang/String;';
   }
 
   // Implementations of the hooks the compiler's layers declare.
@@ -692,6 +684,10 @@ function enumValuesArray(frame: Frame, cls: ClassSymbol, arrayClass: ClassSymbol
   array.items = [...values];
   array.arrayComponent = cls;
   return array;
+}
+
+function chooseMain(matches: FunctionSymbol[]): FunctionSymbol | undefined {
+  return matches.find((symbol) => symbol.params.length === 1) ?? matches[0];
 }
 
 function enumEntryNamed(frame: Frame, cls: ClassSymbol, entryName: Value): Value {

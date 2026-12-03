@@ -56,7 +56,7 @@ import {
   resultType,
   sameInheritedSignature,
 } from './inheritedMembers';
-import { jvmSignatures, overriddenMembers } from './jvmSignatures';
+import { jvmParameterDescriptor, jvmSignatures, overriddenMembers } from './jvmSignatures';
 import { isKnownLibraryAnnotation, isKnownLibraryPackage } from './libraryApi';
 import { type ActualDeclaration, type ExpectedDeclarationBindings, matchExpectedDeclarations } from './multiplatform';
 import { arrayContentHash } from './natives/arrays';
@@ -85,6 +85,7 @@ import {
   classType,
   type CommonClassContract,
   type FunctionType,
+  isNonNullClass,
   isNullable,
   type KType,
   NOTHING,
@@ -187,6 +188,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   protected readonly propertyEntries: PropertyEntry[] = [];
   protected readonly entryOfFunction = new Map<FunctionSymbol, FunctionEntry>();
   protected readonly entryOfProperty = new Map<PropertySymbol, PropertyEntry>();
+  private readonly mainOverloads: { entry: FunctionEntry; other: FunctionSymbol }[] = [];
   private readonly delegatedTypes = new WeakMap<MemberSymbol, Substitution>();
   private readonly inheritedBridges: InheritedBridge[] = [];
   protected globalDefaults: Value[] = [];
@@ -940,10 +942,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): void {
     const checks = !context.isLibrary;
     if (declaration.kind === 'function') {
-      const { symbol } = this.declareFunction(declaration, fileScope, undefined, context);
+      const entry = this.declareFunction(declaration, fileScope, undefined, context);
+      const { symbol } = entry;
       if (checks) {
-        const existing = (packageScope.functions.get(symbol.name) ?? []).filter((other) =>
-          this.conflictsAcrossFiles(symbol, other)
+        const existing = (packageScope.functions.get(symbol.name) ?? []).filter(
+          (other) => this.conflictsAcrossFiles(symbol, other) && !this.deferMainOverload(entry, other)
         );
         this.checkDuplicateFunction(existing, symbol, declaration.row);
       }
@@ -960,6 +963,38 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     } else if (declaration.kind === 'destructuring') {
       this.error(declaration.row, '分解宣言は、関数の中の変数にだけ使えます。');
     }
+  }
+
+  private deferMainOverload(entry: FunctionEntry, other: FunctionSymbol): boolean {
+    const { symbol } = entry;
+    if (other.isLibrary || this.declarationsShareFile(symbol, other)) return false;
+    if (!this.hasMainParameters(symbol) || !this.hasMainParameters(other)) return false;
+    this.mainOverloads.push({ entry, other });
+    return true;
+  }
+
+  protected validateMainOverloads(): void {
+    for (const { entry, other } of this.mainOverloads) {
+      if (this.isJvmMain(entry.symbol) && this.isJvmMain(other)) continue;
+      this.file = entry.file;
+      this.checkDuplicateFunction([other], entry.symbol, entry.decl.row);
+    }
+  }
+
+  protected isJvmMain(symbol: FunctionSymbol): boolean {
+    return this.hasMainParameters(symbol) && isNonNullClass(symbol.returnType, this.core.unit);
+  }
+
+  private hasMainParameters(symbol: FunctionSymbol): boolean {
+    return (
+      symbol.name === 'main' &&
+      !symbol.extensionReceiver &&
+      symbol.typeParameters.length === 0 &&
+      (symbol.params.length === 0 ||
+        (symbol.visibility !== 'private' &&
+          symbol.params.length === 1 &&
+          jvmParameterDescriptor(this.core, symbol.params[0]) === '[Ljava/lang/String;'))
+    );
   }
 
   private conflictsAcrossFiles(
@@ -1175,12 +1210,14 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (primary) this.validateAnnotations(scope, primary.modifiers, annotationSite(['CONSTRUCTOR']));
     const constructorSymbol = this.newConstructor(entry, primary?.row ?? decl.row, decl, primary?.modifiers);
     const ctorScope = new Scope(scope, undefined);
-    if (primary) this.recordDeclarationAnnotations(constructorSymbol, ctorScope, primary.modifiers);
-    constructorSymbol.params = (primary?.params ?? []).map((param) => {
-      const parameter = this.declareParameter(ctorScope, param);
-      if (symbol.isAnnotation && !entry.file.isLibrary) this.checkAnnotationParameter(parameter.type, param.row);
-      return parameter;
-    });
+    if (primary) this.recordConstructorAnnotations(constructorSymbol, ctorScope, primary.modifiers);
+    constructorSymbol.params = this.withOptIns(constructorSymbol.optIns, () =>
+      (primary?.params ?? []).map((param) => {
+        const parameter = this.declareParameter(ctorScope, param);
+        if (symbol.isAnnotation && !entry.file.isLibrary) this.checkAnnotationParameter(parameter.type, param.row);
+        return parameter;
+      })
+    );
     // An external class of the library has only the constructors it declares: the natives make the others' instances,
     // as `EmptyList`'s, which a program cannot create.
     const isExternal = entry.file.isLibrary && decl.modifiers.keywords.has('external');
@@ -1318,14 +1355,16 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.validateAnnotations(entry.scope, member.modifiers, annotationSite(['CONSTRUCTOR']));
     const ctor = this.newConstructor(entry, member.row, member, member.modifiers);
     const scope = new Scope(entry.scope, undefined);
-    this.recordDeclarationAnnotations(ctor, scope, member.modifiers);
+    this.recordConstructorAnnotations(ctor, scope, member.modifiers);
     this.rejectDuplicateNames(member.params);
     this.rejectMultipleVarargs(member.params, member.row);
-    ctor.params = member.params.map((param) => {
-      const parameter = this.declareParameter(scope, param);
-      this.checkFunctionParameterModifiers(param, parameter, false);
-      return parameter;
-    });
+    ctor.params = this.withOptIns(ctor.optIns, () =>
+      member.params.map((param) => {
+        const parameter = this.declareParameter(scope, param);
+        this.checkFunctionParameterModifiers(param, parameter, false);
+        return parameter;
+      })
+    );
     this.checkDuplicateFunction(cls.constructors, ctor, member.row);
     if (!member.delegation && entry.decl.primaryConstructor)
       this.error(member.row, '主コンストラクタがあるクラスでは、: this(...) で主コンストラクタに委譲してください。');
@@ -1336,6 +1375,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(member.row, '主コンストラクタがあるクラスでは、: this(...) で委譲してください。');
     cls.constructors.push(ctor);
     entry.secondaryConstructors.push({ decl: member, symbol: ctor });
+  }
+
+  private recordConstructorAnnotations(symbol: FunctionSymbol, scope: Scope, modifiers: Modifiers): void {
+    this.recordDeclarationAnnotations(symbol, scope, modifiers);
+    symbol.optIns = this.optInsOf(scope, modifiers.annotations);
+    symbol.optInMarkers = this.optInMarkersOf(scope, modifiers.annotations);
   }
 
   private newConstructor(

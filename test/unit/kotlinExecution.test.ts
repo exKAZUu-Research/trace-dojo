@@ -1144,6 +1144,41 @@ fun main() { println(greeting()) }`;
   });
 });
 
+test('requires Kotlin opt-in for exposed experimental types and initialization checks', () => {
+  const declarations = `@RequiresOptIn annotation class Experimental
+@Experimental class Model
+@Experimental lateinit var setting: String
+@OptIn(Experimental::class) fun model() = Model()
+@OptIn(Experimental::class) fun models() = listOf(Model())
+@OptIn(Experimental::class) fun internalUse(): Int { Model(); return 7 }`;
+  for (const use of ['model()', 'models()', 'println(::setting.isInitialized)']) {
+    expect(executeProgram('kotlin', `${declarations}\nfun main() { ${use} }`)).toMatchObject({ kind: 'compileError' });
+  }
+  const source = `${declarations}
+fun main() { println(internalUse()); @OptIn(Experimental::class) println(::setting.isInitialized) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\nfalse\n' });
+});
+
+test('applies Kotlin opt-ins in accessor and constructor declarations', () => {
+  const source = `@RequiresOptIn annotation class Experimental
+@Experimental class Model
+@Experimental fun experimental() = 7
+val inferred @OptIn(Experimental::class) get() = experimental()
+var setting: Int
+    @OptIn(Experimental::class) get() { return experimental() }
+    @OptIn(Experimental::class) set(value) { println(experimental() + value) }
+class Primary @OptIn(Experimental::class) constructor(model: Model)
+class Secondary {
+    @OptIn(Experimental::class) constructor(value: Int = experimental()) { println(value + experimental()) }
+    @OptIn(Experimental::class) constructor(model: Model) : this(2)
+}
+fun main() { println(inferred); println(setting); setting = 3; Secondary() }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n7\n10\n14\n' });
+  expect(executeProgram('kotlin', source.replace('@OptIn(Experimental::class) set', 'set'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('applies Kotlin nested opt-in markers and the annotations of local functions', () => {
   const source = `class Outer { @RequiresOptIn annotation class Experimental }
 @Outer.Experimental fun greeting() = "hi"
@@ -1614,6 +1649,25 @@ test('lets different Kotlin files declare and use their own private functions', 
   const jvm = 'package sample\nprivate fun hidden() = 2\nfun value() = hidden()';
   const input = { kotlinSources: { common: [], jvm: [jvm] } };
   expect(executeProgram('kotlin', source, input)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test('selects the Kotlin main function from the primary file before additional files', () => {
+  const source = 'package sample\nfun main() { println("primary") }';
+  for (const parameters of ['', 'args: Array<String>']) {
+    const jvm = [`package sample\nfun main(${parameters}) { println("additional") }`];
+    expect(executeProgram('kotlin', source, { kotlinSources: { common: [], jvm } })).toMatchObject({
+      kind: 'executed',
+      stdout: 'primary\n',
+    });
+    expect(executeProgram('kotlin', 'package sample', { kotlinSources: { common: [], jvm } })).toMatchObject({
+      kind: 'executed',
+      stdout: 'additional\n',
+    });
+  }
+  const conflicting = { kotlinSources: { common: [], jvm: ['package sample\nfun main() = 2'] } };
+  expect(executeProgram('kotlin', 'package sample\nfun main() = 1', conflicting)).toMatchObject({
+    kind: 'compileError',
+  });
 });
 
 test.each(['class', 'interface'])('allows direct Kotlin sealed %s cases only in its package', (kind) => {

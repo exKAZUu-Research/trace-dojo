@@ -623,6 +623,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     }
     if (!property) return this.error(row, `${name} が見つかりません。`);
     this.checkDeprecated(property, row);
+    this.requireMemberOptIn(property, row);
     if (!property.isLateinit) this.error(row, 'isInitialized は、lateinit のプロパティにだけ使えます。');
     const accessible = property.owner
       ? this.enclosingClasses(scope).includes(property.owner)

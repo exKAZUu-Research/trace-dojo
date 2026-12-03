@@ -1494,15 +1494,20 @@ export abstract class CallCompiler extends CompilerCore {
 
   /** Rejects a use of a member whose opt-in markers, or its class's, the code is not opted in to. */
   protected requireMemberOptIn(symbol: FunctionSymbol | PropertySymbol, row: number): void {
+    if (this.file.isLibrary) return;
     const owner = symbol.owner;
-    this.requireOptIn(
-      [
-        ...symbol.optInMarkers,
-        ...(symbol.kind === 'function' && symbol.isConstructor ? (owner?.optInMarkers ?? []) : []),
-      ],
-      symbol.name,
-      row
-    );
+    const markers = new Set(symbol.optInMarkers);
+    if (symbol.kind === 'function' && symbol.isConstructor)
+      for (const marker of owner?.optInMarkers ?? []) markers.add(marker);
+    if (!symbol.isLibrary) {
+      const signature =
+        symbol.kind === 'function'
+          ? [symbol.extensionReceiver, symbol.returnType, ...symbol.params.map((parameter) => parameter.type)]
+          : [symbol.extensionReceiver, symbol.type];
+      const seen = new Set<KType>();
+      for (const type of signature) collectTypeOptIns(type, markers, seen);
+    }
+    this.requireOptIn([...markers], symbol.name, row);
   }
 
   /**
@@ -2157,6 +2162,33 @@ function isExactlyType(a: KType, b: KType): boolean {
 }
 
 export { KObject };
+
+function collectTypeOptIns(type: KType | undefined, markers: Set<ClassSymbol>, seen: Set<KType>): void {
+  if (!type || seen.has(type)) return;
+  seen.add(type);
+  const actual = resolved(type);
+  switch (actual.kind) {
+    case 'class': {
+      const own = actual.commonContract ? actual.commonContract.annotations?.optInMarkers : actual.cls.optInMarkers;
+      for (const marker of own ?? []) markers.add(marker);
+      collectTypeOptIns(actual.outer, markers, seen);
+      const arguments_ = actual.args.filter((argument) => argument.variance !== 'star');
+      for (const argument of arguments_) collectTypeOptIns(argument.type, markers, seen);
+      return;
+    }
+    case 'function': {
+      for (const part of [actual.receiver, actual.returnType, ...actual.params]) collectTypeOptIns(part, markers, seen);
+      return;
+    }
+    case 'param': {
+      for (const bound of actual.param.bounds) collectTypeOptIns(bound, markers, seen);
+      return;
+    }
+    default: {
+      return;
+    }
+  }
+}
 
 /** The parts of a call that resolving it reads. */
 interface CallSyntax {
