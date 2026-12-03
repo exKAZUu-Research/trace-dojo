@@ -464,6 +464,53 @@ test.each([
   });
 });
 
+test('keeps a Kotlin sequence window readable after a nested transform consumes the last window', () => {
+  const source = `fun main() {
+    lateinit var windows: Iterator<Int>
+    var outer = true
+    windows = (1..5).asSequence().windowed(3, 2, true) { window ->
+        val first = window.first()
+        if (outer) {
+            outer = false
+            repeat(2) { println(windows.next()) }
+            println(windows.hasNext())
+            println(window.joinToString())
+        }
+        first
+    }.iterator()
+    println(windows.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n5\nfalse\n5\n1\n' });
+});
+
+test('releases a Kotlin sequence window when its upstream iterator throws during lookahead', () => {
+  const source = `fun main() {
+    lateinit var windows: Iterator<Int>
+    val source = Sequence {
+        object : Iterator<Turtle> {
+            var count = 0
+            override fun hasNext() = true
+            override fun next(): Turtle = when (count++) {
+                0 -> Turtle(2, 1)
+                1 -> Turtle(0, 1)
+                else -> error("upstream")
+            }
+        }
+    }
+    windows = source.windowed(2) { window ->
+        println(windows.hasNext())
+        window.size
+    }.iterator()
+    try { windows.next() } catch (e: IllegalStateException) { println(e.message) }
+    try { windows.hasNext() } catch (e: IllegalStateException) { println(e.message) }
+    println(Turtle(0, 0).canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'upstream\nIterator has failed.\ntrue\n',
+  });
+});
+
 test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
   const source = `fun main() {
     val once = listOf(1, 2, 3).iterator().asSequence()
