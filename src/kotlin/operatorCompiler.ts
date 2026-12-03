@@ -565,7 +565,9 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
       }
     } else {
       const leftEval = convertRepr(left.eval, left.repr, 'ref');
-      const rightEval = convertRepr(this.convertTo(right, right.type, row), reprOf(this.core, right.type), 'ref');
+      const rightEval = this.isClass(right.type, this.core.array)
+        ? right.eval
+        : convertRepr(this.convertTo(right, right.type, row), reprOf(this.core, right.type), 'ref');
       const isPrimitiveIdentity = isIdentity && left.repr !== 'ref' && right.repr !== 'ref';
       test = isPrimitiveIdentity
         ? (frame) => sameReference(frame, left.eval(frame), right.eval(frame))

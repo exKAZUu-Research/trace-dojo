@@ -1915,7 +1915,10 @@ export abstract class CallCompiler extends CompilerCore {
         if (!this.acceptsArgument(compiled, elementType)) {
           this.error(args[index].row, typeMismatchMessage(elementType, compiled.type));
         }
-        const converted = this.convertTo(compiled, elementType, args[index].row);
+        const actual = resolved(elementType);
+        const target =
+          !param.isVararg && actual.kind === 'class' && actual.cls === this.core.array ? param.type : elementType;
+        const converted = this.convertTo(compiled, target, args[index].row);
         const declaredRepr = param.isVararg ? reprOf(this.core, param.type) : reprs[paramIndex];
         const fromRepr = reprOf(this.core, elementType);
         return {

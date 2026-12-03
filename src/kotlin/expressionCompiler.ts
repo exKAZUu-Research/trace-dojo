@@ -230,10 +230,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
         };
       }
     }
-    const resultType = compiled.calledFunction?.returnType;
-    if (compiled.repr === 'ref' && resultType && resolved(resultType).kind === 'param')
-      return convertErasedResult(this.core, compiled.eval, target);
-    return convertRepr(compiled.eval, compiled.repr, reprOf(this.core, target));
+    return (
+      this.checkedCallResult(compiled, target) ?? convertRepr(compiled.eval, compiled.repr, reprOf(this.core, target))
+    );
+  }
+
+  private checkedCallResult(compiled: Compiled, target: KType): Eval | undefined {
+    const declared = compiled.calledFunction?.returnType;
+    if (!declared || compiled.repr !== 'ref') return undefined;
+    if (resolved(declared).kind === 'param') return convertErasedResult(this.core, compiled.eval, target);
+    if (this.isClass(target, this.core.array) && !isSameType(declared, target))
+      return checkedRead(this.core, compiled.eval, target);
+    return undefined;
   }
 
   protected reprConvert(eval_: Eval, from: Repr, to: Repr): Eval {
@@ -812,7 +820,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     this.checkAccessible(scope, symbol, row, receiver.type);
     const declaredType = this.ensurePropertyType(symbol, row);
     const type = approximatedReadType(substitute(declaredType, substitution));
-    const receiverEval = convertRepr(receiver.eval, receiver.repr, receiverRepr(symbol));
+    const evaluate = symbol.owner === this.core.array ? this.checkedArrayReceiver(receiver) : receiver.eval;
+    const receiverEval = convertRepr(evaluate, receiver.repr, receiverRepr(symbol));
     const isStable = receiver.stableKey !== undefined && this.isStableProperty(symbol, receiver.type);
     const key = isStable ? `${receiver.stableKey}.${keyOf(symbol)}` : undefined;
     const narrowed = key ? this.flow.narrowed.get(key) : undefined;
@@ -1092,7 +1101,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     void row;
     const resultEval = convertRepr(result.eval, result.repr, 'ref');
-    const receiverEval = receiver.eval;
+    const receiverEval = this.checkedArrayReceiver(receiver);
     const whenNonNull = nonNullFacts(receiver);
     return {
       type: nullable(result.type),
@@ -1113,6 +1122,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
       },
       isCall: result.isCall,
     };
+  }
+
+  private checkedArrayReceiver(receiver: Compiled): Eval {
+    return this.isClass(receiver.type, this.core.array)
+      ? checkedRead(this.core, receiver.eval, receiver.type)
+      : receiver.eval;
   }
 
   /** Rejects a member access on a value that may be `null`, unless the member accepts `null`. */
@@ -1742,7 +1757,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const holder =
       !receiver && owner?.isObject && call.candidate.kind === 'function' ? this.objectInstance(owner) : undefined;
     const receiverEval: Eval = receiver
-      ? convertRepr(receiver.eval, receiver.repr, call.receiverRepr)
+      ? convertRepr(
+          owner === this.core.array ? this.checkedArrayReceiver(receiver) : receiver.eval,
+          receiver.repr,
+          call.receiverRepr
+        )
       : (holder ?? (() => NULL));
     const invoke = call.call;
     const importedDispatch = call.candidate.importedDispatch && owner ? this.objectInstance(owner) : undefined;

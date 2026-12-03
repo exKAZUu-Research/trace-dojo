@@ -10548,7 +10548,7 @@ test('uses ASCII word classes and boundaries in case-insensitive Kotlin regexes'
 test('keeps POSIX classes ASCII when Kotlin regexes fold Unicode case', () => {
   const source = String.raw`fun main() {
     val samples = listOf("K", "s", "K", "ſ", "é", "1")
-    for (pattern in listOf("\\p{Lower}", "\\p{Alpha}", "\\P{ASCII}", "[\\p{Alpha}K]", "[\\p{Alpha}&&[^K]]", "[^\\P{Alpha}]", "[[\\p{Lower}]\\p{Nd}]")) {
+    for (pattern in listOf("\\p{Lower}", "\\p{Alpha}", "\\P{ASCII}", "[\\p{Alpha}K]", "[\\p{Alpha}&&[^K]]", "[^\\P{Alpha}]", "[[\\p{Lower}]\\p{Nd}]", "\\p{IsASCII}", "\\P{IsASCII}", "[\\p{IsASCII}]")) {
         println(samples.filter { Regex(pattern, RegexOption.IGNORE_CASE).matches(it) }.joinToString(""))
     }
     println(Regex("(?<=[\\p{Alpha}K])!", RegexOption.IGNORE_CASE).findAll("K!K!ſ!s!").map { it.range.first }.toList())
@@ -10556,7 +10556,7 @@ test('keeps POSIX classes ASCII when Kotlin regexes fold Unicode case', () => {
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'Ks\nKs\nKſé\nKsK\ns\nKs\nKs1\n[1, 3, 7]\ntrue\n',
+    stdout: 'Ks\nKs\nKſé\nKsK\ns\nKs\nKs1\nKs1\nKſé\nKs1\n[1, 3, 7]\ntrue\n',
   });
 });
 
@@ -11030,6 +11030,28 @@ fun main() { println(matchesArray(arrayOf(listOf("a")), 3)) }`;
       stdout: 'true\n',
     });
   }
+});
+
+test('checks specialized Kotlin array results only where the JVM requires their component type', () => {
+  const source = `inline fun <reified T> array(value: Any): Array<T>? = value as? Array<T>
+fun typed(value: Array<String>?) = value?.size
+fun <T> generic(value: Array<T>?) = value?.size
+fun main() {
+    val wrong = arrayOf(42)
+    println(array<String>(wrong) == null)
+    val erased: Any? = array<String>(wrong)
+    println(erased == null)
+    println(generic(array<String>(wrong)))
+    println(array<String>(arrayOf("ok"))?.size)
+    try { println(array<String>(wrong)?.size) } catch (e: ClassCastException) { println("receiver") }
+    try { println(typed(array<String>(wrong))) } catch (e: ClassCastException) { println("argument") }
+    try { val local = array<String>(wrong); println(local == null) } catch (e: ClassCastException) { println("local") }
+    try { println(array<Array<String>>(arrayOf(wrong))?.size) } catch (e: ClassCastException) { println("nested") }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false\nfalse\n1\n1\nreceiver\nargument\nlocal\nnested\n',
+  });
 });
 
 test('checks Kotlin reified array types against their JVM component types', () => {

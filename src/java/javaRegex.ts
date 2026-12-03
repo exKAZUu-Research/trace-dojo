@@ -78,7 +78,6 @@ const BINARY_PROPERTIES: Record<string, string> = {
 const UNICODE_POSIX_CLASSES: Record<string, string> = {
   alpha: String.raw`\p{Alphabetic}`,
   alnum: String.raw`[\p{Alphabetic}\p{Nd}]`,
-  ascii: POSIX_CLASSES.ASCII,
   blank: String.raw`[\p{Zs}\t]`,
   cntrl: String.raw`\p{Cc}`,
   digit: String.raw`\p{Nd}`,
@@ -666,7 +665,7 @@ class Translator {
       name = this.pattern[this.index] ?? '';
       this.index++;
     }
-    const posix = POSIX_CLASSES[name];
+    const posix = name === 'IsASCII' ? POSIX_CLASSES.ASCII : POSIX_CLASSES[name];
     this.searchCodePoints ||= isNegated || posix === undefined;
     const foldsAscii = this.current().isCaseInsensitive && (name === 'Lower' || name === 'Upper');
     const set = foldsAscii ? '[a-zA-Z]' : (posix ?? JAVA_CLASSES[name] ?? this.unicodeClass(name));
