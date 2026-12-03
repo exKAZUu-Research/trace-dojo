@@ -32,7 +32,7 @@ export interface Annotation {
 
 export const VISIBILITY_KEYWORDS = ['private', 'protected', 'internal', 'public'] as const;
 
-/** The visibility a declaration's modifiers write, if any: the one rule converter and compiler share. */
+/** The visibility a declaration's modifiers explicitly specify, if any. */
 export function writtenVisibility(keywords: ReadonlySet<string>): (typeof VISIBILITY_KEYWORDS)[number] | undefined {
   return VISIBILITY_KEYWORDS.find((keyword) => keywords.has(keyword));
 }

@@ -712,6 +712,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       }
       if (type.kind !== 'class')
         return this.error(row, `${receiver.kind === 'type' ? '型引数' : '関数の型'} には ::class を使えません。`);
+      this.checkWrittenClassLiteralType(receiver, type, row);
       const value = classReference(arrayComponentOf(this.core, type));
       return { type: typed(type, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
     }
@@ -723,6 +724,29 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       repr: 'ref',
       eval: (frame) => this.classReferenceOfValue(value(frame)),
     };
+  }
+
+  private checkWrittenClassLiteralType(
+    receiver: NonNullable<Extract<Expression, { kind: 'reference' }>['receiver']>,
+    type: ClassType,
+    row: number
+  ): void {
+    if (
+      receiver.kind === 'type' &&
+      receiver.type.kind === 'named' &&
+      receiver.type.parts.some(({ args }) => args.length > 0) &&
+      !this.isClassLiteralType(type)
+    )
+      this.error(row, 'この型には ::class を使えません。');
+  }
+
+  private isClassLiteralType(type: KType): boolean {
+    const actual = resolved(type);
+    if (actual.kind === 'param') return actual.param.isReified;
+    if (actual.kind !== 'class') return false;
+    if (actual.cls !== this.core.array) return actual.args.length === 0;
+    const [element] = actual.args;
+    return element !== undefined && element.variance !== 'star' && this.isClassLiteralType(element.type);
   }
 
   private classReferenceOfValue(instance: Value): Value {

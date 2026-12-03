@@ -13219,6 +13219,21 @@ fun main() {
   });
 });
 
+test('requires reifiable Kotlin class literals when type arguments are written', () => {
+  for (const type of ['List<String>', 'Map<*, *>', 'Array<*>', 'Array<List<String>>']) {
+    expect(executeProgram('kotlin', `fun main() { println(${type}::class.simpleName) }`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  const source = `typealias Words = List<String>
+fun main() {
+    println(List::class.simpleName)
+    println(Words::class.simpleName)
+    println(Array<String>::class.simpleName)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'List\nList\nArray\n' });
+});
+
 test('uses the same JVM class for read-only and mutable collection class literals', () => {
   const source = `fun main() {
     val list = MutableList::class
