@@ -35,7 +35,7 @@ import {
 } from './compilerBase';
 import type { ClassBinding } from './compilerCore';
 import { discardResult, ifEval, tryEval, whenEval } from './controlEvaluation';
-import { getPropertyValue, receiverRepr, setPropertyValue } from './dispatch';
+import { getPropertyValue, setPropertyValue } from './dispatch';
 import { type BoundPlace, type Place } from './expressionCompiler';
 import { applyFinallyJumpFields, finallyEffect, keepAssignedBefore, throughFinally } from './finallyFlow';
 import { caseOf, keyOf } from './flowKeys';
@@ -836,7 +836,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
     if (symbol.isVar && symbol.setterVisibility !== symbol.visibility)
       this.checkInlineVisibility(scope.context, symbol, row, symbol.setterVisibility);
-    const receiverEval: Eval = receiver ? convertRepr(receiver.eval, receiver.repr, receiverRepr(symbol)) : () => NULL;
+    const receiverEval: Eval = receiver ? this.memberReceiverEval(receiver, symbol) : () => NULL;
     const repr = this.propertyReprOf(symbol);
     return {
       type,

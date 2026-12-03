@@ -11103,8 +11103,13 @@ fun main() { println(matchesArray(arrayOf(listOf("a")), 3)) }`;
 
 test('checks specialized Kotlin array results only where the JVM requires their component type', () => {
   const source = `inline fun <reified T> array(value: Any): Array<T>? = value as? Array<T>
+inline fun <reified T> nonNullArray(value: Any): Array<T> = value as Array<T>
 fun typed(value: Array<String>?) = value?.size
 fun <T> generic(value: Array<T>?) = value?.size
+fun Array<String>.label() = "extension"
+var Array<String>.text: String
+    get() = "property"
+    set(value) { println(value) }
 fun main() {
     val wrong = arrayOf(42)
     println(array<String>(wrong) == null)
@@ -11116,10 +11121,15 @@ fun main() {
     try { println(typed(array<String>(wrong))) } catch (e: ClassCastException) { println("argument") }
     try { val local = array<String>(wrong); println(local == null) } catch (e: ClassCastException) { println("local") }
     try { println(array<Array<String>>(arrayOf(wrong))?.size) } catch (e: ClassCastException) { println("nested") }
+    println(nonNullArray<String>(wrong).size)
+    println(nonNullArray<String>(wrong).contentToString())
+    try { println(nonNullArray<String>(wrong).label()) } catch (e: ClassCastException) { println("extension") }
+    try { println(nonNullArray<String>(wrong).text) } catch (e: ClassCastException) { println("getter") }
+    try { nonNullArray<String>(wrong).text = "setter ran" } catch (e: ClassCastException) { println("setter") }
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'false\nfalse\n1\n1\nreceiver\nargument\nlocal\nnested\n',
+    stdout: 'false\nfalse\n1\n1\nreceiver\nargument\nlocal\nnested\n1\n[42]\nextension\ngetter\nsetter\n',
   });
 });
 
