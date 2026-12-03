@@ -743,7 +743,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   }
 
   /** A `return` written directly in an expression body needs a declared result type, as kotlinc requires. */
-  private rejectDirectReturn(context: FunctionContext, row: number): void {
+  protected rejectDirectReturn(context: FunctionContext, row: number): void {
     if (context.hasDirectReturn) this.error(row, '= の後の式で return を使うときは、戻り値の型を書いてください。');
   }
 

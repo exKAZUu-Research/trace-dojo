@@ -2517,6 +2517,18 @@ test.each(['inline', 'private', 'const'])('rejects %s on a local Kotlin destruct
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('requires a written result type for direct returns from Kotlin anonymous expression bodies', () => {
+  const source = `fun main() {
+    val f = fun() = if (true) return 1 else 2
+    println(f())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('fun() =', 'fun(): Int ='))).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+  });
+});
+
 test('validates annotations on Kotlin anonymous function parameters', () => {
   const source = `@Target(AnnotationTarget.VALUE_PARAMETER) annotation class Mark
 fun main() {

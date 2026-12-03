@@ -886,6 +886,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     }
     if (isDeclared) context.returnType = returnType;
     const compiled = this.compileExpression(scope, context, body.expression, returnType);
+    if (!isDeclared) this.rejectDirectReturn(context, body.expression.row);
     const type = returnType && isDeclared ? returnType : this.inferredResultType(compiled);
     const misfit = context.returnedTypes.find((returned) => !isSubtype(returned, type));
     if (misfit) this.error(body.expression.row, typeMismatchMessage(type, misfit));
