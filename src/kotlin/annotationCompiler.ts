@@ -84,6 +84,9 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const argumentsScope = this.annotationArgumentScope(scope, site);
     const path = marker.kotlinName.split('.');
     const visible = this.visibleMarkerPath(marker, path, argumentsScope, row);
+    if (!visible && (this.findQualifiedClass(path) !== marker || this.inaccessibleNestedClass(undefined, marker))) {
+      return `${name} に必要なオプトインマーカー ${sourceIdentifierPath(path)} は、ここからアクセスできません。`;
+    }
     const markerName = visible
       ? sourceIdentifierPath(visible)
       : this.optInImportAlias('OptInMarker', argumentsScope, row);
@@ -283,7 +286,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const { path, name, row } = annotation;
     const cls = this.resolvedAnnotationClass(scope, annotation);
     if (cls) {
-      this.checkNestedAccessible(scope, cls, row);
+      this.checkNestedAccessible(scope, cls, row, this.commonContractOf(cls), true);
       if (!cls.isAnnotation) this.error(row, `${path.join('.')} はアノテーションクラスではありません。`);
       return cls;
     }

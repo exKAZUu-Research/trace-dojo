@@ -174,6 +174,19 @@ interface Sized
   }
   const privateTypes = `${header}private fun item() = ${object}\nprivate val value = ${object}\n${main}`;
   expect(executeProgram('kotlin', privateTypes)).toMatchObject({ kind: 'executed', stdout: 'tag\ntag\n' });
+
+  const delegate = `class Delegate<T>(private val value: T) {
+    operator fun getValue(owner: Any?, property: kotlin.reflect.KProperty<*>): T = value
+}`;
+  for (const declaration of [`val item get() = ${object}`, `val item by Delegate(${object})`]) {
+    expect(executeProgram('kotlin', `${header}${delegate}\n${declaration}\nfun main() {}`).kind).toBe('compileError');
+  }
+  const inferred = `${header}${delegate}
+val exposed get() = object : Named { override val name = "tag" }
+private val hidden get() = ${object}
+val delegated by Delegate(object : Named { override val name = "delegate" })
+fun main() { println(exposed.name); println(hidden.name); println(delegated.name) }`;
+  expect(executeProgram('kotlin', inferred)).toMatchObject({ kind: 'executed', stdout: 'tag\ntag\ndelegate\n' });
 });
 
 test('checks Kotlin suspend expression body result types after inference', () => {
@@ -1950,13 +1963,17 @@ interface Base { @Second val text: String }
   }
 });
 
-test('checks Kotlin classifier opt-ins when qualifying a value or reading an object', () => {
+test('checks Kotlin classifier opt-ins when using members, types, and annotations', () => {
   const definitions = `@RequiresOptIn annotation class Risk
 @Risk object Experimental {
     var score = 6
     fun value() = 7
 }
-@Risk class Model { companion object { fun size() = 8 } }
+@Risk class Model {
+    class Nested
+    annotation class Tag
+    companion object { fun size() = 8 }
+}
 @Risk enum class Color { RED }
 `;
   for (const [importPath, body, stdout] of [
@@ -1968,6 +1985,8 @@ test('checks Kotlin classifier opt-ins when qualifying a value or reading an obj
     ['Experimental.score', 'println(score)', '6\n'],
     ['Experimental.score', 'score += 2; println("wrote")', 'wrote\n'],
     ['Model.Companion.size', 'println(size())', '8\n'],
+    ['', 'val nested: Model.Nested? = null; println(nested)', 'null\n'],
+    ['', '@Model.Tag fun tag() = "annotation"\nprintln(tag())', 'annotation\n'],
     ['Color.RED', 'println(RED.name)', 'RED\n'],
     ['Color.*', 'println(RED.name)', 'RED\n'],
   ]) {
@@ -1981,6 +2000,42 @@ test('checks Kotlin classifier opt-ins when qualifying a value or reading an obj
     expect(executeProgram('kotlin', `${source}@OptIn(Risk::class) ${main}`)).toMatchObject({
       kind: 'executed',
       stdout,
+    });
+  }
+});
+
+test('reports private Kotlin opt-in markers as inaccessible at the use site', () => {
+  const sources = [
+    {
+      source: `class Library {
+    @RequiresOptIn private annotation class Internal
+    @Internal fun unstable() = "ok"
+}
+fun main() { println(Library().unstable()) }`,
+      input: undefined,
+      marker: 'Library.Internal',
+    },
+    {
+      source: 'import lesson.unstable\nfun main() { println(unstable()) }',
+      input: {
+        kotlinSources: {
+          common: [],
+          jvm: [
+            `package lesson
+@RequiresOptIn private annotation class Internal
+@Internal fun unstable() = "ok"`,
+          ],
+        },
+      },
+      marker: 'lesson.Internal',
+    },
+  ];
+  for (const { source, input, marker } of sources) {
+    expect(executeProgram('kotlin', source, input)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({ message: expect.stringContaining(`${marker} は、ここからアクセスできません`) }),
+      ],
     });
   }
 });
@@ -12130,6 +12185,27 @@ test('reads counted and lazy quantifiers in Kotlin regex comments mode', () => {
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
     stdout: 'aaa\na\naa\nIllegal repetition near index 2\nUnclosed counted closure near index 5\n',
+  });
+});
+
+test('reads hexadecimal, octal, and control escapes in Kotlin regex comments mode', () => {
+  const source = String.raw`fun main() {
+    for ((pattern, text) in listOf(
+        """(?x)\x 41""" to "A",
+        """(?x)[\x4# hex
+        1]""" to "A",
+        """(?x)\x {1F# smile
+        642}""" to "🙂",
+        """(?x)\0 101""" to "A",
+        """(?x)\01 01""" to "A",
+        """(?x)\0 401""" to " 1",
+        """(?x)\c# SOH
+        A""" to "\u0001"
+    )) println(Regex(pattern).matches(text))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n'.repeat(7),
   });
 });
 

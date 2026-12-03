@@ -656,8 +656,7 @@ export abstract class CompilerCore {
       const qualifiesNested = index < ref.parts.length - consumed - 1;
       args = this.resolveClassPartArguments(scope, cls, part, outer, ref.row, qualifiesNested, allowsBareClass);
     }
-    this.checkNestedAccessible(scope, cls, ref.row, commonContract);
-    if (!commonContract) this.requireOptIn(cls.optInMarkers, cls.name, ref.row);
+    this.checkNestedAccessible(scope, cls, ref.row, commonContract, true);
     const type: ClassType = { kind: 'class', cls, args, nullable: ref.nullable, outer, commonContract };
     return this.functionTypeOfClass(type) ?? this.typeInSource(type);
   }
@@ -1448,13 +1447,17 @@ export abstract class CompilerCore {
     scope: Scope | undefined,
     nested: ClassSymbol,
     row: number,
-    contract = this.commonContractOf(nested)
+    contract = this.commonContractOf(nested),
+    checksOptIn = false
   ): void {
     for (let current: ClassSymbol | undefined = nested; current; current = current.outer) {
       if (!this.isDeclarationInFileScope(current)) this.error(row, `${current.name} はこのファイルから使えません。`);
       const common = current === nested ? contract : this.commonContractOf(current);
       if (common) this.checkCommonClassifierAnnotations(current, row, common);
-      else this.checkDeprecated(current, row);
+      else {
+        this.checkDeprecated(current, row);
+        if (checksOptIn) this.requireOptIn(current.optInMarkers, current.name, row);
+      }
     }
     this.checkInlineVisibility(scope?.context, nested, row);
     const inaccessible = this.inaccessibleNestedClass(scope, nested);

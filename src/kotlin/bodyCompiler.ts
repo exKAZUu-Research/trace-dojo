@@ -561,12 +561,9 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       if (decl.initializer && (!symbol.type || (symbol.isConst && !entry.file.isLibrary)))
         this.preparePropertyInitializer(entry, decl.initializer);
       if (decl.delegate) this.compileMemberDelegate(entry);
-      else if (!symbol.type && decl.getter?.body) {
-        symbol.type = this.withAccessorOptIns(entry, 'get', () => this.compileAccessorType(entry));
-      }
-      this.notePropertyForCallResolution(symbol);
       if (decl.getter?.body)
         this.withSavedState(entry, () => this.withAccessorOptIns(entry, 'get', () => this.compileGetter(entry)));
+      this.notePropertyForCallResolution(symbol);
       if (decl.setter?.body)
         this.withSavedState(entry, () => this.withAccessorOptIns(entry, 'set', () => this.compileSetter(entry)));
       if (!decl.type) this.checkPropertyVariance(symbol);
@@ -765,33 +762,18 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     };
   }
 
-  /** The type of a property whose getter gives it, as `val isEmpty get() = size == 0` does. */
-  private compileAccessorType(entry: PropertyEntry): KType {
-    const body = entry.decl.getter?.body;
-    if (body?.kind !== 'expression') this.error(entry.decl.row, `プロパティ ${entry.decl.name} の型を書いてください。`);
-    const { context, scope } = this.accessorContext(entry, 'get', true);
-    const compiled = this.compileExpression(scope, context, body.expression);
-    this.rejectDirectReturn(context, body.expression.row);
-    return this.inferredResultType(compiled);
-  }
-
   /** A `return` written directly in an expression body needs a declared result type, as kotlinc requires. */
   private rejectDirectReturn(context: FunctionContext, row: number): void {
     if (context.hasDirectReturn) this.error(row, '= の後の式で return を使うときは、戻り値の型を書いてください。');
   }
 
-  private accessorContext(
-    entry: PropertyEntry,
-    kind: 'get' | 'set',
-    isProbe = false
-  ): { context: FunctionContext; scope: Scope } {
+  private accessorContext(entry: PropertyEntry, kind: 'get' | 'set'): { context: FunctionContext; scope: Scope } {
     const context = new FunctionContext(
       this.captureParentOf(entry.cls?.symbol),
       false,
       `${kind}-${entry.symbol.name}`,
       entry.file.isLibrary,
-      undefined,
-      isProbe
+      undefined
     );
     Object.defineProperty(context, 'returnTarget', { value: context });
     context.info.showsThis = entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;
@@ -819,20 +801,15 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const body = decl.getter?.body;
     if (!body) return;
     const { context, scope } = this.accessorContext(entry, 'get');
-    const type = symbol.type as KType;
-    context.returnType = type;
-    context.returnRepr = propertyRepr(symbol);
+    context.returnType = symbol.type;
+    if (symbol.type) context.returnRepr = propertyRepr(symbol);
     let run: Eval;
     if (body.kind === 'expression') {
-      const compiled = this.compileExpression(scope, context, body.expression, type);
-      run = convertRepr(
-        this.expectType(compiled, type, body.expression.row),
-        reprOf(this.core, type),
-        propertyRepr(symbol)
-      );
+      run = this.compileGetterExpression(scope, context, symbol, body.expression);
     } else {
+      if (!symbol.type) this.error(decl.row, `プロパティ ${decl.name} の型を書いてください。`);
       const compiled = this.compileStatementsValue(scope, context, body.block.statements, undefined, true, false);
-      if (!this.flow.isDead && !isNonNullClass(type, this.core.unit))
+      if (!this.flow.isDead && !isNonNullClass(symbol.type, this.core.unit))
         this.error(body.block.endRow, `get の最後に return を書いてください。`);
       const evaluate = compiled.eval;
       run = (frame) => {
@@ -849,6 +826,25 @@ export abstract class BodyCompiler extends DeclarationCompiler {
           return frame.runtime.call(info, frame, captured, receiver, [], undefined, run, enclosing);
         }
       : (frame, receiver) => frame.runtime.call(info, frame, none, receiver, [], undefined, run);
+  }
+
+  private compileGetterExpression(
+    scope: Scope,
+    context: FunctionContext,
+    symbol: PropertySymbol,
+    expression: Expression
+  ): Eval {
+    const compiled = this.compileExpression(scope, context, expression, symbol.type);
+    if (!symbol.type) {
+      this.rejectDirectReturn(context, expression.row);
+      symbol.type = this.approximatedDeclarationType(this.inferredResultType(compiled), symbol);
+      for (const settle of context.inferredReturns) settle(propertyRepr(symbol));
+    }
+    return convertRepr(
+      this.expectType(compiled, symbol.type, expression.row),
+      reprOf(this.core, symbol.type),
+      propertyRepr(symbol)
+    );
   }
 
   private compileSetter(entry: PropertyEntry): void {
@@ -929,7 +925,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       decl.row,
       symbol.type
     );
-    if (!symbol.type) symbol.type = getter.type;
+    if (!symbol.type) symbol.type = this.approximatedDeclarationType(resolved(getter.type), symbol);
     else if (!isSubtype(getter.type, symbol.type)) this.error(decl.row, typeMismatchMessage(symbol.type, getter.type));
     const getEval = this.convertTo(getter, symbol.type, row);
     // A top-level property's delegate lives in the globals, which the file's initializers fill when the run starts.

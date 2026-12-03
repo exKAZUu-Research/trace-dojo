@@ -611,23 +611,19 @@ class Translator {
         throw new UnsupportedRegexError('Unicode character names are not supported', this.index);
       }
       case 'x': {
-        return this.pattern[this.index] === '{'
-          ? this.hexEscape(/^\{([0-9a-fA-F]+)\}/)
-          : this.hexEscape(/^([0-9a-fA-F]{2})/);
+        return this.hexEscape();
       }
       case 'u': {
         return this.unicodeEscape();
       }
       case '0': {
-        const octal = /^[0-3]?[0-7]{1,2}/.exec(this.rest())?.[0];
-        if (!octal) this.fail('Illegal octal escape sequence');
-        this.index += octal.length;
-        return Number.parseInt(octal, 8);
+        return this.octalEscape();
       }
       case 'c': {
-        const control = this.pattern.codePointAt(this.index);
-        if (control === undefined) this.fail('Illegal control escape sequence');
-        this.index++;
+        if (this.index >= this.pattern.length) this.fail('Illegal control escape sequence', this.index - 1);
+        this.skipIgnoredComments();
+        const control = this.pattern.codePointAt(this.index) ?? 0;
+        this.index += control > 0xff_ff ? 2 : 1;
         return control ^ 64;
       }
       default: {
@@ -637,14 +633,37 @@ class Translator {
       }
     }
   }
-  /** The code point of the hexadecimal digits `pattern` reads at the cursor, which Java limits to U+10FFFF. */
-  private hexEscape(pattern: RegExp): number {
-    const match = pattern.exec(this.rest());
-    if (!match) this.fail('Illegal hexadecimal escape sequence');
-    this.index += match[0].length;
-    const point = Number.parseInt(match[1] as string, 16);
-    if (point > 0x10_ff_ff) this.fail('Hexadecimal codepoint is too big');
+  private hexEscape(): number {
+    const start = this.readSignificantCharacter();
+    const error = 'Illegal hexadecimal escape sequence';
+    if (start !== '{') {
+      const first = this.hexDigit(start, error);
+      return first * 16 + this.hexDigit(this.readSignificantCharacter(), error);
+    }
+    this.skipIgnoredComments();
+    if (Number.isNaN(Number.parseInt(this.pattern[this.index] ?? '', 16))) this.fail(error, this.index - 1);
+    let point = 0;
+    for (let char = this.readSignificantCharacter(); char !== '}'; char = this.readSignificantCharacter()) {
+      point = point * 16 + this.hexDigit(char, 'Unclosed hexadecimal escape sequence');
+      if (point > 0x10_ff_ff) this.fail('Hexadecimal codepoint is too big', this.index - 1);
+    }
     return point;
+  }
+
+  private octalEscape(): number {
+    let value = Number.parseInt(this.readSignificantCharacter() ?? '', 8);
+    if (Number.isNaN(value)) this.fail('Illegal octal escape sequence', this.index - 1);
+    const limit = value <= 3 ? 3 : 2;
+    for (let count = 1; count < limit; count++) {
+      const end = this.index;
+      const digit = Number.parseInt(this.readSignificantCharacter() ?? '', 8);
+      if (Number.isNaN(digit)) {
+        this.index = end;
+        break;
+      }
+      value = value * 8 + digit;
+    }
+    return value;
   }
 
   private unicodeEscape(): number {
@@ -662,11 +681,15 @@ class Translator {
   private readUnicodeUnit(): number {
     let unit = 0;
     for (let count = 0; count < 4; count++) {
-      const digit = this.readSignificantCharacter();
-      if (digit === undefined || !/[0-9a-f]/i.test(digit)) this.fail('Illegal Unicode escape sequence', this.index - 1);
-      unit = unit * 16 + Number.parseInt(digit, 16);
+      unit = unit * 16 + this.hexDigit(this.readSignificantCharacter(), 'Illegal Unicode escape sequence');
     }
     return unit;
+  }
+
+  private hexDigit(char: string | undefined, error: string): number {
+    const digit = Number.parseInt(char ?? '', 16);
+    if (Number.isNaN(digit)) this.fail(error, this.index - 1);
+    return digit;
   }
 
   private readSignificantCharacter(): string | undefined {
