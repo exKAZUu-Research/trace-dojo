@@ -562,12 +562,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   }
 
   private withAccessorOptIns<T>(entry: PropertyEntry, kind: 'get' | 'set', compile: () => T): T {
-    const accessor = kind === 'get' ? entry.decl.getter : entry.decl.setter;
-    const targeted = entry.decl.modifiers.annotations.filter(({ useSiteTarget }) => useSiteTarget === kind);
-    return this.withOptIns(
-      this.optInsOf(entry.scope, [...targeted, ...(accessor?.modifiers.annotations ?? [])]),
-      compile
-    );
+    return this.withOptIns(this.optInsOf(entry.scope, this.accessorAnnotations(entry.decl, kind)), compile);
   }
 
   private preparePropertyInitializer(entry: PropertyEntry, initializer: Expression): void {

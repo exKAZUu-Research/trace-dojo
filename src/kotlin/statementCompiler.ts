@@ -831,6 +831,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (!symbol.isVar && !initializes) this.error(row, `val で宣言した ${symbol.name} には、再び代入できません。`);
     const receiverType = member.isSuper ? undefined : receiver?.type;
     this.checkAccessible(scope, symbol, row, receiverType);
+    if (!initializes) this.requireOptIn(symbol.setterOptInMarkers, symbol.name, row);
     if (symbol.isVar && !this.isVisible(scope, symbol, receiverType, symbol.setterVisibility)) {
       this.error(row, `${symbol.name} の set は ${symbol.setterVisibility} なので、ここからは代入できません。`);
     }

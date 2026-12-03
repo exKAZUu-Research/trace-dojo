@@ -181,6 +181,13 @@ function visibilityOf(modifiers: Modifiers): Visibility {
   return visibilityOfKeywords(modifiers.keywords);
 }
 
+function propertyModifiers(modifiers: Modifiers): Modifiers {
+  const annotations = modifiers.annotations.filter(
+    ({ useSiteTarget }) => useSiteTarget === undefined || useSiteTarget === 'property'
+  );
+  return { ...modifiers, annotations };
+}
+
 export abstract class DeclarationCompiler extends StatementCompiler {
   protected readonly classEntries: ClassEntry[] = [];
   protected readonly entryOfClass = new Map<ClassSymbol, ClassEntry>();
@@ -465,7 +472,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.bindCommonMember(
           symbol,
           {
-            ...this.expectedMemberAnnotationEffects(scope, declaration.modifiers),
+            ...this.expectedMemberAnnotationEffects(scope, propertyModifiers(declaration.modifiers)),
+            setterOptInMarkers: this.setterOptInMarkers(scope, declaration),
             type: receiverType(scope, declaration.type),
             extensionReceiver: receiverType(scope, declaration.receiver),
             visibility,
@@ -1288,8 +1296,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     property.isVar = param.binding === 'var';
     this.applyMemberModifiers(property, param.modifiers, symbol);
     this.recordDeclarationAnnotations(property, entry.scope, param.modifiers);
-    property.optInMarkers = this.optInMarkersOf(entry.scope, param.modifiers.annotations);
-    property.optIns = this.optInsOf(entry.scope, param.modifiers.annotations);
+    const { annotations } = propertyModifiers(param.modifiers);
+    property.optInMarkers = this.optInMarkersOf(entry.scope, annotations);
+    property.optIns = this.optInsOf(entry.scope, annotations);
+    property.setterOptInMarkers = this.optInMarkersOf(
+      entry.scope,
+      param.modifiers.annotations.filter(({ useSiteTarget }) => useSiteTarget === 'set')
+    );
     property.row = param.row;
     property.isLibrary = entry.file.isLibrary;
     this.checkPropertyVariance(property);
@@ -1783,9 +1796,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     for (const modifiers of [decl.modifiers, decl.getter?.modifiers, decl.setter?.modifiers]) {
       if (modifiers) this.checkJvmStaticPlacement(ownerScope, modifiers.annotations, cls?.symbol, isOverride);
     }
-    const annotations = decl.modifiers.annotations.filter(
-      ({ useSiteTarget }) => useSiteTarget !== 'get' && useSiteTarget !== 'set'
-    );
+    const { annotations } = propertyModifiers(decl.modifiers);
     const markers = this.optInMarkersOf(ownerScope, annotations);
     const optIns = this.optInsOf(ownerScope, annotations);
     const entry = this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
@@ -1793,7 +1804,18 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
+    entry.symbol.setterOptInMarkers = this.setterOptInMarkers(ownerScope, decl);
     return entry;
+  }
+
+  private setterOptInMarkers(scope: Scope, decl: PropertyDecl): ClassSymbol[] {
+    return this.optInMarkersOf(scope, this.accessorAnnotations(decl, 'set'));
+  }
+
+  protected accessorAnnotations(decl: PropertyDecl, kind: 'get' | 'set'): Annotation[] {
+    const explicit = kind === 'get' ? decl.getter : decl.setter;
+    const targeted = decl.modifiers.annotations.filter(({ useSiteTarget }) => useSiteTarget === kind);
+    return [...targeted, ...(explicit?.modifiers.annotations ?? [])];
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.

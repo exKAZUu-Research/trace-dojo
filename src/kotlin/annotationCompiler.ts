@@ -86,7 +86,10 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   }
 
   private checkKotlinAnnotationSupport(cls: ClassSymbol, annotation: Annotation, site: AnnotationSite): void {
-    if (this.file.isLibrary || !cls.isLibrary) return;
+    if (this.file.isLibrary) return;
+    if ((annotation.useSiteTarget ?? site.defaultUseSite) === 'get' && this.isOptInMarker(cls, true))
+      this.error(annotation.row, 'オプトインを要求するアノテーションは get には付けられません。');
+    if (!cls.isLibrary) return;
     if (UNAVAILABLE_BUILTIN_ANNOTATIONS.has(cls.qualifiedName)) this.unavailable(annotation.row, `@${cls.name} `);
     if (cls.qualifiedName === 'kotlin.Deprecated') {
       const accessor =
@@ -246,12 +249,12 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return [...this.optInMarkersOf(scope, annotations), ...(optIn ? this.optInArguments(scope, optIn) : [])];
   }
 
-  private isOptInMarker(cls: ClassSymbol | undefined): cls is ClassSymbol {
+  private isOptInMarker(cls: ClassSymbol | undefined, includeWarning = false): cls is ClassSymbol {
     if (!cls?.isAnnotation) return false;
     return (
       this.withAnnotationOrigin(cls, (scope, annotations) => {
         const requires = this.builtinAnnotation(scope, annotations, 'kotlin.RequiresOptIn');
-        if (!requires) return false;
+        if (!requires || includeWarning) return requires !== undefined;
         const level = requires.args?.find(({ name }) => name === 'level') ?? requires.args?.[1];
         const enumClass = this.findQualifiedClass(['kotlin', 'RequiresOptIn', 'Level']);
         return !level || this.enumEntryNames(scope, enumClass, level.value)[0] !== 'WARNING';

@@ -300,6 +300,7 @@ export class PropertySymbol implements MemberBase {
   constantInitializer: Value | undefined;
   /** The visibility of a `var`'s setter, such as `private set`. */
   setterVisibility: Visibility = 'public';
+  setterOptInMarkers: ClassSymbol[] = [];
   /** The opt-in markers on the property, which its uses need. */
   optInMarkers: ClassSymbol[] = [];
   /** The markers the property's code is opted in to. */

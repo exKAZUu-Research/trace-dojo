@@ -1195,6 +1195,45 @@ fun main() { println(answer); answer = 3 }`;
   }
 });
 
+test('requires Kotlin setter opt-in for direct and compound writes', () => {
+  const declarations = `@RequiresOptIn annotation class Risk
+@set:Risk var value = 1`;
+  expect(executeProgram('kotlin', `${declarations}\nfun main() { println(value) }`)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+  });
+  for (const write of ['value = 2', 'value += 1', 'value++']) {
+    expect(executeProgram('kotlin', `${declarations}\nfun main() { ${write} }`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  expect(
+    executeProgram('kotlin', `${declarations}\n@OptIn(Risk::class) fun main() { value += 1; println(value) }`)
+  ).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
+test('keeps Kotlin setter parameter opt-ins out of the property initializer and accessor bodies', () => {
+  const declarations = `@RequiresOptIn annotation class Risk
+@Risk fun risky() = 4`;
+  for (const property of [
+    'var value = risky()',
+    'var value: Int\n    get() { return risky() }\n    set(x) { println(x) }',
+    'var value: Int = 1\n    set(x) { field = risky() + x }',
+  ]) {
+    const source = `${declarations}\n@setparam:OptIn(Risk::class)\n${property}\nfun main() { println(value) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('rejects Kotlin opt-in requirement markers on a getter', () => {
+  for (const requirement of ['@RequiresOptIn', '@RequiresOptIn(level = RequiresOptIn.Level.WARNING)']) {
+    for (const property of ['@get:Risk val value = 1', 'val value: Int\n    @Risk get() = 1']) {
+      const source = `${requirement} annotation class Risk\n${property}\nfun main() { println(value) }`;
+      expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+    }
+  }
+});
+
 test('applies Kotlin nested opt-in markers and the annotations of local functions', () => {
   const source = `class Outer { @RequiresOptIn annotation class Experimental }
 @Outer.Experimental fun greeting() = "hi"
