@@ -90,6 +90,10 @@ export function rowOf(node: Node): number {
   return node.startPosition.row;
 }
 
+export function qualifiedIdentifierNames(node: Node): string[] {
+  return node.type === 'qualified_identifier' ? named(node).map(identifierName) : [identifierName(node)];
+}
+
 /** An identifier's name, without the backticks of a quoted one. */
 export function identifierName(node: Node): string {
   const { text } = node;

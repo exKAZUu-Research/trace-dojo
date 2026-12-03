@@ -1752,11 +1752,24 @@ test('suggests resolvable Kotlin annotations for nested opt-in markers', () => {
       source: `import example.Outer.Experimental as Risk\nimport example.greeting\n${main}`,
       input: { kotlinSources: { common: [], jvm: [`package example\n${definitions}`] } },
     },
+    {
+      source: `import \`lesson plans\`.greeting\n${main}`,
+      input: {
+        kotlinSources: {
+          common: [],
+          jvm: [
+            `package \`lesson plans\`
+class \`Outer API\` { @RequiresOptIn annotation class \`when\` }
+@\`Outer API\`.\`when\` fun greeting() = "hi"`,
+          ],
+        },
+      },
+    },
   ];
   for (const { source, input } of sources) {
     const result = executeProgram('kotlin', source, input);
     if (result.kind !== 'compileError') throw new Error('The marker must require opt-in');
-    const suggestions = result.diagnostics[0].message.match(/@OptIn\([^)]+\)|@[\w.]+/g);
+    const suggestions = result.diagnostics[0].message.match(/@OptIn\(.+?::class\)|@(?:[\w.]+|`[^`]+`)+/g);
     expect(suggestions).toHaveLength(2);
     for (const annotation of suggestions ?? []) {
       expect(executeProgram('kotlin', source.replace(main, `${annotation} ${main}`), input)).toMatchObject({

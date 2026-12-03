@@ -251,9 +251,9 @@ export abstract class CompilerCore {
   protected requireOptIn(markers: readonly ClassSymbol[], name: string, row: number): void {
     if (this.file.isLibrary || this.optInChecksDeferred) return;
     for (const marker of markers) {
-      const markerName = marker.kotlinName;
-      if (!this.currentOptIns.has(marker))
-        this.error(row, `${name} を使うには、@OptIn(${markerName}::class) か @${markerName} が必要です。`);
+      if (this.currentOptIns.has(marker)) continue;
+      const markerName = marker.kotlinName.split('.').map(sourceIdentifier).join('.');
+      this.error(row, `${name} を使うには、@OptIn(${markerName}::class) か @${markerName} が必要です。`);
     }
   }
 
@@ -1447,6 +1447,43 @@ export abstract class CompilerCore {
     }
     return false;
   }
+}
+
+const HARD_KEYWORDS = new Set([
+  'as',
+  'break',
+  'class',
+  'continue',
+  'do',
+  'else',
+  'false',
+  'for',
+  'fun',
+  'if',
+  'in',
+  'interface',
+  'is',
+  'null',
+  'object',
+  'package',
+  'return',
+  'super',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typealias',
+  'typeof',
+  'val',
+  'var',
+  'when',
+  'while',
+]);
+
+function sourceIdentifier(name: string): string {
+  return /^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(name) && !/^_+$/.test(name) && !HARD_KEYWORDS.has(name)
+    ? name
+    : `\`${name}\``;
 }
 
 function isPublishedDeclaration(

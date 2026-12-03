@@ -33,6 +33,7 @@ import {
   identifierName,
   named,
   namedOfType,
+  qualifiedIdentifierNames,
   required,
   rowOf,
   syntaxError,
@@ -73,7 +74,7 @@ export class Converter extends ExpressionConverter {
           break;
         }
         case 'package_header': {
-          packageName = named(child)[0].text;
+          packageName = qualifiedIdentifierNames(named(child)[0]).join('.');
           break;
         }
         case 'import': {
@@ -98,9 +99,7 @@ export class Converter extends ExpressionConverter {
 
   private convertImport(node: Node): Import {
     const parts = named(node);
-    const pathNode = parts[0];
-    const path =
-      pathNode.type === 'qualified_identifier' ? named(pathNode).map(identifierName) : [identifierName(pathNode)];
+    const path = qualifiedIdentifierNames(parts[0]);
     const isWildcard = hasToken(node, '*');
     const aliasNode = parts[1];
     if (aliasNode && isWildcard) throw syntaxError(aliasNode, '* の import には別名を付けられません。');
