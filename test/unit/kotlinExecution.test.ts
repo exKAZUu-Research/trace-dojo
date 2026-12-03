@@ -1451,6 +1451,22 @@ fun main() { println(X::class.simpleName) }`;
   }
 });
 
+test('skips hidden Kotlin enum entries before choosing between explicit and wildcard imports', () => {
+  const entry = '@Deprecated("old", level = DeprecationLevel.HIDDEN) X';
+  const platform = `actual enum class Old { X }
+fun main() { println(selected()) }`;
+  for (const oldImport of ['Old.X', 'Old.*']) {
+    const imports = `import ${oldImport}\nimport Current.*`;
+    const selection = `enum class Current { X; override fun toString() = "current" }
+fun selected() = X`;
+    const common = `${imports}\nexpect enum class Old { ${entry} }\n${selection}`;
+    const jvm = `${imports}\nenum class Old { ${entry} }\n${selection}\nfun main() { println(selected()) }`;
+    const expected = { kind: 'executed', stdout: 'current\n' };
+    expect(executeProgram('kotlin', jvm)).toMatchObject(expected);
+    expect(executeProgram('kotlin', platform, { kotlinSources: { common: [common] } })).toMatchObject(expected);
+  }
+});
+
 test('resolves Kotlin nested annotations through package scope and classifier imports', () => {
   const source = `package sample
 import sample.Markers as Alias

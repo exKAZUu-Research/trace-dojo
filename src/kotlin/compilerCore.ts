@@ -31,6 +31,7 @@ import { isJavaTypeAlias, knownLibraryDeclaration } from './libraryApi';
 import type { Frame } from './runtime';
 import type {
   ClassSymbol,
+  DeclarationAnnotationEffects,
   DeprecationLevel,
   FunctionSymbol,
   InlineParameterMode,
@@ -869,9 +870,23 @@ export abstract class CompilerCore {
 
   protected importedEnumEntry(name: string, row: number): ImportedEnumEntry | undefined {
     const levels = this.file.importedEnumEntries.get(name);
-    const candidates = levels?.explicit.length ? levels.explicit : levels?.wildcard;
-    if (candidates && candidates.length > 1) this.error(row, `${name} が、どの enum エントリーか決められません。`);
-    return candidates?.[0];
+    if (!levels) return undefined;
+    const visible = ({ owner, entry, contract }: ImportedEnumEntry): boolean =>
+      this.file.isLibrary || this.enumEntryAnnotations(owner, entry, contract)?.deprecation !== 'HIDDEN';
+    const explicit = levels.explicit.filter(visible);
+    const candidates = explicit.length > 0 ? explicit : levels.wildcard.filter(visible);
+    if (candidates.length > 1) this.error(row, `${name} が、どの enum エントリーか決められません。`);
+    return candidates[0];
+  }
+
+  protected enumEntryAnnotations(
+    owner: ClassSymbol,
+    name: string,
+    contract = this.commonContractOf(owner)
+  ): DeclarationAnnotationEffects | undefined {
+    return contract
+      ? contract.enumEntries.get(name)
+      : owner.enumEntries.find((entry) => entry.name === name)?.annotations;
   }
 
   private findClassInPackages(name: string, packages: string[]): ClassSymbol | undefined {

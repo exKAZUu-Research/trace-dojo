@@ -715,7 +715,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     const companionLike = this.objectInstance(cls);
     const ordinal = cls.enumEntries.findIndex((entry) => entry.name === name);
-    const annotations = contract ? contract.enumEntries.get(name) : cls.enumEntries[ordinal]?.annotations;
+    const annotations = this.enumEntryAnnotations(cls, name, contract);
     if (annotations) {
       this.checkDeprecationLevel(annotations.deprecation, name, row, cls.isLibrary);
       this.requireOptIn(annotations.optInMarkers, name, row);
