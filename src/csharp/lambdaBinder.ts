@@ -508,6 +508,7 @@ export abstract class LambdaBinder extends MemberBinder {
       outer.fn.isStatic || node.isStatic ? undefined : outer.fn.thisType,
       'lambda'
     );
+    fn.isQuery = node.isQuery === true;
     const scope = new LocalScope(outer.scope, fn);
     const context: BindContext = { scope, fn };
     const hasDiscards = node.parameters.filter((other) => other.name === '_').length > 1;
@@ -569,8 +570,9 @@ export abstract class LambdaBinder extends MemberBinder {
     }
     const savedThrow = this.allowsThrowExpression;
     this.allowsThrowExpression = true;
-    const value =
+    const bound =
       returnType?.kind === 'void' ? this.bindUnusedValue(written, context) : this.bindValue(written, context);
+    const value = (returnType && this.returnedTaskError(bound, written, returnType, context.fn.method)) ?? bound;
     this.allowsThrowExpression = savedThrow;
     return this.expressionLambdaBody(node, written, value, returnType, report);
   }
@@ -632,6 +634,32 @@ export abstract class LambdaBinder extends MemberBinder {
       row: node.row,
       step: 'none',
     };
+  }
+
+  /**
+   * Reports a value of an async function's own task type where its result type is expected (CS4016), as
+   * `return Task.FromResult(1);` in an `async Task<int>` method, returning the placeholder that replaces it.
+   */
+  protected returnedTaskError(
+    value: BoundExpression,
+    node: Expression,
+    resultType: Type,
+    method: MethodSymbol
+  ): BoundExpression | undefined {
+    const taskType = method.returnType;
+    if (
+      !method.isAsync ||
+      value.kind === 'unbound' ||
+      !sameType(value.type, taskType) ||
+      this.implicitConversionOf(value, resultType)
+    )
+      return undefined;
+    this.error(
+      node,
+      'CS4016',
+      `これは非同期メソッドであるため、return 式は '${displayType(resultType)}' ではなく '${displayType(taskType)}' 型である必要があります`
+    );
+    return { kind: 'default', type: resultType, row: node.row };
   }
 
   /**

@@ -97,6 +97,8 @@ export class FunctionScope {
   filterDepth = 0;
   /** How many try blocks with catch clauses enclose the statement being bound, where `yield return` may not stand. */
   tryWithCatchDepth = 0;
+  /** Whether the function is a lambda that a query clause lowers to, where `await` is an error (CS1995). */
+  isQuery = false;
   /** For an iterator, the type of the values its `yield return` statements produce. */
   iteratorElementType: Type | undefined;
   /** The switch statements around the statement being bound, innermost last, which `goto case` jumps within. */

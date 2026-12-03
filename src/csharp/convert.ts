@@ -1095,7 +1095,14 @@ export class Converter extends ExpressionConverter {
       resourceNode.type === 'variable_declaration'
         ? { kind: 'declaration' as const, ...this.convertVariableDeclaration(resourceNode) }
         : { kind: 'expression' as const, value: this.convertExpression(resourceNode) };
-    return { kind: 'using', resource, body, isAwait: hasToken(node, 'await'), ...positionOf(node) };
+    return {
+      kind: 'using',
+      resource,
+      body,
+      isAwait: hasToken(node, 'await'),
+      ...awaitsUnsafely(node),
+      ...positionOf(node),
+    };
   }
 
   /** Converts the statement that an `if`, a loop, or `else` contains, which cannot be a declaration. */
@@ -1129,6 +1136,7 @@ export class Converter extends ExpressionConverter {
       declarators,
       ...(requiredField(declarationNode, 'type').type === 'scoped_type' ? { isScoped: true as const } : {}),
       ...(using ? { using } : {}),
+      ...awaitsUnsafely(node),
       ...(invalidModifiers.length > 0 ? { invalidModifiers } : {}),
       ...positionOf(node),
     };
@@ -1281,6 +1289,7 @@ export class Converter extends ExpressionConverter {
       collection: this.convertExpression(requiredField(node, 'right')),
       body: this.convertEmbedded(requiredField(node, 'body')),
       ...(hasToken(node, 'await') ? { isAwait: true as const } : {}),
+      ...awaitsUnsafely(node),
       ...positionOf(node),
     };
   }
@@ -1450,4 +1459,9 @@ function passingOf(modifiers: readonly string[]): { modifier: Parameter['modifie
   }
   const isRefReadonly = modifiers.includes('ref') && modifiers.includes('readonly');
   return { modifier: isRefReadonly ? 'in' : modifier, isRefReadonly };
+}
+
+/** Marks a statement that awaits in an unsafe context, where no `await` may be (CS4004). */
+function awaitsUnsafely(node: Node): { awaitsUnsafely?: true } {
+  return hasToken(node, 'await') && inUnsafeContext(node) ? { awaitsUnsafely: true } : {};
 }

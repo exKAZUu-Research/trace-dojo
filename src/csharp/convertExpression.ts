@@ -536,7 +536,12 @@ export class ExpressionConverter {
         return this.convertAnonymousMethod(node);
       }
       case 'await_expression': {
-        return { kind: 'await', operand: this.convertExpression(namedChildren(node)[0]), ...position };
+        return {
+          kind: 'await',
+          operand: this.convertExpression(namedChildren(node)[0]),
+          ...(inUnsafeContext(node) ? { awaitsUnsafely: true as const } : {}),
+          ...position,
+        };
       }
       case 'typeof_expression': {
         return { kind: 'typeof', type: this.convertType(requiredField(node, 'type')), ...position };

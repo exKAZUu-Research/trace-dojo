@@ -110,6 +110,8 @@ const LITERAL_TYPES = new Set<string>([
 /** The modifiers a local function may have. */
 const LOCAL_FUNCTION_MODIFIERS = new Set(['static', 'async', 'unsafe', 'extern']);
 
+const YIELD_IN_FINALLY = 'finally 句の本体で生成することはできません';
+
 /** Binds statements and the storage that assignments write. */
 export abstract class StatementBinder extends PatternBinder {
   /** Binds a constant field's initializer once, detecting constants that depend on themselves. */
@@ -749,10 +751,11 @@ export abstract class StatementBinder extends PatternBinder {
   /** Binds the resources of a `using` statement or declaration: each declared variable, or a hidden one for a value. */
   private bindUsingResources(
     resource: Extract<Statement, { kind: 'using' }>['resource'],
-    position: Position,
+    position: Position & { awaitsUnsafely?: true },
     context: BindContext,
     isAwait: boolean
   ): UsingResource[] {
+    this.reportUnsafeAwait(position);
     if (resource.kind === 'expression') {
       const value = this.bindTypedValue(resource.value, context);
       const local = new LocalSymbol('\0using', value.type, position.row, position.column);
@@ -836,20 +839,28 @@ export abstract class StatementBinder extends PatternBinder {
       const call = this.patternDisposeCall(local, position, isAwait, context);
       if (call) return call;
     }
-    if (isAwait) {
+    // A type the other form disposes gets the hint to use it (CS8417, CS8418).
+    const isOtherForm = this.disposesOtherWay(local, position, isAwait, context);
+    if (isAwait)
       this.error(
         position,
-        'CS8410',
-        `'${displayType(type)}': 非同期 using ステートメントで使用される型は、'System.IAsyncDisposable' に実装するか、適切な 'DisposeAsync' メソッドを実装する必要があります。`
+        isOtherForm ? 'CS8417' : 'CS8410',
+        `'${displayType(type)}': 非同期 using ステートメントで使用される型は、'System.IAsyncDisposable' に実装するか、適切な 'DisposeAsync' メソッドを実装する必要があります。${isOtherForm ? "'await using' ではなく 'using' ですか?" : ''}`
       );
-      return;
-    }
-    this.error(
-      position,
-      'CS1674',
-      `'${displayType(type)}': using ステートメントで使用される型は 'System.IDisposable' を実装する必要があります。`
-    );
+    else
+      this.error(
+        position,
+        isOtherForm ? 'CS8418' : 'CS1674',
+        `'${displayType(type)}': using ステートメントで使用される型は 'System.IDisposable' を実装する必要があります。${isOtherForm ? "'using' ではなく 'await using' ですか?" : ''}`
+      );
     return undefined;
+  }
+
+  /** Whether `using` disposes a resource that `await using` does not, or the other way around. */
+  private disposesOtherWay(local: LocalSymbol, position: Position, isAwait: boolean, context: BindContext): boolean {
+    const other = this.library.typeNamed(isAwait ? 'System.IDisposable' : 'System.IAsyncDisposable').declaredType;
+    if (this.conversions.implicit(local.type, other) !== undefined) return true;
+    return !isAwait && this.quietly(() => this.patternDisposeCall(local, position, true, context)) !== undefined;
   }
 
   /** The declarations of the resources, each followed by the `using` that disposes it after the rest. */
@@ -929,7 +940,10 @@ export abstract class StatementBinder extends PatternBinder {
         return this.bindFor(statement, context);
       }
       case 'foreach': {
-        if (statement.isAwait) return this.bindAwaitForeach(statement, context);
+        if (statement.isAwait) {
+          this.reportUnsafeAwait(statement);
+          return this.bindAwaitForeach(statement, context);
+        }
         // The collection expression's declarations belong to the loop, as the iteration variable does.
         return this.inLoopScope(context, row, (inner) => this.bindForeach(statement, inner));
       }
@@ -1105,14 +1119,19 @@ export abstract class StatementBinder extends PatternBinder {
       !this.hasPatternExtension(collectionType, 'GetAsyncEnumerator', statement.collection, context)
     ) {
       const display = displayType(collectionType);
-      const hint = this.hasMethod(collectionType, 'GetEnumerator', context)
-        ? `'await foreach' ではなく 'foreach' ですか?`
-        : '';
-      this.error(
-        statement.collection,
-        'CS8415',
-        `'${display}' は 'GetAsyncEnumerator' のパブリック インスタンスまたは拡張機能の定義を含んでいないため、型 '${display}' の変数に対して非同期 foreach ステートメントを使用することはできません。${hint}`
-      );
+      // A collection that `foreach` could enumerate gets the hint to use it (CS8415); any other gets CS8411.
+      if (this.hasMethod(collectionType, 'GetEnumerator', context))
+        this.error(
+          statement.collection,
+          'CS8415',
+          `'${display}' は 'GetAsyncEnumerator' のパブリック インスタンスまたは拡張機能の定義を含んでいないため、型 '${display}' の変数に対して非同期 foreach ステートメントを使用することはできません。'await foreach' ではなく 'foreach' ですか?`
+        );
+      else
+        this.error(
+          statement.collection,
+          'CS8411',
+          `'${display}' は 'GetAsyncEnumerator' の適切なパブリック インスタンスまたは拡張機能の定義を含んでいないため、型 '${display}' の変数に対して非同期 foreach ステートメントを使用することはできません`
+        );
       return empty;
     }
     // Each loop's enumerator has a name of its own, which nested loops may not hide.
@@ -1230,11 +1249,15 @@ export abstract class StatementBinder extends PatternBinder {
       this.error(statement, 'CS1621', 'yield ステートメントは、匿名メソッドまたはラムダ式の内部では使用できません');
       return { kind: 'empty', row, step: 'none' };
     }
-    if (!statement.value) return { kind: 'yieldBreak', row, step: 'none' };
+    if (!statement.value) {
+      // `yield break` may stand in an unsafe block and a catch, but no more than `yield return` in a finally.
+      if (fn.finallyDepth > 0) this.error(statement, 'CS1625', YIELD_IN_FINALLY);
+      return { kind: 'yieldBreak', row, step: 'none' };
+    }
     const value = this.bindAs(statement.value, fn.iteratorElementType ?? ERROR_TYPE, context);
     if (fn.unsafeBlockDepth > 0)
       this.error(statement, 'CS9238', "'unsafe' ブロックでは 'yield return' を使用できません");
-    else if (fn.finallyDepth > 0) this.error(statement, 'CS1625', 'finally 句の本体で生成することはできません');
+    else if (fn.finallyDepth > 0) this.error(statement, 'CS1625', YIELD_IN_FINALLY);
     else if (fn.catchDepth > 0) this.error(statement, 'CS1631', 'catch 句の本体で値を生成することはできません');
     else if (fn.tryWithCatchDepth > 0)
       this.error(statement, 'CS1626', 'catch 句を含む try ブロックの本体で値を生成することはできません');
@@ -2837,7 +2860,10 @@ export abstract class StatementBinder extends PatternBinder {
         );
       return { kind: 'return', value, row: statement.row, step: 'none' };
     }
-    const value = this.bindAs(statement.value, fn.returnType, context);
+    const bound = this.bindValue(statement.value, context);
+    const value =
+      this.returnedTaskError(bound, statement.value, fn.returnType, fn.method) ??
+      this.convert(bound, fn.returnType, statement.value);
     this.checkValueEscape(value, 'return', context);
     return { kind: 'return', value, row: statement.row, step: 'none' };
   }
@@ -3105,7 +3131,12 @@ export abstract class StatementBinder extends PatternBinder {
           body.row
         );
       // A `throw` expression converts to any return type.
-      const value = body.kind === 'throw' ? this.bindValue(body, context) : this.bindAs(body, returnType, context);
+      const bound = this.bindValue(body, context);
+      const value =
+        body.kind === 'throw'
+          ? bound
+          : (this.returnedTaskError(bound, body, returnType, context.fn.method) ??
+            this.convert(bound, returnType, body));
       this.checkValueEscape(value, 'return', context);
       return blockOf({ kind: 'return', value, row: body.row, step: 'none' }, body.row);
     } finally {

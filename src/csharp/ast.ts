@@ -274,7 +274,8 @@ export type Expression =
       /** `(stackalloc T[n])`, which a pointer local does not take as its own stackalloc initializer. */
       isParenthesized?: true;
     } & Position)
-  | ({ kind: 'await'; operand: Expression } & Position)
+  /** `await operand`; `awaitsUnsafely` marks one in an unsafe context, where no `await` may be (CS4004). */
+  | ({ kind: 'await'; operand: Expression; awaitsUnsafely?: true } & Position)
   /** `^n`, an index from the end. */
   | ({ kind: 'fromEnd'; operand: Expression } & Position)
   /** `a..b`, a range whose omitted ends are the start and the end. */
@@ -359,6 +360,7 @@ export type Statement =
       declarators: VariableDeclarator[];
       /** A `using` declaration (`using var r = ...;`), which disposes its variables at the end of the enclosing block. */
       using?: 'using' | 'await using';
+      awaitsUnsafely?: true;
       /** The variable of an `await foreach (ref T x in e)` loop, which `Current` initializes by reference. */
       isRefIteration?: true;
       /** The variable of an `await foreach` loop, which is read-only unless it is a `ref` one. */
@@ -400,6 +402,7 @@ export type Statement =
       body: Statement;
       /** `await foreach`, over an async stream. */
       isAwait?: true;
+      awaitsUnsafely?: true;
     } & Position)
   | ({ kind: 'switch'; value: Expression; sections: SwitchSection[] } & Position)
   | ({ kind: 'break' } & Position)
@@ -421,6 +424,7 @@ export type Statement =
         | { kind: 'expression'; value: Expression };
       body: Statement;
       isAwait: boolean;
+      awaitsUnsafely?: true;
     } & Position);
 
 export type GotoTarget = { kind: 'label'; name: string } | { kind: 'case'; value: Expression } | { kind: 'default' };

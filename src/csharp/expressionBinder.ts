@@ -2309,9 +2309,18 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return bindAwaitPattern(this, node, operand, context);
   }
 
-  /** Reports an `await` outside an async function (CS4032, CS4033, CS4034) or in a `lock` (CS1996). */
-  private checkAwaitContext(node: Position, fn: BindContext['fn']): void {
-    if (!fn.method.isAsync) {
+  /**
+   * Reports an `await` in a query clause (CS1995), outside an async function (CS4032, CS4033, CS4034), in a `lock`
+   * (CS1996), a catch filter (CS7094), or an unsafe context (CS4004).
+   */
+  private checkAwaitContext(node: Extract<Expression, { kind: 'await' }>, fn: BindContext['fn']): void {
+    if (fn.isQuery)
+      this.error(
+        node,
+        'CS1995',
+        "await' 演算子は、最初の 'from' 句の最初のコレクション式、または 'join' 句のコレクション式に含まれるクエリ式でのみ使用できます"
+      );
+    else if (!fn.method.isAsync) {
       if (fn.kind === 'lambda')
         this.error(
           node,
@@ -2333,6 +2342,11 @@ export abstract class ExpressionBinder extends LambdaBinder {
     }
     if (fn.lockDepth > 0) this.error(node, 'CS1996', 'lock ステートメントの本体で待機することはできません');
     if (fn.filterDepth > 0) this.error(node, 'CS7094', 'catch 句のフィルター式を待機することはできません');
+    this.reportUnsafeAwait(node);
+  }
+
+  protected reportUnsafeAwait(node: Position & { awaitsUnsafely?: true }): void {
+    if (node.awaitsUnsafely) this.error(node, 'CS4004', 'unsafe コンテキストで待機することはできません');
   }
 
   /** `await d` of a `dynamic` value, whose awaiter, `IsCompleted`, and `GetResult()` bind when they run. */

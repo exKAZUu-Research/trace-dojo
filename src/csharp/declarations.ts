@@ -1991,6 +1991,8 @@ export class DeclarationBinder extends BinderBase {
 
   private checkMethodBody(method: MethodSymbol, hasBody: boolean, position: Position): void {
     if (this.isLibraryUnit) return;
+    if (method.isAsync && !hasBody)
+      this.error(position, 'CS1994', "async' 修飾子は、本体があるメソッドでのみ使用できます。");
     if (method.owner.kind === 'interface') {
       // A body makes an interface member its default implementation (C# spec §19.4), which classes need not write.
       if (
