@@ -31,7 +31,13 @@ object Charsets {
     val UTF_8: Charset = Charset("UTF-8")
 }
 
-external class StringBuilder : CharSequence, Comparable<StringBuilder> {
+interface Appendable {
+    fun append(value: CharSequence?): Appendable
+    fun append(value: CharSequence?, startIndex: Int, endIndex: Int): Appendable
+    fun append(value: Char): Appendable
+}
+
+external class StringBuilder : CharSequence, Comparable<StringBuilder>, Appendable {
     external constructor()
     external constructor(capacity: Int)
     external constructor(content: String)
@@ -41,9 +47,9 @@ external class StringBuilder : CharSequence, Comparable<StringBuilder> {
     external override fun subSequence(startIndex: Int, endIndex: Int): CharSequence
     external fun append(value: Any?): StringBuilder
     external fun append(value: String?): StringBuilder
-    external fun append(value: CharSequence?): StringBuilder
-    external fun append(value: CharSequence?, startIndex: Int, endIndex: Int): StringBuilder
-    external fun append(value: Char): StringBuilder
+    external override fun append(value: CharSequence?): StringBuilder
+    external override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): StringBuilder
+    external override fun append(value: Char): StringBuilder
     external fun append(value: Int): StringBuilder
     external fun append(value: Long): StringBuilder
     external fun append(value: Double): StringBuilder

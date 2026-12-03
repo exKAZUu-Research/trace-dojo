@@ -761,7 +761,7 @@ fun <T> Sequence<T>.joinToString(separator: CharSequence = ", ", prefix: CharSeq
     asIterable().joinToString(separator, prefix, postfix, limit, truncated, transform)
 
 // Through the sequence's iterable, which stops past the limit, as an infinite sequence needs.
-fun <T, A : StringBuilder> Sequence<T>.joinTo(buffer: A, separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): A =
+fun <T, A : Appendable> Sequence<T>.joinTo(buffer: A, separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): A =
     asIterable().joinTo(buffer, separator, prefix, postfix, limit, truncated, transform)
 
 fun CharSequence.lineSequence(): Sequence<String> = splitToSequence("\\r\\n", "\\n", "\\r")

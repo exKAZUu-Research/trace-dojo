@@ -146,22 +146,33 @@ external class BufferedReader : Closeable {
     external override fun close()
 }
 
-external class BufferedWriter : Closeable {
+external class BufferedWriter : Closeable, kotlin.text.Appendable {
     external fun write(text: String)
     // Writer's other writes, of one character's code, of characters, and of a part of a string, as java.io.Writer has.
     fun write(c: Int) { write(c.toChar().toString()) }
     fun write(chars: CharArray) { write(chars.concatToString()) }
     fun write(text: String, off: Int, len: Int) { write(text.substring(off, off + len)) }
     fun write(chars: CharArray, off: Int, len: Int) { write(chars.concatToString(off, off + len)) }
+    override fun append(value: CharSequence?): kotlin.text.Appendable {
+        write(value.toString())
+        return this
+    }
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): kotlin.text.Appendable =
+        append((value ?: "null").subSequence(startIndex, endIndex))
+    override fun append(value: Char): kotlin.text.Appendable = append(value.toString())
     external fun newLine()
     external fun flush()
     external override fun close()
 }
 
-external class PrintWriter : Closeable {
+external class PrintWriter : Closeable, kotlin.text.Appendable {
     external fun print(value: Any?)
     fun print(value: String?) = print(value as Any?)
     fun print(value: CharArray?) = print(renderChars(value))
+    override fun append(value: CharSequence?): PrintWriter { print(value.toString()); return this }
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): PrintWriter =
+        append((value ?: "null").subSequence(startIndex, endIndex))
+    override fun append(value: Char): PrintWriter = append(value.toString())
     external fun println(value: Any?)
     fun println(value: String?) = println(value as Any?)
     fun println(value: CharArray?) = println(renderChars(value))
@@ -182,7 +193,7 @@ package java.lang
 
 import java.util.Locale
 
-class PrintStream internal constructor(private val isError: Boolean) {
+class PrintStream internal constructor(private val isError: Boolean) : kotlin.text.Appendable {
     fun println(message: CharArray?) { println(renderChars(message)) }
     fun println(message: String?) { writeStream(isError, message.toString() + "\\n") }
     fun println(message: Any?) { println(message.toString()) }
@@ -192,11 +203,13 @@ class PrintStream internal constructor(private val isError: Boolean) {
     fun print(message: Any?) { print(message.toString()) }
     // The output is a buffer the grader reads at the end, so flushing it changes nothing.
     fun flush() {}
-    fun append(value: CharSequence?): PrintStream {
+    override fun append(value: CharSequence?): PrintStream {
         print(value.toString())
         return this
     }
-    fun append(value: Char): PrintStream {
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): PrintStream =
+        append((value ?: "null").subSequence(startIndex, endIndex))
+    override fun append(value: Char): PrintStream {
         print(value.toString())
         return this
     }

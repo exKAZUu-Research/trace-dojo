@@ -619,6 +619,24 @@ test('keeps failed Kotlin sequence folds and adjacent-pair transforms terminal',
   });
 });
 
+test('joins Kotlin collections and sequences into standard streams and a buffered file', () => {
+  const source = `import java.io.File
+fun main() {
+    val output = listOf(1, 2).joinTo(System.out)
+    println()
+    println(output === System.out)
+    sequenceOf(3, 4).joinTo(System.err, separator = "/")
+    val file = File("output.txt")
+    file.bufferedWriter().use { listOf("a", "b").joinTo(it, separator = "|") }
+    println(file.readText())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '1, 2\ntrue\na|b\n',
+    stderr: '3/4',
+  });
+});
+
 test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
   const source = `fun main() {
     val once = listOf(1, 2, 3).iterator().asSequence()
