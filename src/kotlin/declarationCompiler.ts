@@ -352,11 +352,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   protected validateMultiplatformDeclarations(
     files: { context: FileContext; expected: Declaration[] }[],
-    allowsInferredResults = false
+    beforeLinking = false
   ): void {
     if (this.actualDeclarations.size === 0 && files.every(({ expected }) => expected.length === 0)) return;
     const matched = new Set<ActualDeclaration>();
-    const bind = allowsInferredResults ? this.commonDeclarationBindings() : undefined;
+    const bind = beforeLinking ? this.commonDeclarationBindings() : undefined;
     for (const { context, expected } of files) {
       if (expected.length === 0) continue;
       this.file = context;
@@ -365,7 +365,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         resolveType: (scope, type) => this.resolveType(scope, type),
         expandAlias: (alias, row) => this.typeAliasExpansion(alias, row),
         unit: this.core.unit.type,
-        allowsInferredResults,
+        beforeLinking,
         bind,
       });
     }

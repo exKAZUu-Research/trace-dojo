@@ -1165,6 +1165,26 @@ test('applies annotations on Kotlin expect declarations in their common source',
   ).toMatchObject({ kind: 'compileError' });
 });
 
+test.each([
+  ['operator', 'plus', 'Child() + 2'],
+  ['infix', 'add', 'Child() add 2'],
+])('matches Kotlin expect functions against inherited %s modifiers', (modifier, name, call) => {
+  const common = `open class Base { open ${modifier} fun ${name}(n: Int): Int = n }
+expect class Child : Base { override ${modifier} fun ${name}(n: Int): Int }`;
+  const actual = `actual class Child : Base() { actual override fun ${name}(n: Int): Int = n + 1 }`;
+  expect(
+    executeProgram('kotlin', `${actual}\nfun main() { println(${call}) }`, { kotlinSources: { common: [common] } })
+  ).toMatchObject({
+    kind: 'executed',
+    stdout: '3\n',
+  });
+  expect(
+    executeProgram('kotlin', `${actual}\nfun main() {}`, {
+      kotlinSources: { common: [common.replace(`open ${modifier} fun`, 'open fun')] },
+    })
+  ).toMatchObject({ kind: 'compileError' });
+});
+
 test('applies Kotlin enum entry annotation effects in the declaration source set', () => {
   const expected = `@RequiresOptIn annotation class Experimental
 expect enum class Legacy {

@@ -41,7 +41,7 @@ interface ContractResolver {
   resolveType: (scope: Scope, type: TypeRef) => KType;
   expandAlias: (alias: TypeAliasSymbol, row: number) => KType;
   unit: KType;
-  allowsInferredResults: boolean;
+  beforeLinking: boolean;
   bind?: ExpectedDeclarationBindings;
 }
 
@@ -203,7 +203,6 @@ function matchClassContract(
 
 // code-gauge-allow functionCognitiveComplexity -- Candidate selection compares one signature across the expected and implementation contexts.
 // code-gauge-allow functionParameterCount -- Candidate selection compares one signature across the expected and implementation contexts.
-// code-gauge-allow duplicateLines -- Function candidates compare value parameters and allow an unwritten Unit result.
 function matchFunction(
   declaration: FunctionDecl,
   functions: FunctionSymbol[],
@@ -220,11 +219,11 @@ function matchFunction(
       continue;
     const scope = new Scope(parent, undefined);
     if (
-      matchesFunctionModifiers(declaration.modifiers, symbol) &&
+      matchesFunctionModifiers(declaration.modifiers, symbol, resolver.beforeLinking) &&
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
       matchParameters(declaration.params, symbol, scope, substitution, resolver) &&
-      ((!symbol.returnType && resolver.allowsInferredResults) ||
+      ((!symbol.returnType && resolver.beforeLinking) ||
         (declaration.returnType
           ? matchesType(declaration.returnType, symbol.returnType, scope, substitution, resolver)
           : symbol.returnType !== undefined &&
@@ -238,18 +237,18 @@ function matchFunction(
   noActual(declaration);
 }
 
-function matchesFunctionModifiers({ keywords }: Modifiers, symbol: FunctionSymbol): boolean {
+function matchesFunctionModifiers({ keywords }: Modifiers, symbol: FunctionSymbol, beforeLinking: boolean): boolean {
+  const canInheritModifiers = beforeLinking && symbol.isOverride;
   return (
     symbol.isSuspend === keywords.has('suspend') &&
-    (!keywords.has('operator') || symbol.isOperator) &&
-    (!keywords.has('infix') || symbol.isInfix) &&
+    (!keywords.has('operator') || symbol.isOperator || canInheritModifiers) &&
+    (!keywords.has('infix') || symbol.isInfix || canInheritModifiers) &&
     (!keywords.has('inline') || symbol.isInline)
   );
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Candidate selection compares property type, receiver, and access in the expected and implementation contexts.
 // code-gauge-allow functionParameterCount -- Candidate selection compares property type, receiver, and access in the expected and implementation contexts.
-// code-gauge-allow duplicateLines -- Property candidates check setter visibility and always require a written type.
 function matchProperty(
   declaration: PropertyDecl,
   properties: PropertySymbol[],
@@ -279,7 +278,7 @@ function matchProperty(
       (!declaration.isVar || matchesSetterVisibility(declaration, symbol)) &&
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
-      ((!symbol.type && resolver.allowsInferredResults) ||
+      ((!symbol.type && resolver.beforeLinking) ||
         matchesType(declaration.type, symbol.type, scope, substitution, resolver))
     ) {
       if (markerRequired) markMatched(declaration, symbol, matched);
