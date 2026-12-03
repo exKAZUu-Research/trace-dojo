@@ -364,22 +364,26 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   }
 
   protected suspendVersionOf(symbol: FunctionSymbol, row: number): FunctionSymbol {
-    if (symbol.suspendVersion) return symbol.suspendVersion;
-    const entry = this.entryOfFunction.get(symbol);
-    if (!entry && this.libraryCompiler) return this.libraryCompiler.suspendVersionOf(symbol, row);
+    const implementation = this.implementationMemberOf(symbol);
+    if (implementation.suspendVersion) return implementation.suspendVersion;
+    const entry = this.entryOfFunction.get(implementation);
+    if (!entry && this.libraryCompiler) return this.libraryCompiler.suspendVersionOf(implementation, row);
     if (!entry?.decl.body)
       return this.unavailable(
         row,
         `suspend 関数を呼ぶラムダを、関数の中で宣言したインライン関数 ${symbol.name} に渡すこと`
       );
     // The version shares the declaration and the symbol's types, with its own implementation.
-    const version = Object.assign(Object.create(Object.getPrototypeOf(symbol) as object) as FunctionSymbol, symbol);
+    const version = Object.assign(
+      Object.create(Object.getPrototypeOf(implementation) as object) as FunctionSymbol,
+      implementation
+    );
     version.isSuspend = true;
     version.isSuspendVersion = true;
     version.invoke = undefined;
     version.invokeSuspend = undefined;
     version.suspendVersion = undefined;
-    symbol.suspendVersion = version;
+    implementation.suspendVersion = version;
     this.ensureFunctionCompiled({ ...entry, symbol: version, state: 'pending' });
     return version;
   }

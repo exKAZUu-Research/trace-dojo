@@ -1065,6 +1065,21 @@ actual typealias Token = JvmToken`;
   expect(result).toMatchObject({ kind: 'executed', stdout: 'jvm-3\n' });
 });
 
+test('uses Kotlin common inline functions with suspending lambdas from JVM source', () => {
+  const common = `inline fun twice(block: () -> Unit) { block(); block() }
+inline fun <T> evaluate(block: () -> T): T = block()`;
+  const source = `suspend fun emit() { println("hello") }
+suspend fun label() = "world"
+suspend fun main() {
+    twice { emit() }
+    println(evaluate { label() })
+}`;
+  expect(executeProgram('kotlin', source, { kotlinSources: { common: [common] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'hello\nhello\nworld\n',
+  });
+});
+
 test('applies annotations on Kotlin expect declarations in their common source', () => {
   const deprecated = '@Deprecated("Use new", level = DeprecationLevel.ERROR)';
   const expected = 'expect fun old(): Int';

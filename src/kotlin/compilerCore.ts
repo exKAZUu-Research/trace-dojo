@@ -342,11 +342,12 @@ export abstract class CompilerCore {
   // code-gauge-allow functionCognitiveComplexity -- The two source views preserve the identity and signatures of the same symbol.
   protected memberInSource<T extends MemberSymbol>(symbol: T): T {
     if (this.file.sourceSet === 'common') return (this.commonMemberViews.get(symbol) as T | undefined) ?? symbol;
-    if (this.file.sourceSet !== 'jvm' || this.declarationOrigins.get(symbol)?.file.sourceSet !== 'common')
-      return symbol;
-    const existing = this.jvmMemberViews.get(symbol) as T | undefined;
+    if (this.file.sourceSet !== 'jvm') return symbol;
+    const declaration = this.implementationMemberOf(symbol);
+    if (this.declarationOrigins.get(declaration)?.file.sourceSet !== 'common') return symbol;
+    const existing = this.jvmMemberViews.get(declaration) as T | undefined;
     if (existing) return existing;
-    const view = new Proxy(symbol, {
+    const view = new Proxy(declaration, {
       get(target, key, receiver) {
         if (key === 'extensionReceiver') return target.extensionReceiver && physicalType(target.extensionReceiver);
         if (target.kind === 'property' && key === 'type') return target.type && physicalType(target.type);
@@ -357,8 +358,8 @@ export abstract class CompilerCore {
         return Reflect.get(target, key, receiver);
       },
     });
-    this.registerMemberView(view, symbol);
-    this.jvmMemberViews.set(symbol, view);
+    this.registerMemberView(view, declaration);
+    this.jvmMemberViews.set(declaration, view);
     return view;
   }
 
