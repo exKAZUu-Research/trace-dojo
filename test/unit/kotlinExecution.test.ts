@@ -8937,6 +8937,17 @@ test.each([
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout });
 });
 
+test('releases skipped components of suspending Kotlin destructuring declarations', () => {
+  const source = `suspend fun create() = Turtle(0, 1) to 4
+suspend fun main() {
+    val (_, n) = create()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(n)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n4\n' });
+});
+
 test("reads the variables of the enclosing function in local classes' initializers and constructors", () => {
   const source = `fun main() {
     val seed = 7

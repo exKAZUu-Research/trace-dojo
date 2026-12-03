@@ -34,7 +34,7 @@ import {
   safeCallAsIf,
   whenAsIf,
 } from './suspendRewrites';
-import type { ClassSymbol, FunctionSymbol } from './symbols';
+import type { ClassSymbol, FunctionSymbol, VariableSymbol } from './symbols';
 import { commonSupertype } from './typeRelations';
 import { type FunctionType, hasOpenVariables, isNonNullClass, isNothing, type KType, NOTHING, resolved } from './types';
 import { KObject, UNIT, type Value } from './values';
@@ -416,8 +416,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       }
       case 'destructuring': {
         const holder = hiddenName('destructured');
-        // In the scope around the declaration, which its names are declared in for the statements after it.
-        return this.compileSuspendStatements(
+        const run = this.compileSuspendStatements(
           scope,
           context,
           [
@@ -426,6 +425,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
           ],
           'shared'
         );
+        const { slot } = scope.variables.get(holder) as VariableSymbol;
+        return releaseScopedSlots(run, slot, slot + 1);
       }
       default: {
         return this.unsupportedSuspension(statement.row);
