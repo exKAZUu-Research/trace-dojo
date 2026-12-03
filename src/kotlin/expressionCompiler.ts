@@ -2163,13 +2163,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     const explicitReceiver = receiverSyntax === 'invoke' ? undefined : receiverSyntax;
     const type = resolved(functionValue.type);
-    if ((type.kind === 'class' || type.kind === 'function') && type.nullable)
-      this.error(row, 'null かもしれない関数は、?.invoke() か !! を使って呼び出してください。');
     if (type.kind === 'class' && this.hasInvokeOperator(scope, type, row)) {
       if (explicitReceiver) return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
       return this.compileOperatorInvocation(scope, context, functionValue, args, hasTrailingLambda, row);
     }
     if (type.kind !== 'function') return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
+    if (type.nullable) this.error(row, 'null かもしれない関数は、?.invoke() か !! を使って呼び出してください。');
     if (args.some((argument) => argument.name !== undefined))
       this.error(row, '関数型の値の呼び出しには、引数の名前を書けません。');
     // A function type with a receiver takes it before its arguments: written as `r.f(x)`, or implicit as `f(x)`.

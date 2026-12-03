@@ -9028,6 +9028,21 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\nabab\n' });
 });
 
+test('resolves implicit invoke on Kotlin nullable receivers through extensions', () => {
+  const source = `data class Task(val result: String) { operator fun invoke() = result }
+operator fun Task?.invoke(fallback: String = "none") = this?.result ?: fallback
+fun main() {
+    val task: Task? = null
+    println(task())
+    println(task("missing"))
+    println(Task("ready")())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'none\nmissing\nready\n' });
+  expect(executeProgram('kotlin', source.replace(/^operator fun Task\?\.invoke[^\n]+\n/m, ''))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('finds and merges the elements of sorted sets and maps by their order, as java.util.TreeSet and TreeMap do', () => {
   const source = `fun main() {
     val t = sortedSetOf(5, 2, 9, 7)
