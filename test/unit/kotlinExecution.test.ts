@@ -178,6 +178,16 @@ fun main() {
   });
 });
 
+test('rejects cyclic Kotlin type-parameter bounds before compiling calls', () => {
+  const source = `fun <T : Comparable<T>> identity(value: T) = value
+fun main() { println(identity(42)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  for (const bounds of ['T : T', 'T : U, U : T']) {
+    const invalid = source.replace('T : Comparable<T>', bounds).replace('println(identity(42))', '');
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('rejects outer type arguments on static Kotlin nested types', () => {
   const source = `package sample
 class Outer<T> {

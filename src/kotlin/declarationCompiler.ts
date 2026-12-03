@@ -732,6 +732,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       for (const [index, decl] of decls.entries()) {
         params[index].bounds = decl.bounds.map((bound) => this.resolveType(scope, bound));
       }
+      const cycle = cyclicTypeBoundIndex(params);
+      if (cycle !== -1) this.error(decls[cycle].row, '型引数の上限に循環があります。');
     });
     return params;
   }
@@ -2447,6 +2449,33 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   protected nothing(): KType {
     return NOTHING;
   }
+}
+
+function cyclicTypeBoundIndex(params: readonly TypeParameterSymbol[]): number {
+  interface BoundNode {
+    remaining: number;
+    dependents: BoundNode[];
+  }
+  const nodes = new Map<TypeParameterSymbol, BoundNode>(
+    params.map((param) => [param, { remaining: 0, dependents: [] }])
+  );
+  for (const [parameter, node] of nodes) {
+    for (const bound of parameter.bounds) {
+      const type = resolved(bound);
+      const dependency = type.kind === 'param' ? nodes.get(type.param) : undefined;
+      if (!dependency) continue;
+      dependency.dependents.push(node);
+      node.remaining++;
+    }
+  }
+  const ordered = [...nodes.values()].filter(({ remaining }) => remaining === 0);
+  for (const node of ordered) {
+    for (const dependent of node.dependents) {
+      dependent.remaining--;
+      if (dependent.remaining === 0) ordered.push(dependent);
+    }
+  }
+  return [...nodes.values()].findIndex(({ remaining }) => remaining > 0);
 }
 
 function sameTypeParameterBounds(
