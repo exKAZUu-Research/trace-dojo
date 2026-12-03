@@ -998,14 +998,15 @@ export abstract class StatementCompiler extends OperatorCompiler {
   protected probeIndexArgumentTypes(
     scope: Scope,
     context: FunctionContext,
-    target: Extract<Expression, { kind: 'index' }>
+    target: Extract<Expression, { kind: 'index' }>,
+    expected?: KType
   ): (KType | undefined)[] {
     let types: (KType | undefined)[] | undefined;
     const error = this.withOptInChecksDeferred(true, () =>
       this.probeApplicability(
         context,
         (probe) => {
-          const { call } = this.resolveIndexRead(scope, probe, target);
+          const { call } = this.resolveIndexRead(scope, probe, target, expected);
           types = call.compiledArgs.map((argument) => argument?.type);
         },
         true

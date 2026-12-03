@@ -14261,6 +14261,28 @@ suspend fun main() {
   });
 });
 
+test('infers Kotlin index arguments before suspending reads', () => {
+  const source = `class Store {
+    operator fun get(key: List<Int>, position: Long): Int { println("get " + position); return 42 }
+}
+class Generic {
+    operator fun <T> get(key: List<T>): T? = key.firstOrNull()
+}
+suspend fun <T> key(): List<T> { println("key"); return emptyList() }
+fun store(): Store { println("store"); return Store() }
+suspend fun main() {
+    val labels = mapOf(emptyList<Int>() to "found")
+    println(labels[key()])
+    println(store()[key(), 2])
+    val item: String? = Generic()[key()]
+    println(item)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'key\nfound\nstore\nkey\nget 2\n42\nkey\nnull\n',
+  });
+});
+
 test('rejects suspend calls in local Kotlin default parameters before invocation', () => {
   const source = `suspend fun loaded(): String = "loaded"
 suspend fun main() {

@@ -1082,7 +1082,13 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return { ...expression, value: hoist(expression.value) };
       }
       case 'index': {
-        const [receiver, ...indices] = inOrder([expression.receiver, ...expression.indices]);
+        const indexTypes = scope.context && this.probeIndexArgumentTypes(scope, scope.context, expression, expected);
+        const [receiver, ...indices] = this.hoistPartsInOrder(
+          scope,
+          [expression.receiver, ...expression.indices],
+          before,
+          indexTypes && { types: [undefined, ...indexTypes] }
+        );
         return { ...expression, receiver: receiver as Expression, indices };
       }
       case 'string': {
@@ -1150,7 +1156,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     scope: Scope,
     parts: Expression[],
     before: Statement[],
-    preparation?: { types: readonly (KType | undefined)[]; afterReceiver?: () => void; snapshots: ReadonlySet<number> }
+    preparation?: { types: readonly (KType | undefined)[]; afterReceiver?: () => void; snapshots?: ReadonlySet<number> }
   ): Expression[] {
     const holdIfRead = (part: Expression, type?: KType): Expression =>
       readsState(part) ? this.holdSuspendPart(part, before, type) : part;
@@ -1158,7 +1164,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return parts.map((part, index) => {
       if (index > last) return part;
       const type = preparation?.types[index];
-      if (preparation?.snapshots.has(index)) {
+      if (preparation?.snapshots?.has(index)) {
         const expression = this.hoistSuspendingPart(scope, part, before, type);
         return this.holdSuspendPart({ kind: 'spreadSnapshot', row: part.row, expression }, before, type);
       }
