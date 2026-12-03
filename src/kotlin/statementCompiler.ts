@@ -1841,7 +1841,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
     expression: Extract<Expression, { kind: 'try' }>,
     compile: (scope: Scope, block: Block, inFinally: boolean) => T
   ): { body: T; catches: (CatchBinding & { value: T })[]; final: T | undefined } {
-    const exits = expression.finally ? context.loops.flatMap(({ breaks, continues }) => [breaks, continues]) : [];
+    const exits = expression.finally
+      ? [...context.loops.flatMap(({ breaks, continues }) => [breaks, continues]), ...this.inlineLambdaExits(context)]
+      : [];
     const returns = (context.isLambda ? context.returnTarget : context)?.constructorReturns;
     const exitStarts = exits.map((flows) => flows.length);
     const returnStart = returns?.length ?? 0;
@@ -1870,13 +1872,22 @@ export abstract class StatementCompiler extends OperatorCompiler {
           before,
           [...bodyThrows, ...catchThrows],
           {
-            loops: exits.map((flows, index) => ({ exits: flows, pending: flows.splice(exitStarts[index]) })),
+            jumps: exits.map((flows, index) => ({ exits: flows, pending: flows.splice(exitStarts[index]) })),
             returns: returns && { exits: returns, pending: returns.splice(returnStart) },
           },
           () => compile(scope, block, true)
         )
       : undefined;
     return { body, catches, final };
+  }
+
+  private inlineLambdaExits(context: FunctionContext): Flow[][] {
+    const exits: Flow[][] = [];
+    for (let each: FunctionContext | undefined = context; each?.isLambda; each = each.parent) {
+      if (each.invokesExactlyOnce && each.lambdaResult) exits.push(each.lambdaResult.exits);
+      if (!each.inlineLambda) break;
+    }
+    return exits;
   }
 
   private compileTryBlock<T>(context: FunctionContext, thrown: Flow[], compile: () => T): T {
@@ -1912,19 +1923,19 @@ export abstract class StatementCompiler extends OperatorCompiler {
     block: Block,
     beforeTry: Flow,
     throws: Flow[],
-    { loops, returns }: { loops: PendingFinallyExit[]; returns: PendingFinallyExit | undefined },
+    { jumps, returns }: { jumps: PendingFinallyExit[]; returns: PendingFinallyExit | undefined },
     compile: () => T
   ): T {
     const afterTry = this.flow;
-    const pending = returns ? [...loops, returns] : loops;
+    const pending = returns ? [...jumps, returns] : jumps;
     this.flow = Flow.merge([afterTry, ...throws, ...pending.flatMap((exit) => exit.pending)]);
     keepAssignedBefore(this.flow, beforeTry);
     const atEntry = new Map(this.flow.narrowed);
-    const exitStarts = loops.map(({ exits }) => exits.length);
+    const exitStarts = jumps.map(({ exits }) => exits.length);
     const returnStart = returns?.exits.length ?? 0;
     const result = compile();
     const afterFinally = this.flow;
-    const finallyJumps = loops.flatMap(({ exits }, index) => exits.slice(exitStarts[index]));
+    const finallyJumps = jumps.flatMap(({ exits }, index) => exits.slice(exitStarts[index]));
     applyFinallyJumpFields(finallyJumps, beforeTry, afterTry);
     if (returns) {
       const incomingReturns = Flow.merge([afterTry, ...returns.pending]);

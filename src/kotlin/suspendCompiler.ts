@@ -213,6 +213,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       hint: lambdaResultHint(expectedReturn),
       returnsUnit,
       returned: [],
+      exits: [],
     };
     let compiledBody: ReturnType<SuspendCompiler['compileSuspendLambdaBody']>;
     try {

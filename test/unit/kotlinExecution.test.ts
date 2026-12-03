@@ -29,6 +29,28 @@ test('retains explicit and implicit call labels for parenthesized Kotlin lambda 
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'start\nexplicit\n2\nafter\n' });
 });
 
+test('checks assignment across labeled returns from Kotlin exactly-once lambdas', () => {
+  const source = `fun verify(skip: Boolean) {
+    val value: Int
+    run {
+        if (skip) return@run
+        value = 3
+    }
+    println(value)
+}
+fun main() { verify(true) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  const reassign = source
+    .replace('if (skip) return@run\n        value = 3', 'if (skip) { value = 1; return@run }')
+    .replace('println(value)', 'value = 2');
+  expect(executeProgram('kotlin', reassign)).toMatchObject({ kind: 'compileError' });
+  const finalized = source.replace(
+    'if (skip) return@run\n        value = 3',
+    'try { if (skip) return@run } finally { value = 3 }'
+  );
+  expect(executeProgram('kotlin', finalized)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
 test('resolves inline suspend callbacks after captured immutable variables are initialized', () => {
   const source = `suspend fun main() {
     val x: Int

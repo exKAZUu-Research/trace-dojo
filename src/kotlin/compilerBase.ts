@@ -204,7 +204,13 @@ export class FunctionContext {
   tailrec: { symbol: FunctionSymbol; calls: ReadonlySet<Expression> } | undefined;
   /** For a lambda, what its `return@label` must give and has given, which its result type joins. */
   lambdaResult:
-    | { expected: KType | undefined; hint: KType | undefined; returnsUnit: boolean; returned: Compiled[] }
+    | {
+        expected: KType | undefined;
+        hint: KType | undefined;
+        returnsUnit: boolean;
+        returned: Compiled[];
+        exits: Flow[];
+      }
     | undefined;
   /** A discarded probe may retain open types until the enclosing argument reveals their positions. */
   allowOpenCallTypes: boolean;

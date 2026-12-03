@@ -2565,6 +2565,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
       result.returned.push({ type: this.unitType, repr: 'ref', eval: returnUnit });
     }
     const frameOf = this.frameAccess(context, target);
+    if (target.invokesExactlyOnce && (!context.isProbe || target.isProbe) && !this.flow.isDead)
+      result.exits.push(this.flow.copy());
     this.flow.isDead = true;
     return {
       type: NOTHING,
@@ -2657,6 +2659,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       hint: lambdaResultHint(expectedReturn),
       returnsUnit,
       returned: [],
+      exits: [],
     };
     const bodyBlock: Block = {
       row: lambda.row,
@@ -2837,8 +2840,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   /** Exactly-once lambdas guarantee assignments, while Kotlin drops their smart casts. */
   protected finishLambdaFlow(context: FunctionContext, outerFlow: Flow): void {
-    if (context.invokesExactlyOnce) this.flow.replaceNarrowing(outerFlow);
-    else this.flow = outerFlow;
+    if (context.invokesExactlyOnce) {
+      const exits = context.lambdaResult?.exits;
+      if (exits?.length) this.flow = Flow.merge([this.flow, ...exits]);
+      this.flow.replaceNarrowing(outerFlow);
+    } else this.flow = outerFlow;
     for (const variable of context.inlineWrites) this.flow.forget(keyOf(variable));
   }
 
