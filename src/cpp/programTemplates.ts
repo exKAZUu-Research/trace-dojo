@@ -434,9 +434,13 @@ export class Deduction {
       if (pattern.isRvalue && pattern.to.kind === 'parameter' && !pattern.to.isConst)
         return this.bind(
           pattern.to.name,
-          // An xvalue keeps its cv-qualifiers (`std::move` of a const object deduces `const T`); a prvalue of a
-          // non-class type has none.
-          arg.isLvalue && !arg.isXvalue ? referenceTo(type) : arg.isXvalue ? type : unqualified(type)
+          // An xvalue or a class prvalue keeps its cv-qualifiers (`std::move` of a const object, a function returning
+          // `const Foo`, deduce `const T`); a prvalue of a non-class type has none (C++20 [expr.type]p2).
+          arg.isLvalue && !arg.isXvalue
+            ? referenceTo(type)
+            : arg.isXvalue || type.kind === 'class'
+              ? type
+              : unqualified(type)
         );
       return this.match(pattern.to, type);
     }

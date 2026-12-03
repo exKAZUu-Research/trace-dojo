@@ -984,6 +984,17 @@ int main() { run(); }`;
   });
 });
 
+test('reports a class template used before its definition as unsupported', () => {
+  const program = `template <class T> class Box;
+Box<int>* p = nullptr;
+template <class T> class Box { public: T v; };
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

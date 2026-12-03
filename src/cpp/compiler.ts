@@ -3277,6 +3277,9 @@ export class Compiler extends CoroutineCompiler {
       info.instances.set(key, type);
       return type;
     }
+    // An instance named before the template's definition would have to be completed by that definition later.
+    if (info.kind === 'class' && !(info.node && fieldOf(info.node, 'body')) && info.specializations.length === 0)
+      return this.unsupported(row, `定義より前で使うクラステンプレート ${info.name}`);
     return this.defineClassInstance(info, bindings, key, row);
   }
 

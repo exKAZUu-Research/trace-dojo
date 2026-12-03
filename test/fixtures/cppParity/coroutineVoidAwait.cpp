@@ -35,7 +35,14 @@ Gen<int> commaAwait() {
   co_yield k;
 }
 Gen<int> returnAwait() { co_return co_await VoidA{}; }
+struct Shown {
+  int v;
+};
+int showRef(const Shown& s, int k) { return s.v + k; }
+Gen<int> referenceTemporary() { co_yield showRef(Shown{7}, co_await gv(1)); }
 int main() {
+  auto ref = referenceTemporary();
+  std::cout << ref.next() << "\n";
   auto c = commaAwait();
   c.next();
   auto r = returnAwait();

@@ -98,13 +98,17 @@ struct CopyOnly {
   CopyOnly(CopyOnly&&) = delete;
   CopyOnly& operator=(CopyOnly&&) = delete;
 };
+struct Marker {};
+const Marker makeMarker() { return Marker{}; }
+const int makeNumber() { return 2; }
 template <class T>
 bool forwardsConst(T&&) {
   return std::is_const_v<std::remove_reference_t<T>>;
 }
 int main() {
   const int fixed = 1;
-  std::cout << forwardsConst(std::move(fixed)) << forwardsConst(fixed) << "\n";
+  std::cout << forwardsConst(std::move(fixed)) << forwardsConst(fixed) << forwardsConst(makeMarker())
+            << forwardsConst(makeNumber()) << "\n";
   Buffer a("a", 3);
   Buffer b = a;
   Buffer c = std::move(a);

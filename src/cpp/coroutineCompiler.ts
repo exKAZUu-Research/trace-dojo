@@ -790,16 +790,26 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     const last = operands.findLastIndex((child) => isCoroutineCode(child));
     const replacements = new Map<Syntax, Syntax>();
     const reads: { index: number; at: number }[] = [];
+    const temporaries: number[] = [];
     for (const [index, operand] of operands.entries()) {
       if (index > last) break;
       const lowered = this.lowerExpression(pieces, operand);
-      const first = index < last ? this.evaluatedFirst(pieces, lowered) : lowered;
+      if (index < last && this.isProgramTemporary(lowered)) temporaries.push(index);
+      const first = index < last ? this.evaluatedFirst(pieces, lowered, true) : lowered;
       replacements.set(operand, first);
       if (index < last && (this.readsScalar(first) || this.isClassLvalue(first))) {
         // An lvalue argument passed by reference keeps designating its object; any other value is read now.
         if (this.compileExpression(first).isLvalue) reads.push({ index, at: pieces.length });
         else replacements.set(operand, this.capturedValue(pieces, first, pieces.length));
       }
+    }
+    if (temporaries.length > 0) {
+      // A temporary bound to a reference parameter is the hidden object itself; a by-value one would be moved from it.
+      const byValue = this.passesByValue(
+        callee,
+        operands.map((operand) => replacements.get(operand) ?? operand)
+      );
+      if (temporaries.some((index) => byValue(index) !== false)) return this.rejectProgramTemporary(args.row);
     }
     if (reads.length > 0) {
       const lowered = operands.map((operand) => replacements.get(operand) ?? operand);
@@ -891,19 +901,26 @@ export abstract class CoroutineCompiler extends StatementCompiler {
    * An operand evaluated before an operand that awaits, into a hidden variable unless pure; a pure operator expression
    * on an object calls its operator function, whose result is evaluated first too.
    */
-  private evaluatedFirst(pieces: Resumable[], operand: Syntax): Syntax {
+  private evaluatedFirst(pieces: Resumable[], operand: Syntax, bindsTemporary = false): Syntax {
     if (isPure(operand) && !this.isClassPrvalue(operand)) return operand;
     if (operand.type === 'initializer_list') return this.unsupported(operand.row, 'co_await の前の {...}');
-    // Its parameter or operand would be initialized from the object directly, which a hidden variable cannot give; a
-    // library object's extra move is unobservable, a program object's is not.
-    const type = this.isClassPrvalue(operand)
-      ? this.unevaluated(() => this.compileExpression(operand)).type
-      : undefined;
-    if (type?.kind === 'class' && !type.cls.library && !type.cls.isLibrarySource)
-      return this.unsupported(operand.row, 'co_await の前の引数やオペランドで、クラスの一時オブジェクトを作ること');
+    // A by-value parameter or operand would be initialized from the object directly, which a hidden variable cannot
+    // give; a reference binds the hidden object itself (`bindsTemporary`).
+    if (!bindsTemporary && this.isProgramTemporary(operand)) return this.rejectProgramTemporary(operand.row);
     const name = this.hiddenName('operand');
     pieces.push(this.retainingPiece(`auto&& ${name} = ${HIDDEN_PREFIX}value;`, { value: operand }));
     return this.forwarded(name, operand.row);
+  }
+
+  /** Whether an operand makes a temporary of a program class, whose extra move is observable (a library one's is not). */
+  private isProgramTemporary(operand: Syntax): boolean {
+    if (!this.isClassPrvalue(operand)) return false;
+    const { type } = this.unevaluated(() => this.compileExpression(operand));
+    return type.kind === 'class' && !type.cls.library && !type.cls.isLibrarySource;
+  }
+
+  private rejectProgramTemporary(row: number): never {
+    return this.unsupported(row, 'co_await の前の値渡しの引数やオペランドで、クラスの一時オブジェクトを作ること');
   }
 
   protected override convertArguments(resolved: Resolved, args: Expr[]): Expr[] {

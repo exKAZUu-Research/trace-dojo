@@ -1062,7 +1062,9 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       });
     };
     const isReference = fn.ret.kind === 'reference';
-    const type = nonReference(fn.ret);
+    // A prvalue of a non-class type has no cv-qualifiers, whatever the return type writes (C++20 [expr.type]p2).
+    const type =
+      isReference || fn.ret.kind === 'class' || fn.ret.kind === 'array' ? nonReference(fn.ret) : unqualified(fn.ret);
     const expr: Expr = {
       type,
       isLvalue: isReference,
