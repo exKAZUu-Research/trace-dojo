@@ -2700,6 +2700,25 @@ test('keeps a private Kotlin nested type alias inside its declaring class', () =
   expect(executeProgram('kotlin', denied)).toMatchObject({ kind: 'compileError' });
 });
 
+test('calls matching Kotlin local functions even when their names also denote nonconstructible types', () => {
+  const source = `interface Task
+abstract class Job
+enum class Token { NONE }
+fun main() {
+    fun Task() = 42
+    fun Job() = 43
+    fun Token() = 44
+    println(Task())
+    println(Job())
+    println(Token())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n43\n44\n' });
+  expect(executeProgram('kotlin', source.replace('    fun Task() = 42\n', ''))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('インターフェース') })],
+  });
+});
+
 test('calls qualified constructors of Kotlin nested type aliases', () => {
   const source = `data class Label(val text: String)
 data class Item<T>(val key: T)

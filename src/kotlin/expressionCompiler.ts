@@ -1372,16 +1372,20 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const candidates = this.plainFunctionCandidates(functions);
       return candidates.length > 0 ? [{ candidates, receiver: undefined }] : [];
     });
-    const topLevels =
-      this.withConstructors(
-        scope,
-        name,
-        binding,
-        alias,
-        outer,
-        receiverLevels.length + packageLevels.length === 0,
-        row
-      ) ?? packageLevels;
+    const { levels: topLevels, error: constructionError } = this.resolveConstructorLevels(
+      () =>
+        this.withConstructors(
+          scope,
+          name,
+          binding,
+          alias,
+          outer,
+          receiverLevels.length + packageLevels.length === 0,
+          row
+        ),
+      packageLevels,
+      localLevels.length > 0
+    );
     const levels = [
       ...localLevels,
       ...receiverLevels,
@@ -1394,7 +1398,31 @@ export abstract class ExpressionCompiler extends CallCompiler {
         this.error(row, `内部クラス ${cls.name} は、${cls.outer?.name} のインスタンスから作ってください。`);
       return this.compileUnresolvedCall(scope, context, name, { args, typeArgs }, variable !== undefined, row);
     }
-    return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name, local);
+    return this.resolveInLevels(
+      scope,
+      context,
+      levels,
+      args,
+      hasTrailingLambda,
+      typeArgs,
+      expected,
+      row,
+      name,
+      local ?? constructionError
+    );
+  }
+
+  private resolveConstructorLevels(
+    resolve: () => CallLevel[] | undefined,
+    fallback: CallLevel[],
+    deferError: boolean
+  ): { levels: CallLevel[]; error?: CompileError } {
+    try {
+      return { levels: resolve() ?? fallback };
+    } catch (error) {
+      if (!(error instanceof CompileError) || !deferError) throw error;
+      return { levels: fallback, error };
+    }
   }
 
   protected aliasConstructors(alias: TypeAliasSymbol | undefined, candidates: Candidate[], row: number): Candidate[] {
