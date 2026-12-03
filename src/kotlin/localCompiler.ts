@@ -86,13 +86,11 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const target = this.referenceTarget(referenceScope, context, expression);
     const reflective = this.reflectiveFunctionSignature(expected);
     const expectedFunction = this.expectedFunctionType(expected, reflective !== undefined);
-    const functionValue = this.functionValueInvokeType(target, name);
-    if (functionValue)
-      return this.compileFunctionValueReference(referenceScope, context, target, row, {
-        type: functionValue,
-        expected: expectedFunction,
-        reflective: reflective !== undefined,
-      });
+    const invokeReference = this.compileFunctionValueReference(referenceScope, context, target, expression, {
+      expected: expectedFunction,
+      reflective: reflective !== undefined,
+    });
+    if (invokeReference) return invokeReference;
     if (expectedFunction && this.referenceFunctions(referenceScope, target, name, row).length > 0)
       return this.compileTypedFunctionReference(
         referenceScope,
@@ -169,19 +167,17 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     );
   }
 
-  private functionValueInvokeType(target: ReferenceTarget, name: string): FunctionType | undefined {
-    if (name !== 'invoke' || target.kind === 'free') return undefined;
-    const type = resolved(target.kind === 'bound' ? target.receiver.type : target.type);
-    return type.kind === 'function' && !type.nullable ? type : undefined;
-  }
-
+  // code-gauge-allow functionCognitiveComplexity -- The intrinsic signature and its adaptations determine both applicability and the reference object.
   private compileFunctionValueReference(
     scope: Scope,
     context: FunctionContext,
     target: ReferenceTarget,
-    row: number,
-    { type, expected, reflective }: { type: FunctionType; expected: FunctionType | undefined; reflective: boolean }
-  ): Compiled {
+    { name, row }: Extract<Expression, { kind: 'reference' }>,
+    { expected, reflective }: { expected: FunctionType | undefined; reflective: boolean }
+  ): Compiled | undefined {
+    if (name !== 'invoke' || target.kind === 'free') return undefined;
+    const type = resolved(target.kind === 'bound' ? target.receiver.type : target.type);
+    if (type.kind !== 'function' || type.nullable) return undefined;
     const inputs = type.receiver ? [type.receiver, ...type.params] : type.params;
     const params = target.kind === 'unbound' ? [target.type, ...inputs] : inputs;
     const coercesToUnit =
@@ -197,10 +193,11 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       isSuspend: adaptsToSuspend || type.isSuspend || undefined,
       nullable: false,
     };
+    if (expected && !this.fitsFunctionValueReference(signature, expected)) return undefined;
     const callable = this.compileLambda(
       scope,
       context,
-      referenceLambda(target, 'invoke', params.length, row, false),
+      referenceLambda(target, undefined, params.length, row, false),
       signature,
       false,
       false,
@@ -218,6 +215,16 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       reference ?? callable,
       this.functionInvokeDeclaration,
       adaptation
+    );
+  }
+
+  private fitsFunctionValueReference(signature: FunctionType, expected: FunctionType): boolean {
+    const expectedParams = expected.receiver ? [expected.receiver, ...expected.params] : expected.params;
+    return (
+      (signature.isSuspend ?? false) === (expected.isSuspend ?? false) &&
+      expectedParams.length === signature.params.length &&
+      expectedParams.every((param, index) => hasOpenVariables(param) || isSubtype(param, signature.params[index])) &&
+      (hasOpenVariables(expected.returnType) || isSubtype(signature.returnType, expected.returnType))
     );
   }
 
@@ -1305,7 +1312,7 @@ function parameterName(index: number): string {
 // code-gauge-allow functionParameterCount -- The receiver, argument and return types, and call body are independently needed to construct the adapter.
 function referenceLambda(
   target: ReferenceTarget,
-  name: string,
+  name: string | undefined,
   arity: number,
   row: number,
   isProperty: boolean,
@@ -1316,9 +1323,10 @@ function referenceLambda(
   const argument = (parameter: string): Expression => ({ kind: 'name', row, name: parameter });
   const receiverName = target.kind === 'unbound' ? names[0] : target.kind === 'bound' ? BOUND_RECEIVER : undefined;
   const values = target.kind === 'unbound' ? names.slice(1) : names;
-  const callee: Expression = receiverName
-    ? { kind: 'member', row, receiver: argument(receiverName), name, isSafe: false }
-    : { kind: 'name', row, name };
+  const callee: Expression =
+    receiverName && name !== undefined
+      ? { kind: 'member', row, receiver: argument(receiverName), name, isSafe: false }
+      : argument(receiverName ?? (name as string));
   const body: Expression = isProperty
     ? callee
     : {

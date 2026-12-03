@@ -13542,6 +13542,9 @@ fun main() {
 
 test('binds invoke references to ordinary and suspending Kotlin function values', () => {
   const source = `import kotlin.reflect.KFunction1
+operator fun ((Int) -> Int).invoke(text: String): Int = this(text.toInt()) + 10
+operator fun ((Int) -> Int).invoke(): Int = this(2) + 20
+operator fun ((Int) -> Int).invoke(n: Int): String = "extension" + n
 suspend fun main() {
     val inc: (Int) -> Int = { it + 1 }
     val ref = inc::invoke
@@ -13549,6 +13552,13 @@ suspend fun main() {
     println(listOf(1, 2).map(inc::invoke))
     val typed: KFunction1<Int, Int> = inc::invoke
     println(typed == ref)
+    val stringInput: (String) -> Int = inc::invoke
+    val noInput: () -> Int = inc::invoke
+    val stringResult: (Int) -> String = inc::invoke
+    println(stringInput("4"))
+    println(noInput())
+    println(stringResult(4))
+    println(listOf("4").map(inc::invoke))
     val other: (Int) -> Int = { it + 1 }
     println(other::invoke == ref)
     val extension: String.(Int) -> String = { repeat(it) }
@@ -13560,7 +13570,7 @@ suspend fun main() {
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '5\n[2, 3]\ntrue\nfalse\naaa\n7\n',
+    stdout: '5\n[2, 3]\ntrue\n15\n23\nextension4\n[15]\nfalse\naaa\n7\n',
   });
 });
 
