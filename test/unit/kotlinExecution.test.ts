@@ -14415,6 +14415,27 @@ suspend fun main() {
   });
 });
 
+test('finishes Kotlin operators and getters before later suspending arguments', () => {
+  const source = `class Score {
+    operator fun plus(points: Int): Int { println("add"); return points }
+}
+class Box {
+    val points: Int get() { println("get"); return 1 }
+}
+suspend fun first(): Int { println("first"); return 1 }
+suspend fun box(): Box { println("box"); return Box() }
+suspend fun second(): Int { println("second"); return 2 }
+fun show(a: Int, b: Int) { println(a + b) }
+suspend fun main() {
+    show(Score() + first(), second())
+    show(box().points, second())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'first\nadd\nsecond\n3\nbox\nget\nsecond\n3\n',
+  });
+});
+
 test('infers Kotlin index arguments before suspending reads', () => {
   const source = `class Store {
     operator fun get(key: List<Int>, position: Long): Int { println("get " + position); return 42 }

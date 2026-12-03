@@ -1162,9 +1162,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.holdSuspendPart({ kind: 'spreadSnapshot', row: part.row, expression }, before, type);
       }
       const prepared =
-        index < last && !this.mayYield(scope, part)
-          ? this.holdEarlyPart(scope, part, holdIfRead, type)
-          : this.hoistSuspendingPart(scope, part, before, type);
+        index === last
+          ? this.hoistSuspendingPart(scope, part, before, type)
+          : this.mayYield(scope, part)
+            ? this.holdSuspendPart(part, before, type)
+            : this.holdEarlyPart(scope, part, holdIfRead, type);
       if (index === 0) preparation?.afterReceiver?.();
       return prepared;
     });
