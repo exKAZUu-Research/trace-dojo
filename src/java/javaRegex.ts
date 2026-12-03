@@ -723,7 +723,8 @@ class Translator {
     const isNegated = this.pattern[this.index] === '^';
     this.searchCodePoints ||= isNegated;
     if (isNegated) this.index++;
-    const operands: ClassSet[][] = [[]];
+    this.skipIgnoredComments();
+    const operands: ClassSet[][] = [this.pattern[this.index] === ']' ? [this.classItem()] : []];
     for (;;) {
       this.skipIgnoredComments();
       const char = this.pattern[this.index];

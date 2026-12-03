@@ -11319,6 +11319,19 @@ test('matches Unicode POSIX aliases and complements in Kotlin regexes', () => {
   });
 });
 
+test('treats an initial closing bracket as a member of a Kotlin regex class', () => {
+  const source = `fun main() {
+    val text = "x)]}a"
+    for (pattern in listOf("[])}]", "[^])}]", "(?x)[^ ] ) }]", "[]-a]")) {
+        println(Regex(pattern).findAll(text).map { it.value }.toList())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[), ], }]\n[x, a]\n[x, a]\n[], a]\n',
+  });
+});
+
 test('keeps Unicode script membership exact inside case-insensitive Kotlin regex classes', () => {
   const source = String.raw`fun main() {
     val letters = listOf("µ", "μ", "Μ", "\u0345", "Ι", "a")
