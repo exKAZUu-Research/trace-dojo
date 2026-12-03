@@ -1,7 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { clauseIndentationMessage } from './indentation';
-import { fail } from './scopes';
+import { fail, GrammarError } from './scopes';
 import { lookupName } from './unicodeDatabase';
 
 export function rowOf(node: Node): number {
@@ -137,10 +137,11 @@ function decodeNamedEscape(text: string, start: number, row: number): [string, n
   const name = text.slice(start + 2, end);
   if (text[start + 1] !== '{' || end === -1 || name === '') {
     // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun's transpiler escapes non-ASCII characters in a raw template.
-    fail(row, '文字列の中の \\N の後には、{文字の名前} を書いてください。');
+    GrammarError.at(row, '文字列の中の \\N の後には、{文字の名前} を書いてください。');
   }
   const point = lookupName(name, false);
-  if (typeof point !== 'number') fail(row, `文字列の中の \\N{${name}} は、Unicode の文字の名前ではありません。`);
+  if (typeof point !== 'number')
+    GrammarError.at(row, `文字列の中の \\N{${name}} は、Unicode の文字の名前ではありません。`);
   return [String.fromCodePoint(point), end + 1];
 }
 
@@ -148,10 +149,10 @@ function decodeHexEscape(text: string, start: number, hexLength: number, row: nu
   const next = text[start];
   const digits = text.slice(start + 1, start + 1 + hexLength);
   if (!new RegExp(`^[0-9a-fA-F]{${hexLength}}$`).test(digits)) {
-    fail(row, `文字列の中の \\${next} の後には、16進数を${hexLength}桁書いてください。`);
+    GrammarError.at(row, `文字列の中の \\${next} の後には、16進数を${hexLength}桁書いてください。`);
   }
   const codePoint = Number.parseInt(digits, 16);
-  if (codePoint > 0x10_ff_ff) fail(row, `文字列の中の \\${next}${digits} は、文字の範囲を超えています。`);
+  if (codePoint > 0x10_ff_ff) GrammarError.at(row, `文字列の中の \\${next}${digits} は、文字の範囲を超えています。`);
   return String.fromCodePoint(codePoint);
 }
 
@@ -169,7 +170,7 @@ export function decodeBytesEscapes(text: string, row: number, isRaw: boolean): U
       const digits = text.slice(index + 2, index + 4);
       if (!/^[0-9a-fA-F]{2}$/.test(digits)) {
         // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun's transpiler escapes non-ASCII characters in a raw template.
-        fail(row, 'bytes の中の \\x の後には、16進数を2桁書いてください。');
+        GrammarError.at(row, 'bytes の中の \\x の後には、16進数を2桁書いてください。');
       }
       bytes.push(Number.parseInt(digits, 16));
       index += 4;

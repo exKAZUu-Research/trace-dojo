@@ -16,6 +16,7 @@ import { numberSyntaxError } from './numberLiterals';
 import { parameterSyntaxError } from './parameterSyntax';
 import { ProgramConverter } from './programConverter';
 import { currentRuntime, runningProgram } from './runtimeContext';
+import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
@@ -74,15 +75,16 @@ function parseModule(
   const source = library ? original : normalizeIdentifiers(original);
   const { lines, limitError } = library ? { lines: [], limitError: undefined } : logicalLines(source);
   const indentationError = library ? undefined : findIndentationError(source, lines, limitError);
+  const prefixErrors = (text: string): SourceDiagnostic[] => syntaxErrorsOf(text, futureFeatures);
   if (indentationError) {
-    const first = findFirstSyntaxError(source, lines, syntaxErrorsOf, indentationError);
+    const first = findFirstSyntaxError(source, lines, prefixErrors, indentationError);
     throw new CompileError(first ?? [indentationError.diagnostic]);
   }
   try {
     return parseSourceModule(source, trace, { library, namesInLocals, futureFeatures, allowsTopLevelAwait, optimize });
   } catch (error) {
     if (!library && error instanceof CompileError) {
-      const first = findFirstSyntaxError(source, lines, syntaxErrorsOf);
+      const first = findFirstSyntaxError(source, lines, prefixErrors);
       if (first) throw new CompileError(first);
     }
     // CPython parses up to thousands of nested levels, which converting and checking here recurse through.
@@ -218,7 +220,7 @@ function normalizeIdentifiers(source: string): string {
   }
 }
 
-function syntaxErrorsOf(text: string): SourceDiagnostic[] {
+function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
     const errors = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
     let first: { node: Node; message: string } | undefined;
@@ -231,6 +233,15 @@ function syntaxErrorsOf(text: string): SourceDiagnostic[] {
     ])) {
       const problem = grammarSyntaxError(node);
       if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
+    }
+    if (errors.length === 0) {
+      try {
+        new ProgramConverter(text, undefined, false, false, futureFeatures).convert(root);
+      } catch (error) {
+        if (error instanceof GrammarError && (!first || error.diagnostics[0].row <= first.node.startPosition.row))
+          return error.diagnostics;
+        if (!(error instanceof CompileError) && !isHostStackOverflow(error)) throw error;
+      }
     }
     if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
       return [{ row: first.node.startPosition.row, message: first.message }];
