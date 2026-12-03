@@ -708,8 +708,13 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   convert(expr: Expr, to: Type, row: number, what = '値'): Expr {
     const target = nonReference(to);
     if (target.kind === 'function') return this.unsupported(row, '関数への参照');
-    // A function's name converts to a pointer to it, or to a class whose constructor takes one (`std::function`).
-    if (expr.functions && !(target.kind === 'pointer' && target.to.kind === 'function') && target.kind !== 'class')
+    // A function's name converts to a pointer to it, or to a class whose constructor takes one (`std::function`), and
+    // `&C::f` to a pointer to a member.
+    const convertsName =
+      (target.kind === 'pointer' && target.to.kind === 'function') ||
+      target.kind === 'class' ||
+      (target.kind === 'memberPointer' && expr.functions?.isMemberAddress === true);
+    if (expr.functions && !convertsName)
       this.error(row, `関数 ${expr.functions.name} の後に (...) を書いて呼び出してください。`);
     if (expr.type.kind === 'void' && !expr.braced && !expr.functions)
       this.error(row, '値を返さない関数（void）の結果は使えません。');

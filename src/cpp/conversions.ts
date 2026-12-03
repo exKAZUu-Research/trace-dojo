@@ -21,8 +21,8 @@ import {
   type Type,
   unqualified,
 } from './types';
-import type { MemberPointer, Ptr } from './values';
-import { FunctionRef, NULL_MEMBER, NULL_PTR } from './values';
+import type { Ptr } from './values';
+import { FunctionRef, MemberPointer, NULL_MEMBER, NULL_PTR } from './values';
 
 /** The ranks of implicit conversion sequences, better first. */
 export const enum Rank {
@@ -214,6 +214,8 @@ function functionNameConversion(
 ): ConversionSequence | undefined {
   if (to.kind === 'function') return sequence(Rank.Exact, (e) => e);
   if (to.kind === 'pointer' && to.to.kind === 'function') return functionPointer(host, expr, to, to.to);
+  if (to.kind === 'memberPointer')
+    return expr.functions?.isMemberAddress ? memberFunctionPointer(host, expr, to) : undefined;
   // A const or rvalue reference binds the pointer or the object the name converts to as a temporary, as a forwarding
   // reference's deduction gives.
   const referenced = to.kind === 'reference' && (to.isRvalue || isConstType(to.to)) ? unqualified(to.to) : undefined;
@@ -236,6 +238,46 @@ export function functionTypeOf(fn: FunctionInfo): Type {
     params: fn.params.map((param) => unqualified(param.type)),
     ...(fn.isVariadic ? { isVariadic: true } : {}),
   };
+}
+
+/** The type a pointer to a member function designates: the function's type, `const` for a const member function. */
+export function memberFunctionType(fn: FunctionInfo): Type {
+  return {
+    ...(functionTypeOf(fn) as Extract<Type, { kind: 'function' }>),
+    ...(fn.isConst ? { isConstMember: true } : {}),
+  };
+}
+
+/**
+ * `&C::f` of overloaded member functions converted to a pointer to the member function whose type is the target's
+ * (C++20 [over.over]).
+ */
+function memberFunctionPointer(
+  host: ConversionHost,
+  expr: Expr,
+  to: Extract<Type, { kind: 'memberPointer' }>
+): ConversionSequence | undefined {
+  const fn = expr.functions?.candidates.find(
+    (candidate) => !candidate.templatePattern && sameType(memberFunctionType(candidate), to.to, false)
+  );
+  if (!fn) return undefined;
+  const value = new MemberPointer(undefined, fn);
+  const member: Expr = {
+    type: { kind: 'memberPointer', cls: fn.owner as ClassInfo, to: memberFunctionType(fn) },
+    isLvalue: false,
+    row: expr.row,
+    run: () => value,
+  };
+  const conversion = memberPointerConversion(host, member, to);
+  return (
+    conversion && {
+      ...conversion,
+      apply: (e) => {
+        host.useFunction(fn, e.row);
+        return conversion.apply({ ...member, row: e.row });
+      },
+    }
+  );
 }
 
 /**

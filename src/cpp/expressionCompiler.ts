@@ -15,6 +15,7 @@ import {
   decayedFunction,
   functionTypeOf,
   implicitConversion,
+  memberFunctionType,
   Rank,
   scalarValue,
   sequence,
@@ -1783,18 +1784,13 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const members = entity.functions.filter((fn) => fn.owner && !fn.isStatic && !fn.isConstructor);
     if (members.length === 0) return undefined;
     const [fn, ...others] = members;
-    if (others.length > 0)
-      return this.error(row, `${node.text} はオーバーロードされているので、どれを指すのか決まりません。`);
+    if (others.length > 0) {
+      const functions = { name: node.text, candidates: members, isMemberAddress: true };
+      return { type: { kind: 'void' }, isLvalue: false, row, run: () => new FunctionRef(members), functions };
+    }
     this.checkDefined(fn, row);
     const value = new MemberPointer(undefined, fn);
-    const type: Type = {
-      kind: 'memberPointer',
-      cls: fn.owner as ClassInfo,
-      to: {
-        ...(functionTypeOf(fn) as Extract<Type, { kind: 'function' }>),
-        ...(fn.isConst ? { isConstMember: true } : {}),
-      },
-    };
+    const type: Type = { kind: 'memberPointer', cls: fn.owner as ClassInfo, to: memberFunctionType(fn) };
     return { type, isLvalue: false, row, run: () => value };
   }
 

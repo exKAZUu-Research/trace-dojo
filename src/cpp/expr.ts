@@ -107,6 +107,8 @@ export interface FunctionCandidates {
   /** Whether the call must not dispatch virtually, as a qualified call does. */
   isQualified?: boolean;
   templateArgs?: Type[];
+  /** Whether the name is `&C::f`, which converts to a pointer to one of its member functions. */
+  isMemberAddress?: boolean;
 }
 
 export function constantExpr(type: Type, value: number | bigint, row: number): Expr {
