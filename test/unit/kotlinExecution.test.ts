@@ -64,6 +64,26 @@ suspend fun main() { println(C("ok").get()) }`;
   }
 });
 
+test('requires a declared result type for direct Kotlin suspend expression-body returns', () => {
+  const source = `suspend fun value() = 3
+suspend fun result() = if (true) return value() else 2
+suspend fun main() { println(result()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('return value()', 'return 3'))).toMatchObject({
+    kind: 'compileError',
+  });
+  const declared = source.replace('result() =', 'result(): Int =');
+  expect(executeProgram('kotlin', declared.replace('return value()', 'return@result value()'))).toMatchObject({
+    kind: 'executed',
+    stdout: '3\n',
+  });
+  expect(executeProgram('kotlin', declared.replace('value() = 3', 'value() = "wrong"'))).toMatchObject({
+    kind: 'compileError',
+  });
+  const labeled = source.replace('if (true) return value() else 2', 'run { return@run value() }');
+  expect(executeProgram('kotlin', labeled)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
 test('requires an explicit result type for recursive local Kotlin suspend functions', () => {
   const source = `suspend fun main() {
     suspend fun count(n: Int) = if (n == 0) 0 else count(n - 1) + 1

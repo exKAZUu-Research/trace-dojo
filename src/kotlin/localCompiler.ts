@@ -858,7 +858,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     }
     if (isDeclared) context.returnType = returnType;
     const compiled = this.compileExpression(scope, context, body.expression, returnType);
-    const type = returnType && isDeclared ? returnType : this.inferredValueType(compiled);
+    const type = returnType && isDeclared ? returnType : this.inferredResultType(compiled);
     const misfit = context.returnedTypes.find((returned) => !isSubtype(returned, type));
     if (misfit) this.error(body.expression.row, typeMismatchMessage(type, misfit));
     for (const settle of context.inferredReturns) settle('ref');
@@ -867,12 +867,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       body: convertRepr(this.expectType(compiled, type, body.expression.row), reprOf(this.core, type), 'ref'),
       returnType: type,
     };
-  }
-
-  private inferredValueType(compiled: Compiled): KType {
-    const type = resolved(compiled.type);
-    if (compiled.integerLiteral) return this.primitiveType(this.primitiveOf(type) ?? 'Int');
-    return type;
   }
 
   // Local functions.
@@ -977,8 +971,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     scope.functions.set(symbol.name, [...existing, symbol]);
   }
 
-  // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private compileLocalFunctionBody(
     scope: Scope,
     context: FunctionContext,
@@ -1001,21 +993,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const body = decl.body as NonNullable<FunctionDecl['body']>;
     let evaluate: Eval;
     if (body.kind === 'expression') {
-      if (symbol.returnType) {
-        context.returnType = symbol.returnType;
-        context.returnRepr = returnRepr(symbol);
-      }
-      const compiled = this.compileExpression(scope, context, body.expression, symbol.returnType);
-      const returnType = this.functionResultType(symbol, this.inferredValueType(compiled));
-      const misfit = context.returnedTypes.find((type) => !isSubtype(type, returnType));
-      if (misfit) this.error(body.expression.row, typeMismatchMessage(returnType, misfit));
-      for (const settle of context.inferredReturns) settle(returnRepr(symbol));
-      context.returnType = returnType;
-      evaluate = convertRepr(
-        this.expectType(compiled, returnType, body.expression.row),
-        reprOf(this.core, returnType),
-        returnRepr(symbol)
-      );
+      evaluate = this.compileExpressionBody(symbol, body.expression, scope, context);
     } else {
       const returnType = symbol.returnType as KType;
       context.returnType = returnType;

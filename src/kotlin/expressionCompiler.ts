@@ -2416,22 +2416,15 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- each place a return may not leave, and the value it converts, are one rule of Kotlin's.
-  // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
   private compileReturn(
     scope: Scope,
     context: FunctionContext,
     expression: Extract<Expression, { kind: 'return' }>
   ): Compiled {
-    if (expression.label !== undefined) {
-      const labeled = this.labeledReturnTarget(context, expression.label, expression.row);
-      if (labeled.isLambda) return this.compileLambdaReturn(scope, context, labeled, expression);
-      if (labeled !== (context.isLambda ? context.returnTarget : context))
-        this.error(expression.row, `ここでは return@${expression.label} を書けません。`);
-    }
-    const target = context.isLambda ? context.returnTarget : context;
-    if (!target) this.error(expression.row, 'ここでは return を書けません。ラムダ式の値は、最後の式に書いてください。');
-    if (target.forbidsReturn) this.error(expression.row, 'ここでは return を書けません。');
-    if (!context.isLambda) target.hasDirectReturn = true;
+    const labeled =
+      expression.label === undefined ? undefined : this.labeledReturnTarget(context, expression.label, expression.row);
+    if (labeled?.isLambda) return this.compileLambdaReturn(scope, context, labeled, expression);
+    const target = this.functionReturnTarget(context, expression, labeled);
     const returnType = target.returnType;
     let evaluate: Eval = returnUnit;
     if (expression.value) {
@@ -2465,8 +2458,21 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
   }
 
+  protected functionReturnTarget(
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'return' }>,
+    labeled: FunctionContext | undefined
+  ): FunctionContext {
+    const target = context.isLambda ? context.returnTarget : context;
+    if (labeled && labeled !== target) this.error(expression.row, `ここでは return@${expression.label} を書けません。`);
+    if (!target) this.error(expression.row, 'ここでは return を書けません。ラムダ式の値は、最後の式に書いてください。');
+    if (target.forbidsReturn) this.error(expression.row, 'ここでは return を書けません。');
+    if (!context.isLambda) target.hasDirectReturn = true;
+    return target;
+  }
+
   /** The lambda or function that `return@label` leaves, which no lambda that is not inlined may stand between. */
-  private labeledReturnTarget(context: FunctionContext, label: string, row: number): FunctionContext {
+  protected labeledReturnTarget(context: FunctionContext, label: string, row: number): FunctionContext {
     for (let current: FunctionContext | undefined = context; current; current = current.parent) {
       if (current.label === label) return current;
       if (!current.isLambda || !current.inlineLambda) break;

@@ -408,7 +408,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     return type.nullable ? { ...approximated, nullable: true } : approximated;
   }
 
-  private inferredResultType(compiled: Compiled): KType {
+  protected inferredResultType(compiled: Compiled): KType {
     const type = resolved(compiled.type);
     if (compiled.integerLiteral) return this.primitiveType(this.primitiveOf(type) ?? 'Int');
     return type;
@@ -496,31 +496,41 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       : (caller, receiver, args, callRow) => caller.runtime.call(info, caller, none, receiver, args, callRow, runs);
   }
 
-  private compileExpressionBody(
+  protected compileExpressionBody(
     symbol: FunctionSymbol,
     expression: Expression,
     scope: Scope,
     context: FunctionContext
   ): Eval {
     // A declared result type also checks the returns inside the body, as `= if (c) return x else 0` has.
-    const declared = symbol.returnType !== undefined;
     if (symbol.returnType) {
       context.returnType = symbol.returnType;
       context.returnRepr = returnRepr(symbol);
     }
     const compiled = this.compileExpression(scope, context, expression, symbol.returnType);
-    const returnType = this.functionResultType(symbol, this.inferredResultType(compiled));
-    // The returns of an inferred body must fit the type its value gives, as a declared one checks them as they compile.
-    const misfit = context.returnedTypes.find((type) => !isSubtype(type, returnType));
-    if (misfit) this.error(expression.row, typeMismatchMessage(returnType, misfit));
-    if (!declared) this.rejectDirectReturn(context, expression.row);
-    for (const settle of context.inferredReturns) settle(returnRepr(symbol));
-    context.returnType = returnType;
+    const returnType = this.finishExpressionBody(symbol, context, this.inferredResultType(compiled), expression.row);
     return convertRepr(
       this.expectType(compiled, returnType, expression.row),
       reprOf(this.core, returnType),
       returnRepr(symbol)
     );
+  }
+
+  protected finishExpressionBody(
+    symbol: FunctionSymbol,
+    context: FunctionContext,
+    inferred: KType,
+    row: number
+  ): KType {
+    const declared = symbol.returnType !== undefined;
+    const returnType = this.functionResultType(symbol, inferred);
+    // The returns of an inferred body must fit the type its value gives, as a declared one checks them as they compile.
+    const misfit = context.returnedTypes.find((type) => !isSubtype(type, returnType));
+    if (misfit) this.error(row, typeMismatchMessage(returnType, misfit));
+    if (!declared) this.rejectDirectReturn(context, row);
+    for (const settle of context.inferredReturns) settle(returnRepr(symbol));
+    context.returnType = returnType;
+    return returnType;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- The property initializer and delegated or custom accessors share declaration state.

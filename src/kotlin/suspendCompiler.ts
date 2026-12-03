@@ -133,7 +133,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         context.returnRepr = returnRepr(symbol);
       }
       const value = this.compileSuspendDestination(scope, context, body.expression, symbol.returnType);
-      context.returnType = this.functionResultType(symbol, resolved(value.type));
+      this.finishExpressionBody(symbol, context, resolved(value.type), body.expression.row);
       const convert = this.reprConverter(value.repr, returnRepr(symbol));
       gen = function* (frame) {
         return convert(frame, yield* value.gen(frame));
@@ -1215,7 +1215,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
       const compiled = this.compileExpression(scope, context, expression);
       return { ...compiled, gen: synchronous(compiled.eval) };
     }
-    if (expression.label !== undefined) {
+    const labeled =
+      expression.label === undefined ? undefined : this.labeledReturnTarget(context, expression.label, expression.row);
+    if (labeled?.isLambda) {
       // `return@label f()` gives its value first, and then returns as any `return@label` does.
       const { row } = expression;
       const held = hiddenName('returned');
@@ -1226,12 +1228,15 @@ export abstract class SuspendCompiler extends LocalCompiler {
       this.flow.isDead = true;
       return { gen, type: NOTHING, repr: 'ref' };
     }
-    const target = context.isLambda ? context.returnTarget : context;
-    if (!target) return this.unsupportedSuspension(expression.row);
+    const target = this.functionReturnTarget(context, expression, labeled);
     const returnType = target.returnType;
     const value = this.compileSuspendDestination(scope, context, expression.value, returnType);
     const to = target.returnRepr ?? reprOf(this.core, returnType ?? value.type);
-    const convert = this.reprConverter(value.repr, to);
+    let convert = this.reprConverter(value.repr, to);
+    if (!returnType) {
+      if (!context.isProbe || target.isProbe) target.returnedTypes.push(value.type);
+      target.inferredReturns.push((repr) => (convert = this.reprConverter(value.repr, repr)));
+    }
     const frameOf = this.frameAccess(context, target);
     this.flow.isDead = true;
     return {
