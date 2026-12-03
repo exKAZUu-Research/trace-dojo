@@ -10758,6 +10758,31 @@ fun main() {
   });
 });
 
+test('reports the malformed UTF-8 prefix length after interleaved Kotlin console reads', () => {
+  const source = `import java.io.File
+import java.nio.charset.MalformedInputException
+fun main() {
+    println(readln())
+    val reader = File("/dev/fd/0").bufferedReader()
+    println(reader.read())
+    try { println(readlnOrNull()?.length) }
+    catch (e: MalformedInputException) { println(e.message) }
+}`;
+  const encode = new TextEncoder();
+  for (const [padding, boundary, last] of [
+    [8188, 24_575, 'z'],
+    [8189, 24_574, 'ß'],
+  ] as const) {
+    let stdin = `h\n${'x'.repeat(padding)}🙂`;
+    stdin += `${'x'.repeat(16_383 - encode.encode(stdin).length)}é`;
+    stdin += `${'y'.repeat(boundary - encode.encode(stdin).length)}${last}\ntail\n`;
+    expect(executeProgram('kotlin', source, { stdin })).toMatchObject({
+      kind: 'executed',
+      stdout: 'h\n65533\nInput length = 2\n',
+    });
+  }
+});
+
 test('uses JVM constructors for Kotlin charset decoding exceptions', () => {
   const source = `import java.nio.charset.MalformedInputException
 import java.nio.charset.CharacterCodingException

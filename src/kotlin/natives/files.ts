@@ -59,13 +59,13 @@ class ConsoleReader {
     for (;;) {
       const length = this.fillBatch(pendingBytes);
       const bytes = this.batch.subarray(0, length);
-      if (length === pendingBytes) return text + this.decode(frame, bytes, pendingBytes) || undefined;
+      if (length === pendingBytes) return text + this.decode(frame, bytes) || undefined;
       if (bytes[length - 1] === 10) {
-        text += this.decode(frame, bytes.subarray(0, -1), pendingBytes);
+        text += this.decode(frame, bytes.subarray(0, -1));
         return text.endsWith('\r') ? text.slice(0, -1) : text;
       }
       const end = utf8CompleteEnd(bytes);
-      text += this.decode(frame, bytes.subarray(0, end), pendingBytes);
+      text += this.decode(frame, bytes.subarray(0, end));
       pendingBytes = length - end;
       this.batch.copyWithin(0, end, length);
     }
@@ -92,17 +92,33 @@ class ConsoleReader {
     return this.bytes.length > 0;
   }
 
-  private decode(frame: Frame, bytes: Uint8Array, pending: number): string {
+  private decode(frame: Frame, bytes: Uint8Array): string {
     try {
       return this.decoder.decode(bytes);
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
       const [constructor] = libraryClass('java.nio.charset.MalformedInputException').constructors;
-      const exception = constructor?.invoke?.(frame, undefined, [pending || 1], undefined);
+      const exception = constructor?.invoke?.(frame, undefined, [malformedUtf8Length(bytes)], undefined);
       if (!(exception instanceof KObject)) throw new TypeError('MalformedInputException could not be constructed');
       throw new KotlinThrow(exception);
     }
   }
+}
+
+function malformedUtf8Length(bytes: Uint8Array): number {
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  let start = 0;
+  for (let offset = 0; offset < bytes.length; offset++) {
+    try {
+      if (decoder.decode(bytes.subarray(offset, offset + 1), { stream: true }) !== '') start = offset + 1;
+    } catch {
+      // OpenJDK reports an encoded surrogate as one malformed sequence, including its valid continuation bytes.
+      if (bytes[start] === 0xed && bytes[offset] >= 0xa0 && bytes[offset] <= 0xbf)
+        return (bytes[offset + 1] & 0xc0) === 0x80 ? 3 : 2;
+      return Math.max(1, offset - start);
+    }
+  }
+  return bytes.length - start;
 }
 
 function openInputTextReader(io: ProgramIO): TextReader {
