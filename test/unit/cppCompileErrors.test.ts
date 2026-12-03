@@ -1065,12 +1065,15 @@ test.each([
   });
 });
 
-test('suggests a typed variable declaration for a block-scope declaration that reads as one', () => {
-  expect(executeProgram('cpp', 'struct Point { int x; };\nint main() { Point p(); }')).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 1, message: expect.stringContaining('変数を作るなら Point p; と書きます') }],
-  });
-});
+test.each(['Point p', 'Point* p'])(
+  'suggests the variable declaration a block-scope declaration reads as: %s();',
+  (declaration) => {
+    expect(executeProgram('cpp', `struct Point { int x; };\nint main() { ${declaration}(); }`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 1, message: expect.stringContaining(`変数を作るなら ${declaration}; と書きます`) }],
+    });
+  }
+);
 
 test.each(['int h(int);', 'int h();', 'int (h)(int);'])(
   'reports a function declared in a block as unsupported: %s',

@@ -557,13 +557,11 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     if (declared.function) {
       // `Point p();` declares a function though it is most likely meant as a variable, so the rejection says how to
       // write one.
-      const name = declared.name ?? '';
       const takesNothing = !(fieldOf(declared.function, 'parameters')?.children ?? []).some((c) => c.isNamed);
-      // The declaration's text before its first declarator spells the type (`const std::vector<int>`).
-      const firstDeclarator = fieldsOf(declaration, 'declarator')[0] ?? declarator;
-      const typeText = declaration.text.slice(0, firstDeclarator.start - declaration.start).trim();
       const hint =
-        declared.type.kind !== 'void' && takesNothing ? `（変数を作るなら ${typeText} ${name}; と書きます）` : '';
+        declared.type.kind !== 'void' && declared.type.kind !== 'reference' && takesNothing
+          ? `（変数を作るなら ${writtenAsVariable(declaration, declarator, declared.function)} と書きます）`
+          : '';
       return this.unsupported(declarator.row, `関数の中での関数の宣言${hint}`);
     }
     const name = declared.name as string;
@@ -2488,4 +2486,20 @@ function declaratorName(declarator: Syntax): string {
   while (current && current.type !== 'identifier')
     current = fieldOf(current, 'declarator') ?? current.children.find((child) => child.isNamed);
   return current?.text ?? declarator.text;
+}
+
+/**
+ * The variable declaration a function declaration `Point* p();` reads as when its empty parameter list is left out
+ * (`Point* p;`): the declaration's text before its first declarator, which spells the type, and the declarator.
+ */
+function writtenAsVariable(declaration: Syntax, declarator: Syntax, functionDeclarator: Syntax): string {
+  const first = fieldsOf(declaration, 'declarator')[0] ?? declarator;
+  const parameters = fieldOf(functionDeclarator, 'parameters') as Syntax;
+  // Written as one piece when it is the first declarator, which keeps the program's spacing (`Point* p`).
+  const from = first === declarator ? declaration : declarator;
+  const prefix = first === declarator ? '' : `${declaration.text.slice(0, first.start - declaration.start).trim()} `;
+  const written =
+    from.text.slice(0, parameters.start - from.start) +
+    from.text.slice(parameters.end - from.start, declarator.end - from.start);
+  return `${prefix}${written.trim()};`;
 }
