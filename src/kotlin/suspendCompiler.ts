@@ -843,7 +843,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
           },
         ]);
       }
-      target = { ...target, receiver: held(target.receiver) };
+      const qualifier = this.compileQualifier(scope, target.receiver);
+      if (qualifier?.kind !== 'package') target = { ...target, receiver: held(target.receiver) };
     } else if (target.kind === 'index') {
       target = { ...target, receiver: held(target.receiver), indices: target.indices.map(held) };
     }

@@ -13700,6 +13700,19 @@ suspend fun main() {
   });
 });
 
+test('keeps Kotlin package qualifiers in direct and compound suspending assignments', () => {
+  const source = `package lesson
+var count = 0
+suspend fun one() = 1
+suspend fun main() {
+    lesson.count = one()
+    println(count)
+    lesson.count += one()
+    println(count)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n' });
+});
+
 test('initializes a selected Kotlin companion before its suspending arguments', () => {
   const source = `class Item private constructor() {
     companion object {
