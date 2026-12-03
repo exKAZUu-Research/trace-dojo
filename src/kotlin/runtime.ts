@@ -85,6 +85,7 @@ const JVM_MAX_STRING_LENGTH = 2 ** 31 - 5;
 
 export class Frame implements TracedFrame {
   readonly locals: Slot[];
+  tracedSuspensions = 0;
   /** Values in use that no variable holds, such as evaluated arguments while the next one is evaluated. */
   readonly temporaries: Value[] = [];
   /** For a lambda's call, the frame that created the lambda, whose variables its steps also show. */

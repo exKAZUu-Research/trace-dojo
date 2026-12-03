@@ -594,6 +594,21 @@ test('traces a Kotlin yield within a write, return, or condition before the stat
   }
 });
 
+test('omits unchanged expression completion steps after Kotlin yields', () => {
+  const program = `fun main() {
+    val values = sequence {
+        val item: Int? = null
+        item?.let { yield(it) } ?: yieldAll(listOf(0, 1))
+        yield(2) == Unit
+        false || (yield(3) == Unit)
+    }
+    println(values.toList())
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('[0, 1, 2, 3]\n');
+  expect(trace.traceItems.map(({ line }) => line)).toEqual([0, 2, 3, 4, 4, 5, 6]);
+});
+
 test('shows the active elements of an overlapping sequence window in logical order', () => {
   const source = `fun inspect(window: List<Int>): Int {
     val first = window[0]

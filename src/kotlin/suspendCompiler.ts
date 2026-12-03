@@ -62,8 +62,11 @@ function* settle(frame: Frame, value: Value, traceRow: number | undefined): Susp
   try {
     while (!progress.done) {
       const yielded = progress.value;
-      if (currentUserFrame(runtime.frames) === frame)
+      if (currentUserFrame(runtime.frames) === frame) {
+        const mark = runtime.steps.statementMark();
         runtime.withNativeRoots([yielded], () => runtime.steps.step(traceRow));
+        if (runtime.steps.statementMark() !== mark) frame.tracedSuspensions++;
+      }
       yield yielded;
       progress = invocation.next();
     }
@@ -396,7 +399,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         // A statement whose value never comes, as a call of an inline function whose lambda returns, ends the code.
         if (isNothing(resolved(value.type))) this.flow.isDead = true;
         const traceRow = this.recordsStepOf(statement.expression) ? statement.row : undefined;
-        return this.withSuspendStep(traceRow, value.isCall === true || value.isCreation === true, value.gen);
+        return this.withSuspendStep(traceRow, value.isCall === true || value.isCreation === true, value.gen, true);
       }
       case 'property': {
         return this.withOptIns(this.optInsOf(scope, statement.modifiers.annotations), () =>
@@ -476,14 +479,18 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return this.withSuspendStep(name.startsWith('\0') ? undefined : row, value.isCreation === true, run);
   }
 
-  private withSuspendStep(row: number | undefined, onlyCalls: boolean, run: Gen): Gen {
+  private withSuspendStep(row: number | undefined, onlyCalls: boolean, run: Gen, isExpressionStatement = false): Gen {
     const traceRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
     return function* (frame) {
       frame.runtime.spend();
       const { steps } = frame.runtime;
       const mark = steps.statementMark();
+      const tracedSuspensions = frame.tracedSuspensions;
       const result = yield* run(frame);
-      if (traceRow !== undefined) steps.completeStatement(traceRow, onlyCalls, mark);
+      if (traceRow !== undefined) {
+        const showedSuspension = isExpressionStatement && frame.tracedSuspensions !== tracedSuspensions;
+        steps.completeStatement(traceRow, onlyCalls || showedSuspension, mark);
+      }
       return result;
     };
   }
