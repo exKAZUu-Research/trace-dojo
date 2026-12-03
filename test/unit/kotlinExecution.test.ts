@@ -12309,13 +12309,18 @@ test('matches supplementary characters expressed as UTF-16 surrogate escapes in 
         """[\uD83D\uDE42]""",
         """[\uD83D\uDE42-\uD83D\uDE43]""",
         """(?x)\uD83D \uDE42""",
+        """(?x)\u D8 3D\u D E4 2""",
+        """(?x)[\uD83D\uDE# low
+        42]""",
+        """(?x)\uD83D\ uDE42""",
         """\uD83D""",
-        """\uDE42"""
+        """\uDE42""",
+        """(?x)\uD83D\u 0041"""
     )) println(Regex(pattern).matches("🙂"))
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'true\ntrue\ntrue\ntrue\nfalse\nfalse\n',
+    stdout: 'true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\n',
   });
 });
 

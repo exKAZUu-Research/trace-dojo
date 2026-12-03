@@ -648,18 +648,30 @@ class Translator {
   }
 
   private unicodeEscape(): number {
-    const first = this.hexEscape(/^([0-9a-fA-F]{4})/);
+    const first = this.readUnicodeUnit();
     if (first < 0xd8_00 || first > 0xdb_ff) return first;
     const end = this.index;
-    this.skipIgnoredComments();
-    const second = /^\\u([dD][c-fC-F][0-9a-fA-F]{2})/.exec(this.rest());
-    if (!second) {
-      this.index = end;
-      return first;
+    if (this.readSignificantCharacter() === '\\' && this.readSignificantCharacter() === 'u') {
+      const low = this.readUnicodeUnit();
+      if (low >= 0xdc_00 && low <= 0xdf_ff) return 0x1_00_00 + (first - 0xd8_00) * 0x4_00 + (low - 0xdc_00);
     }
-    this.index += second[0].length;
-    const low = Number.parseInt(second[1], 16);
-    return 0x1_00_00 + (first - 0xd8_00) * 0x4_00 + (low - 0xdc_00);
+    this.index = end;
+    return first;
+  }
+
+  private readUnicodeUnit(): number {
+    let unit = 0;
+    for (let count = 0; count < 4; count++) {
+      const digit = this.readSignificantCharacter();
+      if (digit === undefined || !/[0-9a-f]/i.test(digit)) this.fail('Illegal Unicode escape sequence', this.index - 1);
+      unit = unit * 16 + Number.parseInt(digit, 16);
+    }
+    return unit;
+  }
+
+  private readSignificantCharacter(): string | undefined {
+    this.skipIgnoredComments();
+    return this.pattern[this.index++];
   }
 
   /** Translates `\p{Name}`, `\pL`, or their negations, after the `p` or `P`. */
