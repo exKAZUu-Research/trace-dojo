@@ -10352,6 +10352,16 @@ test('keeps the final successful empty Kotlin regex repetition', () => {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0..-1\n1..0\nnull\n0..-1\n' });
 });
 
+test('matches quantified lookarounds in Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    println(Regex("(?=a)?a").find("a")?.value)
+    println(Regex("(?<!b)+a").find("ba a")?.range?.first)
+    println(Regex("(?=(a))*\\1").find("a")?.value)
+    println(Regex("(?<=.)+!").find("🙂!")?.range?.first)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'a\n3\na\n2\n' });
+});
+
 test('checks Kotlin regex lookbehind candidates from the nearest possible start', () => {
   const source = `fun main() {
     val text = "aaab"

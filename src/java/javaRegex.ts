@@ -416,7 +416,6 @@ class Translator {
     return count;
   }
 
-  // code-gauge-allow functionNcss -- Group prefixes share the scanner and restore the same scoped flags.
   private openGroup(): string {
     const rest = this.rest();
     const group: Group = { ...this.current(), extraCloses: 0 };
@@ -428,19 +427,7 @@ class Translator {
     if (/^\?<[^a-zA-Z=!]/.test(rest))
       this.fail('capturing group name does not start with a Latin letter', this.index + 2);
     const plain = /^\?(?::|=|!|<=|<!|<([a-zA-Z][a-zA-Z0-9]*)>)/.exec(rest);
-    if (plain) {
-      if (plain[1] !== undefined) {
-        this.capturingGroups++;
-        this.groupNames.add(plain[1]);
-      }
-      this.index += plain[0].length;
-      if (plain[0] === '?<=' || plain[0] === '?<!') {
-        // Pattern selects BehindS if the source suffix after the prefix contains a raw surrogate.
-        this.lookbehindCodePoints.set(this.translatedLength, this.index <= this.lastSurrogate);
-      }
-      this.groups.push(group);
-      return `(${plain[0]}`;
-    }
+    if (plain) return this.openPlainGroup(group, plain[0], plain[1]);
     if (rest.startsWith('?>')) throw new UnsupportedRegexError('Atomic groups are not supported', this.index);
     const flagged = /^\?([a-zA-Z]*)(?:-([a-zA-Z]*))?([:)])/.exec(rest);
     if (!flagged) this.fail('Unknown inline modifier');
@@ -453,6 +440,24 @@ class Translator {
     // `(?i)` inside the expression sets the flags for the rest of the group around it.
     Object.assign(this.current(), { ...group, extraCloses: this.current().extraCloses + 1 });
     return `(?${modifiers}:`;
+  }
+
+  private openPlainGroup(group: Group, prefix: string, name: string | undefined): string {
+    if (name !== undefined) {
+      this.capturingGroups++;
+      this.groupNames.add(name);
+    }
+    this.index += prefix.length;
+    // Java can quantify an assertion directly. Unicode-mode JavaScript can only quantify a group around it.
+    const assertion = name === undefined && prefix !== '?:';
+    const wrapper = assertion ? '(?:' : '';
+    if (assertion) group.extraCloses++;
+    if (assertion && prefix.startsWith('?<')) {
+      // Pattern selects BehindS if the source suffix after the prefix contains a raw surrogate.
+      this.lookbehindCodePoints.set(this.translatedLength + wrapper.length, this.index <= this.lastSurrogate);
+    }
+    this.groups.push(group);
+    return `${wrapper}(${prefix}`;
   }
 
   /** Applies the flags of an inline modifier to `group`, returning those JavaScript's modifiers take. */
