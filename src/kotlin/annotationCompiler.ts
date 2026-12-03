@@ -51,7 +51,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   private readonly targetsOfClass = new Map<ClassSymbol, ReadonlySet<string>>();
 
   protected checkAnnotations(scope: Scope, annotations: Annotation[], site: AnnotationSite): void {
-    const seen = new Map<string, number>();
+    const seen = new Set<string>();
     for (const annotation of annotations) {
       const cls = this.annotationClass(scope, annotation);
       if (cls) this.checkKotlinAnnotationSupport(cls, annotation, site);
@@ -60,12 +60,24 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       if (annotation.useSiteTarget && !site.useSites.has(annotation.useSiteTarget))
         this.error(annotation.row, `@${annotation.useSiteTarget}: は、ここでは使えません。`);
       if (!cls) continue;
-      this.checkAnnotationTarget(cls, annotation, site);
+      const targets = this.annotationTargets(cls);
+      this.checkAnnotationTarget(targets, annotation, site);
       this.checkAnnotationArguments(scope, cls, annotation.args ?? [], annotation.row);
-      const key = `${cls.qualifiedName}:${annotation.useSiteTarget ?? site.defaultUseSite ?? ''}`;
-      seen.set(key, (seen.get(key) ?? 0) + 1);
-      if ((seen.get(key) as number) > 1 && !this.isRepeatable(cls))
+      this.checkRepeatedAnnotation(cls, annotation, this.annotationElements(targets, annotation, site), seen);
+    }
+  }
+
+  private checkRepeatedAnnotation(
+    cls: ClassSymbol,
+    annotation: Annotation,
+    elements: string[],
+    seen: Set<string>
+  ): void {
+    for (const element of elements) {
+      const key = `${cls.qualifiedName}:${element}`;
+      if (seen.has(key) && !this.isRepeatable(cls))
         this.error(annotation.row, `@${annotation.name} は、同じ場所に2回書けません。`);
+      seen.add(key);
     }
   }
 
@@ -104,12 +116,25 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return this.error(row, `${path.join('.')} 型が見つかりません。`);
   }
 
-  private checkAnnotationTarget(cls: ClassSymbol, annotation: Annotation, site: AnnotationSite): void {
-    const allowed = this.annotationTargets(cls);
+  private checkAnnotationTarget(allowed: ReadonlySet<string>, annotation: Annotation, site: AnnotationSite): void {
     const { useSiteTarget } = annotation;
     const targets = useSiteTarget && useSiteTarget !== 'all' ? [USE_SITE_TARGETS[useSiteTarget]] : site.targets;
     if (!targets.some((target) => allowed.has(target)))
       this.error(annotation.row, `@${annotation.name} は、ここには付けられません。`);
+  }
+
+  private annotationElements(allowed: ReadonlySet<string>, annotation: Annotation, site: AnnotationSite): string[] {
+    const written = annotation.useSiteTarget ?? site.defaultUseSite;
+    if (written !== undefined) return [written];
+    const accepts = (siteName: string): boolean =>
+      site.useSites.has(siteName) &&
+      site.targets.includes(USE_SITE_TARGETS[siteName]) &&
+      allowed.has(USE_SITE_TARGETS[siteName]);
+    const elements: string[] = [];
+    if (accepts('param')) elements.push('param');
+    if (accepts('property')) elements.push('property');
+    else if (accepts('field')) elements.push('field');
+    return elements.length > 0 ? elements : [''];
   }
 
   /** The targets of an annotation class: those its `@Target` names, or Kotlin's defaults. */

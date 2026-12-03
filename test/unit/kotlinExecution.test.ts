@@ -1239,6 +1239,28 @@ fun main() { println(first() + second()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
+test('checks duplicate Kotlin annotations on the elements selected by default targeting', () => {
+  const source = `@Target(AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
+annotation class Tag
+class Sample(@Tag @field:Tag val value: Int)
+fun main() { println(Sample(42).value) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  for (const target of ['param', 'property']) {
+    expect(executeProgram('kotlin', source.replace('@field:', `@${target}:`))).toMatchObject({ kind: 'compileError' });
+  }
+  const fieldOnly = `@Target(AnnotationTarget.FIELD)
+annotation class Tag
+class Sample { @Tag @field:Tag val value: Int = 42 }
+fun main() { println(Sample().value) }`;
+  expect(executeProgram('kotlin', fieldOnly)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', fieldOnly.replace('annotation class', '@Repeatable annotation class'))).toMatchObject(
+    {
+      kind: 'executed',
+      stdout: '42\n',
+    }
+  );
+});
+
 test('checks JvmStatic on Kotlin object overrides, including property accessors', () => {
   const functionOverride = `import kotlin.jvm.JvmStatic as Static
 interface Resettable { fun reset() }
