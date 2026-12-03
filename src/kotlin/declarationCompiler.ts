@@ -181,7 +181,7 @@ function visibilityOf(modifiers: Modifiers): Visibility {
   return visibilityOfKeywords(modifiers.keywords);
 }
 
-function propertyModifiers(modifiers: Modifiers): Modifiers {
+export function propertyModifiers(modifiers: Modifiers): Modifiers {
   const annotations = modifiers.annotations.filter(
     ({ useSiteTarget }) => useSiteTarget === undefined || useSiteTarget === 'property'
   );
@@ -597,7 +597,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const expansion = this.withOptIns(
           this.optInsOf(scope, decl.modifiers.annotations),
           () => this.resolveTypeAliasExpansion(scope, decl.type, typeParameters),
-          { scope, site: annotationSite(['TYPEALIAS']) }
+          { scope, site: annotationSite(['TYPEALIAS']), annotations: decl.modifiers.annotations }
         );
         return { typeParameters, expansion };
       } finally {
@@ -1026,6 +1026,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.withOptIns(this.classOptIns(symbol), () => this.validateAnnotations(entry.scope, entry.decl.modifiers, site), {
       scope: entry.scope,
       site,
+      annotations: entry.decl.modifiers.annotations,
     });
   }
 
@@ -1037,6 +1038,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry), {
       scope: entry.scope,
       site: annotationSite(['CLASS']),
+      annotations: entry.decl.modifiers.annotations,
     });
   }
 
@@ -1173,6 +1175,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.withOptIns(this.classOptIns(entry.symbol), () => this.declareMembersOpted(entry), {
       scope: entry.scope,
       site: annotationSite(['CLASS']),
+      annotations: entry.decl.modifiers.annotations,
     });
   }
 
@@ -1227,15 +1230,16 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const primary = decl.primaryConstructor;
     if (primary) this.validateAnnotations(scope, primary.modifiers, annotationSite(['CONSTRUCTOR']));
     const constructorSymbol = this.newConstructor(entry, primary?.row ?? decl.row, decl, primary?.modifiers);
-    const ctorScope = new Scope(scope, undefined);
-    ctorScope.isConstructorHeader = true;
-    if (primary) this.recordConstructorAnnotations(constructorSymbol, ctorScope, primary.modifiers);
-    constructorSymbol.params = this.withOptIns(constructorSymbol.optIns, () =>
-      (primary?.params ?? []).map((param) => {
-        const parameter = this.declareParameter(ctorScope, param);
-        if (symbol.isAnnotation && !entry.file.isLibrary) this.checkAnnotationParameter(parameter.type, param.row);
-        return parameter;
-      })
+    const ctorScope = this.constructorParameterScope(scope, constructorSymbol, primary?.modifiers);
+    constructorSymbol.params = this.withOptIns(
+      constructorSymbol.optIns,
+      () =>
+        (primary?.params ?? []).map((param) => {
+          const parameter = this.declareParameter(ctorScope, param);
+          if (symbol.isAnnotation && !entry.file.isLibrary) this.checkAnnotationParameter(parameter.type, param.row);
+          return parameter;
+        }),
+      primary && { scope, site: annotationSite(['CONSTRUCTOR']), annotations: primary.modifiers.annotations }
     );
     // An external class of the library has only the constructors it declares: the natives make the others' instances,
     // as `EmptyList`'s, which a program cannot create.
@@ -1378,17 +1382,18 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (cls.isAnnotation) this.error(member.row, 'アノテーションクラスにはコンストラクタを書けません。');
     this.validateAnnotations(entry.scope, member.modifiers, annotationSite(['CONSTRUCTOR']));
     const ctor = this.newConstructor(entry, member.row, member, member.modifiers);
-    const scope = new Scope(entry.scope, undefined);
-    scope.isConstructorHeader = true;
-    this.recordConstructorAnnotations(ctor, scope, member.modifiers);
+    const scope = this.constructorParameterScope(entry.scope, ctor, member.modifiers);
     this.rejectDuplicateNames(member.params);
     this.rejectMultipleVarargs(member.params, member.row);
-    ctor.params = this.withOptIns(ctor.optIns, () =>
-      member.params.map((param) => {
-        const parameter = this.declareParameter(scope, param);
-        this.checkFunctionParameterModifiers(param, parameter, false);
-        return parameter;
-      })
+    ctor.params = this.withOptIns(
+      ctor.optIns,
+      () =>
+        member.params.map((param) => {
+          const parameter = this.declareParameter(scope, param);
+          this.checkFunctionParameterModifiers(param, parameter, false);
+          return parameter;
+        }),
+      { scope: entry.scope, site: annotationSite(['CONSTRUCTOR']), annotations: member.modifiers.annotations }
     );
     this.checkDuplicateFunction(cls.constructors, ctor, member.row);
     if (!member.delegation && entry.decl.primaryConstructor)
@@ -1400,6 +1405,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(member.row, '主コンストラクタがあるクラスでは、: this(...) で委譲してください。');
     cls.constructors.push(ctor);
     entry.secondaryConstructors.push({ decl: member, symbol: ctor });
+  }
+
+  private constructorParameterScope(ownerScope: Scope, ctor: FunctionSymbol, modifiers: Modifiers | undefined): Scope {
+    const scope = new Scope(ownerScope, undefined);
+    scope.isConstructorHeader = true;
+    if (modifiers) this.recordConstructorAnnotations(ctor, scope, modifiers);
+    return scope;
   }
 
   private recordConstructorAnnotations(symbol: FunctionSymbol, scope: Scope, modifiers: Modifiers): void {
@@ -1564,7 +1576,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const entry = this.withOptIns(
       [...this.classOptIns(cls?.symbol), ...optIns],
       () => this.declareFunctionOpted(decl, ownerScope, cls, file),
-      { scope: ownerScope, site: annotationSite(['FUNCTION']) }
+      { scope: ownerScope, site: annotationSite(['FUNCTION']), annotations: decl.modifiers.annotations }
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
@@ -1819,7 +1831,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const entry = this.withOptIns(
       [...this.classOptIns(cls?.symbol), ...optIns],
       () => this.declarePropertyOpted(decl, ownerScope, cls, file),
-      { scope: ownerScope, site: annotationSite(['PROPERTY']) }
+      { scope: ownerScope, site: annotationSite(['PROPERTY']), annotations }
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
@@ -2327,12 +2339,14 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (owner.isLibrary) return;
     const markers = overridden.flatMap((base) => base.optInMarkers);
     if (markers.length === 0) return;
+    const entry = member.kind === 'function' ? this.entryOfFunction.get(member) : this.entryOfProperty.get(member);
     this.withOptIns(
       [...this.classOptIns(owner), ...member.optIns],
       () => this.requireOptIn(markers, member.name, member.row),
       {
         scope: this.entryOfClass.get(owner)?.scope,
         site: annotationSite([member.kind === 'function' ? 'FUNCTION' : 'PROPERTY']),
+        annotations: entry?.decl.modifiers.annotations,
       }
     );
   }

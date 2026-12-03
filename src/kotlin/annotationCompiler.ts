@@ -87,11 +87,16 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const markerName = visible
       ? sourceIdentifierPath(visible)
       : this.optInImportAlias('OptInMarker', argumentsScope, row);
+    const markerImport = visible ? undefined : `import ${sourceIdentifierPath(path)} as ${markerName}`;
+    const existing = this.builtinAnnotation(scope, context?.annotations ?? [], 'kotlin.OptIn');
+    if (existing) {
+      const addImport = markerImport ? `${markerImport} を追加して、` : '';
+      const target = existing.useSiteTarget ? `${existing.useSiteTarget}:` : '';
+      const written = `@${target}${sourceIdentifierPath(existing.path)}`;
+      return `${name} を使うには、${addImport}${written} のマーカー一覧に ${markerName}::class を追加してください。`;
+    }
     const optIn = this.optInAnnotationName(scope, row);
-    const imports = [
-      visible ? undefined : `import ${sourceIdentifierPath(path)} as ${markerName}`,
-      optIn.import,
-    ].filter((line) => line !== undefined);
+    const imports = [markerImport, optIn.import].filter((line) => line !== undefined);
     const addImports = imports.length > 0 ? `${imports.join(' と ')} を追加して、` : '';
     const alternate = this.canApplyOptInMarker(marker, site) ? ` か @${markerName}` : '';
     return `${name} を使うには、${addImports}@${optIn.name}(${markerName}::class)${alternate} が必要です。`;
@@ -101,10 +106,10 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const candidates = [path];
     const nested: string[] = [];
     for (let cls: ClassSymbol | undefined = marker; cls; cls = cls.outer) {
-      candidates.push([cls.name, ...nested]);
       for (const [name, { symbol }] of this.file.importedClassifiers) {
         if (symbol === cls) candidates.push([name, ...nested]);
       }
+      candidates.push([cls.name, ...nested]);
       nested.unshift(cls.name);
     }
     return candidates.find((candidate) => this.resolvesOptInClassLiteral(scope, candidate, marker, row));
@@ -124,10 +129,11 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   private optInAnnotationName(scope: Scope, row: number): { name: string; import?: string } {
     const canonical = ['kotlin', 'OptIn'];
     const builtin = this.findQualifiedClass(canonical);
-    const paths = [[canonical[1]], canonical];
+    const paths: string[][] = [];
     for (const [name, { symbol }] of this.file.importedClassifiers) {
       if (symbol === builtin) paths.push([name]);
     }
+    paths.push([canonical[1]], canonical);
     const visible = paths.find((path) => this.findScopedClass(scope, path) === builtin);
     if (visible) return { name: sourceIdentifierPath(visible) };
     const alias = this.optInImportAlias('OptInAnnotation', scope, row);

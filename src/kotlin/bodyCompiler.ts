@@ -1,4 +1,4 @@
-import { accessorAnnotationSite, type AnnotationSite, annotationSite } from './annotationSites';
+import { accessorAnnotationSite, annotationSite, propertyAnnotationSite } from './annotationSites';
 // code-gauge-allow-file fileNcss -- the compiler of one area of Kotlin, whose parts call each other closely.
 import type { Expression, ParameterDecl, PropertyDecl, SecondaryConstructorDecl, Statement } from './ast';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
@@ -15,7 +15,13 @@ import {
   typeMismatchMessage,
 } from './compilerBase';
 import { type FileContext } from './compilerCore';
-import { type ClassEntry, DeclarationCompiler, type FunctionEntry, type PropertyEntry } from './declarationCompiler';
+import {
+  type ClassEntry,
+  DeclarationCompiler,
+  type FunctionEntry,
+  type PropertyEntry,
+  propertyModifiers,
+} from './declarationCompiler';
 import { instanceOf, propertyRepr, returnRepr } from './dispatch';
 import { setReifiedAccess } from './reified';
 import { Frame, type FunctionInfo, localEnvOf, MISSING, UNASSIGNED } from './runtime';
@@ -230,10 +236,14 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const site =
       entry.kind === 'function'
         ? annotationSite(['FUNCTION'])
-        : this.propertyAnnotationSite(entry.decl, this.hasBackingField(entry.decl, entry.symbol));
+        : propertyAnnotationSite(entry.decl, this.hasBackingField(entry.decl, entry.symbol));
+    const annotations =
+      entry.kind === 'function'
+        ? entry.decl.modifiers.annotations
+        : propertyModifiers(entry.decl.modifiers).annotations;
     try {
       return this.withOptInChecksDeferred(deferOptIns, () =>
-        this.withOptInScope(optIns, compile, { scope: entry.scope.parent, site })
+        this.withOptInScope(optIns, compile, { scope: entry.scope.parent, site, annotations })
       );
     } catch (error) {
       entry.state = 'pending';
@@ -570,9 +580,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   }
 
   private withAccessorOptIns<T>(entry: PropertyEntry, kind: 'get' | 'set', compile: () => T): T {
-    return this.withOptIns(this.optInsOf(entry.scope, this.accessorAnnotations(entry.decl, kind)), compile, {
+    const annotations = this.accessorAnnotations(entry.decl, kind);
+    return this.withOptIns(this.optInsOf(entry.scope, annotations), compile, {
       scope: entry.scope,
       site: accessorAnnotationSite(kind),
+      annotations,
     });
   }
 
@@ -734,22 +746,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   private validatePropertyAnnotationSite(entry: PropertyEntry, hasBackingField: boolean): void {
     const { decl, scope } = entry;
     if (entry.file.isLibrary || decl.modifiers.annotations.length === 0) return;
-    const site = this.propertyAnnotationSite(decl, hasBackingField);
+    const site = propertyAnnotationSite(decl, hasBackingField);
     this.validateAnnotations(scope.parent ?? scope, decl.modifiers, site, entry.annotationKeys);
-  }
-
-  private propertyAnnotationSite(decl: PropertyDecl, hasBackingField: boolean): AnnotationSite {
-    const site = annotationSite(hasBackingField ? ['PROPERTY', 'FIELD'] : ['PROPERTY'], [
-      'property',
-      'get',
-      ...(hasBackingField ? ['field'] : []),
-      ...(decl.isVar ? ['set', 'setparam'] : []),
-      ...(decl.delegate ? ['delegate'] : []),
-      ...(decl.receiver ? ['receiver'] : []),
-    ]);
-    if (!hasBackingField) site.unavailableUseSites = new Set(['field']);
-    site.mutableProperty = decl.isVar;
-    return site;
   }
 
   private bindGlobal(entry: PropertyEntry): void {
@@ -995,6 +993,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     this.withOptIns(this.classOptIns(entry.symbol), () => this.compileClassInitializerOpted(entry), {
       scope: entry.scope,
       site: annotationSite(['CLASS']),
+      annotations: entry.decl.modifiers.annotations,
     });
   }
 
@@ -1010,8 +1009,15 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const headerScope = this.constructorHeaderScopes.get(scope) ?? scope;
     // Without a primary constructor, each `constructor(...)` calls the superclass's own constructor.
     const delegatesToSecondaries = !entry.decl.primaryConstructor && entry.secondaryConstructors.length > 0;
-    const { defaults, superCall, fieldSteps } = this.withOptIns(entry.constructorSymbol?.optIns ?? [], () =>
-      this.compileConstructorHeader(entry, scope, headerScope, context, delegatesToSecondaries)
+    const primary = entry.decl.primaryConstructor;
+    const { defaults, superCall, fieldSteps } = this.withOptIns(
+      entry.constructorSymbol?.optIns ?? [],
+      () => this.compileConstructorHeader(entry, scope, headerScope, context, delegatesToSecondaries),
+      primary && {
+        scope: entry.scope,
+        site: annotationSite(['CONSTRUCTOR']),
+        annotations: primary.modifiers.annotations,
+      }
     );
     const steps = [...fieldSteps, ...this.compileMemberSteps(entry, scope, context)];
     const initializedFlow = this.flow.copy();
@@ -1085,15 +1091,24 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         return variable;
       });
       const thisType = this.thisTypeOf(entry.symbol);
+      const optInSite = {
+        scope: entry.scope,
+        site: annotationSite(['CONSTRUCTOR']),
+        annotations: decl.modifiers.annotations,
+      };
       this.headerInstance = thisType;
       let delegate: ((frame: Frame, instance: Value) => void) | undefined;
       let defaults: (Eval | undefined)[];
       try {
-        defaults = this.withOptIns(ctor.optIns, () =>
-          this.compileParameterDefaults(decl.params, ctor.params, variables, headerScope, context)
+        defaults = this.withOptIns(
+          ctor.optIns,
+          () => this.compileParameterDefaults(decl.params, ctor.params, variables, headerScope, context),
+          optInSite
         );
-        delegate = this.withOptIns(ctor.optIns, () =>
-          this.compileConstructorDelegation(entry, ctor, decl, headerScope, context, targets)
+        delegate = this.withOptIns(
+          ctor.optIns,
+          () => this.compileConstructorDelegation(entry, ctor, decl, headerScope, context, targets),
+          optInSite
         );
       } finally {
         this.headerInstance = undefined;
@@ -1111,8 +1126,17 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       const bodyScope = new Scope(headerScope, context);
       bodyScope.receiver = new ReceiverSymbol(thisType, context, entry.symbol, entry.symbol.name);
       const initializeClass = decl.delegation?.kind === 'this' ? undefined : classSteps?.initialize;
-      const body = this.withOptIns(ctor.optIns, () =>
-        this.compileSecondaryBody(entry, bodyScope, context, decl.body?.statements ?? [], initializeClass !== undefined)
+      const body = this.withOptIns(
+        ctor.optIns,
+        () =>
+          this.compileSecondaryBody(
+            entry,
+            bodyScope,
+            context,
+            decl.body?.statements ?? [],
+            initializeClass !== undefined
+          ),
+        optInSite
       );
       const fillsDefaults = defaults.some((evaluate) => evaluate !== undefined);
       const run = (frame: Frame): Value => {

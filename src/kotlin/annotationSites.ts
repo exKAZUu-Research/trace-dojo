@@ -1,3 +1,4 @@
+import type { Annotation, PropertyDecl } from './ast';
 import type { Scope } from './compilerBase';
 
 /** Where an annotation is written, as the targets of `@Target` and the use-site targets such as `@get:` name it. */
@@ -14,10 +15,25 @@ export interface AnnotationSite {
 export interface OptInSite {
   scope: Scope | undefined;
   site: AnnotationSite;
+  annotations?: readonly Annotation[];
 }
 
 export function accessorAnnotationSite(kind: 'get' | 'set'): AnnotationSite {
   return annotationSite([kind === 'get' ? 'PROPERTY_GETTER' : 'PROPERTY_SETTER'], [], kind);
+}
+
+export function propertyAnnotationSite(decl: PropertyDecl, hasBackingField: boolean): AnnotationSite {
+  const site = annotationSite(hasBackingField ? ['PROPERTY', 'FIELD'] : ['PROPERTY'], [
+    'property',
+    'get',
+    ...(hasBackingField ? ['field'] : []),
+    ...(decl.isVar ? ['set', 'setparam'] : []),
+    ...(decl.delegate ? ['delegate'] : []),
+    ...(decl.receiver ? ['receiver'] : []),
+  ]);
+  if (!hasBackingField) site.unavailableUseSites = new Set(['field']);
+  site.mutableProperty = decl.isVar;
+  return site;
 }
 
 export function annotationSite(

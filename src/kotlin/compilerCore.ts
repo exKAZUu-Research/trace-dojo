@@ -203,7 +203,11 @@ export abstract class CompilerCore {
     return this.findScopedClass(scope, annotation.path);
   }
 
-  protected builtinAnnotation(scope: Scope, annotations: Annotation[], qualifiedName: string): Annotation | undefined {
+  protected builtinAnnotation(
+    scope: Scope,
+    annotations: readonly Annotation[],
+    qualifiedName: string
+  ): Annotation | undefined {
     if (annotations.length === 0) return undefined;
     const builtin = this.findQualifiedClass(qualifiedName.split('.'));
     if (!builtin?.isLibrary) return undefined;
@@ -230,7 +234,7 @@ export abstract class CompilerCore {
         if (!this.file.isLibrary) this.checkAnnotations(scope, annotations, site);
         return run();
       },
-      { scope, site }
+      { scope, site, annotations }
     );
   }
 

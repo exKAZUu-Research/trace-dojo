@@ -273,7 +273,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return this.withOptIns(
       this.optInsOf(scope, statement.modifiers.annotations),
       () => this.compileLocalPropertyOpted(scope, context, statement),
-      { scope, site: annotationSite(['LOCAL_VARIABLE']) }
+      { scope, site: annotationSite(['LOCAL_VARIABLE']), annotations: statement.modifiers.annotations }
     );
   }
 
@@ -455,9 +455,12 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   private compileDestructuring(scope: Scope, context: FunctionContext, statement: DestructuringDecl): Exec {
     const { row, modifiers } = statement;
-    this.validateAnnotations(scope, modifiers, annotationSite(['LOCAL_VARIABLE']));
-    const initializer = this.withOptIns(this.optInsOf(scope, modifiers.annotations), () =>
-      this.compileExpression(scope, context, statement.initializer)
+    const site = annotationSite(['LOCAL_VARIABLE']);
+    this.validateAnnotations(scope, modifiers, site);
+    const initializer = this.withOptIns(
+      this.optInsOf(scope, modifiers.annotations),
+      () => this.compileExpression(scope, context, statement.initializer),
+      { scope, site, annotations: modifiers.annotations }
     );
     const holder = this.newVariable(scope, context, '\0destructured', initializer.type, false, row, false);
     scope.variables.delete('\0destructured');
@@ -473,8 +476,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       const variable = this.newVariable(scope, context, part.name, part.type, statement.isVar, part.row);
       this.flow.assigned.add(variable);
       const { write } = this.variableAccess(context, variable);
-      const { value } = part;
-      return (frame: Frame) => write(frame, value(frame));
+      return (frame: Frame) => write(frame, part.value(frame));
     });
     const holderWrite = this.variableAccess(context, holder).write;
     const evaluate = initializer.eval;

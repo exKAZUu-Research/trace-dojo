@@ -405,7 +405,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.withOptIns(
           this.optInsOf(scope, statement.modifiers.annotations),
           () => this.compileSuspendProperty(scope, context, statement),
-          { scope, site: annotationSite(['LOCAL_VARIABLE']) }
+          { scope, site: annotationSite(['LOCAL_VARIABLE']), annotations: statement.modifiers.annotations }
         );
       }
       case 'assignment': {

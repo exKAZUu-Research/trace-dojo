@@ -1850,6 +1850,52 @@ fun main() { println(@Note greeting()) }`,
   }
 });
 
+test('extends Kotlin opt-ins already present at the annotation site', () => {
+  const definitions = `@RequiresOptIn annotation class First
+@RequiresOptIn annotation class Second
+@First fun first() = "first"
+@Second fun second() = "second"
+`;
+  const cases = [
+    {
+      source: `${definitions}
+class Example { val text @OptIn(First::class) get() = first() + second() }
+fun main() { println(Example().text) }`,
+      annotation: '@OptIn',
+    },
+    {
+      source: `import kotlin.OptIn as Permit
+${definitions}
+@Permit(markerClass = [First::class])
+fun main() { println(first() + second()) }`,
+      annotation: '@Permit',
+    },
+    {
+      source: `${definitions}fun main() { println(@OptIn(First::class) (first() + second())) }`,
+      annotation: '@OptIn',
+    },
+    {
+      source: `${definitions}class Example {
+    @OptIn(First::class) constructor() { println(first() + second()) }
+}
+fun main() { Example() }`,
+      annotation: '@OptIn',
+    },
+  ];
+  for (const { source, annotation } of cases) {
+    const result = executeProgram('kotlin', source);
+    if (result.kind !== 'compileError') throw new Error('The second marker must require opt-in');
+    const message = result.diagnostics[0].message;
+    expect(message).toContain(`${annotation} のマーカー一覧に`);
+    const marker = message.match(/のマーカー一覧に (.+?::class) を追加してください/)?.[1];
+    expect(marker).toBeDefined();
+    expect(executeProgram('kotlin', source.replace('First::class', `First::class, ${marker}`))).toMatchObject({
+      kind: 'executed',
+      stdout: 'firstsecond\n',
+    });
+  }
+});
+
 test('checks Kotlin classifier opt-ins when qualifying a value or reading an object', () => {
   const definitions = `@RequiresOptIn annotation class Risk
 @Risk object Experimental {
