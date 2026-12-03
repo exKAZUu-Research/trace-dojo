@@ -10525,6 +10525,21 @@ fun main() {
   });
 });
 
+test.each(['/dev/stdin', '/dev/fd/0'])('shares Kotlin stdin with a buffered reader opened at %s', (path) => {
+  const source = `import java.io.File
+fun main() {
+    println(readln())
+    File("${path}").bufferedReader().use { reader ->
+        println(reader.readLine())
+        println(reader.readText())
+    }
+}`;
+  expect(executeProgram('kotlin', source, { stdin: 'first\né\ntail' })).toMatchObject({
+    kind: 'executed',
+    stdout: 'first\né\ntail\n',
+  });
+});
+
 test('rejects reads after a buffered reader is closed by use', () => {
   const source = `import java.io.File
 import java.io.IOException

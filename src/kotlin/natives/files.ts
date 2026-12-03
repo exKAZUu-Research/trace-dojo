@@ -187,18 +187,26 @@ defineNative('kotlin.io.File.appendText(String)', (frame, receiver, [text]) => {
 });
 defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
   const path = pathOf(receiver);
-  let sourceFile: FileHandle;
+  const { io } = frame.runtime;
+  let reader: TextReader | FileReaderStream;
   try {
-    sourceFile = frame.runtime.io.files.open(path, { create: 'never', truncate: false, append: false }, true);
+    reader =
+      io.files.resolveStreamPath(path) === 'stdin'
+        ? io.stdin.reader
+        : new FileReaderStream(io.files.open(path, { create: 'never', truncate: false, append: false }, true));
   } catch (error) {
     return rethrown(frame, path, error);
   }
-  const reader = new FileReaderStream(sourceFile);
   let activeFrame: Frame | undefined;
-  const buffer = new ReadAheadBuffer(frame.runtime.io, () => {
+  const buffer = new ReadAheadBuffer(io, () => {
     const caller = activeFrame;
     if (!caller) throw new Error('Buffered text was read outside a Kotlin reader operation');
-    return buffer.append(reader.readChunk(), (length, added) => caller.runtime.allocateString(caller, length, added));
+    const reserve = (length: number, added: number): void => {
+      caller.runtime.allocateString(caller, length, added);
+    };
+    return reader instanceof FileReaderStream
+      ? buffer.append(reader.readChunk(), reserve)
+      : buffer.readMore(reader, reserve);
   });
   const read = <T>(caller: Frame, operation: (text: TextReader) => T): T => {
     activeFrame = caller;
@@ -209,7 +217,10 @@ defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
     }
   };
   const source: BufferedReaderSource = {
-    isReady: (caller) => read(caller, (text) => text.readyAfterLine(() => reader.isReady)),
+    isReady: (caller) =>
+      read(caller, (text) =>
+        text.readyAfterLine(() => (reader instanceof FileReaderStream ? reader.isReady : !reader.isAtEnd))
+      ),
     read,
   };
   const value = new KObject(libraryClass('java.io.BufferedReader'), 0);
