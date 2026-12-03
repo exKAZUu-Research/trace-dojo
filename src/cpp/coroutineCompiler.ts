@@ -395,12 +395,13 @@ export abstract class CoroutineCompiler extends StatementCompiler {
   private resumableRangeFor(node: Syntax): Resumable {
     const mode = this.resumableMode;
     const initializer = fieldOf(node, 'initializer');
-    if (initializer && isCoroutineCode(initializer)) {
+    const range = fieldOf(node, 'right') as Syntax;
+    // `for (init; x : range)` runs as `{ init; for (x : range) ... }`, so the initializer runs before a range that awaits.
+    if (initializer && (isCoroutineCode(initializer) || isCoroutineCode(range))) {
       return this.inScopeWith(mode, () =>
         sequence([mode.statement(asStatement(initializer)), this.resumableRangeFor(withoutChild(node, initializer))])
       );
     }
-    const range = fieldOf(node, 'right') as Syntax;
     // `for (x : range)` evaluates the range once into `auto&& __range` (C++20 [stmt.ranged]), which may await.
     if (isCoroutineCode(range)) {
       return this.inScopeWith(mode, () => {
