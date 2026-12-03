@@ -595,17 +595,14 @@ class Translator {
       if (char !== 'w' && char !== 'W') return { source: predefined };
       return this.exactClassSet(predefined);
     }
-    const point = this.escapedCharacter(char);
-    if (point === undefined) this.fail(`Illegal escape sequence \\${char}`);
-    return { source: this.literal(point) };
+    return { source: this.literal(this.escapedCharacter(char)) };
   }
 
   private asciiWordAtom(atom: string): string {
     return foldsUnicodeCase(this.current()) ? `(?-i:${atom})` : atom;
   }
 
-  /** The character a character escape stands for, or `undefined` when `char` starts none. */
-  private escapedCharacter(char: string): number | undefined {
+  private escapedCharacter(char: string): number {
     const known = ESCAPED_CHARACTERS[char];
     if (known !== undefined) return known;
     switch (char) {
@@ -635,7 +632,8 @@ class Translator {
       }
       default: {
         // A backslash quotes any character that is not a letter or digit.
-        return /[a-zA-Z0-9]/.test(char) ? undefined : (char.codePointAt(0) as number);
+        if (/[a-zA-Z0-9]/.test(char)) this.fail('Illegal/unsupported escape sequence', this.index - 1);
+        return char.codePointAt(0) as number;
       }
     }
   }
@@ -802,9 +800,7 @@ class Translator {
     if (ESCAPED_CLASSES[char] !== undefined || char === 'p' || char === 'P' || char === 'Q')
       return this.classEscape(true);
     this.index++;
-    const escaped = this.escapedCharacter(char);
-    if (escaped === undefined) this.fail(`Illegal escape sequence \\${char}`);
-    return escaped;
+    return this.escapedCharacter(char);
   }
 }
 

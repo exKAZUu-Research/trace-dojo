@@ -11253,10 +11253,18 @@ test.each([
     String.raw`\\N{LATIN CAPITAL LETTER A}`,
     /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/,
   ],
-  [String.raw`\\q`, /^java\.util\.regex\.PatternSyntaxException: Illegal escape sequence/],
+  [String.raw`\\q`, /^java\.util\.regex\.PatternSyntaxException: Illegal\/unsupported escape sequence near index 1\n/],
+  [
+    String.raw`🙂\\q`,
+    /^java\.util\.regex\.PatternSyntaxException: Illegal\/unsupported escape sequence near index 2\n/,
+  ],
+  [
+    String.raw`[🙂\\j]`,
+    /^java\.util\.regex\.PatternSyntaxException: Illegal\/unsupported escape sequence near index 3\n/,
+  ],
   ['[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class/],
   ['🙂[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 1\n🙂\[\n \^$/],
-  [String.raw`\\Q[${'🙂'}]\\E[`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 5\n/],
+  [String.raw`\\Q[🙂]\\E[`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 5\n/],
   [String.raw`\\Q12\\E[`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 5\n/],
   [
     '(?<word>cat)|(?<word>dog)',
