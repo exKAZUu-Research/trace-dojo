@@ -3638,6 +3638,27 @@ fun main() { println(label()) }`;
   expect(executeProgram('kotlin', custom)).toMatchObject({ kind: 'executed', stdout: 'sample\n' });
 });
 
+test('accepts Nothing in labeled Kotlin returns from Unit callbacks', () => {
+  const source = `suspend fun fail(): Nothing = error("suspend stop")
+suspend fun main() {
+    try {
+        listOf(1).forEach { return@forEach error("stop") }
+    } catch (e: IllegalStateException) {
+        println(e.message)
+    }
+    val pause: suspend () -> Unit = block@ { return@block fail() }
+    try {
+        pause()
+    } catch (e: IllegalStateException) {
+        println(e.message)
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'stop\nsuspend stop\n' });
+  expect(executeProgram('kotlin', source.replace('return@forEach error("stop")', 'return@forEach 1'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('rejects Kotlin spreads for function values and permits vararg invoke operators', () => {
   const source = `class Head { operator fun invoke(vararg nums: Int) = nums[0] }
 fun main() {

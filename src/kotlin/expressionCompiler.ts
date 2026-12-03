@@ -2651,7 +2651,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     let evaluate: Eval = returnUnit;
     const value = compileValue(result.hint);
     if (value) {
-      if (result.returnsUnit && !isNonNullClass(value.type, this.core.unit))
+      if (result.returnsUnit && !isSubtype(value.type, this.unitType))
         this.error(expression.value?.row ?? expression.row, typeMismatchMessage(this.unitType, value.type));
       const checked = result.expected
         ? {
