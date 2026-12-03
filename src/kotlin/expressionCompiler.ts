@@ -1062,7 +1062,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return undefined;
   }
 
-  protected qualifierHasValue(scope: Scope, name: string, row: number): boolean {
+  private qualifierHasValue(scope: Scope, name: string, row: number): boolean {
     if (this.findVariable(scope, name)) return true;
     for (const receiver of this.receiversOf(scope)) {
       if (this.findProperty(this.receiverTypeOf(receiver), name, row)) return true;

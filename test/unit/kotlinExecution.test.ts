@@ -1736,7 +1736,7 @@ test('checks Kotlin declaration opt-ins in the declaration scope during inferenc
     const source = `${marker}\n@OptIn(Risk::class) ${caller}\n${helper}\nfun main() { println(${output}) }`;
     expect(executeProgram('kotlin', source)).toMatchObject({
       kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(Risk::class)') })],
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Risk へのオプトイン') })],
     });
     expect(executeProgram('kotlin', source.replace(helper, `@OptIn(Risk::class) ${helper}`))).toMatchObject({
       kind: 'executed',
@@ -1755,112 +1755,27 @@ fun main() {
   expect(executeProgram('kotlin', lexical)).toMatchObject({ kind: 'executed', stdout: '2\n' });
 });
 
-test('suggests resolvable Kotlin annotations for nested opt-in markers', () => {
-  const definitions = `class Outer { @RequiresOptIn annotation class Experimental }
-@Outer.Experimental fun greeting() = "hi"`;
-  const escaped = {
+test('reports the resolved nested Kotlin opt-in marker at the call site', () => {
+  const input = {
     kotlinSources: {
       common: [],
       jvm: [
         `package \`lesson plans\`
 class \`Outer API\` { @RequiresOptIn annotation class \`when\` }
-@\`Outer API\`.\`when\` fun greeting() = "hi"
-class Container`,
+@\`Outer API\`.\`when\` fun greeting() = "hi"`,
       ],
     },
   };
+  const imports = 'import `lesson plans`.greeting\nimport `lesson plans`.`Outer API`.`when` as Risk';
   const main = 'fun main() { println(greeting()) }';
-  const read = 'fun read() { println(greeting()) }';
-  const quietMain = 'fun main() { println("hi") }';
-  const importGreeting = 'import `lesson plans`.greeting';
-  const shadowedPackage = 'import `lesson plans`.Container as `lesson plans`';
-  const markerAlias = 'import `lesson plans`.`Outer API`.`when` as Risk';
-  const sources = [
-    { source: `${definitions}\n${main}`, input: undefined },
-    {
-      source: `import example.Outer.Experimental as Risk\nimport example.greeting\n${main}`,
-      input: { kotlinSources: { common: [], jvm: [`package example\n${definitions}`] } },
-    },
-    { source: `${importGreeting}\n${main}`, input: escaped },
-    {
-      source: `${importGreeting}\n${shadowedPackage}\n${markerAlias}\n${main}`,
-      input: escaped,
-    },
-    { source: `${importGreeting}\n${shadowedPackage}\n${main}`, input: escaped },
-    {
-      source: `${importGreeting}\n${shadowedPackage}\nclass Service { class OptInMarker; ${read} }\n${quietMain}`,
-      input: escaped,
-      site: read,
-    },
-    {
-      source: `${importGreeting}\n${markerAlias}\nclass Service { class \`lesson plans\`; class OptIn; ${read} }\n${quietMain}`,
-      input: escaped,
-      site: read,
-    },
-    {
-      source: `${importGreeting}\n${markerAlias}\nfun main() { class \`lesson plans\`; ${read}; println("hi") }`,
-      input: escaped,
-      site: read,
-    },
-    {
-      source: `${importGreeting}\n${markerAlias}\nval \`lesson plans\` = 1\n${main}`,
-      input: escaped,
-    },
-    {
-      source: `${importGreeting}\n${markerAlias}\nclass Service { val \`lesson plans\` = 1; ${read} }\n${quietMain}`,
-      input: escaped,
-      site: read,
-    },
-    {
-      source: `${importGreeting}\n${shadowedPackage}\nfun main() { val OptInMarker = 1; ${read}; println("hi") }`,
-      input: escaped,
-      site: read,
-    },
-    {
-      source: `${definitions}
-class Service {
-    class Outer
-    annotation class OptIn
-    class kotlin { annotation class OptIn }
-    ${read}
-}
-${quietMain}`,
-      input: undefined,
-      site: read,
-    },
-    {
-      source: `${definitions}
-class Service { val message get() = greeting() }
-fun main() { println(Service().message) }`,
-      input: undefined,
-      site: 'get()',
-      offersMarker: false,
-    },
-    {
-      source: `${definitions}
-@Target(AnnotationTarget.EXPRESSION) @Retention(AnnotationRetention.SOURCE) annotation class Note
-fun main() { println(@Note greeting()) }`,
-      input: undefined,
-      site: '@Note greeting()',
-      offersMarker: false,
-    },
-  ];
-  for (const { source, input, site = main, offersMarker = true } of sources) {
-    const result = executeProgram('kotlin', source, input);
-    if (result.kind !== 'compileError') throw new Error('The marker must require opt-in');
-    const message = result.diagnostics[0].message;
-    const suggestedImports = message.match(/(import .+?) を追加/)?.[1].split(' と ');
-    const suggestions = message.match(/@(?:[\w.]+|`[^`]+`)+\(.+?::class\)|@(?:[\w.]+|`[^`]+`)+/g);
-    expect(suggestions).toHaveLength(offersMarker ? 2 : 1);
-    for (const annotation of suggestions ?? []) {
-      const annotated = source.replace(site, `${annotation} ${site}`);
-      const complete = [...(suggestedImports ?? []), annotated].join('\n');
-      expect(executeProgram('kotlin', complete, input)).toMatchObject({
-        kind: 'executed',
-        stdout: 'hi\n',
-      });
-    }
-  }
+  expect(executeProgram('kotlin', `${imports}\n${main}`, input)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 2, message: expect.stringContaining('lesson plans.Outer API.when') })],
+  });
+  expect(executeProgram('kotlin', `${imports}\n@OptIn(Risk::class) ${main}`, input)).toMatchObject({
+    kind: 'executed',
+    stdout: 'hi\n',
+  });
 });
 
 test('keeps Kotlin loop opt-ins scoped across suspension', () => {
@@ -1879,11 +1794,11 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n1\n1\n3\n' });
   expect(executeProgram('kotlin', source.replace(/}$/, '    println(step())\n}'))).toMatchObject({
     kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(Risk::class)') })],
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Risk へのオプトイン') })],
   });
 });
 
-test('extends Kotlin opt-ins already present at the annotation site', () => {
+test('requires each Kotlin opt-in marker at the annotated source site', () => {
   const definitions = `@RequiresOptIn annotation class First
 @RequiresOptIn annotation class Second
 @First fun first() = "first"
@@ -1891,43 +1806,24 @@ test('extends Kotlin opt-ins already present at the annotation site', () => {
 `;
   const suspended = definitions.replace('fun second()', 'suspend fun second()');
   const cases = [
-    {
-      source: `${definitions}
+    `${definitions}
 class Example { val text @OptIn(First::class) get() = first() + second() }
 fun main() { println(Example().text) }`,
-      annotation: '@OptIn',
-    },
-    {
-      source: `import kotlin.OptIn as Permit
+    `import kotlin.OptIn as Permit
 ${definitions}
 @Permit(markerClass = [First::class])
 fun main() { println(first() + second()) }`,
-      annotation: '@Permit',
-    },
-    {
-      source: `${definitions}fun main() { println(@OptIn(First::class) (first() + second())) }`,
-      annotation: '@OptIn',
-    },
-    {
-      source: `${definitions}class Example {
+    `${definitions}fun main() { println(@OptIn(First::class) (first() + second())) }`,
+    `${definitions}class Example {
     @OptIn(First::class) constructor() { println(first() + second()) }
 }
 fun main() { Example() }`,
-      annotation: '@OptIn',
-    },
-    {
-      source: `${suspended}suspend fun main() {
+    `${suspended}suspend fun main() {
     @OptIn(First::class) val text = first() + second()
     println(text)
 }`,
-      annotation: '@OptIn',
-    },
-    {
-      source: `${suspended}suspend fun main() { println(@OptIn(First::class) (first() + second())) }`,
-      annotation: '@OptIn',
-    },
-    {
-      source: `${definitions}class PairLike {
+    `${suspended}suspend fun main() { println(@OptIn(First::class) (first() + second())) }`,
+    `${definitions}class PairLike {
     @Second operator fun component1() = "first"
     @Second operator fun component2() = "second"
 }
@@ -1936,51 +1832,32 @@ suspend fun main() {
     @OptIn(First::class) val (a, b) = two()
     println(a + b)
 }`,
-      annotation: '@OptIn',
-    },
   ];
-  for (const { source, annotation } of cases) {
-    const result = executeProgram('kotlin', source);
-    if (result.kind !== 'compileError') throw new Error('The second marker must require opt-in');
-    const message = result.diagnostics[0].message;
-    expect(message).toContain(`${annotation} のマーカー一覧に`);
-    const marker = message.match(/のマーカー一覧に (.+?::class) を追加してください/)?.[1];
-    expect(marker).toBeDefined();
-    expect(executeProgram('kotlin', source.replace('First::class', `First::class, ${marker}`))).toMatchObject({
+  for (const source of cases) {
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Second へのオプトイン') })],
+    });
+    expect(executeProgram('kotlin', source.replace('First::class', 'First::class, Second::class'))).toMatchObject({
       kind: 'executed',
       stdout: 'firstsecond\n',
     });
   }
 });
 
-test('suggests Kotlin opt-ins on the overriding property declaration', () => {
+test('requires property-level Kotlin opt-in for overriding constructor properties', () => {
   const definitions = `@RequiresOptIn annotation class First
 @RequiresOptIn annotation class Second
 interface Base { @Second val text: String }
 `;
-  for (const declaration of [
-    'class Child(override val text: String) : Base',
-    'class Child(@param:OptIn(First::class) override val text: String) : Base',
-    'class Child(@param:OptIn(First::class) override var text: String) : Base',
-    'class Child(@OptIn(First::class) override val text: String) : Base',
-    'class Child : Base { @get:OptIn(First::class) override val text: String get() = "hello" }',
-    'class Child : Base { @get:OptIn(First::class) @OptIn(First::class) override val text: String get() = "hello" }',
-  ]) {
-    const source = `${definitions}${declaration}\nfun main() { println("ok") }`;
-    const result = executeProgram('kotlin', source);
-    if (result.kind !== 'compileError') throw new Error('The overriding property must require opt-in');
-    const message = result.diagnostics[0].message;
-    const extension = message.match(/@OptIn のマーカー一覧に (.+?::class) を追加してください/);
-    const programs = extension
-      ? [source.replace('@OptIn(First::class)', `@OptIn(First::class, ${extension[1]})`)]
-      : (message.match(/@(?:property:)?OptIn\(.+?::class\)|@(?:property:)?\w+/g) ?? []).map((annotation) =>
-          source.replace(/override (?:val|var)/, `${annotation} $&`)
-        );
-    expect(programs.length).toBeGreaterThan(0);
-    for (const opted of programs) {
-      expect(executeProgram('kotlin', opted)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
-    }
-  }
+  const declaration = 'class Child(@param:OptIn(First::class) override val text: String) : Base';
+  const source = `${definitions}${declaration}\nfun main() { println(Child("ok").text) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Second へのオプトイン') })],
+  });
+  const opted = source.replace('override val', '@property:OptIn(Second::class) override val');
+  expect(executeProgram('kotlin', opted)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
 });
 
 test('checks Kotlin classifier opt-ins when using members, types, and annotations', () => {
@@ -2018,7 +1895,7 @@ test('checks Kotlin classifier opt-ins when using members, types, and annotation
     const main = `fun main() { ${body} }`;
     expect(executeProgram('kotlin', source + main)).toMatchObject({
       kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(lesson.Risk::class)') })],
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('lesson.Risk へのオプトイン') })],
     });
     expect(executeProgram('kotlin', `${source}@OptIn(Risk::class) ${main}`)).toMatchObject({
       kind: 'executed',
@@ -2027,7 +1904,7 @@ test('checks Kotlin classifier opt-ins when using members, types, and annotation
   }
 });
 
-test('reports private Kotlin opt-in markers as inaccessible at the use site', () => {
+test('identifies private Kotlin opt-in markers at their use sites', () => {
   const sources = [
     {
       source: `class Library {
@@ -2056,9 +1933,7 @@ fun main() { println(Library().unstable()) }`,
   for (const { source, input, marker } of sources) {
     expect(executeProgram('kotlin', source, input)).toMatchObject({
       kind: 'compileError',
-      diagnostics: [
-        expect.objectContaining({ message: expect.stringContaining(`${marker} は、ここからアクセスできません`) }),
-      ],
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(`${marker} へのオプトイン`) })],
     });
   }
 });
@@ -2100,7 +1975,7 @@ fun main() { value += 2; println(value.n) }`;
     .replace('operator fun plusAssign', '@Risk operator fun plusAssign');
   expect(executeProgram('kotlin', loneExperimentalOperator)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(Risk::class)') })],
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Risk へのオプトイン') })],
   });
 });
 
@@ -2123,7 +1998,7 @@ fun main() { var value = Bag(0); value += { +it }; println(value.n) }`;
   const mutationOnly = markB.replace('operator fun plus(f: (A) -> Int) = Bag(f(A()))', '');
   expect(executeProgram('kotlin', mutationOnly)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(Risk::class)') })],
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Risk へのオプトイン') })],
   });
   const separateDeclaration = `${mutationOnly.replace('B { @Risk operator', 'B { operator').replace('{ +it }', '{ later() }')}
 @Risk fun risky() = 1

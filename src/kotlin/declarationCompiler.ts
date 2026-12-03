@@ -4,7 +4,6 @@ import {
   accessorAnnotationSite,
   type AnnotationSite,
   annotationSite,
-  type OptInSite,
   parameterAnnotationSite,
 } from './annotationSites';
 import { visibilityOfKeywords, writtenVisibility } from './ast';
@@ -599,10 +598,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.validateAnnotations(scope, decl.modifiers, annotationSite(['TYPEALIAS']));
         symbol.deprecation = this.deprecationLevel(scope, decl.modifiers);
         symbol.optInMarkers = this.optInMarkersOf(scope, decl.modifiers.annotations);
-        const expansion = this.withOptIns(
-          this.optInsOf(scope, decl.modifiers.annotations),
-          () => this.resolveTypeAliasExpansion(scope, decl.type, typeParameters),
-          { scope, site: annotationSite(['TYPEALIAS']), annotations: decl.modifiers.annotations }
+        const expansion = this.withOptIns(this.optInsOf(scope, decl.modifiers.annotations), () =>
+          this.resolveTypeAliasExpansion(scope, decl.type, typeParameters)
         );
         return { typeParameters, expansion };
       } finally {
@@ -1028,11 +1025,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private validateClassAnnotations(entry: ClassEntry): void {
     const { symbol } = entry;
     const site = annotationSite(symbol.isAnnotation ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS']);
-    this.withOptIns(this.classOptIns(symbol), () => this.validateAnnotations(entry.scope, entry.decl.modifiers, site), {
-      scope: entry.scope,
-      site,
-      annotations: entry.decl.modifiers.annotations,
-    });
+    this.withOptIns(this.classOptIns(symbol), () => this.validateAnnotations(entry.scope, entry.decl.modifiers, site));
   }
 
   private declareSupertypes(entry: ClassEntry): void {
@@ -1040,11 +1033,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!entry.file.isLibrary) this.checkValueClassAnnotation(entry);
     symbol.optInMarkers = this.optInMarkersOf(entry.scope, entry.decl.modifiers.annotations);
     symbol.optIns = this.optInsOf(entry.scope, entry.decl.modifiers.annotations);
-    this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry), {
-      scope: entry.scope,
-      site: annotationSite(['CLASS']),
-      annotations: entry.decl.modifiers.annotations,
-    });
+    this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry));
   }
 
   private checkValueClassAnnotation({ decl, scope, symbol }: ClassEntry): void {
@@ -1177,11 +1166,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private declareMembers(entry: ClassEntry): void {
-    this.withOptIns(this.classOptIns(entry.symbol), () => this.declareMembersOpted(entry), {
-      scope: entry.scope,
-      site: annotationSite(['CLASS']),
-      annotations: entry.decl.modifiers.annotations,
-    });
+    this.withOptIns(this.classOptIns(entry.symbol), () => this.declareMembersOpted(entry));
   }
 
   private declareMembersOpted(entry: ClassEntry): void {
@@ -1236,15 +1221,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (primary) this.validateAnnotations(scope, primary.modifiers, annotationSite(['CONSTRUCTOR']));
     const constructorSymbol = this.newConstructor(entry, primary?.row ?? decl.row, decl, primary?.modifiers);
     const ctorScope = this.constructorParameterScope(scope, constructorSymbol, primary?.modifiers);
-    constructorSymbol.params = this.withOptIns(
-      constructorSymbol.optIns,
-      () =>
-        (primary?.params ?? []).map((param) => {
-          const parameter = this.declareParameter(ctorScope, param);
-          if (symbol.isAnnotation && !entry.file.isLibrary) this.checkAnnotationParameter(parameter.type, param.row);
-          return parameter;
-        }),
-      primary && { scope, site: annotationSite(['CONSTRUCTOR']), annotations: primary.modifiers.annotations }
+    constructorSymbol.params = this.withOptIns(constructorSymbol.optIns, () =>
+      (primary?.params ?? []).map((param) => {
+        const parameter = this.declareParameter(ctorScope, param);
+        if (symbol.isAnnotation && !entry.file.isLibrary) this.checkAnnotationParameter(parameter.type, param.row);
+        return parameter;
+      })
     );
     // An external class of the library has only the constructors it declares: the natives make the others' instances,
     // as `EmptyList`'s, which a program cannot create.
@@ -1390,15 +1372,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const scope = this.constructorParameterScope(entry.scope, ctor, member.modifiers);
     this.rejectDuplicateNames(member.params);
     this.rejectMultipleVarargs(member.params, member.row);
-    ctor.params = this.withOptIns(
-      ctor.optIns,
-      () =>
-        member.params.map((param) => {
-          const parameter = this.declareParameter(scope, param);
-          this.checkFunctionParameterModifiers(param, parameter, false);
-          return parameter;
-        }),
-      { scope: entry.scope, site: annotationSite(['CONSTRUCTOR']), annotations: member.modifiers.annotations }
+    ctor.params = this.withOptIns(ctor.optIns, () =>
+      member.params.map((param) => {
+        const parameter = this.declareParameter(scope, param);
+        this.checkFunctionParameterModifiers(param, parameter, false);
+        return parameter;
+      })
     );
     this.checkDuplicateFunction(cls.constructors, ctor, member.row);
     if (!member.delegation && entry.decl.primaryConstructor)
@@ -1566,10 +1545,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): FunctionEntry {
     const markers = this.optInMarkersOf(ownerScope, decl.modifiers.annotations);
     const optIns = this.optInsOf(ownerScope, decl.modifiers.annotations);
-    const entry = this.withOptIns(
-      [...this.classOptIns(cls?.symbol), ...optIns],
-      () => this.declareFunctionOpted(decl, ownerScope, cls, file),
-      { scope: ownerScope, site: annotationSite(['FUNCTION']), annotations: decl.modifiers.annotations }
+    const entry = this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
+      this.declareFunctionOpted(decl, ownerScope, cls, file)
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
@@ -1821,10 +1798,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const { annotations } = propertyModifiers(decl.modifiers);
     const markers = this.optInMarkersOf(ownerScope, annotations);
     const optIns = this.optInsOf(ownerScope, annotations);
-    const entry = this.withOptIns(
-      [...this.classOptIns(cls?.symbol), ...optIns],
-      () => this.declarePropertyOpted(decl, ownerScope, cls, file),
-      { scope: ownerScope, site: annotationSite(['PROPERTY']), annotations }
+    const entry = this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
+      this.declarePropertyOpted(decl, ownerScope, cls, file)
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
@@ -2332,38 +2307,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (owner.isLibrary) return;
     const markers = overridden.flatMap((base) => base.optInMarkers);
     if (markers.length === 0) return;
-    this.withOptIns(
-      [...this.classOptIns(owner), ...member.optIns],
-      () => this.requireOptIn(markers, member.name, member.row),
-      this.overrideOptInSite(member, this.entryOfClass.get(owner))
+    this.withOptIns([...this.classOptIns(owner), ...member.optIns], () =>
+      this.requireOptIn(markers, member.name, member.row)
     );
-  }
-
-  private overrideOptInSite(member: MemberSymbol, owner: ClassEntry | undefined): OptInSite {
-    if (member.kind === 'function') {
-      return {
-        scope: owner?.scope,
-        site: annotationSite(['FUNCTION']),
-        annotations: this.entryOfFunction.get(member)?.decl.modifiers.annotations,
-      };
-    }
-    const parameter = owner?.parameterProperties.find(({ symbol }) => symbol === member)?.param;
-    if (parameter) {
-      const scope = new Scope(owner?.scope, undefined);
-      scope.isConstructorHeader = true;
-      return {
-        scope,
-        site: parameterAnnotationSite(parameter.binding),
-        annotations: propertyModifiers(parameter.modifiers).annotations,
-        useSiteTarget: 'property',
-      };
-    }
-    const modifiers = this.entryOfProperty.get(member)?.decl.modifiers;
-    return {
-      scope: owner?.scope,
-      site: annotationSite(['PROPERTY']),
-      annotations: modifiers && propertyModifiers(modifiers).annotations,
-    };
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each inherited parameter must agree on the default owner.

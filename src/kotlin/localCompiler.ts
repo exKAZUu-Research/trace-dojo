@@ -908,10 +908,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const { annotations } = decl.modifiers;
     const symbol = new FunctionSymbol(decl.name);
     symbol.optInMarkers = this.optInMarkersOf(scope, annotations);
-    return this.withOptIns(
-      this.optInsOf(scope, annotations),
-      () => this.compileLocalFunctionOpted(scope, context, decl, symbol),
-      { scope, site: annotationSite(['FUNCTION']), annotations }
+    return this.withOptIns(this.optInsOf(scope, annotations), () =>
+      this.compileLocalFunctionOpted(scope, context, decl, symbol)
     );
   }
 

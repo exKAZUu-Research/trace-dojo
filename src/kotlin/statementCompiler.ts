@@ -287,11 +287,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   ): T {
     if (statement.kind === 'property' && statement.isSynthetic) return compile();
     const { annotations } = statement.modifiers;
-    return this.withOptIns(this.optInsOf(scope, annotations), compile, {
-      scope,
-      site: annotationSite(['LOCAL_VARIABLE']),
-      annotations,
-    });
+    return this.withOptIns(this.optInsOf(scope, annotations), compile);
   }
 
   private compileLocalPropertyOpted(scope: Scope, context: FunctionContext, statement: PropertyDecl): Exec {

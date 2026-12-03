@@ -1,5 +1,5 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
-import { type AnnotationSite, annotationSite, type OptInSite } from './annotationSites';
+import { type AnnotationSite, annotationSite } from './annotationSites';
 import type {
   Annotation,
   Expression,
@@ -222,36 +222,28 @@ export abstract class CompilerCore {
 
   /** The opt-in markers the code being compiled is opted in to. */
   protected currentOptIns: ReadonlySet<ClassSymbol> = new Set();
-  private optInSite: OptInSite | undefined;
   protected optInChecksDeferred = false;
 
   protected withExpressionAnnotations<T>(scope: Scope, annotations: Annotation[], run: () => T): T {
     const optIns = this.optInsOf(scope, annotations);
     const site = annotationSite(['EXPRESSION']);
-    return this.withOptIns(
-      optIns,
-      () => {
-        if (!this.file.isLibrary) this.checkAnnotations(scope, annotations, site);
-        return run();
-      },
-      { scope, site, annotations }
-    );
+    return this.withOptIns(optIns, () => {
+      if (!this.file.isLibrary) this.checkAnnotations(scope, annotations, site);
+      return run();
+    });
   }
 
-  protected withOptIns<T>(added: Iterable<ClassSymbol>, run: () => T, site = this.optInSite): T {
-    return this.withOptInScope([...this.currentOptIns, ...added], run, site);
+  protected withOptIns<T>(added: Iterable<ClassSymbol>, run: () => T): T {
+    return this.withOptInScope([...this.currentOptIns, ...added], run);
   }
 
-  protected withOptInScope<T>(markers: Iterable<ClassSymbol>, run: () => T, site: OptInSite | undefined): T {
+  protected withOptInScope<T>(markers: Iterable<ClassSymbol>, run: () => T): T {
     const saved = this.currentOptIns;
-    const savedSite = this.optInSite;
     this.currentOptIns = new Set(markers);
-    this.optInSite = site;
     try {
       return run();
     } finally {
       this.currentOptIns = saved;
-      this.optInSite = savedSite;
     }
   }
 
@@ -266,16 +258,8 @@ export abstract class CompilerCore {
     if (this.file.isLibrary || this.optInChecksDeferred) return;
     const marker = markers.find((candidate) => !this.currentOptIns.has(candidate));
     if (!marker) return;
-    const message = this.withOptInChecksDeferred(true, () => this.optInDiagnostic(marker, name, row, this.optInSite));
-    this.error(row, message);
+    this.error(row, `${name} を使うには、${marker.kotlinName} へのオプトインが必要です。`);
   }
-
-  protected abstract optInDiagnostic(
-    marker: ClassSymbol,
-    name: string,
-    row: number,
-    site: OptInSite | undefined
-  ): string;
 
   protected requireClassifierOptIn(cls: ClassSymbol, row: number, contract = this.commonContractOf(cls)): void {
     for (let owner: ClassSymbol | undefined = cls; owner; owner = owner.outer) {
@@ -480,12 +464,12 @@ export abstract class CompilerCore {
   }
 
   protected preserveAnnotationContext(check: () => void): () => void {
-    const { file, currentOptIns, optInSite } = this;
+    const { file, currentOptIns } = this;
     return () => {
       const saved = this.file;
       this.file = file;
       try {
-        this.withOptInScope(currentOptIns, check, optInSite);
+        this.withOptInScope(currentOptIns, check);
       } finally {
         this.file = saved;
       }

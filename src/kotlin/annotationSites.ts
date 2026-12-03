@@ -1,5 +1,4 @@
-import type { Annotation, ClassParameterDecl, PropertyDecl } from './ast';
-import type { Scope } from './compilerBase';
+import type { ClassParameterDecl, PropertyDecl } from './ast';
 
 /** Where an annotation is written, as the targets of `@Target` and the use-site targets such as `@get:` name it. */
 export interface AnnotationSite {
@@ -10,13 +9,6 @@ export interface AnnotationSite {
   unavailableUseSites?: ReadonlySet<string>;
   defaultUseSite?: string;
   mutableProperty?: boolean;
-}
-
-export interface OptInSite {
-  scope: Scope | undefined;
-  site: AnnotationSite;
-  annotations?: readonly Annotation[];
-  useSiteTarget?: Annotation['useSiteTarget'];
 }
 
 export function accessorAnnotationSite(kind: 'get' | 'set'): AnnotationSite {
