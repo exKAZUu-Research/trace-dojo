@@ -432,7 +432,12 @@ export class Deduction {
         return this.bind(pattern.to.name, pointerTo(type));
       // A forwarding reference (`T&&`) deduces `T&` from an lvalue.
       if (pattern.isRvalue && pattern.to.kind === 'parameter' && !pattern.to.isConst)
-        return this.bind(pattern.to.name, arg.isLvalue && !arg.isXvalue ? referenceTo(type) : unqualified(type));
+        return this.bind(
+          pattern.to.name,
+          // An xvalue keeps its cv-qualifiers (`std::move` of a const object deduces `const T`); a prvalue of a
+          // non-class type has none.
+          arg.isLvalue && !arg.isXvalue ? referenceTo(type) : arg.isXvalue ? type : unqualified(type)
+        );
       return this.match(pattern.to, type);
     }
     if (type.kind === 'array') type = pointerTo(type.of);

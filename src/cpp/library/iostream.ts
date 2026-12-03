@@ -2,7 +2,7 @@ import { isFloatUnderflow, isSpaceByte, parseFloatPrefix } from '../../c/library
 import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { type FileHandle, FileSystemError } from '../../interpreter/programIo';
 import { byteArray, byteAt } from '../bytes';
-import { scalarValue } from '../conversions';
+import { decayedFunction, scalarValue } from '../conversions';
 import { CppRuntimeError, unsupportedMessage } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
@@ -37,6 +37,8 @@ import {
   asNumber,
   CONST_CHAR_PTR,
   constRef,
+  cStringText,
+  decodeUtf8,
   generic,
   native,
   nativeConstructor,
@@ -831,7 +833,13 @@ export class Streams {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- One case per kind of value a stream writes.
-  private writer(compiler: ExpressionCompiler, right: Expr, row: number): (frame: Frame, stream: StreamValue) => void {
+  private writer(
+    compiler: ExpressionCompiler,
+    written: Expr,
+    row: number
+  ): (frame: Frame, stream: StreamValue) => void {
+    // A function's name, or its address, writes as the bool its pointer converts to.
+    const right = written.functions ? decayedFunction(compiler, written) : written;
     if (right.functions)
       return compiler.error(row, `関数 ${right.functions.name} の後に (...) を書いて呼び出してください。`);
     const type = right.type;
@@ -1289,17 +1297,12 @@ const readLine: NativeFunction = ([stream, text, delimiter], { frame }) => {
 
 const self = (value: unknown): StreamValue => value as StreamValue;
 
-/** A file's path as the program wrote it in UTF-8 bytes. */
-function decodeBytes(bytes: string): string {
-  return new TextDecoder().decode(byteArray(bytes));
-}
-
 function pathOf(path: unknown, frame: Frame): string {
-  return decodeBytes(readCString(path as Ptr, frame.runtime));
+  return cStringText(path as Ptr, frame.runtime);
 }
 
 function stringPath(path: unknown): string {
-  return decodeBytes(((path as Ptr).read() as StringValue).bytes);
+  return decodeUtf8(((path as Ptr).read() as StringValue).bytes);
 }
 
 /** A manipulator such as `std::endl` or `std::setw(3)`, which `<<` applies to a stream. */
