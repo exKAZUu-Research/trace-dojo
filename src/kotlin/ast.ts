@@ -189,6 +189,7 @@ export interface Accessor {
 
 export interface PropertyDecl {
   kind: 'property';
+  isSynthetic?: true;
   row: number;
   modifiers: Modifiers;
   isVar: boolean;

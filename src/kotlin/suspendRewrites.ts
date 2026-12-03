@@ -21,6 +21,7 @@ export function isHiddenSubject(name: string): boolean {
 export function propertyStatement(row: number, name: string, initializer: Expression): Statement {
   return {
     kind: 'property',
+    isSynthetic: true,
     row,
     modifiers: { keywords: new Set(), annotations: [] },
     isVar: false,

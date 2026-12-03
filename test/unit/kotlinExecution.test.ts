@@ -1856,6 +1856,7 @@ test('extends Kotlin opt-ins already present at the annotation site', () => {
 @First fun first() = "first"
 @Second fun second() = "second"
 `;
+  const suspended = definitions.replace('fun second()', 'suspend fun second()');
   const cases = [
     {
       source: `${definitions}
@@ -1881,6 +1882,29 @@ fun main() { println(first() + second()) }`,
 fun main() { Example() }`,
       annotation: '@OptIn',
     },
+    {
+      source: `${suspended}suspend fun main() {
+    @OptIn(First::class) val text = first() + second()
+    println(text)
+}`,
+      annotation: '@OptIn',
+    },
+    {
+      source: `${suspended}suspend fun main() { println(@OptIn(First::class) (first() + second())) }`,
+      annotation: '@OptIn',
+    },
+    {
+      source: `${definitions}class PairLike {
+    @Second operator fun component1() = "first"
+    @Second operator fun component2() = "second"
+}
+@Second suspend fun two() = PairLike()
+suspend fun main() {
+    @OptIn(First::class) val (a, b) = two()
+    println(a + b)
+}`,
+      annotation: '@OptIn',
+    },
   ];
   for (const { source, annotation } of cases) {
     const result = executeProgram('kotlin', source);
@@ -1893,6 +1917,34 @@ fun main() { Example() }`,
       kind: 'executed',
       stdout: 'firstsecond\n',
     });
+  }
+});
+
+test('suggests Kotlin opt-ins on the overriding property declaration', () => {
+  const definitions = `@RequiresOptIn annotation class First
+@RequiresOptIn annotation class Second
+interface Base { @Second val text: String }
+`;
+  for (const declaration of [
+    'class Child(override val text: String) : Base',
+    'class Child(@OptIn(First::class) override val text: String) : Base',
+    'class Child : Base { @get:OptIn(First::class) override val text: String get() = "hello" }',
+    'class Child : Base { @get:OptIn(First::class) @OptIn(First::class) override val text: String get() = "hello" }',
+  ]) {
+    const source = `${definitions}${declaration}\nfun main() { println("ok") }`;
+    const result = executeProgram('kotlin', source);
+    if (result.kind !== 'compileError') throw new Error('The overriding property must require opt-in');
+    const message = result.diagnostics[0].message;
+    const extension = message.match(/@OptIn のマーカー一覧に (.+?::class) を追加してください/);
+    const programs = extension
+      ? [source.replace('@OptIn(First::class)', `@OptIn(First::class, ${extension[1]})`)]
+      : (message.match(/@OptIn\(.+?::class\)|@\w+/g) ?? []).map((annotation) =>
+          source.replace('override val', `${annotation} override val`)
+        );
+    expect(programs.length).toBeGreaterThan(0);
+    for (const opted of programs) {
+      expect(executeProgram('kotlin', opted)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+    }
   }
 });
 

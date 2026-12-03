@@ -222,7 +222,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
         return this.compileLocalProperty(scope, context, statement);
       }
       case 'destructuring': {
-        return this.compileDestructuring(scope, context, statement);
+        return this.withLocalDeclarationOptIns(scope, statement, () =>
+          this.compileDestructuring(scope, context, statement)
+        );
       }
       case 'assignment': {
         return this.compileAssignment(scope, context, statement);
@@ -270,11 +272,23 @@ export abstract class StatementCompiler extends OperatorCompiler {
   protected readonly hoistedTypes = new WeakMap<Statement, KType>();
 
   private compileLocalProperty(scope: Scope, context: FunctionContext, statement: PropertyDecl): Exec {
-    return this.withOptIns(
-      this.optInsOf(scope, statement.modifiers.annotations),
-      () => this.compileLocalPropertyOpted(scope, context, statement),
-      { scope, site: annotationSite(['LOCAL_VARIABLE']), annotations: statement.modifiers.annotations }
+    return this.withLocalDeclarationOptIns(scope, statement, () =>
+      this.compileLocalPropertyOpted(scope, context, statement)
     );
+  }
+
+  protected withLocalDeclarationOptIns<T>(
+    scope: Scope,
+    statement: PropertyDecl | DestructuringDecl,
+    compile: () => T
+  ): T {
+    if (statement.kind === 'property' && statement.isSynthetic) return compile();
+    const { annotations } = statement.modifiers;
+    return this.withOptIns(this.optInsOf(scope, annotations), compile, {
+      scope,
+      site: annotationSite(['LOCAL_VARIABLE']),
+      annotations,
+    });
   }
 
   private compileLocalPropertyOpted(scope: Scope, context: FunctionContext, statement: PropertyDecl): Exec {
@@ -455,13 +469,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   private compileDestructuring(scope: Scope, context: FunctionContext, statement: DestructuringDecl): Exec {
     const { row, modifiers } = statement;
-    const site = annotationSite(['LOCAL_VARIABLE']);
-    this.validateAnnotations(scope, modifiers, site);
-    const initializer = this.withOptIns(
-      this.optInsOf(scope, modifiers.annotations),
-      () => this.compileExpression(scope, context, statement.initializer),
-      { scope, site, annotations: modifiers.annotations }
-    );
+    this.validateAnnotations(scope, modifiers, annotationSite(['LOCAL_VARIABLE']));
+    const initializer = this.compileExpression(scope, context, statement.initializer);
     const holder = this.newVariable(scope, context, '\0destructured', initializer.type, false, row, false);
     scope.variables.delete('\0destructured');
     this.flow.assigned.add(holder);

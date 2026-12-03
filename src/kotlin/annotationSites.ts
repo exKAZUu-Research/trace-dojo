@@ -1,4 +1,4 @@
-import type { Annotation, PropertyDecl } from './ast';
+import type { Annotation, ClassParameterDecl, PropertyDecl } from './ast';
 import type { Scope } from './compilerBase';
 
 /** Where an annotation is written, as the targets of `@Target` and the use-site targets such as `@get:` name it. */
@@ -33,6 +33,16 @@ export function propertyAnnotationSite(decl: PropertyDecl, hasBackingField: bool
   ]);
   if (!hasBackingField) site.unavailableUseSites = new Set(['field']);
   site.mutableProperty = decl.isVar;
+  return site;
+}
+
+export function parameterAnnotationSite(binding: ClassParameterDecl['binding']): AnnotationSite {
+  if (!binding) return annotationSite(['VALUE_PARAMETER'], ['param']);
+  const site = annotationSite(
+    ['VALUE_PARAMETER', 'PROPERTY', 'FIELD'],
+    ['param', 'property', 'field', 'get', ...(binding === 'var' ? ['set', 'setparam'] : [])]
+  );
+  site.mutableProperty = binding === 'var';
   return site;
 }
 

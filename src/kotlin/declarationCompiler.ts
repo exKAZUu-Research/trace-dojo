@@ -1,6 +1,12 @@
 // code-gauge-allow-file fileNcss -- The declaration compiler shares symbol and class-linking logic.
 import { misplacedAtomicMessage } from '../interpreter/traceAnnotations';
-import { accessorAnnotationSite, type AnnotationSite, annotationSite } from './annotationSites';
+import {
+  accessorAnnotationSite,
+  type AnnotationSite,
+  annotationSite,
+  type OptInSite,
+  parameterAnnotationSite,
+} from './annotationSites';
 import { visibilityOfKeywords, writtenVisibility } from './ast';
 import type {
   Annotation,
@@ -1512,19 +1518,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   protected declareParameter(scope: Scope, param: ParameterDecl, isInline = false): ParameterSymbol {
     const binding = 'binding' in param ? (param as ClassParameterDecl).binding : undefined;
-    this.validateAnnotations(
-      scope,
-      param.modifiers,
-      binding
-        ? {
-            ...annotationSite(
-              ['VALUE_PARAMETER', 'PROPERTY', 'FIELD'],
-              ['param', 'property', 'field', 'get', ...(binding === 'var' ? ['set', 'setparam'] : [])]
-            ),
-            mutableProperty: binding === 'var',
-          }
-        : annotationSite(['VALUE_PARAMETER'], ['param'])
-    );
+    this.validateAnnotations(scope, param.modifiers, parameterAnnotationSite(binding));
     if (!param.type) this.error(param.row, `引数 ${param.name} の型を書いてください。`);
     const { keywords } = param.modifiers;
     const type = this.resolveType(scope, param.type);
@@ -2339,16 +2333,37 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (owner.isLibrary) return;
     const markers = overridden.flatMap((base) => base.optInMarkers);
     if (markers.length === 0) return;
-    const entry = member.kind === 'function' ? this.entryOfFunction.get(member) : this.entryOfProperty.get(member);
     this.withOptIns(
       [...this.classOptIns(owner), ...member.optIns],
       () => this.requireOptIn(markers, member.name, member.row),
-      {
-        scope: this.entryOfClass.get(owner)?.scope,
-        site: annotationSite([member.kind === 'function' ? 'FUNCTION' : 'PROPERTY']),
-        annotations: entry?.decl.modifiers.annotations,
-      }
+      this.overrideOptInSite(member, this.entryOfClass.get(owner))
     );
+  }
+
+  private overrideOptInSite(member: MemberSymbol, owner: ClassEntry | undefined): OptInSite {
+    if (member.kind === 'function') {
+      return {
+        scope: owner?.scope,
+        site: annotationSite(['FUNCTION']),
+        annotations: this.entryOfFunction.get(member)?.decl.modifiers.annotations,
+      };
+    }
+    const parameter = owner?.parameterProperties.find(({ symbol }) => symbol === member)?.param;
+    if (parameter) {
+      const scope = new Scope(owner?.scope, undefined);
+      scope.isConstructorHeader = true;
+      return {
+        scope,
+        site: parameterAnnotationSite(parameter.binding),
+        annotations: propertyModifiers(parameter.modifiers).annotations,
+      };
+    }
+    const modifiers = this.entryOfProperty.get(member)?.decl.modifiers;
+    return {
+      scope: owner?.scope,
+      site: annotationSite(['PROPERTY']),
+      annotations: modifiers && propertyModifiers(modifiers).annotations,
+    };
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each inherited parameter must agree on the default owner.

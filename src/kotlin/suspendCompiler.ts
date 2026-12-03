@@ -1,6 +1,14 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
-import { annotationSite } from './annotationSites';
-import type { Block, Expression, ForStatement, FunctionDecl, LambdaExpression, PropertyDecl, Statement } from './ast';
+import type {
+  Block,
+  DestructuringDecl,
+  Expression,
+  ForStatement,
+  FunctionDecl,
+  LambdaExpression,
+  PropertyDecl,
+  Statement,
+} from './ast';
 import { restartTailCall } from './bodyCompiler';
 import {
   type Compiled,
@@ -382,7 +390,6 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return this.compileSuspendStatements(scope, context, block.statements);
   }
 
-  // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
   private compileSuspendStatement(scope: Scope, context: FunctionContext, statement: Statement): Gen {
     if (!this.mayYield(scope, statement)) {
       const exec = this.compileStatement(scope, context, statement);
@@ -402,10 +409,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.withSuspendStep(traceRow, value.isCall === true || value.isCreation === true, value.gen, true);
       }
       case 'property': {
-        return this.withOptIns(
-          this.optInsOf(scope, statement.modifiers.annotations),
-          () => this.compileSuspendProperty(scope, context, statement),
-          { scope, site: annotationSite(['LOCAL_VARIABLE']), annotations: statement.modifiers.annotations }
+        return this.withLocalDeclarationOptIns(scope, statement, () =>
+          this.compileSuspendProperty(scope, context, statement)
         );
       }
       case 'assignment': {
@@ -419,23 +424,29 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.compileSuspendFor(scope, context, statement);
       }
       case 'destructuring': {
-        const holder = hiddenName('destructured');
-        const run = this.compileSuspendStatements(
-          scope,
-          context,
-          [
-            propertyStatement(statement.row, holder, statement.initializer),
-            { ...statement, initializer: { kind: 'name', row: statement.row, name: holder } },
-          ],
-          'shared'
+        return this.withLocalDeclarationOptIns(scope, statement, () =>
+          this.compileSuspendDestructuring(scope, context, statement)
         );
-        const { slot } = scope.variables.get(holder) as VariableSymbol;
-        return releaseScopedSlots(run, slot, slot + 1);
       }
       default: {
         return this.unsupportedSuspension(statement.row);
       }
     }
+  }
+
+  private compileSuspendDestructuring(scope: Scope, context: FunctionContext, statement: DestructuringDecl): Gen {
+    const holder = hiddenName('destructured');
+    const run = this.compileSuspendStatements(
+      scope,
+      context,
+      [
+        propertyStatement(statement.row, holder, statement.initializer),
+        { ...statement, initializer: { kind: 'name', row: statement.row, name: holder } },
+      ],
+      'shared'
+    );
+    const { slot } = scope.variables.get(holder) as VariableSymbol;
+    return releaseScopedSlots(run, slot, slot + 1);
   }
 
   private compileSuspendProperty(scope: Scope, context: FunctionContext, statement: PropertyDecl): Gen {
