@@ -284,6 +284,7 @@ export class Scope {
   /** The local functions contributing candidates at this scope's overload-resolution level. */
   readonly functions = new Map<string, FunctionSymbol[]>();
   receiver: ReceiverSymbol | undefined;
+  isConstructorHeader = false;
   /** A class whose companion object's members and nested classes the scope's names reach. */
   staticClass: ClassSymbol | undefined;
 

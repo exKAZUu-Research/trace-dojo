@@ -3,7 +3,7 @@ import type { AnnotationSite } from './annotationSites';
 import type { Annotation, Argument, Expression, Modifiers } from './ast';
 import { BodyCompiler } from './bodyCompiler';
 import { mapArguments } from './callCompiler';
-import { type Compiled, Flow, FunctionContext, Scope, typeMismatchMessage } from './compilerBase';
+import { type Compiled, Flow, FunctionContext, ReceiverSymbol, Scope, typeMismatchMessage } from './compilerBase';
 import { isKnownLibraryAnnotation, knownLibraryDeclaration } from './libraryApi';
 import type { ClassSymbol, DeprecationLevel, ParameterSymbol, PropertySymbol } from './symbols';
 import { isSubtype } from './typeRelations';
@@ -57,6 +57,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     site: AnnotationSite,
     seen = new Set<string>()
   ): void {
+    const argumentScope = this.annotationArgumentScope(scope, site);
     for (const annotation of annotations) {
       const cls = this.annotationClass(scope, annotation);
       if (cls) this.checkKotlinAnnotationSupport(cls, annotation, site);
@@ -69,10 +70,41 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.checkAnnotationTarget(targets, annotation, site);
       const elements = this.annotationElements(targets, annotation, site);
       this.checkOptInMarkerTarget(cls, annotation, site, elements);
-      this.checkAnnotationArguments(scope, cls, annotation.args ?? [], annotation.row);
+      this.checkAnnotationArguments(argumentScope, cls, annotation.args ?? [], annotation.row);
       this.checkRepeatedAnnotation(cls, annotation, elements, seen);
     }
     if (site.targets.includes('ANNOTATION_CLASS')) this.checkOptInMarkerDeclaration(scope, annotations);
+  }
+
+  private annotationArgumentScope(scope: Scope, site: AnnotationSite): Scope {
+    const receivers = this.receiversOf(scope);
+    const missing: ClassSymbol[] = [];
+    for (
+      let each = this.annotationReceiverClass(scope, site);
+      each && !each.isObject;
+      each = each.isInner ? each.outer : undefined
+    ) {
+      if (!receivers.some((receiver) => receiver.cls === each)) missing.push(each);
+    }
+    if (missing.length === 0) return scope;
+    const context = new FunctionContext(undefined, false, '<annotation receivers>', this.file.isLibrary, undefined);
+    for (const receiver of missing.toReversed()) {
+      scope = new Scope(scope, context);
+      scope.receiver = new ReceiverSymbol(this.thisTypeOf(receiver), context, receiver, receiver.name);
+    }
+    return scope;
+  }
+
+  private annotationReceiverClass(scope: Scope, site: AnnotationSite): ClassSymbol | undefined {
+    let current: Scope | undefined = scope;
+    let isHeader = site.targets.includes('CLASS') || site.targets.includes('CONSTRUCTOR');
+    while (current && !current.staticClass) {
+      isHeader ||= current.isConstructorHeader;
+      current = current.parent;
+    }
+    const cls = current?.staticClass;
+    if (isHeader || (current === scope && site.targets.includes('TYPE'))) return cls?.isInner ? cls.outer : undefined;
+    return cls;
   }
 
   private checkOptInMarkerDeclaration(scope: Scope, annotations: Annotation[]): void {

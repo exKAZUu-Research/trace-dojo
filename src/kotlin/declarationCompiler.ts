@@ -1218,6 +1218,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (primary) this.validateAnnotations(scope, primary.modifiers, annotationSite(['CONSTRUCTOR']));
     const constructorSymbol = this.newConstructor(entry, primary?.row ?? decl.row, decl, primary?.modifiers);
     const ctorScope = new Scope(scope, undefined);
+    ctorScope.isConstructorHeader = true;
     if (primary) this.recordConstructorAnnotations(constructorSymbol, ctorScope, primary.modifiers);
     constructorSymbol.params = this.withOptIns(constructorSymbol.optIns, () =>
       (primary?.params ?? []).map((param) => {
@@ -1368,6 +1369,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.validateAnnotations(entry.scope, member.modifiers, annotationSite(['CONSTRUCTOR']));
     const ctor = this.newConstructor(entry, member.row, member, member.modifiers);
     const scope = new Scope(entry.scope, undefined);
+    scope.isConstructorHeader = true;
     this.recordConstructorAnnotations(ctor, scope, member.modifiers);
     this.rejectDuplicateNames(member.params);
     this.rejectMultipleVarargs(member.params, member.row);

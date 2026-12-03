@@ -9618,6 +9618,24 @@ fun main() { println(TITLE) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'chapter one\n' });
 });
 
+test('uses instance member precedence for Kotlin annotation arguments', () => {
+  const source = `package lesson
+const val NAME = "top-level"
+annotation class Mark(val value: String)
+@Mark(NAME)
+class Owner(val NAME: String) {
+    @Mark(NAME)
+    fun show() = NAME
+}
+fun main() { println(Owner("instance").show()) }`;
+  const qualified = source.replace('    @Mark(NAME)', '    @Mark(lesson.NAME)');
+  expect(executeProgram('kotlin', qualified)).toMatchObject({ kind: 'executed', stdout: 'instance\n' });
+  for (const declaration of ['class Owner(val NAME: String) {', 'class Owner(name: String) {\n    val NAME = name']) {
+    const shadowed = source.replace('class Owner(val NAME: String) {', declaration);
+    expect(executeProgram('kotlin', shadowed)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('validates enum-entry annotations against constructors declared later', () => {
   const source = `enum class Color {
     @Label("red") RED,
