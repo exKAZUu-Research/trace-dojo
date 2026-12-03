@@ -421,8 +421,8 @@ const ANONYMOUS_FIELD = '\0anonymous#';
 
 /** The name a trace shows a field under, or undefined for the compiler's own fields (such as a closure's `this`). */
 function shownFieldName(name: string): string | undefined {
-  if (name.startsWith('\0capture ')) return name.slice('\0capture '.length);
-  return name.startsWith('\0') ? undefined : name;
+  const shown = name.startsWith('\0capture ') ? name.slice('\0capture '.length) : name;
+  return shown.startsWith('\0') ? undefined : shown;
 }
 
 /** The value of an object's member of a name, the last one of that name its class has. */
