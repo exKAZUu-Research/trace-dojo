@@ -33,6 +33,8 @@ export interface TemplateParameter {
   defaultValue?: Syntax;
   /** The concept a constrained type parameter's argument must satisfy (`template <std::integral T>`). */
   constraint?: Syntax;
+  /** A template template parameter's own parameter list. */
+  templateParameters?: Syntax;
 }
 
 /**
@@ -110,6 +112,7 @@ export function templateParameters(list: Syntax): TemplateParameter[] {
           kind: 'template',
           isPack: inner?.type === 'variadic_type_parameter_declaration',
           defaultValue: inner ? fieldOf(inner, 'default_type') : undefined,
+          templateParameters: fieldOf(node, 'parameters'),
         };
       }
       default: {

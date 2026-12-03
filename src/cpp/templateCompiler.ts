@@ -19,7 +19,16 @@ import {
 } from './programTemplates';
 import type { NamespaceInfo } from './scopes';
 import { fieldOf, fieldsOf, type Syntax } from './syntax';
-import { type Access, type ClassInfo, type FunctionInfo, type ParamInfo, sameType, type Type, VOID } from './types';
+import {
+  type Access,
+  type ClassInfo,
+  type FunctionInfo,
+  type ParamInfo,
+  sameType,
+  type Type,
+  typeName,
+  VOID,
+} from './types';
 
 interface FunctionTemplateInfo extends ProgramTemplate {
   readonly instances: Map<string, FunctionInfo | undefined>;
@@ -371,13 +380,7 @@ function declareClassTemplate(
     const info = existing.template.program;
     if (body && info.node && fieldOf(info.node, 'body'))
       return compiler.error(node.row, `クラステンプレート ${name} はすでに定義されています。`);
-    const matches =
-      parameters.length === info.parameters.length &&
-      parameters.every(
-        (parameter, index) =>
-          parameter.kind === info.parameters[index]?.kind && parameter.isPack === info.parameters[index]?.isPack
-      );
-    if (!matches)
+    if (!sameParameterList(compiler, parameters, info.parameters))
       return compiler.error(node.row, `クラステンプレート ${name} のテンプレート引数が、前の宣言と合いません。`);
     if (!body) return;
     // The definition may name the parameters differently, so the template takes its names, keeping earlier defaults.
@@ -398,6 +401,53 @@ function declareClassTemplate(
     constraints: constraint ? [constraint] : [],
   };
   compiler.declareHere(name, compiler.templateEntity(info), node.row);
+}
+
+/** Whether two declarations of one template declare equivalent parameter lists (C++20 [temp.over.link]). */
+function sameParameterList(compiler: Compiler, a: TemplateParameter[], b: TemplateParameter[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((parameter, index) => {
+      const other = b[index] as TemplateParameter;
+      if (parameter.kind !== other.kind || parameter.isPack !== other.isPack) return false;
+      if (parameter.kind === 'value') return valueShape(compiler, parameter, a) === valueShape(compiler, other, b);
+      if (parameter.kind === 'template')
+        return sameParameterList(compiler, innerParameters(parameter), innerParameters(other));
+      return true;
+    })
+  );
+}
+
+function innerParameters(parameter: TemplateParameter): TemplateParameter[] {
+  return parameter.templateParameters ? templateParameters(parameter.templateParameters) : [];
+}
+
+/**
+ * A non-type parameter's type: the type itself, or for one naming the list's parameters, its text with each of them
+ * replaced by its position.
+ */
+function valueShape(compiler: Compiler, parameter: TemplateParameter, list: TemplateParameter[]): string {
+  const declaration = parameter.valueDeclaration as Syntax;
+  const declarator = fieldOf(declaration, 'declarator');
+  // The declarator without the parameter's own name (`* N` gives `*`).
+  let shape = `${parameter.valueType?.text ?? ''} ${declarator?.text.replace(/\w+\s*$/, '') ?? ''}`;
+  let isDependent = false;
+  for (const [index, other] of list.entries()) {
+    if (other.name === undefined || other === parameter) continue;
+    const replaced = shape.replaceAll(wordPattern(other.name), `#${index}`);
+    isDependent ||= replaced !== shape;
+    shape = replaced;
+  }
+  if (isDependent) return shape.replaceAll(/\s+/g, ' ').trim();
+  const base = compiler.typeDescriptor({
+    ...declaration,
+    all: declaration.all.filter((child) => child.field !== 'declarator' && child.field !== 'default_value'),
+  });
+  return typeName(declarator ? compiler.applyDeclarator(base, declarator).type : base);
+}
+
+function wordPattern(word: string): RegExp {
+  return new RegExp(`\\b${word}\\b`, 'g');
 }
 
 /**

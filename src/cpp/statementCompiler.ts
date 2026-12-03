@@ -555,16 +555,15 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     const reread = declared.function ? this.asDirectInitialization(declarator, declared.function) : undefined;
     if (reread) return this.localDeclarator(base, reread, declaration);
     if (declared.function) {
-      // `Point p();` is most likely meant as a variable, so its rejection says how to write one.
-      const isVexingParse =
-        declared.type.kind !== 'void' &&
-        !(fieldOf(declared.function, 'parameters')?.children ?? []).some((c) => c.isNamed);
-      if (isVexingParse)
-        return this.error(
-          declarator.row,
-          `${declared.name ?? ''}(); は関数の宣言になります。変数を作るには ${declared.name ?? ''}; と書いてください（関数の中での関数の宣言は、この採点環境では使えません）。`
-        );
-      return this.unsupported(declarator.row, '関数の中での関数の宣言');
+      // `Point p();` declares a function though it is most likely meant as a variable, so the rejection says how to
+      // write one.
+      const name = declared.name ?? '';
+      const takesNothing = !(fieldOf(declared.function, 'parameters')?.children ?? []).some((c) => c.isNamed);
+      const hint =
+        declared.type.kind !== 'void' && takesNothing
+          ? `（変数を作るなら ${name}(); ではなく ${name}; と書きます）`
+          : '';
+      return this.unsupported(declarator.row, `関数の中での関数の宣言${hint}`);
     }
     const name = declared.name as string;
     if (declared.nameNode?.type === 'qualified_identifier')
