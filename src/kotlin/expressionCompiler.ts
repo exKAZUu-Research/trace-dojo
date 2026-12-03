@@ -2038,39 +2038,52 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return this.compilePackageCall(scope, context, qualified, name, args, hasTrailingLambda, typeArgs, expected, row);
     const { cls, contract } = qualified;
     const holder = this.singletonType(cls, contract);
-    const levels = holder ? this.memberCallLevels(scope, this.singletonValue(holder), name, row) : [];
-    levels.push(...this.nestedCallableLevels(scope, qualified, name, levels.length === 0, row));
+    const memberLevels = holder ? this.memberCallLevels(scope, this.singletonValue(holder), name, row) : [];
     if (cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
       return this.compileEnumFunction(scope, context, cls, name, { args, typeArgs }, row);
     }
+    const levels = this.withNestedCallables(scope, qualified, name, memberLevels, row);
     if (levels.length === 0) return this.reportMissingQualifiedMember(cls, holder?.cls, name, row);
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
   }
 
-  private nestedCallableLevels(
+  private withNestedCallables(
     scope: Scope,
     { cls, contract }: ClassQualifier,
     name: string,
-    hasNoOtherLevel: boolean,
+    levels: CallLevel[],
     row: number
   ): CallLevel[] {
     const nestedContract = contract?.nested.get(name);
-    if (contract && !nestedContract) return [];
+    if (contract && !nestedContract) return levels;
     const candidateAlias = cls.typeAliases.get(name);
     const alias = candidateAlias && this.canNameTypeAlias(scope, candidateAlias) ? candidateAlias : undefined;
     const expanded = alias && resolved(this.typeAliasExpansion(alias, row));
     const nested = expanded?.kind === 'class' ? expanded.cls : cls.nested.get(name);
-    if (!nested) return [];
+    if (!nested) return levels;
     this.checkNestedAccessible(scope, nested, row);
     if (nested.isInner) {
-      if (hasNoOtherLevel)
+      if (levels.length === 0)
         this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);
-      return [];
+      return levels;
     }
-    const constructors = this.callableConstructors(scope, nested, hasNoOtherLevel, row, nestedContract);
+    const constructors = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
     const candidates = this.aliasConstructors(alias, constructors, row);
     const invokes = this.singletonInvokeLevels(scope, nested, row, nestedContract);
-    return candidates.length > 0 ? [{ candidates, receiver: undefined }, ...invokes] : invokes;
+    if (candidates.length === 0) return [...levels, ...invokes];
+    const constructorsLevel = { candidates, receiver: undefined };
+    if (!alias) return [...levels, constructorsLevel, ...invokes];
+    const [first] = levels;
+    const hasVisibleMembers =
+      first &&
+      'candidates' in first &&
+      first.candidates.every(
+        (candidate) => candidate.kind === 'member' && this.isVisible(scope, candidate.symbol, first.receiver?.type)
+      );
+    return [
+      ...(hasVisibleMembers ? this.withClassCall(levels, candidates) : [constructorsLevel, ...levels]),
+      ...invokes,
+    ];
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.

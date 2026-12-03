@@ -2552,15 +2552,20 @@ test('calls qualified constructors of Kotlin nested type aliases', () => {
 class Names {
     typealias Tag = Label
     typealias Bucket<T> = ArrayList<T>
+    companion object { fun Tag(text: Any): String = "factory: " + text }
 }
 fun main() {
     println(Names.Tag("hello"))
+    println(Names.Tag(42))
     val bucket = Names.Bucket<Int>()
     bucket.add(7)
     println(bucket)
 }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'Label(text=hello)\n[7]\n' });
-  const hidden = source.replace('typealias Tag', 'private typealias Tag');
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'Label(text=hello)\nfactory: 42\n[7]\n',
+  });
+  const hidden = source.replace('typealias Bucket', 'private typealias Bucket');
   expect(executeProgram('kotlin', hidden)).toMatchObject({ kind: 'compileError' });
 });
 
