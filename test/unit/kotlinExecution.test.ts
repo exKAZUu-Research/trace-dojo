@@ -436,6 +436,17 @@ test.each([
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout });
 });
 
+test('keeps empty slices from consuming their Kotlin sequence source', () => {
+  const source = `fun main() {
+    val source = (1..10).iterator().asSequence().onEach { println(it) }
+    println(source.take(3).drop(3).toList())
+    println(source.take(3).drop(4).toList())
+    println(source.drop(1).take(3).drop(3).toList())
+    println(source.drop(1).take(3).drop(1).take(1).toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[]\n[]\n[]\n1\n2\n3\n[3]\n' });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()

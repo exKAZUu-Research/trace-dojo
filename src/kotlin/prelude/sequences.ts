@@ -183,18 +183,7 @@ inline fun <reified R> Sequence<*>.filterIsInstance(): Sequence<R> = filter { it
 fun <T> Sequence<T>.take(n: Int): Sequence<T> {
     require(n >= 0) { "Requested element count $n is less than zero." }
     if (n == 0) return emptySequence()
-    return Sequence {
-        val source = iterator()
-        var left = n
-        object : Iterator<T> {
-            override fun hasNext(): Boolean = left > 0 && source.hasNext()
-            override fun next(): T {
-                if (left == 0) throw NoSuchElementException()
-                left--
-                return source.next()
-            }
-        }
-    }
+    return if (this is SlicedSequence<T>) limit(n) else SlicedSequence(this, 0, n)
 }
 
 fun <T> Sequence<T>.takeWhile(predicate: (T) -> Boolean): Sequence<T> = Sequence {
@@ -211,23 +200,47 @@ fun <T> Sequence<T>.takeWhile(predicate: (T) -> Boolean): Sequence<T> = Sequence
 fun <T> Sequence<T>.drop(n: Int): Sequence<T> {
     require(n >= 0) { "Requested element count $n is less than zero." }
     if (n == 0) return this
-    return Sequence {
-        val source = iterator()
-        var left = n
-        object : Iterator<T> {
-            private fun skip() {
-                while (left > 0 && source.hasNext()) { source.next(); left-- }
-            }
+    return if (this is SlicedSequence<T>) skipPrefix(n) else SlicedSequence(this, n, null)
+}
 
-            override fun hasNext(): Boolean {
-                skip()
-                return source.hasNext()
-            }
+private class SlicedSequence<T>(
+    private val sequence: Sequence<T>,
+    private val offset: Int,
+    private val count: Int?
+) : Sequence<T> {
+    fun limit(n: Int): Sequence<T> {
+        val bound = count
+        if (bound != null && n >= bound) return this
+        if (n > Int.MAX_VALUE - offset) return SlicedSequence(this, 0, n)
+        return SlicedSequence(sequence, offset, n)
+    }
 
-            override fun next(): T {
-                skip()
-                return source.next()
-            }
+    fun skipPrefix(n: Int): Sequence<T> {
+        val bound = count
+        if (bound != null && n >= bound) return emptySequence()
+        if (n > Int.MAX_VALUE - offset) return SlicedSequence(this, n, null)
+        return SlicedSequence(sequence, offset + n, if (bound == null) null else bound - n)
+    }
+
+    override fun iterator(): Iterator<T> = object : Iterator<T> {
+        private val source = sequence.iterator()
+        private var toSkip = offset
+        private var left = count ?: -1
+
+        private fun skip() {
+            while (toSkip > 0 && source.hasNext()) { source.next(); toSkip-- }
+        }
+
+        override fun hasNext(): Boolean {
+            skip()
+            return left != 0 && source.hasNext()
+        }
+
+        override fun next(): T {
+            skip()
+            if (left == 0) throw NoSuchElementException()
+            if (left > 0) left--
+            return source.next()
         }
     }
 }
