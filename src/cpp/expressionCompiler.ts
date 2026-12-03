@@ -1774,7 +1774,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       operator === '&' && argument.type === 'qualified_identifier' ? this.memberPointer(argument) : undefined;
     if (member) return member;
     const operand = this.compileExpression(argument);
-    if (operator === '&' && hasUserType(operand.type))
+    // The library's C++ source takes the built-in address, as libc++ does through std::addressof.
+    if (operator === '&' && hasUserType(operand.type) && !this.isLibraryCode)
       return withOverloads(this, '&', [operand], node.row, () => this.addressOf(operand, node.row));
     if (operator === '&') return this.addressOf(operand, node.row);
     return this.dereferenceOperator(operand, node.row);
@@ -2970,9 +2971,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       return { ...result, run: (frame) => typeInfoObject(frame, cls, operandType) };
     // A polymorphic glvalue's typeid names the dynamic type of the object, which runs the operand.
     // `typeid(*p)` with a null `p` throws instead of dereferencing it (C++20 [expr.typeid]p3).
+    let inner = valueNode;
+    while (inner.type === 'parenthesized_expression') inner = inner.children[0];
     const pointerNode =
-      valueNode.type === 'pointer_expression' && tokenOf(valueNode, ['*', '&']) === '*'
-        ? (fieldOf(valueNode, 'argument') as Syntax)
+      inner.type === 'pointer_expression' && tokenOf(inner, ['*', '&']) === '*'
+        ? (fieldOf(inner, 'argument') as Syntax)
         : undefined;
     const pointer = pointerNode && this.compileExpression(pointerNode);
     const operand = (pointer?.type.kind === 'pointer' ? this.rvalue(pointer) : this.compileExpression(valueNode)).run;
@@ -3774,8 +3777,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (!hasAuto(declared)) return declared;
     if (init.functions) {
       // A function's name decays to a pointer to the function, which must be the only one of that name.
-      const [fn, ...others] = init.functions.candidates;
-      if (others.length > 0)
+      const named = init.functions.templateArgs
+        ? init.functions.candidates.filter((fn) => fn.templatePattern)
+        : init.functions.candidates;
+      const [fn, ...others] = named;
+      if (!fn || others.length > 0)
         return this.error(row, `${init.functions.name} はオーバーロードされているので、auto の型が決まりません。`);
       if (fn.owner && !fn.isStatic)
         return this.error(row, 'メンバ関数へのポインタは、&クラス名::関数名 と書いて作ってください。');

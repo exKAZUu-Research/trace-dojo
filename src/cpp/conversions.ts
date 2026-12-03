@@ -297,10 +297,12 @@ export function decayedFunction(host: ConversionHost, expr: Expr): Expr {
  * whose arguments are left to deduce.
  */
 export function singleFunction(expr: Expr): FunctionInfo | undefined {
-  const [only, ...others] = expr.functions?.candidates ?? [];
+  const explicit = expr.functions?.templateArgs;
+  // A template-id names function templates only (C++20 [temp.arg.explicit]), whatever else shares the name.
+  const candidates = (expr.functions?.candidates ?? []).filter((fn) => !explicit || fn.templatePattern);
+  const [only, ...others] = candidates;
   if (!only || others.length > 0 || (only.owner && !only.isStatic)) return undefined;
   if (!only.templatePattern) return only;
-  const explicit = expr.functions?.templateArgs;
   if (!explicit || !only.instantiate) return undefined;
   try {
     return only.instantiate([], explicit, true);
@@ -322,6 +324,7 @@ function functionPointer(
     candidates.find(
       (candidate) =>
         !candidate.templatePattern &&
+        !expr.functions?.templateArgs &&
         (!candidate.owner || candidate.isStatic) &&
         sameType(functionTypeOf(candidate), pointee, false)
     ) ?? templateInstanceFor(candidates, expr.functions?.templateArgs, pointee);

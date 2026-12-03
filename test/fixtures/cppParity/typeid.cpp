@@ -8,7 +8,7 @@ struct Derived : Base { struct Nested {}; };
 int main() {
   Base* missing = nullptr;
   try {
-    std::cout << (typeid(*missing) == typeid(Base)) << "\n";
+    std::cout << (typeid((*missing)) == typeid(Base)) << "\n";
   } catch (const std::bad_typeid&) {
     std::cout << "bad_typeid\n";
   }

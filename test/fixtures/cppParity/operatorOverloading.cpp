@@ -1,4 +1,6 @@
 #include <iostream>
+#include <memory>
+#include <optional>
 #include <string>
 struct V {
   int x, y;
@@ -57,7 +59,8 @@ struct AddressProxy {
 };
 int main() {
   AddressProxy proxy;
-  std::cout << (&proxy == nullptr) << "\n";
+  std::optional<AddressProxy> held = AddressProxy{};
+  std::cout << (&proxy == nullptr) << (std::addressof(proxy) == nullptr) << held->v << "\n";
   Sequenced first{1}, second{2};
   Tagged tagged;
   std::cout << (first, second).v << " " << (1, tagged) << "\n";
