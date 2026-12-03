@@ -129,10 +129,21 @@ export abstract class CompilerBase {
       const bound = this.templateScopes[index].names.get(name);
       if (bound && (!typeOnly || isTypeName(bound))) return bound;
     }
-    // A nested class's members see its own members, then those of the classes it is nested in.
+    // A nested class's members see its own members, then those of the classes it is nested in, whose non-static
+    // members need an object of that class, which a nested class's `this` is not (C++20 [class.nest]p2).
+    // A lambda's closure sees the members of the class its lambda is written in through the captured `this`.
+    let own = this.enclosingClass;
+    while (own?.isLambda) own = own.outer;
+    let isOuter = false;
     for (let outer = this.enclosingClass; outer; outer = outer.outer) {
       const member = this.inheritedMember(outer, name, typeOnly);
+      if (member && isOuter && needsObject(member))
+        return this.error(
+          this.userRow,
+          `${name} は ${outer.name} の static でないメンバなので、入れ子のクラスの中からは使えません。`
+        );
       if (member) return member;
+      if (outer === own) isOuter = true;
     }
     if (!typeOnly && this.context.namesEnclosingAutomatic(name))
       return this.unsupported(this.userRow, `ローカルクラスの中での、外側の関数の変数 ${name} の使用`);
@@ -1430,3 +1441,9 @@ const ITERATOR_TAGS = {
   bidirectional: 'bidirectional_iterator_tag',
   randomAccess: 'random_access_iterator_tag',
 } as const;
+
+/** Whether a member is used through an object: a non-static data member or a set of only non-static functions. */
+function needsObject(member: Entity): boolean {
+  if (member.kind === 'field') return true;
+  return member.kind === 'functions' && member.functions.every((fn) => fn.owner !== undefined && !fn.isStatic);
+}

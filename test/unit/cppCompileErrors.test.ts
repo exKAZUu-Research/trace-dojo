@@ -912,6 +912,18 @@ int main() {}`;
   });
 });
 
+test.each(['int g() const { return 7; }', 'int g = 5;'])(
+  'rejects a non-static member of an enclosing class named in a nested class: %s',
+  (member) => {
+    const program = `struct Outer { ${member} struct In { int f() const { return g${member.includes('(') ? '()' : ''}; } }; };
+int main() { Outer::In i; return i.f(); }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: expect.stringContaining('入れ子のクラスの中からは使えません') }],
+    });
+  }
+);
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
