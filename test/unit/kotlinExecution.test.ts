@@ -11223,9 +11223,12 @@ suspend fun main() { repeat(2) { show(it) } }`;
 
 test('runs declarations inside forEach and repeat lambdas that suspend', () => {
   const source = `fun main() {
-    println(sequence { listOf(1, 2, 3).forEach { if (it == 2) return@forEach; val sq = it * it; yield(sq) } }.toList())
+    println(sequence {
+        listOf(1, 2, 3).forEach { if (it == 2) return@forEach; val sq = it * it; yield(sq) }
+        repeat(2) { val next = it + 4; yield(next) }
+    }.toList())
 }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 9]\n' });
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 9, 4, 5]\n' });
 });
 
 test('narrows and scopes suspending loops as other loops', () => {
