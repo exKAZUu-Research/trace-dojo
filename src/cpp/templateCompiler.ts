@@ -621,11 +621,16 @@ function deduceFromArguments(
 ): boolean {
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax) as Syntax;
   const declarations = fieldOf(declarator, 'parameters')?.children ?? [];
+  // Explicit template arguments give a pack's leading elements, which their arguments convert to; deduction extends
+  // the pack with the rest (C++20 [temp.arg.explicit]p9).
+  const explicitLengths = new Map([...deduction.packs].map(([name, items]) => [name, items.length]));
   let index = 0;
   for (const [position, declaration] of declarations.entries()) {
     const pattern = deduction.pattern(declaration, fieldOf(declaration, 'declarator'));
     if (declaration.type === 'variadic_parameter_declaration') {
-      if (!deduction.matchPackArguments(pattern, args.slice(index))) return false;
+      const explicit = Math.max(0, ...identifiersIn(declaration).map((name) => explicitLengths.get(name) ?? 0));
+      if (args.length - index < explicit) return false;
+      if (!deduction.matchPackArguments(pattern, args.slice(index + explicit))) return false;
       index = args.length;
       break;
     }
