@@ -3210,6 +3210,40 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
 });
 
+test('reads back the value stored by a Kotlin prefix update through an accessor', () => {
+  const source = `class Counter {
+    var n = 10
+        get() { print("get "); return field }
+        set(value) { print("set "); field = value * 2 }
+}
+class IndexedCounter {
+    var n = 10
+    operator fun get(i: Int): Int { print("get "); return n + i }
+    operator fun set(i: Int, value: Int) { print("set "); n = value * 2 - i }
+}
+open class Count { operator fun inc(): Better = Better() }
+class Better : Count()
+class Box(var n: Count = Count())
+fun classify(value: Count) = "Count"
+fun classify(value: Better) = "Better"
+fun index(): Int { print("index "); return 0 }
+fun main() {
+    val counter = Counter()
+    println(++counter.n)
+    println(counter.n++)
+    println(counter.n)
+    val indexed = IndexedCounter()
+    println(++indexed[index()])
+    val missing: Counter? = null
+    println(--missing?.n)
+    println(classify(++Box().n))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'get set get 22\nget set 22\nget 46\nindex get set get 22\nnull\nCount\n',
+  });
+});
+
 test('smart-casts Kotlin locals to the value stored by overloaded increment and decrement', () => {
   const source = `open class Count(val number: Int = 0) {
     operator fun inc(): Better = Better(number + 1)

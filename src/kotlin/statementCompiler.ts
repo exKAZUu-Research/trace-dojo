@@ -807,6 +807,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return {
       type: variable.type,
       repr: reprOf(this.core, variable.type),
+      readsBackAfterUpdate: true,
       withBound: (frame, use) => {
         const instance = read(frame);
         return frame.runtime.withNativeRoots([instance], () =>
@@ -843,6 +844,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return {
       type,
       repr,
+      readsBackAfterUpdate: true,
       checkSetterOptIn:
         symbol.setterOptInMarkers.length > 0
           ? () => this.requireOptIn(symbol.setterOptInMarkers, symbol.name, row)
@@ -923,7 +925,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const indexEvals = indexValues.map((compiled) => this.convertTo(compiled, compiled.type, row));
     return {
       type,
+      readType: get?.type,
       repr,
+      readsBackAfterUpdate: true,
       withBound: (frame, use) => {
         const state: HeldIndex = { receiver: receiverEval(frame), indexes: [], value: undefined };
         return handoff.run(frame, state, () => {

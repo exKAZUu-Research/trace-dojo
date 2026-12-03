@@ -108,6 +108,7 @@ export interface Place {
   type: KType;
   readType?: KType;
   canSkip?: true;
+  readsBackAfterUpdate?: true;
   repr: Repr;
   withBound: <T>(frame: Frame, use: (place: BoundPlace) => T) => T;
   checkSetterOptIn?: () => void;

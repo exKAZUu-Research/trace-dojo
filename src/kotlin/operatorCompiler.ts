@@ -165,17 +165,22 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     const compiled = kind
       ? this.compilePrimitiveIncrement(place, kind, delta, isPrefix)
       : this.compileIncrementOperator(scope, context, place, readType, delta, isPrefix, row);
-    const { update } = compiled;
+    const readBack = isPrefix && place.readsBackAfterUpdate;
+    const type = readBack ? readType : compiled.type;
+    const repr = readBack ? place.repr : compiled.repr;
+    const update: Increment['update'] = (frame, bound) => {
+      const value = compiled.update(frame, bound);
+      return readBack ? bound.get() : value;
+    };
     if (!skipped)
       return {
-        type: compiled.type,
-        repr: compiled.repr,
+        type,
+        repr,
         eval: (frame) => place.withBound(frame, (bound) => update(frame, bound)),
       };
     this.flow = Flow.merge([skipped, this.flow]);
-    const repr = compiled.repr;
     return {
-      type: nullable(compiled.type),
+      type: nullable(type),
       repr: 'ref',
       eval: (frame) =>
         place.withBound(frame, (bound) => {
