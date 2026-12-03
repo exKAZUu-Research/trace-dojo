@@ -15,7 +15,7 @@ import {
   SUBSUMPTION,
   unbeaten,
 } from './conversions';
-import { CppException, CppRuntimeError, unsupported } from './errors';
+import { CppException, CppRuntimeError, unsupported, unsupportedMessage } from './errors';
 import {
   type Expr,
   hasConstantObject,
@@ -110,6 +110,7 @@ export function invoke(
     }
     if (fn.isVariadic) callee.variadicArguments = args.slice(fn.params.length);
     if (fn.isNoexcept) runtime.withoutOuterHandlers(() => compiled.body(callee));
+    else if (fn.isDestructor) runThrowingDestructor(() => compiled.body(callee));
     else compiled.body(callee);
     if (!isCallerDestroying) destroyParameters(callee, fn, args);
     return callee.returnValue;
@@ -118,6 +119,20 @@ export function invoke(
     throw error;
   } finally {
     runtime.popFrame();
+  }
+}
+
+/**
+ * Runs a destructor declared `noexcept(false)`, which may run as written as long as nothing leaves it: an exception
+ * that does needs every destruction sequence (scopes, arrays, members, bases) to go on and to terminate on a second
+ * one during unwinding, which is left out.
+ */
+function runThrowingDestructor(body: () => void): void {
+  try {
+    body();
+  } catch (error) {
+    if (!(error instanceof CppException)) throw error;
+    throw new CppRuntimeError('custom', unsupportedMessage('デストラクタから外へ投げられる例外'));
   }
 }
 

@@ -28,7 +28,15 @@ void throwParameter(Choice value) { throw (value); }
 void throwGroup(Group value) { throw value; }
 void throwMutable(MutableOnly value) { throw value; }
 
+struct Logger {
+  int id;
+  ~Logger() noexcept(false) { std::cout << "destroy " << id << "\n"; }
+};
 int main() {
+  {
+    Logger logger{1};
+    std::cout << "body\n";
+  }
   try {
     fail();
   } catch (E e) {
