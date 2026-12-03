@@ -18,7 +18,7 @@ import {
   type Scope,
   typeMismatchMessage,
 } from './compilerBase';
-import { ExpressionCompiler, type Place } from './expressionCompiler';
+import { ExpressionCompiler, type Place, type PlaceUse } from './expressionCompiler';
 import { caseOf, keyOf } from './flowKeys';
 import { valueEquals } from './format';
 import { type IntegerLiteral, literalFits } from './literals';
@@ -156,7 +156,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     isPrefix: boolean,
     row: number
   ): Compiled {
-    const place = this.compilePlace(scope, context, target, row, true);
+    const place = this.compilePlace(scope, context, target, row, 'increment');
     place.checkSetterOptIn?.();
     // `a?.n++` does nothing and gives null when `a` is null.
     const skipped = place.canSkip ? this.flow.copy() : undefined;
@@ -193,6 +193,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
 
   private compilePrimitiveIncrement(place: Place, kind: PrimitiveKind, delta: 1 | -1, isPrefix: boolean): Increment {
     const type = this.primitiveType(kind);
+    place.selectSetterFor?.(type);
     place.recordAssignment?.({ type });
     const toPlace = (value: number | bigint): Value => (place.repr === 'ref' ? box(kind, value) : value);
     return {
@@ -222,7 +223,8 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     const current = new Handoff<Value>();
     const receiver: Compiled = { type: readType, repr: place.repr, eval: () => current.get() };
     const call = this.compileOperatorCall(scope, context, receiver, delta === 1 ? 'inc' : 'dec', [], row, shown);
-    if (!isSubtype(call.type, place.type)) this.error(row, typeMismatchMessage(place.type, call.type));
+    if (place.selectSetterFor) place.selectSetterFor(call.type);
+    else if (!isSubtype(call.type, place.type)) this.error(row, typeMismatchMessage(place.type, call.type));
     place.recordAssignment?.(call);
     const next = convertRepr(call.eval, call.repr, place.repr);
     return {
@@ -244,13 +246,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
   /**
    * Evaluates an assignable place's receiver and indexes once and roots them through its reads and writes.
    */
-  abstract compilePlace(
-    scope: Scope,
-    context: FunctionContext,
-    target: Expression,
-    row: number,
-    isCompound: boolean
-  ): Place;
+  abstract compilePlace(scope: Scope, context: FunctionContext, target: Expression, row: number, use: PlaceUse): Place;
 
   protected compileBinary(
     scope: Scope,

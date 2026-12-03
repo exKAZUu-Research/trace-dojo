@@ -404,7 +404,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       case 'assignment': {
         const variable = statement.target.kind === 'name' ? this.findVariable(scope, statement.target.name) : undefined;
         if (statement.operator !== '=' || !variable) return this.compileSuspendAssignment(scope, context, statement);
-        const place = this.compilePlace(scope, context, statement.target, statement.row, false);
+        const place = this.compilePlace(scope, context, statement.target, statement.row, 'assignment');
         const value = this.compileSuspendValue(scope, context, statement.value, place.type);
         const run = this.applySuspendValue(value, (result) => this.assignToPlace(statement, place, result));
         return this.withSuspendWriteStep(statement.row, variable.name, value, run);

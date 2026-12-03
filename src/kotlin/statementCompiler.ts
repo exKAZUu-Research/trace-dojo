@@ -36,7 +36,7 @@ import {
 import type { ClassBinding } from './compilerCore';
 import { discardResult, ifEval, tryEval, whenEval } from './controlEvaluation';
 import { getPropertyValue, setPropertyValue } from './dispatch';
-import { type BoundPlace, type Place } from './expressionCompiler';
+import { type BoundPlace, type Place, type PlaceUse } from './expressionCompiler';
 import { applyFinallyJumpFields, finallyEffect, keepAssignedBefore, throughFinally } from './finallyFlow';
 import { caseOf, keyOf } from './flowKeys';
 import { assignedNames, localRefinement, refineLocalType, remainingWrites } from './flowWrites';
@@ -93,6 +93,8 @@ interface PendingFinallyExit {
   exits: Flow[];
   pending: Flow[];
 }
+
+type IndexedAccessor = ReturnType<StatementCompiler['resolveOperator']>;
 
 export abstract class StatementCompiler extends OperatorCompiler {
   /** Records the step of a statement after it runs, as `StepTracker.runStatement` says. */
@@ -479,7 +481,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   private compileAssignment(scope: Scope, context: FunctionContext, statement: AssignmentStatement): Exec {
     const { operator, row, target } = statement;
     if (operator === '=') {
-      const place = this.compilePlace(scope, context, target, row, false);
+      const place = this.compilePlace(scope, context, target, row, 'assignment');
       const skipped = place.canSkip ? this.flow.copy() : undefined;
       const value = this.compileExpression(scope, context, statement.value, place.type);
       const assign = this.assignToPlace(statement, place, value);
@@ -566,7 +568,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     savedTarget: Expression | undefined
   ): Exec {
     const { row, target } = statement;
-    const place = this.compilePlace(scope, context, target, row, true);
+    const place = this.compilePlace(scope, context, target, row, 'compound');
     place.checkSetterOptIn?.();
     const skipped = place.canSkip ? this.flow.copy() : undefined;
     const current = new Handoff<BoundPlace>();
@@ -607,10 +609,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (found) this.applyNarrowing(excludingCases(key, found.others));
   }
 
-  compilePlace(scope: Scope, context: FunctionContext, target: Expression, row: number, isCompound: boolean): Place {
+  compilePlace(scope: Scope, context: FunctionContext, target: Expression, row: number, use: PlaceUse): Place {
+    const isCompound = use !== 'assignment';
     if (target.kind === 'name') return this.namePlace(scope, context, target, row, isCompound);
     if (target.kind === 'member') return this.memberPlace(scope, context, target, row, isCompound);
-    if (target.kind === 'index') return this.indexPlace(scope, context, target, row, isCompound);
+    if (target.kind === 'index') return this.indexPlace(scope, context, target, row, use);
     return this.error(row, 'ここには代入できません。');
   }
 
@@ -876,7 +879,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     context: FunctionContext,
     target: Extract<Expression, { kind: 'index' }>,
     row: number,
-    isCompound: boolean
+    use: PlaceUse
   ): Place {
     const receiver = this.compileExpression(scope, context, target.receiver);
     const indexValues = target.indices.map((index) => this.compileExpression(scope, context, index));
@@ -895,39 +898,50 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const indexArgs = indexValues.map((compiled, index) =>
       heldName(`\0index${index}`, compiled.type, () => held().indexes[index])
     );
-    // A value of type Nothing fits any `set`, whose parameter then gives the type the place stores.
-    const valueArg = heldName('\0assigned', this.nothing(), () => held().value);
-    // Reading that placeholder would mark the code after the assignment unreachable, which the real value is not.
-    const wasDead = this.flow.isDead;
-    const setter = this.resolveOperator(
-      indexScope,
-      context,
-      receiverHolder,
-      'set',
-      [...indexArgs, valueArg],
-      row,
-      '[]='
-    );
-    this.flow.isDead = wasDead;
-    const valueParam = setter.call.symbol.params.at(-1);
-    if (!valueParam) return this.error(row, 'ここには代入できません。');
-    const substitution = new Map([...setter.call.candidate.substitution, ...setter.call.typeArguments]);
-    const type = resolved(substitute(valueParam.type, substitution));
-    const repr = reprOf(this.core, type);
-    const setEval = setter.compiled.eval;
-    const getter = isCompound
-      ? this.resolveOperator(indexScope, context, receiverHolder, 'get', indexArgs, row, '[]')
-      : undefined;
+    const resolveSetter = (type: KType, evaluate: Eval): IndexedAccessor => {
+      const valueArg = heldName('\0assigned', type, evaluate);
+      // Reading a placeholder of type Nothing would mark the following code unreachable.
+      const wasDead = this.flow.isDead;
+      const setter = this.resolveOperator(
+        indexScope,
+        context,
+        receiverHolder,
+        'set',
+        [...indexArgs, valueArg],
+        row,
+        '[]='
+      );
+      this.flow.isDead = wasDead;
+      return setter;
+    };
+    // Other assignments use the setter to supply the expected type of the value expression.
+    const heldValue: Eval = () => held().value;
+    const setter = use === 'increment' ? undefined : resolveSetter(this.nothing(), heldValue);
+    const getter =
+      use === 'assignment'
+        ? undefined
+        : this.resolveOperator(indexScope, context, receiverHolder, 'get', indexArgs, row, '[]');
+    const accessor = getter ?? setter;
+    if (!accessor) throw new Error('An indexed place requires an accessor');
     const get = getter?.compiled;
-    if (get && !isSubtype(get.type, type)) this.error(row, typeMismatchMessage(type, get.type));
+    const type = setter ? this.indexedSetterType(setter, row) : accessor.compiled.type;
+    const repr = reprOf(this.core, type);
+    let setEval = setter?.compiled.eval;
+    if (setter && get && !isSubtype(get.type, type)) this.error(row, typeMismatchMessage(type, get.type));
     const getEval = get && convertRepr(get.eval, get.repr, repr);
-    const receiverEval = this.checkedMemberReceiver(receiver, getter?.call.symbol ?? setter.call.symbol);
+    const receiverEval = this.checkedMemberReceiver(receiver, accessor.call.symbol);
     const indexEvals = indexValues.map((compiled) => this.convertTo(compiled, compiled.type, row));
     return {
       type,
       readType: get?.type,
       repr,
       readsBackAfterUpdate: true,
+      selectSetterFor: setter
+        ? undefined
+        : (written) => {
+            const evaluate = convertRepr(heldValue, repr, reprOf(this.core, written));
+            setEval = resolveSetter(written, evaluate).compiled.eval;
+          },
       withBound: (frame, use) => {
         const state: HeldIndex = { receiver: receiverEval(frame), indexes: [], value: undefined };
         return handoff.run(frame, state, () => {
@@ -936,12 +950,19 @@ export abstract class StatementCompiler extends OperatorCompiler {
             get: () => (getEval as Eval)(frame),
             set: (value) => {
               state.value = value;
-              setEval(frame);
+              (setEval as Eval)(frame);
             },
           });
         });
       },
     };
+  }
+
+  private indexedSetterType(setter: IndexedAccessor, row: number): KType {
+    const value = setter.call.symbol.params.at(-1);
+    if (!value) return this.error(row, 'ここには代入できません。');
+    const substitution = new Map([...setter.call.candidate.substitution, ...setter.call.typeArguments]);
+    return resolved(substitute(value.type, substitution));
   }
 
   // Loops.

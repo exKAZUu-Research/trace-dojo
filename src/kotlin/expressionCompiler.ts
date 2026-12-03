@@ -113,7 +113,10 @@ export interface Place {
   withBound: <T>(frame: Frame, use: (place: BoundPlace) => T) => T;
   checkSetterOptIn?: () => void;
   recordAssignment?: (value: Pick<Compiled, 'type' | 'stableKey'>) => void;
+  selectSetterFor?: (type: KType) => void;
 }
+
+export type PlaceUse = 'assignment' | 'compound' | 'increment';
 
 type SuperExpression = Extract<Expression, { kind: 'super' }>;
 

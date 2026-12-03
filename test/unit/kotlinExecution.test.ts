@@ -3270,6 +3270,31 @@ fun main() {
   });
 });
 
+test('selects a Kotlin indexed setter using the overloaded increment result', () => {
+  const source = `open class Count(val n: Int) { operator fun inc(): Better = Better(n + 1) }
+class Better(n: Int) : Count(n)
+class Bag {
+    private var v: Count = Count(10)
+    operator fun get(i: Int): Count { print("get "); return v }
+    operator fun set(i: Int, value: Better) { print("set "); v = Count(value.n * 2) }
+    operator fun set(i: Int, value: Any) { print("wrong ") }
+}
+fun main() {
+    val bag = Bag()
+    println((++bag[0]).n)
+    println((bag[0]++).n)
+}`;
+  for (const program of [
+    source,
+    source.replace('    operator fun set(i: Int, value: Any) { print("wrong ") }\n', ''),
+  ]) {
+    expect(executeProgram('kotlin', program)).toMatchObject({
+      kind: 'executed',
+      stdout: 'get set get 22\nget set 22\n',
+    });
+  }
+});
+
 test('allows overloaded increments to store a wider value in a smart-cast Kotlin local', () => {
   const source = `open class Count(val number: Int) {
     operator fun inc(): Count = Count(number + 1)
