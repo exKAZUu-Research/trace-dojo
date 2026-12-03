@@ -2563,21 +2563,28 @@ test('keeps a private Kotlin nested type alias inside its declaring class', () =
 
 test('calls qualified constructors of Kotlin nested type aliases', () => {
   const source = `data class Label(val text: String)
+data class Item<T>(val key: T)
 class Names {
     typealias Tag = Label
     typealias Bucket<T> = ArrayList<T>
-    companion object { fun Tag(text: Any): String = "factory: " + text }
+    typealias Generic<T> = Item<T>
+    companion object {
+        fun Tag(text: Any): String = "factory: " + text
+        fun Generic(key: Any?): String = "generic factory"
+    }
 }
 fun main() {
     println(Names.Tag("hello"))
     println(Names.Tag(42))
+    println(Names.Generic("inferred"))
+    println(Names.Generic<String>("explicit"))
     val bucket = Names.Bucket<Int>()
     bucket.add(7)
     println(bucket)
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'Label(text=hello)\nfactory: 42\n[7]\n',
+    stdout: 'Label(text=hello)\nfactory: 42\nItem(key=inferred)\nItem(key=explicit)\n[7]\n',
   });
   const hidden = source.replace('typealias Bucket', 'private typealias Bucket');
   expect(executeProgram('kotlin', hidden)).toMatchObject({ kind: 'compileError' });

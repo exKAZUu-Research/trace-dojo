@@ -445,7 +445,6 @@ export abstract class CallCompiler extends CompilerCore {
     for (const level of levels)
       for (const candidate of level.candidates) {
         const owner = candidate.symbol.owner;
-        if (candidate.kind === 'constructor' && !owner?.isInner) continue;
         const receiver =
           !level.receiver && owner?.isObject && candidate.kind !== 'constructor'
             ? {

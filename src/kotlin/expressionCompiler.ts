@@ -2070,20 +2070,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const constructors = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
     const candidates = this.aliasConstructors(alias, constructors, row);
     const invokes = this.singletonInvokeLevels(scope, nested, row, nestedContract);
-    if (candidates.length === 0) return [...levels, ...invokes];
-    const constructorsLevel = { candidates, receiver: undefined };
-    if (!alias) return [...levels, constructorsLevel, ...invokes];
-    const [first] = levels;
-    const hasVisibleMembers =
-      first &&
-      'candidates' in first &&
-      first.candidates.every(
-        (candidate) => candidate.kind === 'member' && this.isVisible(scope, candidate.symbol, first.receiver?.type)
-      );
-    return [
-      ...(hasVisibleMembers ? this.withClassCall(levels, candidates) : [constructorsLevel, ...levels]),
-      ...invokes,
-    ];
+    return candidates.length > 0
+      ? [{ candidates, receiver: undefined }, ...levels, ...invokes]
+      : [...levels, ...invokes];
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
