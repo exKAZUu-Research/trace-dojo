@@ -567,6 +567,21 @@ test('reduces a Kotlin sequence with a nullable result without consuming its ele
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\nnull\n_ab\n' });
 });
 
+test('maps Kotlin sequence indices before discarding null results', () => {
+  const source = `fun main() {
+    val values = sequenceOf("a", "b", "c").mapIndexedNotNull { index, value ->
+        println("map " + index)
+        (value + index).takeIf { index != 0 }
+    }
+    println(values.first())
+    println(values.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'map 0\nmap 1\nb1\nmap 0\nmap 1\nmap 2\n[b1, c2]\n',
+  });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()

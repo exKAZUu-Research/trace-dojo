@@ -160,6 +160,9 @@ fun <T, R> Sequence<T>.mapIndexed(transform: (index: Int, T) -> R): Sequence<R> 
 
 fun <T, R : Any> Sequence<T>.mapNotNull(transform: (T) -> R?): Sequence<R> = map(transform).filterNotNull()
 
+fun <T, R : Any> Sequence<T>.mapIndexedNotNull(transform: (index: Int, T) -> R?): Sequence<R> =
+    mapIndexed(transform).filterNotNull()
+
 fun <T> Sequence<T>.filter(predicate: (T) -> Boolean): Sequence<T> =
     filterWithFailureMode(StepFailure.Retry, predicate)
 
