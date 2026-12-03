@@ -95,6 +95,10 @@ template <class T> struct Late {
   void show() const;
   T get() const;
 };
+template <class T> T thrice(T x, int k = 3);
+struct Late2 {
+  template <class T> void put(T x, char end = '\n');
+};
 int main() {
   std::cout << twice(3) << " " << twice(1.5) << " " << twice<long>(4) << "\n";
   std::cout << maxOf(3, 7) << " " << maxOf(std::string("a"), std::string("b")) << "\n";
@@ -124,6 +128,13 @@ int main() {
   printer.put(scaled(2), ' ');
   printer.put(scaled(1.5, 2));
   Late<int>{3}.show();
+  Late2{}.put(thrice(2), ' ');
+  Late2{}.put(thrice(1.5, 2));
 }
 template <class T> void Late<T>::show() const { std::cout << "late " << get() << "\n"; }
 template <class T> T Late<T>::get() const { return v; }
+template <class U> U thrice(U y, int k) { return y * k; }
+template <class X> void Late2::put(X x, char end) {
+  X copy = x;
+  std::cout << copy << end;
+}

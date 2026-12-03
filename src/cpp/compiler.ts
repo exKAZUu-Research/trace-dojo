@@ -87,6 +87,7 @@ import {
   declareDeductionGuide,
   declareFunctionTemplate,
   declareTemplate,
+  defineDeclaredInstances,
   functionDeclarator,
   type FunctionTemplateInfo,
   inventParameters,
@@ -3147,6 +3148,21 @@ export class Compiler extends CoroutineCompiler {
     });
   }
 
+  /** Gives an instance made from a function template's declaration the body of the template's definition. */
+  defineTemplateInstance(
+    info: FunctionTemplateInfo,
+    instance: FunctionInfo,
+    bindings: TemplateBindings,
+    definition: Syntax
+  ): void {
+    const defined = this.declareTemplateFunction(info, bindings, definition);
+    instance.params = defined.params;
+    instance.templateScopes = defined.templateScopes;
+    instance.isDefined = true;
+    instance.definition = definition;
+    this.deferBody(instance, definition);
+  }
+
   parameterTypesOf(declarations: readonly Syntax[]): Type[] {
     const list: Syntax = {
       ...(declarations[0] as Syntax),
@@ -3561,6 +3577,7 @@ export class Compiler extends CoroutineCompiler {
       pattern.enclosing = [...template.enclosing, bindings.scope];
       for (const [index, parameter] of pattern.parameters.entries())
         parameter.name = member.memberParameters[index]?.name ?? parameter.name;
+      defineDeclaredInstances(this, pattern);
       return;
     }
     this.inTemplate(template, bindings, () => {

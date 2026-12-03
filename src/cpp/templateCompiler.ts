@@ -34,6 +34,11 @@ interface FunctionTemplateInfo extends ProgramTemplate {
   readonly specializations: Syntax[];
   /** The default arguments of the declaration that the definition replacing `node` redeclares, by parameter. */
   declaredDefaults?: readonly (Syntax | undefined)[];
+  /**
+   * The instances made while `node` was only a declaration, with their parameters' names then, which the definition
+   * may change.
+   */
+  declaredInstances?: { instance: FunctionInfo; bindings: TemplateBindings; names: (string | undefined)[] }[];
 }
 
 /**
@@ -456,7 +461,6 @@ export function declareFunctionTemplate(
   if (existing) {
     if (node.type !== 'function_definition') return;
     // The definition may name the parameters differently, so the template takes its names, keeping earlier defaults.
-    redefine(compiler, existing, node);
     existing.parameters.splice(
       0,
       Infinity,
@@ -466,6 +470,7 @@ export function declareFunctionTemplate(
       }))
     );
     existing.constraints.splice(0, Infinity, ...constraints);
+    redefine(compiler, existing, node);
     return;
   }
   const info: FunctionTemplateInfo = {
@@ -544,6 +549,10 @@ function instantiateFunction(
   // The explicit specialization a call chooses is no substitution, so its errors are the program's.
   if (specialization)
     instance = compiler.declareTemplateFunction(info, new TemplateBindings(), withPlainFunctionName(specialization));
+  else if (instance && node.type !== 'function_definition') {
+    info.declaredInstances ??= [];
+    info.declaredInstances.push({ instance, bindings, names: info.parameters.map((parameter) => parameter.name) });
+  }
   info.instances.set(key, instance);
   return instance;
 }
@@ -839,6 +848,8 @@ function defineTemplateMember(
     const pattern = compiler.functionTemplateIfAny(name, cls.cls, parameters, node);
     if (!pattern)
       return compiler.error(node.row, `${cls.cls.name} にメンバ関数テンプレート ${name} は宣言されていません。`);
+    for (const [index, parameter] of pattern.parameters.entries())
+      parameter.name = parameters[index]?.name ?? parameter.name;
     redefine(compiler, pattern, node);
     return;
   }
@@ -874,6 +885,22 @@ function redefine(compiler: Compiler, info: FunctionTemplateInfo, definition: Sy
     );
   }
   info.node = definition;
+  defineDeclaredInstances(compiler, info);
+}
+
+/** Gives the instances made from a function template's declaration the body of its definition, `info.node`. */
+export function defineDeclaredInstances(compiler: Compiler, info: FunctionTemplateInfo): void {
+  for (const { instance, bindings, names } of info.declaredInstances ?? []) {
+    const renamed = new TemplateBindings();
+    renamed.args.push(...bindings.args);
+    for (const [index, parameter] of info.parameters.entries()) {
+      const name = names[index];
+      const entity = name === undefined ? undefined : bindings.scope.names.get(name);
+      if (parameter.name && entity) renamed.scope.names.set(parameter.name, entity);
+    }
+    compiler.defineTemplateInstance(info, instance, renamed, info.node as Syntax);
+  }
+  info.declaredInstances = undefined;
 }
 
 export function withDeclaredDefaults(info: FunctionTemplateInfo, params: ParamInfo[]): ParamInfo[] {
