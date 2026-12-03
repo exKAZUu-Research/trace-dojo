@@ -2617,6 +2617,24 @@ fun main() {
   expect(executeProgram('kotlin', privateConstructor)).toMatchObject({ kind: 'compileError' });
 });
 
+test('resolves qualified Kotlin companion invoke before an outer factory', () => {
+  const source = `class Item private constructor(val key: String) {
+    companion object { operator fun invoke(key: Int) = "invoke: " + key }
+}
+class Names {
+    typealias Tag = Item
+    companion object { fun Tag(key: Any) = "factory: " + key }
+}
+fun main() {
+    println(Names.Tag(42))
+    println(Names.Tag("outer"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'invoke: 42\nfactory: outer\n',
+  });
+});
+
 test('enforces Kotlin type alias deprecation and opt-in at use sites', () => {
   const deprecated = `class Box
 @Deprecated("old", level = DeprecationLevel.ERROR) typealias Legacy = Box`;

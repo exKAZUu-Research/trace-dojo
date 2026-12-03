@@ -113,7 +113,7 @@ export interface Candidate {
   importedDispatch?: true;
 }
 
-interface DeclaredCallLevel {
+export interface DeclaredCallLevel {
   candidates: Candidate[];
   receiver: Compiled | undefined;
 }

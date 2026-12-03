@@ -7,6 +7,7 @@ import {
   CallCompiler,
   type CallLevel,
   type Candidate,
+  type DeclaredCallLevel,
   type DelegateContext,
   type FunctionValueCandidate,
   type ResolvedCall,
@@ -1447,7 +1448,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     cls: ClassSymbol | undefined,
     row: number,
     contract?: CommonClassContract
-  ): CallLevel[] {
+  ): DeclaredCallLevel[] {
     const singleton = cls && this.singletonType(cls, contract);
     if (!singleton) return [];
     const receiver = this.singletonValue(singleton);
@@ -2045,7 +2046,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Classifier visibility and constructor, companion, and diagnostic levels stay in resolution order.
   private withNestedCallables(
     scope: Scope,
     { cls, contract }: ClassQualifier,
@@ -2069,16 +2069,27 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     const constructors = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
     const candidates = this.aliasConstructors(alias, constructors, row);
-    const { visible: preferred, inaccessible } = this.partitionCandidates(
-      candidates,
-      (candidate) => visible && this.isVisible(scope, candidate.symbol, undefined)
-    );
-    return [
-      ...(preferred.length > 0 ? [{ candidates: preferred, receiver: undefined }] : []),
-      ...levels,
-      ...(visible ? this.singletonInvokeLevels(scope, nested, row, nestedContract) : []),
-      ...(inaccessible.length > 0 ? [{ candidates: inaccessible, receiver: undefined }] : []),
-    ];
+    const constructorLevel = { candidates, receiver: undefined };
+    if (!visible) return candidates.length > 0 ? [...levels, constructorLevel] : levels;
+    const invokes = this.singletonInvokeLevels(scope, nested, row, nestedContract);
+    return this.prioritizeVisibleClassCalls(scope, [constructorLevel, ...invokes], levels);
+  }
+
+  private prioritizeVisibleClassCalls(
+    scope: Scope,
+    classifierLevels: DeclaredCallLevel[],
+    fallback: CallLevel[]
+  ): CallLevel[] {
+    const preferred: DeclaredCallLevel[] = [];
+    const diagnostics: DeclaredCallLevel[] = [];
+    for (const { candidates, receiver } of classifierLevels) {
+      const { visible, inaccessible } = this.partitionCandidates(candidates, (candidate) =>
+        this.isVisible(scope, candidate.symbol, receiver?.type)
+      );
+      if (visible.length > 0) preferred.push({ candidates: visible, receiver });
+      if (inaccessible.length > 0) diagnostics.push({ candidates: inaccessible, receiver });
+    }
+    return [...preferred, ...fallback, ...diagnostics];
   }
 
   private partitionCandidates(
