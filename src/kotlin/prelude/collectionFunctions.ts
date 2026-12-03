@@ -1189,10 +1189,9 @@ fun <T, A : Appendable> Iterable<T>.joinTo(buffer: A, separator: CharSequence = 
         if (limit < 0 || count <= limit) {
             when {
                 transform != null -> buffer.append(transform(element))
-                element == null -> buffer.append("null")
                 element is CharSequence -> buffer.append(element)
                 element is Char -> buffer.append(element)
-                else -> buffer.append(element.toString())
+                else -> buffer.append(element?.toString())
             }
         } else break
     }

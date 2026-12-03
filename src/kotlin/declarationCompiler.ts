@@ -1101,9 +1101,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (parent.isObject || parent.kind === 'enum') this.error(row, `${parent.name} は継承できません。`);
   }
 
-  /** Makes a class one of the cases of a sealed class or interface, which only its own file may extend. */
   private declareSealedCase(symbol: ClassSymbol, parent: ClassSymbol, spec: SuperSpec, what: string): void {
-    if (parent.isLibrary !== symbol.isLibrary) this.error(spec.row, `${what} ${parent.name} は継承できません。`);
+    const parentPackage = this.entryOfClass.get(parent)?.file.packageName;
+    const subclassPackage = this.entryOfClass.get(symbol)?.file.packageName ?? this.file.packageName;
+    if (symbol.isLocal || parent.isLibrary !== symbol.isLibrary || parentPackage !== subclassPackage)
+      this.error(spec.row, `${what} ${parent.name} は継承できません。`);
     parent.sealedSubclasses.push(symbol);
   }
 

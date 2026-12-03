@@ -631,21 +631,44 @@ test('keeps failed Kotlin sequence folds and adjacent-pair transforms terminal',
   });
 });
 
-test('joins Kotlin collections and sequences into standard streams and a buffered file', () => {
+test('joins Kotlin collections, sequences, and arrays into standard streams and a buffered file', () => {
   const source = `import java.io.File
 fun main() {
     val output = listOf(1, 2).joinTo(System.out)
     println()
     println(output === System.out)
+    intArrayOf(5, 6).joinTo(System.out, separator = "-")
+    println()
     sequenceOf(3, 4).joinTo(System.err, separator = "/")
     val file = File("output.txt")
-    file.bufferedWriter().use { listOf("a", "b").joinTo(it, separator = "|") }
+    file.bufferedWriter().use { arrayOf("a", "b").joinTo(it, separator = "|") }
     println(file.readText())
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '1, 2\ntrue\na|b\n',
+    stdout: '1, 2\ntrue\n5-6\na|b\n',
     stderr: '3/4',
+  });
+});
+
+test('passes null values through Kotlin joinTo to a custom Appendable', () => {
+  const source = `class Sink : Appendable {
+    override fun append(value: CharSequence?): Appendable {
+        print(if (value == null) "NULL;" else "TEXT($value);")
+        return this
+    }
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): Appendable =
+        append(value?.subSequence(startIndex, endIndex))
+    override fun append(value: Char): Appendable = append(value.toString())
+}
+fun main() {
+    listOf(null).joinTo(Sink(), prefix = "[", postfix = "]")
+    println()
+    sequenceOf(null).joinTo(Sink(), prefix = "(", postfix = ")")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'TEXT([);NULL;TEXT(]);\nTEXT(();NULL;TEXT());',
   });
 });
 
@@ -1571,6 +1594,24 @@ test('lets different Kotlin files declare and use their own private functions', 
   const jvm = 'package sample\nprivate fun hidden() = 2\nfun value() = hidden()';
   const input = { kotlinSources: { common: [], jvm: [jvm] } };
   expect(executeProgram('kotlin', source, input)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test.each(['class', 'interface'])('allows direct Kotlin sealed %s cases only in its package', (kind) => {
+  const source = `package model\nsealed ${kind} Shape\nfun main() { println("ran") }`;
+  const child = `class Circle : Shape${kind === 'class' ? '()' : ''}`;
+  const jvm = [`package model\n${child}`];
+  expect(executeProgram('kotlin', source, { kotlinSources: { common: [], jvm } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'ran\n',
+  });
+  expect(
+    executeProgram('kotlin', source, {
+      kotlinSources: { common: [], jvm: [`package extra\nimport model.Shape\n${child}`] },
+    })
+  ).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', `sealed ${kind} Shape\nfun main() { ${child}; println(Circle()) }`)).toMatchObject({
+    kind: 'compileError',
+  });
 });
 
 test.each(['import Owner.Status.READY', 'import Owner.Status.*'])(
