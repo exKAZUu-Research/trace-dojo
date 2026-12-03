@@ -11216,10 +11216,15 @@ test('matches Java cased letter categories exactly in Kotlin regexes', () => {
         """(?iu)[\p{Lt}\p{M}&&[^\p{M}]]"""
     )) println(iota.filter { Regex(pattern).matches(it) }.joinToString(""))
     println(Regex("""(?iu)[\p{Lu}&&\p{M}]""").matches("ι"))
+    println(Regex("""(?iu)[\p{Lu}&&\p{sc=Inherited}]""").matches("Ι"))
+    println(Regex("""(?iu)[\P{Lu}&&\p{IsGreek}]""").matches("\u0345"))
+    println(Regex("""(?iu)[\P{Lu}&&\p{javaLetterOrDigit}]""").matches("\u0345"))
+    println(Regex("""(?i)\p{javaLowerCase}""").matches("Ι"))
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'aΑǅ\naΑǅ\naΑǅ\naΑǅ1\n\u0345Ⅰ1\naΑǅ\u0345\naΑǅ1\nΑ\nΙιιAa\nΙιιAa\nΙιιAa\nfalse\n',
+    stdout:
+      'aΑǅ\naΑǅ\naΑǅ\naΑǅ1\n\u0345Ⅰ1\naΑǅ\u0345\naΑǅ1\nΑ\nΙιιAa\nΙιιAa\nΙιιAa\nfalse\nfalse\nfalse\nfalse\ntrue\n',
   });
 });
 

@@ -95,6 +95,7 @@ const UNICODE_POSIX_CLASSES: Record<string, string> = {
 const GENERAL_CATEGORY = /^(?:L[ultmo]?|M[nce]?|N[dlo]?|P[cdseifo]?|S[mcko]?|Z[slp]?|C[cfsno]?)$/;
 const CASED_LETTER_CATEGORIES = new Set(['Lu', 'Ll', 'Lt']);
 const CASED_LETTERS = String.raw`\p{LC}`;
+const CASED_CHARACTERS = String.raw`[\p{Lowercase}\p{Uppercase}\p{Lt}]`;
 const COMBINING_IOTA = '\u0345';
 const IOTA_LETTERS = ['Ι', 'ι', 'ι'];
 
@@ -673,11 +674,16 @@ class Translator {
     }
     const posix = name === 'IsASCII' ? POSIX_CLASSES.ASCII : POSIX_CLASSES[name];
     this.searchCodePoints ||= isNegated || posix === undefined;
-    const foldsAscii = this.current().isCaseInsensitive && (name === 'Lower' || name === 'Upper');
-    const set = foldsAscii ? '[a-zA-Z]' : (posix ?? JAVA_CLASSES[name] ?? this.unicodeClass(name));
+    const { isCaseInsensitive } = this.current();
+    const foldsAscii = isCaseInsensitive && (name === 'Lower' || name === 'Upper');
+    const javaClass =
+      isCaseInsensitive && (name === 'javaLowerCase' || name === 'javaUpperCase')
+        ? CASED_CHARACTERS
+        : JAVA_CLASSES[name];
+    const set = foldsAscii ? '[a-zA-Z]' : (posix ?? javaClass ?? this.unicodeClass(name));
     const source = isNegated ? `[^${set}]` : set;
     if (posix) return this.asciiClassSet(source, isNegated);
-    if (foldsUnicodeCase(this.current()) && isGeneralCategorySet(set)) return exactIotaClassSet(source);
+    if (foldsUnicodeCase(this.current())) return exactIotaClassSet(source);
     return { source };
   }
 
@@ -685,7 +691,7 @@ class Translator {
     if (name.startsWith('Is')) {
       const alias = name.slice(2).toLowerCase();
       if (this.current().isCaseInsensitive && /^(?:lower(?:case)?|upper(?:case)?|titlecase)$/.test(alias))
-        return String.raw`[\p{Lowercase}\p{Uppercase}\p{Lt}]`;
+        return CASED_CHARACTERS;
       if (alias === 'hexdigit' || alias === 'hex_digit') return UNICODE_POSIX_CLASSES.xdigit;
       const posix = UNICODE_POSIX_CLASSES[alias];
       if (posix) return posix;
@@ -809,10 +815,6 @@ class Translator {
     if (escaped === undefined) this.fail(`Illegal escape sequence \\${char}`);
     return escaped;
   }
-}
-
-function isGeneralCategorySet(set: string): boolean {
-  return set === CASED_LETTERS || (set.startsWith(String.raw`\p{`) && GENERAL_CATEGORY.test(set.slice(3, -1)));
 }
 
 function exactIotaClassSet(source: string): ClassSet {
