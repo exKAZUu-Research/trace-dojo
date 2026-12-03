@@ -441,7 +441,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     switch (expression.kind) {
       case 'index': {
-        return this.compileIndex(scope, context, expression);
+        return this.resolveIndexRead(scope, context, expression).compiled;
       }
       case 'prefix': {
         return this.compilePrefix(scope, context, expression, expected);
@@ -2452,18 +2452,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   // Operators.
 
-  private compileIndex(
+  protected resolveIndexRead(
     scope: Scope,
     context: FunctionContext,
     expression: Extract<Expression, { kind: 'index' }>
-  ): Compiled {
+  ): { call: ResolvedCall; compiled: Compiled } {
     const receiver = this.compileExpression(scope, context, expression.receiver);
     const args: ArgumentSyntax[] = expression.indices.map((index) => ({
       row: index.row,
       name: undefined,
       value: index,
     }));
-    return this.compileOperatorCall(scope, context, receiver, 'get', args, expression.row, '[]');
+    return this.resolveOperator(scope, context, receiver, 'get', args, expression.row, '[]');
   }
 
   /** Calls an operator function such as `get` or `contains` on a compiled receiver. */

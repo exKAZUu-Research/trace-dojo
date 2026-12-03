@@ -825,11 +825,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
       return this.withSuspendStep(row, value.isCreation === true, value.gen);
     }
     const before: Statement[] = [];
-    const held = (expression: Expression): Expression => {
+    const held = (expression: Expression, type?: KType): Expression => {
       if (expression.kind === 'this' || expression.kind === 'super') return expression;
-      const name = hiddenName('part');
-      before.push(propertyStatement(expression.row, name, expression));
-      return { kind: 'name', row: expression.row, name };
+      return this.holdSuspendPart(expression, before, type);
     };
     let { target } = statement;
     if (target.kind === 'member') {
@@ -864,7 +862,12 @@ export abstract class SuspendCompiler extends LocalCompiler {
       const qualifier = this.compileQualifier(scope, target.receiver);
       if (qualifier?.kind !== 'package') target = { ...target, receiver: held(target.receiver) };
     } else if (target.kind === 'index') {
-      target = { ...target, receiver: held(target.receiver), indices: target.indices.map(held) };
+      const types = this.probeIndexArgumentTypes(scope, context, target);
+      target = {
+        ...target,
+        receiver: held(target.receiver),
+        indices: target.indices.map((index, position) => held(index, types[position])),
+      };
     }
     const savedTarget = statement.operator === '=' ? undefined : held(target);
     const assignment = { ...statement, target };

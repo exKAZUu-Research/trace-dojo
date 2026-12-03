@@ -14195,11 +14195,12 @@ test('resolves Kotlin indexed writes from their actual operands and computed val
     operator fun set(index: Int, value: Int) { println("int " + value) }
 }
 class Totals {
-    operator fun get(index: Int): Int { println("get"); return 1 }
-    operator fun set(index: Int, value: Long) { println("long " + value) }
-    operator fun set(index: Int, value: Int) { println("int " + value) }
+    operator fun get(index: Long): Int { println("get " + index); return 1 }
+    operator fun set(index: Long, value: Long) { println("long " + value) }
+    operator fun set(index: Long, value: Int) { println("int " + value) }
 }
 class Keyed {
+    operator fun get(index: List<Int>): Int { println("key get"); return 1 }
     operator fun set(index: List<Int>, value: String) { println("key data " + value) }
     operator fun set(index: List<Int>, value: Int) { println("key int " + value) }
 }
@@ -14214,12 +14215,15 @@ suspend fun main() {
     sink()[0] = word()
     val totals = Totals()
     totals[0] += amount()
+    totals[1] += 3
     Keyed()[keys()] = word()
+    Keyed()[keys()] += 2
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
     stdout:
-      'text hello\nint 3\nreceiver\noperand\ntext world\nget\noperand long\nlong 3\nindex\noperand\nkey data world\n',
+      'text hello\nint 3\nreceiver\noperand\ntext world\nget 0\noperand long\nlong 3\nget 1\nint 4\n' +
+      'index\noperand\nkey data world\nindex\nkey get\nkey int 3\n',
   });
 });
 

@@ -941,8 +941,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
     target: Extract<Expression, { kind: 'index' }>,
     row: number
   ): Place {
+    const indexTypes = this.probeIndexArgumentTypes(scope, context, target);
     const receiver = this.compileExpression(scope, context, target.receiver);
-    const indexValues = target.indices.map((index) => this.compileExpression(scope, context, index));
+    const indexValues = target.indices.map((index, position) =>
+      this.compileExpression(scope, context, index, indexTypes[position])
+    );
     const handoff = new Handoff<HeldIndex>();
     const held = (): HeldIndex => handoff.get();
     const receiverHolder: Compiled = { type: receiver.type, repr: receiver.repr, eval: () => held().receiver };
@@ -990,6 +993,27 @@ export abstract class StatementCompiler extends OperatorCompiler {
         });
       },
     };
+  }
+
+  protected probeIndexArgumentTypes(
+    scope: Scope,
+    context: FunctionContext,
+    target: Extract<Expression, { kind: 'index' }>
+  ): (KType | undefined)[] {
+    let types: (KType | undefined)[] | undefined;
+    const error = this.withOptInChecksDeferred(true, () =>
+      this.probeApplicability(
+        context,
+        (probe) => {
+          const { call } = this.resolveIndexRead(scope, probe, target);
+          types = call.compiledArgs.map((argument) => argument?.type);
+        },
+        true
+      )
+    );
+    if (error) throw error;
+    if (!types) throw new Error('An indexed read probe must provide its argument types');
+    return types;
   }
 
   // Loops.
