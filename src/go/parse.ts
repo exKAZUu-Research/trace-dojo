@@ -26,8 +26,7 @@ export function parseGo(source: string): File {
 
 function literalEscapeErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   if (errors.length === 0) return errors;
-  let node: Node | undefined = root;
-  while (node && !node.isError) node = node.children.find((child) => child.hasError);
+  const node = firstErrorNode(root);
   if (!node || node.startPosition.row !== errors[0].row) return errors;
   const quoted = /"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'/y;
   for (const quote of [node, ...node.descendantsOfType(['"', 'ERROR'])]) {
@@ -35,13 +34,20 @@ function literalEscapeErrors(root: Node, source: string, errors: SourceDiagnosti
     if (offset < quoted.lastIndex) continue;
     quoted.lastIndex = offset;
     const literal = quoted.exec(source)?.[0];
-    if (literal?.includes('\\')) {
-      const decode = literal.startsWith("'") ? decodeRuneLiteral : decodeStringLiteral;
-      if (offset > node.startIndex && hasEarlierError(source, offset, literal)) return errors;
-      decode(literal, (message) => new CompileError([{ row: quote.startPosition.row, message }]));
-    }
+    if (!literal?.includes('\\')) continue;
+    const decode = literal.startsWith("'") ? decodeRuneLiteral : decodeStringLiteral;
+    decode(literal, (message) => {
+      const earlier = offset > node.startIndex && hasEarlierError(source, offset, literal);
+      return new CompileError(earlier ? errors : [{ row: quote.startPosition.row, message }]);
+    });
   }
   return errors;
+}
+
+function firstErrorNode(root: Node): Node | undefined {
+  let node: Node | undefined = root;
+  while (node && !node.isError) node = node.children.find((child) => child.hasError);
+  return node;
 }
 
 function hasEarlierError(source: string, offset: number, literal: string): boolean {

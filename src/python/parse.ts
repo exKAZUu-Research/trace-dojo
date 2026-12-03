@@ -223,30 +223,42 @@ function normalizeIdentifiers(source: string): string {
 function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
     const errors = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
-    let first: { node: Node; message: string } | undefined;
-    for (const node of root.descendantsOfType([
-      ...Object.keys(expressionSyntaxChecks),
-      'argument_list',
-      'generator_expression',
-      'parameters',
-      'lambda_parameters',
-    ])) {
-      const problem = grammarSyntaxError(node);
-      if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
-    }
-    if (errors.length === 0) {
-      try {
-        new ProgramConverter(text, undefined, false, false, futureFeatures).convert(root);
-      } catch (error) {
-        if (error instanceof GrammarError && (!first || error.diagnostics[0].row <= first.node.startPosition.row))
-          return error.diagnostics;
-        if (!(error instanceof CompileError) && !isHostStackOverflow(error)) throw error;
-      }
-    }
+    const first = firstGrammarSyntaxError(root);
+    const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
+    if (converted && (!first || converted[0].row <= first.node.startPosition.row)) return converted;
     if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
       return [{ row: first.node.startPosition.row, message: first.message }];
     return errors;
   });
+}
+
+function firstGrammarSyntaxError(root: Node): { node: Node; message: string } | undefined {
+  let first: { node: Node; message: string } | undefined;
+  for (const node of root.descendantsOfType([
+    ...Object.keys(expressionSyntaxChecks),
+    'argument_list',
+    'generator_expression',
+    'parameters',
+    'lambda_parameters',
+  ])) {
+    const problem = grammarSyntaxError(node);
+    if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
+  }
+  return first;
+}
+
+function convertedGrammarError(
+  root: Node,
+  text: string,
+  futureFeatures: readonly string[]
+): SourceDiagnostic[] | undefined {
+  try {
+    new ProgramConverter(text, undefined, false, false, futureFeatures).convert(root);
+  } catch (error) {
+    if (error instanceof GrammarError) return error.diagnostics;
+    if (!(error instanceof CompileError) && !isHostStackOverflow(error)) throw error;
+  }
+  return undefined;
 }
 
 const expressionSyntaxChecks: Record<string, ((node: Node) => string | undefined) | undefined> = {
