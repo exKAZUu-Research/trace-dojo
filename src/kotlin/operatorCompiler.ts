@@ -157,6 +157,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     row: number
   ): Compiled {
     const place = this.compilePlace(scope, context, target, row, true);
+    place.checkSetterOptIn?.();
     // `a?.n++` does nothing and gives null when `a` is null.
     const skipped = place.canSkip ? this.flow.copy() : undefined;
     const readType = place.readType ?? place.type;

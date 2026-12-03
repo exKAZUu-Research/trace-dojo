@@ -110,6 +110,7 @@ export interface Place {
   canSkip?: true;
   repr: Repr;
   withBound: <T>(frame: Frame, use: (place: BoundPlace) => T) => T;
+  checkSetterOptIn?: () => void;
   recordAssignment?: (type: KType) => void;
 }
 

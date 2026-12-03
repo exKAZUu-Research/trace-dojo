@@ -1234,6 +1234,48 @@ test('rejects Kotlin opt-in requirement markers on a getter', () => {
   }
 });
 
+test('rejects Kotlin opt-in requirement markers on fields and value parameters', () => {
+  const marker = '@RequiresOptIn annotation class Risk';
+  for (const declaration of [
+    '@field:Risk var value = 1',
+    '@setparam:Risk var value = 1',
+    'class Box(@param:Risk var value: Int = 1)',
+    'class Box(@field:Risk var value: Int = 1)',
+    'class Box(@setparam:Risk var value: Int = 1)',
+  ]) {
+    expect(executeProgram('kotlin', `${marker}\n${declaration}\nfun main() { println("ran") }`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('checks Kotlin setter opt-in only when a resolved source operation writes a property', () => {
+  const marker = '@RequiresOptIn annotation class Risk';
+  const reference = `${marker}
+@set:Risk var value = 1
+fun main() { val p = ::value; p.set(2); println(p.get()) }`;
+  expect(executeProgram('kotlin', reference)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+  const initializers = ['init { v = 1; this.v = 2 }', 'constructor() { v = 1 }'];
+  for (const initializer of initializers) {
+    const source = `${marker}\nclass Box { @set:Risk var v: Int; ${initializer} }\nfun main() { println(Box().v) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const operators = `${marker}
+class Bag(var n: Int) {
+    operator fun plusAssign(other: Int) { n += other }
+    operator fun plus(other: Int) = Bag(n + other)
+}
+@set:Risk var value = Bag(1)
+fun main() { value += 2; println(value.n) }`;
+  expect(executeProgram('kotlin', operators)).toMatchObject({ kind: 'compileError' });
+  expect(
+    executeProgram('kotlin', operators.replace('operator fun plus(other: Int) = Bag(n + other)', ''))
+  ).toMatchObject({
+    kind: 'executed',
+    stdout: '3\n',
+  });
+});
+
 test('applies Kotlin nested opt-in markers and the annotations of local functions', () => {
   const source = `class Outer { @RequiresOptIn annotation class Experimental }
 @Outer.Experimental fun greeting() = "hi"

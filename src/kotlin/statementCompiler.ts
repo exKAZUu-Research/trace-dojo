@@ -490,6 +490,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   protected assignToPlace(scope: Scope, statement: AssignmentStatement, place: Place, value: Compiled): Exec {
+    if (!statement.isReferenceSetter) place.checkSetterOptIn?.();
     const converted = this.expectType(value, place.type, statement.value.row);
     const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
     place.recordAssignment?.(value.type);
@@ -516,10 +517,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
         savedTarget ? { ...statement, target: savedTarget } : statement,
         assignName
       );
-    const storing = (owner: FunctionContext): Exec =>
-      this.compileStoredCompoundAssignment(scope, owner, statement, operation, savedTarget);
-    if (!this.isApplicableAssignment(context, mutating)) return storing(context);
-    if (this.isApplicableAssignment(context, storing)) {
+    if (!this.isApplicableAssignment(context, mutating))
+      return this.compileStoredCompoundAssignment(scope, context, statement, operation, savedTarget, true);
+    if (
+      this.isApplicableAssignment(context, (owner) =>
+        this.compileStoredCompoundAssignment(scope, owner, statement, operation, savedTarget, false)
+      )
+    ) {
       this.error(
         row,
         `${operator} が ${assignName} と ${NUMBER_OPERATOR_NAMES[operation]} のどちらのことか決められません。val にするか、x = x ${operation} y と書いてください。`
@@ -560,10 +564,12 @@ export abstract class StatementCompiler extends OperatorCompiler {
     context: FunctionContext,
     statement: AssignmentStatement,
     operation: keyof typeof ASSIGN_OPERATORS,
-    savedTarget: Expression | undefined
+    savedTarget: Expression | undefined,
+    checkSetter: boolean
   ): Exec {
     const { row, target } = statement;
     const place = this.compilePlace(scope, context, target, row, true);
+    if (checkSetter) place.checkSetterOptIn?.();
     const skipped = place.canSkip ? this.flow.copy() : undefined;
     const current = new Handoff<BoundPlace>();
     const currentHolder: Compiled = savedTarget
@@ -831,7 +837,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (!symbol.isVar && !initializes) this.error(row, `val で宣言した ${symbol.name} には、再び代入できません。`);
     const receiverType = member.isSuper ? undefined : receiver?.type;
     this.checkAccessible(scope, symbol, row, receiverType);
-    if (!initializes) this.requireOptIn(symbol.setterOptInMarkers, symbol.name, row);
     if (symbol.isVar && !this.isVisible(scope, symbol, receiverType, symbol.setterVisibility)) {
       this.error(row, `${symbol.name} の set は ${symbol.setterVisibility} なので、ここからは代入できません。`);
     }
@@ -842,6 +847,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return {
       type,
       repr,
+      checkSetterOptIn:
+        symbol.setterOptInMarkers.length > 0
+          ? () => this.requireOptIn(symbol.setterOptInMarkers, symbol.name, row)
+          : undefined,
       recordAssignment: initializes ? () => this.recordAssignment(initializer, symbol, row) : undefined,
       withBound: (frame, use) => {
         const target = receiverEval(frame);

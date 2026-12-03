@@ -1246,6 +1246,7 @@ function referenceSetterLambda(target: ReferenceTarget, name: string, row: numbe
         operator: '=',
         target: place,
         value: { kind: 'name', row, name: names.at(-1) as string },
+        isReferenceSetter: true,
       },
     ],
     row

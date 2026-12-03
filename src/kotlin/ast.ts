@@ -244,6 +244,7 @@ export interface AssignmentStatement {
   operator: AssignmentOperator;
   target: Expression;
   value: Expression;
+  isReferenceSetter?: true;
 }
 
 export interface ForStatement {

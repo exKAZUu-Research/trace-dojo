@@ -66,8 +66,10 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       if (!cls) continue;
       const targets = this.annotationTargets(cls);
       this.checkAnnotationTarget(targets, annotation, site);
+      const elements = this.annotationElements(targets, annotation, site);
+      this.checkOptInMarkerTarget(cls, annotation, site, elements);
       this.checkAnnotationArguments(scope, cls, annotation.args ?? [], annotation.row);
-      this.checkRepeatedAnnotation(cls, annotation, this.annotationElements(targets, annotation, site), seen);
+      this.checkRepeatedAnnotation(cls, annotation, elements, seen);
     }
   }
 
@@ -87,8 +89,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
 
   private checkKotlinAnnotationSupport(cls: ClassSymbol, annotation: Annotation, site: AnnotationSite): void {
     if (this.file.isLibrary) return;
-    if ((annotation.useSiteTarget ?? site.defaultUseSite) === 'get' && this.isOptInMarker(cls, true))
-      this.error(annotation.row, 'オプトインを要求するアノテーションは get には付けられません。');
     if (!cls.isLibrary) return;
     if (UNAVAILABLE_BUILTIN_ANNOTATIONS.has(cls.qualifiedName)) this.unavailable(annotation.row, `@${cls.name} `);
     if (cls.qualifiedName === 'kotlin.Deprecated') {
@@ -101,6 +101,20 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     }
     if (cls.qualifiedName === 'kotlin.Suppress' && annotation.args?.some(isUnsupportedSuppression))
       this.unavailable(annotation.row, '@Suppress でのエラーレベルの非推奨の抑制・文字列リテラル以外の引数');
+  }
+
+  private checkOptInMarkerTarget(
+    cls: ClassSymbol,
+    annotation: Annotation,
+    site: AnnotationSite,
+    elements: string[]
+  ): void {
+    if (this.file.isLibrary || (!annotation.useSiteTarget && site.defaultUseSite === 'field')) return;
+    const useSite = elements.includes('property') ? 'property' : elements[0];
+    const target = useSite ? USE_SITE_TARGETS[useSite] : site.targets[0];
+    const label = target && OPT_IN_MARKER_FORBIDDEN_TARGETS[target];
+    if (label && this.isOptInMarker(cls, true))
+      this.error(annotation.row, `オプトインを要求するアノテーションは ${label} には付けられません。`);
   }
 
   /**
@@ -642,6 +656,12 @@ const CONSTANT_CONVERSIONS = new Set([
 const CONSTANT_PROPERTIES = new Set(['code', 'length']);
 
 const CONSTANT_INFIX_OPERATORS = new Set(['shl', 'shr', 'ushr', 'and', 'or', 'xor']);
+
+const OPT_IN_MARKER_FORBIDDEN_TARGETS: Readonly<Record<string, string>> = {
+  FIELD: 'フィールド',
+  PROPERTY_GETTER: 'get',
+  VALUE_PARAMETER: '引数',
+};
 
 function isAnnotationConstant(compiled: Compiled, value: Expression): boolean {
   switch (value.kind) {
