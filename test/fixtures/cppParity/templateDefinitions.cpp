@@ -99,7 +99,16 @@ template <class T> T thrice(T x, int k = 3);
 struct Late2 {
   template <class T> void put(T x, char end = '\n');
 };
+template <class T = int>
+class Renamed;
+template <class U>
+class Renamed {
+ public:
+  U value = 9;
+};
 int main() {
+  Renamed<> renamed;
+  std::cout << renamed.value << "\n";
   std::cout << twice(3) << " " << twice(1.5) << " " << twice<long>(4) << "\n";
   std::cout << maxOf(3, 7) << " " << maxOf(std::string("a"), std::string("b")) << "\n";
   int arr[5] = {};

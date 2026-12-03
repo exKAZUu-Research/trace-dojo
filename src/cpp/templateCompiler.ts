@@ -371,7 +371,18 @@ function declareClassTemplate(
     const info = existing.template.program;
     if (body && info.node && fieldOf(info.node, 'body'))
       return compiler.error(node.row, `クラステンプレート ${name} はすでに定義されています。`);
-    if (body) info.node = node;
+    if (!body) return;
+    // The definition may name the parameters differently, so the template takes its names, keeping earlier defaults.
+    info.parameters.splice(
+      0,
+      Infinity,
+      ...parameters.map((parameter, index) => ({
+        ...parameter,
+        defaultValue: parameter.defaultValue ?? info.parameters[index]?.defaultValue,
+        constraint: parameter.constraint ?? info.parameters[index]?.constraint,
+      }))
+    );
+    info.node = node;
     return;
   }
   const info = {
