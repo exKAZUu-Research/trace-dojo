@@ -970,6 +970,20 @@ int main() { return 1011_bin; }`;
   });
 });
 
+test('reports a program class temporary evaluated before a co_await operand as unsupported', () => {
+  const program = `#include <coroutine>
+struct Noisy { int v; };
+struct Ready { bool await_ready() { return true; } void await_suspend(std::coroutine_handle<>) {} int await_resume() { return 1; } };
+struct Task { struct promise_type { Task get_return_object() { return {}; } std::suspend_never initial_suspend() noexcept { return {}; } std::suspend_never final_suspend() noexcept { return {}; } void return_void() {} void unhandled_exception() {} }; };
+int take(Noisy n, int r) { return n.v + r; }
+Task run() { take(Noisy{7}, co_await Ready{}); co_return; }
+int main() { run(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 5, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

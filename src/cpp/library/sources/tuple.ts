@@ -182,7 +182,7 @@ public:
     requires(is_default_constructible_v<D>)
   constexpr tuple() : __leaf() {}
   template <class U>
-    requires(!is_same_v<remove_cvref_t<U>, tuple>)
+    requires(!is_same_v<remove_cvref_t<U>, tuple> && is_constructible_v<H, U &&>)
   constexpr tuple(U&& head) : __leaf(std::forward<U>(head)) {}
   template <class UH>
     requires(!is_same_v<UH, H>)
@@ -396,7 +396,12 @@ inline constexpr __ignore_t ignore{};
 
 template <class F, class Tuple, unsigned long... I>
 constexpr decltype(auto) __apply(F&& f, Tuple&& t, integer_sequence<unsigned long, I...>) {
-  return std::forward<F>(f)(get<I>(std::forward<Tuple>(t))...);
+  if constexpr (is_member_pointer_v<remove_cvref_t<F>>) {
+    std::__builtin_unsupported("メンバへのポインタを呼び出す std::apply");
+    return 0;
+  } else {
+    return std::forward<F>(f)(get<I>(std::forward<Tuple>(t))...);
+  }
 }
 template <class F, class Tuple>
 constexpr decltype(auto) apply(F&& f, Tuple&& t) {

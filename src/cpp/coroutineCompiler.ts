@@ -894,6 +894,13 @@ export abstract class CoroutineCompiler extends StatementCompiler {
   private evaluatedFirst(pieces: Resumable[], operand: Syntax): Syntax {
     if (isPure(operand) && !this.isClassPrvalue(operand)) return operand;
     if (operand.type === 'initializer_list') return this.unsupported(operand.row, 'co_await の前の {...}');
+    // Its parameter or operand would be initialized from the object directly, which a hidden variable cannot give; a
+    // library object's extra move is unobservable, a program object's is not.
+    const type = this.isClassPrvalue(operand)
+      ? this.unevaluated(() => this.compileExpression(operand)).type
+      : undefined;
+    if (type?.kind === 'class' && !type.cls.library && !type.cls.isLibrarySource)
+      return this.unsupported(operand.row, 'co_await の前の引数やオペランドで、クラスの一時オブジェクトを作ること');
     const name = this.hiddenName('operand');
     pieces.push(this.retainingPiece(`auto&& ${name} = ${HIDDEN_PREFIX}value;`, { value: operand }));
     return this.forwarded(name, operand.row);
@@ -977,11 +984,16 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       pieces.push(this.hiddenPiece(`${awaiterName}.await_resume();`, {}, row));
       return undefined;
     }
+    const call = this.hiddenExpressionSyntax(`${awaiterName}.await_resume()`, {}, row);
+    const result = this.compileExpression(call);
+    // A void result is no object to bind: the call runs as a statement, and the operand is a void expression.
+    if (result.type.kind === 'void') {
+      pieces.push(this.hiddenPiece(`${awaiterName}.await_resume();`, {}, row));
+      return this.hiddenExpressionSyntax('static_cast<void>(0)', {}, row);
+    }
     const resultName = this.hiddenName('result');
     const piece = this.retainingPiece(`auto&& ${resultName} = ${awaiterName}.await_resume();`, {});
     pieces.push(piece);
-    const call = this.hiddenExpressionSyntax(`${awaiterName}.await_resume()`, {}, row);
-    const result = this.compileExpression(call);
     if (!result.isLvalue && !result.isXvalue)
       this.prvalueResult = { piece, text: this.forwardedText(resultName), call };
     return this.forwarded(resultName, row);

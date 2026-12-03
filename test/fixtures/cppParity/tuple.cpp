@@ -67,4 +67,9 @@ int main() {
   Traced first(1), second(2);
   std::tuple<Traced, Traced> inOrder(first, second);
   std::cout << "\n";
+  std::tuple<int, int> narrowPair(1, 2);
+  std::tuple<long, long> widePair(std::move(narrowPair));
+  std::tuple<int> narrowOne(7);
+  std::tuple<long> wideOne = narrowOne;
+  std::cout << std::get<0>(widePair) << std::get<1>(widePair) << std::get<0>(wideOne) << "\n";
 }
