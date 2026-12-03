@@ -145,6 +145,7 @@ export interface MemberRef<T extends MemberSymbol = MemberSymbol> {
 export abstract class CompilerCore {
   protected core!: Core;
   readonly packages: Map<string, PackageScope>;
+  protected readonly packagePrefixes = new Set<string>();
   protected file!: FileContext;
   protected flow = new Flow();
   /** The rows of `// atomic` annotations, which mark the functions declared on or before them. */
@@ -165,6 +166,7 @@ export abstract class CompilerCore {
 
   constructor(packages: Map<string, PackageScope>) {
     this.packages = packages;
+    for (const name of packages.keys()) this.recordPackagePrefixes(name);
   }
 
   protected error(row: number, message: string): never {
@@ -257,6 +259,14 @@ export abstract class CompilerCore {
     }
   }
 
+  protected requireClassifierOptIn(cls: ClassSymbol, row: number, contract = this.commonContractOf(cls)): void {
+    for (let owner: ClassSymbol | undefined = cls; owner; owner = owner.outer) {
+      const common = owner === cls ? contract : this.commonContractOf(owner);
+      if (common) this.checkCommonClassifierAnnotations(owner, row, common);
+      else this.requireOptIn(owner.optInMarkers, owner.name, row);
+    }
+  }
+
   protected withOptInChecksDeferred<T>(deferred: boolean, run: () => T): T {
     const saved = this.optInChecksDeferred;
     this.optInChecksDeferred = deferred;
@@ -278,6 +288,7 @@ export abstract class CompilerCore {
   protected readonly commonClassContracts = new Map<string, CommonClassContract>();
   private readonly contractsByClassifier = new WeakMap<Classifier, CommonClassContract>();
   private readonly commonMemberViews = new WeakMap<MemberSymbol, MemberSymbol>();
+  protected readonly commonMemberContracts = new WeakMap<MemberSymbol, CommonClassContract>();
   private readonly jvmMemberViews = new WeakMap<MemberSymbol, MemberSymbol>();
   private readonly implementationMembers = new WeakMap<MemberSymbol, MemberSymbol>();
   private readonly pendingCommonClassifierUses: (() => void)[] = [];
@@ -359,6 +370,7 @@ export abstract class CompilerCore {
       members.push(view);
       contract.members.set(symbol.name, members);
     }
+    if (contract) this.commonMemberContracts.set(view, contract);
   }
 
   // code-gauge-allow functionCognitiveComplexity -- The two source views preserve the identity and signatures of the same symbol.
@@ -491,8 +503,17 @@ export abstract class CompilerCore {
     if (!scope) {
       scope = new PackageScope();
       this.packages.set(name, scope);
+      this.recordPackagePrefixes(name);
     }
     return scope;
+  }
+
+  private recordPackagePrefixes(name: string): void {
+    for (let end = name.lastIndexOf('.'); end > 0; end = name.lastIndexOf('.', end - 1)) {
+      const prefix = name.slice(0, end);
+      if (this.packagePrefixes.has(prefix)) break;
+      this.packagePrefixes.add(prefix);
+    }
   }
 
   /** The packages whose top-level declarations a file sees, nearest first, grouped by how near they are. */
@@ -633,6 +654,7 @@ export abstract class CompilerCore {
       params: types.slice(0, -1),
       returnType: types.at(-1) as KType,
       nullable,
+      hasImmediateProjections: args.some(({ variance }) => variance !== 'inv') ? true : undefined,
     };
   }
 

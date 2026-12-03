@@ -1096,6 +1096,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const found = functionInterfaceOf(type);
     if (!found) this.error(row, '引数が多すぎる関数型は、親に書けません。');
     if (type.nullable) this.error(row, '親には null かもしれない型を書けません。');
+    if (type.hasImmediateProjections) this.error(row, '親の型引数に in・out・* は直接書けません。');
     return found;
   }
 

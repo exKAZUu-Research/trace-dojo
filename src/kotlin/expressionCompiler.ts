@@ -723,6 +723,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     row: number,
     contract = this.commonContractOf(cls)
   ): Compiled {
+    this.requireClassifierOptIn(cls, row, contract);
     const companionLike = this.objectInstance(cls);
     const ordinal = cls.enumEntries.findIndex((entry) => entry.name === name);
     const annotations = this.enumEntryAnnotations(cls, name, contract);
@@ -1032,7 +1033,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const path = `${outer.path}.${expression.name}`;
     const packageScope = this.packages.get(path);
     // A library package that the prelude lacks qualifies names too, which then report as unavailable.
-    if (packageScope || isKnownLibraryPackage(path)) return { kind: 'package', path, scope: packageScope };
+    if (packageScope || this.packagePrefixes.has(path) || isKnownLibraryPackage(path))
+      return { kind: 'package', path, scope: packageScope };
     const alias = outer.scope?.typeAliases.get(expression.name);
     const expansion =
       alias && this.canNameTypeAlias(scope, alias)
@@ -1061,7 +1063,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return qualifier;
     }
     const packageScope = this.packages.get(name);
-    if (packageScope || name === 'java' || name === 'javax')
+    if (packageScope || this.packagePrefixes.has(name) || name === 'java' || name === 'javax')
       return { kind: 'package', path: name, scope: packageScope };
     return undefined;
   }

@@ -1506,6 +1506,7 @@ export abstract class CallCompiler extends CompilerCore {
   protected requireMemberOptIn(symbol: FunctionSymbol | PropertySymbol, row: number): void {
     if (this.file.isLibrary) return;
     const owner = symbol.owner;
+    if (owner?.isObject) this.requireClassifierOptIn(owner, row, this.commonMemberContracts.get(symbol));
     const markers = new Set(symbol.optInMarkers);
     if (symbol.kind === 'function' && symbol.isConstructor)
       for (const marker of owner?.optInMarkers ?? []) markers.add(marker);

@@ -48,6 +48,7 @@ export interface FunctionType {
   /** Whether the type is `suspend () -> R`, whose values only coroutines and suspend functions call. */
   isSuspend?: boolean;
   reflectiveInterface?: ClassSymbol;
+  hasImmediateProjections?: true;
 }
 
 /** `Nothing`, whose nullable form `Nothing?` is the type of `null`. */

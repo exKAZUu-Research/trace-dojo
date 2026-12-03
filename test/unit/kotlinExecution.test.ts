@@ -1781,26 +1781,34 @@ class \`Outer API\` { @RequiresOptIn annotation class \`when\` }
 });
 
 test('checks Kotlin classifier opt-ins when qualifying a value or reading an object', () => {
-  const definitions = `package lesson
-@RequiresOptIn annotation class Risk
+  const definitions = `@RequiresOptIn annotation class Risk
 @Risk object Experimental {
-    val score = 6
+    var score = 6
     fun value() = 7
 }
+@Risk class Model { companion object { fun size() = 8 } }
 @Risk enum class Color { RED }
 `;
-  for (const [value, stdout] of [
-    ['Experimental.value()', '7\n'],
-    ['lesson.Experimental.score', '6\n'],
-    ['Color.RED.name', 'RED\n'],
-    ['Experimental === lesson.Experimental', 'true\n'],
+  for (const [importPath, body, stdout] of [
+    ['', 'println(Experimental.value())', '7\n'],
+    ['', 'println(lesson.Experimental.score)', '6\n'],
+    ['', 'println(Color.RED.name)', 'RED\n'],
+    ['', 'println(Experimental === lesson.Experimental)', 'true\n'],
+    ['Experimental.value', 'println(value())', '7\n'],
+    ['Experimental.score', 'println(score)', '6\n'],
+    ['Experimental.score', 'score += 2; println("wrote")', 'wrote\n'],
+    ['Model.Companion.size', 'println(size())', '8\n'],
+    ['Color.RED', 'println(RED.name)', 'RED\n'],
+    ['Color.*', 'println(RED.name)', 'RED\n'],
   ]) {
-    const main = `fun main() { println(${value}) }`;
-    expect(executeProgram('kotlin', definitions + main)).toMatchObject({
+    const imports = importPath ? `import lesson.${importPath}\n` : '';
+    const source = `package lesson\n${imports}${definitions}`;
+    const main = `fun main() { ${body} }`;
+    expect(executeProgram('kotlin', source + main)).toMatchObject({
       kind: 'compileError',
       diagnostics: [expect.objectContaining({ message: expect.stringContaining('@OptIn(lesson.Risk::class)') })],
     });
-    expect(executeProgram('kotlin', `${definitions}@OptIn(Risk::class) ${main}`)).toMatchObject({
+    expect(executeProgram('kotlin', `${source}@OptIn(Risk::class) ${main}`)).toMatchObject({
       kind: 'executed',
       stdout,
     });
@@ -3344,6 +3352,7 @@ test('rejects immediate projections and nullable Kotlin supertypes after resolvi
 interface Printable
 typealias MaybePrintable = Printable?
 typealias Projected = Box<out String>
+typealias ProjectedFunction<T> = Function1<T, out T>
 `;
   for (const parent of ['Box<out String>("hi")', 'Box<*>(null)', 'Projected("hi")', 'MaybePrintable']) {
     const source = `${declarations}class Parcel : ${parent}\nfun main() {}`;
@@ -3352,6 +3361,20 @@ typealias Projected = Box<out String>
   const nested = `${declarations}class Parcel : Box<List<out String>>(listOf("hi"))
 fun main() { println(Parcel().value) }`;
   expect(executeProgram('kotlin', nested)).toMatchObject({ kind: 'executed', stdout: '[hi]\n' });
+  const functionParent = (parent: string): string => `${declarations}class Identity : ${parent} {
+    override fun invoke(value: Int) = value
+}
+fun main() { println(Identity()(3)) }`;
+  for (const parent of ['Function1<in Int, Int>', 'ProjectedFunction<Int>']) {
+    expect(executeProgram('kotlin', functionParent(parent))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('親の型引数') })],
+    });
+  }
+  expect(executeProgram('kotlin', functionParent('Function1<Int, Int>'))).toMatchObject({
+    kind: 'executed',
+    stdout: '3\n',
+  });
 });
 
 test('rejects Kotlin type projections that conflict with declared variance', () => {
@@ -13950,13 +13973,13 @@ suspend fun main() {
 });
 
 test('keeps Kotlin package qualifiers in direct and compound suspending assignments', () => {
-  const source = `package lesson
+  const source = `package lesson.unit.exercise
 var count = 0
 suspend fun one() = 1
 suspend fun main() {
-    lesson.count = one()
+    lesson.unit.exercise.count = one()
     println(count)
-    lesson.count += one()
+    lesson.unit.exercise.count += one()
     println(count)
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n' });
