@@ -72,6 +72,8 @@ const BOUND_RECEIVER = '\0boundReceiver';
 export abstract class LocalCompiler extends AnnotationCompiler {
   // Callable references.
 
+  private readonly functionInvokeDeclaration = new FunctionSymbol('invoke');
+
   protected compileReference(
     scope: Scope,
     context: FunctionContext,
@@ -84,6 +86,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const target = this.referenceTarget(referenceScope, context, expression);
     const reflective = this.reflectiveFunctionSignature(expected);
     const expectedFunction = this.expectedFunctionType(expected, reflective !== undefined);
+    const functionValue = this.functionValueInvokeType(target, name);
+    if (functionValue)
+      return this.compileFunctionValueReference(referenceScope, context, target, row, {
+        type: functionValue,
+        expected: expectedFunction,
+        reflective: reflective !== undefined,
+      });
     if (expectedFunction && this.referenceFunctions(referenceScope, target, name, row).length > 0)
       return this.compileTypedFunctionReference(
         referenceScope,
@@ -157,6 +166,58 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         row
       ),
       signature.symbol
+    );
+  }
+
+  private functionValueInvokeType(target: ReferenceTarget, name: string): FunctionType | undefined {
+    if (name !== 'invoke' || target.kind === 'free') return undefined;
+    const type = resolved(target.kind === 'bound' ? target.receiver.type : target.type);
+    return type.kind === 'function' && !type.nullable ? type : undefined;
+  }
+
+  private compileFunctionValueReference(
+    scope: Scope,
+    context: FunctionContext,
+    target: ReferenceTarget,
+    row: number,
+    { type, expected, reflective }: { type: FunctionType; expected: FunctionType | undefined; reflective: boolean }
+  ): Compiled {
+    const inputs = type.receiver ? [type.receiver, ...type.params] : type.params;
+    const params = target.kind === 'unbound' ? [target.type, ...inputs] : inputs;
+    const coercesToUnit =
+      !reflective &&
+      isNonNullClass(expected?.returnType, this.core.unit) &&
+      !isNonNullClass(type.returnType, this.core.unit);
+    const adaptsToSuspend = !reflective && expected?.isSuspend === true && !type.isSuspend;
+    const signature: FunctionType = {
+      kind: 'function',
+      params,
+      receiver: undefined,
+      returnType: coercesToUnit ? this.unitType : type.returnType,
+      isSuspend: adaptsToSuspend || type.isSuspend || undefined,
+      nullable: false,
+    };
+    const callable = this.compileLambda(
+      scope,
+      context,
+      referenceLambda(target, 'invoke', params.length, row, false),
+      signature,
+      false,
+      false,
+      true
+    );
+    const adaptation = coercesToUnit || adaptsToSuspend ? `${coercesToUnit}:${adaptsToSuspend}` : undefined;
+    const reference =
+      adaptation === undefined
+        ? this.typedReferenceObject(callable, callable.type as FunctionType, 'invoke', row, reflective || !expected)
+        : undefined;
+    return this.withReferenceIdentity(
+      scope,
+      context,
+      target,
+      reference ?? callable,
+      this.functionInvokeDeclaration,
+      adaptation
     );
   }
 

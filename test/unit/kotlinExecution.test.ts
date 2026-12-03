@@ -13512,6 +13512,30 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\n12\n12\ntrue\n' });
 });
 
+test('binds invoke references to ordinary and suspending Kotlin function values', () => {
+  const source = `import kotlin.reflect.KFunction1
+suspend fun main() {
+    val inc: (Int) -> Int = { it + 1 }
+    val ref = inc::invoke
+    println(ref(4))
+    println(listOf(1, 2).map(inc::invoke))
+    val typed: KFunction1<Int, Int> = inc::invoke
+    println(typed == ref)
+    val other: (Int) -> Int = { it + 1 }
+    println(other::invoke == ref)
+    val extension: String.(Int) -> String = { repeat(it) }
+    val apply = extension::invoke
+    println(apply("a", 3))
+    val pause: suspend (Int) -> Int = { it + 1 }
+    val invoke = pause::invoke
+    println(invoke(6))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '5\n[2, 3]\ntrue\nfalse\naaa\n7\n',
+  });
+});
+
 test('preserves Kotlin vararg array signatures in projected and inferred callable references', () => {
   const source = `import kotlin.reflect.KFunction1
 fun total(vararg n: Int) = n.sum()
