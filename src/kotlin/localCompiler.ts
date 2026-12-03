@@ -1045,6 +1045,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       functionContext.tailrec = {
         symbol,
         calls: tailCallsOf(decl.body, symbol.name, isNonNullClass(symbol.returnType, this.core.unit)),
+        receiver: functionScope.receiver,
+        dispatch: undefined,
       };
     this.registerLocalFunction(scope, symbol, decl.row);
     const envVariable = this.newVariable(

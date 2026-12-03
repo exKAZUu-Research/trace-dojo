@@ -1260,7 +1260,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const tailrec = context.tailrec;
     const owner = tailrec?.owner ?? context;
     this.tailCallSite = tailrec?.calls.has(expression)
-      ? { symbol: tailrec.symbol, context: owner, frameOf: this.frameAccess(context, owner) }
+      ? {
+          symbol: tailrec.symbol,
+          receiver: tailrec.receiver,
+          dispatch: tailrec.dispatch,
+          frameOf: this.frameAccess(context, owner),
+        }
       : undefined;
     try {
       return this.compileCallSite(scope, context, expression, expected, delegate);
@@ -1273,7 +1278,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private tailCallSite:
     | {
         symbol: FunctionSymbol;
-        context: FunctionContext;
+        receiver: ReceiverSymbol | undefined;
+        dispatch: ReceiverSymbol | undefined;
         frameOf: (frame: Frame) => Frame;
       }
     | undefined;
@@ -1833,8 +1839,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     const tailCall = this.tailCallSite;
     if (tailCall && symbol === tailCall.symbol) {
-      const binding = receiver?.thisOf;
-      if (receiver && (binding?.origin ?? binding)?.context !== tailCall.context)
+      if (!this.sameTailReceivers(tailCall, receiver, call.candidate.dispatch))
         this.unavailable(row, 'レシーバーを変える末尾再帰');
       this.tailCallSite = undefined;
       const { evaluateArgs } = call;
@@ -1886,6 +1891,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
         symbol.isConstructor ||
         (symbol.isLibrary && COLLECTION_FACTORIES.has(symbol.name) && call.argumentsCreateObjects),
     };
+  }
+
+  private sameTailReceivers(
+    tailCall: NonNullable<ExpressionCompiler['tailCallSite']>,
+    receiver: Compiled | undefined,
+    dispatch: Candidate['dispatch']
+  ): boolean {
+    const binding = receiver?.thisOf;
+    if (receiver && (!binding || (binding.origin ?? binding) !== tailCall.receiver)) return false;
+    return dispatch instanceof ReceiverSymbol
+      ? (dispatch.origin ?? dispatch) === tailCall.dispatch
+      : dispatch === tailCall.dispatch?.cls;
   }
 
   /**

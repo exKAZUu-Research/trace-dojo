@@ -337,11 +337,6 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     Object.defineProperty(context, 'returnTarget', { value: context });
     context.label = symbol.name;
     if (symbol.isInline) context.inlineDeclaration = { symbol, visibility: symbol.visibility };
-    if (symbol.isTailrec && decl.body)
-      context.tailrec = {
-        symbol,
-        calls: tailCallsOf(decl.body, symbol.name, isNonNullClass(symbol.returnType, this.core.unit)),
-      };
     context.info.isAtomic = symbol.isAtomic;
     // An extension declared in a class sees the class's instance, which calls pass, around its extension receiver.
     const dispatch =
@@ -355,6 +350,13 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     }
     const scope = new Scope(base, context);
     const thisType = this.addReceivers(scope, context, entry.cls, symbol.extensionReceiver, symbol.name);
+    if (symbol.isTailrec && decl.body)
+      context.tailrec = {
+        symbol,
+        calls: tailCallsOf(decl.body, symbol.name, isNonNullClass(symbol.returnType, this.core.unit)),
+        receiver: scope.receiver,
+        dispatch,
+      };
     // An object's members show its properties as `Name.x`, as Java's static members do, rather than as `this.x`.
     context.info.showsThis =
       thisType !== undefined && entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;

@@ -12883,13 +12883,27 @@ suspend fun main() {
 });
 
 test.each(['', 'suspend '])('reports Kotlin %stailrec calls on a different receiver as unavailable', (modifier) => {
-  const source = `tailrec ${modifier}fun Int.total(n: Int): Int =
+  const direct = `tailrec ${modifier}fun Int.total(n: Int): Int =
     if (n == 0) this else (this + 1).total(n - 1)
 ${modifier}fun main() { println(7.total(1500)) }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ message: 'レシーバーを変える末尾再帰は、この採点環境では使えません。' }],
-  });
+  for (const source of [
+    direct,
+    ...['with(this@Label) { return walk(n - 1) }', 'with(this) { return this@walk.walk(n - 1) }'].map(
+      (recursiveCall) => `class Label(val text: String) {
+    tailrec ${modifier}fun Label.walk(n: Int): String {
+        if (n == 0) return this.text + "/" + this@Label.text
+        ${recursiveCall}
+    }
+    ${modifier}fun start(other: Label) = other.walk(3)
+}
+${modifier}fun main() { println(Label("dispatch").start(Label("extension"))) }`
+    ),
+  ]) {
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: 'レシーバーを変える末尾再帰は、この採点環境では使えません。' }],
+    });
+  }
 });
 
 test('invokes and forwards Kotlin inline parameters by their selected binding', () => {
