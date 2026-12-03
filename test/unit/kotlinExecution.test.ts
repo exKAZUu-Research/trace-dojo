@@ -10325,6 +10325,32 @@ fun main() {
   });
 });
 
+test('preserves JVM object-array class identity and Kotlin reflection names', () => {
+  const source = `inline fun <reified T : Any> type() = T::class
+fun main() {
+    val words = arrayOf("a")
+    val numbers = arrayOf(1)
+    val nested = arrayOf(arrayOf(1))
+    val primitive = arrayOf(intArrayOf(1))
+    val list = arrayOf<List<String>>(listOf("a"))
+    val mutable = arrayOf<MutableList<Int>>(mutableListOf(1))
+    println(words::class == numbers::class)
+    println(Array<String>::class == words::class)
+    println(type<Array<Int>>() == numbers::class)
+    println(type<Array<Array<Int>>>() == nested::class)
+    println(primitive::class == nested::class)
+    println(list::class == mutable::class)
+    println(Array<String>::class.hashCode() == words::class.hashCode())
+    println(words::class.simpleName)
+    println(words::class.qualifiedName)
+    println(words::class.toString())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nArray\nkotlin.Array\nclass kotlin.Array\n',
+  });
+});
+
 test('uses the same JVM class for read-only and mutable collection class literals', () => {
   const source = `fun main() {
     val list = MutableList::class

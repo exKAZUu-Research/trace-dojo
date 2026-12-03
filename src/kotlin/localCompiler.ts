@@ -1,6 +1,7 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
 import { AnnotationCompiler } from './annotationCompiler';
 import { annotationSite } from './annotationSites';
+import { arrayComponentOf } from './arrayTypes';
 import type { ClassDecl, Expression, FunctionDecl, LambdaExpression, ReferenceCall, Statement } from './ast';
 import { restartingOnTailCalls } from './bodyCompiler';
 import type { Candidate } from './callCompiler';
@@ -675,7 +676,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       }
       if (type.kind !== 'class')
         return this.error(row, `${receiver.kind === 'type' ? '型引数' : '関数の型'} には ::class を使えません。`);
-      const value = classReference(type.cls);
+      const value = classReference(arrayComponentOf(this.core, type));
       return { type: typed(type, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
     }
     const compiled = this.compileExpression(scope, context, receiver.expression);
@@ -684,12 +685,19 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return {
       type: typed(compiled.type, 'out'),
       repr: 'ref',
-      eval: (frame) => classReference(runtimeClassOf(value(frame))),
+      eval: (frame) => this.classReferenceOfValue(value(frame)),
     };
   }
 
+  private classReferenceOfValue(instance: Value): Value {
+    if (instance instanceof KObject && instance.cls === this.core.array) {
+      return classReference({ arrayOf: instance.arrayComponent ?? this.core.any });
+    }
+    return classReference(runtimeClassOf(instance));
+  }
+
   private reifiedClass(frame: Frame, type: KType): Value {
-    if (type.kind === 'class') return classReference(type.cls);
+    if (type.kind === 'class') return classReference(arrayComponentOf(this.core, type));
     if (type.kind === 'nothing') return classReference('java.lang.Void');
     if (type.kind === 'function') {
       const arity = type.params.length + Number(type.receiver !== undefined) + Number(type.isSuspend === true);
