@@ -68,6 +68,13 @@ suspend fun main() { verify(true) }`;
   }
   const unassigned = source.replace('value = 1; return ', '');
   expect(executeProgram('kotlin', unassigned)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+  const nested = source.replace(
+    'if (skip) { value = 1; return fail() }',
+    `
+        try { if (skip) { value = 1; fail() } }
+        finally { println("cleanup") }`
+  );
+  expect(executeProgram('kotlin', nested)).toMatchObject({ kind: 'executed', stdout: 'cleanup\n2\n' });
 });
 
 test('resolves inline suspend callbacks after captured immutable variables are initialized', () => {

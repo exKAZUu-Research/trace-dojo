@@ -1869,10 +1869,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const final = block
       ? this.compileFinally(
           scope,
+          context,
           block,
           before,
-          [...bodyThrows, ...catchThrows],
           {
+            throws: [...bodyThrows, ...catchThrows],
             jumps: exits.map((flows, index) => ({ exits: flows, pending: flows.splice(exitStarts[index]) })),
             returns: returns && { exits: returns, pending: returns.splice(returnStart) },
           },
@@ -1921,20 +1922,24 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   private compileFinally<T>(
     scope: Scope,
+    context: FunctionContext,
     block: Block,
     beforeTry: Flow,
-    throws: Flow[],
-    { jumps, returns }: { jumps: PendingFinallyExit[]; returns: PendingFinallyExit | undefined },
+    {
+      throws,
+      jumps,
+      returns,
+    }: { throws: Flow[]; jumps: PendingFinallyExit[]; returns: PendingFinallyExit | undefined },
     compile: () => T
   ): T {
     const afterTry = this.flow;
     const pending = returns ? [...jumps, returns] : jumps;
     this.flow = Flow.merge([afterTry, ...throws, ...pending.flatMap((exit) => exit.pending)]);
     keepAssignedBefore(this.flow, beforeTry);
-    const atEntry = new Map(this.flow.narrowed);
+    const atEntry = this.flow.copy();
     const exitStarts = jumps.map(({ exits }) => exits.length);
     const returnStart = returns?.exits.length ?? 0;
-    const result = compile();
+    const result = this.compileFinallyBody(context, atEntry, afterTry, compile);
     const afterFinally = this.flow;
     const finallyJumps = jumps.flatMap(({ exits }, index) => exits.slice(exitStarts[index]));
     applyFinallyJumpFields(finallyJumps, beforeTry, afterTry);
@@ -1952,6 +1957,17 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (afterFinally.isDead) return result;
     for (const exit of pending) {
       for (const flow of exit.pending) exit.exits.push(transfer(flow));
+    }
+    return result;
+  }
+
+  private compileFinallyBody<T>(context: FunctionContext, atEntry: Flow, afterTry: Flow, compile: () => T): T {
+    const outerThrows = this.exceptionEntries.get(context);
+    if (!outerThrows) return compile();
+    const cleanupThrows: Flow[] = [];
+    const result = this.compileTryBlock(context, cleanupThrows, compile);
+    for (const thrown of cleanupThrows) {
+      outerThrows.push(throughFinally(afterTry, finallyEffect(thrown, atEntry, [])));
     }
     return result;
   }
