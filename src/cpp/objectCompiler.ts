@@ -734,6 +734,22 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     return conversion.apply(expr);
   }
 
+  /**
+   * Stops at an argument whose conversion to a candidate's parameter is left out rather than invalid (a function's
+   * name or a lambda to bool, the address of an overloaded member to a pointer to a member), so that a call it leaves
+   * without a match gets the unsupported diagnostic, as the same initialization does.
+   */
+  private rejectLeftOutArgumentConversions(candidates: FunctionInfo[], args: Expr[], row: number): void {
+    for (const [index, arg] of args.entries()) {
+      const targets = candidates.map((candidate) => candidate.params[index]?.type).filter((type) => type !== undefined);
+      for (const target of targets.map((type) => nonReference(type))) {
+        if (target.kind === 'int' && target.name === 'bool') this.rejectCallableTruth(arg, row);
+        if (target.kind === 'memberPointer' && arg.functions?.isMemberAddress && arg.functions.candidates.length > 1)
+          this.unsupported(row, `オーバーロードされたメンバ関数のアドレス（&${arg.functions.name}）`);
+      }
+    }
+  }
+
   /** Stops at a function's name or a lambda converted to bool, which is always true and is left out. */
   rejectCallableTruth(expr: Expr, row: number): void {
     const isLambda = expr.type.kind === 'class' && expr.type.cls.isLambda;
@@ -788,6 +804,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
         row,
         `${description} に、ポインタとコンテナのイテレータ以外のイテレータ（${typeName(iterator.type)}）を渡すこと`
       );
+    this.rejectLeftOutArgumentConversions(candidates, args, row);
     const argTypes = args.map((arg) => (arg.functions ? `関数 ${arg.functions.name}` : typeName(arg.type))).join(', ');
     // The library's C++ source leaves out the standard overloads it does not support.
     const owner = candidates[0]?.owner;

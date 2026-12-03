@@ -997,14 +997,17 @@ test.each([
   'auto l = [] { return 1; }; if (l) return 1;',
   'std::cout << &f;',
   'void (S::*p)(int) = &S::m;',
+  'flag(f);',
+  'pick(&S::m);',
 ])('reports a function name or lambda used as a value outside a call as unsupported: %s', (statement) => {
   const program = `#include <iostream>
 int f() { return 1; }
 struct S { void m(int) {} void m(double) {} };
+void flag(bool) {} void pick(void (S::*)(int)) {}
 int main() { ${statement} }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません。') }],
+    diagnostics: [{ row: 4, message: expect.stringContaining('この採点環境では使えません。') }],
   });
 });
 
