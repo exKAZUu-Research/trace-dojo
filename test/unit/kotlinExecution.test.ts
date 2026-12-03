@@ -11435,6 +11435,22 @@ test('treats an initial closing bracket as a member of a Kotlin regex class', ()
   });
 });
 
+test('uses quoted characters as endpoints of Kotlin regex ranges', () => {
+  const source = `fun main() {
+    val a = Regex.escape("a")
+    val z = Regex.escape("z")
+    val literal = Regex.escape("a-z")
+    for (pattern in listOf("[$a-z]", "[a-$z]", "[$literal]")) {
+        val regex = Regex(pattern)
+        println(listOf("m", "-").map { regex.matches(it) })
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, false]\n[true, false]\n[false, true]\n',
+  });
+});
+
 test('keeps Unicode script membership exact inside case-insensitive Kotlin regex classes', () => {
   const source = String.raw`fun main() {
     val letters = listOf("µ", "μ", "Μ", "\u0345", "Ι", "a")

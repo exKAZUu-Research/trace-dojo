@@ -126,7 +126,7 @@ const LINEBREAK = String.raw`(?:\r\n|[\n\x0B\f\r\x85\u2028\u2029])`;
  * @param isWhole Whether the expression must match the whole input, as `String.matches` requires.
  */
 export function translateJavaRegex(pattern: string, isWhole: boolean): TranslatedRegex {
-  const translator = new Translator(pattern);
+  const translator = new Translator(expandQuotedLiterals(pattern));
   const translated = translator.translate();
   const prefix = '^(?:';
   return {
@@ -252,7 +252,8 @@ class Translator {
   }
 
   private fail(reason: string, index = this.index): never {
-    throw new RegexTranslationError(reason, jvmErrorIndex(this.pattern, index));
+    const supplementary = index > 0 ? this.pattern.slice(0, index).match(/[\u{10000}-\u{10FFFF}]/gu) : undefined;
+    throw new RegexTranslationError(reason, index - (supplementary?.length ?? 0));
   }
 
   /** Translates the next token outside a class. */
@@ -579,11 +580,10 @@ class Translator {
    * Translates an escape that stands for a set or a character, valid inside a class too: a predefined or property
    * class, or a character, which a range may use as an end.
    */
-  private classEscape(inClass = false): ClassSet {
+  private classEscape(): ClassSet {
     const char = this.pattern[this.index];
     if (char === undefined) this.fail('Unescaped trailing backslash');
     this.index++;
-    if (char === 'Q') return { source: this.quoted(inClass) };
     if (char === 'p' || char === 'P') {
       this.finishLiterals();
       return this.property(char === 'P');
@@ -645,16 +645,6 @@ class Translator {
     const point = Number.parseInt(match[1] as string, 16);
     if (point > 0x10_ff_ff) this.fail('Hexadecimal codepoint is too big');
     return point;
-  }
-
-  private quoted(inClass: boolean): string {
-    const end = this.pattern.indexOf(String.raw`\E`, this.index);
-    const text = this.pattern.slice(this.index, end === -1 ? undefined : end);
-    this.index = end === -1 ? this.pattern.length : end + 2;
-    return Array.from(text, (char) => {
-      const point = char.codePointAt(0) as number;
-      return inClass ? this.classRange(point, point, false) : this.literal(point);
-    }).join('');
   }
 
   /** Translates `\p{Name}`, `\pL`, or their negations, after the `p` or `P`. */
@@ -797,8 +787,7 @@ class Translator {
     this.index++;
     const char = this.pattern[this.index];
     if (char === undefined) this.fail(incomplete);
-    if (ESCAPED_CLASSES[char] !== undefined || char === 'p' || char === 'P' || char === 'Q')
-      return this.classEscape(true);
+    if (ESCAPED_CLASSES[char] !== undefined || char === 'p' || char === 'P') return this.classEscape();
     this.index++;
     return this.escapedCharacter(char);
   }
@@ -834,25 +823,16 @@ function classICaseVariants(start: number, end: number, isRange: boolean): strin
     .join('');
 }
 
-/** Java counts code points in the pattern after expanding `\Q...\E` into escaped literals. */
-function jvmErrorIndex(pattern: string, index: number): number {
-  if (index <= 0) return index;
-  const supplementary = pattern.slice(0, index).match(/[\u{10000}-\u{10FFFF}]/gu)?.length ?? 0;
-  let adjusted = index - supplementary;
-  for (const match of pattern.matchAll(/\\(?:Q(.*?)(\\E|(?![\s\S]))|.)/gsu)) {
-    const beforeError = index - match.index;
-    if (beforeError <= 0) break;
-    const [, quoted, closingQuote] = match;
-    if (quoted === undefined) continue;
-    adjusted -= Math.min(2, beforeError);
-    const offset = beforeError - 2;
-    if (offset < 0) continue;
-    const text = quoted.slice(0, offset + 1);
-    const escapes = text.match(/[[\u0000-\u007F]&&[^a-zA-Z0-9]]/gv)?.length ?? 0;
-    adjusted += escapes + (/^[0-9]/.test(text) ? 3 : 0);
-    if (closingQuote) adjusted -= Math.min(2, Math.max(0, offset - quoted.length));
-  }
-  return adjusted;
+/** Java expands quoted text before parsing, including when the literal is part of a range. */
+function expandQuotedLiterals(pattern: string): string {
+  if (!pattern.includes(String.raw`\Q`)) return pattern;
+  return pattern.replaceAll(/\\(?:Q(.*?)(?:\\E|(?![\s\S]))|.)/gsu, (escape: string, quoted: string | undefined) => {
+    if (quoted === undefined) return escape;
+    // An initial digit must not extend a numeric escape immediately before the quote.
+    return quoted
+      .replaceAll(/[[\u0000-\u007F]&&[^a-zA-Z0-9]]/gv, String.raw`\$&`)
+      .replace(/^([0-9])/, String.raw`\x3$1`);
+  });
 }
 
 function rangeText(from: number, to: number): string {
