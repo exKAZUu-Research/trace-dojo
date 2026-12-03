@@ -31,6 +31,12 @@ export const LIMITS = {
   maxOutputLength: 100_000,
   /** The total length of what a run writes to files, including its input files. */
   maxStoredLength: 1_000_000,
+  /**
+   * The total bcrypt work (the sum of 2^cost) of a PHP run: six hashes at PHP's default cost 12. bcrypt is slow by
+   * design (about 0.2 seconds or more per cost-12 hash), so its time counts against this budget instead of
+   * `maxMilliseconds`, which keeps the number of hashes a run may do the same on every machine.
+   */
+  maxBcryptWork: 6 * 2 ** 12,
 };
 // An operation may stand for a slow native call (e.g., a search of a long list), so a larger interval lets a program
 // of such calls run seconds past the deadline.
