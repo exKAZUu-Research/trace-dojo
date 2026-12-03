@@ -252,8 +252,7 @@ class Translator {
   }
 
   private fail(reason: string, index = this.index): never {
-    const supplementary = index > 0 ? this.pattern.slice(0, index).match(/[\u{10000}-\u{10FFFF}]/gu) : undefined;
-    throw new RegexTranslationError(reason, index - (supplementary?.length ?? 0));
+    throw new RegexTranslationError(reason, jvmErrorIndex(this.pattern, index));
   }
 
   /** Translates the next token outside a class. */
@@ -837,6 +836,27 @@ function classICaseVariants(start: number, end: number, isRange: boolean): strin
   )
     .map(literal)
     .join('');
+}
+
+/** Java counts code points in the pattern after expanding `\Q...\E` into escaped literals. */
+function jvmErrorIndex(pattern: string, index: number): number {
+  if (index <= 0) return index;
+  const supplementary = pattern.slice(0, index).match(/[\u{10000}-\u{10FFFF}]/gu)?.length ?? 0;
+  let adjusted = index - supplementary;
+  for (const match of pattern.matchAll(/\\(?:Q(.*?)(\\E|(?![\s\S]))|.)/gsu)) {
+    const beforeError = index - match.index;
+    if (beforeError <= 0) break;
+    const [, quoted, closingQuote] = match;
+    if (quoted === undefined) continue;
+    adjusted -= Math.min(2, beforeError);
+    const offset = beforeError - 2;
+    if (offset < 0) continue;
+    const text = quoted.slice(0, offset + 1);
+    const escapes = text.match(/[[\u0000-\u007F]&&[^a-zA-Z0-9]]/gv)?.length ?? 0;
+    adjusted += escapes + (/^[0-9]/.test(text) ? 3 : 0);
+    if (closingQuote) adjusted -= Math.min(2, Math.max(0, offset - quoted.length));
+  }
+  return adjusted;
 }
 
 function rangeText(from: number, to: number): string {

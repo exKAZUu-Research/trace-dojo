@@ -11204,6 +11204,8 @@ test.each([
   [String.raw`\\q`, /^java\.util\.regex\.PatternSyntaxException: Illegal escape sequence/],
   ['[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class/],
   ['🙂[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 1\n🙂\[\n \^$/],
+  [String.raw`\\Q[${'🙂'}]\\E[`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 5\n/],
+  [String.raw`\\Q12\\E[`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 5\n/],
   [
     '(?<word>cat)|(?<word>dog)',
     /^java\.util\.regex\.PatternSyntaxException: Named capturing group <word> is already defined near index 20\n/,
