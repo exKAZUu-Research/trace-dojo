@@ -1382,6 +1382,16 @@ fun main() {
   });
 });
 
+test('rejects Kotlin data class primary constructor varargs', () => {
+  const source = `class Bag(vararg val items: Int)
+fun main() { println(Bag(1, 2).items.toList()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 2]\n' });
+  expect(executeProgram('kotlin', `data ${source}`)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', `data ${source.replace('vararg val', 'vararg var')}`)).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('honors Kotlin data class copy visibility annotations by their resolved symbol', () => {
   const declaration = `data class C private constructor(val x: Int) {
     companion object { fun make() = C(1) }

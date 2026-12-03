@@ -607,6 +607,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       const plain = params.find((param) => !param.binding);
       if (plain)
         this.error(plain.row, `data class のコンストラクタの引数 ${plain.name} には、val か var を付けてください。`);
+      const vararg = params.find((param) => param.modifiers.keywords.has('vararg'));
+      if (vararg) this.error(vararg.row, 'data class の主コンストラクタには vararg を書けません。');
     }
     if (symbol.isData && (symbol.isOpen || symbol.isAbstract || symbol.isSealed)) {
       this.error(decl.row, 'data class は open・abstract・sealed にできません。');
