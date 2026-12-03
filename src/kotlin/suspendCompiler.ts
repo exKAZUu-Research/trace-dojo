@@ -1235,6 +1235,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
   private callOperand(scope: Scope, callee: Expression): Expression | undefined {
     if (callee.kind === 'name') return undefined;
     if (callee.kind !== 'member') return callee;
+    if (callee.isSafe) return callee.receiver;
     const qualifier = this.compileQualifier(scope, callee.receiver);
     if (!qualifier) return callee.receiver;
     if (qualifier.kind === 'package') return undefined;

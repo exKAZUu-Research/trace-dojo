@@ -1508,8 +1508,6 @@ export abstract class CallCompiler extends CompilerCore {
     const owner = symbol.owner;
     if (owner?.isObject) this.requireClassifierOptIn(owner, row, this.commonMemberContracts.get(symbol));
     const markers = new Set(symbol.optInMarkers);
-    if (symbol.kind === 'function' && symbol.isConstructor)
-      for (const marker of owner?.optInMarkers ?? []) markers.add(marker);
     if (!symbol.isLibrary) {
       const signature =
         symbol.kind === 'function'
@@ -1536,7 +1534,8 @@ export abstract class CallCompiler extends CompilerCore {
     this.checkDeprecated(member, row);
     this.checkInlineVisibility(scope.context, member, row);
     const { owner, visibility } = member;
-    if (owner && member.kind === 'function' && member.isConstructor) this.checkNestedAccessible(scope, owner, row);
+    if (owner && member.kind === 'function' && member.isConstructor)
+      this.checkNestedAccessible(scope, owner, row, this.commonContractOf(owner), true);
     if (!this.file.isLibrary && member.kind === 'property' && member.name === 'name' && owner?.isLibrary) {
       const callable = this.findQualifiedClass(['kotlin', 'reflect', 'KCallable']);
       if (callable && owner.isSubclassOf(callable)) this.unavailable(row, '呼び出し可能な参照の名前');

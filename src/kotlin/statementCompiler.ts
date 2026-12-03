@@ -732,7 +732,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       const { property, receiver } = this.resolveSuperProperty(scope, context, target.name, row, target.receiver);
       return this.propertyPlace(property, receiver, row, scope);
     }
-    const qualified = this.compileQualifier(scope, target.receiver);
+    const qualified = target.isSafe ? undefined : this.compileQualifier(scope, target.receiver);
     if (qualified?.kind === 'class')
       return this.classPropertyPlace(scope, context, qualified, target.name, row, isCompound);
     if (qualified) {

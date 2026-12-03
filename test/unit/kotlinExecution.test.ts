@@ -1990,7 +1990,7 @@ test('checks Kotlin classifier opt-ins when using members, types, and annotation
     fun value() = 7
 }
 @Risk class Model {
-    class Nested
+    class Nested(val value: Int)
     annotation class Tag
     companion object { fun size() = 8 }
 }
@@ -2005,6 +2005,9 @@ test('checks Kotlin classifier opt-ins when using members, types, and annotation
     ['Experimental.score', 'println(score)', '6\n'],
     ['Experimental.score', 'score += 2; println("wrote")', 'wrote\n'],
     ['Model.Companion.size', 'println(size())', '8\n'],
+    ['Model.Nested', 'println(Nested(42).value)', '42\n'],
+    ['Model.Nested as Item', 'println(Item(42).value)', '42\n'],
+    ['Model.Nested', 'val factory = ::Nested; println(factory(42).value)', '42\n'],
     ['', 'val nested: Model.Nested? = null; println(nested)', 'null\n'],
     ['', '@Model.Tag fun tag() = "annotation"\nprintln(tag())', 'annotation\n'],
     ['Color.RED', 'println(RED.name)', 'RED\n'],
@@ -3022,6 +3025,31 @@ fun main() {
     kind: 'compileError',
     diagnostics: [expect.objectContaining({ message: expect.stringContaining('インターフェース') })],
   });
+});
+
+test('requires a value receiver in Kotlin safe navigation', () => {
+  const declarations = `package school.exercise
+class Item(val n: Int)
+class Outer { typealias Alias = Item }
+var number = 7
+object Singleton { fun value() = 4 }
+class Holder { companion object { var value = 2 } }
+`;
+  for (const body of [
+    'println(Outer?.Alias(3)?.n)',
+    'println(school.exercise?.number)',
+    'school.exercise?.number = 9',
+  ]) {
+    expect(executeProgram('kotlin', `${declarations}fun main() { ${body} }`).kind).toBe('compileError');
+  }
+  const valid = `${declarations}fun main() {
+    Holder?.value = 5
+    println(Outer.Alias(3).n)
+    println(school.exercise.number)
+    println(Singleton?.value())
+    println(Holder?.value)
+}`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: '3\n7\n4\n5\n' });
 });
 
 test('calls qualified constructors of Kotlin nested type aliases', () => {
