@@ -1226,7 +1226,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       children: [...value.children.filter(isSpecifier), init],
     };
     const { exec } = this.localDeclaration(declaration, false);
-    const name = this.applyDeclarator(VOID, declarator).name as string;
+    const name = declaratorName(declarator);
     return { declare: exec, expr: this.entityExpr(this.lookupName(name, value.row), declarator, false) };
   }
 
@@ -2465,4 +2465,12 @@ function asZeroAssignment(node: Syntax): Syntax | undefined {
     all: [call, equals, zero],
   };
   return { ...node, type: 'expression_statement', children: [assignment], all: [assignment] };
+}
+
+/** The name a declarator declares, through its pointer, reference and parenthesized layers. */
+function declaratorName(declarator: Syntax): string {
+  let current: Syntax | undefined = declarator;
+  while (current && current.type !== 'identifier')
+    current = fieldOf(current, 'declarator') ?? current.children.find((child) => child.isNamed);
+  return current?.text ?? declarator.text;
 }
