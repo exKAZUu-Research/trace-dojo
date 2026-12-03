@@ -10943,9 +10943,13 @@ fun main() {
     println(pick(b))
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ordinary\nsuspend\n' });
-  expect(
-    executeProgram('kotlin', source.replaceAll('() -> Unit', '(Int) -> Unit').replace('suspend (Int)', 'suspend ()'))
-  ).toMatchObject({ kind: 'compileError' });
+  const conflicting = `fun pick(f: (Int) -> Unit) = "ordinary"
+fun pick(f: suspend () -> Unit) = "suspend"
+fun main() {}`;
+  expect(executeProgram('kotlin', conflicting)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('pick(Lkotlin/jvm/functions/Function1;)Ljava/lang/String;') }],
+  });
 });
 
 test('preserves Kotlin reference argument bindings alongside default and suspend adaptations', () => {
