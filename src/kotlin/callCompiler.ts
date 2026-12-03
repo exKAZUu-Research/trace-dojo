@@ -2133,6 +2133,7 @@ export abstract class CallCompiler extends CompilerCore {
   protected probeContext(context: FunctionContext): FunctionContext {
     const returnTarget = context.isLambda ? context.returnTarget : context;
     const probe = new FunctionContext(context, true, '<probe>', context.info.isLibrary, returnTarget, true);
+    probe.isAnnotationValue = context.isAnnotationValue;
     probe.isProbeRoot = true;
     probe.loops = context.loops.map((loop) => ({ ...loop, breaks: [], continues: [], valWrites: new Map() }));
     return probe;

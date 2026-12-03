@@ -189,6 +189,7 @@ export class FunctionContext {
   loops: LoopContext[] = [];
   /** Whether the context is a class or file initializer, which no `return` may leave. */
   forbidsReturn = false;
+  isAnnotationValue = false;
   /** Whether a `return` written directly in the context, not in a lambda, leaves it. */
   hasDirectReturn = false;
   constructorReturns?: Flow[];

@@ -359,7 +359,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   /** Checks one value of an annotation's argument, which must be a constant of the parameter's type. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   // code-gauge-allow functionNcss -- Constant checking pairs each accepted expression shape with its annotation type.
-  private checkAnnotationValue(
+  protected checkAnnotationValue(
     scope: Scope,
     value: Expression,
     type: KType,
@@ -611,6 +611,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     try {
       const context = new FunctionContext(undefined, false, '<annotation>', this.file.isLibrary, undefined);
       context.forbidsReturn = true;
+      context.isAnnotationValue = true;
       return this.compileExpression(new Scope(scope, context), context, value, expected);
     } finally {
       this.flow = savedFlow;

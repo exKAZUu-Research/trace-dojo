@@ -2921,11 +2921,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expression: Extract<Expression, { kind: 'collectionLiteral' }>,
     expected: KType | undefined
   ): Compiled {
-    let inAnnotation = false;
-    for (let current: Scope | undefined = scope; current; current = current.parent)
-      if (current.staticClass?.isAnnotation) inAnnotation = true;
     const actual = expected && resolved(expected);
-    if (!inAnnotation || actual?.kind !== 'class' || !actual.cls.name.endsWith('Array'))
+    if (!context.isAnnotationValue || actual?.kind !== 'class' || !actual.cls.name.endsWith('Array'))
       return this.error(expression.row, '[...] は、アノテーションの引数にだけ書けます。');
     const factory =
       actual.cls === this.core.array ? 'arrayOf' : `${actual.cls.name[0].toLowerCase()}${actual.cls.name.slice(1)}Of`;

@@ -1651,6 +1651,34 @@ test('keeps Kotlin setter parameter opt-ins out of the property initializer and 
   }
 });
 
+test('checks Kotlin annotation defaults and confines collection literals to annotation values', () => {
+  const source = `const val DEFAULT = "load"
+enum class Color { RED }
+annotation class Part(val label: String = DEFAULT)
+annotation class Tag(
+    val nested: Part = Part(),
+    val labels: Array<String> = ["a", "b"],
+    val colors: Array<Color> = arrayOf(Color.RED),
+    val type: kotlin.reflect.KClass<*> = String::class
+)
+fun main() {
+    val tag = Tag()
+    println(tag.nested.label)
+    println(tag.labels.joinToString("-"))
+    println(tag.colors[0])
+    println(tag.type.simpleName)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'load\na-b\nRED\nString\n' });
+  for (const declaration of [
+    'fun load() = "runtime"\nannotation class Tag(val label: String = load())',
+    'annotation class Tag(val first: String, val second: String = first)',
+    'annotation class Tag { companion object { val labels: Array<String> = ["outside"] } }',
+    'annotation class Tag { companion object { fun labels(): Array<String> = ["outside"] } }',
+  ]) {
+    expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('validates the retention and targets of Kotlin opt-in marker declarations', () => {
   const source = `import kotlin.annotation.AnnotationRetention.SOURCE as SourceRetention
 @RequiresOptIn(level = RequiresOptIn.Level.WARNING)

@@ -1255,13 +1255,19 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   private compileConstructorDefaults(entry: ClassEntry, scope: Scope, context: FunctionContext): (Eval | undefined)[] {
     const params = entry.constructorSymbol?.params ?? [];
     const variables = params.map(({ name }) => scope.variables.get(name) as VariableSymbol);
-    return this.compileParameterDefaults(
-      entry.decl.primaryConstructor?.params ?? [],
-      params,
-      variables,
-      scope,
-      context
-    );
+    const saved = context.isAnnotationValue;
+    context.isAnnotationValue = entry.symbol.isAnnotation;
+    try {
+      return this.compileParameterDefaults(
+        entry.decl.primaryConstructor?.params ?? [],
+        params,
+        variables,
+        scope,
+        context
+      );
+    } finally {
+      context.isAnnotationValue = saved;
+    }
   }
 
   /**
@@ -1280,14 +1286,19 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     return params.map((param, index) => {
       const value = declarations[index]?.defaultValue;
       const skipped = this.flow.copy();
+      const expected = this.parameterValueType(param);
+      if (value && context.isAnnotationValue && !this.file.isLibrary)
+        this.checkAnnotationValue(scope, value, expected, value.row);
       const evaluate =
-        value && this.expectType(this.compileExpression(scope, context, value, param.type), param.type, value.row);
+        value && this.expectType(this.compileExpression(scope, context, value, expected), expected, value.row);
       this.flow = Flow.merge([skipped, this.flow]);
       if (evaluate) param.defaultValue = evaluate;
       this.flow.assigned.add(variables[index]);
       return evaluate;
     });
   }
+
+  protected abstract checkAnnotationValue(scope: Scope, value: Expression, type: KType, row: number): void;
 
   /** Stores the delegates of `by` and the properties of the primary constructor's parameters into their fields. */
   private compileFieldSteps(entry: ClassEntry, scope: Scope, context: FunctionContext): ((frame: Frame) => void)[] {
