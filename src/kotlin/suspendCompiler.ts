@@ -1,13 +1,14 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
-import type {
-  Block,
-  DestructuringDecl,
-  Expression,
-  ForStatement,
-  FunctionDecl,
-  LambdaExpression,
-  PropertyDecl,
-  Statement,
+import {
+  type Block,
+  type DestructuringDecl,
+  type Expression,
+  type ForStatement,
+  type FunctionDecl,
+  isShortCircuit,
+  type LambdaExpression,
+  type PropertyDecl,
+  type Statement,
 } from './ast';
 import { restartTailCall } from './bodyCompiler';
 import {
@@ -35,15 +36,7 @@ import {
   type Suspension,
   UNASSIGNED,
 } from './runtime';
-import {
-  assignedForm,
-  forAsWhile,
-  hiddenName,
-  isShortCircuit,
-  propertyStatement,
-  safeCallAsIf,
-  whenAsIf,
-} from './suspendRewrites';
+import { assignedForm, forAsWhile, hiddenName, propertyStatement, safeCallAsIf, whenAsIf } from './suspendRewrites';
 import type { ClassSymbol, FunctionSymbol, VariableSymbol } from './symbols';
 import { acceptsInferredUnit, commonSupertype, lambdaResultHint } from './typeRelations';
 import { type FunctionType, hasOpenVariables, isNonNullClass, isNothing, type KType, NOTHING, resolved } from './types';

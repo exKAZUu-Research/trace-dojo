@@ -12572,6 +12572,24 @@ ${modifier}fun main() { println(count(1000)) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\n' });
 });
 
+test('restarts Kotlin tail calls on the right of short-circuit operators', () => {
+  const source = `tailrec fun countDown(n: Int): Int = n.takeIf { it == 0 } ?: countDown(n - 1)
+tailrec fun atZero(n: Int): Boolean = n == 0 || atZero(n - 1)
+suspend fun previous(n: Int): Int = n - 1
+tailrec suspend fun positive(n: Int): Boolean = n == 0 || (n > 0 && positive(previous(n)))
+suspend fun main() {
+    tailrec fun local(n: Int): Boolean { return n == 0 || (n > 0 && local(n - 1)) }
+    println(countDown(1000))
+    println(atZero(1000))
+    println(local(1000))
+    println(positive(1000))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '0\ntrue\ntrue\ntrue\n',
+  });
+});
+
 test('keeps an explicit Kotlin tailrec receiver when another argument suspends', () => {
   const source = `suspend fun smaller(n: Int) = n - 1
 tailrec suspend fun Int.total(n: Int): Int = if (n == 0) this else this.total(smaller(n))

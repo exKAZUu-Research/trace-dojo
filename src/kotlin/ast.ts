@@ -443,3 +443,7 @@ export interface CallExpression {
 export function isNullLiteral(expression: Expression): boolean {
   return expression.kind === 'null';
 }
+
+export function isShortCircuit(expression: Expression): expression is Extract<Expression, { kind: 'binary' }> {
+  return expression.kind === 'binary' && ['&&', '||', '?:'].includes(expression.operator);
+}

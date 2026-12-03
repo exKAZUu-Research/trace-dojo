@@ -168,11 +168,6 @@ function isNotNull(row: number, name: string): Expression {
   return { kind: 'binary', row, operator: '!=', left: nameOf(row, name), right: { kind: 'null', row } };
 }
 
-/** Whether an expression is `a && b`, `a || b`, or `a ?: b`, whose right side runs only when its left side asks. */
-export function isShortCircuit(expression: Expression): expression is Extract<Expression, { kind: 'binary' }> {
-  return expression.kind === 'binary' && ['&&', '||', '?:'].includes(expression.operator);
-}
-
 /**
  * The statements that give an expression's value to `assign`: an `if`, `when`, or `try` whose branches end by
  * assigning what they end with, and `&&`, `||`, and `?:` as the `if` that runs their right side only when needed.
