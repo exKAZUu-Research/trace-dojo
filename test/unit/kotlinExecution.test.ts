@@ -376,6 +376,23 @@ fun main() {
   });
 });
 
+test('infers Kotlin covariant star projections with dependent and intersection bounds', () => {
+  const source = `class Box<out A : Number, out B : A>(val n: B)
+fun <T : Number> read(box: Box<Number, T>): Int = box.n.toInt()
+interface Text { fun text(): String }
+interface Count { fun count(): Int }
+class Both : Text, Count { override fun text() = "a"; override fun count() = 42 }
+class Bounded<out T>(val n: T) where T : Text, T : Count
+fun <T> readBoth(box: Bounded<T>): Int where T : Text, T : Count = box.n.count()
+fun main() {
+    val star: Box<*, *> = Box<Int, Int>(42)
+    val bounded: Bounded<*> = Bounded(Both())
+    println(read(star))
+    println(readBoth(bounded))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n42\n' });
+});
+
 test('counts leading zeros in integer batches within the Kotlin execution budget', () => {
   const source = `fun main() {
     var intTotal = 0

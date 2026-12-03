@@ -264,8 +264,11 @@ function isArgumentSubtype(receiver: ClassType, sup: TypeArgument, index: number
 
 function starProjectionReadType(receiver: ClassType, parameter: TypeParameterSymbol | undefined, target: KType): KType {
   const capture = parameter && memberSubstitutionOf(receiver).get(parameter);
-  const bound = capture ?? anyType(true);
-  return target.kind === 'variable' ? approximatedReadType(bound) : bound;
+  if (target.kind === 'variable' && capture?.kind === 'param' && capture.param.bounds.length === 1) {
+    const upper = approximatedReadType(capture);
+    if (upper.kind === 'class' && upper.cls === coreClasses().any && upper.nullable) return upper;
+  }
+  return capture ?? anyType(true);
 }
 
 /** Whether two types are the same, which invariant type arguments require. */
