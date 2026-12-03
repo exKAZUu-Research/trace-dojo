@@ -496,7 +496,10 @@ export abstract class CompilerCore {
     if (this.file.isLibrary) return;
     const caller = this.enclosingInlineDeclaration(context);
     if (!caller || caller.visibility === 'private' || !isPublishedDeclaration(caller.symbol)) return;
-    if (!isPublishedDeclaration(symbol, visibility) || (caller.visibility === 'public' && visibility === 'protected'))
+    if (
+      !isPublishedDeclaration(symbol, visibility) ||
+      (caller.visibility !== 'protected' && visibility === 'protected')
+    )
       this.error(row, `公開されたインライン関数から ${symbol.name} にはアクセスできません。`);
   }
 

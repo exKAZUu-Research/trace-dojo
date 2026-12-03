@@ -3638,6 +3638,23 @@ fun main() { println(label()) }`;
   expect(executeProgram('kotlin', custom)).toMatchObject({ kind: 'executed', stdout: 'sample\n' });
 });
 
+test('checks protected access from Kotlin inline declarations by effective visibility', () => {
+  for (const expression of ['count', 'value()']) {
+    const source = `open class Parent {
+    protected val count = 42
+    protected fun value() = count
+    @PublishedApi internal inline fun wrapped() = ${expression}
+    fun show() = wrapped()
+}
+fun main() { println(Parent().show()) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+    for (const visibility of ['internal', 'protected']) {
+      const permitted = source.replace('@PublishedApi internal inline', `${visibility} inline`);
+      expect(executeProgram('kotlin', permitted)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+    }
+  }
+});
+
 test.each([
   'class Box { private val item = 1; inline fun read() = item }',
   'private val item = 1\ninline fun read() = item',
