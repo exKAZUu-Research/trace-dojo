@@ -2006,6 +2006,16 @@ int main() {
   expect(executeProgram('cpp', program, { stdin: '2 5 6 7\n' })).toMatchObject({ kind: 'executed', stdout: '11\n' });
 });
 
+test('evaluates a const initialized by a lambda that reads input when the program runs', () => {
+  const program = `#include <iostream>
+int main() {
+  const int n = [] { int v = 0; std::cin >> v; return v; }();
+  int arr[n];
+  std::cout << n << " " << sizeof(arr) / sizeof(arr[0]) << "\\n";
+}`;
+  expect(executeProgram('cpp', program, { stdin: '5\n' })).toMatchObject({ kind: 'executed', stdout: '5 5\n' });
+});
+
 // The interpreter's clock stands still here, so the test's own timeout bounds the run: re-encoding the remaining input
 // on every scanf call takes far longer than it for 40,000 numbers.
 test('reads long standard input with scanf in time linear in its length', { timeout: 5000 }, () => {

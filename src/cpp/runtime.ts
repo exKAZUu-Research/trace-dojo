@@ -218,7 +218,7 @@ export class Runtime implements TracedRuntime<Frame> {
   /** The arguments of the library functions running now, the innermost last, which their callables come from. */
   readonly nativeArguments: unknown[][] = [];
   readonly budget = new ExecutionBudget();
-  readonly io: ProgramIO;
+  private readonly programIO: ProgramIO;
   readonly steps = new StepTracker();
   /** The storage of each variable with static storage duration, by its index. */
   globals: Store[] = [];
@@ -230,7 +230,28 @@ export class Runtime implements TracedRuntime<Frame> {
   /** The function `std::set_terminate` installed, with a call of it, which `terminate` makes. */
   terminateHandler: { ref: FunctionRef; call: (frame: Frame) => void } | undefined;
   private isTerminating = false;
-  randomState = 1;
+  private generatorState = 1;
+
+  /** The program's input, output and files, which a constant evaluation has none of. */
+  get io(): ProgramIO {
+    this.refuseInConstantEvaluation();
+    return this.programIO;
+  }
+
+  /** The state of `rand`, which a constant evaluation has none of. */
+  get randomState(): number {
+    this.refuseInConstantEvaluation();
+    return this.generatorState;
+  }
+
+  set randomState(state: number) {
+    this.refuseInConstantEvaluation();
+    this.generatorState = state;
+  }
+
+  refuseInConstantEvaluation(): void {
+    if (this.isConstantEvaluation) throw new CppRuntimeError('custom', '定数式の中では入出力や乱数は使えません。');
+  }
   /** The streams `fopen` opened that `fclose` has not closed, which `fflush(NULL)` flushes. */
   readonly openCFiles = new Set<StreamValue>();
   /** The objects with static storage duration that have destructors, in the order their construction completed. */
@@ -358,7 +379,7 @@ export class Runtime implements TracedRuntime<Frame> {
   }
 
   constructor(input?: ProgramInput) {
-    this.io = new ProgramIO(this.budget, input);
+    this.programIO = new ProgramIO(this.budget, input);
     this.writers = {
       stdout: new ByteStream((text) => this.io.stdout.write(text)),
       stderr: new ByteStream((text) => this.io.stderr.write(text)),
@@ -378,7 +399,7 @@ export class Runtime implements TracedRuntime<Frame> {
 
   /** Writes bytes (a string of character codes below 256) to standard output or standard error. */
   write(stream: 'stdout' | 'stderr', bytes: string): void {
-    if (this.isConstantEvaluation) throw new CppRuntimeError('custom', '定数式の中では出力できません。');
+    this.refuseInConstantEvaluation();
     if (bytes.length === 0) return;
     // oxlint-disable-next-line no-control-regex -- ASCII text decodes to itself.
     if (/^[\u0000-\u007F]*$/.test(bytes)) {
