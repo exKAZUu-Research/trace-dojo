@@ -406,7 +406,8 @@ private fun <T, R> Sequence<T>.windowedBuffers(
             override fun next(): R {
                 if (sourceFailed) throw IllegalStateException("Iterator has failed.")
                 val window = windows.next()
-                if (reuseBuffer) advancePending = true
+                if (!reuseBuffer) return transform(window)
+                advancePending = true
                 activeTransforms++
                 try { return transform(window) }
                 finally {

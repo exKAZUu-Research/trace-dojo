@@ -511,6 +511,31 @@ test('releases a Kotlin sequence window when its upstream iterator throws during
   });
 });
 
+test('releases the abandoned lookahead buffer while a Kotlin chunk transform reads its snapshot', () => {
+  const source = `fun main() {
+    lateinit var chunks: Iterator<Int>
+    val source = Sequence {
+        object : Iterator<Turtle> {
+            var count = 0
+            override fun hasNext() = true
+            override fun next(): Turtle = when (count++) {
+                0 -> Turtle(2, 1)
+                1 -> Turtle(3, 1)
+                2 -> Turtle(0, 1)
+                else -> error("upstream")
+            }
+        }
+    }
+    chunks = source.chunked(2) { snapshot ->
+        try { chunks.hasNext() } catch (e: IllegalStateException) { println(e.message) }
+        println(Turtle(0, 0).canMoveForward())
+        snapshot.size
+    }.iterator()
+    println(chunks.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'upstream\ntrue\n2\n' });
+});
+
 test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
   const source = `fun main() {
     val once = listOf(1, 2, 3).iterator().asSequence()
