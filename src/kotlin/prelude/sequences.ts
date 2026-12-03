@@ -356,6 +356,8 @@ private fun <T, R> Sequence<T>.windowedBuffers(
         val buffer = SequenceWindow<T>(size)
         var skip = 0
         var advancePending = false
+        var activeTransforms = 0
+        var finished = false
         fun advanceWindow() {
             val discard = minOf(step, buffer.size)
             buffer.discard(discard)
@@ -366,25 +368,36 @@ private fun <T, R> Sequence<T>.windowedBuffers(
             advancePending = false
             advanceWindow()
         }
+        fun releaseFinishedWindow() {
+            if (activeTransforms == 0) buffer.discard(buffer.size)
+        }
         val windows = StepIterator<List<T>> { emitter ->
-            advanceConsumedWindow()
-            while (skip > 0 && source.hasNext()) { source.next(); skip-- }
-            while (buffer.size < size && source.hasNext()) buffer.add(source.next())
-            if (buffer.size == size || (partialWindows && buffer.isNotEmpty())) {
-                emitter.emit(if (reuseBuffer) buffer else ArrayList(buffer))
-                if (!reuseBuffer) advanceWindow()
-            } else {
-                buffer.discard(buffer.size)
-                emitter.finish()
+            // The JVM leaves a final partial window of at most step elements as it was when yielding it.
+            if (!advancePending || buffer.size > step) {
+                advanceConsumedWindow()
+                while (skip > 0 && source.hasNext()) { source.next(); skip-- }
+                while (buffer.size < size && source.hasNext()) buffer.add(source.next())
+                if (buffer.size == size || (partialWindows && buffer.isNotEmpty())) {
+                    emitter.emit(if (reuseBuffer) buffer else ArrayList(buffer))
+                    if (!reuseBuffer) advanceWindow()
+                    return@StepIterator
+                }
             }
+            finished = true
+            releaseFinishedWindow()
+            emitter.finish()
         }
         object : Iterator<R> {
             override fun hasNext(): Boolean = windows.hasNext()
             override fun next(): R {
                 val window = windows.next()
                 if (reuseBuffer) advancePending = true
+                activeTransforms++
                 try { return transform(window) }
-                finally { advanceConsumedWindow() }
+                finally {
+                    activeTransforms--
+                    if (finished) releaseFinishedWindow() else advanceConsumedWindow()
+                }
             }
         }
     }

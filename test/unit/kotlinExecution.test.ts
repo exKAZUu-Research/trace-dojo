@@ -444,14 +444,15 @@ test('releases discarded components of consumed Kotlin sequence windows', () => 
 });
 
 test.each([
-  ['3', 2],
-  ['3, 2, true', 3],
-])('looks ahead from a Kotlin sequence window transform with arguments %s', (args, last) => {
+  ['3', 2, '2, 3, 4'],
+  ['3, 2, true', 3, '3, 4'],
+])('looks ahead from a Kotlin sequence window transform with arguments %s', (args, last, nextView) => {
   const source = `fun main() {
     lateinit var windows: Iterator<Int>
     windows = (1..4).asSequence().windowed(${args}) {
         val first = it.first()
         println(windows.hasNext())
+        println(it.joinToString())
         first
     }.iterator()
     repeat(2) { println(windows.next()) }
@@ -459,7 +460,7 @@ test.each([
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: `true\n1\nfalse\n${last}\nfalse\n`,
+    stdout: `true\n${nextView}\n1\nfalse\n3, 4\n${last}\nfalse\n`,
   });
 });
 
