@@ -246,7 +246,9 @@ function isArgumentSubtype(receiver: ClassType, sup: TypeArgument, index: number
     const capture = memberSubstitutionOf(receiver).get(parameter);
     return capture !== undefined && isSameType(capture, sup.type);
   }
-  if (sub.variance === 'star') return variance === 'out' && isSubtype(anyType(true), sup.type);
+  if (sub.variance === 'star') {
+    return variance === 'out' && isSubtype(starProjectionReadType(receiver, parameter, sup.type), sup.type);
+  }
   switch (variance) {
     case 'out': {
       return sub.variance !== 'in' && isSubtype(sub.type, sup.type);
@@ -258,6 +260,12 @@ function isArgumentSubtype(receiver: ClassType, sup: TypeArgument, index: number
       return sub.variance === 'inv' && isSameType(sub.type, sup.type);
     }
   }
+}
+
+function starProjectionReadType(receiver: ClassType, parameter: TypeParameterSymbol | undefined, target: KType): KType {
+  const capture = parameter && memberSubstitutionOf(receiver).get(parameter);
+  const bound = capture ?? anyType(true);
+  return target.kind === 'variable' ? approximatedReadType(bound) : bound;
 }
 
 /** Whether two types are the same, which invariant type arguments require. */

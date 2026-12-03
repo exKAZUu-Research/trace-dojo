@@ -337,6 +337,25 @@ fun main() {
   });
 });
 
+test('uses contextual upper bounds when passing star-projected Kotlin values', () => {
+  const source = `class Box<T : Number>(val n: T)
+class Covariant<out T : Number>(val n: T)
+class Dependent<P, T : P>(val n: T)
+fun read(box: Box<out Number>): Int = box.n.toInt()
+fun read(box: Covariant<Number>): Int = box.n.toInt()
+fun read(box: Dependent<Number, out Number>): Int = box.n.toInt()
+fun main() {
+    val first: Box<*> = Box(40)
+    val second: Covariant<*> = Covariant(41)
+    val third: Dependent<Number, *> = Dependent<Number, Int>(42)
+    println(listOf(read(first), read(second), read(third)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[40, 41, 42]\n' });
+  expect(executeProgram('kotlin', source.replace('Box<out Number>', 'Box<out Int>'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('counts leading zeros in integer batches within the Kotlin execution budget', () => {
   const source = `fun main() {
     var intTotal = 0
