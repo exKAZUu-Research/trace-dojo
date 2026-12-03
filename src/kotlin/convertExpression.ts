@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { convertAnnotation } from './annotationArguments';
+import { convertAnnotationGroup } from './annotationArguments';
 import { VISIBILITY_KEYWORDS } from './ast';
 import type {
   Annotation,
@@ -127,7 +127,7 @@ export abstract class ExpressionConverter {
       }
       case 'annotated_expression': {
         const parts = named(node);
-        const annotations = namedOfType(node, 'annotation').map((part) => this.convertAnnotation(part));
+        const annotations = namedOfType(node, 'annotation').flatMap((part) => this.convertAnnotationGroup(part));
         const expression = this.convertExpression(required(parts.findLast((part) => part.type !== 'annotation')));
         return { ...expression, annotations: [...annotations, ...(expression.annotations ?? [])] };
       }
@@ -418,7 +418,9 @@ export abstract class ExpressionConverter {
         case 'annotated_lambda': {
           const labelNode = firstOfType(part, 'label');
           const lambda = this.convertLambda(required(firstOfType(part, 'lambda_literal')));
-          const annotations = namedOfType(part, 'annotation').map((annotation) => this.convertAnnotation(annotation));
+          const annotations = namedOfType(part, 'annotation').flatMap((annotation) =>
+            this.convertAnnotationGroup(annotation)
+          );
           trailingLambda = {
             ...lambda,
             annotations: annotations.length > 0 ? annotations : undefined,
@@ -519,7 +521,9 @@ export abstract class ExpressionConverter {
 
   private convertWhenSubject(node: Node): Pick<Extract<Expression, { kind: 'when' }>, 'subject' | 'subjectVariable'> {
     const parts = named(node);
-    const annotations = namedOfType(node, 'annotation').map((annotation) => this.convertAnnotation(annotation));
+    const annotations = namedOfType(node, 'annotation').flatMap((annotation) =>
+      this.convertAnnotationGroup(annotation)
+    );
     const variable = parts.find((part) => part.type === 'variable_declaration');
     const expression = parts.find((part) => part !== variable && part.type !== 'annotation');
     if (!expression) throw syntaxError(node, 'when の主語に値を書いてください。');
@@ -544,7 +548,9 @@ export abstract class ExpressionConverter {
     const body = this.convertBody(parts[0], node);
     const catches = namedOfType(node, 'catch_block').map((block) => {
       const blockParts = named(block);
-      const annotations = namedOfType(block, 'annotation').map((annotation) => this.convertAnnotation(annotation));
+      const annotations = namedOfType(block, 'annotation').flatMap((annotation) =>
+        this.convertAnnotationGroup(annotation)
+      );
       const nameNode = required(firstOfType(block, 'identifier'));
       const typeNode = required(
         blockParts.find((part) => part !== nameNode && part.type !== 'block' && part.type !== 'annotation')
@@ -620,9 +626,9 @@ export abstract class ExpressionConverter {
     annotations?: Annotation[];
   } {
     const parts = named(node);
-    const annotations = namedOfType(node, 'annotation').map((annotation) => {
+    const annotations = namedOfType(node, 'annotation').flatMap((annotation) => {
       if (!allowsAnnotations) throw syntaxError(annotation, '通常のラムダ式の引数にはアノテーションを書けません。');
-      return this.convertAnnotation(annotation);
+      return this.convertAnnotationGroup(annotation);
     });
     const nameNode = required(parts.find((part) => part.type === 'identifier'));
     const typeNode = parts.find((part) => part !== nameNode && part.type !== 'annotation');
@@ -731,7 +737,7 @@ export abstract class ExpressionConverter {
     for (const child of children(node))
       if (child.type === 'suspend' && owner?.type !== 'function_type' && !isFunctionReceiver)
         throw syntaxError(child, 'suspend は関数型にだけ付けられます。');
-    return namedOfType(node, 'annotation').map((annotation) => this.convertAnnotation(annotation));
+    return namedOfType(node, 'annotation').flatMap((annotation) => this.convertAnnotationGroup(annotation));
   }
 
   private convertProjection(node: Node): TypeProjectionRef {
@@ -752,7 +758,7 @@ export abstract class ExpressionConverter {
     const annotations: Modifiers['annotations'] = [];
     for (const child of node ? named(node) : []) {
       if (child.type === 'annotation') {
-        annotations.push(this.convertAnnotation(child));
+        annotations.push(...this.convertAnnotationGroup(child));
         continue;
       }
       if (child.type === 'context_parameters') throw unavailable(child, 'コンテキスト引数の宣言');
@@ -788,8 +794,8 @@ export abstract class ExpressionConverter {
       throw syntaxError(child, `${keyword} 修飾子は、${TARGET_NAMES[target]}には付けられません。`);
   }
 
-  convertAnnotation(node: Node): Annotation {
-    return convertAnnotation(node, (argument) => this.convertArgument(argument));
+  convertAnnotationGroup(node: Node): Annotation[] {
+    return convertAnnotationGroup(node, (argument) => this.convertArgument(argument));
   }
 }
 

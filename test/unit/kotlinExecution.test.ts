@@ -961,6 +961,17 @@ fun main() { println(box(1).value) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
+test('validates every entry in a bracketed Kotlin use-site annotation group', () => {
+  const source = `@Target(AnnotationTarget.FIELD) annotation class Mark
+@Target(AnnotationTarget.FIELD) annotation class Extra(val value: Int)
+class Member(@field:[Mark Extra(3)] val id: Int)
+fun main() { println(Member(2).id) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+  for (const entry of ['Missing', 'Mark', 'Extra("wrong")']) {
+    expect(executeProgram('kotlin', source.replace('Extra(3)', entry))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('checks Kotlin field annotation targets against the actual property storage', () => {
   const target = '@Target(AnnotationTarget.FIELD) annotation class Flag';
   const stored = `${target}

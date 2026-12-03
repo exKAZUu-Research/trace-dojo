@@ -166,7 +166,7 @@ export class Converter extends ExpressionConverter {
       const modifierNodes = modifiers ? named(modifiers) : [];
       const annotations = modifierNodes
         .filter((modifier) => modifier.type === 'annotation')
-        .map((annotation) => this.convertAnnotation(annotation));
+        .flatMap((annotation) => this.convertAnnotationGroup(annotation));
       const keywords = modifierNodes.filter((modifier) => modifier.type !== 'annotation').map(({ text }) => text);
       for (const keyword of new Set(keywords))
         if (keywords.indexOf(keyword) !== keywords.lastIndexOf(keyword))
@@ -319,7 +319,7 @@ export class Converter extends ExpressionConverter {
       modifiers: this.convertModifiers(modifiersNode, 'accessor'),
       parameterName: parameterNode ? identifierName(parameterNode) : undefined,
       parameterAnnotations: parameterModifiers
-        ? namedOfType(parameterModifiers, 'annotation').map((annotation) => this.convertAnnotation(annotation))
+        ? namedOfType(parameterModifiers, 'annotation').flatMap((annotation) => this.convertAnnotationGroup(annotation))
         : [],
       type: typeNode ? this.convertType(typeNode) : undefined,
       body: bodyNode ? this.withLocal(true, () => this.convertFunctionBody(bodyNode)) : undefined,
@@ -631,7 +631,7 @@ export class Converter extends ExpressionConverter {
 
   private loopAnnotations(node: Node): Annotation[] | undefined {
     const nodes = namedOfType(node, 'annotation');
-    return nodes.length > 0 ? nodes.map((annotation) => this.convertAnnotation(annotation)) : undefined;
+    return nodes.length > 0 ? nodes.flatMap((annotation) => this.convertAnnotationGroup(annotation)) : undefined;
   }
 
   private convertFor(node: Node): Statement {
