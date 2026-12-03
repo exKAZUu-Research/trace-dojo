@@ -3638,6 +3638,24 @@ fun main() { println(label()) }`;
   expect(executeProgram('kotlin', custom)).toMatchObject({ kind: 'executed', stdout: 'sample\n' });
 });
 
+test('checks Kotlin protected receiver classes across generic arguments and bounds', () => {
+  const source = `open class Base(protected val number: Int)
+class Child<T>(number: Int) : Base(number) {
+    fun read(other: Child<Int>) = other.number
+    fun star(other: Child<*>) = other.number
+    fun <U : Child<*>> bound(other: U) = other.number
+}
+fun main() {
+    val reader = Child<String>(9)
+    val value = Child<Int>(42)
+    println(reader.read(value) + reader.star(value) + reader.bound(value))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '126\n' });
+  expect(executeProgram('kotlin', source.replace('other: Child<Int>', 'other: Base'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('checks protected access from Kotlin inline declarations by effective visibility', () => {
   for (const expression of ['count', 'value()']) {
     const source = `open class Parent {

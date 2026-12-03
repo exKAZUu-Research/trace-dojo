@@ -1587,7 +1587,7 @@ export abstract class CallCompiler extends CompilerCore {
     if (visibility === 'private')
       return classes.includes(owner) || (owner.outer?.companion === owner && classes.includes(owner.outer));
     return classes.some(
-      (cls) => cls.isSubclassOf(owner) && (!receiverType || isSubtype(nonNull(receiverType), cls.selfType))
+      (cls) => cls.isSubclassOf(owner) && (!receiverType || hasProtectedReceiverClass(receiverType, cls))
     );
   }
 
@@ -2169,6 +2169,13 @@ function isExactlyType(a: KType, b: KType): boolean {
   if (left.kind === 'class' && right.kind === 'class')
     return left.cls === right.cls && left.nullable === right.nullable;
   return isSubtype(left, right) && isSubtype(right, left);
+}
+
+function hasProtectedReceiverClass(type: KType, target: ClassSymbol): boolean {
+  const receiver = resolved(type);
+  if (receiver.kind === 'class') return asSuper(receiver, target) !== undefined;
+  if (receiver.kind === 'param') return receiver.param.bounds.some((bound) => hasProtectedReceiverClass(bound, target));
+  return receiver.kind === 'nothing';
 }
 
 export { KObject };
