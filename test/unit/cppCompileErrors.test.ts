@@ -1008,6 +1008,23 @@ int main() { ${statement} }`;
   });
 });
 
+test.each(['const int c = 1; take(std::move(c));', 'take(make());', 'std::printf("%d", count<int, char>(1, 2, 3));'])(
+  'reports a deduction the interpreter leaves out as unsupported: %s',
+  (statement) => {
+    const program = `#include <cstdio>
+#include <utility>
+struct Foo {};
+const Foo make() { return Foo{}; }
+template <class T> void take(T&&) {}
+template <class... Ts> int count(Ts...) { return sizeof...(Ts); }
+int main() { ${statement} }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 6, message: expect.stringContaining('この採点環境では使えません。') }],
+    });
+  }
+);
+
 test.each(['int h(int);', 'int h();'])('reports a function declared in a block as unsupported: %s', (declaration) => {
   const program = `int main() {
   ${declaration}

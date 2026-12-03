@@ -230,7 +230,7 @@ export class Deduction {
   }
 
   constructor(
-    private readonly compiler: Compiler,
+    readonly compiler: Compiler,
     private readonly parameters: readonly TemplateParameter[]
   ) {}
 
@@ -434,17 +434,15 @@ export class Deduction {
       if (arg.functions && pattern.isRvalue && pattern.to.kind === 'parameter' && type.kind === 'function')
         return this.bind(pattern.to.name, pointerTo(type));
       // A forwarding reference (`T&&`) deduces `T&` from an lvalue.
-      if (pattern.isRvalue && pattern.to.kind === 'parameter' && !pattern.to.isConst)
-        return this.bind(
-          pattern.to.name,
-          // An xvalue or a class prvalue keeps its cv-qualifiers (`std::move` of a const object, a function returning
-          // `const Foo`, deduce `const T`); a prvalue of a non-class type has none (C++20 [expr.type]p2).
-          arg.isLvalue && !arg.isXvalue
-            ? referenceTo(type)
-            : arg.isXvalue || type.kind === 'class'
-              ? type
-              : unqualified(type)
-        );
+      if (pattern.isRvalue && pattern.to.kind === 'parameter' && !pattern.to.isConst) {
+        const isLvalue = arg.isLvalue && !arg.isXvalue;
+        if (!isLvalue && isConstType(type) && (arg.isXvalue || type.kind === 'class'))
+          return this.compiler.unsupported(
+            arg.row,
+            'const の右辺値（std::move した const の変数など）を転送参照に渡すこと'
+          );
+        return this.bind(pattern.to.name, isLvalue ? referenceTo(type) : unqualified(type));
+      }
       return this.match(pattern.to, type);
     }
     if (type.kind === 'array') type = pointerTo(type.of);

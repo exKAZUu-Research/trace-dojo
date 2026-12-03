@@ -54,7 +54,7 @@ int main() {
   std::cout << "\n";
   std::cout << Holder<int, char, double>::size << "\n";
   std::cout << pick<1, 2>() << pick<1>() << none() << none(1) << "\n";
-  lead<int, double>(1, 2, 3);
-  lead<char, int, int>(66.5, 2.5, 3.5, 'x');
-  std::cout << sum<int>(1, 2.5) << "\n";
+  lead<int, double>(1, 2);
+  lead<char, int, int>(66.5, 2.5, 3.5);
+  std::cout << sum<int, double>(1, 2.5) << "\n";
 }
