@@ -34,7 +34,7 @@ import {
 } from './dispatch';
 import { mostSpecificReceivers, type ReceiverSpecificity } from './extensionResolution';
 import { literalFits } from './literals';
-import { runtimeType } from './reified';
+import { nonReifiedRuntimeParameter, runtimeType } from './reified';
 import { siblingResultType } from './resultInference';
 import { type Frame, SuspendCall } from './runtime';
 import type {
@@ -1655,13 +1655,12 @@ export abstract class CallCompiler extends CompilerCore {
     const reifiedTypes = reifiedParams.map((param) =>
       substitute({ kind: 'param', param, nullable: false }, substitution)
     );
-    // A reified type argument must be known when the program runs, which a type parameter that is not reified is not.
     for (const [index, type] of reifiedTypes.entries()) {
-      const actual = resolved(type);
-      if (actual.kind === 'param' && !actual.param.isReified)
+      const parameter = nonReifiedRuntimeParameter(this.core, type);
+      if (parameter)
         this.error(
           row,
-          `型引数 ${actual.param.name} は reified でないので、reified な型引数 ${reifiedParams[index].name} には渡せません。`
+          `型引数 ${parameter.name} は reified でないので、reified な型引数 ${reifiedParams[index].name} には渡せません。`
         );
     }
     const suspends = symbol.isInline && compiledArgs.some((compiled) => compiled?.suspending === true);

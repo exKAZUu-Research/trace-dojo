@@ -10312,6 +10312,21 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[V(x=2), 8, V(x=10)]\n' });
 });
 
+test('requires runtime type parameters for invariant components of Kotlin reified arrays', () => {
+  const source = `inline fun <reified X> matches(value: Any) = value is X
+fun <T> matchesArray(value: Any, exemplar: T) = matches<COMPONENT>(value)
+fun main() { println(matchesArray(arrayOf(listOf("a")), 3)) }`;
+  for (const type of ['Array<T>', 'Array<Array<T>>']) {
+    expect(executeProgram('kotlin', source.replace('COMPONENT', type))).toMatchObject({ kind: 'compileError' });
+  }
+  for (const type of ['Array<out T>', 'Array<List<T>>']) {
+    expect(executeProgram('kotlin', source.replace('COMPONENT', type))).toMatchObject({
+      kind: 'executed',
+      stdout: 'true\n',
+    });
+  }
+});
+
 test('checks Kotlin reified array types against their JVM component types', () => {
   const source = `inline fun <reified T> matches(value: Any) = value is T
 fun <T> pack(vararg values: T): Any = values

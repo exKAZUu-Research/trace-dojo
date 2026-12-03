@@ -27,6 +27,15 @@ export function setReifiedAccess(param: TypeParameterSymbol, access: ReifiedAcce
   else accesses.set(param, [access]);
 }
 
+export function nonReifiedRuntimeParameter(core: Pick<Core, 'array'>, type: KType): TypeParameterSymbol | undefined {
+  const actual = resolved(type);
+  if (actual.kind === 'param') return actual.param.isReified ? undefined : actual.param;
+  if (actual.kind !== 'class' || actual.cls !== core.array) return undefined;
+  const component = actual.args[0];
+  // Projected elements may use their erased component type.
+  return component?.variance === 'inv' ? nonReifiedRuntimeParameter(core, component.type) : undefined;
+}
+
 /** Whether a type mentions a reified type parameter, whose type argument only a run knows. */
 export function mentionsReified(type: KType): boolean {
   const actual = resolved(type);
