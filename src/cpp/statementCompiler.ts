@@ -559,10 +559,11 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       // write one.
       const name = declared.name ?? '';
       const takesNothing = !(fieldOf(declared.function, 'parameters')?.children ?? []).some((c) => c.isNamed);
+      // The declaration's text before its first declarator spells the type (`const std::vector<int>`).
+      const firstDeclarator = fieldsOf(declaration, 'declarator')[0] ?? declarator;
+      const typeText = declaration.text.slice(0, firstDeclarator.start - declaration.start).trim();
       const hint =
-        declared.type.kind !== 'void' && takesNothing
-          ? `（変数を作るなら ${name}(); ではなく ${name}; と書きます）`
-          : '';
+        declared.type.kind !== 'void' && takesNothing ? `（変数を作るなら ${typeText} ${name}; と書きます）` : '';
       return this.unsupported(declarator.row, `関数の中での関数の宣言${hint}`);
     }
     const name = declared.name as string;
