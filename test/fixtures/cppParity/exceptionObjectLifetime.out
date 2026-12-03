@@ -1,3 +1,5 @@
+from destructor 7
+inner unwound 1
 C1 cp11 caught 11 ~E11 ~E1 
 C2 caught 2 ~E2 
 C3 inner cp13 outer 13 ~E13 ~E3 

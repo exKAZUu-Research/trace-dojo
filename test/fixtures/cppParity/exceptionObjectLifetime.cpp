@@ -28,7 +28,30 @@ void throwParameter(Choice value) { throw (value); }
 void throwGroup(Group value) { throw value; }
 void throwMutable(MutableOnly value) { throw value; }
 
+struct ThrowingDestructor {
+  ~ThrowingDestructor() noexcept(false) { throw 7; }
+};
+struct CatchingDestructor {
+  ~CatchingDestructor() noexcept(false) {
+    try {
+      throw 2;
+    } catch (int) {
+      std::cout << "inner ";
+    }
+  }
+};
 int main() {
+  try {
+    ThrowingDestructor t;
+  } catch (int v) {
+    std::cout << "from destructor " << v << "\n";
+  }
+  try {
+    CatchingDestructor c;
+    throw 1;
+  } catch (int v) {
+    std::cout << "unwound " << v << "\n";
+  }
   try {
     fail();
   } catch (E e) {

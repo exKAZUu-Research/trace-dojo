@@ -1262,7 +1262,8 @@ export class Compiler extends CoroutineCompiler {
     fn.access = access;
     fn.isConstructor = isConstructor;
     fn.isDestructor = isDestructor;
-    if (isDestructor) fn.isNoexcept = true;
+    // A destructor without an exception specification is noexcept (C++20 [except.spec]p8).
+    if (isDestructor && !functionDeclarator.children.some((child) => child.type === 'noexcept')) fn.isNoexcept = true;
     fn.isStatic = this.hasSpecifier(node, 'static');
     const inheritedVirtual =
       !isConstructor &&

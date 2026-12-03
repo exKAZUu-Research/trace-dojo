@@ -109,7 +109,9 @@ export function invoke(
       callee.slots[index] = parameterLocation(param.type, value);
     }
     if (fn.isVariadic) callee.variadicArguments = args.slice(fn.params.length);
-    if (fn.isNoexcept) runtime.withoutOuterHandlers(() => compiled.body(callee));
+    // An exception leaving a destructor that unwinding runs calls std::terminate (C++20 [except.terminate]).
+    if (fn.isNoexcept || (fn.isDestructor && runtime.isUnwindingAny))
+      runtime.withoutOuterHandlers(() => compiled.body(callee));
     else compiled.body(callee);
     if (!isCallerDestroying) destroyParameters(callee, fn, args);
     return callee.returnValue;
