@@ -1239,6 +1239,24 @@ fun main() { println(first() + second()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
+test('ignores inaccessible Kotlin nested classifiers when resolving class wildcard imports', () => {
+  const source = `import A.*
+import B.*
+class A {
+    private class Item { override fun toString() = "private" }
+    fun own(): String = Item().toString()
+}
+class B { class Item { override fun toString() = "visible" } }
+fun main() {
+    println(Item())
+    println(A().own())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'visible\nprivate\n' });
+  expect(executeProgram('kotlin', source.replace('private class Item', 'class Item'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('honors Kotlin data class copy visibility annotations by their resolved symbol', () => {
   const declaration = `data class C private constructor(val x: Int) {
     companion object { fun make() = C(1) }

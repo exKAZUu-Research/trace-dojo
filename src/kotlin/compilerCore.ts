@@ -791,8 +791,10 @@ export abstract class CompilerCore {
       const symbol = this.packageClassifier(scope, packageName, name);
       return symbol ? [{ symbol, contract: this.commonContractOf(symbol) }] : [];
     });
-    const fromClasses = (this.file.starClassifiers.get(name) ?? []).filter(({ symbol }) =>
-      this.canNameImportedClassifier(scope, symbol)
+    const fromClasses = (this.file.starClassifiers.get(name) ?? []).filter(
+      ({ symbol }) =>
+        this.canNameImportedClassifier(scope, symbol) &&
+        (symbol instanceof TypeAliasSymbol || !this.inaccessibleNestedClass(scope, symbol))
     );
     const candidates: ClassifierBinding[] = [];
     for (const binding of [...fromPackages, ...fromClasses]) {
