@@ -24,6 +24,7 @@ import type {
   SuperSpec,
   TypeAliasDecl,
   TypeParameterDecl,
+  TypeRef,
 } from './ast';
 import { ExpressionConverter } from './convertExpression';
 import {
@@ -433,7 +434,7 @@ export class Converter extends ExpressionConverter {
           return {
             kind: 'constructorCall',
             row,
-            type: this.namedType(typeNode),
+            type: this.requireNamedSupertype(typeNode, this.convertType(typeNode)),
             args: namedOfType(argumentsNode, 'value_argument').map((argument) => this.convertArgument(argument)),
           };
         }
@@ -442,24 +443,20 @@ export class Converter extends ExpressionConverter {
           return {
             kind: 'delegated',
             row,
-            type: this.namedType(typeNode),
+            type: this.requireNamedSupertype(typeNode, this.convertType(typeNode)),
             delegate: this.convertExpression(delegateNode),
           };
         }
-        case 'function_type': {
-          const type = this.convertType(inner);
-          if (type.kind !== 'function') throw syntaxError(inner, '親にはクラスかインターフェースを書いてください。');
-          return { kind: 'functionType', row, type };
-        }
         default: {
-          return { kind: 'type', row, type: this.namedType(inner) };
+          const type = this.convertType(inner);
+          if (type.kind === 'function' && !type.nullable) return { kind: 'functionType', row, type };
+          return { kind: 'type', row, type: this.requireNamedSupertype(inner, type) };
         }
       }
     });
   }
 
-  private namedType(node: Node): NamedTypeRef {
-    const type = this.convertType(node);
+  private requireNamedSupertype(node: Node, type: TypeRef): NamedTypeRef {
     if (type.kind !== 'named' || type.nullable)
       throw syntaxError(node, '親にはクラスかインターフェースを書いてください。');
     return type;

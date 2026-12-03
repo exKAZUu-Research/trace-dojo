@@ -3775,10 +3775,22 @@ fun main() { println(Identity()(3)) }`;
       diagnostics: [expect.objectContaining({ message: expect.stringContaining('親の型引数') })],
     });
   }
-  expect(executeProgram('kotlin', functionParent('Function1<Int, Int>'))).toMatchObject({
-    kind: 'executed',
-    stdout: '3\n',
-  });
+  for (const parent of ['Function1<Int, Int>', '(((Int) -> Int))']) {
+    expect(executeProgram('kotlin', functionParent(parent))).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  }
+});
+
+test('reports suspend function inheritance consistently through Kotlin type parentheses', () => {
+  for (const parent of ['suspend () -> Unit', '(suspend () -> Unit)', '((suspend () -> Unit))']) {
+    const source = `class Runner : ${parent} {
+    override suspend fun invoke() { println("ok") }
+}
+suspend fun main() { Runner()() }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: 'suspend 関数型の継承は、この採点環境では使えません。' })],
+    });
+  }
 });
 
 test('rejects Kotlin type projections that conflict with declared variance', () => {
