@@ -1,6 +1,6 @@
 import type { ClassSymbol, FunctionSymbol, MemberSymbol, TypeParameterSymbol } from './symbols';
 
-/** A Kotlin type as the compiler checks it. Generic arguments are erased when the program runs, as on the JVM. */
+/** A Kotlin type as the compiler checks it. JVM array component classes survive erasure. */
 export type KType = ClassType | ParameterType | FunctionType | NothingType | VariableType;
 
 export interface ClassType {

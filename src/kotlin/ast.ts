@@ -202,7 +202,6 @@ export interface PropertyDecl {
   setter: Accessor | undefined;
 }
 
-/** A variable of a destructuring declaration, or `undefined` for `_`. */
 export interface VariableBinding {
   row: number;
   name: string | undefined;

@@ -256,10 +256,6 @@ export class Compiler extends SuspendCompiler {
     return [...deferredFileConstants, ...initializers];
   }
 
-  /**
-   * Runs a top-level property's initializer in a frame of its own, recording its step there, as a Java static field's
-   * initializer records one in its class's initializer: the step shows the property's new value.
-   */
   private prepareFile(
     { file, isLibrary, isPrimarySource = false }: CompilationFile,
     index: number,
@@ -291,6 +287,7 @@ export class Compiler extends SuspendCompiler {
     return { file: remaining, context, expected };
   }
 
+  /** A stepped initializer runs in its own frame so the trace shows the property's newly stored value. */
   private initializerRun(
     info: FunctionInfo,
     row: number,

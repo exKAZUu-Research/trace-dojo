@@ -278,7 +278,7 @@ export class Scope {
   pendingWrites: ReadonlyMap<string, number> | undefined;
   readonly classes = new Map<string, ClassSymbol>();
   readonly typeParameters = new Map<string, TypeParameterSymbol>();
-  /** The functions declared in the scope's function body, which hide the other functions of their names. */
+  /** The local functions contributing candidates at this scope's overload-resolution level. */
   readonly functions = new Map<string, FunctionSymbol[]>();
   receiver: ReceiverSymbol | undefined;
   /** A class whose companion object's members and nested classes the scope's names reach. */
