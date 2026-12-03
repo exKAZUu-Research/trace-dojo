@@ -31,6 +31,8 @@ interface FunctionTemplateInfo extends ProgramTemplate {
    */
   readonly overloadText: string;
   readonly access: Access;
+  /** Whether the first declaration is `static`, which a member's definition outside its class does not repeat. */
+  readonly isStatic: boolean;
   readonly specializations: Syntax[];
   /** The default arguments of the declaration that the definition replacing `node` redeclares, by parameter. */
   declaredDefaults?: readonly (Syntax | undefined)[];
@@ -485,6 +487,7 @@ export function declareFunctionTemplate(
     constraints,
     instances: new Map(),
     access,
+    isStatic: compiler.hasSpecifier(node, 'static'),
     specializations: [],
   };
   const pattern: FunctionInfo = {
@@ -494,7 +497,7 @@ export function declareFunctionTemplate(
     ret: VOID,
     owner,
     namespace: owner ? undefined : compiler.namespace,
-    isStatic: compiler.hasSpecifier(node, 'static'),
+    isStatic: info.isStatic,
     isVirtual: false,
     isConst: false,
     isPure: false,

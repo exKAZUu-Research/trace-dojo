@@ -25,6 +25,8 @@ struct Cache {
   V get(const K& k, V fallback) const { auto it = data.find(k); return it == data.end() ? fallback : it->second; }
 };
 struct Counter { template <class T> static int count(const std::vector<T>& v) { return static_cast<int>(v.size()); } };
+struct Doubler { template <class T> static T twice(T v); };
+template <class T> T Doubler::twice(T v) { return v * 2; }
 template <class T> T sumAll(const std::vector<T>& v) { T total{}; for (const T& x : v) total += x; return total; }
 std::string label(int x) { return "#" + std::to_string(x); }
 template <class T> struct Node { T value; Node* next; };
@@ -47,4 +49,5 @@ int main() {
   Holder fromNull = nullptr;
   Holder fromInt = 4;
   std::cout << fromNull.kind << fromInt.kind << "\n";
+  std::cout << Doubler::twice(4) << " " << Doubler::twice(1.5) << "\n";
 }

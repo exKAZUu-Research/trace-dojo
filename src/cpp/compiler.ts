@@ -3132,7 +3132,7 @@ export class Compiler extends CoroutineCompiler {
       const written = fieldOf(node, 'declarator') as Syntax;
       const declared = this.applyDeclarator(fieldOf(node, 'type') ? this.specifiedType(node, true) : VOID, written);
       const fn = this.functionInfo(info.name, declared.type, declared.function as Syntax, node, info.owner);
-      fn.isStatic = this.hasSpecifier(node, 'static');
+      fn.isStatic = info.isStatic;
       fn.isConstructor = info.owner !== undefined && info.name === info.owner.name;
       fn.access = info.access;
       fn.isTemplate = true;
