@@ -1179,6 +1179,22 @@ fun main() { println(inferred); println(setting); setting = 3; Secondary() }`;
   });
 });
 
+test('keeps property use-site opt-ins in the targeted Kotlin accessor', () => {
+  const source = `@RequiresOptIn annotation class Risk
+@Risk fun risky() = 4
+@get:OptIn(Risk::class) @set:OptIn(Risk::class)
+var answer: Int
+    get() { return risky() }
+    set(value) { println(risky() + value) }
+fun main() { println(answer); answer = 3 }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n7\n' });
+  for (const target of ['get', 'set']) {
+    expect(executeProgram('kotlin', source.replace(`@${target}:OptIn(Risk::class)`, ''))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
 test('applies Kotlin nested opt-in markers and the annotations of local functions', () => {
   const source = `class Outer { @RequiresOptIn annotation class Experimental }
 @Outer.Experimental fun greeting() = "hi"

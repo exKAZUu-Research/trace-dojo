@@ -1783,8 +1783,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     for (const modifiers of [decl.modifiers, decl.getter?.modifiers, decl.setter?.modifiers]) {
       if (modifiers) this.checkJvmStaticPlacement(ownerScope, modifiers.annotations, cls?.symbol, isOverride);
     }
-    const markers = this.optInMarkersOf(ownerScope, decl.modifiers.annotations);
-    const optIns = this.optInsOf(ownerScope, decl.modifiers.annotations);
+    const annotations = decl.modifiers.annotations.filter(
+      ({ useSiteTarget }) => useSiteTarget !== 'get' && useSiteTarget !== 'set'
+    );
+    const markers = this.optInMarkersOf(ownerScope, annotations);
+    const optIns = this.optInsOf(ownerScope, annotations);
     const entry = this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
       this.declarePropertyOpted(decl, ownerScope, cls, file)
     );
