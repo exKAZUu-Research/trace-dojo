@@ -1408,7 +1408,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.typeParameters = this.declareTypeParameters(scope, decl.typeParameters);
     const { keywords } = decl.modifiers;
     this.applyMemberModifiers(symbol, decl.modifiers, cls?.symbol);
-    this.checkJvmStaticPlacement(ownerScope, decl.modifiers.annotations, cls?.symbol);
+    this.checkJvmStaticPlacement(ownerScope, decl.modifiers.annotations, cls?.symbol, keywords.has('override'));
     symbol.isInline = keywords.has('inline');
     symbol.isTailrec = keywords.has('tailrec');
     symbol.isSuspend = keywords.has('suspend');
@@ -1480,10 +1480,18 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
   }
 
-  protected checkJvmStaticPlacement(scope: Scope, annotations: Annotation[], owner: ClassSymbol | undefined): void {
-    if (this.file.isLibrary || owner?.isObject) return;
+  protected checkJvmStaticPlacement(
+    scope: Scope,
+    annotations: Annotation[],
+    owner: ClassSymbol | undefined,
+    isOverride = false
+  ): void {
+    if (this.file.isLibrary || owner?.kind === 'companion') return;
     const marker = this.builtinAnnotation(scope, annotations, 'kotlin.jvm.JvmStatic');
-    if (marker) this.error(marker.row, '@JvmStatic は、object と companion object のメンバーにだけ付けられます。');
+    if (!marker) return;
+    if (!owner?.isObject)
+      this.error(marker.row, '@JvmStatic は、object と companion object のメンバーにだけ付けられます。');
+    if (isOverride) this.error(marker.row, 'object の override メンバーには @JvmStatic を付けられません。');
   }
 
   /** Checks the modifiers of a function and its parameters that kotlinc restricts. */
@@ -1617,8 +1625,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     file: FileContext
   ): PropertyEntry {
     if (cls && decl.receiver && !file.isLibrary) this.unavailable(decl.row, 'クラスの中での拡張プロパティの宣言');
+    const isOverride = decl.modifiers.keywords.has('override');
     for (const modifiers of [decl.modifiers, decl.getter?.modifiers, decl.setter?.modifiers]) {
-      if (modifiers) this.checkJvmStaticPlacement(ownerScope, modifiers.annotations, cls?.symbol);
+      if (modifiers) this.checkJvmStaticPlacement(ownerScope, modifiers.annotations, cls?.symbol, isOverride);
     }
     const markers = this.optInMarkersOf(ownerScope, decl.modifiers.annotations);
     const optIns = this.optInsOf(ownerScope, decl.modifiers.annotations);

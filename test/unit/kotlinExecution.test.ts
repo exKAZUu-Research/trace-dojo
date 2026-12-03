@@ -1239,6 +1239,23 @@ fun main() { println(first() + second()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
+test('checks JvmStatic on Kotlin object overrides, including property accessors', () => {
+  const functionOverride = `import kotlin.jvm.JvmStatic as Static
+interface Resettable { fun reset() }
+object Counter : Resettable { @Static override fun reset() { println("reset") } }
+fun main() { Counter.reset() }`;
+  const propertyOverride = `interface Resettable { var count: Int }
+object Counter : Resettable { @set:JvmStatic override var count = 4 }
+fun main() { println(Counter.count) }`;
+  for (const source of [functionOverride, propertyOverride, propertyOverride.replace('@set:', '@')]) {
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const companion = functionOverride
+    .replace('object Counter :', 'class Counter { companion object :')
+    .replace('\nfun main()', ' }\nfun main()');
+  expect(executeProgram('kotlin', companion)).toMatchObject({ kind: 'executed', stdout: 'reset\n' });
+});
+
 test('ignores inaccessible Kotlin nested classifiers when resolving class wildcard imports', () => {
   const source = `import A.*
 import B.*
