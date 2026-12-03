@@ -22,13 +22,21 @@ struct random_access_iterator_tag : bidirectional_iterator_tag {};
 struct contiguous_iterator_tag : random_access_iterator_tag {};
 
 template <class It, class = void>
+struct __iterator_pointer {
+  using type = void;
+};
+template <class It>
+struct __iterator_pointer<It, void_t<typename It::pointer>> {
+  using type = typename It::pointer;
+};
+template <class It, class = void>
 struct __iterator_members {};
 template <class It>
 struct __iterator_members<It, void_t<typename It::iterator_category, typename It::value_type, typename It::difference_type>> {
   using iterator_category = typename It::iterator_category;
   using value_type = typename It::value_type;
   using difference_type = typename It::difference_type;
-  using pointer = typename It::pointer;
+  using pointer = typename __iterator_pointer<It>::type;
   using reference = typename It::reference;
 };
 template <class It>

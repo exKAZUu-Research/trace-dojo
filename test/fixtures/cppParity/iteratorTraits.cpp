@@ -12,6 +12,13 @@ struct Walker {
   using reference = int&;
   int& operator*() const;
 };
+struct PointerlessWalker {
+  using iterator_category = std::forward_iterator_tag;
+  using value_type = int;
+  using difference_type = long;
+  using reference = int&;
+  int& operator*() const;
+};
 int main() {
   std::iterator_traits<int*>::value_type x = 3;
   std::cout << x << std::is_base_of_v<std::input_iterator_tag, std::random_access_iterator_tag>
@@ -32,4 +39,5 @@ int main() {
   };
   std::vector<Point> points{{1}, {2}};
   std::cout << std::make_reverse_iterator(points.data() + 2)->x << "\n";
+  std::cout << std::is_void_v<std::iterator_traits<PointerlessWalker>::pointer> << "\n";
 }
