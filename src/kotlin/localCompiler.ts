@@ -947,8 +947,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (!written && !fromExpected) this.error(param.row, `引数 ${param.name} の型を書いてください。`);
       if (written && fromExpected && !isSubtype(fromExpected, written))
         this.error(param.row, typeMismatchMessage(written, fromExpected));
+      const type = written ?? (fromExpected as KType);
+      this.checkFunctionParameterModifiers(param, { type, isVararg: param.modifiers.keywords.has('vararg') }, false);
       if (param.defaultValue) this.error(param.row, '無名関数の引数には、デフォルト値を書けません。');
-      return { name: param.name, type: written ?? (fromExpected as KType), row: param.row };
+      return { name: param.name, type, row: param.row };
     });
     return { functionContext, functionScope, receiverType, params };
   }

@@ -1690,7 +1690,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(row, 'vararg の引数は1つだけ書けます。');
   }
 
-  private checkFunctionParameterModifiers(param: ParameterDecl, symbol: ParameterSymbol, isInline: boolean): void {
+  protected checkFunctionParameterModifiers(
+    param: ParameterDecl,
+    symbol: Pick<ParameterSymbol, 'type' | 'isVararg'>,
+    isInline: boolean
+  ): void {
     const { keywords } = param.modifiers;
     const misplaced = [...keywords].find((keyword) => !PARAMETER_MODIFIERS.has(keyword));
     if (misplaced) this.error(param.row, `引数には ${misplaced} 修飾子を付けられません。`);

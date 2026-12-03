@@ -2636,6 +2636,16 @@ test('requires a written result type for direct returns from Kotlin anonymous ex
   });
 });
 
+test('rejects inline-only modifiers on Kotlin anonymous function parameters', () => {
+  for (const modifier of ['noinline', 'crossinline']) {
+    const source = `fun main() {
+    val apply = fun(${modifier} action: () -> Unit) { action() }
+    apply { println("unexpected") }
+}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('validates annotations on Kotlin anonymous function parameters', () => {
   const source = `@Target(AnnotationTarget.VALUE_PARAMETER) annotation class Mark
 fun main() {
