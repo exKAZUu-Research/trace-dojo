@@ -540,6 +540,24 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n[a]\ntrue\n' });
 });
 
+test('flattens Kotlin sequences of iterables only as their elements are requested', () => {
+  const source = `fun main() {
+    println(sequenceOf(listOf(1, 2), listOf(3)).flatten().toList())
+    val parts = sequence {
+        println("start")
+        yield(emptySet<Int>())
+        yield(setOf(7))
+        println("later")
+        yield(setOf(8))
+    }
+    println(parts.flatten().first())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2, 3]\nstart\n7\n',
+  });
+});
+
 test('releases discarded components of consumed Kotlin sequence windows', () => {
   const source = `fun main() {
     val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()

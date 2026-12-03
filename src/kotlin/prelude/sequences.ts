@@ -330,6 +330,9 @@ fun <T> Sequence<T>.onEachIndexed(action: (index: Int, T) -> Unit): Sequence<T> 
 
 fun <T> Sequence<Sequence<T>>.flatten(): Sequence<T> = flatMap { it }
 
+@JvmName("flattenSequenceOfIterable")
+fun <T> Sequence<Iterable<T>>.flatten(): Sequence<T> = flatMap { it }
+
 fun <T> Sequence<T>.distinct(): Sequence<T> = distinctBy { it }
 
 fun <T, K> Sequence<T>.distinctBy(selector: (T) -> K): Sequence<T> = Sequence {
