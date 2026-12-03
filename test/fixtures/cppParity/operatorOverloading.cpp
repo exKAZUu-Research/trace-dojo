@@ -48,7 +48,16 @@ struct Result {
   explicit operator bool() const { return ok; }
   operator int() const { return value; }
 };
+struct AddressProxy {
+  int v = 1;
+  AddressProxy* operator&() {
+    std::cout << "addr ";
+    return nullptr;
+  }
+};
 int main() {
+  AddressProxy proxy;
+  std::cout << (&proxy == nullptr) << "\n";
   Sequenced first{1}, second{2};
   Tagged tagged;
   std::cout << (first, second).v << " " << (1, tagged) << "\n";

@@ -474,6 +474,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       (fn) => fn.params.length === 1 && sameType(unqualified(fn.params[0].type), cookedType)
     );
     const isTemplate = candidates.some((fn) => fn.params.length === 0);
+    // A literal operator template (`template <char...> operator""_x()`) takes the literal's characters as its arguments.
+    if (isTemplate && !cooked && !takesRaw)
+      return this.unsupported(literal.row, `テンプレートのリテラル演算子 ${name}（template <char...>）`);
     if (!cooked && !takesRaw && !isTemplate && !candidates.every(hasStandardLiteralParameters))
       return this.unsupported(literal.row, `標準にない仮引数のリテラル演算子 ${name}`);
     if (!cooked && !takesRaw && !isTemplate)
@@ -1770,6 +1773,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       operator === '&' && argument.type === 'qualified_identifier' ? this.memberPointer(argument) : undefined;
     if (member) return member;
     const operand = this.compileExpression(argument);
+    if (operator === '&' && hasUserType(operand.type))
+      return withOverloads(this, '&', [operand], node.row, () => this.addressOf(operand, node.row));
     if (operator === '&') return this.addressOf(operand, node.row);
     return this.dereferenceOperator(operand, node.row);
   }
@@ -2963,11 +2968,20 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (!(probe.isLvalue && operandType.kind === 'class' && operandType.cls.isPolymorphic))
       return { ...result, run: (frame) => typeInfoObject(frame, cls, operandType) };
     // A polymorphic glvalue's typeid names the dynamic type of the object, which runs the operand.
-    const operand = this.compileExpression(valueNode).run;
+    // `typeid(*p)` with a null `p` throws instead of dereferencing it (C++20 [expr.typeid]p3).
+    const pointerNode =
+      valueNode.type === 'pointer_expression' && tokenOf(valueNode, ['*', '&']) === '*'
+        ? (fieldOf(valueNode, 'argument') as Syntax)
+        : undefined;
+    const pointer = pointerNode && this.compileExpression(pointerNode);
+    const operand = (pointer?.type.kind === 'pointer' ? this.rvalue(pointer) : this.compileExpression(valueNode)).run;
+    const badTypeid = this.library.exception('bad_typeid');
     return {
       ...result,
       run: (frame) => {
-        const object = (operand(frame) as Ptr).read();
+        const location = operand(frame) as Ptr;
+        if (location.isNull) throwLibrary(frame, badTypeid, 'std::bad_typeid');
+        const object = location.read();
         const dynamic = object instanceof CObject ? classType(outermostObject(object).cls) : operandType;
         return typeInfoObject(frame, cls, dynamic);
       },

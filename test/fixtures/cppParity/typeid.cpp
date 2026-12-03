@@ -6,6 +6,12 @@ template <class T, class U> struct Pair {};
 struct Base { virtual ~Base() = default; };
 struct Derived : Base { struct Nested {}; };
 int main() {
+  Base* missing = nullptr;
+  try {
+    std::cout << (typeid(*missing) == typeid(Base)) << "\n";
+  } catch (const std::bad_typeid&) {
+    std::cout << "bad_typeid\n";
+  }
   int i;
   const int ci = 0;
   std::cout << (typeid(i) == typeid(int)) << (typeid(ci) == typeid(int)) << (typeid(i) == typeid(long)) << (typeid(int&) == typeid(int)) << "\n";

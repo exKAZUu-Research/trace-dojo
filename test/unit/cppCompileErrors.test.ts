@@ -971,6 +971,15 @@ int main() { return sizeof(std::tuple<char, char, int>); }`;
   });
 });
 
+test('reports a literal operator template as unsupported', () => {
+  const program = `template <char... C> constexpr int operator""_bin() { return sizeof...(C); }
+int main() { return 1011_bin; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
