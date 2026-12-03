@@ -1728,6 +1728,15 @@ fun main() {
   });
 });
 
+test('ranks Kotlin named varargs as packed arrays in annotation calls', () => {
+  const source = `annotation class Part(val labels: Array<String>)
+fun Part(vararg labels: String): Part = Part(arrayOf("runtime"))
+annotation class Tag(val part: Part = Part(labels = ["constant"]))
+@Tag(Part(labels = arrayOf("annotation")))
+fun main() { println(Tag().part.labels[0]) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'constant\n' });
+});
+
 test('validates the retention and targets of Kotlin opt-in marker declarations', () => {
   const source = `import kotlin.annotation.AnnotationRetention.SOURCE as SourceRetention
 @RequiresOptIn(level = RequiresOptIn.Level.WARNING)

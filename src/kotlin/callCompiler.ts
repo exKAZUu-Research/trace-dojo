@@ -1512,12 +1512,13 @@ export abstract class CallCompiler extends CompilerCore {
       const aParam = parameterOf(a, index);
       const bParam = parameterOf(b, index);
       if (!aParam || !bParam) continue;
-      const aType = this.specificityParameterType(a, aParam, index);
-      const bType = this.specificityParameterType(b, bParam, index);
+      const argument = args[index];
+      const aType = this.specificityParameterType(aParam, a.referenceArguments?.[index] ?? argument);
+      const bType = this.specificityParameterType(bParam, b.referenceArguments?.[index] ?? argument);
       // A lambda that declares a parameter's type compares as a value of either function type would, as
       // `(Number) -> Unit` is more specific than `(Int) -> Unit`; an untyped one is ranked by its result later.
       const comparesSam = a.candidate.isSamConstructor !== b.candidate.isSamConstructor;
-      const expression = args[index]?.value;
+      const expression = argument?.value;
       const comparesReference =
         expression?.kind === 'reference' && (this.isReflectionCallable(aType) || this.isReflectionCallable(bType));
       if (!comparesSam && !comparesReference && !compiled && !hasTypedParameters(expression)) continue;
@@ -1544,8 +1545,7 @@ export abstract class CallCompiler extends CompilerCore {
     return this.specificityBoundsHold(variables);
   }
 
-  private specificityParameterType(attempt: Attempt, param: ParameterSymbol, index: number): KType {
-    const argument = attempt.referenceArguments?.[index];
+  private specificityParameterType(param: ParameterSymbol, argument: ArgumentSyntax | undefined): KType {
     return argument && passesArray(argument, param) ? this.varargArrayOf(param, param.type) : param.type;
   }
 
