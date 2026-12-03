@@ -910,7 +910,7 @@ export class Converter extends DeclarationConverter {
   }
 
   private discard(value: Expr, row: number): Expr {
-    if (value.k === 'var' && value.name !== 'this') return { k: 'lit', v: null, row };
+    if (!this.preserveSyntax && value.k === 'var' && value.name !== 'this') return { k: 'lit', v: null, row };
     return { k: 'cast', type: 'void', e: value, row };
   }
 
@@ -1247,8 +1247,7 @@ export class Converter extends DeclarationConverter {
         };
       }
       case 'void_cast': {
-        const e = this.expr(node.childForFieldName('value') as Node);
-        return this.preserveSyntax ? { k: 'cast', type: 'void', e, row } : e;
+        return this.discard(this.expr(node.childForFieldName('value') as Node), row);
       }
       case 'cast_expression': {
         const { type } = castType(node);
