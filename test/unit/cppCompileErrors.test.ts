@@ -903,6 +903,15 @@ int main() { std::printf("%d", (2 <=> 1) > 0); }`;
   });
 });
 
+test.each(['int x;', ''])('rejects a defaulted operator<=> without <compare>: %s', (member) => {
+  const program = `struct S { ${member} auto operator<=>(const S&) const = default; };
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('#include <compare>') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

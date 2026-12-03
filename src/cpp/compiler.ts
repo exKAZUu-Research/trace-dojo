@@ -1349,6 +1349,12 @@ export class Compiler extends CoroutineCompiler {
       (fn) => fn.isDefaulted && isDefaultableComparison(fn) && !fn.compiled
     );
     const spaceship = defaulted.find((fn) => fn.name === 'operator<=>');
+    // A defaulted `<=>` returns an ordering class, which `<compare>` must declare (C++20 [class.spaceship]).
+    if (spaceship && !this.library.declaresStd('strong_ordering'))
+      this.error(
+        spaceship.row,
+        `${spaceship.displayName} を = default にするには、std::strong_ordering を宣言する #include <compare> を書いてください。`
+      );
     const declaresEqual =
       cls.methods.has('operator==') || [...cls.friendFunctions].some((fn) => fn.name === 'operator==');
     if (spaceship && !declaresEqual) {
