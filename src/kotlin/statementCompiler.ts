@@ -694,7 +694,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (!property)
       return this.error(row, `${typeToString(resolved(receiver.type))} には ${target.name} がありません。`);
     if (target.isSafe) return this.safePlace(receiver, (holder) => this.propertyPlace(property, holder, row, scope));
-    const isOwnReceiver = target.receiver.kind === 'this' && !target.receiver.label;
+    const isOwnReceiver = this.isCurrentClassInstance(receiver, context);
     if (isOwnReceiver && isCompound) this.checkInitialized(context, property.symbol, target.name, row);
     return this.propertyPlace(property, receiver, row, scope, isOwnReceiver && !isCompound ? context : undefined);
   }

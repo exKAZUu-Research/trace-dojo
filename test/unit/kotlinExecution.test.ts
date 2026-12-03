@@ -136,6 +136,29 @@ test('resolves inline suspend callbacks after captured immutable variables are i
   expect(executeProgram('kotlin', argument)).toMatchObject(expected);
 });
 
+test('checks Kotlin initialization through the resolved labeled receiver', () => {
+  const early = `class C {
+    val first = this@C.second
+    val second = "ready"
+}
+fun main() { println(C().first) }`;
+  expect(executeProgram('kotlin', early)).toMatchObject({ kind: 'compileError' });
+  expect(
+    executeProgram(
+      'kotlin',
+      early.replace('val first = this@C.second', 'init { println(this@C.second) }').replace('println(C().first)', 'C()')
+    )
+  ).toMatchObject({ kind: 'compileError' });
+  const valid = `class Outer(val value: String) {
+    inner class Inner {
+        val own: String
+        init { this@Inner.own = this@Outer.value }
+    }
+}
+fun main() { println(Outer("ready").Inner().own) }`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: 'ready\n' });
+});
+
 test('requires an explicit exposed Kotlin type for anonymous objects with multiple supertypes', () => {
   const header = `interface Named { val name: String }
 interface Sized

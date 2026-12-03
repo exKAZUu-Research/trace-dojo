@@ -179,6 +179,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
       this.error(row, `プロパティ ${name} には、まだ値が入っていません。`);
   }
 
+  protected isCurrentClassInstance(receiver: Compiled, context: FunctionContext): boolean {
+    const binding = receiver.thisOf;
+    return binding?.cls !== undefined && !binding.outerPath && binding.context === context.directExecutionContext();
+  }
+
   protected abstract checkGlobalInitialized(context: FunctionContext, property: PropertySymbol, row: number): void;
 
   protected abstract mayInitializeVal(context: FunctionContext, symbol: PropertySymbol): boolean;
@@ -900,8 +905,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         this.reportMissingMember(target.type, name, row, true);
       }
       this.requirePropertyReceiver(target, property.symbol, row);
-      if (expression.receiver.kind === 'this' && !expression.receiver.label)
-        this.checkInitialized(context, property.symbol, name, row);
+      if (this.isCurrentClassInstance(receiver, context)) this.checkInitialized(context, property.symbol, name, row);
       return consume(this.readProperty(scope, property, target, row));
     });
   }
