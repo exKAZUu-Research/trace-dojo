@@ -33,7 +33,7 @@ import {
 import { hasUnbracketedLambda, lambdaOperandError } from './lambdaPositions';
 import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
 import { parseNumber } from './numberLiterals';
-import { parameterSites } from './parameterSyntax';
+import { convertParameters } from './parameterSyntax';
 import { fail, GrammarError, ScopeBuilder } from './scopes';
 import { markSuspendingExpression } from './suspension';
 import type { SyntaxStorage } from './syntaxStorage';
@@ -740,7 +740,7 @@ export abstract class ExpressionConverter {
   /** Converts parameters, whose defaults and annotations belong to the enclosing scope. */
   protected parameters(node: Node): Parameter[] {
     const names = new Set<string>();
-    return parameterSites(node).map(({ node: child, name: target, kind }) => {
+    return convertParameters(node, ({ node: child, name: target, kind }) => {
       const row = rowOf(child);
       const valueNode = child.childForFieldName('value');
       const typeNode = child.childForFieldName('type');

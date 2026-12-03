@@ -17,24 +17,27 @@ interface ParameterProblem {
 
 export function parameterSyntaxError(node: Node): ParameterProblem | undefined {
   if (node.hasError) return undefined;
-  const sites = readParameters(node);
-  return Array.isArray(sites) ? undefined : sites;
+  return readParameters(node).problem;
 }
 
-export function parameterSites(node: Node): ParameterSite[] {
-  const sites = readParameters(node);
-  if (Array.isArray(sites)) return sites;
-  throw new CompileError([sourceDiagnostic(rowOf(sites.node), sites.node.startIndex, sites.message)]);
+export function convertParameters(node: Node, convert: (site: ParameterSite) => Parameter): Parameter[] {
+  const { sites, problem } = readParameters(node);
+  const parameters = sites.map(convert);
+  if (problem)
+    throw new CompileError([sourceDiagnostic(rowOf(problem.node), problem.node.startIndex, problem.message)]);
+  return parameters;
 }
 
-function readParameters(node: Node): ParameterSite[] | ParameterProblem {
+function readParameters(node: Node): { sites: ParameterSite[]; problem?: ParameterProblem } {
   const parameters = new ParameterList();
   for (const child of namedChildren(node)) {
     const message = parameters.add(child);
-    if (message) return { node: child, message };
+    if (message) return { sites: parameters.sites, problem: { node: child, message } };
   }
-  if (parameters.needsKeywordParameter()) return { node, message: '* の後には、名前で渡す引数が必要です。' };
-  return parameters.sites;
+  const problem = parameters.needsKeywordParameter()
+    ? { node, message: '* の後には、名前で渡す引数が必要です。' }
+    : undefined;
+  return { sites: parameters.sites, problem };
 }
 
 class ParameterList {
@@ -48,14 +51,17 @@ class ParameterList {
     if (child.type === 'tuple_pattern') return 'Python 3 では、引数を ( ) で分解して受け取ることはできません。';
     if (this.sites.at(-1)?.kind === 'varKeywords') return '** を付けた引数の後には、引数を書けません。';
     const parameter = parameterSite(child, this.keywordOnly);
-    this.sites.push(parameter);
-    if (parameter.kind === 'varArgs') return this.startKeywordOnly();
+    if (parameter.kind === 'varArgs') {
+      const error = this.startKeywordOnly();
+      if (error) return error;
+    }
     if (parameter.kind === 'positional') {
       const hasDefault = child.childForFieldName('value') !== null;
       if (this.sawDefault && !hasDefault)
         return 'デフォルト値のない引数は、デフォルト値のある引数より前に書いてください。';
       this.sawDefault ||= hasDefault;
     }
+    this.sites.push(parameter);
     return undefined;
   }
 
