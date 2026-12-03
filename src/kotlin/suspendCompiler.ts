@@ -689,6 +689,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         const thenBranch = this.compileSuspendBlock(scope, context, expression.thenBranch);
         const afterThen = this.flow;
         this.flow = condition.whenFalse;
+        if (expression.elseIsUnreachable) this.flow.isDead = true;
         const elseBranch = expression.elseBranch
           ? this.compileSuspendBlock(scope, context, expression.elseBranch)
           : synchronous(() => UNIT);
@@ -704,14 +705,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
       }
       case 'when': {
         if (use !== true) return this.compileBranchValue(scope, context, expression, expected, use);
-        const error = this.probeApplicability(
-          context,
-          (probe) => this.compileForEffect(scope, probe, expression),
-          true
-        );
-        if (error) throw error;
+        const { exhaustiveWhen } = this.probeSuspendBranch(scope, context, expression, undefined, use);
         return {
-          gen: this.compileSuspendStatements(scope, context, whenAsIf(expression)),
+          gen: this.compileSuspendStatements(scope, context, whenAsIf(expression, exhaustiveWhen === true)),
           type: this.unitType,
           repr: 'ref',
         };
@@ -740,16 +736,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     expected: KType | undefined,
     use: Exclude<ExpressionUse, true> = false
   ): SuspendValue {
-    let compiled: Compiled | undefined;
-    const error = this.probeApplicability(
-      context,
-      (probe) => {
-        compiled = this.compileAny(scope, probe, expression, expected, use);
-      },
-      true
-    );
-    if (error) throw error;
-    if (!compiled) throw new Error('A branch probe must produce a compiled expression');
+    const compiled = this.probeSuspendBranch(scope, context, expression, expected, use);
     if (compiled.inferredUnit || use === 'discardValue')
       return this.compileSuspendValue(scope, context, expression, undefined, true);
     const { type } = compiled;
@@ -758,13 +745,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const name = hiddenName('value');
     const variable = this.newVariable(holderScope, context, name, type, true, expression.row);
     const target: Expression = { kind: 'name', row: expression.row, name };
-    const statements = assignedForm(expression, (value) => ({
-      kind: 'assignment',
-      row: value.row,
-      operator: '=',
-      target,
-      value,
-    }));
+    const statements = assignedForm(
+      expression,
+      (value) => ({ kind: 'assignment', row: value.row, operator: '=', target, value }),
+      compiled.exhaustiveWhen === true
+    );
     const run = this.compileSuspendStatements(holderScope, context, statements, 'shared');
     this.flow.assigned.add(variable);
     const { read } = this.variableAccess(context, variable);
@@ -777,6 +762,26 @@ export abstract class SuspendCompiler extends LocalCompiler {
       type,
       repr: reprOf(this.core, type),
     };
+  }
+
+  private probeSuspendBranch(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Expression,
+    expected: KType | undefined,
+    use: ExpressionUse
+  ): Compiled {
+    let compiled: Compiled | undefined;
+    const error = this.probeApplicability(
+      context,
+      (probe) => {
+        compiled = this.compileAny(scope, probe, expression, expected, use);
+      },
+      true
+    );
+    if (error) throw error;
+    if (!compiled) throw new Error('A branch probe must produce a compiled expression');
+    return compiled;
   }
 
   /**

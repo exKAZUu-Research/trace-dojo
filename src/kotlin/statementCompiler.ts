@@ -143,12 +143,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
         writes?.advance(index);
         const isLast = index === statements.length - 1;
         if (isLast && use !== true && statement.kind === 'expressionStatement') {
-          this.recordExceptionEntry(scope, context, statement);
-          last = this.compileAny(scope, context, statement.expression, expected, use);
-          if (use === 'discardValue' && this.recordsStepOf(statement.expression)) {
-            const onlyCalls = last.isCall === true || last.isCreation === true;
-            last = { ...last, eval: this.withStep(statement.row, last.eval, onlyCalls) };
-          }
+          last = this.compileResultStatement(scope, context, statement, expected, use);
         } else {
           execs.push(this.compileStatement(scope, context, statement));
         }
@@ -180,6 +175,20 @@ export abstract class StatementCompiler extends OperatorCompiler {
       stableKey: undefined,
       constant: undefined,
     };
+  }
+
+  private compileResultStatement(
+    scope: Scope,
+    context: FunctionContext,
+    statement: Extract<Statement, { kind: 'expressionStatement' }>,
+    expected: KType | undefined,
+    use: Exclude<ExpressionUse, true>
+  ): Compiled {
+    this.recordExceptionEntry(scope, context, statement);
+    const value = this.compileAny(scope, context, statement.expression, expected, use);
+    if (use !== 'discardValue' || !this.recordsStepOf(statement.expression)) return value;
+    const onlyCalls = value.isCall === true || value.isCreation === true;
+    return { ...value, eval: this.withStep(statement.row, value.eval, onlyCalls) };
   }
 
   /** Whether an expression statement records a step: `if`, `when`, `try`, and jumps record none, as Java's do not. */
@@ -1340,6 +1349,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const { thenBranch, elseBranch } = expression;
     const thenFlow = this.withNarrowing(before, condition.whenTrue);
     const elseFlow = this.withNarrowing(before, condition.whenFalse);
+    if (expression.elseIsUnreachable) elseFlow.isDead = true;
     const entries = [{ body: thenBranch, flow: thenFlow }];
     if (elseBranch) entries.push({ body: elseBranch, flow: elseFlow });
     const compiled = this.compileResultBranches(scope, context, entries, expected, branchUse);
@@ -1495,6 +1505,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       type,
       repr,
       inferredUnit: inferredUnit || undefined,
+      exhaustiveWhen: isExhaustive || undefined,
       // A non-null Boolean subject is consumed as a condition is.
       eval: whenEval(
         subject && isNonNullClass(subject.type, this.core.boolean)

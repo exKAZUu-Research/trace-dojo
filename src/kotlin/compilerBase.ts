@@ -51,6 +51,7 @@ export interface Compiled {
   repr: Repr;
   eval: Eval;
   inferredUnit?: true;
+  exhaustiveWhen?: true;
   /** Whether the expression only calls a function or creates an object, which the step rules read. */
   isCall?: boolean;
   calledFunction?: FunctionSymbol;

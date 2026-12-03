@@ -70,7 +70,7 @@ export function forAsWhile(statement: ForStatement): {
  * scope of their own must hold so that the variable ends with the `when`.
  */
 // code-gauge-allow functionCognitiveComplexity -- Guards and entry conditions share the rewritten subject and branch order.
-export function whenAsIf(expression: Extract<Expression, { kind: 'when' }>): Statement[] {
+export function whenAsIf(expression: Extract<Expression, { kind: 'when' }>, exhaustive: boolean): Statement[] {
   const { row } = expression;
   // `when (val x = ...)` reads its subject through its own variable, which its branches see.
   const subjectName = expression.subjectVariable?.name ?? hiddenName(SUBJECT);
@@ -121,7 +121,14 @@ export function whenAsIf(expression: Extract<Expression, { kind: 'when' }>): Sta
         {
           kind: 'expressionStatement',
           row: entry.row,
-          expression: { kind: 'if', row: entry.row, condition, thenBranch: entry.body, elseBranch: chain },
+          expression: {
+            kind: 'if',
+            row: entry.row,
+            condition,
+            thenBranch: entry.body,
+            elseBranch: chain,
+            elseIsUnreachable: (exhaustive && !chain) || undefined,
+          },
         },
       ],
     };
@@ -169,7 +176,11 @@ export function isShortCircuit(expression: Expression): expression is Extract<Ex
  * The statements that give an expression's value to `assign`: an `if`, `when`, or `try` whose branches end by
  * assigning what they end with, and `&&`, `||`, and `?:` as the `if` that runs their right side only when needed.
  */
-export function assignedForm(expression: Expression, assign: (value: Expression) => Statement): Statement[] {
+export function assignedForm(
+  expression: Expression,
+  assign: (value: Expression) => Statement,
+  exhaustiveWhen: boolean
+): Statement[] {
   const { row } = expression;
   const assignLast = (body: Block): Block => {
     const last = body.statements.at(-1);
@@ -181,7 +192,7 @@ export function assignedForm(expression: Expression, assign: (value: Expression)
   };
   switch (expression.kind) {
     case 'parenthesized': {
-      return assignedForm(expression.expression, assign);
+      return assignedForm(expression.expression, assign, exhaustiveWhen);
     }
     case 'if': {
       const elseBranch = expression.elseBranch ? assignLast(expression.elseBranch) : undefined;
@@ -189,7 +200,7 @@ export function assignedForm(expression: Expression, assign: (value: Expression)
     }
     case 'when': {
       const entries = expression.entries.map((entry) => ({ ...entry, body: assignLast(entry.body) }));
-      return whenAsIf({ ...expression, entries });
+      return whenAsIf({ ...expression, entries }, exhaustiveWhen);
     }
     case 'try': {
       const catches = expression.catches.map((clause) => ({ ...clause, body: assignLast(clause.body) }));

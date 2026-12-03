@@ -74,6 +74,17 @@ suspend fun main() { verify(true); verify(false) }`;
     kind: 'executed',
     stdout: '3\nfallthrough\n4\n',
   });
+  const exhaustive = statement.replace('}; println("fallthrough")', '}').replace('else ->', 'false ->');
+  const enumSubject = exhaustive
+    .replace(
+      'suspend fun ready(skip: Boolean) = skip',
+      'enum class Choice { YES, NO }\nsuspend fun ready(skip: Boolean) = if (skip) Choice.YES else Choice.NO'
+    )
+    .replace('true ->', 'Choice.YES ->')
+    .replace('false ->', 'Choice.NO ->');
+  for (const program of [exhaustive, enumSubject]) {
+    expect(executeProgram('kotlin', program)).toMatchObject({ kind: 'executed', stdout: '3\n4\n' });
+  }
 });
 
 test('checks Kotlin catch assignments after a suspend call can throw', () => {
