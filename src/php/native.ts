@@ -1,5 +1,5 @@
 import { enc, lower } from './bytes';
-import { deprecateNative, parseSignature, parseTypeText } from './calls';
+import { deprecateNative, markNativeNoDiscard, parseSignature, parseTypeText } from './calls';
 import { classConstant } from './classConstants';
 import { rt } from './runtime';
 import {
@@ -126,6 +126,8 @@ export interface NativeMethod {
   signature: string;
   acceptsNamed?: boolean;
   deprecation?: string;
+  /** The message of PHP's `#[\NoDiscard]` on the method, which a call that discards the result warns with. */
+  noDiscard?: string;
   impl: (ctx: NativeContext & { thisObj: PhpObject }) => Value;
   isStatic?: boolean;
   isFinal?: boolean;
@@ -243,31 +245,40 @@ function buildClass(definition: ClassDefinition): PhpClass {
   }
   registerNativeEnumCases(cls, definition.enumCases);
   for (const nativeMethod of definition.methods ?? []) {
-    const { name: rawName, params, returnType } = parseSignature(nativeMethod.signature);
-    const name = enc(rawName);
-    const fn: NativeFunction = {
-      kind: 'native',
-      name,
-      params,
-      returnType,
-      acceptsNamed: nativeMethod.acceptsNamed,
-      impl: nativeMethod.impl as (ctx: NativeContext) => Value,
-    };
-    if (nativeMethod.deprecation) deprecateNative(fn, nativeMethod.deprecation);
-    const method: Method = {
-      name,
-      lname: lower(name),
-      cls,
-      fn,
-      isStatic: nativeMethod.isStatic ?? false,
-      isAbstract: nativeMethod.isAbstract ?? definition.kind === 'interface',
-      isFinal: nativeMethod.isFinal ?? false,
-      visibility: nativeMethod.visibility ?? 'public',
-      scope: cls,
-    };
+    const method = createNativeMethod(cls, nativeMethod);
     cls.methods.set(method.lname, method);
   }
   return cls;
+}
+
+/** A method of `cls` that a native implementation runs; an interface's methods are abstract unless stated. */
+export function createNativeMethod(cls: PhpClass, nativeMethod: NativeMethod): Method {
+  const { name: rawName, params, returnType } = parseSignature(nativeMethod.signature);
+  const name = enc(rawName);
+  const fn: NativeFunction = {
+    kind: 'native',
+    name,
+    params,
+    returnType,
+    acceptsNamed: nativeMethod.acceptsNamed,
+    impl: nativeMethod.impl as (ctx: NativeContext) => Value,
+  };
+  if (nativeMethod.deprecation) deprecateNative(fn, nativeMethod.deprecation);
+  if (nativeMethod.noDiscard) {
+    const warning = `The return value of method ${cls.name}::${name}() should either be used or intentionally ignored by casting it as (void), ${nativeMethod.noDiscard}`;
+    markNativeNoDiscard(fn, warning);
+  }
+  return {
+    name,
+    lname: lower(name),
+    cls,
+    fn,
+    isStatic: nativeMethod.isStatic ?? false,
+    isAbstract: nativeMethod.isAbstract ?? cls.kind === 'interface',
+    isFinal: nativeMethod.isFinal ?? false,
+    visibility: nativeMethod.visibility ?? 'public',
+    scope: cls,
+  };
 }
 
 function registerNativeEnumCases(cls: PhpClass, cases: readonly string[] | undefined): void {
@@ -277,6 +288,7 @@ function registerNativeEnumCases(cls: PhpClass, cases: readonly string[] | undef
       cls,
       visibility: 'public',
       isFinal: false,
+      isCase: true,
       evaluate: () => {
         const runtime = rt();
         const value = runtime.newObject(cls);

@@ -4,7 +4,7 @@ import { nestedBodies } from './astAnalysis';
 import { callMethod, consumeInvokedResult } from './callables';
 import { declForKey, nativePropertySlot, objectPropertyKeys, propNameOf, snapshotDynamicProperties } from './classes';
 import type { Constant } from './constantDefaults';
-import { formatFloat, formatFloatRepr } from './conversions';
+import { formatFloat, formatFloatRepr, resourceType } from './conversions';
 import {
   type CleanupException,
   deprecated,
@@ -119,15 +119,18 @@ export function nativeDebugSnapshot(object: PhpObject): PhpArray {
   const storage = object.internal as NativeDebugStorage | undefined;
   const snapshot = new PhpArray();
   const indexed = storage?.indexedProperties?.();
+  const nativeEntries = storage?.debugEntries?.() ?? [];
+  const nativeKeys = new Set(nativeEntries.map(([key]) => key));
   for (const [key, value] of indexed ?? []) snapshot.setSlot(key, copyValueSlot(value));
   for (const [key, slot] of object.props) {
     rt().spend();
     if (slot === UNINIT || slot === UNDEFINED_RESULT) continue;
     const decl = declForKey(object.cls, key);
     const name = decl?.visibility === 'protected' ? `\0*\0${decl.name}` : key;
+    if (nativeKeys.has(name) && decl && !decl.cls.isUser) continue;
     snapshot.setSlot(name, copyValueSlot(slot, indexed !== undefined));
   }
-  for (const [key, value] of storage?.debugEntries?.() ?? []) snapshot.setSlot(key, copyValueSlot(value));
+  for (const [key, value] of nativeEntries) snapshot.setSlot(key, copyValueSlot(value));
   return snapshot;
 }
 
@@ -315,7 +318,9 @@ function printRValue(value: Value, indent: number, state: Inspection): string {
   }
   if (value instanceof PhpObject && value.cls.name === '(stream)') return `Resource id #${value.id}`;
   if (value instanceof PhpObject) {
-    const header = `${value.cls.name} ${value.cls.kind === 'enum' ? 'Enum' : 'Object'}\n`;
+    const backing = value.cls.decl?.backingType;
+    const kind = value.cls.kind === 'enum' ? `Enum${backing ? `:${backing}` : ''}` : 'Object';
+    const header = `${value.cls.name} ${kind}\n`;
     if (state.active.has(value)) return `${header} *RECURSION*`;
     state.active.add(value);
     try {
@@ -391,7 +396,7 @@ function dumpValue(value: Value, level: number, state: Inspection, write: (text:
     }
   }
   if (value instanceof PhpObject) {
-    if (value.isResource) return write(`${pad}resource(${value.id}) of type (stream)\n`);
+    if (value.isResource) return write(`${pad}resource(${value.id}) of type (${resourceType(value)})\n`);
     if (value.cls.kind === 'enum') return write(`${pad}enum(${enumCaseName(value)})\n`);
   }
   if (state.active.has(value)) return write(`${indent}*RECURSION*\n`);
@@ -490,7 +495,7 @@ function exportValue(value: Value, level: number, state: Inspection): string {
     }
   }
   const object = value as PhpObject;
-  if (object.cls.kind === 'enum') return `\\${enumCaseName(object)}`;
+  if (object.cls.kind === 'enum') return `${lead}\\${enumCaseName(object)}`;
   if (state.active.has(object)) return circularExport();
   state.active.add(object);
   try {

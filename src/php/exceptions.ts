@@ -1,7 +1,14 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
 import { untilNul } from './bytes';
 import { callMethod, callValue, consumeInvokedResult } from './callables';
-import { asInternal, callArguments, callNamedArguments, type CallRecord, callStack } from './calls';
+import {
+  asInternal,
+  callArguments,
+  callNamedArguments,
+  type CallRecord,
+  callStack,
+  traceSensitiveValue,
+} from './calls';
 import { createObject, findClass } from './classes';
 import { formatFloat } from './conversions';
 import { errorFile, readThrowableSlot, setErrorFactories, setThrowableFormatter, throwableKey } from './errors';
@@ -56,8 +63,8 @@ export function traceLine(record: CallRecord, index: number, ignoreArguments = f
   const args = ignoreArguments
     ? []
     : [
-        ...callArguments(record).map(traceArg),
-        ...callNamedArguments(record).map(([key, value]) => `${key}: ${traceArg(value)}`),
+        ...callArguments(record, traceSensitiveValue).map(traceArg),
+        ...callNamedArguments(record, traceSensitiveValue).map(([key, value]) => `${key}: ${traceArg(value)}`),
       ];
   return `#${index} ${where}: ${name}(${args.join(', ')})`;
 }

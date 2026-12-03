@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Keeps PHP parser recovery rules together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
@@ -9,6 +10,7 @@ import {
 } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { Program } from './ast';
+import { parseTypeText } from './calls';
 import { castType, type CompileNotice, Converter } from './converter';
 import {
   PHP_NUMBER,
@@ -16,6 +18,7 @@ import {
   traitAdaptationModifierError,
   unexpectedTextToken,
 } from './converterBase';
+import { typeToString } from './types';
 
 const parser = await loadParser('@willbooster/tree-sitter-php/tree-sitter-php.wasm');
 
@@ -53,15 +56,40 @@ export interface ParsedProgram {
 export function parsePhp(source: string, trace?: TraceOptions): ParsedProgram {
   const atomicRows = new Set(trace?.atomicAnnotations.keys());
   const ignoredPrefix = shebangEnd(source);
-  const text = hideShebang(source, ignoredPrefix);
-  return parseSource(parser, text, MISSING_TOKEN_NAMES, (root) => convertPhp(root, text, atomicRows, ignoredPrefix), {
-    locateErrors: locatePhpErrors,
-  });
+  let text = hideShebang(source, ignoredPrefix);
+  const discarded = new Map<number, number>();
+  for (;;) {
+    const rewrites: Rewrite[] = [];
+    try {
+      return parseSource(
+        parser,
+        text,
+        MISSING_TOKEN_NAMES,
+        (root) => convertPhp(root, text, atomicRows, ignoredPrefix, discarded),
+        { locateErrors: (root, diagnostics) => locatePhpErrors(root, diagnostics, rewrites, discarded) }
+      );
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      const rewritten = rewrites.reduce(
+        (current, { start, end, replacement }) => current.slice(0, start) + replacement + current.slice(end),
+        text
+      );
+      // A pass whose rewrites change nothing would find the same error again.
+      if (rewritten === text) throw error;
+      text = rewritten;
+    }
+  }
 }
 
-function convertPhp(root: Node, text: string, atomicRows: Set<number>, ignoredPrefix: number): ParsedProgram {
+function convertPhp(
+  root: Node,
+  text: string,
+  atomicRows: Set<number>,
+  ignoredPrefix: number,
+  discarded: ReadonlyMap<number, number>
+): ParsedProgram {
   const parseNotices = collectLexerNotices(root);
-  const converter = new Converter(text, atomicRows, ignoredPrefix);
+  const converter = new Converter(text, atomicRows, ignoredPrefix, false, undefined, discarded);
   let program: Program;
   try {
     program = converter.convertProgram(root);
@@ -99,11 +127,23 @@ function collectLexerNotices(root: Node): CompileNotice[] {
   return notices;
 }
 
-function locatePhpErrors(root: Node, diagnostics: SourceDiagnostic[]): SourceDiagnostic[] {
+function locatePhpErrors(
+  root: Node,
+  diagnostics: SourceDiagnostic[],
+  rewrites: Rewrite[],
+  discarded: Map<number, number>
+): SourceDiagnostic[] {
   const creationError = newKeywordError(root, diagnostics.length > 0);
   if (creationError) return [creationError];
+  const voidCast = voidCastError(root, rewrites, discarded);
+  if (voidCast) return [voidCast];
   if (diagnostics.length === 0) return diagnostics;
-  for (const error of root.descendantsOfType('ERROR')) {
+  const errors = root.descendantsOfType('ERROR');
+  for (const error of errors) {
+    const diagnostic = recoveredEnumError(root, error, rewrites);
+    if (diagnostic) return [diagnostic];
+  }
+  for (const error of errors) {
     if (diagnostics[0].row !== error.startPosition.row) continue;
     const diagnostic = reservedClassSyntax(error) ?? recoveredTraitModifier(root, error) ?? recoveredMatchError(error);
     if (diagnostic) return [diagnostic];
@@ -111,6 +151,162 @@ function locatePhpErrors(root: Node, diagnostics: SourceDiagnostic[]): SourceDia
     if (shifted) return shifted;
   }
   return diagnostics;
+}
+
+/** A change to the source that lets the grammar parse valid PHP it does not know, keeping every offset. */
+interface Rewrite {
+  start: number;
+  end: number;
+  replacement: string;
+}
+
+function voidCastError(root: Node, rewrites: Rewrite[], discarded: Map<number, number>): SourceDiagnostic | undefined {
+  for (const node of root.descendantsOfType('parenthesized_expression')) {
+    const [name, ...rest] = node.namedChildren.filter((child) => child.type !== 'comment');
+    if (rest.length > 0 || name?.type !== 'name' || !/^\([ \t]*void[ \t]*\)$/i.test(node.text)) continue;
+    const suffix = root.text.slice(node.endIndex - root.startIndex);
+    const trivia = PHP_TRIVIA.exec(suffix)?.[0] ?? '';
+    const start = node.endIndex + trivia.length;
+    if (suffix[trivia.length] === ';')
+      return { row: node.endPosition.row, message: 'syntax error, unexpected token ";"' };
+    discarded.set(start, node.startPosition.row);
+    rewrites.push({ start: node.startIndex, end: node.endIndex, replacement: node.text.replaceAll(/[^\r\n]/g, ' ') });
+  }
+  if (rewrites.length > 0) return { row: 0, message: 'syntax error' };
+  if (discarded.size > 0) {
+    const starts = voidDiscardStarts(root);
+    for (const [start, row] of discarded) {
+      if (!starts.has(start)) return { row, message: 'syntax error, unexpected token "(void)"' };
+    }
+  }
+  return undefined;
+}
+
+function voidDiscardStarts(root: Node): Set<number> {
+  const starts = new Set(root.descendantsOfType('expression_statement').map((node) => node.startIndex));
+  for (const loop of root.descendantsOfType('for_statement')) {
+    for (const field of ['initialize', 'condition', 'update']) {
+      const part = loop.childForFieldName(field);
+      if (!part) continue;
+      const items = forExpressions(part);
+      if (field === 'condition') items.pop();
+      for (const item of items) starts.add(item.startIndex);
+    }
+  }
+  return starts;
+}
+
+function forExpressions(node: Node): Node[] {
+  const items: Node[] = [];
+  const pending = [node];
+  while (pending.length > 0) {
+    const current = pending.pop() as Node;
+    if (current.type === 'sequence_expression') {
+      for (const child of current.namedChildren.toReversed()) if (child.type !== 'comment') pending.push(child);
+    } else items.push(current);
+  }
+  return items;
+}
+
+const ENUM_MEMBERS = new Set(['enum_case', 'const_declaration', 'method_declaration', 'use_declaration', 'comment']);
+const CLASS_MEMBERS = new Set([
+  'const_declaration',
+  'property_declaration',
+  'method_declaration',
+  'use_declaration',
+  'comment',
+]);
+const PROPERTY_START =
+  /^(?:(?:public|protected|private|var|static|readonly|final|abstract)\b\s*)+(?:[^\s$;(){}]+\s+)?\$/i;
+
+/**
+ * PHP's message for the parts of an enum declaration the grammar rejects but PHP reports as a compile error, and
+ * for a case outside an enum. A backing type spelled with capitals is valid PHP, which `rewrites` collects to parse
+ * again in lower case.
+ */
+// code-gauge-allow functionCognitiveComplexity -- Recognizes each recovered enum form in the order PHP reports them.
+// code-gauge-allow functionNcss -- Recognizes each recovered enum form in the order PHP reports them.
+function recoveredEnumError(root: Node, error: Node, rewrites: Rewrite[]): SourceDiagnostic | undefined {
+  const parts = error.children.filter((node) => node.type !== 'comment');
+  const last = parts.at(-1);
+  const next = error.nextSibling;
+  if (last?.type.endsWith('_modifier') && next?.type === 'enum_declaration')
+    return {
+      row: next.startPosition.row,
+      message: 'syntax error, unexpected token "enum", expecting "abstract" or "final" or "readonly" or "class"',
+    };
+  if (error.parent?.type === 'enum_declaration' && parts[1]?.type === ':' && next?.type === 'name')
+    return {
+      row: error.parent.startPosition.row,
+      message: `Enum backing type must be int or string, ${next.text} given`,
+    };
+  const keyword = parts.findIndex(
+    (node) =>
+      ['class', 'interface', 'trait', 'enum'].includes(node.type) || (node.type === 'name' && node.text === 'trait')
+  );
+  if (keyword === -1 || parts[keyword + 1]?.type !== 'name') return undefined;
+  const following = parts[keyword + 2];
+  if (parts[keyword].type === 'enum' && following) {
+    const header = enumHeaderError(root, parts[keyword], following, rewrites);
+    if (header) return header;
+  }
+  const open = parts.findIndex((node, index) => index > keyword && node.type === '{');
+  if (open === -1) return undefined;
+  const members = parts[keyword].type === 'enum' ? ENUM_MEMBERS : CLASS_MEMBERS;
+  const member = parts.slice(open + 1).find((node) => !members.has(node.type));
+  if (!member) return undefined;
+  const row = member.startPosition.row;
+  if (parts[keyword].type === 'enum') {
+    if (!PROPERTY_START.test(root.text.slice(member.startIndex - root.startIndex))) return undefined;
+    return { row, message: `Enum ${qualifiedName(root, parts[keyword + 1])} cannot include properties` };
+  }
+  const word = member.type === 'name' || member.type === 'case' ? member.text.toLowerCase() : '';
+  if (word === 'case') return { row, message: 'Case can only be used in enums' };
+  if (word === 'enum') return { row, message: 'syntax error, unexpected token "enum", expecting "function"' };
+}
+
+/** PHP's message for what follows an enum's name, where the grammar accepts neither `extends` nor most types. */
+function enumHeaderError(
+  root: Node,
+  keyword: Node,
+  following: Node,
+  rewrites: Rewrite[]
+): SourceDiagnostic | undefined {
+  const row = keyword.startPosition.row;
+  if (following.type === 'name' && following.text.toLowerCase() === 'extends')
+    return { row: following.startPosition.row, message: 'syntax error, unexpected token "extends", expecting "{"' };
+  if (following.type !== ':') return undefined;
+  const rest = root.text.slice(following.endIndex - root.startIndex);
+  const typeText = /^\s*([^{]*?)\s*(?:\bimplements\b|\{)/i.exec(rest);
+  if (!typeText) return undefined;
+  // Comments may surround the type, so blanking them keeps the offsets of the type's own text.
+  const blanked = typeText[1].replaceAll(/\/\*[^]*?\*\/|(?:\/\/|#)[^\n]*/g, (comment) => ' '.repeat(comment.length));
+  const typeSource = blanked.trim();
+  const type = typeToString(parseTypeText(typeSource.replaceAll(/\s+/g, '')));
+  if (type !== 'int' && type !== 'string')
+    return { row, message: `Enum backing type must be int or string, ${type} given` };
+  if (typeSource === type) return undefined;
+  const start = following.endIndex + typeText[0].indexOf(typeText[1]) + blanked.indexOf(typeSource);
+  rewrites.push({ start, end: start + typeSource.length, replacement: type });
+  return { row, message: 'syntax error' };
+}
+
+/**
+ * The name a declaration gets with the namespace it is in: the last `namespace X;` before it or the bracketed
+ * `namespace X { ... }` around it, including one whose braces the parser recovered into an error node.
+ */
+function qualifiedName(root: Node, name: Node): string {
+  let namespace: string | undefined;
+  for (const node of root.descendantsOfType(['namespace_definition', 'namespace'])) {
+    if (!node || node.startIndex >= name.startIndex) break;
+    if (node.type === 'namespace_definition') {
+      const body = node.childForFieldName('body');
+      if (!body || body.endIndex > name.startIndex) namespace = node.childForFieldName('name')?.text;
+    } else if (node.parent?.type === 'ERROR' && node.nextSibling?.type === 'namespace_name') {
+      namespace = node.nextSibling.text;
+    }
+  }
+  return namespace ? `${namespace}\\${name.text}` : name.text;
 }
 
 function recoveredMatchError(error: Node): SourceDiagnostic | undefined {

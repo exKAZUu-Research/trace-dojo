@@ -375,13 +375,24 @@ export function boundStaticMethodParameters(
 }
 
 function checkReferenceArgumentReceiver(expression: Expr): void {
-  if (hasNullsafeReceiver(expression)) return;
+  if (hasNullsafeReceiver(expression) || fetchesPropertyOfConstant(expression)) return;
   const root = writableFetchRoot(expression);
   if (root === expression) return;
   if (root.k === 'clone')
     throw new CompileError([{ row: root.row, message: 'Cannot use result of built-in function in write context' }]);
   if (!isWritableFetchBase(root))
     throw new CompileError([{ row: root.row, message: 'Cannot use temporary expression in write context' }]);
+}
+
+/** Whether a fetch chain reads a property of a constant's object, which writes reach as they reach a variable's. */
+function fetchesPropertyOfConstant(expression: Expr): boolean {
+  let current = expression;
+  while (current.k === 'idx' || current.k === 'prop') {
+    const base = current.k === 'idx' ? current.base : current.obj;
+    if (current.k === 'prop' && isConstantFetch(base)) return true;
+    current = base;
+  }
+  return false;
 }
 
 function writableFetchRoot(expression: Expr): Expr {
@@ -392,6 +403,10 @@ function writableFetchRoot(expression: Expr): Expr {
 
 export function isWritableFetchBase(expression: Expr): boolean {
   return ['var', 'varvar', 'sprop', 'call', 'mcall', 'scall', 'pipe', 'clone'].includes(expression.k);
+}
+
+export function isConstantFetch(expression: Expr): boolean {
+  return expression.k === 'cconst' || expression.k === 'const';
 }
 
 export function isReferenceArgumentTemporary(expression: Expr): boolean {
@@ -433,7 +448,8 @@ export function foreachSubjectWritable(expression: Expr): boolean {
   if (hasNullsafeReceiver(expression)) return false;
   const base = writableFetchRoot(expression);
   if (base === expression && (base.k === 'call' || base.k === 'mcall' || base.k === 'scall')) return false;
-  return base === expression ? ['var', 'varvar', 'sprop'].includes(base.k) : isWritableFetchBase(base);
+  if (base === expression) return ['var', 'varvar', 'sprop'].includes(base.k);
+  return isWritableFetchBase(base) || fetchesPropertyOfConstant(expression);
 }
 
 export function foreachReferences(target: Expr, byRef: boolean): boolean {
@@ -441,7 +457,8 @@ export function foreachReferences(target: Expr, byRef: boolean): boolean {
 }
 
 export function canBindClass(decl: ClassDecl, parentIsBound: (name: string) => boolean): boolean {
-  if (decl.interfaces.length > 0 || decl.traits.length > 0 || declaresStringConversion(decl)) return false;
+  if (decl.kind === 'enum' || decl.interfaces.length > 0 || decl.traits.length > 0 || declaresStringConversion(decl))
+    return false;
   return !decl.parent || parentIsBound(lower(decl.parent));
 }
 
