@@ -93,6 +93,10 @@ export class StandardInput {
     private readonly budget: ExecutionBudget
   ) {}
 
+  get hasUnreadBytes(): boolean {
+    return this.bytes ? this.bytePosition < this.bytes.length : this.reader.text.length > 0;
+  }
+
   readBytes(count: number): Uint8Array {
     if (!this.bytes) {
       const { text } = this.reader;
@@ -249,15 +253,17 @@ export class TextReader {
   readLine(lineEnding: 'any' | 'lf' | 'buffered' = 'any'): string | undefined {
     this.skipPendingLineFeed();
     if (this.isAtEnd) return undefined;
+    let searched = 0;
     for (;;) {
-      const { text } = this;
+      const { text, position } = this;
       const match = lineEnding === 'lf' ? /\r?\n/g : lineEnding === 'buffered' ? /[\r\n]/g : /\r\n?|\n/g;
-      match.lastIndex = this.position;
+      match.lastIndex = position + searched;
       const terminator = match.exec(text);
       // A line, or a `\r` that a `\n` may follow, that reaches the end of the text may continue in the next part.
       const isComplete =
         terminator && (lineEnding === 'buffered' || terminator[0] !== '\r' || terminator.index + 1 < text.length);
       if (isComplete || !this.refill?.()) return this.consumeLine(text, terminator, lineEnding === 'buffered');
+      searched = Math.max(0, text.length - position - 1);
     }
   }
 
@@ -327,10 +333,10 @@ export class ReadAheadBuffer {
     return this.append(text.slice(position, end), reserve);
   }
 
-  append(part: string, reserve: (length: number, added: number) => void): boolean {
+  append(part: string, reserve?: (length: number, added: number) => void): boolean {
     if (part === '') return false;
     const kept = this.buffered.slice(this.reader.position);
-    reserve(kept.length + part.length, part.length);
+    reserve?.(kept.length + part.length, part.length);
     this.buffered = kept + part;
     this.reader.position = 0;
     return true;
@@ -419,6 +425,10 @@ export class FileHandle {
   get byteLength(): number {
     this.requireCompleteByteWrite();
     return this.files.ensureByteLength(this.node);
+  }
+
+  get hasUnreadBytes(): boolean {
+    return this.bytePosition !== undefined && this.bytePosition < this.byteLength;
   }
 
   read(): string {

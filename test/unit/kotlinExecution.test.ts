@@ -9272,16 +9272,16 @@ test('detects structural changes in the last Kotlin map replacement callback', (
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n0\n2\n0\n2\n0\n' });
 });
 
-test.each(['/dev/stdin', '/dev/fd/0'])('reads the remaining Kotlin standard input through %s', (path) => {
+test.each(['/dev/stdin', '/dev/fd/0'])('preserves Kotlin console read-ahead across readText on %s', (path) => {
   const source = `import java.io.File
 fun main() {
     println(readln())
-    print(File("${path}").readText())
+    println("file=" + File("${path}").readText())
     println(readlnOrNull())
 }`;
   expect(executeProgram('kotlin', source, { stdin: 'head\ntail\n' })).toMatchObject({
     kind: 'executed',
-    stdout: 'head\ntail\nnull\n',
+    stdout: 'head\nfile=\ntail\n',
   });
 });
 
@@ -10541,19 +10541,47 @@ fun main() {
   });
 });
 
-test.each(['/dev/stdin', '/dev/fd/0'])('shares Kotlin stdin with a buffered reader opened at %s', (path) => {
+test.each(['/dev/stdin', '/dev/fd/0'])('reads Kotlin stdin through a buffered reader opened at %s', (path) => {
   const source = `import java.io.File
 fun main() {
-    println(readln())
     File("${path}").bufferedReader().use { reader ->
         println(reader.readLine())
         println(reader.readText())
     }
 }`;
-  expect(executeProgram('kotlin', source, { stdin: 'first\né\ntail' })).toMatchObject({
+  expect(executeProgram('kotlin', source, { stdin: 'é\ntail' })).toMatchObject({
     kind: 'executed',
-    stdout: 'first\né\ntail\n',
+    stdout: 'é\ntail\n',
   });
+});
+
+test('keeps Kotlin console read-ahead separate from standard input file readers', () => {
+  const source = `import java.io.File
+fun main() {
+    println(readln())
+    File("/dev/stdin").bufferedReader().use { reader ->
+        println(reader.readLine())
+        println(reader.ready())
+    }
+    println("file=" + File("/dev/fd/0").readText())
+    println(readlnOrNull())
+    println(readlnOrNull())
+}`;
+  expect(executeProgram('kotlin', source, { stdin: 'first\nsecond\nthird\n' })).toMatchObject({
+    kind: 'executed',
+    stdout: 'first\nnull\nfalse\nfile=\nsecond\nthird\n',
+  });
+});
+
+test('decodes Kotlin console lines spanning the input read-ahead boundary', () => {
+  const source = `fun main() {
+    val line = readln()
+    println(line.length)
+    println(line.last())
+    println(readln())
+}`;
+  const stdin = 'x'.repeat(8191) + 'é\r\ntail';
+  expect(executeProgram('kotlin', source, { stdin })).toMatchObject({ kind: 'executed', stdout: '8192\né\ntail\n' });
 });
 
 test('rejects reads after a buffered reader is closed by use', () => {

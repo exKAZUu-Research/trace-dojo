@@ -2,7 +2,9 @@ import {
   encodeJvmText,
   type FileHandle,
   FileSystemError,
+  type ProgramIO,
   ReadAheadBuffer,
+  type StandardInput,
   type TextReader,
   UTF8_ENCODER,
 } from '../../interpreter/programIo';
@@ -13,6 +15,9 @@ import { KObject, NULL, type Value } from '../values';
 import { BufferedFileWriter } from './fileWriters';
 import { defineNative, defineNativeProperty, libraryClass, newObjectArray, throwError } from './registry';
 
+const INPUT_BUFFER_SIZE = 8192;
+const consoleReaders = new WeakMap<ProgramIO, TextReader>();
+
 // The host's clocks, as the Java interpreter's System gives them.
 defineNative('java.lang.System.currentTimeMillis()', () => BigInt(Date.now()));
 defineNative('java.lang.System.nanoTime()', () => BigInt(Math.round(performance.now() * 1_000_000)));
@@ -22,12 +27,30 @@ defineNative('kotlin.system.exitProcess(Int)', (_frame, _receiver, [status]) => 
 });
 
 /** The standard input that `readln` and `readLine` read, a line at a time. */
-defineNative('kotlin.io.readLine()', (frame) => frame.runtime.io.stdin.reader.readLine('lf') ?? NULL);
-defineNative('kotlin.io.readlnOrNull()', (frame) => frame.runtime.io.stdin.reader.readLine('lf') ?? NULL);
+defineNative('kotlin.io.readLine()', (frame) => readConsoleLine(frame.runtime.io) ?? NULL);
+defineNative('kotlin.io.readlnOrNull()', (frame) => readConsoleLine(frame.runtime.io) ?? NULL);
 defineNative('kotlin.io.readln()', (frame) => {
-  const line = frame.runtime.io.stdin.reader.readLine('lf');
+  const line = readConsoleLine(frame.runtime.io);
   return line ?? throwError(frame, 'kotlin.io.ReadAfterEOFException', 'EOF has already been reached');
 });
+
+function readConsoleLine(io: ProgramIO): string | undefined {
+  let reader = consoleReaders.get(io);
+  if (!reader) {
+    reader = openInputTextReader(io);
+    consoleReaders.set(io, reader);
+  }
+  return reader.readLine('lf');
+}
+
+function openInputTextReader(io: ProgramIO): TextReader {
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  const buffer = new ReadAheadBuffer(io, () => {
+    const bytes = io.stdin.readBytes(INPUT_BUFFER_SIZE);
+    return buffer.append(decoder.decode(bytes, { stream: bytes.length > 0 }));
+  });
+  return buffer.reader;
+}
 
 function pathOf(file: Value): string {
   return (file as KObject).native?.path as string;
@@ -173,8 +196,10 @@ defineNative('java.io.File.toString()', (_frame, receiver) => pathOf(receiver));
 
 defineNative('kotlin.io.File.readText()', (frame, receiver) => {
   const path = pathOf(receiver);
+  const { io } = frame.runtime;
   try {
-    return frame.runtime.io.openReader(path).readRest();
+    const reader = io.files.resolveStreamPath(path) === 'stdin' ? openInputTextReader(io) : io.openReader(path);
+    return reader.readRest();
   } catch (error) {
     return rethrown(frame, path, error);
   }
@@ -188,12 +213,13 @@ defineNative('kotlin.io.File.appendText(String)', (frame, receiver, [text]) => {
 defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
   const path = pathOf(receiver);
   const { io } = frame.runtime;
-  let reader: TextReader | FileReaderStream;
+  let reader: BufferedReaderInput;
   try {
-    reader =
+    const input =
       io.files.resolveStreamPath(path) === 'stdin'
-        ? io.stdin.reader
-        : new FileReaderStream(io.files.open(path, { create: 'never', truncate: false, append: false }, true));
+        ? io.stdin
+        : io.files.open(path, { create: 'never', truncate: false, append: false }, true);
+    reader = new BufferedReaderInput(input);
   } catch (error) {
     return rethrown(frame, path, error);
   }
@@ -201,12 +227,7 @@ defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
   const buffer = new ReadAheadBuffer(io, () => {
     const caller = activeFrame;
     if (!caller) throw new Error('Buffered text was read outside a Kotlin reader operation');
-    const reserve = (length: number, added: number): void => {
-      caller.runtime.allocateString(caller, length, added);
-    };
-    return reader instanceof FileReaderStream
-      ? buffer.append(reader.readChunk(), reserve)
-      : buffer.readMore(reader, reserve);
+    return buffer.append(reader.readChunk(), (length, added) => caller.runtime.allocateString(caller, length, added));
   });
   const read = <T>(caller: Frame, operation: (text: TextReader) => T): T => {
     activeFrame = caller;
@@ -217,10 +238,7 @@ defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
     }
   };
   const source: BufferedReaderSource = {
-    isReady: (caller) =>
-      read(caller, (text) =>
-        text.readyAfterLine(() => (reader instanceof FileReaderStream ? reader.isReady : !reader.isAtEnd))
-      ),
+    isReady: (caller) => read(caller, (text) => text.readyAfterLine(() => reader.isReady)),
     read,
   };
   const value = new KObject(libraryClass('java.io.BufferedReader'), 0);
@@ -228,31 +246,27 @@ defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
   return value;
 });
 
-const FILE_READER_BUFFER_SIZE = 8192;
-
-class FileReaderStream {
+class BufferedReaderInput {
   private readonly decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-  private position = 0;
   private pending = '';
 
-  constructor(private readonly file: FileHandle) {}
+  constructor(private readonly source: FileHandle | StandardInput) {}
 
   get isReady(): boolean {
-    return this.pending !== '' || this.position < this.file.byteLength;
+    return this.pending !== '' || this.source.hasUnreadBytes;
   }
 
   readChunk(): string {
     let text = this.pending;
-    while (text.length < FILE_READER_BUFFER_SIZE) {
-      const bytes = this.file.readBytes(FILE_READER_BUFFER_SIZE, this.position);
+    while (text.length < INPUT_BUFFER_SIZE) {
+      const bytes = this.source.readBytes(INPUT_BUFFER_SIZE);
       if (bytes.length === 0) {
         text += this.decoder.decode();
         break;
       }
-      this.position += bytes.length;
       text += this.decoder.decode(bytes, { stream: true });
     }
-    let end = Math.min(FILE_READER_BUFFER_SIZE, text.length);
+    let end = Math.min(INPUT_BUFFER_SIZE, text.length);
     if (end < text.length && /[\uD800-\uDBFF]/u.test(text[end - 1])) end--;
     this.pending = text.slice(end);
     return text.slice(0, end);
