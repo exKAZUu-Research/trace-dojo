@@ -176,7 +176,7 @@ export abstract class AttributeBinder extends StatementBinder {
           this.error(
             assignment,
             'CS0617',
-            `'${assignment.name}' は有効な名前付き属性引数ではありません。名前付き属性引数は、読み取り専用、静的、または定数ではないフィールドか、public で静的ではない読み書き可能なプロパティでなければなりません。`
+            `'${assignment.name}' は有効な名前付き属性引数ではありません。名前付き属性引数は、読み取り専用、static、const、または公開され、静的でない読み書き可能なプロパティ以外のフィールドである必要があります。`
           );
         } else {
           this.error(

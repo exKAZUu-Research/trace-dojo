@@ -262,7 +262,7 @@ function joinGroup(owner: TypeDeclaration, group: PartialMember[], report: Repor
         definition.kind === 'property' ? 'CS9248' : 'CS8795',
         definition.kind === 'property'
           ? `部分プロパティ '${display}' には実装パーツが必要です。`
-          : `部分メソッド '${display}' にはアクセシビリティ修飾子があるため、実装部分が必要です。`
+          : `部分メソッド '${display}' にはアクセシビリティ修飾子が指定されているため、実装部分が必要です。`
       );
     else reportNonVoidWithoutAccess(definition, display, report);
     if (definition.kind === 'method') definition.isRemovedPartial = true;

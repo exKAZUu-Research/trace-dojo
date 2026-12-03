@@ -1791,7 +1791,12 @@ export class DeclarationBinder extends BinderBase {
     const parameterList = method.parameters.map((parameter) => displayType(parameter.type)).join(', ');
     const extended = this.declareExtensionOperator(method, member, context);
     this.collectAttributes(member.attributes, 'method', method, context, { method, return: undefined });
-    const signature = `${this.extensionOwnerName(symbol, extended)}.operator ${member.operator}(${parameterList})`;
+    const owner = this.extensionOwnerName(symbol, extended);
+    // Roslyn names a conversion operator by its kind and target type, as `C.implicit operator int(C)`.
+    const signature =
+      member.operator === 'implicit' || member.operator === 'explicit'
+        ? `${owner}.${member.operator} operator ${displayType(method.returnType)}(${parameterList})`
+        : `${owner}.operator ${member.operator}(${parameterList})`;
     if (isInstanceAssignment) {
       if (!member.modifiers.set.has('public'))
         this.error(member, 'CS9308', `ユーザー定義演算子 '${signature}' は公開用として宣言する必要があります`);
