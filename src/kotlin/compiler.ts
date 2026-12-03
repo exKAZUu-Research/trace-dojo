@@ -22,7 +22,14 @@ import { hasNonNullReceiver, nonNullParameterIndexes, rejectNullArguments } from
 import { runtimeType } from './reified';
 import { Frame, type FunctionInfo, MISSING } from './runtime';
 import { SuspendCompiler } from './suspendCompiler';
-import { ClassSymbol, FunctionSymbol, type MemberSymbol, type TypeParameterSymbol, VariableSymbol } from './symbols';
+import {
+  ClassSymbol,
+  FunctionSymbol,
+  type MemberSymbol,
+  PropertySymbol,
+  type TypeParameterSymbol,
+  VariableSymbol,
+} from './symbols';
 import { isSubtype } from './typeRelations';
 import { type ClassType, type CommonClassContract, isNonNullClass, type KType, resolved } from './types';
 import { KObject, NULL, type Value } from './values';
@@ -196,11 +203,18 @@ export class Compiler extends SuspendCompiler {
   // code-gauge-allow functionCognitiveComplexity -- Deferred and eager initializers share file order and constant initialization.
   // code-gauge-allow functionNcss -- Deferred and eager initializers share file order and constant initialization.
   private compileTopLevelInitializers(): CompiledProgram['initializers'] {
-    const initializers: CompiledProgram['initializers'] = [];
-    const deferredFileConstants: CompiledProgram['initializers'] = [];
-    const add = (file: FileContext, initializer: CompiledProgram['initializers'][number], isConst = false): void => {
-      if (!file.deferredInitialization) initializers.push(initializer);
-      else if (isConst) deferredFileConstants.push(initializer);
+    const initializers: (CompiledProgram['initializers'][number] | PropertySymbol)[] = [];
+    const deferredFileConstants: PropertySymbol[] = [];
+    const constantInitializers = new Map<PropertySymbol, CompiledProgram['initializers'][number]>();
+    const add = (
+      file: FileContext,
+      initializer: CompiledProgram['initializers'][number],
+      constant?: PropertySymbol
+    ): void => {
+      if (constant) {
+        constantInitializers.set(constant, initializer);
+        (file.deferredInitialization ? deferredFileConstants : initializers).push(constant);
+      } else if (!file.deferredInitialization) initializers.push(initializer);
       else file.deferredInitialization.initializers.push(initializer.run);
     };
     for (const entry of this.propertyEntries) {
@@ -250,10 +264,39 @@ export class Compiler extends SuspendCompiler {
           isConstant: compiled.constant !== undefined || initializer.kind === 'null',
           run: this.initializerRun(context.info, entry.decl.row, store, isStepped, compiled.isCreation === true),
         },
-        entry.symbol.isConst
+        entry.symbol.isConst ? entry.symbol : undefined
       );
     }
-    return [...deferredFileConstants, ...initializers];
+    return this.orderFileConstants([...deferredFileConstants, ...initializers], constantInitializers);
+  }
+
+  private orderFileConstants(
+    initializers: (CompiledProgram['initializers'][number] | PropertySymbol)[],
+    constants: ReadonlyMap<PropertySymbol, CompiledProgram['initializers'][number]>
+  ): CompiledProgram['initializers'] {
+    const ordered: CompiledProgram['initializers'] = [];
+    const visiting = new Set<PropertySymbol>();
+    const visited = new Set<PropertySymbol>();
+    const visit = (symbol: PropertySymbol): void => {
+      if (visited.has(symbol)) return;
+      const entry = this.entryOfProperty.get(symbol);
+      if (visiting.has(symbol)) {
+        this.file = entry?.file ?? this.file;
+        this.error(symbol.row, `const val ${symbol.name} は、自分自身を参照しています。`);
+      }
+      visiting.add(symbol);
+      for (const dependency of entry?.constantDependencies ?? []) visit(dependency);
+      visiting.delete(symbol);
+      visited.add(symbol);
+      const initializer = constants.get(symbol);
+      if (initializer) ordered.push(initializer);
+    };
+    for (const initializer of initializers) {
+      if (initializer instanceof PropertySymbol) visit(initializer);
+      else ordered.push(initializer);
+    }
+    for (const entry of this.propertyEntries) visit(entry.symbol);
+    return ordered;
   }
 
   private prepareFile(

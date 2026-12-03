@@ -318,7 +318,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     // An integer literal fits only the integer types it can be, as an argument of a call does.
     if (!this.acceptsArgument(compiled, expected)) this.error(row, typeMismatchMessage(expected, compiled.type));
     if (value.kind === 'call' && this.checkAnnotationArrayCall(scope, value, compiled)) return;
-    if (!this.isConstantExpression(scope, value) && !isAnnotationConstant(compiled, value))
+    if (!this.isConstantExpression(scope, value, compiled) && !isAnnotationConstant(compiled, value))
       this.error(row, 'アノテーションの引数には、定数を書いてください。');
   }
 
@@ -391,7 +391,13 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return true;
   }
 
-  protected isConstantExpression(scope: Scope, expression: Expression): boolean {
+  protected isConstantExpression(
+    scope: Scope,
+    expression: Expression,
+    compiled?: Compiled,
+    dependencies?: Set<PropertySymbol>
+  ): boolean {
+    const check = (part: Expression): boolean => this.isConstantExpression(scope, part, undefined, dependencies);
     switch (expression.kind) {
       case 'integer':
       case 'real':
@@ -400,53 +406,68 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         return true;
       }
       case 'string': {
-        return expression.parts.every((part) => typeof part === 'string' || this.isConstantExpression(scope, part));
+        return expression.parts.every((part) => typeof part === 'string' || check(part));
       }
       case 'parenthesized': {
-        return this.isConstantExpression(scope, expression.expression);
+        return this.isConstantExpression(scope, expression.expression, compiled, dependencies);
       }
       case 'prefix': {
-        return ['-', '+', '!'].includes(expression.operator) && this.isConstantExpression(scope, expression.operand);
+        return ['-', '+', '!'].includes(expression.operator) && check(expression.operand);
       }
       case 'binary': {
         return (
           !['?:', '..', '..<', '===', '!=='].includes(expression.operator) &&
-          this.isConstantExpression(scope, expression.left) &&
-          this.isConstantExpression(scope, expression.right)
+          check(expression.left) &&
+          check(expression.right)
         );
       }
       case 'infix': {
-        return (
-          CONSTANT_INFIX_OPERATORS.has(expression.name) &&
-          this.isConstantExpression(scope, expression.left) &&
-          this.isConstantExpression(scope, expression.right)
-        );
+        return CONSTANT_INFIX_OPERATORS.has(expression.name) && check(expression.left) && check(expression.right);
       }
-      case 'member': {
-        if (CONSTANT_PROPERTIES.has(expression.name) && this.isConstantExpression(scope, expression.receiver))
-          return true;
-        return this.constantProperty(scope, expression)?.isConst === true;
-      }
+      case 'member':
       case 'name': {
-        return this.constantProperty(scope, expression)?.isConst === true;
+        if (expression.kind === 'member' && CONSTANT_PROPERTIES.has(expression.name) && check(expression.receiver))
+          return true;
+        return this.checkConstantProperty(scope, expression, dependencies);
       }
       case 'call': {
-        // kotlinc folds a constant's conversions, as `1e18.toLong()`.
-        const { callee } = expression;
-        return (
-          callee.kind === 'member' &&
-          !callee.isSafe &&
-          CONSTANT_CONVERSIONS.has(callee.name) &&
-          expression.args.length === 0 &&
-          expression.typeArgs.length === 0 &&
-          !expression.trailingLambda &&
-          this.isConstantExpression(scope, callee.receiver)
-        );
+        return this.isConstantConversion(scope, expression, check, compiled);
       }
       default: {
         return false;
       }
     }
+  }
+
+  private checkConstantProperty(scope: Scope, expression: Expression, dependencies?: Set<PropertySymbol>): boolean {
+    const property = this.constantProperty(scope, expression);
+    if (!property?.isConst) return false;
+    dependencies?.add(this.implementationMemberOf(property));
+    return true;
+  }
+
+  private isConstantConversion(
+    scope: Scope,
+    expression: Extract<Expression, { kind: 'call' }>,
+    check: (part: Expression) => boolean,
+    compiled: Compiled | undefined
+  ): boolean {
+    const { callee } = expression;
+    if (callee.kind !== 'member' || callee.isSafe || !CONSTANT_CONVERSIONS.has(callee.name)) return false;
+    if (
+      expression.args.length > 0 ||
+      expression.typeArgs.length > 0 ||
+      expression.trailingLambda ||
+      !check(callee.receiver)
+    )
+      return false;
+    const symbol = (compiled ?? this.compileAnnotationExpression(scope, expression)).calledFunction;
+    const owner = symbol?.owner;
+    if (!symbol?.isLibrary || !owner) return false;
+    return (
+      this.core.primitives.has(owner) ||
+      (symbol.name === 'toString' && (owner === this.core.boolean || owner === this.core.string))
+    );
   }
 
   /** The property a name or `Holder.NAME` reads, when it is a top-level or an object's property. */
@@ -461,8 +482,8 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     if (expression.kind !== 'member' || expression.isSafe) return undefined;
     const qualifier = this.compileQualifier(scope, expression.receiver);
     if (qualifier?.kind !== 'class') return undefined;
-    const holder = qualifier.cls.isObject ? qualifier.cls : qualifier.cls.companion;
-    return holder && this.membersOf<PropertySymbol>(holder.type, expression.name, 'property')[0]?.symbol;
+    const holder = this.singletonType(qualifier.cls, qualifier.contract);
+    return holder && this.findProperty(holder, expression.name, expression.row)?.symbol;
   }
 
   /** Whether `X::class` names an opt-in marker of Kotlin's library that the prelude does not declare. */
@@ -485,7 +506,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return libraryName !== undefined && isKnownLibraryAnnotation(libraryName);
   }
 
-  private compileAnnotationExpression(scope: Scope, value: Expression, expected: KType): Compiled {
+  private compileAnnotationExpression(scope: Scope, value: Expression, expected?: KType): Compiled {
     const savedFlow = this.flow;
     this.flow = new Flow();
     try {

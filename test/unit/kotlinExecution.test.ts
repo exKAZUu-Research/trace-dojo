@@ -11578,6 +11578,31 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 2]\n[0, 1, 2]\n' });
 });
 
+test('rejects runtime parsing in Kotlin constant initializers and annotation arguments', () => {
+  const declaration = `annotation class Capacity(val size: Int)
+fun main() { println("ran") }`;
+  for (const use of ['const val SIZE = "12".toInt()', '@Capacity("12".toInt()) fun run() {}']) {
+    expect(executeProgram('kotlin', `${declaration}\n${use}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('initializes dependent Kotlin constants before use regardless of file order', () => {
+  const main = `const val ANSWER = BASE + 1
+fun main() { println(ANSWER) }`;
+  const library = `const val BASE = 40 + 1
+val announced = println("initialized")`;
+  expect(executeProgram('kotlin', main, { kotlinSources: { common: [], jvm: [library] } })).toMatchObject({
+    kind: 'executed',
+    stdout: '42\n',
+  });
+  expect(executeProgram('kotlin', `${main}\nconst val BASE = 40 + 1`)).toMatchObject({
+    kind: 'executed',
+    stdout: '42\n',
+  });
+  const cyclic = `const val A: Int = B + 1\nconst val B: Int = A + 1\nfun main() { println(A) }`;
+  expect(executeProgram('kotlin', cyclic)).toMatchObject({ kind: 'compileError' });
+});
+
 test('folds the conversions of constants into const vals as kotlinc does', () => {
   const source = `const val INF = 1e18.toLong()
 const val MOD = 1e9.toInt() + 7

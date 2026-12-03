@@ -540,16 +540,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     this.withSavedState(entry, () => {
       const { decl, symbol } = entry;
       // Initializers run in the class's initializer, whose scope sees the primary constructor's parameters.
-      if (decl.initializer && !symbol.type) {
-        const context = this.initializerContext(entry);
-        const scope = this.initializerScope(entry, context);
-        const compiled = this.compileInitializerBeforeLayout(entry, context, () =>
-          this.compileExpression(scope, context, decl.initializer as Expression)
-        );
-        entry.initializer = compiled;
-        const type = this.approximatedDeclarationType(resolved(compiled.type), symbol.visibility);
-        symbol.type = compiled.integerLiteral ? this.primitiveType(this.primitiveOf(type) ?? 'Int') : type;
-      }
+      if (decl.initializer && (!symbol.type || (symbol.isConst && !entry.file.isLibrary)))
+        this.preparePropertyInitializer(entry, decl.initializer);
       if (decl.delegate) this.compileMemberDelegate(entry);
       else if (!symbol.type && decl.getter?.body) {
         symbol.type = this.compileAccessorType(entry);
@@ -565,6 +557,26 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       }
       entry.state = 'done';
     });
+  }
+
+  private preparePropertyInitializer(entry: PropertyEntry, initializer: Expression): void {
+    const { symbol } = entry;
+    const context = this.initializerContext(entry);
+    const scope = this.initializerScope(entry, context);
+    const compiled = this.compileInitializerBeforeLayout(entry, context, () =>
+      this.compileExpression(scope, context, initializer, symbol.type)
+    );
+    entry.initializer = compiled;
+    if (!symbol.type) {
+      const type = this.approximatedDeclarationType(resolved(compiled.type), symbol.visibility);
+      symbol.type = compiled.integerLiteral ? this.primitiveType(this.primitiveOf(type) ?? 'Int') : type;
+    }
+    if (symbol.isConst && !entry.file.isLibrary) {
+      const dependencies = new Set<PropertySymbol>();
+      if (!this.isConstantExpression(scope, initializer, compiled, dependencies))
+        this.error(initializer.row, 'const val の初期値には、定数を書いてください。');
+      entry.constantDependencies = dependencies;
+    }
   }
 
   private initializerContexts = new Map<ClassEntry | FileContext, FunctionContext>();

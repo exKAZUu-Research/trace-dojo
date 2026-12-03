@@ -132,8 +132,9 @@ export interface PropertyEntry {
   scope: Scope;
   cls: ClassEntry | undefined;
   state: 'pending' | 'compiling' | 'done';
-  /** The initializer, compiled in the class's initializer or the file's, when its type had to be inferred first. */
+  /** The initializer retained when type inference or constant checking compiles it before emission. */
   initializer: Compiled | undefined;
+  constantDependencies?: ReadonlySet<PropertySymbol>;
   initializerFlow?: {
     reads: (InitializerAccess & { assigned: boolean })[];
     writes: InitializerAccess[];
@@ -1788,7 +1789,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (decl.modifiers.keywords.has('external')) this.bindNativeProperty(symbol, decl, cls?.symbol, file);
     // What the modifiers make the property, which the library's declarations need too, as Int.MAX_VALUE is a constant.
     symbol.isConst = decl.modifiers.keywords.has('const');
-    if (!file.isLibrary) this.checkPropertyModifiers(decl, symbol, cls?.symbol, scope);
+    if (!file.isLibrary) this.checkPropertyModifiers(decl, symbol, cls?.symbol);
     const entry: PropertyEntry = {
       kind: 'property',
       annotationKeys,
@@ -1833,12 +1834,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Interacting property modifiers are checked in one place.
-  private checkPropertyModifiers(
-    decl: PropertyDecl,
-    symbol: PropertySymbol,
-    owner: ClassSymbol | undefined,
-    scope: Scope
-  ): void {
+  private checkPropertyModifiers(decl: PropertyDecl, symbol: PropertySymbol, owner: ClassSymbol | undefined): void {
     const { keywords } = decl.modifiers;
     if (keywords.has('lateinit')) {
       symbol.isLateinit = true;
@@ -1857,8 +1853,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (decl.isVar) this.error(decl.row, 'const は val にだけ付けられます。');
       if (decl.getter?.body || decl.delegate) this.error(decl.row, 'const val には get や by を書けません。');
       if (!decl.initializer) this.error(decl.row, 'const val には初期値を書いてください。');
-      else if (!this.isConstantExpression(scope, decl.initializer))
-        this.error(decl.initializer.row, 'const val の初期値には、定数を書いてください。');
     }
     if (decl.typeParameters.some((param) => param.isReified))
       this.error(decl.row, 'reified な型引数は、インライン関数にだけ書けます。');
@@ -1888,7 +1882,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   /** Whether an expression is a compile-time constant: literals, `const val`s, and operators on them. */
-  protected abstract isConstantExpression(scope: Scope, expression: Expression): boolean;
+  protected abstract isConstantExpression(
+    scope: Scope,
+    expression: Expression,
+    compiled?: Compiled,
+    dependencies?: Set<PropertySymbol>
+  ): boolean;
 
   private bindNativeProperty(
     symbol: PropertySymbol,
