@@ -102,6 +102,8 @@ const GENERAL_CATEGORY = /^(?:L[ultmo]?|M[nce]?|N[dlo]?|P[cdseifo]?|S[mcko]?|Z[s
 const CASED_LETTER_CATEGORIES = new Set(['Lu', 'Ll', 'Lt']);
 const CASED_LETTERS = String.raw`\p{LC}`;
 const CASED_CHARACTERS = String.raw`[\p{Lowercase}\p{Uppercase}\p{Lt}]`;
+const LOWERCASE_SHARP_S = 0xdf;
+const SHARP_S_LITERAL = literal(LOWERCASE_SHARP_S);
 
 /** Java's predefined classes that JavaScript reads differently, as `v`-mode classes. */
 const ESCAPED_CLASSES: Record<string, string> = {
@@ -223,6 +225,8 @@ class Translator {
   private literalCount = 0;
   private firstLiteralFolds = false;
   private lastLiteralFolds = false;
+  private firstLiteralIndex = 0;
+  private lastLiteralIndex = 0;
 
   constructor(private readonly pattern: string) {
     // Pattern chooses its StartS search node for raw surrogates or a supplementary character predicate. Dot is special.
@@ -371,8 +375,12 @@ class Translator {
   /** A character outside a class, which ASCII-only case insensitivity matches in either case. */
   private literal(point: number): string {
     this.searchCodePoints ||= point > 0xff_ff || (point >= 0xd8_00 && point <= 0xdf_ff);
+    this.lastLiteralIndex = this.parts.length;
     this.lastLiteralFolds = this.unicodeCasePredicate(point);
-    if (this.literalCount === 0) this.firstLiteralFolds = this.lastLiteralFolds;
+    if (this.literalCount === 0) {
+      this.firstLiteralIndex = this.lastLiteralIndex;
+      this.firstLiteralFolds = this.lastLiteralFolds;
+    }
     this.literalCount++;
     if (foldsUnicodeCase(this.current()) && JVM_I_CASE_VARIANTS.includes(point))
       return `[${JVM_I_CASE_VARIANTS.map(literal).join('')}]`;
@@ -384,8 +392,17 @@ class Translator {
     // Pattern uses a BMP slice for adjacent literals. A quantifier makes the final literal a separate atom.
     const sliceLength = this.literalCount - Number(repeatsLast && this.literalCount > 1);
     this.searchCodePoints ||= (sliceLength === 1 && this.firstLiteralFolds) || (repeatsLast && this.lastLiteralFolds);
+    if (sliceLength === 1) this.keepSharpSSingletonExact(this.firstLiteralIndex);
+    if (repeatsLast && this.literalCount > 1) this.keepSharpSSingletonExact(this.lastLiteralIndex);
     this.literalCount = 0;
     this.lastLiteralFolds = false;
+  }
+
+  private keepSharpSSingletonExact(index: number): void {
+    if (this.parts[index] !== SHARP_S_LITERAL || !foldsUnicodeCase(this.current())) return;
+    const exact = this.exactClassSet(SHARP_S_LITERAL).source;
+    this.parts[index] = exact;
+    this.translatedLength += exact.length - SHARP_S_LITERAL.length;
   }
 
   private unicodeCasePredicate(point: number): boolean {
@@ -877,14 +894,22 @@ class Translator {
     const start = this.classCharacter();
     if (typeof start !== 'number') return start;
     this.skipIgnoredComments();
-    if (this.pattern[this.index] !== '-') return { source: this.classRange(start, start, false) };
+    const dash = this.index;
+    if (this.pattern[dash] !== '-') return this.singleClassItem(start);
     this.index++;
     this.skipIgnoredComments();
-    if (this.pattern[this.index] === ']' || this.rest().startsWith('&&'))
-      return { source: this.classRange(start, start, false) + literal(0x2d) };
+    if (this.pattern[this.index] === ']' || this.rest().startsWith('&&')) {
+      this.index = dash;
+      return this.singleClassItem(start);
+    }
     const end = this.classCharacter('Illegal character range');
     if (typeof end !== 'number' || end < start) this.fail('Illegal character range', this.index - 1);
     return { source: this.classRange(start, end, true) };
+  }
+
+  private singleClassItem(point: number): ClassSet {
+    if (point === LOWERCASE_SHARP_S) return this.exactClassSet(SHARP_S_LITERAL);
+    return { source: this.classRange(point, point, false) };
   }
 
   /** A range inside a class, with the other case of its ASCII letters while case is ignored for ASCII only. */

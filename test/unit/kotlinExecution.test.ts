@@ -12393,6 +12393,25 @@ test('keeps Kotlin regex alternatives at their source nesting after standalone f
   });
 });
 
+test('keeps standalone lowercase sharp S exact in case-insensitive Kotlin regexes', () => {
+  const source = `fun main() {
+    for ((pattern, text) in listOf(
+        "ß+" to "ẞ",
+        "ẞ+" to "ß",
+        "ßx+" to "ẞx",
+        "straße" to "STRAẞE",
+        "[ßa]" to "ẞ",
+        "[ßa]" to "A",
+        "[ß-ß]" to "ẞ",
+        "[^ß]" to "ẞ"
+    )) println(Regex(pattern, RegexOption.IGNORE_CASE).matches(text))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\n',
+  });
+});
+
 test('matches JVM Unicode word and emoji properties in Kotlin regexes', () => {
   const source = String.raw`fun main() {
     println(Regex("""\p{IsWord}+""").matches("café_42\u0301\u200c"))
