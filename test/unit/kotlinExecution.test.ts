@@ -432,6 +432,26 @@ test('releases discarded components of consumed Kotlin sequence windows', () => 
   expect(executeProgram('kotlin', overlapping)).toMatchObject({ kind: 'executed', stdout: 'true\n2\nfalse\n2\n' });
 });
 
+test.each([
+  ['3', 2],
+  ['3, 2, true', 3],
+])('looks ahead from a Kotlin sequence window transform with arguments %s', (args, last) => {
+  const source = `fun main() {
+    lateinit var windows: Iterator<Int>
+    windows = (1..4).asSequence().windowed(${args}) {
+        val first = it.first()
+        println(windows.hasNext())
+        first
+    }.iterator()
+    repeat(2) { println(windows.next()) }
+    println(windows.hasNext())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: `true\n1\nfalse\n${last}\nfalse\n`,
+  });
+});
+
 test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
   const source = `fun main() {
     val once = listOf(1, 2, 3).iterator().asSequence()

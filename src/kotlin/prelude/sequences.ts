@@ -355,12 +355,19 @@ private fun <T, R> Sequence<T>.windowedBuffers(
         val source = iterator()
         val buffer = SequenceWindow<T>(size)
         var skip = 0
+        var advancePending = false
         fun advanceWindow() {
             val discard = minOf(step, buffer.size)
             buffer.discard(discard)
             skip = step - discard
         }
+        fun advanceConsumedWindow() {
+            if (!advancePending) return
+            advancePending = false
+            advanceWindow()
+        }
         val windows = StepIterator<List<T>> { emitter ->
+            advanceConsumedWindow()
             while (skip > 0 && source.hasNext()) { source.next(); skip-- }
             while (buffer.size < size && source.hasNext()) buffer.add(source.next())
             if (buffer.size == size || (partialWindows && buffer.isNotEmpty())) {
@@ -375,8 +382,9 @@ private fun <T, R> Sequence<T>.windowedBuffers(
             override fun hasNext(): Boolean = windows.hasNext()
             override fun next(): R {
                 val window = windows.next()
+                if (reuseBuffer) advancePending = true
                 try { return transform(window) }
-                finally { if (reuseBuffer) advanceWindow() }
+                finally { advanceConsumedWindow() }
             }
         }
     }
