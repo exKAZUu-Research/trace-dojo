@@ -73,18 +73,14 @@ function parseModule(
   }
 ): Module {
   const source = library ? original : normalizeIdentifiers(original);
-  const { lines, limitError } = library ? { lines: [], limitError: undefined } : logicalLines(source);
-  const indentationError = library ? undefined : findIndentationError(source, lines, limitError);
+  const scanned = library ? { lines: [] } : logicalLines(source);
+  if (!library) checkPythonIndentation(source, futureFeatures, scanned);
   const prefixErrors = (text: string): SourceDiagnostic[] => syntaxErrorsOf(text, futureFeatures);
-  if (indentationError) {
-    const first = findFirstSyntaxError(source, lines, prefixErrors, indentationError);
-    throw new CompileError(first ?? [indentationError.diagnostic]);
-  }
   try {
     return parseSourceModule(source, trace, { library, namesInLocals, futureFeatures, allowsTopLevelAwait, optimize });
   } catch (error) {
     if (!library && error instanceof CompileError) {
-      const first = findFirstSyntaxError(source, lines, prefixErrors);
+      const first = findFirstSyntaxError(source, scanned.lines, prefixErrors);
       if (first) throw new CompileError(first);
     }
     // CPython parses up to thousands of nested levels, which converting and checking here recurse through.
@@ -92,6 +88,26 @@ function parseModule(
     const row = withPythonTree(source, (root) => deepestNode(root).row);
     throw new CompileError([{ row, message: deepNestingError().message }]);
   }
+}
+
+export class PythonIndentationError extends CompileError {}
+
+export function checkPythonIndentation(
+  source: string,
+  futureFeatures: readonly string[],
+  scanned = logicalLines(source)
+): void {
+  const indentationError = findIndentationError(source, scanned.lines, scanned.limitError);
+  if (!indentationError) return;
+  const first = findFirstSyntaxError(
+    source,
+    scanned.lines,
+    (text) => syntaxErrorsOf(text, futureFeatures),
+    indentationError
+  );
+  if (first) throw new CompileError(first);
+  const ErrorClass = indentationError.kind === 'IndentationError' ? PythonIndentationError : CompileError;
+  throw new ErrorClass([indentationError.diagnostic]);
 }
 
 function parseSourceModule(

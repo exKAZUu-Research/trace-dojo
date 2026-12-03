@@ -6,14 +6,13 @@ import { MappingNamespace } from './classes';
 import { method } from './define';
 import { Frame } from './frame';
 import { isIncompleteInput } from './incompleteInput';
-import { findIndentationError, logicalLines } from './indentation';
 import { builtinClassWithBase } from './modules/moduleClasses';
 import { defineProperty } from './modules/numberSupport';
 import { namespaceOf } from './namespaces';
 import { argument } from './nativeArgs';
 import { toIndex } from './numbers';
 import { callValue, getAttribute, isTruthy, lookupSpecial } from './objects';
-import { parseDynamicCode } from './parse';
+import { checkPythonIndentation, parseDynamicCode, PythonIndentationError } from './parse';
 import { localVariables, programFrames } from './reflection';
 import type { Runtime } from './runtime';
 import { currentRuntime } from './runtimeContext';
@@ -201,11 +200,11 @@ function finishTree(tree: PyValue, kind: 'parsed' | 'optimized', optimize: numbe
 
 /** The tree `ast.parse` gives, raising the SyntaxError of text the grammar rejects. */
 function parseTree(support: AstSupport, text: string, mode: Mode, filename: string): PyValue {
-  const { lines, limitError } = logicalLines(text);
-  const indentationError = findIndentationError(text, lines, limitError);
-  if (indentationError) {
-    const cls = indentationError.kind === 'SyntaxError' ? unshownSyntaxErrorClass : unshownIndentationErrorClass;
-    throw syntaxError(cls, filename, reasonOf(indentationError.diagnostic));
+  try {
+    checkPythonIndentation(text, []);
+  } catch (error) {
+    if (!(error instanceof CompileError)) throw error;
+    throw dynamicSyntaxError(error, text, mode, filename);
   }
   return support.parse(text, mode, (reason) => syntaxError(unshownSyntaxErrorClass, filename, reason));
 }
@@ -404,16 +403,6 @@ function parseSource(
   topLevelAwait: boolean,
   optimize: number
 ): Module {
-  const { lines, limitError } = logicalLines(source);
-  const indentationError = findIndentationError(source, lines, limitError);
-  if (indentationError) {
-    // In eval mode, the parser rejects a statement at its first token, before the tokenizer reads its indentation.
-    const cls =
-      indentationError.kind === 'SyntaxError' || (mode === 'eval' && STATEMENT_START.test(source))
-        ? unshownSyntaxErrorClass
-        : unshownIndentationErrorClass;
-    throw syntaxError(cls, filename, reasonOf(indentationError.diagnostic));
-  }
   try {
     return parseDynamicCode(source, features, topLevelAwait, optimize);
   } catch (error) {
@@ -422,8 +411,22 @@ function parseSource(
     // Code this grader cannot run, which CPython compiles, stops the program rather than raising SyntaxError.
     const unsupportedFeature = /^(.*?) ?は、この採点環境では使えません。$/.exec(diagnostic.message)?.[1];
     if (unsupportedFeature !== undefined) throw new UnsupportedFeatureError(unsupportedFeature);
-    throw syntaxError(unshownSyntaxErrorClass, filename, reasonOf(diagnostic));
+    throw dynamicSyntaxError(error, source, mode, filename);
   }
+}
+
+function dynamicSyntaxError(
+  error: CompileError,
+  source: string,
+  mode: Mode,
+  filename: string
+): ReturnType<typeof syntaxError> {
+  const indentation = error instanceof PythonIndentationError && !(mode === 'eval' && STATEMENT_START.test(source));
+  return syntaxError(
+    indentation ? unshownIndentationErrorClass : unshownSyntaxErrorClass,
+    filename,
+    reasonOf(error.diagnostics[0])
+  );
 }
 
 /** The start of source text whose first line, not indented, begins a statement that is not an expression. */
