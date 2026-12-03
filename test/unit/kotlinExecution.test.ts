@@ -10158,6 +10158,21 @@ test('uses ASCII word classes and boundaries in case-insensitive Kotlin regexes'
   });
 });
 
+test('keeps POSIX classes ASCII when Kotlin regexes fold Unicode case', () => {
+  const source = String.raw`fun main() {
+    val samples = listOf("K", "s", "K", "ſ", "é", "1")
+    for (pattern in listOf("\\p{Lower}", "\\p{Alpha}", "\\P{ASCII}", "[\\p{Alpha}K]", "[\\p{Alpha}&&[^K]]", "[^\\P{Alpha}]", "[[\\p{Lower}]\\p{Nd}]")) {
+        println(samples.filter { Regex(pattern, RegexOption.IGNORE_CASE).matches(it) }.joinToString(""))
+    }
+    println(Regex("(?<=[\\p{Alpha}K])!", RegexOption.IGNORE_CASE).findAll("K!K!ſ!s!").map { it.range.first }.toList())
+    println(Regex("(?i)\\p{Upper}").matches("a"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'Ks\nKs\nKſé\nKsK\ns\nKs\nKs1\n[1, 3, 7]\ntrue\n',
+  });
+});
+
 test('reports Kotlin regex syntax positions in the learner pattern even with options', () => {
   const source = `fun main() {
     for (pattern in listOf("[", "*", "(x", "a{3,2}")) {

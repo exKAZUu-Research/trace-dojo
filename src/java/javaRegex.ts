@@ -41,6 +41,11 @@ const POSIX_CLASSES: Record<string, string> = {
   Space: String.raw`[\x20\t\n\x0B\f\r]`,
 };
 
+interface ClassSet {
+  source: string;
+  withoutAsciiOnly?: string;
+}
+
 /** The `java.lang.Character` classes, such as `\p{javaLowerCase}`, as the Unicode properties that decide them. */
 const JAVA_CLASSES: Record<string, string> = {
   javaLowerCase: String.raw`\p{Lowercase}`,
@@ -247,7 +252,7 @@ class Translator {
         return this.escape();
       }
       case '[': {
-        return this.characterClass();
+        return renderClassSet(this.characterClass());
       }
       case '(': {
         return this.openGroup();
@@ -541,7 +546,7 @@ class Translator {
       }
       default: {
         if (char !== undefined && /[1-9]/.test(char)) return this.backReference();
-        return this.classEscape();
+        return renderClassSet(this.classEscape());
       }
     }
   }
@@ -550,11 +555,11 @@ class Translator {
    * Translates an escape that stands for a set or a character, valid inside a class too: a predefined or property
    * class, or a character, which a range may use as an end.
    */
-  private classEscape(inClass = false): string {
+  private classEscape(inClass = false): ClassSet {
     const char = this.pattern[this.index];
     if (char === undefined) this.fail('Unescaped trailing backslash');
     this.index++;
-    if (char === 'Q') return this.quoted(inClass);
+    if (char === 'Q') return { source: this.quoted(inClass) };
     if (char === 'p' || char === 'P') {
       this.finishLiterals();
       return this.property(char === 'P');
@@ -563,11 +568,12 @@ class Translator {
     if (predefined !== undefined) {
       this.finishLiterals();
       this.searchCodePoints ||= 'DSWHV'.includes(char);
-      return !inClass && (char === 'w' || char === 'W') ? this.asciiWordAtom(predefined) : predefined;
+      if (char !== 'w' && char !== 'W') return { source: predefined };
+      return inClass ? this.asciiClassSet(predefined, char === 'W') : { source: this.asciiWordAtom(predefined) };
     }
     const point = this.escapedCharacter(char);
     if (point === undefined) this.fail(`Illegal escape sequence \\${char}`);
-    return this.literal(point);
+    return { source: this.literal(point) };
   }
 
   private asciiWordAtom(atom: string): string {
@@ -623,16 +629,14 @@ class Translator {
     const end = this.pattern.indexOf(String.raw`\E`, this.index);
     const text = this.pattern.slice(this.index, end === -1 ? undefined : end);
     this.index = end === -1 ? this.pattern.length : end + 2;
-    return [...text]
-      .map((char) => {
-        const point = char.codePointAt(0) as number;
-        return inClass ? this.classRange(point, point, false) : this.literal(point);
-      })
-      .join('');
+    return Array.from(text, (char) => {
+      const point = char.codePointAt(0) as number;
+      return inClass ? this.classRange(point, point, false) : this.literal(point);
+    }).join('');
   }
 
   /** Translates `\p{Name}`, `\pL`, or their negations, after the `p` or `P`. */
-  private property(isNegated: boolean): string {
+  private property(isNegated: boolean): ClassSet {
     let name: string;
     if (this.pattern[this.index] === '{') {
       const end = this.pattern.indexOf('}', this.index);
@@ -645,8 +649,15 @@ class Translator {
     }
     const posix = POSIX_CLASSES[name.replace(/^Is/, '')];
     this.searchCodePoints ||= isNegated || posix === undefined;
-    const set = posix ?? JAVA_CLASSES[name] ?? `\\p{${this.unicodeProperty(name)}}`;
-    return isNegated ? `[^${set}]` : set;
+    const foldsAscii = this.current().isCaseInsensitive && (name === 'Lower' || name === 'Upper');
+    const set = foldsAscii ? '[a-zA-Z]' : (posix ?? JAVA_CLASSES[name] ?? `\\p{${this.unicodeProperty(name)}}`);
+    const source = isNegated ? `[^${set}]` : set;
+    return POSIX_CLASSES[name] ? this.asciiClassSet(source, isNegated) : { source };
+  }
+
+  private asciiClassSet(source: string, isNegated: boolean): ClassSet {
+    if (!foldsUnicodeCase(this.current())) return { source };
+    return { source, withoutAsciiOnly: isNegated ? '[^[]]' : '[]' };
   }
 
   /** The name JavaScript gives a Unicode property that Java names, as `IsLatin` for the script `Latin`. */
@@ -664,12 +675,12 @@ class Translator {
    * Translates a class after its `[`: a union of characters, ranges, escapes, and nested classes, whose operands
    * `&&` intersects, as in `[a-z&&[^aeiou]]`.
    */
-  private characterClass(): string {
+  private characterClass(): ClassSet {
     this.skipIgnoredComments();
     const isNegated = this.pattern[this.index] === '^';
     this.searchCodePoints ||= isNegated;
     if (isNegated) this.index++;
-    const operands: string[][] = [[]];
+    const operands: ClassSet[][] = [[]];
     for (;;) {
       this.skipIgnoredComments();
       const char = this.pattern[this.index];
@@ -683,34 +694,38 @@ class Translator {
         operands.push([]);
         continue;
       }
-      (operands.at(-1) as string[]).push(this.classItem());
+      (operands.at(-1) as ClassSet[]).push(this.classItem());
     }
     const unions = operands.filter((items) => items.length > 0);
     if (unions.length === 0) this.fail('Empty character class');
-    const body =
-      unions.length === 1 ? (unions[0] as string[]).join('') : unions.map((items) => `[${items.join('')}]`).join('&&');
-    return `[${isNegated ? '^' : ''}${body}]`;
+    const source = joinClassSets(unions, isNegated, ({ source: item }) => item);
+    if (!unions.some((items) => items.some(({ withoutAsciiOnly }) => withoutAsciiOnly !== undefined)))
+      return { source };
+    return {
+      source,
+      withoutAsciiOnly: joinClassSets(unions, isNegated, (item) => item.withoutAsciiOnly ?? item.source),
+    };
   }
 
   /** Translates one item of a class: a nested class, an escape, a character, or a range between two characters. */
-  private classItem(): string {
+  private classItem(): ClassSet {
     if (this.pattern[this.index] === '[') {
       this.index++;
       return this.characterClass();
     }
     const start = this.classCharacter();
-    if (typeof start === 'string') return start;
+    if (typeof start !== 'number') return start;
     this.skipIgnoredComments();
-    if (this.pattern[this.index] !== '-') return this.classRange(start, start, false);
+    if (this.pattern[this.index] !== '-') return { source: this.classRange(start, start, false) };
     this.index++;
     this.skipIgnoredComments();
     if (this.pattern[this.index] === ']' || this.rest().startsWith('&&'))
-      return this.classRange(start, start, false) + literal(0x2d);
+      return { source: this.classRange(start, start, false) + literal(0x2d) };
     // A range that the pattern ends before its end character is illegal, as `[a-` is.
     if (this.index >= this.pattern.length) this.fail('Illegal character range');
     const end = this.classCharacter();
-    if (typeof end === 'string' || end < start) this.fail('Illegal character range', this.index - 1);
-    return this.classRange(start, end, true);
+    if (typeof end !== 'number' || end < start) this.fail('Illegal character range', this.index - 1);
+    return { source: this.classRange(start, end, true) };
   }
 
   /** A range inside a class, with the other case of its ASCII letters while case is ignored for ASCII only. */
@@ -739,7 +754,7 @@ class Translator {
   }
 
   /** The character at the cursor inside a class, or the translation of an escape that stands for a set. */
-  private classCharacter(): number | string {
+  private classCharacter(): number | ClassSet {
     const point = this.pattern.codePointAt(this.index) as number;
     if (point !== 0x5c) {
       this.index += String.fromCodePoint(point).length;
@@ -754,6 +769,24 @@ class Translator {
     if (escaped === undefined) this.fail(`Illegal escape sequence \\${char}`);
     return escaped;
   }
+}
+
+function renderClassSet({ source, withoutAsciiOnly }: ClassSet): string {
+  if (withoutAsciiOnly === undefined) return source;
+  // ECMAScript folds Kelvin sign and long s to ASCII. Reinsert their fold groups with the JVM's exact membership.
+  const ascii = new RegExp(source, 'iv');
+  const unicode = new RegExp(withoutAsciiOnly, 'iv');
+  const matches =
+    ['K', 'k', 'S', 's'].filter((letter) => ascii.test(letter)).join('') +
+    ['K', 'ſ'].filter((letter) => unicode.test(letter)).join('');
+  const rest = `[${source}&&[^Kſ]]`;
+  return matches ? `(?:${rest}|(?-i:[${matches}]))` : rest;
+}
+
+function joinClassSets(unions: ClassSet[][], isNegated: boolean, render: (item: ClassSet) => string): string {
+  const parts = unions.map((items) => items.map(render).join(''));
+  const body = parts.length === 1 ? parts[0] : parts.map((part) => `[${part}]`).join('&&');
+  return `[${isNegated ? '^' : ''}${body}]`;
 }
 
 function classICaseVariants(start: number, end: number, isRange: boolean): string {
