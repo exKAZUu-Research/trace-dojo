@@ -332,6 +332,11 @@ export class FileHandle {
     this.bytePosition = append ? undefined : 0;
   }
 
+  /** An object that stands for the file the handle opens, the same for every handle of that file. */
+  get file(): object {
+    return this.node;
+  }
+
   get byteLength(): number {
     this.requireCompleteByteWrite();
     return this.files.ensureByteLength(this.node);
@@ -345,6 +350,12 @@ export class FileHandle {
     this.files.syncRawBytes(this.node);
     this.writeAt(this.position ?? this.node.content.length, text);
     if (this.position !== undefined) this.position += text.length;
+  }
+
+  /** The file's text as it is now, for a language that keeps its own position in the file. */
+  get content(): string {
+    this.node.rejectPendingByteWrite?.();
+    return this.node.content;
   }
 
   seekBytesToEnd(): void {
@@ -385,6 +396,10 @@ export class FileHandle {
   /** Writes at a position that the caller keeps instead of {@link position}, as a handle that also reads does. */
   writeAt(position: number, text: string): void {
     this.files.writeAt(this.node, position, text);
+  }
+
+  replace(text: string): void {
+    this.files.replace(this.node, text);
   }
 
   writeUtf8Chunk(bytes: Uint8Array, rejectIncomplete: () => never, position?: number): number {
@@ -614,19 +629,31 @@ export class VirtualFileSystem {
     return bytes.slice(start, end);
   }
 
-  open(path: string, mode: OpenMode, read = false): FileHandle {
+  /** @param beforeOpen Runs once the file exists and is truncated; when it throws, the file is restored as it was. */
+  open(path: string, mode: OpenMode, read = false, beforeOpen?: () => void): FileHandle {
     const { parent, name, node: existing, namesDirectory } = this.locate(path);
     if (existing && mode.create === 'exclusive') throw new FileSystemError('EEXIST', path);
     if (existing?.kind === 'directory' || name === '' || namesDirectory) throw new FileSystemError('EISDIR', path);
     if (!existing && mode.create === 'never') throw new FileSystemError('ENOENT', path);
     const node = existing ?? new FileNode();
     node.rejectPendingByteWrite?.();
+    const saved = { ...node };
     parent.children.set(name, node);
     if (mode.truncate) {
       this.storedLength -= node.storedLength;
       this.dirtyByteFiles.delete(node);
       node.content = '';
       resetByteBuffer(node);
+    }
+    try {
+      beforeOpen?.();
+    } catch (error) {
+      // An operation that cannot proceed leaves the file as it was.
+      if (existing) {
+        Object.assign(node, saved);
+        this.storedLength += mode.truncate ? node.content.length : 0;
+      } else parent.children.delete(name);
+      throw error;
     }
     return new FileHandle(this, node, mode.append, true, read);
   }
@@ -669,6 +696,16 @@ export class VirtualFileSystem {
     this.storedLength += node.isLinked ? updated.length - node.content.length : text.length + gap;
     if (this.storedLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
     node.content = updated;
+  }
+
+  replace(node: FileNode, text: string): void {
+    node.rejectPendingByteWrite?.();
+    this.budget.spend(Math.ceil((text.length + 1) / 64));
+    const length = this.storedLength + (node.isLinked ? text.length - node.content.length : text.length);
+    if (length > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    resetByteBuffer(node);
+    this.storedLength = length;
+    node.content = text;
   }
 
   setPendingByteWrite(node: FileNode, rejectPending: (() => never) | undefined): void {

@@ -8,7 +8,7 @@ import { canAccessProp, declForKey, type LazyRef, lookupProp, propNameOf } from 
 import { cachedObjectFree } from './gcRoots';
 import { parsePhp } from './parse';
 import { runProgram } from './run';
-import { type Frame, rt, Runtime } from './runtime';
+import { type Frame, rt, Runtime, SCRIPT_PATH } from './runtime';
 import { isClosure, type Key, PhpArray, PhpObject, Ref, UNDEFINED_RESULT, UNINIT, type Value } from './values';
 
 export function tracePhpProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
@@ -45,13 +45,23 @@ function variablesOf(runtime: Runtime, frame: Frame, withContext: boolean): Trac
   runtime.budget.checkClock();
   const variables: TraceVariables = { vars: {}, referenceVars: {} };
   for (const [name, ref] of frame.vars) {
-    if (name === 'GLOBALS') continue;
+    if (name === 'GLOBALS' || isUntouchedArgumentVariable(runtime, frame, name, ref.v)) continue;
     addVariable(variables, `$${dec(name)}`, ref.v, withContext);
   }
   if (!withContext) return variables;
   contextProperties(variables, frame);
   staticVariables(variables, runtime);
   return variables;
+}
+
+/**
+ * Whether a variable is `$argv` or `$argc`, which PHP defines, still holding the value PHP gave it in a main program
+ * that never names it; a program can still change it through `$GLOBALS` or a variable variable.
+ */
+function isUntouchedArgumentVariable(runtime: Runtime, frame: Frame, name: string, value: Value): boolean {
+  if (frame !== runtime.globalFrame || runtime.compiledNames(frame).has(name)) return false;
+  if (name === 'argc') return value === 1n;
+  return name === 'argv' && value instanceof PhpArray && value.size === 1 && value.get(0n) === SCRIPT_PATH;
 }
 
 function contextProperties(variables: TraceVariables, frame: Frame): void {

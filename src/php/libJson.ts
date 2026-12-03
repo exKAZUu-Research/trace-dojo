@@ -19,7 +19,7 @@ import { type CleanupException, isCleanupException, newThrowable, throwError, wi
 import { nextChar } from './htmlEntities';
 import { defineConstant, defineFunction } from './native';
 import { ExitSignal, PhpThrow, rt } from './runtime';
-import { PhpArray, type PhpClass, PhpObject, type PropDecl, Ref, UNDEFINED_RESULT, type Value } from './values';
+import { PhpArray, type PhpClass, type PhpObject, type PropDecl, Ref, UNDEFINED_RESULT, type Value } from './values';
 
 const FLAGS: [string, bigint][] = [
   ['JSON_HEX_TAG', 1n],
@@ -133,6 +133,7 @@ class JsonEncoder {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps the ordered PHP cases together; splitting them would only move the same dispatch into helpers.
+  // code-gauge-allow functionNcss -- Keeps the ordered PHP cases together; splitting them would only move the same dispatch into helpers.
   private encode(value: Value, level: number): string {
     rt().spend();
     if (value === null) return 'null';
@@ -157,13 +158,15 @@ class JsonEncoder {
         return this.encodeString(value, this.flags);
       }
     }
-    if (value instanceof PhpObject) {
-      if (value.isResource) return this.fail(8);
-      if (value.cls.kind === 'enum') return this.fail(11);
-    }
+    if (value instanceof PhpArray) return this.encodeContainer(value, level);
+    if (value.isResource) return this.fail(8);
     const serializable = rt().classes.get('jsonserializable') as PhpClass;
-    if (value instanceof PhpArray || !value.cls.isSubclassOf(serializable)) return this.encodeContainer(value, level);
-    return this.encodeSerializable(value, level);
+    if (value.cls.isSubclassOf(serializable)) return this.encodeSerializable(value, level);
+    if (value.cls.kind === 'enum') {
+      const backingValue = value.props.get('value');
+      return backingValue === undefined ? this.fail(11) : this.encode(backingValue as Value, level);
+    }
+    return this.encodeContainer(value, level);
   }
 
   private encodeSerializable(value: PhpObject, level: number): string {
@@ -217,7 +220,7 @@ class JsonEncoder {
   }
 
   private encodeFloat(value: number): string {
-    const text = formatFloatRepr(value, 'e');
+    const text = formatFloatRepr(value, 'e', false, { literalZero: true });
     if (has(this.flags, 1024n) && Number.isInteger(value) && !/[.e]/.test(text)) return `${text}.0`;
     return text;
   }
