@@ -8916,8 +8916,17 @@ test.each([
   ],
   [
     'safe calls and assignments',
-    'val b: StringBuilder? = null\n    println(b?.append(f(1)))\n    val c: StringBuilder? = StringBuilder()\n    println(c?.append(f(2)))',
-    'null\n2\nf2 \n',
+    `val b: StringBuilder? = null
+    println(b?.append(f(1)))
+    val c: StringBuilder? = StringBuilder()
+    println(c?.append(f(2)))
+    class Counter(var count: Int)
+    val absent: Counter? = null
+    absent?.count = f(3)
+    val present = if (g(4) == 4) Counter(0) else null
+    present?.count = f(5)
+    println(present?.count)`,
+    'null\n2\n5\nf2 g4 f5 \n',
   ],
 ])("runs suspend calls in %s in kotlinc's order", (_name, body, stdout) => {
   const source = `${SUSPEND_LOG}suspend fun main() {
