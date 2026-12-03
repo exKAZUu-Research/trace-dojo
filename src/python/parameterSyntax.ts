@@ -30,13 +30,15 @@ export function convertParameters(node: Node, convert: (site: ParameterSite) => 
 
 function readParameters(node: Node): { sites: ParameterSite[]; problem?: ParameterProblem } {
   const parameters = new ParameterList();
-  for (const child of namedChildren(node)) {
+  const children = namedChildren(node);
+  for (const child of children) {
     const message = parameters.add(child);
     if (message) return { sites: parameters.sites, problem: { node: child, message } };
   }
-  const problem = parameters.needsKeywordParameter()
-    ? { node, message: '* の後には、名前で渡す引数が必要です。' }
+  const bareStar = parameters.needsKeywordParameter()
+    ? children.find((child) => child.type === 'keyword_separator')
     : undefined;
+  const problem = bareStar ? { node: bareStar, message: '* の後には、名前で渡す引数が必要です。' } : undefined;
   return { sites: parameters.sites, problem };
 }
 
@@ -55,13 +57,13 @@ class ParameterList {
       const error = this.startKeywordOnly();
       if (error) return error;
     }
+    this.sites.push(parameter);
     if (parameter.kind === 'positional') {
       const hasDefault = child.childForFieldName('value') !== null;
       if (this.sawDefault && !hasDefault)
         return 'デフォルト値のない引数は、デフォルト値のある引数より前に書いてください。';
       this.sawDefault ||= hasDefault;
     }
-    this.sites.push(parameter);
     return undefined;
   }
 
