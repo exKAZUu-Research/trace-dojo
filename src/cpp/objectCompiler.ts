@@ -1,5 +1,5 @@
 import { accessAsMemberOf, isBaseAccessible, isMemberAccessible } from './access';
-import { CompilerBase } from './compilerBase';
+import { CompilerBase, hasAuto } from './compilerBase';
 import {
   bestOf,
   classLocation,
@@ -1071,6 +1071,9 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
    */
   callExpr(resolved: Resolved, args: Expr[], object: Expr | undefined, row: number, isQualified = false): Expr {
     const { fn } = resolved;
+    // A call that reaches a function while its return statements are still deducing its `auto` return type: clang++
+    // compiles some of these later (a lambda with a written return type) and rejects the rest.
+    if (hasAuto(fn.ret)) return this.unsupported(row, `戻り値の型を決めている途中の ${fn.displayName} の呼び出し`);
     if (this.noexceptProbe && !fn.isNoexcept && !fn.isDestructor) this.noexceptProbe.mayThrow = true;
     const converted = this.convertArguments(resolved, args);
     const argRuns = this.callArguments(fn, converted, row);
