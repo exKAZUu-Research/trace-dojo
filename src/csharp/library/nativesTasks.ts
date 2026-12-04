@@ -326,7 +326,6 @@ defineNatives({
       : undefined;
   },
   [`${TASK}.get_Id`]: (_call, receiver) => stateOf(receiver).id,
-  [`${TASK}.get_CurrentId`]: () => {},
   [`${TASK}.GetAwaiter`]: (call, receiver) => wrapping(call, 'System.Runtime.CompilerServices.TaskAwaiter', receiver),
   [`${TASK}.ConfigureAwait`]: (call, receiver) =>
     wrapping(call, 'System.Runtime.CompilerServices.ConfiguredTaskAwaitable', receiver),
@@ -398,6 +397,8 @@ defineNatives({
   },
   [`${TASK}.WaitAny`]: (call, _receiver, [tasks]) => {
     const states = taskStates(call, tasks as Value);
+    // .NET returns -1 for no tasks at once, rather than waiting for one of none.
+    if (states.length === 0) return -1;
     call.frame.runtime.scheduler.runUntil(() => states.some((state) => state.isDone));
     return states.findIndex((state) => state.isDone);
   },

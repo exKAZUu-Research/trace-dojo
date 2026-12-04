@@ -175,7 +175,6 @@ namespace System.Threading.Tasks {
     public bool IsCanceled { get; }
     public AggregateException? Exception { get; }
     public int Id { get; }
-    public static int? CurrentId { get; }
     public System.Runtime.CompilerServices.TaskAwaiter GetAwaiter();
     public System.Runtime.CompilerServices.ConfiguredTaskAwaitable ConfigureAwait(bool continueOnCapturedContext);
     public void Wait();
