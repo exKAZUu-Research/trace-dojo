@@ -72,17 +72,13 @@ export abstract class ConversionBinder extends LookupBinder {
   /** The type that a target-typed expression has on its own, if any, such as a lambda's natural delegate type. */
   protected abstract naturalTypeOf(expression: Extract<BoundExpression, { kind: 'unbound' }>): Type | undefined;
 
-  /** The interpolated strings bound as strings, which convert to FormattableString, IFormattable, and handler types. */
+  /** The interpolated strings bound as strings, which convert to FormattableString and IFormattable. */
   protected readonly interpolations = new WeakMap<BoundExpression, InterpolationSource>();
 
-  /**
-   * Binds the interpolated string conversion of an interpolated string to a type that `interpolationTargetOf` names,
-   * whose handler constructor also takes the values of the call's other arguments that its parameter names.
-   */
+  /** Binds the interpolated string conversion of an interpolated string to a type that `interpolationTargetOf` names. */
   protected abstract bindInterpolationConversion(
     source: InterpolationSource,
     target: NamedType,
-    handlerArguments: BoundExpression[],
     row: number
   ): BoundExpression;
 
@@ -445,7 +441,7 @@ export abstract class ConversionBinder extends LookupBinder {
       );
     }
     const interpolation = this.interpolationConvertingTo(expression, target);
-    if (interpolation) return this.bindInterpolationConversion(interpolation, target as NamedType, [], row);
+    if (interpolation) return this.bindInterpolationConversion(interpolation, target as NamedType, row);
     const implicit = this.standardImplicitOf(expression, target);
     const standard = implicit ?? (mode === 'explicit' ? this.conversions.explicit(expression.type, target) : undefined);
     if (!standard) {

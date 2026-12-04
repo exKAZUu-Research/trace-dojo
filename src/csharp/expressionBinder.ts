@@ -16,13 +16,7 @@ import type { BindContext, ConversionMode } from './convertBinder';
 import { CsDecimal } from './decimal';
 import { isDelegateType } from './declarations';
 import { deconstructExtensions, missingDeconstruct } from './deconstructionErrors';
-import {
-  bindFormattable,
-  bindHandler,
-  type InterpolationParts,
-  type InterpolationSource,
-  interpolationTargetOf,
-} from './interpolatedConversions';
+import { bindFormattable, type InterpolationParts, type InterpolationSource } from './interpolatedConversions';
 import { LambdaBinder, typeIdentityKey } from './lambdaBinder';
 import type { MethodCandidate } from './lookup';
 import { type BindResult, isNonValue, type NonValue } from './memberBinder';
@@ -695,15 +689,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return bound;
   }
 
-  protected bindInterpolationConversion(
-    source: InterpolationSource,
-    target: NamedType,
-    handlerArguments: BoundExpression[],
-    row: number
-  ): BoundExpression {
-    return interpolationTargetOf(target) === 'handler'
-      ? bindHandler(this, source, target, handlerArguments, row)
-      : bindFormattable(this, source, target, row);
+  protected bindInterpolationConversion(source: InterpolationSource, target: NamedType, row: number): BoundExpression {
+    return bindFormattable(this, source, target, row);
   }
 
   private isCharSpan(type: Type): boolean {

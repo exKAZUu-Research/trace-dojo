@@ -149,6 +149,8 @@ export function compileProgram(unit: CompilationUnit, options: CompileOptions = 
 }
 
 export class Compiler extends AttributeBinder {
+  /** The program's defined preprocessing symbols, which the library's `[Conditional]` methods test. */
+  private definedSymbols: ReadonlySet<string> = new Set();
   /** The rows whose `// atomic` annotations a declaration claimed. */
   private readonly claimedAtomicRows = new Set<number>();
   private readonly constantsInProgress = new Set<FieldSymbol>();
@@ -179,7 +181,6 @@ export class Compiler extends AttributeBinder {
     });
     this.definedSymbols = new Set(unit.options?.symbols);
     this.bindPendingAttributes();
-    this.removeConditionalCalls(declared);
     return program;
   }
 
@@ -527,14 +528,6 @@ export class Compiler extends AttributeBinder {
     };
     this.importInto(context, [], unit.usings);
     return context;
-  }
-
-  /** Removes the calls of `[Conditional]` methods none of whose symbols the program defines (C# spec §23.5.3). */
-  private removeConditionalCalls(declared: DeclaredType[]): void {
-    for (const { symbol } of declared)
-      for (const method of symbol.methods)
-        if (method.conditionalSymbols && method.returnType.kind === 'void')
-          method.callsAreRemoved = !method.conditionalSymbols.some((name) => this.definedSymbols.has(name));
   }
 
   // ---- Top-level statements ----

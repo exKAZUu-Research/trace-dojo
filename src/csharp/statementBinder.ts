@@ -3009,13 +3009,8 @@ export abstract class StatementBinder extends PatternBinder {
     // A local function's attributes bind with its declaration, before the calls that their meaning changes.
     this.collectAttributes(declaration.attributes, 'method', method, typeContext, { method, return: undefined });
     this.bindPendingAttributes();
-    if (method.conditionalSymbols && method.returnType.kind === 'void')
-      method.callsAreRemoved = !method.conditionalSymbols.some((name) => this.definedSymbols.has(name));
     return method;
   }
-
-  /** The program's defined preprocessing symbols, which the compiler provides. */
-  abstract definedSymbols: ReadonlySet<string>;
 
   protected abstract typeParameterClass(): typeof TypeParameterSymbol;
 

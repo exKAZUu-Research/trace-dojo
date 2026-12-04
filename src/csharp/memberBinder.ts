@@ -32,7 +32,7 @@ import {
   isRestrictedType,
   isValueType,
   LocalSymbol,
-  MethodSymbol,
+  type MethodSymbol,
   type NamedType,
   namedType,
   nullableUnderlying,
@@ -43,7 +43,7 @@ import {
   substitutionOf,
   type Type,
   type TypeParameterSymbol,
-  TypeSymbol,
+  type TypeSymbol,
 } from './types';
 import { isKnownLibraryMember } from './unavailable';
 
@@ -328,7 +328,6 @@ export abstract class MemberBinder extends CallBinder {
         : undefined;
     if (imported?.kind === 'methodGroup' || (imported && !symbol)) return imported;
     if (symbol) {
-      this.checkObsolete(symbol, position);
       return { kind: 'typeRef', type: this.construct(position, symbol, resolvedTypeArgs ?? []), row: position.row };
     }
     const namespaces = this.namespacesAt([name]);
@@ -668,18 +667,6 @@ export abstract class MemberBinder extends CallBinder {
     }
   }
 
-  /** Reports a use of a member or type that `[Obsolete(message, true)]` makes an error (CS0619). */
-  protected checkObsolete(member: MethodSymbol | FieldSymbol | PropertySymbol | TypeSymbol, position: Position): void {
-    if (member.obsoleteError === undefined) return;
-    const name =
-      member instanceof MethodSymbol
-        ? displayMethod(member)
-        : member instanceof TypeSymbol
-          ? displayTypeSymbol(member)
-          : `${displayTypeSymbol(member.owner)}.${member.name}`;
-    this.error(position, 'CS0619', `'${name}' は旧形式です ('${member.obsoleteError}')`);
-  }
-
   /** A field or property of a receiver, or a static one when the receiver is undefined. */
   protected memberAccessOn(
     receiver: BoundExpression | undefined,
@@ -688,7 +675,6 @@ export abstract class MemberBinder extends CallBinder {
     context: BindContext
   ): BoundExpression {
     const substitution = substitutionOf(found.owner);
-    this.checkObsolete(found.kind === 'field' ? found.field : found.property, position);
     if (found.kind === 'field') {
       const { field } = found;
       const type = substitute(field.type, substitution);
@@ -778,7 +764,6 @@ export abstract class MemberBinder extends CallBinder {
       for (const namespace of target.namespaces) {
         const type = namespace.findType(node.name, arity);
         if (!type) continue;
-        this.checkObsolete(type, position);
         return { kind: 'typeRef', type: this.construct(position, type, typeArgs ?? []), row: node.row };
       }
       const path = [...target.path, node.name];
@@ -1284,7 +1269,7 @@ export abstract class MemberBinder extends CallBinder {
     );
   }
 
-  /** The overload a delegate type selects of a method group, reporting none (CS0123) or an obsolete one (CS0619). */
+  /** The overload a delegate type selects of a method group, reporting none (CS0123). */
   private chosenDelegateOverload(
     group: Extract<NonValue, { kind: 'methodGroup' }>,
     invoke: { parameterTypes: Type[]; refKinds: ('ref' | 'out' | 'in' | undefined)[] },
@@ -1294,8 +1279,7 @@ export abstract class MemberBinder extends CallBinder {
   ): ResolvedCall | undefined {
     const resolved = this.resolveDelegateOverload(group, invoke, row);
     if (!report) return resolved;
-    if (resolved) this.checkObsolete(resolved.candidate.method, { row, column: 0 });
-    else
+    if (!resolved)
       this.error(
         row,
         'CS0123',
@@ -1728,7 +1712,6 @@ export abstract class MemberBinder extends CallBinder {
     // `base.M()` calls the implementation that the base class has, which may override the method found by name.
     const method =
       group.isBaseAccess && group.receiver ? this.implementationIn(group.receiver.type, declared) : declared;
-    this.checkObsolete(method, node);
     const substitution = this.callSubstitution(resolved.candidate, resolved.typeArgs);
     const returnType = this.covariantReturn(group, method, substitution) ?? substitute(method.returnType, substitution);
     const constrained = group.constrainedType ? { constrainedType: group.constrainedType } : {};
@@ -1772,33 +1755,6 @@ export abstract class MemberBinder extends CallBinder {
       !this.wellKnown.nullable.methods.some((override) => override.isOverride && override.name === method.name)
     ) {
       receiver = this.convert(receiver, this.objectType, node);
-    }
-    // A handler's constructor that takes the receiver reads it from the local that the receiver is first kept in, which
-    // outlives the sequence that stores it.
-    const { handlerReceiver } = resolved.args as { handlerReceiver?: LocalSymbol };
-    if (receiver && handlerReceiver) {
-      const local: BoundExpression = {
-        kind: 'local',
-        local: handlerReceiver,
-        type: handlerReceiver.type,
-        row: node.row,
-      };
-      receiver = {
-        kind: 'sequence',
-        locals: [],
-        sideEffects: [
-          {
-            kind: 'assign',
-            target: local as BoundLValue,
-            value: this.convert(receiver, handlerReceiver.type, node),
-            type: handlerReceiver.type,
-            row: node.row,
-          },
-        ],
-        value: local,
-        type: handlerReceiver.type,
-        row: node.row,
-      };
     }
     if (receiver && isRefLikeType(receiver.type) && method.owner.kind === 'class')
       this.reportInheritedOnRefStruct(receiver.type, method, node);
@@ -2092,7 +2048,6 @@ export abstract class MemberBinder extends CallBinder {
     if (!constructor.native && symbol.isLibrary && !constructor.declaration && !(symbol.kind === 'struct'))
       this.unsupported(node, `${displayTypeSymbol(symbol)} のコンストラクター`);
     if (!constructor.setsRequiredMembers) this.checkRequiredMembers(type, initializer, node);
-    this.checkObsolete(constructor, node);
     return {
       kind: 'new',
       constructor,

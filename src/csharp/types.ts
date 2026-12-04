@@ -128,11 +128,6 @@ export interface ParameterSymbol {
   /** What a `[Caller...]` attribute makes an omitted argument receive. */
   callerInfo?: CallerInfo;
   isScoped?: boolean;
-  /**
-   * The parameters whose arguments an interpolated string handler's constructor also takes, by an
-   * `[InterpolatedStringHandlerArgument]` attribute: their names, or `""` for the receiver.
-   */
-  handlerArguments?: string[];
   /** Whether `[EnumeratorCancellation]` makes an async iterator's parameter receive `GetAsyncEnumerator`'s token. */
   isEnumeratorCancellation?: boolean;
   position?: Position;
@@ -169,8 +164,6 @@ export class MethodSymbol {
   isSealed = false;
   isNew = false;
   isExtension = false;
-  /** The `[OverloadResolutionPriority]` that ranks the method above the others its type declares. */
-  overloadPriority = 0;
   isExtern = false;
   access: Accessibility = 'private';
   /** The method this one overrides, which virtual calls of it reach this one through. */
@@ -200,13 +193,8 @@ export class MethodSymbol {
   row = 0;
   /** For an operator, its token (`+`, `==`). */
   operatorToken: string | undefined;
-  /**
-   * Whether C# removes the method's calls, arguments and all: a partial method without an implementation, or a
-   * `[Conditional]` method whose symbols the program does not define.
-   */
+  /** Whether C# removes the method's calls, arguments and all, as of a partial method without an implementation. */
   callsAreRemoved = false;
-  /** The symbols of the method's `[Conditional]` attributes. */
-  conditionalSymbols: string[] | undefined;
   /** Whether the method is `async`, and for one, what its return type wraps: the type its `return` statements give. */
   isAsync = false;
   /** For the getter of an extension block's property, the property's name, which `x.P` finds it by. */
@@ -229,10 +217,6 @@ export class MethodSymbol {
   async: AsyncShape | undefined;
   /** For an iterator (a body with `yield`), the type of its values and whether it returns an enumerable. */
   iterator: { elementType: Type; isEnumerable: boolean } | undefined;
-  /** Whether `[ModuleInitializer]` runs the method before the entry point. */
-  isModuleInitializer = false;
-  /** The message of an `[Obsolete(message, true)]` attribute, which makes every use an error (CS0619). */
-  obsoleteError: string | undefined;
   /** For an explicit interface implementation (`void IShape.Draw()`), the interface it implements a member of. */
   explicitInterface: NamedType | undefined;
   /** Whether the method is an event's `add` or `remove` accessor, which no name finds. */
@@ -272,7 +256,6 @@ export class FieldSymbol {
   isPrimaryParameter = false;
   /** Whether the field is `required`, which every object creation's initializer must set. */
   isRequired = false;
-  obsoleteError: string | undefined;
   /** For an event with `add` and `remove` accessors, which it uses in place of a delegate field. */
   eventAccessors: { add: MethodSymbol; remove: MethodSymbol } | undefined;
   /**
@@ -318,11 +301,8 @@ export class PropertySymbol {
   isAbstract = false;
   isOverride = false;
   overridden: PropertySymbol | undefined;
-  /** The `[OverloadResolutionPriority]` that ranks an indexer above the others its type declares. */
-  overloadPriority = 0;
   /** Whether the property is `required`, which every object creation's initializer must set. */
   isRequired = false;
-  obsoleteError: string | undefined;
   /** For an explicit interface implementation (`int IShape.Area { get; }`), the interface. */
   explicitInterface: NamedType | undefined;
   row = 0;
@@ -449,9 +429,6 @@ export class TypeSymbol {
   anonymousDisplay: string | undefined;
   /** Whether an enum has `[Flags]`, which prints a combination of members by their names. */
   isFlags = false;
-  /** Whether the type has `[InterpolatedStringHandler]`, which an interpolated string converts to. */
-  isInterpolatedStringHandler = false;
-  obsoleteError: string | undefined;
   /** For an attribute class, the declarations its `[AttributeUsage]` allows it on, as AttributeTargets bits. */
   attributeUsage: { validOn: number; allowMultiple: boolean } | undefined;
   row = 0;

@@ -2,7 +2,6 @@
 import type { BoundArgument, BoundArguments, BoundExpression, BoundLValue } from './bound';
 import type { ConversionKind } from './conversions';
 import { displayExtensionBlock, displayExtensionMember, displayMethodIn } from './declarations';
-import { convertHandlerArguments, interpolationTargetOf, type PendingHandlerArgument } from './interpolatedConversions';
 import { liftedCandidates, liftKindOf } from './liftedOperators';
 import type { MethodCandidate } from './lookup';
 import { OperatorBinder } from './operatorBinder';
@@ -163,12 +162,11 @@ export abstract class CallBinder extends OperatorBinder {
       this.reportInapplicable(candidates, args, explicitTypeArgs, row, description);
       return undefined;
     }
-    const ranked = withHighestPriority(applicable);
     // A base type's candidates drop out once one declared in a more derived class or interface applies (C# spec
     // §12.6.4.1), whichever converts better.
-    const mostDerived = ranked.filter(
+    const mostDerived = applicable.filter(
       (candidate) =>
-        !ranked.some(
+        !applicable.some(
           (other) =>
             other !== candidate && this.isMoreDerived(other.candidate.owner.symbol, candidate.candidate.owner.symbol)
         )
@@ -495,7 +493,6 @@ export abstract class CallBinder extends OperatorBinder {
     if (arg.isReceiver && refKind === 'ref') return isVariableOfType(arg, type);
     // A `ref` argument may stand for an `in` or `ref readonly` parameter (C# 12), which Roslyn only warns of for `in`.
     if (refKind === 'in' && arg.refKind === 'ref') return isVariableOfType(arg, type);
-    if (this.isHandlerForRef(arg, refKind, type)) return true;
     if (refKind === 'ref' || refKind === 'out')
       return arg.refKind === refKind && (arg.isOutVar || isVariableOfType(arg, type));
     if (arg.refKind === 'ref' || arg.refKind === 'out') return false;
@@ -882,7 +879,7 @@ export abstract class CallBinder extends OperatorBinder {
       if (expression.node.kind === 'collection') return this.compareCollectionConversions(expression, a, b);
       return this.compareLambdaConversions(expression, a, b) ?? this.betterTarget(a, b);
     }
-    return compareHandlerConversions(expression, a, b) ?? compareExactConversions(arg, a, b) ?? this.betterTarget(a, b);
+    return compareExactConversions(arg, a, b) ?? this.betterTarget(a, b);
   }
 
   /**
@@ -1115,23 +1112,13 @@ export abstract class CallBinder extends OperatorBinder {
     const result: (BoundArgument | undefined)[] = Array.from({ length: method.parameters.length });
     const paramsElements: BoundExpression[] = [];
     const paramsArguments: BoundExpression[] = [];
-    const handlers: PendingHandlerArgument[] = [];
     for (const [index, arg] of args.entries()) {
       const parameterIndex = applicable.parameterOf[index];
       const parameter = method.parameters[parameterIndex];
       const type = applicable.argumentTypes[index];
-      if (
-        (parameter.refKind === 'ref' || parameter.refKind === 'out') &&
-        !this.isHandlerForRef(arg, parameter.refKind, type)
-      ) {
+      if (parameter.refKind === 'ref' || parameter.refKind === 'out') {
         const target = this.refArgumentTarget(arg, type, row);
         result[parameterIndex] = { kind: 'refArgument', target, refKind: parameter.refKind, type, row: arg.row };
-        continue;
-      }
-      const handler = this.pendingHandlerArgument(arg, parameter, parameterIndex, type);
-      if (handler) {
-        handlers.push(handler);
-        result[parameterIndex] = { kind: 'default', type, row: arg.row };
         continue;
       }
       const isParamsElement = applicable.isExpanded && parameterIndex === method.parameters.length - 1;
@@ -1147,7 +1134,7 @@ export abstract class CallBinder extends OperatorBinder {
     for (const [index, parameter] of method.parameters.entries()) {
       result[index] ??= this.omittedArgument(method, parameter, substitution, args, applicable.parameterOf, row);
     }
-    return this.withHandlerArguments(handlers, applicable, result, row);
+    return withSourceOrder(result as BoundArgument[], applicable.parameterOf);
   }
 
   /** The `params` collection of the arguments of the expanded form, created as a collection expression of them is. */
@@ -1170,48 +1157,6 @@ export abstract class CallBinder extends OperatorBinder {
       row,
     };
     return collection.kind === 'span' ? this.convert(created, collection.type, row) : created;
-  }
-
-  /**
-   * Converts the deferred handler arguments once the others are, ordering the arguments as the source evaluates them,
-   * with the local that a handler takes the receiver from, if any, which the call then keeps the receiver in.
-   */
-  private withHandlerArguments(
-    handlers: PendingHandlerArgument[],
-    applicable: Applicable,
-    result: (BoundArgument | undefined)[],
-    row: number
-  ): BoundArguments {
-    const handlerReceiver = convertHandlerArguments(
-      handlers,
-      applicable.candidate.method,
-      applicable.candidate.owner,
-      result,
-      applicable.parameterOf,
-      {
-        convert: (source, target, values) => this.bindInterpolationConversion(source, target, values, row),
-        reportLater: (argumentRow, argument, handler) =>
-          this.error(
-            argumentRow,
-            'CS8950',
-            `パラメーター '${argument}' は、パラメーター '${handler}' で補間された文字列ハンドラーの変換への引数ですが、対応する引数は、補間された文字列式の後に指定されています。引数を並べ替えて、'${argument}' を '${handler}' の前に移動します。`
-          ),
-      }
-    );
-    const finished = withSourceOrder(result as BoundArgument[], applicable.parameterOf);
-    return handlerReceiver ? Object.assign(finished, { handlerReceiver }) : finished;
-  }
-
-  /** An interpolated string argument of a handler parameter whose constructor takes other arguments of the call. */
-  private pendingHandlerArgument(
-    arg: ArgumentInfo,
-    parameter: ParameterSymbol,
-    parameterIndex: number,
-    type: Type
-  ): PendingHandlerArgument | undefined {
-    if (!parameter.handlerArguments || interpolationTargetOf(type) !== 'handler') return undefined;
-    const source = this.interpolationConvertingTo(arg.expression, type);
-    return source && { parameter, parameterIndex, source, type: type as NamedType };
   }
 
   /** The value of an omitted optional argument, or the source text of another argument that it names. */
@@ -1639,19 +1584,6 @@ export abstract class CallBinder extends OperatorBinder {
     return true;
   }
 
-  /**
-   * Whether an interpolated string goes without `ref` to a `ref` parameter of a handler type, which C# allows: the
-   * handler it creates is the variable the method gets.
-   */
-  private isHandlerForRef(arg: ArgumentInfo, refKind: string | undefined, type: Type): boolean {
-    return (
-      refKind === 'ref' &&
-      arg.refKind === undefined &&
-      interpolationTargetOf(type) === 'handler' &&
-      this.interpolationConvertingTo(arg.expression, type) !== undefined
-    );
-  }
-
   /** Reports an argument passed with `ref` or `out` unlike its parameter, telling whether it did. */
   private reportRefKindMismatch(
     arg: ArgumentInfo,
@@ -1661,7 +1593,6 @@ export abstract class CallBinder extends OperatorBinder {
     if (
       arg.isReceiver ||
       parameter.refKind === arg.refKind ||
-      this.isHandlerForRef(arg, parameter.refKind, parameter.type) ||
       (parameter.refKind === 'in' && arg.refKind === 'ref') ||
       (parameter.refKind !== 'ref' && parameter.refKind !== 'out' && arg.refKind !== 'ref' && arg.refKind !== 'out')
     )
@@ -1793,36 +1724,6 @@ function constraintOwner(method: MethodSymbol, typeParameterIndex: number): stri
     : displayMethod(method);
 }
 
-/**
- * The applicable candidates without those that another candidate of the same declaring type outranks by its
- * `[OverloadResolutionPriority]`, as Roslyn removes them before it compares conversions.
- */
-function withHighestPriority(applicable: Applicable[]): Applicable[] {
-  const highest = new Map<TypeSymbol, number>();
-  for (const { candidate } of applicable) {
-    const original = originalDefinition(candidate.method);
-    highest.set(original.owner, Math.max(highest.get(original.owner) ?? -Infinity, overloadPriorityOf(original)));
-  }
-  return applicable.filter(({ candidate }) => {
-    const original = originalDefinition(candidate.method);
-    return overloadPriorityOf(original) === highest.get(original.owner);
-  });
-}
-
-/** The method an override overrides at the root, whose declaration gives its priority and its declaring type. */
-function originalDefinition(method: MethodSymbol): MethodSymbol {
-  let original = method;
-  while (original.overridden) original = original.overridden;
-  return original;
-}
-
-function overloadPriorityOf(method: MethodSymbol): number {
-  if (!method.property) return method.overloadPriority;
-  let property = method.property;
-  while (property.overridden) property = property.overridden;
-  return property.overloadPriority;
-}
-
 /** The element type of a span, which a collection expression creates over an array of its elements. */
 function collectionExpressionElement(type: Type): Type | undefined {
   if (type.kind !== 'named') return undefined;
@@ -1865,14 +1766,6 @@ function invalidArgumentsMessage(candidate: MethodCandidate, description: CallDe
 /** Whether a variable argument has exactly a by-reference parameter's type, as passing it by reference needs. */
 function isVariableOfType(arg: ArgumentInfo, type: Type): boolean {
   return sameType(arg.expression.type, type) || arg.expression.type.kind === 'error';
-}
-
-/** A handler conversion is better than any other for an interpolated string that is not constant (C# 10). */
-function compareHandlerConversions(expression: BoundExpression, a: Type, b: Type): number | undefined {
-  if (expression.kind !== 'interpolated') return undefined;
-  const aIsHandler = interpolationTargetOf(a) === 'handler';
-  if (aIsHandler === (interpolationTargetOf(b) === 'handler')) return undefined;
-  return aIsHandler ? 1 : -1;
 }
 
 /** A conversion to the argument's own type is better than one to another type. */

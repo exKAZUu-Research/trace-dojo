@@ -6,7 +6,6 @@ import type { BindContext } from './convertBinder';
 import { FunctionScope, LocalScope } from './scopes';
 import { StatementBinder } from './statementBinder';
 import {
-  displayMethod,
   displayType,
   type FieldSymbol,
   MethodSymbol,
@@ -14,7 +13,7 @@ import {
   type ParameterSymbol,
   type PropertySymbol,
   type Type,
-  TypeParameterSymbol,
+  type TypeParameterSymbol,
   TypeSymbol,
   VOID_TYPE,
 } from './types';
@@ -108,9 +107,6 @@ interface BoundAttribute {
  * apply to; and gives the attributes the language and the library define their meaning.
  */
 export abstract class AttributeBinder extends StatementBinder {
-  /** The program's defined preprocessing symbols, which `[Conditional]` methods need for their calls to stay. */
-  definedSymbols: ReadonlySet<string> = new Set();
-
   /** How many of the pending attributes are bound, which those of local functions and lambdas follow later. */
   private boundAttributeCount = 0;
 
@@ -292,39 +288,24 @@ export abstract class AttributeBinder extends StatementBinder {
         return;
       }
       case 'System.ObsoleteAttribute': {
-        if (args[1] === true && owner && !(owner instanceof TypeParameterSymbol) && !('refKind' in owner))
-          owner.obsoleteError = (args[0] as string | undefined) ?? '';
+        // Its warnings print nothing, as no warning does; its error form is unavailable.
+        if (args[1] === true) this.unsupported(attribute.node, 'Obsolete 属性のエラー指定');
         return;
       }
-      case 'System.Diagnostics.ConditionalAttribute': {
-        if (owner instanceof MethodSymbol && this.isConditionalTarget(owner, attribute))
-          owner.conditionalSymbols = [...(owner.conditionalSymbols ?? []), String(args[0])];
-        return;
+      case 'System.Diagnostics.ConditionalAttribute':
+      case 'System.Runtime.CompilerServices.InterpolatedStringHandlerAttribute':
+      case 'System.Runtime.CompilerServices.InterpolatedStringHandlerArgumentAttribute':
+      case 'System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute':
+      case 'System.Runtime.CompilerServices.ModuleInitializerAttribute':
+      case 'System.Runtime.CompilerServices.CollectionBuilderAttribute': {
+        this.unsupported(attribute.node, `${type.symbol.name.replace(/Attribute$/, '')} 属性`);
       }
       case 'System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute': {
         if (owner instanceof MethodSymbol) owner.setsRequiredMembers = true;
         return;
       }
-      case 'System.Runtime.CompilerServices.InterpolatedStringHandlerAttribute': {
-        if (owner instanceof TypeSymbol) owner.isInterpolatedStringHandler = true;
-        return;
-      }
-      case 'System.Runtime.CompilerServices.InterpolatedStringHandlerArgumentAttribute': {
-        if (owner && 'refKind' in owner && pending.target === 'parameter')
-          owner.handlerArguments = (Array.isArray(args[0]) ? args[0] : [args[0]]).map(String);
-        return;
-      }
-      case 'System.Runtime.CompilerServices.EnumeratorCancellationAttribute':
-      case 'System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute': {
-        this.applyCompilerServicesUsage(attribute, owner, pending);
-        return;
-      }
-      case 'System.Runtime.CompilerServices.CollectionBuilderAttribute': {
-        this.unsupported(attribute.node, 'CollectionBuilder 属性');
-      }
-      case 'System.Runtime.CompilerServices.ModuleInitializerAttribute': {
-        if (owner instanceof MethodSymbol && this.isModuleInitializer(owner, attribute))
-          owner.isModuleInitializer = true;
+      case 'System.Runtime.CompilerServices.EnumeratorCancellationAttribute': {
+        if (owner && 'refKind' in owner && pending.target === 'parameter') owner.isEnumeratorCancellation = true;
         return;
       }
       case 'System.Runtime.CompilerServices.CallerMemberNameAttribute':
@@ -342,92 +323,6 @@ export abstract class AttributeBinder extends StatementBinder {
         return;
       }
     }
-  }
-
-  /** Whether `[ModuleInitializer]` may mark a method: an accessible static parameterless void one, not generic. */
-  private isModuleInitializer(method: MethodSymbol, attribute: BoundAttribute): boolean {
-    const name = method.name;
-    let accessible = isAccessible(method.access);
-    for (let owner: TypeSymbol | undefined = method.owner; owner; owner = owner.containing)
-      accessible &&= isAccessible(owner.access);
-    if (!accessible) {
-      this.error(
-        attribute.node,
-        'CS8814',
-        `モジュール初期化子メソッド '${name}' はモジュール レベルでアクセス可能である必要があります`
-      );
-      return false;
-    }
-    if (!method.isStatic || method.isVirtual || method.parameters.length > 0 || method.returnType.kind !== 'void') {
-      this.error(
-        attribute.node,
-        'CS8815',
-        `モジュール初期化子メソッド '${name}' は、static でなければならず、仮想であってはならず、パラメーターを持ってはならず、'void' を返す必要があります`
-      );
-      return false;
-    }
-    if (method.typeParameters.length > 0 || method.owner.allTypeParameters.length > 0) {
-      this.error(
-        attribute.node,
-        'CS8816',
-        `モジュール初期化子メソッド '${name}' をジェネリックにすることはできず、ジェネリック型に含めることはできません`
-      );
-      return false;
-    }
-    return true;
-  }
-
-  /**
-   * Whether `[Conditional]` may mark a method: with a symbol that is an identifier, of a class or struct, not an
-   * explicit implementation, constructor, or operator, without `out` parameters, not an override, and returning void.
-   */
-  private isConditionalTarget(method: MethodSymbol, attribute: BoundAttribute): boolean {
-    if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(String(attribute.args[0] ?? ''))) {
-      this.error(attribute.node, 'CS0633', "属性 'Conditional' に対する引数は、有効な識別子である必要があります");
-      return false;
-    }
-    if (method.owner.kind === 'interface') {
-      this.error(attribute.node, 'CS0582', 'インターフェイス メンバーに対して、条件付き属性は使用できません');
-      return false;
-    }
-    if (method.explicitInterface || method.kind === 'constructor' || method.kind === 'operator') {
-      // Roslyn names an explicit implementation with its interface, as `C.I.M()`.
-      const face = method.explicitInterface;
-      const shown = face
-        ? displayMethod(method).replace(`.${method.name}(`, `.${displayType(face)}.${method.name}(`)
-        : displayMethod(method);
-      this.error(
-        attribute.node,
-        'CS0577',
-        `条件付き属性は、コンストラクター、デストラクター、演算子、ラムダ式、明示的インターフェイスのいずれかの実装であるため、'${shown}' では無効です`
-      );
-      return false;
-    }
-    if (method.parameters.some((parameter) => parameter.refKind === 'out')) {
-      this.error(
-        attribute.node,
-        'CS0685',
-        `条件付きメンバー '${displayMethod(method)}' には out パラメーターを指定できません`
-      );
-      return false;
-    }
-    if (method.isOverride) {
-      this.error(
-        attribute.node,
-        'CS0243',
-        `条件付き属性はオーバーライド メソッドであるため、 '${displayMethod(method)}' では無効です`
-      );
-      return false;
-    }
-    if (method.returnType.kind !== 'void') {
-      this.error(
-        attribute.node,
-        'CS0578',
-        `戻り値の型が void でないため、条件付き属性は '${displayMethod(method)}' では無効です`
-      );
-      return false;
-    }
-    return true;
   }
 
   /** Whether a caller-info attribute may mark a parameter: an optional one that its value converts to. */
@@ -448,61 +343,6 @@ export abstract class AttributeBinder extends StatementBinder {
       return false;
     }
     return true;
-  }
-
-  /**
-   * The attributes that change how the compiler binds what uses the declaration: the token an async iterator takes,
-   * and the overload a call chooses.
-   */
-  private applyCompilerServicesUsage(
-    attribute: BoundAttribute,
-    owner: AttributeOwner | undefined,
-    pending: PendingAttributes
-  ): void {
-    const { type, args } = attribute;
-    switch (type.symbol.name) {
-      case 'EnumeratorCancellationAttribute': {
-        if (owner && 'refKind' in owner && pending.target === 'parameter') owner.isEnumeratorCancellation = true;
-        return;
-      }
-      case 'OverloadResolutionPriorityAttribute': {
-        if (owner instanceof MethodSymbol || (owner && 'getter' in owner))
-          this.applyOverloadPriority(attribute, owner, Number(args[0] ?? 0));
-      }
-    }
-  }
-
-  /**
-   * Ranks a method or indexer among its type's overloads, which an override takes from the member it overrides
-   * (CS9261) and which members that overload resolution does not choose among cannot have (CS9262).
-   */
-  private applyOverloadPriority(
-    attribute: BoundAttribute,
-    owner: MethodSymbol | PropertySymbol,
-    priority: number
-  ): void {
-    const name = attribute.node.name;
-    if (owner.isOverride) {
-      this.error(
-        name,
-        'CS9261',
-        "オーバーライドするメンバーに 'OverloadResolutionPriorityAttribute' を使用することはできません。"
-      );
-      return;
-    }
-    // Roslyn ranks user-defined operators, but not conversions, which no call names.
-    const isUnranked =
-      owner.explicitInterface !== undefined ||
-      (owner instanceof MethodSymbol &&
-        (owner.kind === 'getter' ||
-          owner.kind === 'setter' ||
-          owner.name === 'op_Implicit' ||
-          owner.name === 'op_Explicit'));
-    if (isUnranked) {
-      this.error(name, 'CS9262', "このメンバーでは 'OverloadResolutionPriorityAttribute' を使用できません。");
-      return;
-    }
-    owner.overloadPriority = priority;
   }
 
   /** Reports attributes on declarations their `[AttributeUsage]` does not allow (CS0592), or repeated (CS0579). */
@@ -563,11 +403,6 @@ function displayTypeNode(node: TypeNode): string {
       return '';
     }
   }
-}
-
-/** Whether a member is accessible across the module, as a module initializer and the types around it must be. */
-function isAccessible(access: string): boolean {
-  return access === 'public' || access.includes('internal');
 }
 
 /** Roslyn's codes for a caller-info attribute on a parameter its value does not convert to, and on a required one. */
