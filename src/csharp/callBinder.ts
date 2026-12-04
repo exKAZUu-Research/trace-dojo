@@ -128,6 +128,14 @@ export abstract class CallBinder extends OperatorBinder {
     row: number
   ): BoundExpression;
 
+  /**
+   * Whether any candidate can take the arguments, a `dynamic` one converting to any parameter, as Roslyn checks a call
+   * it binds at run time before it compiles it (C# spec §12.6.5).
+   */
+  protected hasApplicable(candidates: MethodCandidate[], args: ArgumentInfo[], typeArgs: Type[] | undefined): boolean {
+    return candidates.some((candidate) => this.applicability(candidate, args, typeArgs) !== undefined);
+  }
+
   /** Resolves a call among candidates, reporting Roslyn's error when none applies or several tie. */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   resolveCall(
@@ -1511,8 +1519,11 @@ export abstract class CallBinder extends OperatorBinder {
       );
       return;
     }
-    if (candidates.length === 1 && args.length < candidates[0].method.parameters.length) {
-      const method = candidates[0].method;
+    // The one candidate that takes more arguments than given, the others fewer, is the one Roslyn names.
+    const longer = candidates.filter((candidate) => args.length < candidate.method.parameters.length);
+    if (longer.length === 1) {
+      const [candidate] = longer;
+      const method = candidate.method;
       const positional = args.filter((arg) => arg.name === undefined).length;
       const isGiven = (name: string, index: number): boolean =>
         index < positional || args.some((arg) => arg.name === name);
@@ -1525,7 +1536,7 @@ export abstract class CallBinder extends OperatorBinder {
       this.error(
         row,
         'CS7036',
-        `'${missing.name}' の必要なパラメーター '${displayMethodIn(method, candidates[0].owner)}' に対応する特定の引数がありません`
+        `'${missing.name}' の必要なパラメーター '${displayMethodIn(method, candidate.owner)}' に対応する特定の引数がありません`
       );
       return;
     }

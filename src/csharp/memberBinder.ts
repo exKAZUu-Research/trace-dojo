@@ -327,8 +327,10 @@ export abstract class MemberBinder extends CallBinder {
         ? this.bindStaticImport(name, resolvedTypeArgs, isCallee, position, context)
         : undefined;
     if (imported?.kind === 'methodGroup' || (imported && !symbol)) return imported;
-    if (symbol)
+    if (symbol) {
+      this.checkObsolete(symbol, position);
       return { kind: 'typeRef', type: this.construct(position, symbol, resolvedTypeArgs ?? []), row: position.row };
+    }
     const namespaces = this.namespacesAt([name]);
     if (namespaces.length > 0 && !typeArgs)
       return { kind: 'namespaceRef', path: [name], namespaces, row: position.row };
@@ -775,7 +777,9 @@ export abstract class MemberBinder extends CallBinder {
     if (target.kind === 'namespaceRef') {
       for (const namespace of target.namespaces) {
         const type = namespace.findType(node.name, arity);
-        if (type) return { kind: 'typeRef', type: this.construct(position, type, typeArgs ?? []), row: node.row };
+        if (!type) continue;
+        this.checkObsolete(type, position);
+        return { kind: 'typeRef', type: this.construct(position, type, typeArgs ?? []), row: node.row };
       }
       const path = [...target.path, node.name];
       const inner = this.namespacesAt(path);
@@ -1218,16 +1222,8 @@ export abstract class MemberBinder extends CallBinder {
         );
       return undefined;
     }
-    const resolved = this.resolveDelegateOverload(group, invoke, row);
-    if (!resolved) {
-      if (report)
-        this.error(
-          row,
-          'CS0123',
-          `デリゲート '${displayType(target)}' に一致する '${group.name}' のオーバーロードはありません`
-        );
-      return undefined;
-    }
+    const resolved = this.chosenDelegateOverload(group, invoke, target, row, report);
+    if (!resolved) return undefined;
     const method = resolved.candidate.method;
     const substitution = this.callSubstitution(resolved.candidate, resolved.typeArgs);
     const returnType = this.covariantReturn(group, method, substitution) ?? substitute(method.returnType, substitution);
@@ -1238,12 +1234,7 @@ export abstract class MemberBinder extends CallBinder {
         (sameType(returnType, invoke.returnType) ||
           (isReferenceType(returnType) && this.conversions.isReferenceConvertible(returnType, invoke.returnType))));
     if (!returnsMatch) {
-      if (report)
-        this.error(
-          row,
-          'CS0407',
-          `'${displayType(returnType)} ${displayTypeSymbol(method.owner)}.${method.name}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})' には、不適切な戻り値の型が指定されています`
-        );
+      if (report) this.reportDelegateReturnType(method, returnType, row);
       return undefined;
     }
     if (!method.isStatic && !group.receiver && method.kind !== 'localFunction') {
@@ -1283,6 +1274,34 @@ export abstract class MemberBinder extends CallBinder {
       type: target,
       row,
     };
+  }
+
+  private reportDelegateReturnType(method: MethodSymbol, returnType: Type, row: number): void {
+    this.error(
+      row,
+      'CS0407',
+      `'${displayType(returnType)} ${displayTypeSymbol(method.owner)}.${method.name}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})' には、不適切な戻り値の型が指定されています`
+    );
+  }
+
+  /** The overload a delegate type selects of a method group, reporting none (CS0123) or an obsolete one (CS0619). */
+  private chosenDelegateOverload(
+    group: Extract<NonValue, { kind: 'methodGroup' }>,
+    invoke: { parameterTypes: Type[]; refKinds: ('ref' | 'out' | 'in' | undefined)[] },
+    target: Type,
+    row: number,
+    report: boolean
+  ): ResolvedCall | undefined {
+    const resolved = this.resolveDelegateOverload(group, invoke, row);
+    if (!report) return resolved;
+    if (resolved) this.checkObsolete(resolved.candidate.method, { row, column: 0 });
+    else
+      this.error(
+        row,
+        'CS0123',
+        `デリゲート '${displayType(target)}' に一致する '${group.name}' のオーバーロードはありません`
+      );
+    return resolved;
   }
 
   /** Chooses the overload of a method group that a delegate's parameters select, reporting nothing. */
@@ -1419,7 +1438,8 @@ export abstract class MemberBinder extends CallBinder {
       hasDynamicArgument &&
       !target.candidates.some((candidate) => candidate.method.kind === 'localFunction');
     if (!onDynamic && !ofDynamic && !withDynamic) return undefined;
-    if (this.rejectsLateCall(target, args, node)) return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    if (this.rejectsLateCall(target, args, node) || this.rejectsInapplicableLateCall(target, args, node))
+      return { kind: 'default', type: ERROR_TYPE, row: node.row };
     let receiver: BoundExpression | undefined;
     let callee: Expression = node.target;
     if (onDynamic) receiver = (target as Extract<BoundExpression, { kind: 'late' }>).operands[0] as BoundExpression;
@@ -1465,6 +1485,14 @@ export abstract class MemberBinder extends CallBinder {
       row: arg.row,
       column: 0,
     }));
+  }
+
+  /** Reports a late-bound call that no candidate can take, as the usual overload error at compile time; tells whether. */
+  private rejectsInapplicableLateCall(target: BindResult, args: ArgumentInfo[], node: Position): boolean {
+    if (target.kind !== 'methodGroup' || target.candidates.length === 0) return false;
+    if (this.hasApplicable(target.candidates, args, target.typeArgs)) return false;
+    this.resolveCall(target.candidates, args, target.typeArgs, node.row, { name: target.name, kind: 'method' });
+    return true;
   }
 
   /**
@@ -2034,7 +2062,12 @@ export abstract class MemberBinder extends CallBinder {
     const inaccessible = all.filter((candidate) => !isAccessible(candidate));
     if (this.reportInaccessibleConstructor(type, candidates, inaccessible, args, node, description))
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    if (typeNode && candidates.length > 1 && args.some((arg) => isDynamicType(arg.expression.type))) {
+    if (
+      typeNode &&
+      candidates.length > 1 &&
+      args.some((arg) => isDynamicType(arg.expression.type)) &&
+      this.hasApplicable(candidates, args, undefined)
+    ) {
       // The runtime binder could not see an object initializer's expressions, nor tell a type parameter's argument.
       if (initializer || mentionsTypeParameter(type))
         this.unsupported(
