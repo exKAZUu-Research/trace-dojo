@@ -493,8 +493,12 @@ export abstract class CallCompiler extends CompilerCore {
     name: string,
     fallbackError?: CompileError
   ): ResolvedCall {
-    const receiverOf = (candidate: Candidate): Compiled | undefined =>
-      typeof receiver === 'function' ? receiver(candidate) : receiver;
+    const receivers = new Map<Candidate, Compiled | undefined>();
+    for (const candidate of levels.flat()) {
+      const actual = typeof receiver === 'function' ? receiver(candidate) : receiver;
+      receivers.set(candidate, actual && candidate.symbol.extensionReceiver ? this.openArgument(actual) : actual);
+    }
+    const receiverOf = (candidate: Candidate): Compiled | undefined => receivers.get(candidate);
     const call: CallSyntax = {
       args,
       hasTrailingLambda,
@@ -891,7 +895,10 @@ export abstract class CallCompiler extends CompilerCore {
     ) {
       expected = undefined;
     }
-    const compiled = this.compileExpression(scope, context, value, expected, 'argument');
+    return this.openArgument(this.compileExpression(scope, context, value, expected, 'argument'));
+  }
+
+  private openArgument(compiled: Compiled): Compiled {
     const type = resolved(compiled.type);
     if (type.kind !== 'class' || type.args.every((argument) => argument.variance === 'inv')) return compiled;
     return { ...compiled, type: openCallArgument(type) };
@@ -2008,6 +2015,10 @@ export abstract class CallCompiler extends CompilerCore {
     }
     this.checkInlineArgumentForwarding(attempt, args, compiledArgs);
     this.fixVariables(attempt, row, context.allowOpenCallTypes);
+    if (symbol.extensionReceiver && receiver) {
+      const required = substitute(symbol.extensionReceiver, substitution);
+      if (!isSubtype(receiver.type, required)) this.error(row, typeMismatchMessage(required, receiver.type));
+    }
     const evaluations = this.argumentEvaluations(attempt, args, compiledArgs as Compiled[]);
     const evaluateArgs = argumentEvaluator(symbol, evaluations, (type) =>
       this.varargArrayFactory(type, substitute(type, substitution))
