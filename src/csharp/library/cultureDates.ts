@@ -149,10 +149,7 @@ function withoutDesignator(text: string, culture: Culture): { text: string; isPm
   return { text, isPm: undefined };
 }
 
-/**
- * The string and the culture of a `Parse` or `TryParse` call of DateTime or DateTimeOffset, whose string comes first
- * and whose other parameters are found by their names, which differ between the types.
- */
+/** The string and the culture of a `Parse` or `TryParse` call of DateTime, whose string comes first. */
 export function dateParseArguments(call: NativeCall, args: Value[]): { text: string | undefined; culture: Culture } {
   const argument = (...names: string[]): Value =>
     args[call.method.parameters.findIndex((parameter) => names.includes(parameter.name))];

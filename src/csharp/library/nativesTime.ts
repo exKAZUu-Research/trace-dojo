@@ -16,7 +16,7 @@ export const TICKS_PER_SECOND = 10_000_000n;
 export const TICKS_PER_MINUTE = 600_000_000n;
 export const TICKS_PER_HOUR = 36_000_000_000n;
 export const TICKS_PER_DAY = 864_000_000_000n;
-export const MAX_DATE_TICKS = 3_155_378_975_999_999_999n;
+const MAX_DATE_TICKS = 3_155_378_975_999_999_999n;
 /**
  * The offset of the reference machine's time zone (Japan), where `DateTime.Now` is local time. .NET reads the zone's
  * history, which differs only before 1888 (local mean time) and in the summer times of 1948 to 1951.
@@ -40,10 +40,10 @@ export function localOffsetAt(ticks: bigint): bigint {
   return LOCAL_OFFSET_TICKS;
 }
 /** The ticks of 1970-01-01, where JavaScript's clock starts. */
-export const UNIX_EPOCH_TICKS = 621_355_968_000_000_000n;
+const UNIX_EPOCH_TICKS = 621_355_968_000_000_000n;
 
 /** The values of `DateTimeKind`. */
-export const UNSPECIFIED = 0;
+const UNSPECIFIED = 0;
 export const UTC = 1;
 export const LOCAL = 2;
 
@@ -61,7 +61,7 @@ function unboxedTime(value: Value): Value {
 }
 
 /** `Equals(object)` of DateTime and TimeSpan, true for the same type's value with the same ticks, boxed or not. */
-export function timeEquals(receiver: Value, other: Value): boolean {
+function timeEquals(receiver: Value, other: Value): boolean {
   const value = unboxedTime(other);
   return (
     value instanceof CsStruct &&
@@ -71,7 +71,7 @@ export function timeEquals(receiver: Value, other: Value): boolean {
 }
 
 /** `CompareTo(object)` of DateTime and TimeSpan, which puts null first and rejects other types. */
-export function timeCompare(receiver: Value, other: Value): number {
+function timeCompare(receiver: Value, other: Value): number {
   if (other === undefined) return 1;
   const value = unboxedTime(other);
   const symbol = (receiver as CsStruct).type.symbol;
@@ -85,7 +85,7 @@ export function dateTime(call: NativeCall, ticks: bigint, kind = UNSPECIFIED, pa
   return new CsStruct(libraryType(call, 'System.DateTime'), [checkedDateTicks(ticks, paramName), kind]);
 }
 
-export function checkedDateTicks(ticks: bigint, paramName = 'value'): bigint {
+function checkedDateTicks(ticks: bigint, paramName = 'value'): bigint {
   if (ticks < 0n || ticks > MAX_DATE_TICKS)
     fail(
       'System.ArgumentOutOfRangeException',
@@ -96,7 +96,7 @@ export function checkedDateTicks(ticks: bigint, paramName = 'value'): bigint {
 }
 
 /** Ticks moved by a time zone's offset, which .NET's conversions stop at either end instead of rejecting. */
-export function clampedDateTicks(ticks: bigint): bigint {
+function clampedDateTicks(ticks: bigint): bigint {
   return ticks < 0n ? 0n : ticks > MAX_DATE_TICKS ? MAX_DATE_TICKS : ticks;
 }
 
@@ -107,7 +107,7 @@ export function timeSpan(call: NativeCall, ticks: bigint): CsStruct {
 }
 
 /** The days from 0001-01-01 to a date of the proleptic Gregorian calendar. */
-export function daysFromCivil(year: number, month: number, day: number): number {
+function daysFromCivil(year: number, month: number, day: number): number {
   const y = month <= 2 ? year - 1 : year;
   const era = Math.floor(y / 400);
   const yearOfEra = y - era * 400;
@@ -117,7 +117,7 @@ export function daysFromCivil(year: number, month: number, day: number): number 
   return era * 146_097 + dayOfEra - 719_468 + 719_162;
 }
 
-export function civilFromDays(days: number): { year: number; month: number; day: number } {
+function civilFromDays(days: number): { year: number; month: number; day: number } {
   const z = days + 719_468 - 719_162;
   const era = Math.floor(z / 146_097);
   const dayOfEra = z - era * 146_097;
@@ -203,12 +203,12 @@ export function ticksFromParts(
 }
 
 /** The milliseconds since 1970-01-01 UTC now, which the virtual time that timers skipped moves forward. */
-export function unixMillisecondsNow(call: NativeCall): number {
+function unixMillisecondsNow(call: NativeCall): number {
   return Date.now() + Math.round(call.frame.runtime.scheduler.now);
 }
 
 /** The UTC time now, which the virtual time that timers skipped moves forward as they would. */
-export function utcNowTicks(call: NativeCall): bigint {
+function utcNowTicks(call: NativeCall): bigint {
   return BigInt(unixMillisecondsNow(call)) * TICKS_PER_MILLISECOND + UNIX_EPOCH_TICKS;
 }
 
@@ -266,9 +266,6 @@ const INVARIANT_DATE_FORMATS: Record<string, string> = {
   O: "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffffK",
 };
 
-/** What a date's `z` and `K` specifiers write by: a DateTime's kind, or a DateTimeOffset's offset. */
-export type DateZone = { kind: number } | { offset: bigint };
-
 /** A date's parts with the texts of its zone. */
 interface FormattedParts extends DateParts {
   /** The UTC offset that `z`, `zz`, and `zzz` write. */
@@ -284,32 +281,29 @@ export function formatDateTime(
   format: string | undefined,
   culture: Culture
 ): string {
-  return formatDate(budget, ticksOf(value), { kind: kindOf(value) }, format, culture);
+  return formatDate(budget, ticksOf(value), kindOf(value), format, culture);
 }
 
 /**
- * Formats the ticks of a date, as written in its zone, with a standard or custom format string. The standard formats
- * `r` and `u` write a DateTimeOffset's UTC time, `U` the UTC time of a DateTime of local time, and `o` the zone.
+ * Formats the ticks of a DateTime of a kind with a standard or custom format string. The standard format `U` writes the
+ * UTC time of a DateTime of local time, and `o` its kind's zone.
  */
-export function formatDate(
+function formatDate(
   budget: TextBudget,
   ticks: bigint,
-  zone: DateZone,
+  kind: number,
   format: string | undefined,
   culture: Culture
 ): string {
   requireGregorian(culture);
   const patterns: Record<string, string | undefined> = { ...INVARIANT_DATE_FORMATS, ...culture.datePatterns };
-  const isOffset = 'offset' in zone;
   if (format === 'U') {
-    if (isOffset) throw badFormat();
     // "U" writes the full date and time pattern of the value converted from local time to UTC, which stops at
     // DateTime.MinValue.
-    const universal = zone.kind === UTC ? ticks : clampedDateTicks(ticks - localOffsetAt(ticks));
-    return customDate(zonedParts(universal, zone), culture.datePatterns.F, culture, new MeteredText(budget));
+    const universal = kind === UTC ? ticks : clampedDateTicks(ticks - localOffsetAt(ticks));
+    return customDate(zonedParts(universal, kind), culture.datePatterns.F, culture, new MeteredText(budget));
   }
-  const isUniversal = format === 'r' || format === 'R' || format === 'u';
-  const parts = zonedParts(isOffset && isUniversal ? ticks - zone.offset : ticks, zone);
+  const parts = zonedParts(ticks, kind);
   const pattern =
     format === undefined || format === '' ? culture.datePatterns.G : format.length === 1 ? patterns[format] : format;
   if (format === 'r' || format === 'R') {
@@ -321,17 +315,16 @@ export function formatDate(
   return customDate(parts, pattern, culture, new MeteredText(budget));
 }
 
-function zonedParts(ticks: bigint, zone: DateZone): FormattedParts {
-  if ('offset' in zone) return { ...partsOf(ticks), offset: zone.offset, roundTripZone: offsetText(zone.offset, 3) };
+function zonedParts(ticks: bigint, kind: number): FormattedParts {
   // A DateTime of an unspecified kind writes the local offset, as one of local time does. The offset is read only by
   // the specifiers that write it, so that a time whose offset is unknown formats without them.
   return {
     ...partsOf(ticks),
     get offset() {
-      return zone.kind === UTC ? 0n : localOffsetAt(ticks);
+      return kind === UTC ? 0n : localOffsetAt(ticks);
     },
     get roundTripZone() {
-      return zone.kind === UTC ? 'Z' : zone.kind === LOCAL ? offsetText(localOffsetAt(ticks), 3) : '';
+      return kind === UTC ? 'Z' : kind === LOCAL ? offsetText(localOffsetAt(ticks), 3) : '';
     },
   };
 }
@@ -857,7 +850,7 @@ function dateText(call: NativeCall, receiver: Value, format: Value, provider?: V
 export const WHITE_SPACE_STYLES = 7;
 
 /** The ticks of a date some months later, on the same day or the month's last, which .NET rejects past either end. */
-export function addedMonths(ticks: bigint, months: number, paramName: string): bigint {
+function addedMonths(ticks: bigint, months: number, paramName: string): bigint {
   const parts = partsOf(ticks);
   const total = parts.year * 12 + (parts.month - 1) + months;
   const year = Math.floor(total / 12);

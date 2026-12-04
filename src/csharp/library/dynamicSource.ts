@@ -1,7 +1,7 @@
 /**
- * The objects that `dynamic` binds members of as it runs: ExpandoObject, whose members are its entries, and DynamicObject,
- * whose subclasses bind the members they lack through their `Try` methods. The internal indexer and method are what a
- * late-bound member access, assignment, or call of such an object binds to.
+ * The objects that `dynamic` binds members of as it runs: DynamicObject, whose subclasses bind the members they lack
+ * through their `Try` methods. The internal indexer and method are what a late-bound member access, assignment, or call
+ * of such an object binds to.
  */
 export const DYNAMIC_SOURCE = String.raw`
 namespace System.Dynamic {
@@ -34,25 +34,6 @@ namespace System.Dynamic {
     public virtual System.Collections.Generic.IEnumerable<string> GetDynamicMemberNames();
     internal dynamic this[string name, bool isMember] { get; set; }
     internal dynamic InvokeMember(string name, params object?[] args);
-  }
-  public sealed class ExpandoObject : IDynamicMetaObjectProvider, System.Collections.Generic.IDictionary<string, object?> {
-    public ExpandoObject();
-    private object? this[string key] { get; set; }
-    private System.Collections.Generic.ICollection<string> Keys { get; }
-    private System.Collections.Generic.ICollection<object?> Values { get; }
-    private int Count { get; }
-    private bool IsReadOnly { get; }
-    private void Add(string key, object? value);
-    private bool ContainsKey(string key);
-    private bool Remove(string key);
-    private bool TryGetValue(string key, out object? value);
-    private void Add(System.Collections.Generic.KeyValuePair<string, object?> item);
-    private void Clear();
-    private bool Contains(System.Collections.Generic.KeyValuePair<string, object?> item);
-    private void CopyTo(System.Collections.Generic.KeyValuePair<string, object?>[] array, int arrayIndex);
-    private bool Remove(System.Collections.Generic.KeyValuePair<string, object?> item);
-    private System.Collections.Generic.IEnumerator<System.Collections.Generic.KeyValuePair<string, object?>> GetEnumerator();
-    internal dynamic this[string name, bool isMember] { get; set; }
   }
 }
 

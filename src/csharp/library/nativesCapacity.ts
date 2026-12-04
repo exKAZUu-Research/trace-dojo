@@ -17,8 +17,7 @@ import {
   SequenceState,
 } from './nativesCollections';
 import { collectionCount } from './nativesLinq';
-import { setNative } from './objectCollections';
-import { failNegative, failNull, failOutOfRange, typeArgument } from './support';
+import { failNegative, failNull, failOutOfRange, setNative, typeArgument } from './support';
 
 const LIST = 'System.Collections.Generic.List`1';
 const HASH_SET = 'System.Collections.Generic.HashSet`1';

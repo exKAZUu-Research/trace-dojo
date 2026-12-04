@@ -28,6 +28,20 @@ namespace System.Collections {
     new IDictionaryEnumerator GetEnumerator();
     void Remove(object key);
   }
+  public struct DictionaryEntry {
+    private object _key;
+    private object? _value;
+    public DictionaryEntry(object key, object? value);
+    public object Key { get; set; }
+    public object? Value { get; set; }
+    public void Deconstruct(out object key, out object? value);
+    public override string ToString();
+  }
+  public interface IDictionaryEnumerator : IEnumerator {
+    object Key { get; }
+    object? Value { get; }
+    DictionaryEntry Entry { get; }
+  }
   public interface IComparer { int Compare(object? x, object? y); }
   public interface IEqualityComparer { bool Equals(object? x, object? y); int GetHashCode(object obj); }
 }
@@ -118,7 +132,7 @@ namespace System.Collections.Generic {
     public static KeyValuePair<TKey, TValue> Create<TKey, TValue>(TKey key, TValue value);
   }
 
-  public class List<T> : IList<T>, IReadOnlyList<T>, System.Collections.IList {
+  public class List<T> : IList<T>, IReadOnlyList<T> {
     public List();
     public List(int capacity);
     public List(IEnumerable<T> collection);
@@ -171,14 +185,6 @@ namespace System.Collections.Generic {
     public T[] ToArray();
     public void TrimExcess();
     public bool TrueForAll(Predicate<T> match);
-    object? System.Collections.IList.this[int index] { get; set; }
-    bool System.Collections.IList.IsFixedSize { get; }
-    bool System.Collections.IList.IsReadOnly { get; }
-    int System.Collections.IList.Add(object? item);
-    bool System.Collections.IList.Contains(object? item);
-    int System.Collections.IList.IndexOf(object? item);
-    void System.Collections.IList.Insert(int index, object? item);
-    void System.Collections.IList.Remove(object? item);
     public struct Enumerator : IEnumerator<T> {
       public T Current { get; }
       public bool MoveNext();
@@ -186,17 +192,7 @@ namespace System.Collections.Generic {
       private void Reset();
     }
   }
-  public class Dictionary<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue>, System.Collections.IDictionary where TKey : notnull {
-    object? System.Collections.IDictionary.this[object key] { get; set; }
-    System.Collections.ICollection System.Collections.IDictionary.Keys { get; }
-    System.Collections.ICollection System.Collections.IDictionary.Values { get; }
-    bool System.Collections.IDictionary.IsFixedSize { get; }
-    bool System.Collections.IDictionary.IsReadOnly { get; }
-    void System.Collections.IDictionary.Add(object key, object? value);
-    bool System.Collections.IDictionary.Contains(object key);
-    System.Collections.IDictionaryEnumerator System.Collections.IDictionary.GetEnumerator();
-    void System.Collections.IDictionary.Remove(object key);
-    int System.Collections.ICollection.Count { get; }
+  public class Dictionary<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue> where TKey : notnull {
     public Dictionary();
     public Dictionary(int capacity);
     public Dictionary(IEqualityComparer<TKey>? comparer);
@@ -266,17 +262,7 @@ namespace System.Collections.Generic {
       }
     }
   }
-  public class SortedDictionary<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue>, System.Collections.IDictionary where TKey : notnull {
-    object? System.Collections.IDictionary.this[object key] { get; set; }
-    System.Collections.ICollection System.Collections.IDictionary.Keys { get; }
-    System.Collections.ICollection System.Collections.IDictionary.Values { get; }
-    bool System.Collections.IDictionary.IsFixedSize { get; }
-    bool System.Collections.IDictionary.IsReadOnly { get; }
-    void System.Collections.IDictionary.Add(object key, object? value);
-    bool System.Collections.IDictionary.Contains(object key);
-    System.Collections.IDictionaryEnumerator System.Collections.IDictionary.GetEnumerator();
-    void System.Collections.IDictionary.Remove(object key);
-    int System.Collections.ICollection.Count { get; }
+  public class SortedDictionary<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue> where TKey : notnull {
     public SortedDictionary();
     public SortedDictionary(IComparer<TKey>? comparer);
     public SortedDictionary(IDictionary<TKey, TValue> dictionary);
@@ -300,17 +286,7 @@ namespace System.Collections.Generic {
     public bool TryAdd(TKey key, TValue value);
     public bool TryGetValue(TKey key, out TValue value);
   }
-  public class SortedList<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue>, System.Collections.IDictionary where TKey : notnull {
-    object? System.Collections.IDictionary.this[object key] { get; set; }
-    System.Collections.ICollection System.Collections.IDictionary.Keys { get; }
-    System.Collections.ICollection System.Collections.IDictionary.Values { get; }
-    bool System.Collections.IDictionary.IsFixedSize { get; }
-    bool System.Collections.IDictionary.IsReadOnly { get; }
-    void System.Collections.IDictionary.Add(object key, object? value);
-    bool System.Collections.IDictionary.Contains(object key);
-    System.Collections.IDictionaryEnumerator System.Collections.IDictionary.GetEnumerator();
-    void System.Collections.IDictionary.Remove(object key);
-    int System.Collections.ICollection.Count { get; }
+  public class SortedList<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue> where TKey : notnull {
     public SortedList();
     public SortedList(IComparer<TKey>? comparer);
     public SortedList(int capacity);
@@ -383,7 +359,7 @@ namespace System.Collections.Generic {
       private void Reset();
     }
   }
-  public class SortedSet<T> : ISet<T>, IReadOnlySet<T>, System.Collections.ICollection {
+  public class SortedSet<T> : ISet<T>, IReadOnlySet<T> {
     public SortedSet();
     public SortedSet(IEnumerable<T> collection);
     public SortedSet(IComparer<T>? comparer);
@@ -414,7 +390,7 @@ namespace System.Collections.Generic {
     public bool TryGetValue(T equalValue, out T actualValue);
     public void UnionWith(IEnumerable<T> other);
   }
-  public class Queue<T> : IReadOnlyCollection<T>, System.Collections.ICollection {
+  public class Queue<T> : IReadOnlyCollection<T> {
     public Queue();
     public Queue(int capacity);
     public Queue(IEnumerable<T> collection);
@@ -440,7 +416,7 @@ namespace System.Collections.Generic {
       private void Reset();
     }
   }
-  public class Stack<T> : IReadOnlyCollection<T>, System.Collections.ICollection {
+  public class Stack<T> : IReadOnlyCollection<T> {
     public Stack();
     public Stack(int capacity);
     public Stack(IEnumerable<T> collection);
@@ -466,7 +442,7 @@ namespace System.Collections.Generic {
       private void Reset();
     }
   }
-  public class LinkedList<T> : ICollection<T>, IReadOnlyCollection<T>, System.Collections.ICollection {
+  public class LinkedList<T> : ICollection<T>, IReadOnlyCollection<T> {
     public LinkedList();
     public LinkedList(IEnumerable<T> collection);
     public int Count { get; }
@@ -517,7 +493,7 @@ namespace System.Collections.Generic {
     public void TrimExcess();
     public bool TryDequeue(out TElement element, out TPriority priority);
     public bool TryPeek(out TElement element, out TPriority priority);
-    public sealed class UnorderedItemsCollection : IReadOnlyCollection<(TElement Element, TPriority Priority)>, System.Collections.ICollection {
+    public sealed class UnorderedItemsCollection : IReadOnlyCollection<(TElement Element, TPriority Priority)> {
       public int Count { get; }
       public Enumerator GetEnumerator();
       public struct Enumerator : IEnumerator<(TElement Element, TPriority Priority)> {
@@ -538,20 +514,11 @@ namespace System.Collections.Generic {
     public static TValue GetValueOrDefault<TKey, TValue>(this IReadOnlyDictionary<TKey, TValue> dictionary, TKey key, TValue defaultValue);
     public static bool TryAdd<TKey, TValue>(this IDictionary<TKey, TValue> dictionary, TKey key, TValue value);
     public static bool Remove<TKey, TValue>(this IDictionary<TKey, TValue> dictionary, TKey key, out TValue value);
-    public static System.Collections.ObjectModel.ReadOnlyDictionary<TKey, TValue> AsReadOnly<TKey, TValue>(this IDictionary<TKey, TValue> dictionary) where TKey : notnull;
   }
 }
 
 namespace System.Collections.ObjectModel {
-  public class ReadOnlyCollection<T> : IList<T>, IReadOnlyList<T>, System.Collections.IList {
-    object? System.Collections.IList.this[int index] { get; set; }
-    bool System.Collections.IList.IsFixedSize { get; }
-    bool System.Collections.IList.IsReadOnly { get; }
-    int System.Collections.IList.Add(object? value);
-    bool System.Collections.IList.Contains(object? value);
-    int System.Collections.IList.IndexOf(object? value);
-    void System.Collections.IList.Insert(int index, object? value);
-    void System.Collections.IList.Remove(object? value);
+  public class ReadOnlyCollection<T> : IList<T>, IReadOnlyList<T> {
     public ReadOnlyCollection(IList<T> list);
     public static ReadOnlyCollection<T> Empty { get; }
     public int Count { get; }

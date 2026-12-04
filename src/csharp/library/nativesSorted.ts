@@ -27,15 +27,11 @@ import {
   libraryType,
   newArray,
   refOf,
+  setNative,
   stepMeter,
   textOf,
   typeArgument,
 } from './support';
-
-function setNative(receiver: Value, state: unknown): Value {
-  (receiver as CsObject).native = state;
-  return undefined;
-}
 
 function enumeratorOf(call: NativeCall, elementType: Type, enumerate: () => Iterator<Value>, holds: Value[]): CsObject {
   const enumerator = new CsObject(libraryType(call, 'System.Linq.Internal.Enumerator', [elementType]), []);

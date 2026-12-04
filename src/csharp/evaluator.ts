@@ -718,13 +718,7 @@ export class Evaluator extends PointerEvaluator {
           const call = expression.userCall;
           return this.withOperand(frame, operand, () => this.evaluate(call, frame));
         }
-        return this.convertValue(
-          this.evaluate(expression.operand, frame),
-          expression.conversion,
-          frame.resolve(expression.from),
-          frame.resolve(expression.type),
-          expression.isChecked ?? this.program.checkOverflow
-        );
+        return this.evaluateStandardConversion(expression, frame);
       }
       case 'is': {
         return this.matches(expression.pattern, this.evaluate(expression.operand, frame), frame);
@@ -872,10 +866,25 @@ export class Evaluator extends PointerEvaluator {
     });
   }
 
+  /** A conversion by the standard conversions, neither of a tuple's elements nor through an operator. */
+  private evaluateStandardConversion(expression: Extract<BoundExpression, { kind: 'convert' }>, frame: Frame): Value {
+    const operand = this.evaluate(expression.operand, frame);
+    const target = frame.resolve(expression.type);
+    this.checkNonGenericView(operand, target, expression.row);
+    return this.convertValue(
+      operand,
+      expression.conversion,
+      frame.resolve(expression.from),
+      target,
+      expression.isChecked ?? this.program.checkOverflow
+    );
+  }
+
   private evaluateAs(expression: Extract<BoundExpression, { kind: 'as' }>, frame: Frame): Value {
     const value = this.evaluate(expression.operand, frame);
     const target = frame.resolve(expression.targetType);
     if (value === undefined) return undefined;
+    this.checkNonGenericView(value, target, expression.row);
     const underlying = nullableUnderlying(target);
     if (underlying) return value instanceof CsBox && this.isInstanceOf(value, underlying) ? value.value : undefined;
     return this.isInstanceOf(value, target) ? value : undefined;

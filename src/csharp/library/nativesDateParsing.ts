@@ -24,16 +24,14 @@ import {
 } from './nativesTime';
 import { fail, failNull, refOf, unsupportedCall } from './support';
 
-/** The parsing of DateTime and DateTimeOffset, which read strings alike and differ in what they make of them. */
-
 /** The ticks of a date as a string writes it, with the UTC offset that it has, if any. */
-export interface ZonedTicks {
+interface ZonedTicks {
   ticks: bigint;
   offset?: bigint;
 }
 
 /** The largest UTC offset that .NET accepts, in either direction. */
-export const MAX_OFFSET_TICKS = 14n * TICKS_PER_HOUR;
+const MAX_OFFSET_TICKS = 14n * TICKS_PER_HOUR;
 
 function localTicks(date: ZonedTicks): bigint {
   if (date.offset === undefined) return date.ticks;
@@ -41,14 +39,16 @@ function localTicks(date: ZonedTicks): bigint {
   return universal + localOffsetAt(universal + LOCAL_OFFSET_TICKS);
 }
 
-/**
- * `Parse`, `TryParse`, `ParseExact`, and `TryParseExact` of DateTime and DateTimeOffset, which read strings alike and
- * make their own values of what they read, or of nothing for a failed `Try` call.
- */
-export function dateParsing(
-  make: (call: NativeCall, date: ZonedTicks | undefined) => CsStruct,
-  type: string
-): Record<string, NativeMethod> {
+/** A DateTime of a parsed date: a string with a zone gives its local time, and the others the time they show. */
+function parsedDateTime(call: NativeCall, date: ZonedTicks | undefined): CsStruct {
+  if (date === undefined) return dateTime(call, 0n);
+  return date.offset === undefined ? dateTime(call, date.ticks) : dateTime(call, localTicks(date), LOCAL);
+}
+
+/** `Parse`, `TryParse`, `ParseExact`, and `TryParseExact` of DateTime, a default DateTime for a failed `Try` call. */
+function dateParsing(): Record<string, NativeMethod> {
+  const make = parsedDateTime;
+  const type = 'System.DateTime';
   const strict =
     (parse: typeof parsedDate): NativeMethod =>
     (call, _receiver, args) => {
@@ -266,10 +266,4 @@ function offsetTicks(zone: string): bigint {
   return sign * (BigInt(digits.slice(0, 2)) * TICKS_PER_HOUR + BigInt(digits.slice(2) || '0') * TICKS_PER_MINUTE);
 }
 
-defineNatives({
-  ...dateParsing((call, date) => {
-    // A string with a zone gives its local time, and the others the time they show of an unspecified kind.
-    if (date === undefined) return dateTime(call, 0n);
-    return date.offset === undefined ? dateTime(call, date.ticks) : dateTime(call, localTicks(date), LOCAL);
-  }, 'System.DateTime'),
-});
+defineNatives(dateParsing());

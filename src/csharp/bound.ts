@@ -386,7 +386,8 @@ export type BoundPattern =
       slice: { value: BoundExpression; pattern: BoundPattern } | undefined;
       local: LocalSymbol | undefined;
     }
-  | { kind: 'type'; testType: Type; local: LocalSymbol | undefined; inputType: Type }
+  /** A type test, whose row a test against a non-generic view of a collection reports at run time. */
+  | { kind: 'type'; testType: Type; local: LocalSymbol | undefined; inputType: Type; row: number }
   | { kind: 'any'; local: LocalSymbol | undefined; inputType: Type }
   | {
       kind: 'relational';
@@ -400,6 +401,7 @@ export type BoundPattern =
   | {
       kind: 'recursive';
       testType: Type | undefined;
+      row: number;
       inputType: Type;
       /** The narrowed type that the subpatterns read members of. */
       narrowedType: Type;

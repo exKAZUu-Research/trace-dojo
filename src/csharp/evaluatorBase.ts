@@ -1,3 +1,4 @@
+import { CompileError } from '../interpreter/diagnostics';
 import { LIMITS } from '../interpreter/limits';
 import { BinderBase } from './binderBase';
 import type { CompiledProgram } from './compiler';
@@ -9,11 +10,13 @@ import { CsPointer } from './pointers';
 import type { Frame, Runtime, Slot } from './runtime';
 import {
   baseTypeOf,
+  isNonGenericView,
   isPointerType,
   isReferenceType,
   type LocalSymbol,
   type MethodSymbol,
   type NamedType,
+  nonGenericViewName,
   nullableUnderlying,
   type PropertySymbol,
   sameType,
@@ -343,6 +346,16 @@ export abstract class EvaluatorBase {
       'System.InvalidCastException',
       `Unable to cast object of type '${from ? runtimeTypeName(from) : 'System.Object'}' to type '${runtimeTypeName(to)}'.`
     );
+  }
+
+  /**
+   * Rejects a test or conversion of a value against the non-generic view of a generic collection or an array, which
+   * this grader does not implement (isNonGenericView), by the value's type at run time.
+   */
+  checkNonGenericView(value: Value, type: Type, row: number): void {
+    const actual = value instanceof CsBox ? value.type : this.runtime.runtimeTypeOf(value);
+    if (actual && isNonGenericView(actual, type))
+      throw new CompileError([{ row, message: `${nonGenericViewName(type)}は、この採点環境では使えません。` }]);
   }
 
   /** Whether a value is of a type at run time, as `is` and casts test. */

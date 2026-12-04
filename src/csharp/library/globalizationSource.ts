@@ -149,8 +149,6 @@ namespace System.Globalization {
     Any = 511,
   }
   [Flags]
-  public enum TimeSpanStyles { None = 0, AssumeNegative = 1 }
-  [Flags]
   public enum DateTimeStyles {
     None = 0,
     AllowLeadingWhite = 1,

@@ -890,3 +890,43 @@ function symbolId(symbol: TypeSymbol): number {
   }
   return id;
 }
+
+const NON_GENERIC_VIEWS = new Set([
+  'System.Collections.IList',
+  'System.Collections.IDictionary',
+  'System.Collections.ICollection',
+]);
+
+/** The library's generic collections, whose non-generic views .NET has and this grader does not implement. */
+const VIEWED_COLLECTIONS = new Set([
+  'System.Collections.Generic.List`1',
+  'System.Collections.Generic.Dictionary`2',
+  'System.Collections.Generic.SortedDictionary`2',
+  'System.Collections.Generic.SortedList`2',
+  'System.Collections.Generic.Queue`1',
+  'System.Collections.Generic.Stack`1',
+  'System.Collections.Generic.LinkedList`1',
+  'System.Collections.Generic.SortedSet`1',
+  'System.Collections.Generic.PriorityQueue`2',
+  'System.Collections.ObjectModel.ReadOnlyCollection`1',
+]);
+
+/**
+ * Whether a conversion or a type test goes from an array or a library generic collection, its key and value
+ * collections included, to the non-generic IList, IDictionary, or ICollection, which .NET implements for them and this
+ * grader does not.
+ */
+export function isNonGenericView(source: Type, target: Type): boolean {
+  if (target.kind !== 'named' || !target.symbol.isLibrary || !NON_GENERIC_VIEWS.has(target.symbol.fullName))
+    return false;
+  if (source.kind === 'array') return true;
+  if (source.kind !== 'named' || !source.symbol.isLibrary) return false;
+  for (let symbol: TypeSymbol | undefined = source.symbol; symbol; symbol = symbol.containing)
+    if (VIEWED_COLLECTIONS.has(symbol.fullName)) return true;
+  return false;
+}
+
+/** The unavailable diagnostic's subject for a non-generic view (isNonGenericView). */
+export function nonGenericViewName(target: Type): string {
+  return `ジェネリック コレクションや配列の ${displayType(target)} としての使用`;
+}

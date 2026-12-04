@@ -6,10 +6,6 @@ import { enumText, environmentOf, flagsText, stringOf, unboxed } from '../object
 import type { Frame } from '../runtime';
 import { type NamedType, nullableUnderlying, type Type } from '../types';
 import { CsBox, type CsString, CsStruct, stringText, type Value } from '../values';
-import { formatBigInteger } from './nativesBigInteger';
-import { formatDateOrTimeOnly } from './nativesDateOnly';
-import { formatDateTimeOffset } from './nativesDateTimeOffset';
-import { formatGuid } from './nativesGuid';
 import { formatDateTime, formatTimeSpan } from './nativesTime';
 
 const NUMERIC_KINDS: Record<string, NumericKind> = {
@@ -70,37 +66,20 @@ export function formatValue(
   return stringOf(evaluator, value, type, frame);
 }
 
-/**
- * The text of a DateTime, DateTimeOffset, TimeSpan, DateOnly, TimeOnly, Guid, or BigInteger in a format, undefined for
- * another struct.
- */
+/** The text of a DateTime or a TimeSpan in a format, undefined for another struct. */
 function formatTime(
   evaluator: Evaluator,
   value: CsStruct,
   format: string | undefined,
   provider: Value
 ): string | undefined {
-  const isNumber = value.type.symbol.fullName === 'System.Numerics.BigInteger';
-  const culture = providerCulture(evaluator.runtime, provider, isNumber ? 'number' : 'dateTime');
+  const culture = providerCulture(evaluator.runtime, provider, 'dateTime');
   switch (value.type.symbol.fullName) {
     case 'System.DateTime': {
       return formatDateTime(evaluator.runtime, value, format, culture);
     }
-    case 'System.DateTimeOffset': {
-      return formatDateTimeOffset(evaluator.runtime, value, format, culture);
-    }
     case 'System.TimeSpan': {
       return formatTimeSpan(evaluator.runtime, value, format, culture);
-    }
-    case 'System.DateOnly':
-    case 'System.TimeOnly': {
-      return formatDateOrTimeOnly(evaluator.runtime, value, format, culture);
-    }
-    case 'System.Guid': {
-      return formatGuid(value, format);
-    }
-    case 'System.Numerics.BigInteger': {
-      return formatBigInteger(value.fields[0] as bigint, format, culture);
     }
     default: {
       return undefined;

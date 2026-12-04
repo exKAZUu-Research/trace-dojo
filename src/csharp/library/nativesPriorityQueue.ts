@@ -11,8 +11,7 @@ import {
   equalityOf,
 } from './nativesCollections';
 import { collectionCount } from './nativesLinq';
-import { setNative } from './objectCollections';
-import { evaluatorOf, fail, failNegative, failNull, libraryType, refOf, typeArgument } from './support';
+import { evaluatorOf, fail, failNegative, failNull, libraryType, refOf, setNative, typeArgument } from './support';
 
 interface HeapNode {
   element: Value;

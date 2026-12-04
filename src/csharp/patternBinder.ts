@@ -9,8 +9,10 @@ import {
   displayType,
   ERROR_TYPE,
   isDynamicType,
+  isNonGenericView,
   LocalSymbol,
   type NamedType,
+  nonGenericViewName,
   nullableUnderlying,
   sameType,
   specialOf,
@@ -54,12 +56,13 @@ export abstract class PatternBinder extends ExpressionBinder {
           testType: type,
           local: this.patternVariable(pattern.designation, type, context),
           inputType,
+          row: pattern.row,
         };
       }
       case 'typePattern': {
         const type = this.resolveType(pattern.type, context.fn.typeContext);
         this.checkPatternType(type, inputType, pattern);
-        return { kind: 'type', testType: type, local: undefined, inputType };
+        return { kind: 'type', testType: type, local: undefined, inputType, row: pattern.row };
       }
       case 'varPattern': {
         if (pattern.designation.kind === 'parenthesized')
@@ -245,6 +248,7 @@ export abstract class PatternBinder extends ExpressionBinder {
   }
 
   private checkPatternType(type: Type, inputType: Type, position: Position): void {
+    if (isNonGenericView(inputType, type)) this.unsupported(position, nonGenericViewName(type));
     if (type.kind === 'error' || inputType.kind === 'error' || this.isTypeTestOperator) return;
     if (type.kind === 'named' && type.symbol.special === 'nullable') {
       this.error(
@@ -272,7 +276,7 @@ export abstract class PatternBinder extends ExpressionBinder {
     const bound = this.bindExpression(pattern.value, context);
     if (bound.kind === 'typeRef') {
       this.checkPatternType(bound.type, inputType, pattern);
-      return { kind: 'type', testType: bound.type, local: undefined, inputType };
+      return { kind: 'type', testType: bound.type, local: undefined, inputType, row: pattern.row };
     }
     const value = this.toValue(bound, pattern);
     if (value.type.kind === 'null') {
@@ -368,6 +372,7 @@ export abstract class PatternBinder extends ExpressionBinder {
     return {
       kind: 'recursive',
       testType: undefined,
+      row: designation.row,
       inputType,
       narrowedType: inputType,
       deconstruct,
@@ -406,6 +411,7 @@ export abstract class PatternBinder extends ExpressionBinder {
     return {
       kind: 'recursive',
       testType,
+      row: pattern.row,
       inputType,
       narrowedType: narrowed,
       deconstruct,

@@ -1298,39 +1298,9 @@ namespace System {
     public static string NewLine { get; }
     public static int TickCount { get; }
     public static long TickCount64 { get; }
-    public static Version Version { get; }
     public static void Exit(int exitCode);
   }
 
-  public sealed class Version : ICloneable, IComparable, IComparable<Version?>, IEquatable<Version?> {
-    public Version();
-    public Version(int major, int minor);
-    public Version(int major, int minor, int build);
-    public Version(int major, int minor, int build, int revision);
-    public Version(string version);
-    public int Major { get; }
-    public int Minor { get; }
-    public int Build { get; }
-    public int Revision { get; }
-    public short MajorRevision { get; }
-    public short MinorRevision { get; }
-    public object Clone();
-    public int CompareTo(object? version);
-    public int CompareTo(Version? value);
-    public override bool Equals(object? obj);
-    public bool Equals(Version? obj);
-    public override int GetHashCode();
-    public override string ToString();
-    public string ToString(int fieldCount);
-    public static Version Parse(string input);
-    public static bool TryParse(string? input, out Version? result);
-    public static bool operator ==(Version? v1, Version? v2);
-    public static bool operator !=(Version? v1, Version? v2);
-    public static bool operator <(Version? v1, Version? v2);
-    public static bool operator <=(Version? v1, Version? v2);
-    public static bool operator >(Version? v1, Version? v2);
-    public static bool operator >=(Version? v1, Version? v2);
-  }
 
   public abstract class Delegate : ICloneable {
     public object? Target { get; }
@@ -1469,17 +1439,8 @@ ${longDelegateDeclarations()}
     public static ValueTuple<T1, T2, T3, T4, T5, T6, T7> Create<T1, T2, T3, T4, T5, T6, T7>(T1 item1, T2 item2, T3 item3, T4 item4, T5 item5, T6 item6, T7 item7);
   }
 ${tupleClassDeclarations()}
-  public abstract class Array : ICloneable, System.Collections.IList {
+  public abstract class Array : ICloneable {
     public int Length { get; }
-    int System.Collections.ICollection.Count { get; }
-    object? System.Collections.IList.this[int index] { get; set; }
-    int System.Collections.IList.Add(object? value);
-    void System.Collections.IList.Clear();
-    bool System.Collections.IList.Contains(object? value);
-    int System.Collections.IList.IndexOf(object? value);
-    void System.Collections.IList.Insert(int index, object? value);
-    void System.Collections.IList.Remove(object? value);
-    void System.Collections.IList.RemoveAt(int index);
     public long LongLength { get; }
     public int Rank { get; }
     public bool IsFixedSize { get; }
@@ -1588,16 +1549,8 @@ ${tupleClassDeclarations()}
     public static TimeSpan FromMicroseconds(long microseconds);
     public static TimeSpan FromMicroseconds(double value);
     public static TimeSpan Parse(string input, IFormatProvider? formatProvider);
-    public static TimeSpan ParseExact(string input, string format, IFormatProvider? formatProvider);
-    public static TimeSpan ParseExact(string input, string[] formats, IFormatProvider? formatProvider);
-    public static TimeSpan ParseExact(string input, string format, IFormatProvider? formatProvider, System.Globalization.TimeSpanStyles styles);
-    public static TimeSpan ParseExact(string input, string[] formats, IFormatProvider? formatProvider, System.Globalization.TimeSpanStyles styles);
     public static bool TryParse(string? s, out TimeSpan result);
     public static bool TryParse(string? input, IFormatProvider? formatProvider, out TimeSpan result);
-    public static bool TryParseExact(string? input, string? format, IFormatProvider? formatProvider, out TimeSpan result);
-    public static bool TryParseExact(string? input, string?[]? formats, IFormatProvider? formatProvider, out TimeSpan result);
-    public static bool TryParseExact(string? input, string? format, IFormatProvider? formatProvider, System.Globalization.TimeSpanStyles styles, out TimeSpan result);
-    public static bool TryParseExact(string? input, string?[]? formats, IFormatProvider? formatProvider, System.Globalization.TimeSpanStyles styles, out TimeSpan result);
     public long Ticks { get; }
     public int Days { get; }
     public int Hours { get; }
@@ -1727,238 +1680,6 @@ ${tupleClassDeclarations()}
     public static bool operator <=(DateTime t1, DateTime t2);
     public static bool operator >(DateTime t1, DateTime t2);
     public static bool operator >=(DateTime t1, DateTime t2);
-  }
-  public struct DateTimeOffset : IComparable, IComparable<DateTimeOffset>, IEquatable<DateTimeOffset>, IFormattable {
-    private long _utcTicks;
-    private short _offsetMinutes;
-    public static readonly DateTimeOffset MinValue = new DateTimeOffset(0L, TimeSpan.Zero);
-    public static readonly DateTimeOffset MaxValue = new DateTimeOffset(3155378975999999999L, TimeSpan.Zero);
-    public static readonly DateTimeOffset UnixEpoch = new DateTimeOffset(621355968000000000L, TimeSpan.Zero);
-    public DateTimeOffset(DateTime dateTime);
-    public DateTimeOffset(DateTime dateTime, TimeSpan offset);
-    public DateTimeOffset(DateOnly date, TimeOnly time, TimeSpan offset);
-    public DateTimeOffset(long ticks, TimeSpan offset);
-    public DateTimeOffset(int year, int month, int day, int hour, int minute, int second, TimeSpan offset);
-    public DateTimeOffset(int year, int month, int day, int hour, int minute, int second, int millisecond, TimeSpan offset);
-    public DateTimeOffset(int year, int month, int day, int hour, int minute, int second, int millisecond, int microsecond, TimeSpan offset);
-    public static DateTimeOffset Now { get; }
-    public static DateTimeOffset UtcNow { get; }
-    public TimeSpan Offset { get; }
-    public DateTime DateTime { get; }
-    public DateTime UtcDateTime { get; }
-    public DateTime LocalDateTime { get; }
-    public DateTime Date { get; }
-    public int Year { get; }
-    public int Month { get; }
-    public int Day { get; }
-    public int Hour { get; }
-    public int Minute { get; }
-    public int Second { get; }
-    public int Millisecond { get; }
-    public int Microsecond { get; }
-    public int Nanosecond { get; }
-    public int TotalOffsetMinutes { get; }
-    public DayOfWeek DayOfWeek { get; }
-    public int DayOfYear { get; }
-    public long Ticks { get; }
-    public long UtcTicks { get; }
-    public TimeSpan TimeOfDay { get; }
-    public DateTimeOffset Add(TimeSpan timeSpan);
-    public DateTimeOffset AddDays(double days);
-    public DateTimeOffset AddHours(double hours);
-    public DateTimeOffset AddMinutes(double minutes);
-    public DateTimeOffset AddSeconds(double seconds);
-    public DateTimeOffset AddMilliseconds(double milliseconds);
-    public DateTimeOffset AddMicroseconds(double microseconds);
-    public DateTimeOffset AddMonths(int months);
-    public DateTimeOffset AddYears(int years);
-    public DateTimeOffset AddTicks(long ticks);
-    public TimeSpan Subtract(DateTimeOffset value);
-    public DateTimeOffset Subtract(TimeSpan value);
-    public DateTimeOffset ToOffset(TimeSpan offset);
-    public DateTimeOffset ToUniversalTime();
-    public DateTimeOffset ToLocalTime();
-    public long ToUnixTimeSeconds();
-    public long ToUnixTimeMilliseconds();
-    public static DateTimeOffset FromUnixTimeSeconds(long seconds);
-    public static DateTimeOffset FromUnixTimeMilliseconds(long milliseconds);
-    public void Deconstruct(out DateOnly date, out TimeOnly time, out TimeSpan offset);
-    public int CompareTo(DateTimeOffset other);
-    int IComparable.CompareTo(object? obj);
-    public static int Compare(DateTimeOffset first, DateTimeOffset second);
-    public bool Equals(DateTimeOffset other);
-    public override bool Equals(object? obj);
-    public static bool Equals(DateTimeOffset first, DateTimeOffset second);
-    public bool EqualsExact(DateTimeOffset other);
-    public override int GetHashCode();
-    public override string ToString();
-    public string ToString(string? format);
-    public string ToString(IFormatProvider? formatProvider);
-    public string ToString(string? format, IFormatProvider? formatProvider);
-    public static DateTimeOffset Parse(string input);
-    public static DateTimeOffset Parse(string input, IFormatProvider? formatProvider);
-    public static DateTimeOffset Parse(string input, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles);
-    public static bool TryParse(string? input, out DateTimeOffset result);
-    public static bool TryParse(string? s, IFormatProvider? provider, out DateTimeOffset result);
-    public static bool TryParse(string? input, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles, out DateTimeOffset result);
-    public static DateTimeOffset ParseExact(string input, string format, IFormatProvider? formatProvider);
-    public static DateTimeOffset ParseExact(string input, string format, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles);
-    public static DateTimeOffset ParseExact(string input, string[] formats, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles);
-    public static bool TryParseExact(string? input, string? format, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles, out DateTimeOffset result);
-    public static bool TryParseExact(string? input, string?[]? formats, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles, out DateTimeOffset result);
-    public static implicit operator DateTimeOffset(DateTime dateTime);
-    public static DateTimeOffset operator +(DateTimeOffset dateTimeOffset, TimeSpan timeSpan);
-    public static DateTimeOffset operator -(DateTimeOffset dateTimeOffset, TimeSpan timeSpan);
-    public static TimeSpan operator -(DateTimeOffset left, DateTimeOffset right);
-    public static bool operator ==(DateTimeOffset left, DateTimeOffset right);
-    public static bool operator !=(DateTimeOffset left, DateTimeOffset right);
-    public static bool operator <(DateTimeOffset left, DateTimeOffset right);
-    public static bool operator <=(DateTimeOffset left, DateTimeOffset right);
-    public static bool operator >(DateTimeOffset left, DateTimeOffset right);
-    public static bool operator >=(DateTimeOffset left, DateTimeOffset right);
-  }
-  public readonly struct Guid : IComparable, IComparable<Guid>, IEquatable<Guid>, IFormattable {
-    private readonly int _a;
-    private readonly short _b;
-    private readonly short _c;
-    private readonly byte _d;
-    private readonly byte _e;
-    private readonly byte _f;
-    private readonly byte _g;
-    private readonly byte _h;
-    private readonly byte _i;
-    private readonly byte _j;
-    private readonly byte _k;
-    public static readonly Guid Empty;
-    public static Guid AllBitsSet { get; }
-    public Guid(byte[] b);
-    public Guid(string g);
-    public Guid(int a, short b, short c, byte[] d);
-    public Guid(int a, short b, short c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k);
-    public Guid(uint a, ushort b, ushort c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k);
-    public static Guid NewGuid();
-    public static Guid CreateVersion7();
-    public int Version { get; }
-    public int Variant { get; }
-    public static Guid Parse(string input);
-    public static Guid Parse(string s, IFormatProvider? provider);
-    public static Guid ParseExact(string input, string format);
-    public static bool TryParse(string? input, out Guid result);
-    public static bool TryParse(string? s, IFormatProvider? provider, out Guid result);
-    public static bool TryParseExact(string? input, string? format, out Guid result);
-    public byte[] ToByteArray();
-    public byte[] ToByteArray(bool bigEndian);
-    public int CompareTo(Guid value);
-    public int CompareTo(object? value);
-    public bool Equals(Guid g);
-    public override bool Equals(object? o);
-    public override int GetHashCode();
-    public override string ToString();
-    public string ToString(string? format);
-    public string ToString(string? format, IFormatProvider? provider);
-    public static bool operator ==(Guid a, Guid b);
-    public static bool operator !=(Guid a, Guid b);
-    public static bool operator <(Guid left, Guid right);
-    public static bool operator <=(Guid left, Guid right);
-    public static bool operator >(Guid left, Guid right);
-    public static bool operator >=(Guid left, Guid right);
-  }
-  public readonly struct DateOnly : IComparable, IComparable<DateOnly>, IEquatable<DateOnly>, IFormattable {
-    private readonly int _dayNumber;
-    public static DateOnly MinValue { get; }
-    public static DateOnly MaxValue { get; }
-    public DateOnly(int year, int month, int day);
-    public static DateOnly FromDayNumber(int dayNumber);
-    public static DateOnly FromDateTime(DateTime dateTime);
-    public int Year { get; }
-    public int Month { get; }
-    public int Day { get; }
-    public DayOfWeek DayOfWeek { get; }
-    public int DayOfYear { get; }
-    public int DayNumber { get; }
-    public DateOnly AddDays(int value);
-    public DateOnly AddMonths(int value);
-    public DateOnly AddYears(int value);
-    public DateTime ToDateTime(TimeOnly time);
-    public void Deconstruct(out int year, out int month, out int day);
-    public int CompareTo(DateOnly value);
-    public int CompareTo(object? value);
-    public bool Equals(DateOnly value);
-    public override bool Equals(object? value);
-    public override int GetHashCode();
-    public override string ToString();
-    public string ToString(string? format);
-    public string ToString(IFormatProvider? provider);
-    public string ToString(string? format, IFormatProvider? provider);
-    public string ToLongDateString();
-    public string ToShortDateString();
-    public static DateOnly Parse(string s);
-    public static DateOnly Parse(string s, IFormatProvider? provider);
-    public static DateOnly ParseExact(string s, string format);
-    public static DateOnly ParseExact(string s, string format, IFormatProvider? provider);
-    public static bool TryParse(string? s, out DateOnly result);
-    public static bool TryParse(string? s, IFormatProvider? provider, out DateOnly result);
-    public static bool TryParseExact(string? s, string? format, out DateOnly result);
-    public static bool TryParseExact(string? s, string? format, IFormatProvider? provider, System.Globalization.DateTimeStyles style, out DateOnly result);
-    public static bool operator ==(DateOnly left, DateOnly right);
-    public static bool operator !=(DateOnly left, DateOnly right);
-    public static bool operator <(DateOnly left, DateOnly right);
-    public static bool operator <=(DateOnly left, DateOnly right);
-    public static bool operator >(DateOnly left, DateOnly right);
-    public static bool operator >=(DateOnly left, DateOnly right);
-  }
-  public readonly struct TimeOnly : IComparable, IComparable<TimeOnly>, IEquatable<TimeOnly>, IFormattable {
-    private readonly long _ticks;
-    public static TimeOnly MinValue { get; }
-    public static TimeOnly MaxValue { get; }
-    public TimeOnly(int hour, int minute);
-    public TimeOnly(int hour, int minute, int second);
-    public TimeOnly(int hour, int minute, int second, int millisecond);
-    public TimeOnly(long ticks);
-    public static TimeOnly FromDateTime(DateTime dateTime);
-    public static TimeOnly FromTimeSpan(TimeSpan timeSpan);
-    public int Hour { get; }
-    public int Minute { get; }
-    public int Second { get; }
-    public int Millisecond { get; }
-    public long Ticks { get; }
-    public TimeOnly Add(TimeSpan value);
-    public TimeOnly Add(TimeSpan value, out int wrappedDays);
-    public TimeOnly AddHours(double value);
-    public TimeOnly AddHours(double value, out int wrappedDays);
-    public TimeOnly AddMinutes(double value);
-    public TimeOnly AddMinutes(double value, out int wrappedDays);
-    public bool IsBetween(TimeOnly start, TimeOnly end);
-    public TimeSpan ToTimeSpan();
-    public void Deconstruct(out int hour, out int minute);
-    public void Deconstruct(out int hour, out int minute, out int second);
-    public void Deconstruct(out int hour, out int minute, out int second, out int millisecond);
-    public int CompareTo(TimeOnly value);
-    public int CompareTo(object? value);
-    public bool Equals(TimeOnly value);
-    public override bool Equals(object? value);
-    public override int GetHashCode();
-    public override string ToString();
-    public string ToString(string? format);
-    public string ToString(IFormatProvider? provider);
-    public string ToString(string? format, IFormatProvider? provider);
-    public string ToLongTimeString();
-    public string ToShortTimeString();
-    public static TimeOnly Parse(string s);
-    public static TimeOnly Parse(string s, IFormatProvider? provider);
-    public static TimeOnly ParseExact(string s, string format);
-    public static TimeOnly ParseExact(string s, string format, IFormatProvider? provider);
-    public static bool TryParse(string? s, out TimeOnly result);
-    public static bool TryParse(string? s, IFormatProvider? provider, out TimeOnly result);
-    public static bool TryParseExact(string? s, string? format, out TimeOnly result);
-    public static bool TryParseExact(string? s, string? format, IFormatProvider? provider, System.Globalization.DateTimeStyles style, out TimeOnly result);
-    public static TimeSpan operator -(TimeOnly t1, TimeOnly t2);
-    public static bool operator ==(TimeOnly left, TimeOnly right);
-    public static bool operator !=(TimeOnly left, TimeOnly right);
-    public static bool operator <(TimeOnly left, TimeOnly right);
-    public static bool operator <=(TimeOnly left, TimeOnly right);
-    public static bool operator >(TimeOnly left, TimeOnly right);
-    public static bool operator >=(TimeOnly left, TimeOnly right);
   }
 }
 

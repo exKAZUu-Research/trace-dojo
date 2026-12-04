@@ -336,6 +336,12 @@ export function arrayValues(value: Value): Value[] {
   return (value as CsArray).values;
 }
 
+/** Gives a library object the state it keeps natively, as its constructor does. */
+export function setNative(receiver: Value, state: unknown): Value {
+  (receiver as CsObject).native = state;
+  return undefined;
+}
+
 /** The state that a library object keeps natively. */
 export function stateOf<T>(value: Value): T {
   if (value === undefined) nullReference();

@@ -11,10 +11,12 @@ import {
   displayType,
   ERROR_TYPE,
   isDynamicType,
+  isNonGenericView,
   isReferenceType,
   isValueType,
   type MethodSymbol,
   type NamedType,
+  nonGenericViewName,
   nullableUnderlying,
   sameType,
   specialOf,
@@ -403,6 +405,17 @@ export abstract class ConversionBinder extends LookupBinder {
     };
   }
 
+  /**
+   * Reports a `void` value, which converts to nothing (CS0029), and rejects the non-generic view of a generic
+   * collection or an array (isNonGenericView); tells whether the value is `void`.
+   */
+  private isUnconvertible(expression: BoundExpression, target: Type, row: number): boolean {
+    if (isNonGenericView(expression.type, target)) this.unsupported(row, nonGenericViewName(target));
+    if (expression.type.kind !== 'void') return false;
+    this.error(row, 'CS0029', `型 'void' を '${displayType(target, true)}' に暗黙的に変換できません`);
+    return true;
+  }
+
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   convert(
     expression: BoundExpression,
@@ -420,10 +433,7 @@ export abstract class ConversionBinder extends LookupBinder {
     }
     if (expression.kind === 'unbound')
       return this.bindUnbound(expression, target, mode, true) ?? { kind: 'default', type: ERROR_TYPE, row };
-    if (expression.type.kind === 'void') {
-      this.error(row, 'CS0029', `型 'void' を '${displayType(target, true)}' に暗黙的に変換できません`);
-      return { ...expression, type: ERROR_TYPE };
-    }
+    if (this.isUnconvertible(expression, target, row)) return { ...expression, type: ERROR_TYPE };
     // A `dynamic` value converts to another type by its runtime type, as the runtime binder decides.
     if (isDynamicType(expression.type) && !isDynamicType(target) && !sameType(target, this.objectType)) {
       const at = { row, column: typeof position === 'number' ? 0 : position.column };

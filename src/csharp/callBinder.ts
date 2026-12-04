@@ -961,7 +961,7 @@ export abstract class CallBinder extends OperatorBinder {
     return 0;
   }
 
-  /** Whether a type converts implicitly to another, by a user-defined conversion too, as `long` does to BigInteger. */
+  /** Whether a type converts implicitly to another, by a user-defined conversion too. */
   private convertsImplicitly(source: Type, target: Type): boolean {
     if (this.conversions.implicit(source, target) !== undefined) return true;
     if (source.kind !== 'named' || target.kind !== 'named') return false;

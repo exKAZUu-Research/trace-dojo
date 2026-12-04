@@ -3,15 +3,7 @@ import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { PendingException } from '../numeric';
 import { defaultCompare, environmentOf, hashOf, runtimeTypeName, stringOf, valuesEqual } from '../objects';
 import { CsThrow } from '../runtime';
-import {
-  isValueType,
-  type MethodSymbol,
-  nullableUnderlying,
-  specialOf,
-  substitute,
-  substitutionOf,
-  type Type,
-} from '../types';
+import { type MethodSymbol, specialOf, substitute, substitutionOf, type Type } from '../types';
 import { copyValue, CsArray, CsDelegate, CsObject, CsStruct, type Value, type VariableReference } from '../values';
 import { expandedPrime, primeAtLeast } from './hashtable';
 import {
@@ -385,9 +377,7 @@ export const listNatives: Record<string, NativeMethod> = {
   [`${LIST}.get_Item`]: (call, receiver, [index]) => {
     const list = listOf(receiver);
     checkIndex(call, index as number, list.items.length);
-    const item = list.items[index as number];
-    // The explicit `IList.this[int]` shares the key of the list's own indexer, and returns the element as an object.
-    return call.method.explicitInterface ? evaluatorOf(call).box(item, list.elementType) : item;
+    return list.items[index as number];
   },
   [`${LIST}.set_Item`]: (call, receiver, [index, value]) => {
     const list = listOf(receiver);
@@ -698,73 +688,6 @@ export const listNatives: Record<string, NativeMethod> = {
   ...enumeratorNatives('System.Collections.Generic.List`1+Enumerator'),
 };
 defineNatives(listNatives);
-
-/** The explicit `IList` members of `List<T>`, which take elements as objects, checked against the element type. */
-const listAsObjects = (name: string): NativeMethod => listNatives[`${LIST}.${name}`] as NativeMethod;
-defineNatives({
-  [`${LIST}.set_Item(int, object?)`]: (call, receiver, [index, value]) =>
-    listAsObjects('set_Item')(call, receiver, [
-      index as Value,
-      elementOfObject(call, value as Value, listOf(receiver).elementType),
-    ]),
-  [`${LIST}.get_IsFixedSize`]: () => false,
-  [`${LIST}.Add(object?)`]: (call, receiver, [value]) => {
-    listAsObjects('Add')(call, receiver, [elementOfObject(call, value as Value, listOf(receiver).elementType, 'item')]);
-    return listOf(receiver).items.length - 1;
-  },
-  [`${LIST}.Contains(object?)`]: (call, receiver, [value]) => indexOfObject(call, receiver, value as Value) >= 0,
-  [`${LIST}.IndexOf(object?)`]: (call, receiver, [value]) => indexOfObject(call, receiver, value as Value),
-  [`${LIST}.Insert(int, object?)`]: (call, receiver, [index, value]) =>
-    listAsObjects('Insert')(call, receiver, [
-      index as Value,
-      elementOfObject(call, value as Value, listOf(receiver).elementType, 'item'),
-    ]),
-  [`${LIST}.Remove(object?)`]: (call, receiver, [value]) => {
-    const index = indexOfObject(call, receiver, value as Value);
-    if (index >= 0) listAsObjects('RemoveAt')(call, receiver, [index]);
-    return;
-  },
-});
-
-/** The index of an object in a list, where a value of another type is not found, as .NET's `IsCompatibleObject` makes it. */
-function indexOfObject(call: NativeCall, receiver: Value, value: Value): number {
-  const elementType = listOf(receiver).elementType;
-  const evaluator = evaluatorOf(call);
-  if (
-    value === undefined
-      ? isValueType(elementType) && !nullableUnderlying(elementType)
-      : !evaluator.isInstanceOf(value, elementType)
-  )
-    return -1;
-  const element = value !== undefined && isValueType(elementType) ? evaluator.unbox(value, elementType) : value;
-  return indexOfValue(call, listOf(receiver).items, element);
-}
-
-/**
- * An object as an element of a generic collection, unboxed into a value-type element, which the collection's
- * non-generic members check against its element type as .NET's do, naming a null by the member's parameter.
- */
-export function elementOfObject(
-  call: NativeCall,
-  value: Value,
-  elementType: Type,
-  nullName = 'value',
-  /** The parameter that a value of another type is named as, which differs from the null one's for List<T>. */
-  mismatchName = 'value'
-): Value {
-  const evaluator = evaluatorOf(call);
-  if (value === undefined) {
-    if (isValueType(elementType) && !nullableUnderlying(elementType)) failNull(nullName);
-    return undefined;
-  }
-  if (!evaluator.isInstanceOf(value, elementType))
-    fail(
-      'System.ArgumentException',
-      `The value "${textOf(call, value, libraryType(call, 'System.Object'))}" is not of type "${runtimeTypeName(elementType)}" and cannot be used in this generic collection.`,
-      mismatchName
-    );
-  return isValueType(elementType) ? evaluator.unbox(value, elementType) : value;
-}
 
 /**
  * `BinarySearch` within `count` items from an index, whose result counts from the start of the whole list; the count
@@ -1599,7 +1522,7 @@ export function sequenceOf(value: Value): SequenceState {
 }
 
 /** The members that a queue or a stack, generic or not, shares, by the name of its type (`Queue` or `Stack`). */
-export function sequenceNatives(prefix: string, name: 'Queue' | 'Stack'): Record<string, NativeMethod> {
+function sequenceNatives(prefix: string, name: 'Queue' | 'Stack'): Record<string, NativeMethod> {
   const isStack = name === 'Stack';
   const take = (state: SequenceState, remove: boolean): Value => {
     if (state.count === 0) fail('System.InvalidOperationException', `${name} empty.`);
@@ -1876,3 +1799,33 @@ export function reverseRange(values: Value[], index: number, count: number): voi
   for (let low = index, high = index + count - 1; low < high; low++, high--)
     [values[low], values[high]] = [values[high], values[low]];
 }
+
+const ENTRY = 'System.Collections.DictionaryEntry';
+
+defineNatives({
+  [`${ENTRY}..ctor`]: (_call, receiver, [key, value]) => {
+    (receiver as CsStruct).fields[0] = key as Value;
+    (receiver as CsStruct).fields[1] = value as Value;
+    return;
+  },
+  [`${ENTRY}.get_Key`]: (_call, receiver) => (receiver as CsStruct).fields[0],
+  [`${ENTRY}.set_Key`]: (_call, receiver, [key]) => {
+    (receiver as CsStruct).fields[0] = key as Value;
+    return;
+  },
+  [`${ENTRY}.get_Value`]: (_call, receiver) => (receiver as CsStruct).fields[1],
+  [`${ENTRY}.set_Value`]: (_call, receiver, [value]) => {
+    (receiver as CsStruct).fields[1] = value as Value;
+    return;
+  },
+  [`${ENTRY}.Deconstruct`]: (_call, receiver, [key, value]) => {
+    refOf(key).set((receiver as CsStruct).fields[0]);
+    refOf(value).set((receiver as CsStruct).fields[1]);
+    return;
+  },
+  [`${ENTRY}.ToString`]: (call, receiver) => {
+    const [key, value] = (receiver as CsStruct).fields;
+    const object = libraryType(call, 'System.Object');
+    return `[${textOf(call, key, object)}, ${textOf(call, value, object)}]`;
+  },
+});
