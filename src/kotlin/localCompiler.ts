@@ -175,6 +175,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     );
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Candidate scope and expected type jointly determine ambiguity.
   private preferReferenceProperty(
     scope: Scope,
     context: FunctionContext,
@@ -193,9 +194,19 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const property = this.referenceProperty(scope, target, name, row);
     if (
       !property ||
-      !options.functions.some(
-        ({ symbol }) => symbol.owner === property.symbol.owner && symbol.packageName === property.symbol.packageName
-      )
+      !options.functions.some(({ symbol }) => {
+        const functionOwner = symbol.owner;
+        const propertyOwner = property.symbol.owner;
+        if (functionOwner && propertyOwner && !symbol.extensionReceiver && !property.symbol.extensionReceiver) {
+          return (
+            target.kind !== 'free' ||
+            this.receiversOf(scope).some(
+              ({ cls }) => cls?.isSubclassOf(functionOwner) && cls.isSubclassOf(propertyOwner)
+            )
+          );
+        }
+        return functionOwner === propertyOwner && symbol.packageName === property.symbol.packageName;
+      })
     )
       return false;
     const expected = options.expected && resolved(options.expected);
