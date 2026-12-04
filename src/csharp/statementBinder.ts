@@ -128,6 +128,17 @@ export abstract class StatementBinder extends PatternBinder {
     if (unavailable) this.unsupported(position, unavailable);
   }
 
+  /**
+   * Rejects a ref local, or a variable of a ref struct type, that a program declares in an async function or an
+   * iterator, which may hold it across an `await` or a `yield`; the temporaries the compiler declares are exempt.
+   */
+  protected rejectInSuspendable(local: LocalSymbol, position: Position, context: BindContext): void {
+    const { fn } = context;
+    if (!fn.method.isAsync && fn.iteratorElementType === undefined) return;
+    if (local.isRefLocal || isRefLikeType(local.type))
+      this.unsupported(position, '非同期メソッドと反復子での ref ローカルと ref 構造体の変数');
+  }
+
   declareLocal(name: string, type: Type, position: Position, context: BindContext): LocalSymbol {
     const { scope } = context;
     if (scope.variables.has(name) || scope.localFunctions.has(name)) {
@@ -144,6 +155,7 @@ export abstract class StatementBinder extends PatternBinder {
       );
     }
     const local = new LocalSymbol(name, type, position.row, position.column);
+    this.rejectInSuspendable(local, position, context);
     local.scopeDepth = depthOf(scope);
     context.fn.addLocal(local);
     scope.variables.set(name, local);
@@ -1295,6 +1307,11 @@ export abstract class StatementBinder extends PatternBinder {
     for (const parameter of method.parameters)
       if (parameter.refKind)
         this.error(parameter.position ?? method.row, 'CS1623', '反復子には ref、in、out パラメーターを指定できません');
+      else if (isRefLikeType(parameter.type))
+        this.unsupported(
+          parameter.position ?? method.row,
+          '非同期メソッドと反復子での ref ローカルと ref 構造体の変数'
+        );
     fn.iteratorElementType = iterator.elementType;
     method.iterator = iterator;
   }
@@ -1623,6 +1640,7 @@ export abstract class StatementBinder extends PatternBinder {
       const type = declaredType ?? (target?.kind === 'discard' ? undefined : target?.type) ?? ERROR_TYPE;
       const local = this.declareLocal(declarator.name, type, declarator, context);
       local.isRefLocal = true;
+      this.rejectInSuspendable(local, declarator, context);
       local.refKind = refType.isReadonly ? 'in' : 'ref';
       local.isRefFixed = statement.isRefIteration === true;
       local.isReadonly = local.isRefFixed && refType.isReadonly;
@@ -2476,6 +2494,7 @@ export abstract class StatementBinder extends PatternBinder {
       inner.fn.addLocal(variable);
     }
     variable.isRefLocal = true;
+    if (!variable.isHidden) this.rejectInSuspendable(variable, statement, inner);
     variable.isRefFixed = true;
     variable.refKind = refType.isReadonly ? 'in' : 'ref';
     variable.isReadonly = refType.isReadonly;

@@ -9,7 +9,7 @@ import type {
   BoundPattern,
   BoundStatement,
 } from './bound';
-import { type FieldSymbol, isRefLikeType, LocalSymbol, type MethodSymbol, type Type } from './types';
+import { type FieldSymbol, LocalSymbol, type MethodSymbol, type Type } from './types';
 
 /** The locals definitely assigned at a point, or every local when the point is unreachable. */
 type State = Set<LocalSymbol> | 'unreachable';
@@ -27,7 +27,6 @@ export interface FlowDiagnostics {
   fallsThrough(label: string, isLast: boolean, row: number): void;
   outNotAssigned(local: LocalSymbol, row: number): void;
   /** A use of a ref local or a ref struct local that an `await` or a `yield return` would have to keep. */
-  heldAcrossSuspension(local: LocalSymbol, row: number): void;
 }
 
 const SILENT: FlowDiagnostics = {
@@ -37,7 +36,6 @@ const SILENT: FlowDiagnostics = {
   lambdaNotAllPathsReturn: () => {},
   fallsThrough: () => {},
   outNotAssigned: () => {},
-  heldAcrossSuspension: () => {},
 };
 
 function union(a: State, b: State): State {
@@ -115,22 +113,8 @@ export class FlowAnalyzer {
   private outParameters: LocalSymbol[] = [];
   /** The locals of the function being analyzed, which a call that never returns leaves assigned. */
   private functionLocals: LocalSymbol[] = [];
-  /**
-   * The ref locals and ref struct locals that an `await` or a `yield return` took out of the assigned state, since a
-   * suspended function cannot keep them; a use of one before it is assigned again is an error of its own.
-   */
-  private readonly suspended = new Set<LocalSymbol>();
-
-  /** Each local that a suspension took away, in order, from which a try statement tells what its body suspended. */
-  private readonly suspensions: LocalSymbol[] = [];
-  /** The rows of the uses across a suspension already reported for each local, which a loop's second pass meets again. */
-  private readonly heldRows = new Map<LocalSymbol, Set<number>>();
   /** The states that the `goto`s analyzed so far carry to each label or switch section. */
   private readonly gotoStates = new Map<object, State[]>();
-  /** The state each label was entered with, which a later `goto` back to it may lack a suspended local of. */
-  private readonly labelEntries = new Map<object, State>();
-  /** The states each label or switch section has been analyzed again from. */
-  private readonly carriedAt = new Map<object, Set<string>>();
 
   constructor(private diagnostics: FlowDiagnostics) {}
 
@@ -147,9 +131,7 @@ export class FlowAnalyzer {
   ): ((local: LocalSymbol) => boolean) | 'never' {
     this.outParameters = method.locals.filter((local) => local.isParameter && local.refKind === 'out');
     this.functionLocals = method.locals;
-    const assigned: State = new Set([...initiallyAssigned].filter((local) => local.refKind !== 'out'));
-    // An iterator's body runs from its first MoveNext, after a suspension its ref struct parameters lie beyond.
-    const start = method.iterator ? this.suspend(assigned) : assigned;
+    const start: State = new Set([...initiallyAssigned].filter((local) => local.refKind !== 'out'));
     const saved = this.jumps;
     this.jumps = { breaks: [], continues: [], returns: [] };
     const end = this.statement(body, start);
@@ -227,7 +209,6 @@ export class FlowAnalyzer {
       case 'labeled': {
         // A label is reached by falling into it and by the `goto`s before it; one after it carries its state at least.
         const entry = intersectAll(state, this.gotoStates.get(statement.label) ?? []);
-        this.labelEntries.set(statement.label, entry);
         return this.statement(statement.statement, entry);
       }
       case 'goto': {
@@ -241,10 +222,10 @@ export class FlowAnalyzer {
         return this.statement(statement.body, this.expression(statement.value, state));
       }
       case 'using': {
-        return this.usingStatement(statement, state);
+        return this.statement(statement.body, state);
       }
       case 'yieldReturn': {
-        return this.suspend(this.expression(statement.value, state));
+        return this.expression(statement.value, state);
       }
       case 'yieldBreak': {
         this.jumps.returns.push(state);
@@ -253,80 +234,10 @@ export class FlowAnalyzer {
     }
   }
 
-  /** A `using` statement's body, after which `await using` awaits the disposal, a suspension the code after lies beyond. */
-  private usingStatement(statement: Extract<BoundStatement, { kind: 'using' }>, state: State): State {
-    const after = this.statement(statement.body, state);
-    return statement.isAwait && after !== 'unreachable' ? this.suspend(after) : after;
-  }
-
-  /**
-   * Analyzes statements; a `goto` back to a label among them that leaves a suspended local unassigned makes the
-   * statements from the label analyzed again without it, reporting only uses across the suspension, as a loop does.
-   */
   private statements(statements: BoundStatement[], state: State): State {
     let current = state;
     for (const inner of statements) current = this.statement(inner, current);
-    // The statements after them also see what a re-analysis left, as the end of the code from a label to theirs.
-    const ends: State[] = [];
-    this.untilSettled(this.labelTargets(statements, ends), (reanalyze) => reanalyze());
-    return intersectAll(current, ends);
-  }
-
-  /**
-   * The re-analyses of the labels among statements, each of a chain `L: M:` included, from its label to the
-   * statements' end, whose states there go to ends.
-   */
-  private labelTargets(statements: BoundStatement[], ends: State[] = []): (() => boolean)[] {
-    return statements.flatMap((inner, index) =>
-      labeledChain(inner).map(
-        (labeled) => () =>
-          this.reanalyzeBackEdge(labeled.label, this.labelEntries.get(labeled.label), (again) => {
-            again = this.statement(labeled, again);
-            for (const later of statements.slice(index + 1)) again = this.statement(later, again);
-            ends.push(again);
-          })
-      )
-    );
-  }
-
-  /**
-   * Re-analyzes back edges until none carries a suspended local to a target anew: a pass at one target may add a
-   * `goto` state to another, as along a chain of backward `goto`s.
-   */
-  private untilSettled<T>(targets: T[], reanalyze: (target: T) => boolean): void {
-    let isChanged = true;
-    while (isChanged) {
-      isChanged = false;
-      for (const target of targets) if (reanalyze(target)) isChanged = true;
-    }
-  }
-
-  /**
-   * Analyzes again, reporting only uses across a suspension, the code at a label or switch section that a `goto`
-   * analyzed after it reaches with a suspended local unassigned, or that only such a `goto` reaches at all, from the
-   * state that every way into it leaves.
-   */
-  private reanalyzeBackEdge(target: object, entry: State | undefined, run: (state: State) => void): boolean {
-    // The state the target is reached with by falling into it and by every `goto`, those analyzed after it included.
-    const reached = intersectAll(entry ?? 'unreachable', this.gotoStates.get(target) ?? []);
-    if (reached === 'unreachable') return false;
-    const lost =
-      entry === undefined || entry === 'unreachable'
-        ? [...this.suspended].filter((local) => !reached.has(local))
-        : [...entry].filter((local) => this.suspended.has(local) && !reached.has(local));
-    const wasUnreachable = entry === undefined || entry === 'unreachable';
-    if (lost.length === 0 && !wasUnreachable) return false;
-    // Each state is analyzed once at a target, which ends the passes of untilSettled.
-    const done = this.carriedAt.get(target) ?? new Set<string>();
-    this.carriedAt.set(target, done);
-    const key = [...reached]
-      .map((local) => `${local.name}@${local.row}:${local.column}`)
-      .toSorted()
-      .join(',');
-    if (done.has(key)) return false;
-    done.add(key);
-    this.silently(() => run(reached));
-    return true;
+    return current;
   }
 
   private ifStatement(statement: Extract<BoundStatement, { kind: 'if' }>, state: State): State {
@@ -401,26 +312,15 @@ export class FlowAnalyzer {
     });
   }
 
-  /**
-   * Analyzes a loop, whose exits are its condition's false state and its breaks. A local that a suspension in the body
-   * leaves unassigned on the way back to the loop's start is unassigned there too, which a second pass over the body
-   * reports only as uses across the suspension.
-   */
+  /** Analyzes a loop, whose exits are its condition's false state and its breaks. */
   private loop(state: State, body: (start: State) => { exit: State; next: State }): State {
-    const first = this.loopPass(state, body);
-    if (state === 'unreachable') return first.exit;
-    const carried = new Set([...state].filter((local) => this.suspended.has(local) && !isAssigned(first.next, local)));
-    if (carried.size === 0) return first.exit;
-    return this.silently(() => this.loopPass(new Set([...state].filter((local) => !carried.has(local))), body).exit);
+    return this.loopPass(state, body).exit;
   }
 
-  /** Runs a second pass of analysis that reports only uses across a suspension, which the first pass did not see. */
+  /** Runs an analysis that reports nothing, as of a finally block again on the way out of a jump. */
   private silently<T>(run: () => T): T {
     const diagnostics = this.diagnostics;
-    this.diagnostics = {
-      ...SILENT,
-      heldAcrossSuspension: (local, row) => diagnostics.heldAcrossSuspension(local, row),
-    };
+    this.diagnostics = SILENT;
     try {
       return run();
     } finally {
@@ -446,12 +346,10 @@ export class FlowAnalyzer {
       returns: saved.returns,
     };
     let hasDefault = false;
-    const entries: State[] = [];
     for (const [index, section] of statement.sections.entries()) {
       const matched = this.sectionEntry(section, afterValue);
       const { coversAll } = matched;
       const entry = intersectAll(matched.entry, this.gotoStates.get(section) ?? []);
-      entries.push(entry);
       if (coversAll) hasDefault = true;
       if (this.statements(section.statements, entry) !== 'unreachable') {
         const label = section.labels.at(-1);
@@ -459,14 +357,6 @@ export class FlowAnalyzer {
         this.diagnostics.fallsThrough(labelText, index === statement.sections.length - 1, section.row);
       }
     }
-    // A `goto case` back to an earlier section, or a `goto` back to a label in one, carries a suspension back as a
-    // loop's back edge does; the labels settle with the sections, as a later section's `goto` reaches them.
-    const sectionTargets = statement.sections.map(
-      (section, index) => () =>
-        this.reanalyzeBackEdge(section, entries[index], (again) => this.statements(section.statements, again))
-    );
-    const labelTargets = statement.sections.flatMap((section) => this.labelTargets(section.statements));
-    this.untilSettled([...sectionTargets, ...labelTargets], (reanalyze) => reanalyze());
     const breaks = this.jumps.breaks;
     this.jumps = saved;
     const exit: State = hasDefault || statement.isComplete ? 'unreachable' : afterValue;
@@ -492,16 +382,14 @@ export class FlowAnalyzer {
 
   /**
    * A try statement. A catch clause or the finally block may be entered from any point of what runs before it, so it
-   * starts without the locals a suspension there took away; the state after the statement is the finally block's
-   * effect on where the body or a catch clause ends.
+   * starts with what was assigned before the statement; the state after the statement is the finally block's effect on
+   * where the body or a catch clause ends.
    */
   private tryStatement(statement: Extract<BoundStatement, { kind: 'try' }>, state: State): State {
-    const start = this.suspensions.length;
     const jumpsBefore = this.jumpCounts();
     const tryEnd = this.statement(statement.body, state);
-    const handlerEntry = (): State => withoutLocals(state, this.suspensions.slice(start));
     let end = tryEnd;
-    const catchEntry = handlerEntry();
+    const catchEntry = state;
     for (const clause of statement.catches) {
       let entry: State = clause.local ? assign(catchEntry, clause.local) : catchEntry;
       if (clause.filter) entry = this.condition(clause.filter, entry).whenTrue;
@@ -509,7 +397,7 @@ export class FlowAnalyzer {
     }
     if (!statement.finally) return end;
     const finallyBlock = statement.finally;
-    if (this.statement(finallyBlock, handlerEntry()) === 'unreachable') return 'unreachable';
+    if (this.statement(finallyBlock, state) === 'unreachable') return 'unreachable';
     // A break, continue, or goto that leaves the try runs the finally block on its way out.
     const afterFinally = (left: State): State =>
       left === 'unreachable' ? left : this.silently(() => this.statement(finallyBlock, left));
@@ -664,7 +552,7 @@ export class FlowAnalyzer {
         return this.operatorExpression(expression, state);
       }
       case 'await': {
-        return this.suspend(this.expression(expression.operand, state));
+        return this.expression(expression.operand, state);
       }
       case 'implicitIndex': {
         return this.expression(expression.access, this.expressions(expression.setup, state));
@@ -886,11 +774,7 @@ export class FlowAnalyzer {
       case 'increment': {
         const before = this.targetPrefix(expression.target, state);
         if (expression.target.kind === 'local') this.read(expression.target.local, before, expression.row);
-        const after = this.expression(expression.operation, before);
-        // The write comes after the operation, which an `await` in it may suspend, through a reference that then ends.
-        const root = rootLocal(expression.target);
-        if (root && (root.isRefLocal || isRefLikeType(root.type))) this.read(root, after, expression.row);
-        return after;
+        return this.expression(expression.operation, before);
       }
       case 'deconstructAssign': {
         return this.deconstructTargets(expression.targets, this.expression(expression.value, state));
@@ -911,7 +795,6 @@ export class FlowAnalyzer {
     const { receiver } = expression;
     if (receiver.kind !== 'local' || !isStructLocal(receiver.local)) return this.receiver(receiver, state);
     const local = receiver.local;
-    if (this.usesSuspended(local, state, expression.row)) return state;
     const variable = this.fieldOf(local, expression.field);
     if (local.isHidden || isAssigned(state, local) || isAssigned(state, variable) || this.reported.has(variable))
       return state;
@@ -946,39 +829,8 @@ export class FlowAnalyzer {
     return fields.length > 0 && fields.every((field) => isAssigned(state, this.fieldOf(local, field)));
   }
 
-  /** The state after a suspension, which leaves no ref local or ref struct local assigned. */
-  private suspend(state: State): State {
-    if (state === 'unreachable') return state;
-    const kept = new Set<LocalSymbol>();
-    for (const local of state) {
-      // A ref struct parameter, which an iterator may take (C# 13), is held across the suspension as a local is.
-      if (isRefLikeType(local.type) || (local.isRefLocal && !local.isParameter)) {
-        this.suspended.add(local);
-        this.suspensions.push(local);
-      } else kept.add(local);
-    }
-    return kept;
-  }
-
-  /**
-   * Reports a field read, a reference to a field, or a deconstruction into a field, of a struct local that a suspension
-   * took away as a use of the local across it, and tells whether it did.
-   */
-  private usesSuspended(local: LocalSymbol, state: State, row: number): boolean {
-    if (!this.suspended.has(local) || isAssigned(state, local)) return false;
-    this.read(local, state, row);
-    return true;
-  }
-
   private read(local: LocalSymbol, state: State, row: number): void {
     if (local.isHidden || isAssigned(state, local)) return;
-    if (this.suspended.has(local)) {
-      const rows = this.heldRows.get(local) ?? new Set();
-      this.heldRows.set(local, rows);
-      if (!rows.has(row)) this.diagnostics.heldAcrossSuspension(local, row);
-      rows.add(row);
-      return;
-    }
     if (this.reported.has(local)) return;
     if (isStructLocal(local) && this.fieldsAssigned(local, state)) return;
     this.reported.add(local);
@@ -1034,21 +886,11 @@ export class FlowAnalyzer {
   private reference(target: BoundLValue, state: State, row: number): State {
     const current = this.targetPrefix(target, state);
     if (target.kind === 'local') this.read(target.local, current, row);
-    else this.referencesSuspendedField(target, current, row);
     return current;
   }
 
-  /** Reports a reference to a field of a struct local that a suspension took away as a use of the local across it. */
-  private referencesSuspendedField(target: BoundLValue, state: State, row: number): void {
-    if (target.kind === 'field' && target.receiver.kind === 'local' && isStructLocal(target.receiver.local))
-      this.usesSuspended(target.receiver.local, state, row);
-  }
-
-  /**
-   * The state after assigning a target. A store to a field of a struct local a suspension took away is no use of it,
-   * except as a deconstruction's target, which Roslyn reports as one (CS4007).
-   */
-  private assignTarget(target: BoundLValue, state: State, isDeconstruction = false): State {
+  /** The state after assigning a target. */
+  private assignTarget(target: BoundLValue, state: State): State {
     if (target.kind === 'local' && target.local.isRefLocal) {
       // Assigning a ref local writes through the reference, which it uses.
       this.read(target.local, state, target.row);
@@ -1057,7 +899,6 @@ export class FlowAnalyzer {
     if (target.kind === 'local') return assign(state, target.local);
     if (target.kind === 'field' && target.receiver.kind === 'local' && isStructLocal(target.receiver.local)) {
       const local = target.receiver.local;
-      if (isDeconstruction && this.usesSuspended(local, state, target.row)) return state;
       const assigned = assign(state, this.fieldOf(local, target.field));
       return this.fieldsAssigned(local, assigned) ? assign(assigned, local) : assigned;
     }
@@ -1066,7 +907,7 @@ export class FlowAnalyzer {
 
   private deconstructTargets(targets: BoundDeconstructTarget, state: State): State {
     if (targets.kind === 'single')
-      return targets.target ? this.assignTarget(targets.target, this.targetPrefix(targets.target, state), true) : state;
+      return targets.target ? this.assignTarget(targets.target, this.targetPrefix(targets.target, state)) : state;
     let current = state;
     for (const element of targets.elements) current = this.deconstructTargets(element, current);
     return current;
@@ -1085,10 +926,7 @@ export class FlowAnalyzer {
     // `out` arguments are assigned once the call returns.
     for (const arg of args) {
       if (arg.kind === 'refArgument') {
-        if (!this.isOutArgument(arg)) {
-          if (arg.target.kind === 'local') this.read(arg.target.local, current, arg.row);
-          else this.referencesSuspendedField(arg.target, current, arg.row);
-        }
+        if (!this.isOutArgument(arg) && arg.target.kind === 'local') this.read(arg.target.local, current, arg.row);
         current = this.assignTarget(arg.target, current);
       }
     }
@@ -1114,8 +952,6 @@ export class FlowAnalyzer {
   /** Analyzes a lambda's body, which may read the locals assigned where it is created. */
   private lambda(method: MethodSymbol, delegateType: Type, state: State): void {
     if (!method.body) return;
-    // A suspension in the lambda's body suspends its own function, not the enclosing one's try statements.
-    const savedSuspensions = this.suspensions.length;
     const savedJumps = this.jumps;
     const savedOut = this.outParameters;
     this.jumps = { breaks: [], continues: [], returns: [] };
@@ -1130,7 +966,6 @@ export class FlowAnalyzer {
     }
     this.jumps = savedJumps;
     this.outParameters = savedOut;
-    this.suspensions.length = savedSuspensions;
   }
 }
 
@@ -1152,25 +987,6 @@ function caseText(pattern: BoundPattern): string {
     return String(value);
   }
   return '...';
-}
-
-/** The local that a target is, or whose struct holds the field that it is. */
-function rootLocal(target: BoundLValue): LocalSymbol | undefined {
-  let current: BoundExpression = target as BoundExpression;
-  while (current.kind === 'field') current = current.receiver;
-  return current.kind === 'local' ? current.local : undefined;
-}
-
-/** The labeled statements a statement starts with, as `L: M: statement` has both labels. */
-function labeledChain(statement: BoundStatement): Extract<BoundStatement, { kind: 'labeled' }>[] {
-  const chain: Extract<BoundStatement, { kind: 'labeled' }>[] = [];
-  for (let current = statement; current.kind === 'labeled'; current = current.statement) chain.push(current);
-  return chain;
-}
-
-function withoutLocals(state: State, locals: readonly LocalSymbol[]): State {
-  if (state === 'unreachable' || locals.length === 0) return state;
-  return new Set([...state].filter((local) => !locals.includes(local)));
 }
 
 /** The goto targets a statement holds, its labels and switch sections, which a jump to them never leaves it for. */
