@@ -95,7 +95,7 @@ function dateOrder(date: RegExpExecArray, culture: Culture): string {
 export function isUnreadDateForm(text: string, culture: Culture): boolean {
   if (/^\s*\d{1,2}\s*[/.-]\s*\d{1,2}\s*$/.test(text)) return true;
   // A year and month without a day, which .NET reads as the first day of the month.
-  if (/^\s*\d{4}\s*[/.-]\s*\d{1,2}\s*$/.test(text)) return true;
+  if (/^\s*\d{4}\s*[/.-]\s*(?:0?[1-9]|1[0-2])\s*$/.test(text)) return true;
   // A time alone, which .NET reads as a time of today.
   if (/^\s*\d{1,2}(?::\d{1,2}){1,2}(?:\.\d+)?\s*$|^\s*\d{1,2}時\d{1,2}分(?:\d{1,2}秒)?\s*$/.test(text)) return true;
   const date = numericDate(text, culture);
