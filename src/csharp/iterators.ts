@@ -401,8 +401,10 @@ export abstract class IteratorExecutor extends StatementExecutor {
         result = run.next();
       } catch (error) {
         const thrown = this.asThrow(error);
-        if (thrown) this.rememberCatcher(thrown);
-        throw error;
+        if (!thrown) throw error;
+        // The exception goes on as the object its catcher was remembered by, which a runtime error is made into here.
+        this.rememberCatcher(thrown);
+        throw thrown;
       } finally {
         if (handler) this.handlers.pop();
       }
