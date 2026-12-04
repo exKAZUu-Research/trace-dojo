@@ -929,7 +929,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       seen.add(classifier);
       if (!this.file.isLibrary && bound.kind === 'param' && param.bounds.length > 1)
         this.error(row, '別の型引数を上限にするときは、他の上限を指定できません。');
-      if (bound.kind === 'class' && !bound.cls.isInterface) {
+      if (bound.kind === 'nothing' || (bound.kind === 'class' && !bound.cls.isInterface)) {
         if (hasClass) this.error(row, '型引数の上限に指定できるクラスは1つだけです。');
         hasClass = true;
       }
