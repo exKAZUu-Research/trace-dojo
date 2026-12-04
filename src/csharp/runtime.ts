@@ -51,18 +51,12 @@ export interface NativeState {
   displayText?(): string;
 }
 
-/** A C# exception in flight. */
+/**
+ * A C# exception in flight, one throw of it: a library that keeps an exception and throws it again, as a task's
+ * `GetResult` or a failed Lazy does, throws a new one of the same exception, which looks for its catch anew.
+ */
 export class CsThrow {
-  /** How many times a library has thrown the exception again, each a throw of its own that looks for a catch anew. */
-  throws = 0;
-
   constructor(readonly exception: CsObject) {}
-
-  /** The exception thrown again by a library that kept it, as a task's `GetResult` or a failed Lazy does. */
-  again(): this {
-    this.throws++;
-    return this;
-  }
 }
 
 /** Ends the program as `Environment.Exit` does, skipping finally blocks and catch clauses. */

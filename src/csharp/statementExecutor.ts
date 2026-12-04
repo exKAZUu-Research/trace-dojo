@@ -533,24 +533,15 @@ export abstract class StatementExecutor extends PatternMatcher {
   private filterFloor = 0;
 
   /**
-   * The catch clause that each exception in flight goes to, or undefined when none takes it, found for the throw and
-   * the handlers running at it: the exception keeps it while it leaves those tries, and a library that throws it again,
-   * as a task's `GetResult` does, has it found anew, running the filters again as .NET does.
+   * The catch clause that each throw goes to, or undefined when none takes it, found where it is thrown: the throw keeps
+   * it while it leaves the inner tries, and a library's throw of the same exception again, a throw of its own, has it
+   * found anew, running the filters again as .NET does.
    */
-  private readonly catchers = new WeakMap<
-    CsThrow,
-    { catcher: Catcher | undefined; handlers: readonly Handler[]; throws: number }
-  >();
+  private readonly catchers = new WeakMap<CsThrow, Catcher | undefined>();
 
-  /** Finds the catch clause of an exception unless it was found for this throw, which leaves the inner tries. */
+  /** Finds the catch clause of a throw unless it was found already, as it was where the throw began. */
   protected rememberCatcher(thrown: CsThrow): void {
-    const cached = this.catchers.get(thrown);
-    if (cached && cached.throws === thrown.throws && isWithin(this.handlers, cached.handlers)) return;
-    this.catchers.set(thrown, {
-      catcher: this.findCatcher(thrown),
-      handlers: [...this.handlers],
-      throws: thrown.throws,
-    });
+    if (!this.catchers.has(thrown)) this.catchers.set(thrown, this.findCatcher(thrown));
   }
 
   /** The first catch clause from the innermost try out that accepts an exception, its filter evaluated in its frame. */
@@ -605,7 +596,7 @@ export abstract class StatementExecutor extends PatternMatcher {
 
   /** The catch clause of a try that an exception goes to, taken so that a library that throws it again finds one anew. */
   protected takeCatcher(statement: Extract<BoundStatement, { kind: 'try' }>, thrown: CsThrow): Catcher | undefined {
-    const catcher = this.catchers.get(thrown)?.catcher;
+    const catcher = this.catchers.get(thrown);
     if (catcher?.statement !== statement) return undefined;
     this.catchers.delete(thrown);
     return catcher;
@@ -694,9 +685,4 @@ function isStructType(type: Type): boolean {
 export interface Handler {
   statement: Extract<BoundStatement, { kind: 'try' }>;
   frame: Frame;
-}
-
-/** Whether the running handlers are those of a throw or the outer ones it reaches as it leaves the inner tries. */
-function isWithin(running: readonly Handler[], atThrow: readonly Handler[]): boolean {
-  return running.length <= atThrow.length && running.every((handler, index) => handler === atThrow[index]);
 }
