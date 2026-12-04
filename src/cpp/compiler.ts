@@ -1504,6 +1504,7 @@ export class Compiler extends CoroutineCompiler {
     definitions: { fn: FunctionInfo; node: Syntax }[]
   ): void {
     const target = node.children[0];
+    if (hasToken(node, 'enum')) return this.unsupported(node.row, 'クラスの中の using enum 宣言');
     if (target?.type !== 'qualified_identifier')
       return this.error(node.row, `using ${target?.text ?? ''} は書けません。`);
     const { scope: scopeNode, name: nameNode } = splitQualified(target);
