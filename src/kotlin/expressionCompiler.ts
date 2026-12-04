@@ -64,6 +64,7 @@ import {
   acceptsInferredUnit,
   anyType,
   approximatedReadType,
+  callableParameterType,
   commonSupertype,
   declaredSupertypes,
   isSameType,
@@ -1443,7 +1444,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       if (variable && current.variables.get(name) === variable && typeArgs.length === 0) {
         const refinement = localRefinement(scope, context, variable);
         const narrowed = refineLocalType(refinement, variable, this.flow.narrowed.get(keyOf(variable)));
-        const type = resolved(narrowed ?? variable.type);
+        const type = callableParameterType(resolved(narrowed ?? variable.type));
         if (type.kind === 'function' || this.hasInvokeOperator(scope, type, row)) {
           localLevels.push({
             functionValues: [
@@ -1749,7 +1750,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const rawProperty = properties.find((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol));
     const property = rawProperty && this.memberInSource(rawProperty);
     // A property holding a function, or a value that an invoke operator calls, such as the KFunction1 of `val h = ::f`.
-    const type = property?.type && resolved(property.type);
+    const type = property?.type && callableParameterType(resolved(property.type));
     if (property && (!type || type.kind === 'function' || this.hasInvokeOperator(scope, type, row))) {
       levels.push({
         functionValues: [
@@ -2043,7 +2044,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): FunctionValueCandidate | undefined {
     const property = properties.find((symbol) => !symbol.extensionReceiver);
     if (!property) return undefined;
-    const type = property.type && resolved(property.type);
+    const type = property.type && callableParameterType(resolved(property.type));
     if (type && (type.kind !== 'function' || !type.receiver)) return undefined;
     return {
       functionValue: (context) => this.readTopLevelProperty(context, property, row),
@@ -2060,7 +2061,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): FunctionValueCandidate | undefined {
     const { symbol } = property;
     // A property holding a function, or a value that an invoke operator calls, as `holder.adder(1)` does.
-    const type = symbol.type && resolved(substitute(symbol.type, property.substitution));
+    const type = symbol.type && callableParameterType(resolved(substitute(symbol.type, property.substitution)));
     if (type && type.kind !== 'function' && (symbol.name === 'invoke' || !this.hasInvokeOperator(scope, type, row)))
       return undefined;
     return {
@@ -2349,7 +2350,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     receiverSyntax?: Compiled | 'invoke'
   ): Compiled {
     const explicitReceiver = receiverSyntax === 'invoke' ? undefined : receiverSyntax;
-    const type = resolved(functionValue.type);
+    const type = callableParameterType(resolved(functionValue.type));
     if (this.hasInvokeOperator(scope, type, row)) {
       if (explicitReceiver) return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
       return this.compileOperatorInvocation(scope, context, functionValue, args, hasTrailingLambda, row);

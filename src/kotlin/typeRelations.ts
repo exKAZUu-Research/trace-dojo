@@ -493,6 +493,13 @@ function commonFunctionType(types: KType[]): FunctionType | undefined {
   };
 }
 
+export function callableParameterType(type: KType): KType {
+  if (type.kind !== 'param') return type;
+  const bound = callableBound(type, new Set());
+  if (bound?.kind !== 'function') return type;
+  return isNullable(type) ? nullable(bound) : nonNull(bound);
+}
+
 function callableBound(type: KType, seen: Set<TypeParameterSymbol>): KType | undefined {
   if (type.kind !== 'param') return invocationType(type) ? type : undefined;
   if (seen.has(type.param)) return undefined;
