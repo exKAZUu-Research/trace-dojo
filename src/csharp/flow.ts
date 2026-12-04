@@ -260,11 +260,8 @@ export class FlowAnalyzer {
         return this.loop(state, (start) => {
           const condition = this.condition(statement.condition, start);
           const constant = constantBool(statement.condition);
-          const bodyEnd = this.statement(statement.body, constant === false ? 'unreachable' : condition.whenTrue);
-          return {
-            exit: constant === true ? 'unreachable' : condition.whenFalse,
-            next: intersectAll(bodyEnd, this.jumps.continues),
-          };
+          this.statement(statement.body, constant === false ? 'unreachable' : condition.whenTrue);
+          return constant === true ? 'unreachable' : condition.whenFalse;
         });
       }
       case 'do': {
@@ -278,8 +275,8 @@ export class FlowAnalyzer {
         return this.loop(afterCollection, (start) => {
           let bodyStart = assign(start, statement.variable);
           if (statement.deconstruction) bodyStart = this.expression(statement.deconstruction, bodyStart);
-          const bodyEnd = this.statement(statement.body, bodyStart);
-          return { exit: start, next: intersectAll(bodyEnd, this.jumps.continues) };
+          this.statement(statement.body, bodyStart);
+          return start;
         });
       }
     }
@@ -291,11 +288,7 @@ export class FlowAnalyzer {
       const continueState = intersectAll(bodyEnd, this.jumps.continues);
       this.jumps.continues = [];
       const condition = this.condition(statement.condition, continueState);
-      const constant = constantBool(statement.condition);
-      return {
-        exit: constant === true ? 'unreachable' : condition.whenFalse,
-        next: constant === false ? 'unreachable' : condition.whenTrue,
-      };
+      return constantBool(statement.condition) === true ? 'unreachable' : condition.whenFalse;
     });
   }
 
@@ -310,16 +303,8 @@ export class FlowAnalyzer {
       this.jumps.continues = [];
       let afterUpdates = continueState;
       for (const update of statement.updates) afterUpdates = this.expression(update, afterUpdates);
-      return {
-        exit: constant === true ? 'unreachable' : condition.whenFalse,
-        next: afterUpdates,
-      };
+      return constant === true ? 'unreachable' : condition.whenFalse;
     });
-  }
-
-  /** Analyzes a loop, whose exits are its condition's false state and its breaks. */
-  private loop(state: State, body: (start: State) => { exit: State; next: State }): State {
-    return this.loopPass(state, body).exit;
   }
 
   /** Runs an analysis that reports nothing, as of a finally block again on the way out of a jump. */
@@ -333,13 +318,14 @@ export class FlowAnalyzer {
     }
   }
 
-  private loopPass(state: State, body: (start: State) => { exit: State; next: State }): { exit: State; next: State } {
+  /** Analyzes a loop, whose exits are what its body gives (its condition's false state) and its breaks. */
+  private loop(state: State, body: (start: State) => State): State {
     const saved = this.jumps;
     this.jumps = { breaks: [], continues: [], returns: saved.returns };
-    const { exit, next } = body(state);
+    const exit = body(state);
     const breaks = this.jumps.breaks;
     this.jumps = saved;
-    return { exit: intersectAll(exit, breaks), next };
+    return intersectAll(exit, breaks);
   }
 
   private switchStatement(statement: Extract<BoundStatement, { kind: 'switch' }>, state: State): State {
