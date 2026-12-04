@@ -2162,7 +2162,14 @@ export abstract class CallCompiler extends CompilerCore {
       if (!isSubtype(receiver.type, required)) this.error(row, typeMismatchMessage(required, receiver.type));
     }
     const evaluations = this.argumentEvaluations(attempt, args, compiledArgs as Compiled[]);
-    const evaluateArgs = argumentEvaluator(symbol, evaluations, (type) =>
+    const spread = evaluations.find((argument) => argument.isSpread);
+    const spreadType = spread && resolved(spread.expectedType);
+    const varargs = spread && attempt.mapping[spread.paramIndex];
+    const packAfter =
+      varargs && varargs.length > 1 && spreadType?.kind === 'class' && spreadType.cls !== this.core.array
+        ? varargs.at(-1)
+        : undefined;
+    const evaluateArgs = argumentEvaluator(symbol, evaluations, packAfter, (type) =>
       this.varargArrayFactory(type, substitute(type, substitution))
     );
     const callRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
@@ -2217,6 +2224,7 @@ export abstract class CallCompiler extends CompilerCore {
       compiledArgs,
       callArguments: {
         types: argumentTypes,
+        packAfter,
         spreads: evaluations.flatMap((argument) => (argument.isSpread ? [argument.index] : [])),
       },
       referenceArguments: attempt.referenceArguments && referenceBindingOf(attempt, args, argumentTypes),

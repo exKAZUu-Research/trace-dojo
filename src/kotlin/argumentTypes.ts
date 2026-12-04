@@ -164,6 +164,7 @@ export interface ArgumentEvaluation {
 export function argumentEvaluator(
   symbol: FunctionSymbol,
   evaluations: ArgumentEvaluation[],
+  packAfter: number | undefined,
   varargArrayFactory: (type: KType) => (frame: Frame, values: Value[], singleSpread: KObject | undefined) => KObject
 ): (frame: Frame) => Value[] {
   const paramCount = symbol.params.length;
@@ -174,16 +175,22 @@ export function argumentEvaluator(
   const entireArray = forwardsOneArray ? varargArguments[0] : undefined;
   return (frame) => {
     const values: Value[] = Array.from({ length: paramCount }, () => MISSING);
-    const varargs: Value[] = [];
+    let varargs: Value[] = [];
     const forwardsArray = entireArray?.preparedSpread || entireArray?.referenceCall?.forwardsVarargArray === true;
     let singleSpread: KObject | undefined;
     const { temporaries } = frame;
     const mark = temporaries.length;
     try {
-      for (const { paramIndex, eval: evaluate, isSpread } of evaluations) {
+      for (const { index, paramIndex, eval: evaluate, isSpread } of evaluations) {
         const value = evaluate(frame);
         temporaries.push(value);
-        if (isSpread) {
+        if (packAfter !== undefined && paramIndex === varargIndex) {
+          varargs.push(value);
+          if (index === packAfter)
+            varargs = varargs.flatMap((item, position) =>
+              varargArguments[position].isSpread ? ((item as KObject).items as Value[]) : [item]
+            );
+        } else if (isSpread) {
           const array = value as KObject;
           if (forwardsOneArray) singleSpread = array;
           if (forwardsArray) continue;

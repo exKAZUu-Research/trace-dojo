@@ -43,6 +43,8 @@ export interface ReferenceArgumentBinding {
 export interface CallArguments {
   types: readonly KType[];
   spreads: readonly number[];
+  /** Mixed primitive spreads read their arrays after the last vararg operand. */
+  packAfter?: number;
 }
 
 export interface Compiled {

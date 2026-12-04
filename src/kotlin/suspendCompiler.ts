@@ -1189,23 +1189,25 @@ export abstract class SuspendCompiler extends LocalCompiler {
   ): Expression {
     const operand = this.callOperand(scope, expression.callee);
     const offset = Number(operand !== undefined);
-    const { types = [], spreads = [] } = this.callArgumentInfo(scope, expression, expected) ?? {};
+    const { types = [], spreads = [], packAfter } = this.callArgumentInfo(scope, expression, expected) ?? {};
     const afterReceiver =
       operand && preparation
         ? () => {
             preparation.receiverSteps = before.length;
           }
         : undefined;
+    const packPart = packAfter === undefined ? undefined : packAfter + offset;
     let snapshots: ReadonlySet<number> = new Set();
     const call = withCallParts(expression, operand, (parts) => {
       if (spreads.length > 0) {
         const last = parts.findLastIndex((part) => this.mayYield(scope, part));
-        snapshots = new Set(spreads.map((index) => index + offset).filter((index) => index < last));
+        snapshots = new Set(spreads.map((index) => index + offset).filter((index) => (packPart ?? index) < last));
       }
       return this.hoistPartsInOrder(scope, parts, before, {
         types: operand ? [undefined, ...types] : types,
         afterReceiver,
         snapshots,
+        packPart,
       });
     });
     if (snapshots.size === 0) return call;
@@ -1219,15 +1221,21 @@ export abstract class SuspendCompiler extends LocalCompiler {
     scope: Scope,
     parts: Expression[],
     before: Statement[],
-    preparation?: { types: readonly (KType | undefined)[]; afterReceiver?: () => void; snapshots?: ReadonlySet<number> }
+    preparation?: {
+      types: readonly (KType | undefined)[];
+      afterReceiver?: () => void;
+      snapshots?: ReadonlySet<number>;
+      packPart?: number;
+    }
   ): Expression[] {
     const holdIfRead = (part: Expression, type?: KType): Expression =>
       readsState(part) ? this.holdSuspendPart(part, before, type) : part;
     const last = parts.findLastIndex((part) => this.mayYield(scope, part));
-    return parts.map((part, index) => {
+    let packStep: number | undefined;
+    const held = parts.map((part, index) => {
       if (index > last) return part;
       const type = preparation?.types[index];
-      if (preparation?.snapshots?.has(index)) {
+      if (preparation?.packPart === undefined && preparation?.snapshots?.has(index)) {
         const expression = this.hoistSuspendingPart(scope, part, before, type);
         return this.holdSuspendPart({ kind: 'spreadSnapshot', row: part.row, expression }, before, type);
       }
@@ -1238,8 +1246,22 @@ export abstract class SuspendCompiler extends LocalCompiler {
             ? this.holdSuspendPart(part, before, type)
             : this.holdEarlyPart(scope, part, holdIfRead, type);
       if (index === 0) preparation?.afterReceiver?.();
+      if (index === preparation?.packPart) packStep = before.length;
       return prepared;
     });
+    if (packStep !== undefined && preparation?.snapshots?.size) {
+      const copies: Statement[] = [];
+      for (const index of preparation.snapshots) {
+        const expression = held[index];
+        held[index] = this.holdSuspendPart(
+          { kind: 'spreadSnapshot', row: expression.row, expression },
+          copies,
+          preparation.types[index]
+        );
+      }
+      before.splice(packStep, 0, ...copies);
+    }
+    return held;
   }
 
   private hoistSuspendingPart(scope: Scope, part: Expression, before: Statement[], type?: KType): Expression {

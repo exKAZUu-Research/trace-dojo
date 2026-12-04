@@ -13791,7 +13791,7 @@ fun main() {
 );
 
 test.each(['*values', 'values = values'])(
-  'copies Kotlin spread elements before a later argument suspends (%s)',
+  'packs Kotlin primitive spreads in order across suspending arguments (%s)',
   (spread) => {
     const source = `suspend fun change(values: IntArray): Int { values[0] = 9; return 0 }
 fun consume(vararg values: Int, ignored: Int) { println(values[0]) }
@@ -13799,8 +13799,10 @@ suspend fun main() {
     val values = intArrayOf(1)
     consume(${spread}, ignored = change(values))
     println(values[0])
+    values[0] = 1
+    consume(*values, change(values), ignored = 0)
 }`;
-    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n9\n' });
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n9\n9\n' });
   }
 );
 
