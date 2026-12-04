@@ -1163,7 +1163,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   protected memberReceiverEval(receiver: Compiled, symbol: FunctionSymbol | PropertySymbol): Eval {
-    if (receiver.readProperty && symbol.owner !== this.core.array) {
+    if (receiver.readProperty && (symbol.kind === 'property' || symbol.owner !== this.core.array)) {
       const target = symbol.extensionReceiver ?? symbol.owner?.type;
       const checked = target && this.checkedResult(receiver, target);
       if (checked && target) return convertRepr(checked, reprOf(this.core, target), receiverRepr(symbol));
@@ -1174,9 +1174,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected checkedMemberReceiver(receiver: Compiled, symbol: FunctionSymbol | PropertySymbol): Eval {
     const target =
       symbol.extensionReceiver ??
-      (symbol.owner === this.core.array && (symbol.kind === 'function' || receiver.readProperty)
-        ? receiver.type
-        : undefined);
+      (symbol.owner === this.core.array && symbol.kind === 'function' ? receiver.type : undefined);
     return this.checkedArrayReceiver(receiver, target);
   }
 
