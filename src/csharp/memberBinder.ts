@@ -1,7 +1,14 @@
 // code-gauge-allow-file fileNcss -- The memberBinder module keeps one stage of the C# interpreter together.
 import type { Argument, Expression, Initializer, MemberInitializer, Position, TypeNode } from './ast';
 import type { TypeContext } from './binderBase';
-import type { BoundArgument, BoundExpression, BoundInitializerEntry, BoundLValue, BoundMemberInit } from './bound';
+import {
+  type BoundArgument,
+  type BoundExpression,
+  type BoundInitializerEntry,
+  type BoundLValue,
+  type BoundMemberInit,
+  isBaseReceiver,
+} from './bound';
 import { type ArgumentInfo, CallBinder, type CallDescription, type ResolvedCall } from './callBinder';
 import type { BindContext } from './convertBinder';
 import { displayMethodIn } from './declarations';
@@ -204,7 +211,7 @@ export abstract class MemberBinder extends CallBinder {
     context: BindContext
   ): void {
     this.rejectUnimplementedAccessor(property, accessor, position);
-    const isBase = (target.receiver as { isBase?: boolean } | undefined)?.isBase === true;
+    const isBase = isBaseReceiver(target.receiver);
     const through = isBase ? undefined : target.receiver?.type;
     if (this.isAccessible(accessor.access, property.owner, context.fn.typeContext, through)) return;
     this.error(
@@ -760,7 +767,8 @@ export abstract class MemberBinder extends CallBinder {
     const typeArgs = node.typeArgs?.map((arg) => this.resolveType(arg, context.fn.typeContext));
     const arity = typeArgs?.length ?? 0;
     const isCallee = this.takeCallee();
-    if (node.target.kind === 'base') return this.bindBaseAccess(node.name, typeArgs, position, context, isCallee);
+    if (node.target.kind === 'base')
+      return this.namingMemberOf(node, () => this.bindBaseAccess(node.name, typeArgs, position, context, isCallee));
     const target = this.bindExpression(node.target, context);
     if (target.kind === 'discard') return this.toValue(target, node);
     if (target.kind === 'namespaceRef') {
@@ -842,7 +850,7 @@ export abstract class MemberBinder extends CallBinder {
       ? (substitute(thisType.symbol.baseType, substitutionOf(thisType)) as NamedType)
       : this.objectType;
     // The receiver is the class's own instance seen as its base, which protected members of the base allow.
-    const receiver = { kind: 'this', type: baseType, row: position.row, isBase: true } as BoundExpression;
+    const receiver: BoundExpression = { kind: 'this', type: baseType, row: position.row, isBase: true };
     const result = this.bindInstanceMember(receiver, name, typeArgs, position, context, isCallee);
     if (result.kind === 'methodGroup') return { ...result, isBaseAccess: true };
     return result;
@@ -1018,7 +1026,7 @@ export abstract class MemberBinder extends CallBinder {
     isCallee = false
   ): BindResult {
     const type = receiver.type;
-    const isBase = (receiver as { isBase?: boolean }).isBase === true;
+    const isBase = isBaseReceiver(receiver);
     const { found, inaccessible } = this.lookupMember(
       type,
       name,

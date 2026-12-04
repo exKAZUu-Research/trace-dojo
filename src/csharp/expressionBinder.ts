@@ -1,13 +1,14 @@
 import type { Designation, Expression, MemberInitializer, Pattern, Position, TypeNode } from './ast';
 import { bindAwaitPattern } from './awaitPattern';
 import type { TypeContext } from './binderBase';
-import type {
-  BoundDeconstruct,
-  BoundDeconstructTarget,
-  BoundExpression,
-  BoundLValue,
-  BoundMemberInit,
-  BoundPattern,
+import {
+  type BoundDeconstruct,
+  type BoundDeconstructTarget,
+  type BoundExpression,
+  type BoundLValue,
+  type BoundMemberInit,
+  type BoundPattern,
+  isBaseReceiver,
 } from './bound';
 import type { ArgumentInfo, ResolvedCall } from './callBinder';
 import { isEnum, isNumeric } from './conversions';
@@ -2284,7 +2285,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
         target.kind === 'staticField'
           ? target.owner
           : ((receiver?.type as NamedType | undefined) ?? method.owner.declaredType),
-      isVirtual: method.isVirtual || method.isOverride || method.isAbstract,
+      // `base.E += h` calls the base's accessor itself, as `base.M()` does.
+      isVirtual: !isBaseReceiver(receiver) && (method.isVirtual || method.isOverride || method.isAbstract),
       type: VOID_TYPE,
       row: node.row,
     };

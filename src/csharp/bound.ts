@@ -74,7 +74,11 @@ export type BoundExpression =
       /** Whether a literal, rather than a computation, wrote the value. */ isLiteral?: boolean;
     } & Base)
   | ({ kind: 'local'; local: LocalSymbol } & Base)
-  | ({ kind: 'this' } & Base)
+  | ({
+      kind: 'this';
+      /** For `base`: the instance seen as its base class, through which a call is not virtual. */
+      isBase?: true;
+    } & Base)
   | ({ kind: 'field'; receiver: BoundExpression; field: FieldSymbol } & Base)
   | ({ kind: 'staticField'; field: FieldSymbol; owner: NamedType } & Base)
   | ({ kind: 'element'; array: BoundExpression; indices: BoundExpression[] } & Base)
@@ -559,3 +563,8 @@ export type BoundStatement =
       isAwait?: true;
     } & StatementBase)
   | ({ kind: 'empty' } & StatementBase);
+
+/** Whether a receiver is `base`, through which a member is the base's own rather than an override. */
+export function isBaseReceiver(receiver: BoundExpression | undefined): boolean {
+  return receiver?.kind === 'this' && receiver.isBase === true;
+}

@@ -1,11 +1,12 @@
 import { checkElementStore } from './arrayStore';
-import type {
-  BoundArguments,
-  BoundBlock,
-  BoundExpression,
-  BoundInitializerEntry,
-  BoundLValue,
-  LambdaInfo,
+import {
+  type BoundArguments,
+  type BoundBlock,
+  type BoundExpression,
+  type BoundInitializerEntry,
+  type BoundLValue,
+  isBaseReceiver,
+  type LambdaInfo,
 } from './bound';
 import type { CompiledProgram } from './compiler';
 import { combineDelegates, delegatesEqual, removeDelegate } from './delegates';
@@ -1235,7 +1236,7 @@ export class Evaluator extends PointerEvaluator {
     }
     const { property } = target;
     const receiver = this.propertyReceiver(target, frame);
-    const isBase = (target.receiver as { isBase?: boolean } | undefined)?.isBase === true;
+    const isBase = isBaseReceiver(target.receiver);
     const owner = frame.resolve(target.owner) as NamedType;
     if (property.isStatic && owner.symbol.staticConstructor) this.runtime.ensureInitialized(owner);
     const args = this.evaluateArguments(target.args, frame);
