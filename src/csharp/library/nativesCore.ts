@@ -1688,17 +1688,15 @@ defineNatives(tupleNatives);
 
 defineNatives({
   'System.Delegate.Combine': (call, _receiver, [a, b]) => combineDelegates(call.frame.runtime, a as Value, b as Value),
-  'System.Delegate.Remove': (call, _receiver, [a, b]) => removeDelegate(call.frame.runtime, a as Value, b as Value),
+  'System.Delegate.Remove': (call, _receiver, [a, b]) => {
+    checkSameDelegateType(a as Value, b as Value);
+    return removeDelegate(call.frame.runtime, a as Value, b as Value);
+  },
   // A delegate never changes, so its copy may be itself, which .NET's memberwise clone matches in every observable way.
   'System.Delegate.Clone': (_call, receiver) =>
     new CsDelegate((receiver as CsDelegate).type, [...(receiver as CsDelegate).entries]),
   'System.Delegate.RemoveAll': (call, _receiver, [source, value]) => {
-    if (
-      source !== undefined &&
-      value !== undefined &&
-      !sameType((source as CsDelegate).type, (value as CsDelegate).type)
-    )
-      fail('System.ArgumentException', 'Delegates must be of the same type.');
+    checkSameDelegateType(source as Value, value as Value);
     let remaining = source as Value;
     for (;;) {
       const next = removeDelegate(call.frame.runtime, remaining, value as Value);
@@ -1805,4 +1803,10 @@ function toBig(value: Value): bigint {
 
 function exceptionState(exception: CsObject): ExceptionState {
   return exception.native as ExceptionState;
+}
+
+/** Rejects removing a delegate from one of another type, as .NET's Delegate.Remove and RemoveAll do. */
+function checkSameDelegateType(source: Value, value: Value): void {
+  if (source !== undefined && value !== undefined && !sameType((source as CsDelegate).type, (value as CsDelegate).type))
+    fail('System.ArgumentException', 'Delegates must be of the same type.');
 }

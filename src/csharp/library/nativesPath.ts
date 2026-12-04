@@ -111,7 +111,7 @@ defineNatives({
   },
   'System.IO.Path.ChangeExtension': (_call, _receiver, [path, extension]) => {
     const text = optionalText(path as Value);
-    if (text === undefined) return;
+    if (text === undefined || text === '') return text;
     const dot = extensionStart(text);
     const stem = dot === -1 ? text : text.slice(0, dot);
     const added = optionalText(extension as Value);
