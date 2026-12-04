@@ -244,7 +244,13 @@ function parseExactTicks(text: string, format: string, culture: Culture, typeNam
   const outOfRange = year < 1 || month < 1 || day < 1 || year > 9999 || month > 12 || day > daysInMonth(year, month);
   if (outOfRange || hour > 23 || minute > 59 || second > 59)
     return `String '${text}' was not recognized as a valid ${typeName}.`;
-  return ticksFromParts(year, month, day, hour, minute, second) + BigInt(result.fraction);
+  const ticks = ticksFromParts(year, month, day, hour, minute, second) + BigInt(result.fraction);
+  // The day of week must be the date's, 0001-01-01's when no date is read; a UTC offset is a part neither type keeps.
+  if (result.dayOfWeek !== undefined && partsOf(ticks).dayOfWeek !== result.dayOfWeek)
+    return `String '${text}' was not recognized as a valid ${typeName}.`;
+  if (result.offsetMinutes !== undefined)
+    return `String '${text}' contains parts which are not specific to the ${typeName}.`;
+  return ticks;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the .NET rule that the function applies.
