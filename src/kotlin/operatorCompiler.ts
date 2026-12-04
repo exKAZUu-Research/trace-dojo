@@ -859,7 +859,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     const operand = this.compileExpression(scope, context, expression.operand);
     const written = this.resolveType(scope, expression.type, true);
     const narrowed = this.isBare(written) ? this.narrowedType(operand.type, written) : written;
-    const type = isNullable(written) ? nullable(narrowed) : narrowed;
+    const type = written.nullable ? nullable(narrowed) : narrowed;
     const actual = resolved(type);
     const erasedParameter = actual.kind === 'param' && !mentionsReified(actual);
     const checkType = erasedParameter
