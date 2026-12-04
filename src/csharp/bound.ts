@@ -421,8 +421,6 @@ export type PatternMember = FieldSymbol | PropertySymbol | { read: BoundExpressi
 
 /** A label that `goto` statements jump to. */
 export class LabelSymbol {
-  isUsed = false;
-
   constructor(
     readonly name: string,
     readonly row: number

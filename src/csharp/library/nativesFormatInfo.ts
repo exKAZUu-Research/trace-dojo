@@ -103,12 +103,8 @@ function formatInstance(kind: FormatKind): NativeMethod {
   };
 }
 
-const text =
-  (read: (culture: Culture) => string): NativeMethod =>
-  (_call, receiver) =>
-    read(cultureOf(receiver));
-const integer =
-  (read: (culture: Culture) => number): NativeMethod =>
+const cultureValue =
+  (read: (culture: Culture) => string | number): NativeMethod =>
   (_call, receiver) =>
     read(cultureOf(receiver));
 const currency =
@@ -133,26 +129,26 @@ defineNatives({
   [`${NUMBER_FORMAT}.get_IsReadOnly`]: (_call, receiver) => stateOf(receiver).isReadOnly,
   [`${NUMBER_FORMAT}.GetFormat`]: ownFormat(NUMBER_FORMAT),
   ...properties(NUMBER_FORMAT, {
-    NumberDecimalSeparator: text((culture) => culture.symbols.decimalSeparator),
-    NumberGroupSeparator: text((culture) => culture.symbols.groupSeparator),
-    NegativeSign: text((culture) => culture.symbols.negativeSign),
-    PositiveSign: text((culture) => culture.symbols.positiveSign),
-    NaNSymbol: text((culture) => culture.symbols.nan),
-    PositiveInfinitySymbol: text((culture) => culture.symbols.positiveInfinity),
-    NegativeInfinitySymbol: text((culture) => culture.symbols.negativeInfinity),
-    PercentSymbol: text((culture) => culture.symbols.percentSymbol),
-    PerMilleSymbol: text((culture) => culture.symbols.perMilleSymbol),
-    PercentDecimalSeparator: text((culture) => culture.symbols.decimalSeparator),
-    PercentGroupSeparator: text((culture) => culture.symbols.groupSeparator),
+    NumberDecimalSeparator: cultureValue((culture) => culture.symbols.decimalSeparator),
+    NumberGroupSeparator: cultureValue((culture) => culture.symbols.groupSeparator),
+    NegativeSign: cultureValue((culture) => culture.symbols.negativeSign),
+    PositiveSign: cultureValue((culture) => culture.symbols.positiveSign),
+    NaNSymbol: cultureValue((culture) => culture.symbols.nan),
+    PositiveInfinitySymbol: cultureValue((culture) => culture.symbols.positiveInfinity),
+    NegativeInfinitySymbol: cultureValue((culture) => culture.symbols.negativeInfinity),
+    PercentSymbol: cultureValue((culture) => culture.symbols.percentSymbol),
+    PerMilleSymbol: cultureValue((culture) => culture.symbols.perMilleSymbol),
+    PercentDecimalSeparator: cultureValue((culture) => culture.symbols.decimalSeparator),
+    PercentGroupSeparator: cultureValue((culture) => culture.symbols.groupSeparator),
     CurrencySymbol: currency((culture) => culture.currencySymbol),
-    CurrencyDecimalSeparator: text((culture) => culture.symbols.decimalSeparator),
-    CurrencyGroupSeparator: text((culture) => culture.symbols.groupSeparator),
-    NumberDecimalDigits: integer((culture) => culture.numberDecimalDigits),
-    PercentDecimalDigits: integer((culture) => culture.percentDecimalDigits),
+    CurrencyDecimalSeparator: cultureValue((culture) => culture.symbols.decimalSeparator),
+    CurrencyGroupSeparator: cultureValue((culture) => culture.symbols.groupSeparator),
+    NumberDecimalDigits: cultureValue((culture) => culture.numberDecimalDigits),
+    PercentDecimalDigits: cultureValue((culture) => culture.percentDecimalDigits),
     CurrencyDecimalDigits: currency((culture) => culture.currencyDecimalDigits),
-    NumberNegativePattern: integer((culture) => culture.patterns.numberNegative),
-    PercentPositivePattern: integer((culture) => culture.patterns.percentPositive),
-    PercentNegativePattern: integer((culture) => culture.patterns.percentNegative),
+    NumberNegativePattern: cultureValue((culture) => culture.patterns.numberNegative),
+    PercentPositivePattern: cultureValue((culture) => culture.patterns.percentPositive),
+    PercentNegativePattern: cultureValue((culture) => culture.patterns.percentNegative),
     CurrencyPositivePattern: currency((culture) => culture.patterns.currencyPositive),
     CurrencyNegativePattern: currency((culture) => culture.patterns.currencyNegative),
     NumberGroupSizes: groupSizes,
@@ -206,10 +202,10 @@ defineNatives({
     FullDateTimePattern: pattern('F'),
     MonthDayPattern: pattern('M'),
     YearMonthPattern: pattern('Y'),
-    DateSeparator: text((culture) => culture.dateSeparator),
-    TimeSeparator: text((culture) => culture.timeSeparator),
-    AMDesignator: text((culture) => culture.amDesignator),
-    PMDesignator: text((culture) => culture.pmDesignator),
+    DateSeparator: cultureValue((culture) => culture.dateSeparator),
+    TimeSeparator: cultureValue((culture) => culture.timeSeparator),
+    AMDesignator: cultureValue((culture) => culture.amDesignator),
+    PMDesignator: cultureValue((culture) => culture.pmDesignator),
     MonthNames: (call, receiver) => names(call, cultureOf(receiver).monthNames, 13),
     AbbreviatedMonthNames: (call, receiver) => names(call, cultureOf(receiver).abbreviatedMonthNames, 13),
     MonthGenitiveNames: (call, receiver) => names(call, cultureOf(receiver).monthGenitiveNames, 13),

@@ -285,7 +285,7 @@ export abstract class StatementBinder extends PatternBinder {
     use: 'assign' | 'ref' | 'out' | 'compound' | 'initializer'
   ): BoundLValue {
     if (returnsByRef === 'ref') return target;
-    if (returnsByRef === 'readonly') this.reportReadonlyRefMethod(name, position, use);
+    if (returnsByRef === 'readonly') this.reportReadonlyTarget('メソッド', name, position, use);
     else if (target.type.kind !== 'error') this.reportNotAssignable(position, use);
     return { kind: 'discard', type: ERROR_TYPE, row: position.row };
   }
@@ -313,18 +313,7 @@ export abstract class StatementBinder extends PatternBinder {
     }
     if (local.refKind === 'in' && use !== 'initializer') {
       if (local.isRefLocal) this.reportNotAssignable(position, use);
-      else if (use === 'ref' || use === 'out')
-        this.error(
-          position,
-          'CS8329',
-          `変数 '${local.name}' は、読み取り専用の変数であるため、ref 値または out 値として使用することはできません`
-        );
-      else
-        this.error(
-          position,
-          'CS8331',
-          `変数 に割り当てることができません。'${local.name}' は読み取り専用変数であるため、ref 割り当ての右辺として使用することはできません。`
-        );
+      else this.reportReadonlyTarget('変数', local.name, position, use);
       return;
     }
   }
@@ -338,7 +327,7 @@ export abstract class StatementBinder extends PatternBinder {
   ): void {
     // Writing through a ref field writes the variable it refers to, not the ref struct holding it.
     if (target.field.byRef) {
-      if (target.field.byRef === 'readonly') this.reportReadonlyRefField(target.field, position, use);
+      if (target.field.byRef === 'readonly') this.reportReadonlyTarget('フィールド', target.field.name, position, use);
       return;
     }
     this.checkReadonlyField(target.field, context, position, use);
@@ -442,41 +431,33 @@ export abstract class StatementBinder extends PatternBinder {
     return { kind: 'discard', type: ERROR_TYPE, row: position.row };
   }
 
-  /** Reports a write through what a method returns by `ref readonly`, or its use as a writable reference. */
-  private reportReadonlyRefMethod(name: string, position: Position, use: string): void {
+  /**
+   * Reports a write through a read-only variable, what a method returns by `ref readonly`, or a `ref readonly` field
+   * (CS8331), or its use as a writable reference (CS8329) or return (CS8333), as Roslyn names each.
+   */
+  private reportReadonlyTarget(
+    what: '変数' | 'メソッド' | 'フィールド',
+    name: string,
+    position: Position,
+    use: string
+  ): void {
     if (use === 'return')
       this.error(
         position,
         'CS8333',
-        `メソッド '${name}' は読み取り専用の変数であるため、書き込み可能な参照によって返すことはできません`
+        `${what} '${name}' は読み取り専用の変数であるため、書き込み可能な参照によって返すことはできません`
       );
     else if (use === 'ref' || use === 'out')
       this.error(
         position,
         'CS8329',
-        `メソッド '${name}' は、読み取り専用の変数であるため、ref 値または out 値として使用することはできません`
+        `${what} '${name}' は、読み取り専用の変数であるため、ref 値または out 値として使用することはできません`
       );
     else
       this.error(
         position,
         'CS8331',
-        `メソッド に割り当てることができません。'${name}' は読み取り専用変数であるため、ref 割り当ての右辺として使用することはできません。`
-      );
-  }
-
-  /** Reports a write through a `ref readonly` field, or its use as a writable reference. */
-  private reportReadonlyRefField(field: FieldSymbol, position: Position, use: string): void {
-    if (use === 'ref' || use === 'out')
-      this.error(
-        position,
-        'CS8329',
-        `フィールド '${field.name}' は、読み取り専用の変数であるため、ref 値または out 値として使用することはできません`
-      );
-    else
-      this.error(
-        position,
-        'CS8331',
-        `フィールド に割り当てることができません。'${field.name}' は読み取り専用変数であるため、ref 割り当ての右辺として使用することはできません。`
+        `${what} に割り当てることができません。'${name}' は読み取り専用変数であるため、ref 割り当ての右辺として使用することはできません。`
       );
   }
 
@@ -1101,12 +1082,12 @@ export abstract class StatementBinder extends PatternBinder {
     this.error(collection, 'CS0186', 'null はこのコンテキストでは使用できません');
   }
 
+  private asyncLoopCount = 0;
+
   /**
    * Binds `await foreach` as C# spec §13.9.5 expands it: `var e = c.GetAsyncEnumerator(); try { while (await
    * e.MoveNextAsync()) { var x = e.Current; body } } finally { await e.DisposeAsync(); }`, with `e` hidden.
    */
-  private asyncLoopCount = 0;
-
   private bindAwaitForeach(statement: Extract<Statement, { kind: 'foreach' }>, context: BindContext): BoundStatement {
     const position = { row: statement.row, column: statement.column };
     const collectionType = this.quietly(() => this.bindTypedValue(statement.collection, context).type);
@@ -1369,7 +1350,6 @@ export abstract class StatementBinder extends PatternBinder {
       const found = this.findLabel(target.name, context);
       if (!found) return missing(target.name);
       if (context.fn.finallyDepth > 0 && !this.isInFinally(found.scope, context)) leavesFinally();
-      found.label.isUsed = true;
       return { kind: 'goto', target: found.label, row, step: 'none' };
     }
     const pending = context.fn.switches.at(-1);
@@ -1769,7 +1749,7 @@ export abstract class StatementBinder extends PatternBinder {
           ? 'Invoke'
           : undefined;
     if (method) {
-      this.reportReadonlyRefMethod(method, operand, use === 'return' ? 'return' : 'ref');
+      this.reportReadonlyTarget('メソッド', method, operand, use === 'return' ? 'return' : 'ref');
       return true;
     }
     return false;
@@ -1796,18 +1776,7 @@ export abstract class StatementBinder extends PatternBinder {
         'CS8334',
         `変数 '${name}' のメンバーは読み取り専用の変数であるため、書き込み可能な参照によって返すことはできません`
       );
-    } else if (use === 'return')
-      this.error(
-        operand,
-        'CS8333',
-        `変数 '${name}' は読み取り専用の変数であるため、書き込み可能な参照によって返すことはできません`
-      );
-    else
-      this.error(
-        operand,
-        'CS8329',
-        `変数 '${name}' は、読み取り専用の変数であるため、ref 値または out 値として使用することはできません`
-      );
+    } else this.reportReadonlyTarget('変数', name, operand, use === 'return' ? 'return' : 'ref');
     return true;
   }
 
