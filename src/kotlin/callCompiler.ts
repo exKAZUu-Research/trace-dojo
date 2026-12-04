@@ -1090,7 +1090,7 @@ export abstract class CallCompiler extends CompilerCore {
       : param.isVararg
         ? this.varargElementType(type)
         : type;
-    if (!this.acceptsArgument(compiled, expected)) return false;
+    if (!this.acceptsCallArgument(compiled, expected)) return false;
     return attempt.variables.every((variable) => nominalBoundsFit(variable, attempt.substitution));
   }
 
@@ -1291,9 +1291,20 @@ export abstract class CallCompiler extends CompilerCore {
         if (!this.acceptsArgument(compiled, this.varargArrayOf(param, paramType))) return false;
         continue;
       }
-      if (!this.acceptsArgument(compiled, param.isVararg ? this.varargElementType(paramType) : paramType)) return false;
+      if (!this.acceptsCallArgument(compiled, param.isVararg ? this.varargElementType(paramType) : paramType))
+        return false;
     }
     return this.inferenceCanApply(attempt);
+  }
+
+  private acceptsCallArgument(compiled: Compiled, target: KType): boolean {
+    return this.acceptsArgument(compiled, target) || !!this.functionArgumentSam(compiled, target);
+  }
+
+  private functionArgumentSam(compiled: Compiled, target: KType): ReturnType<CallCompiler['samOf']> {
+    if (resolved(compiled.type).kind !== 'function') return undefined;
+    const sam = this.samOf(target);
+    return sam && this.acceptsArgument(compiled, sam.functionType) ? sam : undefined;
   }
 
   private inferenceCanApply({ candidate, variables, substitution }: Attempt): boolean {
@@ -1646,7 +1657,13 @@ export abstract class CallCompiler extends CompilerCore {
           continue;
         }
       }
-      if (!isSubtype(substitute(aType, aSubstitution), substitute(bType, bSubstitution))) return false;
+      const from = substitute(aType, aSubstitution);
+      const to = substitute(bType, bSubstitution);
+      if (compiled && resolved(compiled.type).kind === 'function' && resolved(from).kind === 'function') {
+        const sam = this.samOf(to);
+        if (sam && isSubtype(from, sam.functionType)) continue;
+      }
+      if (!isSubtype(from, to)) return false;
     }
     const aReceiver = a.candidate.symbol.extensionReceiver;
     const bReceiver = b.candidate.symbol.extensionReceiver;
@@ -2246,13 +2263,15 @@ export abstract class CallCompiler extends CompilerCore {
             referenceCall: args[index].referenceCall,
           };
         }
-        if (!this.acceptsArgument(compiled, elementType)) {
+        const sam = this.functionArgumentSam(compiled, elementType);
+        const value = sam ? this.samWrap(compiled, sam, elementType) : compiled;
+        if (!this.acceptsArgument(value, elementType)) {
           this.error(args[index].row, typeMismatchMessage(elementType, compiled.type));
         }
         const actual = resolved(elementType);
         const target =
           !param.isVararg && actual.kind === 'class' && actual.cls === this.core.array ? param.type : elementType;
-        const converted = this.convertTo(compiled, target, args[index].row);
+        const converted = this.convertTo(value, target, args[index].row);
         const declaredRepr = param.isVararg ? reprOf(this.core, param.type) : reprs[paramIndex];
         const fromRepr = reprOf(this.core, elementType);
         return {
@@ -2367,7 +2386,7 @@ export abstract class CallCompiler extends CompilerCore {
           const compiled = compiledArgs[index];
           if (!compiled) continue;
           const paramType = this.mappedArgumentType(attempt, args[index], index);
-          if (paramType && !this.acceptsArgument(compiled, paramType)) {
+          if (paramType && !this.acceptsCallArgument(compiled, paramType)) {
             this.error(args[index].row, typeMismatchMessage(paramType, compiled.type));
           }
         }
