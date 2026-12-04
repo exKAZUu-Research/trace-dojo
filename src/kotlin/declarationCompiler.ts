@@ -1649,6 +1649,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const { keywords } = decl.modifiers;
     this.applyMemberModifiers(symbol, decl.modifiers, cls?.symbol);
     this.checkJvmStaticPlacement(ownerScope, decl.modifiers.annotations, cls?.symbol, keywords.has('override'));
+    symbol.isJavaDefaultMethod =
+      file.isLibrary && decl.modifiers.annotations.some(({ name }) => name === 'JavaDefaultMethod');
     symbol.positionalArgumentsOnly =
       file.isLibrary && decl.modifiers.annotations.some(({ name }) => name === 'PositionalArgumentsOnly');
     symbol.isInline = keywords.has('inline');
@@ -2717,6 +2719,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     field: ClassEntry['delegateFields'][number],
     delegates: Map<MemberSymbol, ClassEntry['delegateFields'][number]>
   ): void {
+    if (member.kind === 'function' && member.isJavaDefaultMethod) return;
     if (symbol.vtable.get(member.root)?.owner === symbol) {
       const prior = delegates.get(member.root);
       if (prior === undefined || prior === field) return;

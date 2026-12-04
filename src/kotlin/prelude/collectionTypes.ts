@@ -61,6 +61,7 @@ interface List<out E> : Collection<E> {
 
 interface MutableList<E> : List<E>, MutableCollection<E> {
     fun add(index: Int, element: E)
+    @JavaDefaultMethod
     @PositionalArgumentsOnly
     fun replaceAll(operator: (E) -> E) {
         val iterator = listIterator()
@@ -96,15 +97,18 @@ interface Map<K, out V> {
 interface MutableMap<K, V> : Map<K, V> {
     fun put(key: K, value: V): V?
     fun remove(key: K): V?
+    @JavaDefaultMethod
     @PositionalArgumentsOnly
     fun putIfAbsent(key: K, value: V): V? {
         val current = get(key)
         return current ?: put(key, value)
     }
 
+    @JavaDefaultMethod
     @PositionalArgumentsOnly
     fun replace(key: K, value: V): V? = if (containsKey(key)) put(key, value) else null
 
+    @JavaDefaultMethod
     @PositionalArgumentsOnly
     fun replace(key: K, oldValue: V, newValue: V): Boolean {
         if (!containsKey(key) || get(key) != oldValue) return false
@@ -112,6 +116,7 @@ interface MutableMap<K, V> : Map<K, V> {
         return true
     }
 
+    @JavaDefaultMethod
     fun remove(key: K, value: V): Boolean {
         if (!containsKey(key) || get(key) != value) return false
         remove(key)
