@@ -60,9 +60,15 @@ const MISSING_TOKENS: Record<string, string> = {
  * shows as a missing node or as an error spanning the next line, an unclosed parenthesis or brace, and an operator
  * without its operand.
  */
-function roslynSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+function roslynSyntaxErrors(root: Node, all: SourceDiagnostic[]): SourceDiagnostic[] {
+  // An extension block's invalid member is also a syntax error to tree-sitter, which Roslyn reports as the member's
+  // own error only when the file has no other syntax error.
   const extension = extensionMemberErrors(root);
-  if (extension.length > 0) return extension;
+  const bodies = root.descendantsOfType('extension_body').filter((body): body is Node => body !== null);
+  const inExtension = (row: number): boolean =>
+    extension.length > 0 && bodies.some((body) => row >= body.startPosition.row && row <= body.endPosition.row);
+  const errors = all.filter((diagnostic) => !inExtension(diagnostic.row));
+  if (extension.length > 0 && errors.length === 0) return extension;
   const strayElse = strayElseErrors(root);
   if (strayElse) return strayElse;
   const misplaced = misplacedKeywordError(root);
@@ -80,7 +86,8 @@ function roslynSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagn
       if (endsDeclaration) diagnostics.push(...skippedDeclarationErrors(root, diagnostic.row));
     }
   }
-  for (const error of outermostErrors(root)) diagnostics.push(...roslynErrorsOf(root, error));
+  for (const error of outermostErrors(root))
+    if (!inExtension(error.startPosition.row)) diagnostics.push(...roslynErrorsOf(root, error));
   return diagnostics.toSorted((a, b) => a.row - b.row);
 }
 
