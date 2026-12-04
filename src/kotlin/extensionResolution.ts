@@ -51,15 +51,16 @@ export function matchExtensionReceiver(
   const propagated = new Set<TypeParameterSymbol>();
   for (;;) {
     const next = variables.find(
-      ({ param, lower }) => !propagated.has(param) && lower.some((type) => !hasOpenVariables(type))
+      ({ param, lower, upper }) =>
+        !propagated.has(param) && (lower.length > 0 ? lower : upper).some((type) => !hasOpenVariables(type))
     );
     if (!next) break;
     propagated.add(next.param);
-    const concrete = next.lower.filter((type) => !hasOpenVariables(type));
+    const concrete = (next.lower.length > 0 ? next.lower : next.upper).filter((type) => !hasOpenVariables(type));
     for (const bound of boundsInSource(next.param)) {
       const target = substitute(bound, substitution);
       if (hasOpenVariables(target)) {
-        for (const lower of concrete) isSubtype(lower, target);
+        for (const type of concrete) isSubtype(type, target);
       }
     }
   }
