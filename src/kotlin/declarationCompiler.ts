@@ -340,20 +340,23 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         if (declaration.kind === 'class')
           this.commonClassContracts.set(
             `${context.packageName}\0${declaration.name}`,
-            this.newCommonContract(declaration)
+            this.newCommonContract(declaration, context)
           );
       }
     }
   }
 
-  private newCommonContract(declaration: ClassDecl): CommonClassContract {
+  private newCommonContract(declaration: ClassDecl, file: FileContext): CommonClassContract {
     const nested = new Map<string, CommonClassContract>();
     for (const member of declaration.members) {
-      if (member.kind === 'class') nested.set(member.name, this.newCommonContract(member));
+      if (member.kind === 'class') nested.set(member.name, this.newCommonContract(member, file));
     }
     const { keywords } = declaration.modifiers;
     return {
       name: declaration.name,
+      annotationOrigin: keywords.has('annotation')
+        ? { annotations: declaration.modifiers.annotations, file, scope: new Scope(undefined, undefined) }
+        : undefined,
       supertypes: undefined,
       nested,
       members: new Map(),
@@ -427,6 +430,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const parent = enclosing(scope);
         const contract = parent ? parent.nested.get(declaration.name) : this.commonContractOf(classifier);
         if (!contract) return;
+        if (contract.annotationOrigin) contract.annotationOrigin.scope = scope;
         this.validateExpectedClassAnnotations(scope, declaration, contract);
         contract.annotations = this.declarationAnnotationEffects(scope, declaration.modifiers);
         contract.supertypes = this.implicitExpectedSupertypes(declaration, { ...type, commonContract: contract });

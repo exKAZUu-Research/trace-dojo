@@ -22,6 +22,7 @@ export interface ClassType {
 export interface CommonClassContract {
   name: string;
   annotations?: DeclarationAnnotationEffects;
+  annotationOrigin?: ClassSymbol['annotationOrigin'];
   supertypes: ClassType[] | undefined;
   members: Map<string, MemberSymbol[]>;
   constructors: FunctionSymbol[];

@@ -1024,7 +1024,7 @@ export abstract class CompilerCore {
     return undefined;
   }
 
-  private classBindingUnder(root: ClassBinding, path: string[]): ClassBinding | undefined {
+  protected classBindingUnder(root: ClassBinding, path: string[]): ClassBinding | undefined {
     let { cls, contract } = root;
     for (const name of path) {
       const nested = cls.nested.get(name);

@@ -12,6 +12,7 @@ import {
   Scope,
   typeMismatchMessage,
 } from './compilerBase';
+import type { ClassBinding } from './compilerCore';
 import { isKnownLibraryAnnotation, knownLibraryDeclaration } from './libraryApi';
 import type { ClassSymbol, DeprecationLevel, ParameterSymbol, PropertySymbol } from './symbols';
 import { isSubtype } from './typeRelations';
@@ -59,7 +60,7 @@ const UNAVAILABLE_BUILTIN_ANNOTATIONS = new Set([
  * is written on, and appears once unless it is `@Repeatable`.
  */
 export abstract class AnnotationCompiler extends BodyCompiler {
-  private readonly targetsOfClass = new Map<ClassSymbol, ReadonlySet<string>>();
+  private readonly targetsByOrigin = new WeakMap<NonNullable<ClassSymbol['annotationOrigin']>, ReadonlySet<string>>();
 
   protected checkAnnotations(
     scope: Scope,
@@ -69,20 +70,21 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   ): void {
     const argumentScope = this.annotationArgumentScope(scope, site);
     for (const annotation of annotations) {
-      const cls = this.annotationClass(scope, annotation);
+      const { cls, contract } = this.annotationClass(scope, annotation);
+      const origin = contract?.annotationOrigin ?? cls.annotationOrigin;
       this.checkKotlinAnnotationSupport(cls, annotation, site);
       if (annotation.useSiteTarget && site.unavailableUseSites?.has(annotation.useSiteTarget))
         this.unavailable(annotation.row, `このプロパティへの @${annotation.useSiteTarget}: `);
       if (annotation.useSiteTarget && !site.useSites.has(annotation.useSiteTarget))
         this.error(annotation.row, `@${annotation.useSiteTarget}: は、ここでは使えません。`);
-      const targets = this.annotationTargets(cls);
+      const targets = this.annotationTargets(origin);
       this.checkAnnotationTarget(targets, annotation, site);
       const elements = this.annotationElements(targets, annotation.useSiteTarget, site);
       this.checkOptInMarkerTarget(cls, annotation, site, elements);
       this.checkAnnotationArguments(argumentScope, cls, annotation.args ?? [], annotation.row);
       if (!this.file.isLibrary && cls.qualifiedName === 'kotlin.Suppress')
         for (const { value } of annotation.args ?? []) this.checkSuppression(argumentScope, value);
-      this.checkRepeatedAnnotation(cls, annotation, elements, seen);
+      this.checkRepeatedAnnotation(cls, annotation, elements, seen, origin);
     }
     if (site.targets.includes('ANNOTATION_CLASS')) this.checkAnnotationDeclaration(scope, annotations);
   }
@@ -144,11 +146,12 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     cls: ClassSymbol,
     annotation: Annotation,
     elements: string[],
-    seen: Set<string>
+    seen: Set<string>,
+    origin: ClassSymbol['annotationOrigin']
   ): void {
     for (const element of elements) {
       const key = `${cls.qualifiedName}:${element}`;
-      if (seen.has(key) && !this.isRepeatable(cls))
+      if (seen.has(key) && !this.isRepeatable(origin))
         this.error(annotation.row, `@${annotation.name} は、同じ場所に2回書けません。`);
       seen.add(key);
     }
@@ -199,13 +202,17 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.error(annotation.row, `オプトインを要求するアノテーションは ${label} には付けられません。`);
   }
 
-  private annotationClass(scope: Scope, annotation: Annotation): ClassSymbol {
+  private annotationClass(scope: Scope, annotation: Annotation): ClassBinding {
     const { path, name, row } = annotation;
-    const cls = this.resolvedAnnotationClass(scope, annotation);
+    const [first, ...nested] = path;
+    const root = this.findClassBinding(scope, first);
+    const binding = (root && this.classBindingUnder(root, nested)) ?? this.findQualifiedClassifier(path, true);
+    const cls = this.resolvedAnnotationClass(scope, annotation) ?? binding?.cls;
     if (cls) {
-      this.checkNestedAccessible(scope, cls, row, this.commonContractOf(cls), true);
+      const contract = (binding?.cls === cls ? binding.contract : undefined) ?? this.commonContractOf(cls);
+      this.checkNestedAccessible(scope, cls, row, contract, true);
       if (!cls.isAnnotation) this.error(row, `${path.join('.')} はアノテーションクラスではありません。`);
-      return cls;
+      return { cls, contract };
     }
     const libraryName =
       path.length > 1
@@ -239,16 +246,17 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   }
 
   /** The targets of an annotation class: those its `@Target` names, or Kotlin's defaults. */
-  private annotationTargets(cls: ClassSymbol): ReadonlySet<string> {
-    const known = this.targetsOfClass.get(cls);
+  private annotationTargets(origin: ClassSymbol['annotationOrigin']): ReadonlySet<string> {
+    if (!origin) return DEFAULT_TARGETS;
+    const known = this.targetsByOrigin.get(origin);
     if (known) return known;
     const targets =
-      this.withAnnotationOrigin(cls, (scope, annotations) => {
+      this.withAnnotationOrigin(origin, (scope, annotations) => {
         const target = this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Target');
         if (!target) return DEFAULT_TARGETS;
         return new Set(this.annotationTargetNames(scope, target));
       }) ?? DEFAULT_TARGETS;
-    this.targetsOfClass.set(cls, targets);
+    this.targetsByOrigin.set(origin, targets);
     return targets;
   }
 
@@ -257,20 +265,19 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return (target.args ?? []).flatMap(({ value }) => this.enumEntryNames(scope, enumClass, value));
   }
 
-  private isRepeatable(cls: ClassSymbol): boolean {
+  private isRepeatable(origin: ClassSymbol['annotationOrigin']): boolean {
     return (
       this.withAnnotationOrigin(
-        cls,
+        origin,
         (scope, annotations) => this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Repeatable') !== undefined
       ) ?? false
     );
   }
 
   private withAnnotationOrigin<T>(
-    cls: ClassSymbol,
+    origin: ClassSymbol['annotationOrigin'],
     read: (scope: Scope, annotations: Annotation[]) => T
   ): T | undefined {
-    const origin = cls.annotationOrigin;
     if (!origin) return undefined;
     const caller = this.file;
     this.file = origin.file;
@@ -350,13 +357,16 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   private isOptInMarker(cls: ClassSymbol | undefined, includeWarning = false): cls is ClassSymbol {
     if (!cls?.isAnnotation) return false;
     return (
-      this.withAnnotationOrigin(cls, (scope, annotations) => {
-        const requires = this.builtinAnnotation(scope, annotations, 'kotlin.RequiresOptIn');
-        if (!requires || includeWarning) return requires !== undefined;
-        const level = requires.args?.find(({ name }) => name === 'level') ?? requires.args?.[1];
-        const enumClass = this.findQualifiedClass(['kotlin', 'RequiresOptIn', 'Level']);
-        return !level || this.enumEntryNames(scope, enumClass, level.value)[0] !== 'WARNING';
-      }) ?? false
+      this.withAnnotationOrigin(
+        this.commonContractOf(cls)?.annotationOrigin ?? cls.annotationOrigin,
+        (scope, annotations) => {
+          const requires = this.builtinAnnotation(scope, annotations, 'kotlin.RequiresOptIn');
+          if (!requires || includeWarning) return requires !== undefined;
+          const level = requires.args?.find(({ name }) => name === 'level') ?? requires.args?.[1];
+          const enumClass = this.findQualifiedClass(['kotlin', 'RequiresOptIn', 'Level']);
+          return !level || this.enumEntryNames(scope, enumClass, level.value)[0] !== 'WARNING';
+        }
+      ) ?? false
     );
   }
 
