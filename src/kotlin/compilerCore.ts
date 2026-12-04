@@ -92,6 +92,10 @@ interface ClassifierBinding {
   contract?: CommonClassContract;
 }
 
+interface ImportClassBinding extends ClassBinding {
+  throughOrdinaryAlias?: boolean;
+}
+
 export interface ClassBinding {
   cls: ClassSymbol;
   contract?: CommonClassContract;
@@ -1009,14 +1013,19 @@ export abstract class CompilerCore {
     allowsAliases = false,
     lookup: 'classifier' | 'qualifier' | 'wildcard' = 'classifier',
     visited?: Set<TypeAliasSymbol>
-  ): (ClassBinding & { throughOrdinaryAlias?: boolean }) | undefined {
+  ): ImportClassBinding | undefined {
+    const terminalAliases = allowsAliases && lookup === 'wildcard' ? (visited ?? new Set<TypeAliasSymbol>()) : visited;
     // A split of 0 looks the path up in the default package, as `Config.Companion` names a class there.
     for (let split = path.length - 1; split >= 0; split--) {
       const scope = this.packages.get(path.slice(0, split).join('.'));
       const name = path[split];
       const cls = scope?.classes.get(name);
       if (cls && this.isDeclarationInFileScope(cls) && this.isDeclarationInSourceSet(cls)) {
-        return this.classBindingUnder({ cls, contract: this.commonContractOf(cls) }, path.slice(split + 1));
+        return this.classBindingUnder(
+          { cls, contract: this.commonContractOf(cls) },
+          path.slice(split + 1),
+          terminalAliases
+        );
       }
       const alias = allowsAliases ? scope?.typeAliases.get(name) : undefined;
       if (!alias || !this.canNameTypeAlias(undefined, alias)) continue;
@@ -1027,17 +1036,30 @@ export abstract class CompilerCore {
       const view = contract ?? (this.file.sourceSet === 'common' ? target.contract : undefined);
       if (!contract && lookup === 'wildcard') return { cls: target.cls, contract: view, throughOrdinaryAlias: true };
       if (!view && !visited) continue;
-      return this.classBindingUnder({ cls: target.cls, contract: view }, path.slice(split + 1));
+      return this.classBindingUnder({ cls: target.cls, contract: view }, path.slice(split + 1), terminalAliases);
     }
     return undefined;
   }
 
-  protected classBindingUnder(root: ClassBinding, path: string[]): ClassBinding | undefined {
+  protected classBindingUnder(
+    root: ClassBinding,
+    path: string[],
+    terminalAliases?: Set<TypeAliasSymbol>,
+    scope?: Scope
+  ): ImportClassBinding | undefined {
     let { cls, contract } = root;
-    for (const name of path) {
+    for (const [index, name] of path.entries()) {
+      if (contract && !contract.nested.has(name)) return undefined;
       const nested = cls.nested.get(name);
-      if (!nested || !this.isDeclarationInFileScope(nested) || (contract && !contract.nested.has(name)))
-        return undefined;
+      if (!nested && terminalAliases && index === path.length - 1) {
+        const alias = cls.typeAliases.get(name);
+        if (!alias || !this.canNameTypeAlias(scope, alias)) return undefined;
+        const target = this.aliasImportBinding(alias, terminalAliases);
+        const projected = contract?.nested.get(name) ?? this.commonContractOf(alias);
+        const view = projected ?? (this.file.sourceSet === 'common' ? target?.contract : undefined);
+        return target && { cls: target.cls, contract: view, throughOrdinaryAlias: !projected };
+      }
+      if (!nested || !this.isDeclarationInFileScope(nested)) return undefined;
       cls = nested;
       contract = contract?.nested.get(name);
     }
@@ -1072,7 +1094,7 @@ export abstract class CompilerCore {
           ? this.aliasImportBinding(local.symbol, visited)
           : { cls: local.symbol, contract: undefined };
       const contract = local.contract ?? this.commonContractOf(local.symbol) ?? root?.contract;
-      return root && this.classBindingUnder({ cls: root.cls, contract }, nested);
+      return root && this.classBindingUnder({ cls: root.cls, contract }, nested, visited, target.scope);
     } finally {
       this.file = saved;
       visited.delete(alias);
