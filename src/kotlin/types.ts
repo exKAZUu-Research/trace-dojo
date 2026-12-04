@@ -172,12 +172,7 @@ export function resolved(type: KType): KType {
       return mapClassArguments(type, resolved);
     }
     case 'function': {
-      return {
-        ...type,
-        receiver: type.receiver ? resolved(type.receiver) : undefined,
-        params: type.params.map(resolved),
-        returnType: resolved(type.returnType),
-      };
+      return mapFunctionTypes(type, resolved);
     }
     default: {
       return type;
@@ -204,13 +199,20 @@ export function physicalType(type: KType): KType {
       return { ...actual, commonContract: undefined, isJvmView: true };
     return actual.commonContract ? { ...actual, commonContract: undefined } : actual;
   }
-  if (type.kind !== 'function') return type;
-  return {
-    ...type,
-    receiver: type.receiver && physicalType(type.receiver),
-    params: type.params.map(physicalType),
-    returnType: physicalType(type.returnType),
-  };
+  return type.kind === 'function' ? mapFunctionTypes(type, physicalType) : type;
+}
+
+function mapFunctionTypes(type: FunctionType, map: (part: KType) => KType): FunctionType {
+  const receiver = type.receiver && map(type.receiver);
+  const params = type.params.map(map);
+  const returnType = map(type.returnType);
+  if (
+    receiver === type.receiver &&
+    returnType === type.returnType &&
+    params.every((param, i) => param === type.params[i])
+  )
+    return type;
+  return { ...type, receiver, params, returnType };
 }
 
 /** Whether a type mentions an inference variable that is not fixed yet. */
