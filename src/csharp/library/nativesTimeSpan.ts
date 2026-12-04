@@ -104,23 +104,39 @@ const SHAPES: Readonly<Record<string, readonly (number | undefined)[]>> = {
   ':::F': [0, 1, 2, 3, 4],
 };
 
+const FORMAT_ERROR: Failure = { kind: 'format', message: INVALID_FORMAT };
+
+/**
+ * The shapes each standard format reads: `c` is `[-][d.]hh:mm[:ss[.fffffff]]` or days alone, `g` is
+ * `[-][d:]h:mm[:ss[.FFFFFFF]]` or days alone, and `G` is `[-]d:hh:mm:ss.fffffff` with every part.
+ */
+const STANDARD_SHAPES: Readonly<Record<'c' | 'g' | 'G', readonly string[]>> = {
+  c: ['', ':', '::', 'D:', 'D::', '::F', 'D::F'],
+  g: ['', ':', '::', ':::', '::F', ':::F'],
+  G: [':::F'],
+};
+
 /**
  * `TimeSpan.Parse`: `[-]d`, `[-][d.]h:m[:s[.f]]`, or `[-]d:h:m:s[.f]` with whitespace around, the fraction after a dot
  * or the culture's decimal separator, as .NET's lenient parse reads it.
  */
-function parseTimeSpan(input: string, culture: Culture): bigint | Failure {
+function parseTimeSpan(input: string, culture: Culture, standard?: 'c' | 'g' | 'G'): bigint | Failure {
   const text = trimmed(input);
   const isNegative = text.startsWith('-');
   const found = tokens(isNegative ? text.slice(1) : text, culture.symbols.decimalSeparator);
   const shape = found && SHAPES[found.shape];
-  if (!found || !shape) return unrecognized(input);
+  if (!found || !shape) return standard ? FORMAT_ERROR : unrecognized(input);
+  if (standard && !STANDARD_SHAPES[standard].includes(found.shape)) return FORMAT_ERROR;
+  // The constant and long general formats read at most seven fraction digits, where the lenient parse overflows.
+  if (standard && standard !== 'g' && found.shape.endsWith('F') && found.numbers.at(-1)!.length > 7)
+    return FORMAT_ERROR;
   if (found.numbers.some((number) => number.length > 10)) return { kind: 'overflow' };
   const [days, hours, minutes, seconds, fraction] = shape.map((index) =>
     index === undefined ? '' : found.numbers[index]
   );
   const ticks = ticksOfComponents(isNegative, days, hours, minutes, seconds, fraction);
   // .NET reads `a:b:c` as days, hours, and minutes when it is out of range as hours, minutes, and seconds.
-  if (found.shape === '::' && typeof ticks !== 'bigint')
+  if (found.shape === '::' && standard !== 'c' && typeof ticks !== 'bigint')
     return ticksOfComponents(isNegative, hours, minutes, seconds, '', '');
   return ticks;
 }
@@ -134,8 +150,6 @@ function trimmed(text: string): string {
 }
 
 // ---- Exact formats ----
-
-const FORMAT_ERROR: Failure = { kind: 'format', message: INVALID_FORMAT };
 
 /** The fewest and most digits that a custom specifier reads, by its letter and how many times it is repeated. */
 function digitLimits(char: string, count: number): [number, number] | undefined {
@@ -202,13 +216,11 @@ function parseCustom(text: string, format: string): bigint | Failure {
   return ticksOfComponents(false, values.d, values.h, values.m, values.s, values.f);
 }
 
-/** `ParseExact` of one format: a standard one (`c`, `g`, `G`) as `Parse` reads it, or a custom one, negated by the style. */
+/** `ParseExact` of one format: a standard one (`c`, `g`, `G`) in its own shapes, or a custom one, negated by the style. */
 function parseExact(text: string, format: string, culture: Culture, assumeNegative: boolean): bigint | Failure {
   if (format.length === 1) {
-    if (format === 'c' || format === 't' || format === 'T') return parseTimeSpan(text, INVARIANT);
-    // The general formats separate the days with ':' (`d:hh:mm:ss`), not with the constant format's '.'.
-    if (format === 'g' || format === 'G')
-      return /^\s*-?\d+\.\d+:/.test(text) ? FORMAT_ERROR : parseTimeSpan(text, culture);
+    if (format === 'c' || format === 't' || format === 'T') return parseTimeSpan(text, INVARIANT, 'c');
+    if (format === 'g' || format === 'G') return parseTimeSpan(text, culture, format);
     return { kind: 'format', message: `Format specifier '${format}' was invalid.` };
   }
   const result = parseCustom(text, format);
