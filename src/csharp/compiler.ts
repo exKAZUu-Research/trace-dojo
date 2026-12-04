@@ -198,6 +198,7 @@ export class Compiler extends AttributeBinder {
       // Roslyn reports a missing or misdeclared entry point before the errors of method bodies.
       entry = program ? program.entry : this.findMain(declared);
       for (const type of declared) this.bindTypeMembers(type);
+      this.rejectOversizedStructs(declared);
       if (program) {
         this.bindTopLevel(program, unit);
         isTopLevel = true;
@@ -1143,6 +1144,29 @@ export class Compiler extends AttributeBinder {
     } finally {
       this.constantsInProgress.delete(field);
     }
+  }
+
+  /**
+   * Rejects a struct whose layout, its nested structs' and fixed-size buffers' included, holds more slots than a struct
+   * may, which could never be made; a generic struct's layout is known only with its type arguments, when it is made.
+   */
+  private rejectOversizedStructs(declared: DeclaredType[]): void {
+    const counts = new Map<TypeSymbol, number>();
+    const slotsOf = (symbol: TypeSymbol): number => {
+      if (symbol.kind !== 'struct' || symbol.special !== undefined) return 0;
+      const known = counts.get(symbol);
+      if (known !== undefined) return known;
+      counts.set(symbol, 0);
+      let count = symbol.instanceFieldCount;
+      for (const field of symbol.fields)
+        if (!field.isStatic && !field.isConst && !field.byRef && field.type.kind === 'named')
+          count += slotsOf(field.type.symbol);
+      counts.set(symbol, count);
+      return count;
+    };
+    for (const { symbol } of declared)
+      if (symbol.allTypeParameters.length === 0 && slotsOf(symbol) > MAX_STRUCT_SLOTS)
+        this.unsupported(symbol.row, `値の数が ${MAX_STRUCT_SLOTS} を超える構造体`);
   }
 
   /** Gives a fixed-size buffer's struct its elements, as many as its length, a constant above zero, says. */
