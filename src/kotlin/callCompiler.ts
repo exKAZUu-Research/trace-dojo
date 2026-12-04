@@ -78,6 +78,7 @@ import {
   type Substitution,
   type TypeArgument,
   typeToString,
+  withTemporaryInference,
 } from './types';
 import { KObject, NULL, type Value } from './values';
 
@@ -813,7 +814,7 @@ export abstract class CallCompiler extends CompilerCore {
         this.fitsReferenceResult(attempt, expectedResult, row, reflective, caller !== undefined) &&
         (!caller || this.inferenceCanApply(caller)) &&
         this.inferenceCanApply(attempt);
-      if (caller ? this.withTemporaryInference(caller, fits) : fits()) {
+      if (caller ? withTemporaryInference(caller.variables, fits) : fits()) {
         attempt.referenceArguments = binding;
         attempt.hasProjectedVararg = projectedVararg;
         return attempt;
@@ -1472,7 +1473,7 @@ export abstract class CallCompiler extends CompilerCore {
         const paramType = substitute(param.type, attempt.substitution);
         const elementType = param.isVararg ? this.varargElementType(paramType) : paramType;
         // The probe's bounds on the candidate's type variables are undone, as a candidate kept is checked again.
-        return this.withTemporaryInference(attempt, () => {
+        return withTemporaryInference(attempt.variables, () => {
           let fits = false;
           const error = this.probeApplicability(context, (probe) => {
             fits = this.compileReferenceArgument(scope, probe, args[index].value, elementType, attempt).fits;
@@ -1523,21 +1524,15 @@ export abstract class CallCompiler extends CompilerCore {
   protected referenceSignatureFits(expression: Expression, signature: FunctionType, expected: FunctionType): boolean {
     const caller = this.referenceCallerOf(expression);
     if (!caller) return isSubtype(signature, expected);
-    return this.withTemporaryInference(caller, () => isSubtype(signature, expected) && this.inferenceCanApply(caller));
+    return withTemporaryInference(
+      caller.variables,
+      () => isSubtype(signature, expected) && this.inferenceCanApply(caller)
+    );
   }
 
   private referenceCallerOf(expression: Expression | undefined): Attempt | undefined {
     const inference = this.referenceInference;
     return inference?.expression === expression ? inference?.attempt : undefined;
-  }
-
-  private withTemporaryInference<T>({ variables }: Attempt, check: () => T): T {
-    const saved = variables.map(({ lower, upper, fixed }) => ({ lower: [...lower], upper: [...upper], fixed }));
-    try {
-      return check();
-    } finally {
-      for (const [index, variable] of variables.entries()) Object.assign(variable, saved[index]);
-    }
   }
 
   protected reflectiveFunctionSignature(type: KType | undefined): ClassType | undefined {

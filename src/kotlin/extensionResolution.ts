@@ -2,7 +2,17 @@ import type { PackageScope } from './compilerBase';
 import type { MemberRef } from './compilerCore';
 import type { FunctionSymbol, MemberSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
 import { anyType, fixVariable, isSubtype } from './typeRelations';
-import { childTypes, hasOpenVariables, isNullable, type KType, nonNull, resolved, substitute } from './types';
+import {
+  childTypes,
+  hasOpenVariables,
+  type InferenceVariable,
+  isNullable,
+  type KType,
+  nonNull,
+  resolved,
+  substitute,
+  withTemporaryInference,
+} from './types';
 
 export interface ReceiverSpecificity {
   type: KType;
@@ -34,6 +44,30 @@ function isMoreSpecific(left: ReceiverSpecificity, right: ReceiverSpecificity): 
 }
 
 export function matchExtensionReceiver(
+  typeParameters: TypeParameterSymbol[],
+  declared: KType,
+  receiverType: KType,
+  boundsInSource: (param: TypeParameterSymbol) => KType[]
+): Map<TypeParameterSymbol, KType> | undefined {
+  const receiverVariables = new Set<InferenceVariable>();
+  const collect = (type: KType): void => {
+    if (type.kind === 'variable') {
+      const { variable } = type;
+      if (receiverVariables.has(variable)) return;
+      receiverVariables.add(variable);
+      for (const bound of [...variable.lower, ...variable.upper]) collect(bound);
+      if (variable.fixed) collect(variable.fixed);
+    } else {
+      for (const child of childTypes(type)) collect(child);
+    }
+  };
+  collect(receiverType);
+  return withTemporaryInference(receiverVariables, () =>
+    inferExtensionReceiver(typeParameters, declared, receiverType, boundsInSource)
+  );
+}
+
+function inferExtensionReceiver(
   typeParameters: TypeParameterSymbol[],
   declared: KType,
   receiverType: KType,

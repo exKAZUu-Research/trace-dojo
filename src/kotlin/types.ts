@@ -79,6 +79,20 @@ export type TypeArgument = { variance: 'inv' | 'out' | 'in'; type: KType } | { v
 export const NOTHING: NothingType = { kind: 'nothing', nullable: false };
 export const NULL_TYPE: NothingType = { kind: 'nothing', nullable: true };
 
+export function withTemporaryInference<T>(variables: Iterable<InferenceVariable>, check: () => T): T {
+  const saved = Array.from(variables, (variable) => ({
+    variable,
+    lower: [...variable.lower],
+    upper: [...variable.upper],
+    fixed: variable.fixed,
+  }));
+  try {
+    return check();
+  } finally {
+    for (const { variable, lower, upper, fixed } of saved) Object.assign(variable, { lower, upper, fixed });
+  }
+}
+
 export function classType(cls: ClassSymbol, args: KType[] = [], nullable = false): ClassType {
   return { kind: 'class', cls, args: args.map((type) => ({ variance: 'inv', type })), nullable };
 }
