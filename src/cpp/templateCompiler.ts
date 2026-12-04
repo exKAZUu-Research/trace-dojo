@@ -878,6 +878,17 @@ function defineTemplateMember(
     if (cls.kind === 'namespace' && cls.ns) {
       const ns = cls.ns;
       const rest = fieldOf(innermost, 'name') as Syntax;
+      // `N::Box<T>::f` defines a member of a class template N declares, as `Box<T>::f` does inside N.
+      if (rest.type === 'qualified_identifier' && fieldOf(rest, 'scope')?.type === 'template_type') {
+        const saved = compiler.namespace;
+        compiler.namespace = ns;
+        try {
+          defineTemplateMember(compiler, parameters, memberParameters, node, rest, constraint);
+        } finally {
+          compiler.namespace = saved;
+        }
+        return;
+      }
       if (parameters.length === 0)
         return specializeNamespaceTemplate(compiler, ns, compiler.plainName(rest), node, rest);
       // `template <class T> void N::show(T)` defines a function template its namespace declares.
