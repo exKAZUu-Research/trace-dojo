@@ -310,11 +310,15 @@ export class FlowAnalyzer {
   /** Runs an analysis that reports nothing, as of a finally block again on the way out of a jump. */
   private silently<T>(run: () => T): T {
     const diagnostics = this.diagnostics;
+    // A local the silent run meets unassigned is reported by the run that reports, which must not take it as done.
+    const reported = new Set(this.reported);
     this.diagnostics = SILENT;
     try {
       return run();
     } finally {
       this.diagnostics = diagnostics;
+      this.reported.clear();
+      for (const local of reported) this.reported.add(local);
     }
   }
 
