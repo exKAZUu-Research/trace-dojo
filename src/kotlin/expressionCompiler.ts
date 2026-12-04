@@ -175,6 +175,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       if (!context.isProbe) pending.deferred.read({ property, row }, this.flow.assigned.has(property));
       return;
     }
+    if (property.isConst) return;
     const awaitsAssignment = this.mayInitializeVal(pending.context, property) && !this.flow.assigned.has(property);
     if (awaitsAssignment || pending.properties.has(property))
       this.error(row, `プロパティ ${name} には、まだ値が入っていません。`);

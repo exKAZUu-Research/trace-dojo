@@ -1404,6 +1404,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     if (!effects) return;
     const pending = this.uninitializedProperties?.properties;
     for (const { property, row, assigned } of effects.reads) {
+      if (property.isConst && !entry.symbol.isConst) continue;
       if (
         pending?.has(property) ||
         (!assigned && this.mayInitializeVal(context, property) && !this.flow.assigned.has(property))
