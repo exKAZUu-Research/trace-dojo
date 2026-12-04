@@ -702,8 +702,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     beforeHeaders(entries);
     for (const each of entries) this.recordDeclarationAnnotations(each.symbol, each.scope, each.decl.modifiers);
     this.checkTypeBoundsAfter(() => {
-      this.declareClassParameters(entries);
-      for (const each of entries) this.declareSupertypes(each);
+      this.declareClassHeaders(entries);
     });
     const order = this.classLinkOrder(entries);
     for (const each of entries) this.declareMembers(each);
@@ -999,15 +998,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.file = file;
       this.recordDeclarationAnnotations(symbol, scope, decl.modifiers);
     }
-    this.declareClassParameters(this.classEntries);
-    for (const entry of this.classEntries) {
-      this.file = entry.file;
-      this.declareSupertypes(entry);
-    }
+    this.declareClassHeaders(this.classEntries);
     return this.classLinkOrder();
   }
 
-  private declareClassParameters(entries: ClassEntry[]): void {
+  private declareClassHeaders(entries: ClassEntry[]): void {
     for (const entry of entries) {
       this.file = entry.file;
       this.rejectReifiedClassParameters(entry.decl.typeParameters);
@@ -1018,12 +1013,23 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       symbol.optInMarkers = this.optInMarkersOf(scope, decl.modifiers.annotations);
       symbol.optIns = this.optInsOf(scope, decl.modifiers.annotations);
     }
+    const pending = new Set(entries);
+    const resolveHierarchy = (entry: ClassEntry | undefined): void => {
+      if (!entry || !pending.delete(entry)) return;
+      resolveHierarchy(entry.outer);
+      this.file = entry.file;
+      this.declareSupertypes(entry);
+      const parent = entry.symbol.superclass?.cls;
+      if (parent) resolveHierarchy(this.entryOfClass.get(parent));
+    };
     for (const entry of entries) {
+      resolveHierarchy(entry.outer);
       this.file = entry.file;
       this.withOptIns(this.classOptIns(entry.symbol), () =>
         this.resolveParameterBounds(entry.scope, entry.decl.typeParameters, entry.symbol.typeParameters)
       );
     }
+    for (const entry of entries) resolveHierarchy(entry);
   }
 
   private classLinkOrder(entries = this.classEntries): ClassEntry[] {
