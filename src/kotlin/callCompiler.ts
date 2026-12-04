@@ -892,20 +892,15 @@ export abstract class CallCompiler extends CompilerCore {
     return attempt;
   }
 
-  /**
-   * An argument of an overloaded call takes its candidates' agreed type only as a hint: one that the argument cannot
-   * meet, such as `Char.plus(Int)` for `listOf("b").first()`, leaves the argument to infer its own type for the
-   * candidates of later levels.
-   */
   private compileArgument(
     scope: Scope,
     context: FunctionContext,
     value: Expression,
     expected: KType | undefined,
-    isOverloaded: boolean
+    canDiscardHint: boolean
   ): Compiled {
     if (
-      isOverloaded &&
+      canDiscardHint &&
       expected &&
       this.probeApplicability(context, (probe) => this.compileExpression(scope, probe, value, expected, 'argument'))
     ) {
@@ -966,6 +961,7 @@ export abstract class CallCompiler extends CompilerCore {
         contextualArray || annotationAttempt || !expected
           ? expected
           : this.varargArgumentHint(viable, argument, index, expected);
+      const canDiscardHint = isOverloaded || argument.isSpread === true;
       const receivesAnnotationContext =
         contextualArray !== undefined ||
         (context.allowsPrimitiveAnnotationArrayLiterals &&
@@ -979,10 +975,10 @@ export abstract class CallCompiler extends CompilerCore {
               context,
               argument.value,
               this.ordinaryAnnotationArrayType(argumentHint),
-              isOverloaded
+              canDiscardHint
             )
           )
-        : this.compileArgument(scope, context, argument.value, argumentHint, isOverloaded);
+        : this.compileArgument(scope, context, argument.value, argumentHint, canDiscardHint);
       compiledArgs.push(compiled);
       if (!argument.isSpread && !compiled.integerLiteral)
         viable = viable.filter((attempt) => this.constrainArgumentHint(attempt, index, compiled, argument));
