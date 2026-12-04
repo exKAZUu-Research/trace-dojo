@@ -1580,10 +1580,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const { keywords } = param.modifiers;
     const type = this.resolveType(scope, param.type);
     const isVararg = keywords.has('vararg');
-    const element = resolved(type);
-    if (isVararg && (element.kind === 'nothing' || (element.kind === 'class' && element.cls.isValue)))
-      this.error(param.row, `vararg の要素には ${typeToString(type)} を指定できません。`);
-    const isInlinable = isInline && !isVararg && !keywords.has('noinline') && element.kind === 'function';
+    if (isVararg) this.checkVarargElement(type, param.row);
+    const isInlinable = isInline && !isVararg && !keywords.has('noinline') && resolved(type).kind === 'function';
     return {
       name: param.name,
       type,
@@ -1594,6 +1592,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       invokesExactlyOnce:
         this.file.isLibrary && param.modifiers.annotations.some(({ name }) => name === 'CallsExactlyOnce'),
     };
+  }
+
+  protected checkVarargElement(type: KType, row: number): void {
+    const element = resolved(type);
+    if (element.kind === 'nothing' || (element.kind === 'class' && element.cls.isValue))
+      this.error(row, `vararg の要素には ${typeToString(type)} を指定できません。`);
   }
 
   private applyMemberModifiers(symbol: MemberSymbol, modifiers: Modifiers, owner: ClassSymbol | undefined): void {
