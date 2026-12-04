@@ -1695,7 +1695,8 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   private asSpecificArgument(from: KType, to: KType, compiled: Compiled | undefined): boolean {
-    if (compiled && resolved(compiled.type).kind === 'function' && resolved(from).kind === 'function') {
+    const actual = compiled && resolved(compiled.type);
+    if (actual?.kind === 'function' || (actual?.kind === 'class' && actual.cls.isSubclassOf(this.core.function))) {
       const sam = this.samOf(to);
       if (sam && isSubtype(from, isNullable(to) ? nullable(sam.functionType) : sam.functionType)) return true;
     }
