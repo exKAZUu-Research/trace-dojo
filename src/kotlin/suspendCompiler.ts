@@ -508,7 +508,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
   }
 
   private compileSuspendFor(scope: Scope, context: FunctionContext, statement: ForStatement): Gen {
-    if (!this.mayYield(scope, statement.body)) {
+    if (!this.mayYield(scope, statement.body) || this.hasSynchronousProgressionBody(scope, context, statement)) {
       const iterable = this.compileSuspendValue(scope, context, statement.iterable, undefined);
       return this.applySuspendValue(iterable, (value) => this.compileFor(scope, context, statement, value));
     }
@@ -522,6 +522,28 @@ export abstract class SuspendCompiler extends LocalCompiler {
       return yield* run(frame);
     };
     return releaseScopedSlots(iterate, firstSlot, context.info.slotCount);
+  }
+
+  private hasSynchronousProgressionBody(scope: Scope, context: FunctionContext, statement: ForStatement): boolean {
+    if (this.inlineSuspendProbe) return false;
+    let synchronous = false;
+    const failure = this.probeApplicability(
+      context,
+      (probe) => {
+        const iterable = this.compileExpression(scope, probe, statement.iterable);
+        if (!this.progressionOf(iterable.type)) return;
+        const observation = { context: probe, suspends: false };
+        this.inlineSuspendProbe = observation;
+        try {
+          this.compileFor(scope, probe, statement, iterable);
+          synchronous = !observation.suspends;
+        } finally {
+          this.inlineSuspendProbe = undefined;
+        }
+      },
+      true
+    );
+    return !failure && synchronous;
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
