@@ -2723,8 +2723,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
     const type = this.sizeofOperandType(node);
     if (type.kind === 'array' && type.variableLength) {
+      const value = fieldOf(node, 'value');
+      if (!value) return this.unsupported(node.row, '型名の中の、大きさが定数でない配列（可変長配列）');
       // A variable-length array's size is its length at run time, times its element's.
-      const array = this.compileExpression(fieldOf(node, 'value') as Syntax).run;
+      const array = this.compileExpression(value).run;
       const element = BigInt(sizeOf(type.of));
       return {
         type: SIZE_T,
