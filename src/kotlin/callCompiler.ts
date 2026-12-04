@@ -35,7 +35,7 @@ import {
   returnRepr,
 } from './dispatch';
 import { mostSpecificReceivers, type ReceiverSpecificity } from './extensionResolution';
-import { defaultIntegerKind, literalFits } from './literals';
+import { literalFits } from './literals';
 import { nonReifiedRuntimeParameter, runtimeType } from './reified';
 import { siblingResultType } from './resultInference';
 import { type Frame, SuspendCall } from './runtime';
@@ -1791,17 +1791,6 @@ export abstract class CallCompiler extends CompilerCore {
         expression && isPostponedArgument(expression) && (a.samArguments?.has(index) || b.samArguments?.has(index));
       if (!comparesSam && !comparesReference && !comparesAdaptation && !compiled && !hasTypedParameters(expression))
         continue;
-      // An integer literal is an Int unless only another integer type fits, as `1..4` calls `rangeTo(Int)`; a type
-      // parameter fits any, so `maxOf(Long, Long)` is as specific as `maxOf(T, T)` for `maxOf(1, 2L)`.
-      if (compiled?.integerLiteral && aType.kind !== 'param' && bType.kind !== 'param') {
-        const literalType = this.primitiveType(defaultIntegerKind(compiled.integerLiteral));
-        const aIsLiteral = isSubtype(literalType, substitute(aType, a.substitution));
-        const bIsLiteral = isSubtype(literalType, substitute(bType, b.substitution));
-        if (aIsLiteral !== bIsLiteral) {
-          if (!aIsLiteral) return false;
-          continue;
-        }
-      }
       let from = substitute(aType, aSubstitution);
       let to = substitute(bType, bSubstitution);
       if (useWritableTypes) {
@@ -1810,6 +1799,7 @@ export abstract class CallCompiler extends CompilerCore {
       }
       const source = a.samArguments?.has(index) ? this.adaptedSamType(from) : from;
       const target = b.samArguments?.has(index) ? this.adaptedSamType(to) : to;
+      if (compiled?.integerLiteral && this.isMoreSpecificInteger(source, target)) continue;
       if (!isSubtype(source, target)) return false;
     }
     const aReceiver = a.candidate.symbol.extensionReceiver;
@@ -1821,6 +1811,18 @@ export abstract class CallCompiler extends CompilerCore {
     )
       return false;
     return this.specificityBoundsHold(variables);
+  }
+
+  private isMoreSpecificInteger(source: KType, target: KType): boolean {
+    if (source.kind !== 'class' || target.kind !== 'class') return false;
+    const from = this.core.primitives.get(source.cls);
+    const to = this.core.primitives.get(target.cls);
+    return (
+      (from === 'Int' && (to === 'Short' || to === 'Byte' || to === 'Long')) ||
+      (from === 'Short' && to === 'Byte') ||
+      (from === 'UInt' && (to === 'UShort' || to === 'UByte' || to === 'ULong')) ||
+      (from === 'UShort' && to === 'UByte')
+    );
   }
 
   private adaptedSamType(type: KType): KType {
