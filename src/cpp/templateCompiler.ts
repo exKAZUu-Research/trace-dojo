@@ -869,7 +869,7 @@ function defineTemplateMember(
   qualified: Syntax,
   constraint?: Syntax
 ): void {
-  const scope = fieldOf(qualified, 'scope') as Syntax;
+  const scope = fieldOf(qualified, 'scope') ?? compiler.qualifiedDeclaratorScope(qualified).innermost;
   if (scope.type !== 'template_type') {
     // A member template of an ordinary class, defined outside it.
     const { scope: cls, innermost } = compiler.qualifiedDeclaratorScope(qualified);

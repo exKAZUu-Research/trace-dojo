@@ -602,7 +602,9 @@ export abstract class CompilerBase {
    * nests `x::S::f` as `x::(S::f)`), with the innermost qualified name, whose own name is the declared one.
    */
   qualifiedDeclaratorScope(qualified: Syntax): { scope: ReturnType<CompilerBase['resolveScope']>; innermost: Syntax } {
-    let scope = this.resolveScope(fieldOf(qualified, 'scope') as Syntax);
+    const scopeNode = fieldOf(qualified, 'scope');
+    if (!scopeNode) return this.unsupported(qualified.row, `先頭に :: を付けた名前（${qualified.text}）での定義`);
+    let scope = this.resolveScope(scopeNode);
     let innermost = qualified;
     for (let rest = fieldOf(qualified, 'name'); rest?.type === 'qualified_identifier'; rest = fieldOf(rest, 'name')) {
       const component = fieldOf(rest, 'scope') as Syntax;
