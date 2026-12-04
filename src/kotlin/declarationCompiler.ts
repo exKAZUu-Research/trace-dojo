@@ -1020,7 +1020,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     for (const entry of entries) {
       this.file = entry.file;
-      this.resolveParameterBounds(entry.scope, entry.decl.typeParameters, entry.symbol.typeParameters);
+      this.withOptInScope(this.classOptIns(entry.symbol), () =>
+        this.resolveParameterBounds(entry.scope, entry.decl.typeParameters, entry.symbol.typeParameters)
+      );
     }
   }
 
