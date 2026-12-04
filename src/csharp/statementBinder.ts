@@ -1794,8 +1794,10 @@ export abstract class StatementBinder extends PatternBinder {
           ? this.refContextOf(receiver as BoundLValue, fn)
           : 'local';
       }
+      // A pointer's target is memory the program manages, which Roslyn lets go anywhere.
       case 'staticField':
-      case 'element': {
+      case 'element':
+      case 'deref': {
         return 'caller';
       }
       case 'refConditional': {
@@ -3243,7 +3245,7 @@ function extensionReceiverValue(
 /** Whether an expression is a variable that a reference may refer to. */
 function isReferable(bound: BoundExpression): boolean {
   return (
-    ['local', 'field', 'staticField', 'element', 'refValue', 'refConditional'].includes(bound.kind) ||
+    ['local', 'field', 'staticField', 'element', 'deref', 'refValue', 'refConditional'].includes(bound.kind) ||
     (bound.kind === 'call' && bound.method.returnsByRef !== undefined) ||
     (bound.kind === 'invokeDelegate' && bound.returnsByRef !== undefined) ||
     (bound.kind === 'property' && bound.property.returnsByRef !== undefined)
