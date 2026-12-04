@@ -179,6 +179,8 @@ export class Compiler extends CoroutineCompiler {
   private readonly programComparisons = new Map<string, ValueComparison<boolean>>();
   private readonly lambdaCaptures = new WeakMap<ClassInfo, CaptureLookup>();
   private readonly explicitlySpecialized = new WeakSet<FunctionInfo>();
+  /** The members declared with a trailing requires clause that holds for their instance. */
+  private readonly constrainedMembers = new WeakSet<FunctionInfo>();
   private readonly defaultedFriends = new Map<FunctionInfo, ClassInfo>();
   private readonly externGlobals = new Set<GlobalInfo>();
   /** Whether member function bodies wait for their first use, as a class template instance's do. */
@@ -1301,6 +1303,18 @@ export class Compiler extends CoroutineCompiler {
       fn.definition = node;
       this.claimAtomic(fn, node);
     }
+    // Overloads told apart only by their constraints would need constraint subsumption to choose between them.
+    if (constraint) this.constrainedMembers.add(fn);
+    const overloads = isConstructor ? cls.constructors : (cls.methods.get(rawName) ?? []);
+    if (
+      overloads.some(
+        (other) =>
+          (constraint !== undefined || this.constrainedMembers.has(other)) &&
+          !other.isInherited &&
+          sameDeclaredSignature(other, fn)
+      )
+    )
+      return this.unsupported(node.row, '引数が同じで制約だけが違うメンバ関数');
     if (isConstructor) {
       const hidden = cls.constructors.findIndex((other) => other.isInherited && sameDeclaredSignature(other, fn));
       if (hidden !== -1) cls.constructors.splice(hidden, 1);
