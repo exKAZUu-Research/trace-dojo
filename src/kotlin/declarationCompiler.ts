@@ -157,7 +157,9 @@ export interface PropertyEntry {
   delegateGlobal?: number;
 }
 
-const VISIBILITY_RANK: Record<Visibility, number> = { private: 0, protected: 1, internal: 2, public: 2 };
+function coversVisibility(actual: Visibility, required: Visibility): boolean {
+  return actual === required || actual === 'public' || required === 'private';
+}
 
 /** The class of an enum entry's body, which extends the enum class with the members of the body. */
 function enumEntryClassDecl(decl: ClassDecl, enumEntry: EnumEntryDecl): ClassDecl {
@@ -2345,8 +2347,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!modifiers || !inheritsPropertyVisibility(property, modifiers)) return;
     let visibility: Visibility = 'private';
     for (const base of overridden) {
-      if (base.visibility === 'public' || VISIBILITY_RANK[base.visibility] > VISIBILITY_RANK[visibility])
-        visibility = base.visibility;
+      if (!coversVisibility(visibility, base.visibility))
+        visibility = coversVisibility(base.visibility, visibility) ? base.visibility : 'public';
     }
     property.visibility = visibility;
     property.setterVisibility = this.propertySetterVisibility(decl?.setter, visibility);
@@ -2495,10 +2497,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private validateInheritedBridge(cls: ClassSymbol, implementation: MemberRef, contract: MemberRef): void {
     const target = implementation.symbol;
     const base = contract.symbol;
-    if (
-      VISIBILITY_RANK[target.visibility] < VISIBILITY_RANK[base.visibility] ||
-      !fitsInheritedContract(implementation, contract)
-    ) {
+    if (!coversVisibility(target.visibility, base.visibility) || !fitsInheritedContract(implementation, contract)) {
       this.error(cls.row, `${cls.name} が継承した ${target.name} は、${base.owner?.name ?? ''} の宣言と合いません。`);
     }
   }
@@ -2582,7 +2581,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     memberTypes: Substitution
   ): void {
     if (cls.isLibrary) return;
-    if (VISIBILITY_RANK[member.visibility] < VISIBILITY_RANK[base.visibility]) {
+    if (!coversVisibility(member.visibility, base.visibility)) {
       this.error(
         member.row,
         `${member.name} は、上書きする ${base.owner?.name ?? ''}.${member.name} より公開範囲を狭くできません。`
