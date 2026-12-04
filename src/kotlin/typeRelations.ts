@@ -585,6 +585,27 @@ function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undef
   return { ...candidate, args, nullable: false, outer };
 }
 
+export function conflictingBoundClassifier(bounds: KType[]): ClassSymbol | undefined {
+  const seen = new Map<ClassSymbol, TypeArgument[]>();
+  for (const bound of bounds) {
+    for (const type of [bound, ...supertypesInOrder(bound)]) {
+      if (type.kind !== 'class' || type.args.length === 0) continue;
+      const previous = seen.get(type.cls);
+      if (
+        previous &&
+        type.args.some((arg, index) => {
+          const other = previous[index];
+          if (!other || arg.variance === 'star' || other.variance === 'star') return arg.variance !== other?.variance;
+          return !isSameType(arg.type, other.type);
+        })
+      )
+        return type.cls;
+      seen.set(type.cls, type.args);
+    }
+  }
+  return undefined;
+}
+
 /** The supertypes of a type, nearest first, as breadth-first search finds them. */
 function supertypesInOrder(type: KType): KType[] {
   if (type.kind === 'param') return classBoundsOf(type).flatMap((bound) => [bound, ...supertypesInOrder(bound)]);

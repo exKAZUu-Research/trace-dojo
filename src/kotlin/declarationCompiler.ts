@@ -88,7 +88,14 @@ import {
   TypeParameterSymbol,
   type Visibility,
 } from './symbols';
-import { anyType, functionInterfaceOf, isSameType, isSubtype, substitutionOf } from './typeRelations';
+import {
+  anyType,
+  conflictingBoundClassifier,
+  functionInterfaceOf,
+  isSameType,
+  isSubtype,
+  substitutionOf,
+} from './typeRelations';
 import {
   type ClassType,
   classType,
@@ -931,6 +938,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         hasClass = true;
       }
     }
+    if (param.bounds.length > 1)
+      this.checkWhenBoundsAreKnown(() => {
+        const conflict = conflictingBoundClassifier(param.bounds);
+        if (conflict) this.error(decl.row, `型引数 ${param.name} の上限で、${conflict.name} の型引数が一致しません。`);
+      });
   }
 
   /** Resolves the supertypes and members' signatures of every class, and declares the top-level functions and properties. */

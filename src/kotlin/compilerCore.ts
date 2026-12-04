@@ -779,7 +779,7 @@ export abstract class CompilerCore {
     this.checkWhenBoundsAreKnown(() => this.checkTypeBounds(check));
   }
 
-  private checkWhenBoundsAreKnown(check: () => void): void {
+  protected checkWhenBoundsAreKnown(check: () => void): void {
     if (this.pendingTypeBounds) this.pendingTypeBounds.push(this.preserveSourceContext(check));
     else check();
   }
