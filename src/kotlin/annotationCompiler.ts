@@ -365,8 +365,11 @@ export abstract class AnnotationCompiler extends BodyCompiler {
 
   private optInMarkersInValue(scope: Scope, value: Expression): ClassSymbol[] {
     if (value.kind === 'parenthesized') return this.optInMarkersInValue(scope, value.expression);
-    const elements = this.constantArrayArguments(scope, value);
-    if (elements) return elements.flatMap((element) => this.optInMarkersInValue(scope, element.value));
+    // File opt-ins apply while headers are being declared. Annotation validation resolves the array factory afterward.
+    if (value.kind === 'call')
+      return value.args.flatMap(({ value: argument }) => this.optInMarkersInValue(scope, argument));
+    if (value.kind === 'collectionLiteral')
+      return value.elements.flatMap((element) => this.optInMarkersInValue(scope, element));
     const receiver = value.kind === 'reference' && value.name === 'class' ? value.receiver : undefined;
     const path = receiver?.kind === 'expression' ? qualifiedPath(receiver.expression) : undefined;
     const marker = path && this.findScopedClass(scope, path);
