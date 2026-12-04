@@ -397,29 +397,10 @@ function nonNullCommonSupertype(types: KType[]): KType {
  */
 function commonFunctionType(types: KType[]): FunctionType | undefined {
   if (!types.some((type) => type.kind === 'function')) return undefined;
-  const functions = types.flatMap((type) => {
-    if (type.kind === 'function') return [type];
-    if (type.kind !== 'class') return [];
-    const signature = findSupertype(type, (candidate) => coreClasses().functionInterfaces.includes(candidate.cls));
-    if (!signature) return [];
-    const argumentsOf = memberSubstitutionOf(signature);
-    const args = signature.cls.typeParameters.map((parameter) => argumentsOf.get(parameter) as KType);
-    return [
-      {
-        kind: 'function' as const,
-        receiver: undefined,
-        params: args.slice(0, -1),
-        returnType: args.at(-1) as KType,
-        nullable: type.nullable,
-      },
-    ];
-  });
+  const functions = types.map((type) => invocationType(type));
+  if (!functions.every((type): type is FunctionType => type !== undefined)) return undefined;
   const [first] = functions;
-  if (
-    functions.length !== types.length ||
-    !functions.every((type) => (type.isSuspend ?? false) === (first.isSuspend ?? false))
-  )
-    return undefined;
+  if (!functions.every((type) => (type.isSuspend ?? false) === (first.isSuspend ?? false))) return undefined;
   // A receiver is the first parameter of the invocation, as `String.() -> Int` is a `(String) -> Int`.
   const invocations = functions.map((type) => (type.receiver ? [type.receiver, ...type.params] : type.params));
   if (invocations.some((params) => params.length !== invocations[0].length)) return undefined;
@@ -436,6 +417,31 @@ function commonFunctionType(types: KType[]): FunctionType | undefined {
     params: (keepsReceiver ? params.slice(1) : params) as KType[],
     returnType: commonSupertype(functions.map((type) => type.returnType)),
     nullable: false,
+  };
+}
+
+function invocationType(type: KType, seen = new Set<TypeParameterSymbol>()): FunctionType | undefined {
+  if (type.kind === 'function') return type;
+  if (type.kind === 'param') {
+    if (seen.has(type.param)) return undefined;
+    seen.add(type.param);
+    for (const bound of type.param.bounds) {
+      const signature = invocationType(bound, seen);
+      if (signature) return signature;
+    }
+    return undefined;
+  }
+  if (type.kind !== 'class') return undefined;
+  const signature = findSupertype(type, (candidate) => coreClasses().functionInterfaces.includes(candidate.cls));
+  if (!signature) return undefined;
+  const substitution = memberSubstitutionOf(signature);
+  const args = signature.cls.typeParameters.map((parameter) => substitution.get(parameter) as KType);
+  return {
+    kind: 'function',
+    receiver: undefined,
+    params: args.slice(0, -1),
+    returnType: args.at(-1) as KType,
+    nullable: type.nullable,
   };
 }
 
