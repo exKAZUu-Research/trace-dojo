@@ -1265,8 +1265,15 @@ function cultureComparer(call: NativeCall, culture: Culture, ignoreCase: boolean
 /** Whether two comparers compare alike: the same comparison, and for a culture's, the same culture. */
 function sameComparer(a: Value, b: Value): boolean {
   if (!(b instanceof CsObject) || b.type.symbol.fullName !== STRING_COMPARER) return false;
-  const [x, y] = [comparerOf(a), comparerOf(b)];
+  const [x, y] = [comparisonOf(a), comparisonOf(b)];
   return x.comparison === y.comparison && x.culture?.name === y.culture?.name;
+}
+
+/** A comparer's comparison, where one made for the invariant culture is `InvariantCulture`'s, as .NET compares them. */
+function comparisonOf(receiver: Value): { comparison: number; culture?: Culture } {
+  const comparer = comparerOf(receiver);
+  if (comparer.culture?.isInvariant) return { comparison: comparer.comparison + 2 };
+  return comparer;
 }
 
 defineNatives({

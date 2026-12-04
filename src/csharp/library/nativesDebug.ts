@@ -86,9 +86,12 @@ function settingNatives(
   return natives;
 }
 
+/** The indentation and flushing settings of a run, which Debug and Trace share as .NET's do. */
+const sharedSettings = new WeakMap<Runtime, DiagnosticsSettings>();
+
 /** The natives of Debug or Trace: writes that show nowhere, the indentation settings they keep, and assertions. */
 function diagnosticsNatives(type: string, marksTrace: boolean): Record<string, NativeMethod> {
-  const settings = new WeakMap<Runtime, DiagnosticsSettings>();
+  const settings = sharedSettings;
   const symbol = marksTrace ? 'TRACE' : 'DEBUG';
   const settingsOf = (call: NativeCall): DiagnosticsSettings => {
     const runtime = call.frame.runtime;

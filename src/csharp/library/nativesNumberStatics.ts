@@ -158,7 +158,10 @@ for (const [name, kind] of [
     [`${prefix}.IsPositive`]: test((value) => !isNegativeFloat(value) && !Number.isNaN(value)),
     [`${prefix}.IsEvenInteger`]: test((value) => Number.isInteger(value) && value % 2 === 0),
     [`${prefix}.IsOddInteger`]: test((value) => Number.isInteger(value) && Math.abs(value % 2) === 1),
-    [`${prefix}.IsPow2`]: test((value) => value > 0 && Number.isFinite(value) && Number.isInteger(Math.log2(value))),
+    // A power of two exactly, which a rounded logarithm cannot tell from its neighbours.
+    [`${prefix}.IsPow2`]: test(
+      (value) => value > 0 && Number.isFinite(value) && 2 ** Math.round(Math.log2(value)) === value
+    ),
     [`${prefix}.IsNormal`]: test((value) => Number.isFinite(value) && Math.abs(value) >= MIN_NORMAL[kind]),
     [`${prefix}.IsSubnormal`]: test((value) => value !== 0 && Math.abs(value) < MIN_NORMAL[kind]),
     [`${prefix}.IsRealNumber`]: test((value) => !Number.isNaN(value)),

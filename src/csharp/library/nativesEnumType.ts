@@ -26,11 +26,13 @@ function boxedType(value: Value): Type | undefined {
   return value instanceof CsBox ? value.type : undefined;
 }
 
-/** The number of an enum or integral value, which `GetName` and `ToObject` take from any of them. */
-function enumNumber(value: Value): bigint {
+/** The number of an enum or integral value, which `GetName` and `ToObject` take, and `ToObject` also from a bool. */
+function enumNumber(value: Value, acceptsBool = true): bigint {
   const type = boxedType(value);
+  const special = type?.kind === 'named' ? (type.symbol.special ?? '') : '';
   const isNumber =
-    type?.kind === 'named' && (type.symbol.kind === 'enum' || INTEGRAL_NAMES.has(type.symbol.special ?? ''));
+    type?.kind === 'named' &&
+    (type.symbol.kind === 'enum' || (INTEGRAL_NAMES.has(special) && (acceptsBool || special !== 'bool')));
   if (!isNumber)
     fail(
       'System.ArgumentException',
@@ -113,7 +115,7 @@ defineNatives({
   'System.Enum.GetName(Type, object)': (call, _receiver, [enumType, value]) => {
     const type = enumTypeOf(enumType as Value);
     if (value === undefined) failNull('value');
-    const member = memberOf(type, enumNumber(value as Value));
+    const member = memberOf(type, enumNumber(value as Value, false));
     return member ? call.frame.runtime.enumString(type, member.name) : undefined;
   },
   'System.Enum.GetNames(Type)': (call, _receiver, [enumType]) => {
