@@ -33,7 +33,6 @@ import {
   typeMismatchMessage,
 } from './compilerBase';
 import { type ClassBinding, DEFAULT_IMPORTS, type MemberRef } from './compilerCore';
-import { findVarianceConflict } from './declarationVariance';
 import { getPropertyValue, propertyRepr, receiverRepr } from './dispatch';
 import {
   extensionPropertySpecificity,
@@ -854,20 +853,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
       readProperty: symbol,
       stableKey: key,
     };
-  }
-
-  protected checkPrivateVarianceReceiver(symbol: PropertySymbol, receiver: Compiled | undefined, row: number): void {
-    const owner = symbol.owner;
-    if (!owner || symbol.visibility !== 'private' || !symbol.type || !receiver) return;
-    const parameters = new Set<TypeParameterSymbol>();
-    for (let current: ClassSymbol | undefined = owner; current; current = current.isInner ? current.outer : undefined) {
-      for (const parameter of current.typeParameters) if (parameter.variance !== 'inv') parameters.add(parameter);
-    }
-    const conflict =
-      findVarianceConflict(symbol.type, symbol.isVar ? 'inv' : 'out', parameters) ??
-      (symbol.extensionReceiver && findVarianceConflict(symbol.extensionReceiver, 'in', parameters));
-    if (conflict && receiver.thisOf?.cls !== owner)
-      this.error(row, `${symbol.name} は、このインスタンスからだけ使えます。`);
   }
 
   /** Whether a property always reads the value last stored, so that a smart cast of it holds. */

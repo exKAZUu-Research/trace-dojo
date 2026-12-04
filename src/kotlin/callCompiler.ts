@@ -24,6 +24,7 @@ import {
   typeMismatchMessage,
 } from './compilerBase';
 import { CompilerCore } from './compilerCore';
+import { findVarianceConflict } from './declarationVariance';
 import {
   callFunction,
   callSuspendFunction,
@@ -520,6 +521,7 @@ export abstract class CallCompiler extends CompilerCore {
     }
     this.checkAccessible(scope, chosen.candidate.symbol, row, chosen.candidate.receiverType);
     const { candidate } = chosen;
+    this.checkPrivateVarianceReceiver(candidate.symbol, receiverOf(candidate), row);
     if (candidate.typeAlias) this.checkTypeAliasUse(candidate.typeAlias.declaration, row);
     this.recordInlineCall(context, candidate.symbol, row);
     if (candidate.symbol.isSuspend && !this.file.isLibrary) {
@@ -539,6 +541,30 @@ export abstract class CallCompiler extends CompilerCore {
       row,
       receiverOf(candidate)
     );
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- Property and function signatures share the receiver restriction.
+  protected checkPrivateVarianceReceiver(
+    symbol: FunctionSymbol | PropertySymbol,
+    receiver: Compiled | undefined,
+    row: number
+  ): void {
+    const owner = symbol.owner;
+    if (!owner || symbol.visibility !== 'private' || !receiver || receiver.thisOf?.cls === owner) return;
+    const parameters = new Set<TypeParameterSymbol>();
+    for (let current: ClassSymbol | undefined = owner; current; current = current.isInner ? current.outer : undefined) {
+      for (const parameter of current.typeParameters) if (parameter.variance !== 'inv') parameters.add(parameter);
+    }
+    const conflicts = (type: KType | undefined, position: TypeParameterSymbol['variance']): boolean =>
+      type !== undefined && findVarianceConflict(type, position, parameters) !== undefined;
+    const conflict =
+      conflicts(symbol.extensionReceiver, 'in') ||
+      (symbol.kind === 'property'
+        ? conflicts(symbol.type, symbol.isVar ? 'inv' : 'out')
+        : symbol.params.some((param) => conflicts(param.type, 'in')) ||
+          conflicts(this.ensureReturnType(symbol, row), 'out') ||
+          symbol.typeParameters.some((param) => param.bounds.some((bound) => conflicts(bound, 'in'))));
+    if (conflict) this.error(row, `${symbol.name} は、このインスタンスからだけ使えます。`);
   }
 
   protected readonly referenceCalls = new WeakMap<ArgumentSyntax[], ReferenceCall>();
