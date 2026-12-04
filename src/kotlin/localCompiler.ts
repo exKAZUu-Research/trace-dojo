@@ -958,11 +958,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     }
     const compiled = this.compileExpression(scope, context, receiver.expression);
     if (isNullable(resolved(compiled.type))) this.error(row, 'null かもしれない値には ::class を使えません。');
+    const boxed = reprOf(this.core, compiled.type) === 'ref';
     const value = coerce(compiled, 'ref');
     return {
       type: typed(compiled.type, 'out'),
       repr: 'ref',
-      eval: (frame) => this.classReferenceOfValue(value(frame)),
+      eval: (frame) => this.classReferenceOfValue(value(frame), boxed),
     };
   }
 
@@ -994,15 +995,15 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return element !== undefined && element.variance !== 'star' && this.isClassLiteralType(element.type);
   }
 
-  private classReferenceOfValue(instance: Value): Value {
+  private classReferenceOfValue(instance: Value, boxed: boolean): Value {
     if (instance instanceof KObject && instance.cls === this.core.array) {
       return classReference({ arrayOf: instance.arrayComponent ?? this.core.any });
     }
-    return classReference(runtimeClassOf(instance));
+    return classReference(runtimeClassOf(instance), boxed);
   }
 
   private reifiedClass(frame: Frame, type: KType): Value {
-    if (type.kind === 'class') return classReference(arrayComponentOf(this.core, type));
+    if (type.kind === 'class') return classReference(arrayComponentOf(this.core, type), true);
     if (type.kind === 'nothing') return classReference('java.lang.Void');
     if (type.kind === 'function') {
       const arity = type.params.length + Number(type.receiver !== undefined) + Number(type.isSuspend === true);

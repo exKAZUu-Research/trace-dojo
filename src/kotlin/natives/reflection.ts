@@ -59,14 +59,14 @@ interface ArrayClassReference {
   arrayOf: ArrayComponent;
 }
 
-export function classReference(reference: ArrayComponent): KObject {
+export function classReference(reference: ArrayComponent, boxed = false): KObject {
   const value = new KObject(libraryClass('kotlin.reflect.KClass'), 0);
   if (typeof reference !== 'string' && 'arrayOf' in reference) {
     value.native = { reference: libraryClass('kotlin.Array'), arrayClass: reference };
     return value;
   }
   const alias = typeof reference !== 'string' && reference.isLibrary && COLLECTION_CLASS_ALIASES[reference.kotlinName];
-  value.native = { reference: alias ? libraryClass(alias) : reference };
+  value.native = { reference: alias ? libraryClass(alias) : reference, boxed };
   return value;
 }
 
@@ -76,7 +76,10 @@ export function annotationClassString(value: Value): string | undefined {
   if (array) return `class ${componentClassName(array)}`;
   const cls = referenceOf(value);
   if (typeof cls === 'string') return `${cls === 'java.lang.Void' ? 'class' : 'interface'} ${cls}`;
-  return jvmPrimitiveName(cls) ?? `${cls.isInterface || cls.isAnnotation ? 'interface' : 'class'} ${jvmClassName(cls)}`;
+  return (
+    (value.native?.boxed ? undefined : jvmPrimitiveName(cls)) ??
+    `${cls.isInterface || cls.isAnnotation ? 'interface' : 'class'} ${jvmClassName(cls)}`
+  );
 }
 
 function componentClassName(component: ArrayComponent): string {
