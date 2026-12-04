@@ -131,7 +131,10 @@ export class Runtime {
   readonly frames: Frame[] = [];
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
-  readonly scheduler = new TaskScheduler(() => this.spend());
+  readonly scheduler = new TaskScheduler(
+    () => this.spend(),
+    () => this.frames.length
+  );
   /** The storage that pointers point into, with the virtual addresses that unsafe code sees. */
   readonly memory = new PointerMemory();
   readonly budget = new ExecutionBudget();

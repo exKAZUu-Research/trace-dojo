@@ -187,10 +187,14 @@ export class TaskScheduler {
   private readonly timers: Timer[] = [];
   private timerCount = 0;
   private taskCount = 0;
-  /** How many queued items or timer continuations are running, nested in the blocking waits that run them. */
-  private runningDepth = 0;
+  /** For each queued item or timer continuation running, nested in the blocking waits that run them, the frame count below it. */
+  private readonly runningBases: number[] = [];
 
-  constructor(private readonly spend: () => void) {}
+  constructor(
+    private readonly spend: () => void,
+    /** How many frames the program's stack holds, where a running item's own frames begin. */
+    private readonly frameCount: () => number
+  ) {}
 
   /** A new task's state, numbered as .NET numbers tasks from 1. */
   newTask(): TaskState {
@@ -221,9 +225,9 @@ export class TaskScheduler {
     return performance.now() + this.now;
   }
 
-  /** Whether queued work or a timer's continuation is running, as a task's body does, rather than the Main body. */
-  get isRunningQueuedWork(): boolean {
-    return this.runningDepth > 0;
+  /** Where the frames of the innermost queued item or timer continuation running begin, if one is running. */
+  get runningItemBase(): number | undefined {
+    return this.runningBases.at(-1);
   }
 
   /** Runs queued work and timers until `isDone` holds, as a thread blocked on a task waits for the others. */
@@ -248,11 +252,11 @@ export class TaskScheduler {
   }
 
   private running(run: () => void): void {
-    this.runningDepth++;
+    this.runningBases.push(this.frameCount());
     try {
       run();
     } finally {
-      this.runningDepth--;
+      this.runningBases.pop();
     }
   }
 }

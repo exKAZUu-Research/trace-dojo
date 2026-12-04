@@ -61,13 +61,16 @@ function waitFor(call: NativeCall, state: TaskState): void {
 
 /**
  * Blocks until a condition holds, running the other work meanwhile, as a thread blocked on tasks waits for them. Only
- * the Main body may block: the single scheduler would run other work nested on a queued task's blocked stack, where a
- * wait can end in a deadlock .NET's thread pool does not have, so blocking there is unavailable.
+ * Main's own flow may block, the methods it calls and its continuations after an await included: the single scheduler
+ * would run other work nested on a queued task's blocked stack, where a wait can end in a deadlock .NET's thread pool
+ * does not have, so blocking there is unavailable.
  */
 function block(call: NativeCall, isDone: () => boolean): void {
   if (isDone()) return;
   const runtime = call.frame.runtime;
-  if (runtime.scheduler.isRunningQueuedWork && call.frame.method !== evaluatorOf(call).program.entry)
+  const base = runtime.scheduler.runningItemBase;
+  const entry = evaluatorOf(call).program.entry;
+  if (base !== undefined && !runtime.frames.slice(base).some((frame) => frame.method === entry))
     unsupportedCall(call, 'タスクの中でのブロッキング待機（Wait、Result、GetResult、WaitAll、WaitAny）');
   runtime.scheduler.runUntil(isDone);
 }
