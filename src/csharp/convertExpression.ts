@@ -351,10 +351,14 @@ export class ExpressionConverter {
         };
       }
       case 'invocation_expression': {
+        const callee = requiredField(node, 'function');
+        const receiver =
+          callee.type === 'member_access_expression' ? callee.childForFieldName('expression') : undefined;
         return {
           kind: 'invocation',
-          target: this.convertOperand(requiredField(node, 'function')),
+          target: this.convertOperand(callee),
           args: this.convertArguments(requiredField(node, 'arguments')),
+          ...(receiver ? { receiverText: receiver.text } : {}),
           ...position,
         };
       }

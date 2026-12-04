@@ -205,7 +205,13 @@ export type Expression =
   | ({ kind: 'conditionalAccess'; target: Expression; access: Expression } & Position)
   /** The receiver of `?.`, which a conditional access's `access` starts from. */
   | ({ kind: 'conditionalReceiver' } & Position)
-  | ({ kind: 'invocation'; target: Expression; args: Argument[] } & Position)
+  | ({
+      kind: 'invocation';
+      target: Expression;
+      args: Argument[];
+      /** For `a.M()`, the source text of `a`, which a `[CallerArgumentExpression]` of an extension's receiver gets. */
+      receiverText?: string;
+    } & Position)
   | ({ kind: 'elementAccess'; target: Expression; args: Argument[] } & Position)
   | ({ kind: 'new'; type: TypeNode; args: Argument[] | undefined; initializer: Initializer | undefined } & Position)
   | ({ kind: 'implicitNew'; args: Argument[]; initializer: Initializer | undefined } & Position)

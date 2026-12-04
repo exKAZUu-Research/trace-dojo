@@ -57,6 +57,8 @@ export type NonValue =
       isBaseAccess: boolean;
       /** For `T.M()` on a type parameter, the parameter whose type argument implements the static abstract method. */
       constrainedType?: Type;
+      /** The receiver's source text, which an extension method's receiver passes as its argument's text. */
+      receiverText?: string;
       row: number;
     }
   | { kind: 'discard'; row: number };
@@ -1337,7 +1339,8 @@ export abstract class MemberBinder extends CallBinder {
     const args = this.bindArguments(node.args, context);
     const late = this.lateInvocation(node, target, args, context);
     if (late) return late;
-    if (target.kind === 'methodGroup') return this.invokeMethodGroup(target, args, node, context);
+    if (target.kind === 'methodGroup')
+      return this.invokeMethodGroup({ ...target, receiverText: node.receiverText }, args, node, context);
     if (target.kind === 'typeRef' || target.kind === 'namespaceRef' || target.kind === 'discard') {
       if (target.kind === 'typeRef') {
         // Roslyn names the type by its definition, as `List<T>`.
@@ -1634,6 +1637,7 @@ export abstract class MemberBinder extends CallBinder {
       row: receiver.row,
       target: isVariable ? (receiver as BoundLValue) : undefined,
       isReceiver: true,
+      text: group.receiverText,
     };
     const resolved = this.resolveCall(group.extensions, [receiverArg, ...args], group.typeArgs, node.row, {
       ...description,
