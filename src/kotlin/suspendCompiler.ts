@@ -24,6 +24,7 @@ import {
 } from './compilerBase';
 import { type FunctionEntry } from './declarationCompiler';
 import { instanceOf, returnRepr } from './dispatch';
+import { forEachWithPendingWrites } from './flowWrites';
 import { LocalCompiler } from './localCompiler';
 import {
   type Frame,
@@ -376,7 +377,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
   ): Gen {
     const firstSlot = context.info.slotCount;
     const blockScope = mode === 'shared' ? scope : new Scope(scope, context);
-    const steps = statements.map((statement) => this.compileSuspendStatement(blockScope, context, statement));
+    const steps: Gen[] = [];
+    forEachWithPendingWrites(blockScope, statements, (statement) => {
+      steps.push(this.compileSuspendStatement(blockScope, context, statement));
+    });
     const run: Gen = function* (frame) {
       for (const step of steps) yield* step(frame);
       return UNIT;

@@ -39,7 +39,7 @@ import { getPropertyValue, setPropertyValue } from './dispatch';
 import { type BoundPlace, type Place, type PlaceUse } from './expressionCompiler';
 import { applyFinallyJumpFields, finallyEffect, keepAssignedBefore, throughFinally } from './finallyFlow';
 import { caseOf, keyOf } from './flowKeys';
-import { assignedNames, localRefinement, refineLocalType, remainingWrites } from './flowWrites';
+import { assignedNames, forEachWithPendingWrites, localRefinement, refineLocalType } from './flowWrites';
 import { valueEquals } from './format';
 import { isExclusion, OperatorCompiler } from './operatorCompiler';
 import { NUMBER_OPERATOR_NAMES } from './operators';
@@ -138,22 +138,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const firstSlot = context.info.slotCount;
     const execs: Exec[] = [];
     let last: Compiled | undefined;
-    const writes = scope.context?.info.isLibrary ? undefined : remainingWrites(statements);
-    const prior = scope.pendingWrites;
-    scope.pendingWrites = writes?.pending;
-    try {
-      for (const [index, statement] of statements.entries()) {
-        writes?.advance(index);
-        const isLast = index === statements.length - 1;
-        if (isLast && use !== true && statement.kind === 'expressionStatement') {
-          last = this.compileResultStatement(scope, context, statement, expected, use);
-        } else {
-          execs.push(this.compileStatement(scope, context, statement));
-        }
+    forEachWithPendingWrites(scope, statements, (statement, index) => {
+      if (index === statements.length - 1 && use !== true && statement.kind === 'expressionStatement') {
+        last = this.compileResultStatement(scope, context, statement, expected, use);
+      } else {
+        execs.push(this.compileStatement(scope, context, statement));
       }
-    } finally {
-      scope.pendingWrites = prior;
-    }
+    });
     const lastSlot = context.info.slotCount;
     const value = last ?? { type: this.unitType, repr: 'ref' as const, eval: () => UNIT };
     const lastEval = value.eval;

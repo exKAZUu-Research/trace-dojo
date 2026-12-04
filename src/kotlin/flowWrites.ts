@@ -43,7 +43,25 @@ function escapesOwner(context: FunctionContext, owner: FunctionContext | undefin
   return false;
 }
 
-export function remainingWrites(statements: Statement[]): {
+export function forEachWithPendingWrites(
+  scope: Scope,
+  statements: Statement[],
+  compile: (statement: Statement, index: number) => void
+): void {
+  const writes = scope.context?.info.isLibrary ? undefined : remainingWrites(statements);
+  const prior = scope.pendingWrites;
+  scope.pendingWrites = writes?.pending;
+  try {
+    for (const [index, statement] of statements.entries()) {
+      writes?.advance(index);
+      compile(statement, index);
+    }
+  } finally {
+    scope.pendingWrites = prior;
+  }
+}
+
+function remainingWrites(statements: Statement[]): {
   pending: Map<string, number>;
   advance: (index: number) => void;
 } {
