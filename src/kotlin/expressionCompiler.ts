@@ -2569,7 +2569,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Candidate[][] {
     const isNullableReceiver = isNullable(resolved(receiver.type));
     const levels = this.memberCallLevels(scope, receiver, name, row).flatMap((level) =>
-      'candidates' in level
+      'candidates' in level && (shown !== undefined || !level.inaccessible)
         ? [
             level.candidates.filter(
               (candidate) => candidate.symbol[modifier] && !(isNullableReceiver && candidate.kind === 'member')
