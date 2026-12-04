@@ -272,7 +272,7 @@ struct __tuple_at {
     return __tuple_at<I - 1>::get(t.__tail());
   }
   template <class H, class... R>
-  static constexpr const auto& get(const tuple<H, R...>& t) noexcept {
+  static constexpr decltype(auto) get(const tuple<H, R...>& t) noexcept {
     return __tuple_at<I - 1>::get(t.__tail());
   }
 };
@@ -283,7 +283,7 @@ struct __tuple_at<0> {
     return t.__first();
   }
   template <class H, class... R>
-  static constexpr const auto& get(const tuple<H, R...>& t) noexcept {
+  static constexpr decltype(auto) get(const tuple<H, R...>& t) noexcept {
     return t.__first();
   }
 };
