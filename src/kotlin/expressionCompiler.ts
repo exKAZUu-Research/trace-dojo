@@ -305,15 +305,15 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled {
-    if (expression.annotations?.length) {
-      return this.withExpressionAnnotations(
-        scope,
-        expression,
-        () => this.compileAny(scope, context, { ...expression, annotations: undefined }, expected, use),
-        expected
-      );
-    }
-    return this.recordExpressionExit(this.compileExpressionKind(scope, context, expression, expected, use));
+    const compile = (value: Expression): Compiled =>
+      this.recordExpressionExit(this.compileExpressionKind(scope, context, value, expected, use));
+    if (!expression.annotations?.length) return compile(expression);
+    return this.withExpressionAnnotations(
+      scope,
+      expression,
+      () => compile(expression.kind === 'reference' ? expression : { ...expression, annotations: undefined }),
+      expected
+    );
   }
 
   private recordExpressionExit(compiled: Compiled): Compiled {

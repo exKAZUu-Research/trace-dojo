@@ -503,9 +503,14 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     reference: Extract<Expression, { kind: 'reference' }>
   ): Compiled | undefined {
     const { receiver } = reference;
-    if (receiver?.kind !== 'expression' || this.compileQualifier(scope, receiver.expression)?.kind === 'class')
-      return undefined;
-    return this.compileExpression(scope, context, receiver.expression);
+    if (receiver?.kind !== 'expression') return undefined;
+    const prepare = (): Compiled | undefined =>
+      this.compileQualifier(scope, receiver.expression)?.kind === 'class'
+        ? undefined
+        : this.compileExpression(scope, context, receiver.expression);
+    return reference.annotations?.length
+      ? this.withOptIns(this.optInsOf(scope, reference.annotations), prepare)
+      : prepare();
   }
 
   private freeReferenceTarget(
