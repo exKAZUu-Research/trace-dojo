@@ -134,6 +134,11 @@ function pathOf(file: Value): string {
   return (file as KObject).native?.path as string;
 }
 
+function pathForOpen(path: string): string {
+  if (path === '') throw new FileSystemError('ENOENT', path);
+  return path;
+}
+
 function newFile(path: string): KObject {
   const file = new KObject(libraryClass('java.io.File'), 0);
   file.native = { path };
@@ -170,7 +175,7 @@ function rethrown(frame: Frame, path: string, error: unknown): never {
 function writeFile(frame: Frame, path: string, text: string, append: boolean): void {
   try {
     // A lone surrogate encodes as `?` in UTF-8 on the JVM, as the Java interpreter's file sink writes it.
-    const file = frame.runtime.io.files.open(path, { create: 'always', truncate: !append, append });
+    const file = frame.runtime.io.files.open(pathForOpen(path), { create: 'always', truncate: !append, append });
     file.writeBytes(UTF8_ENCODER.encode(encodeJvmText(text)));
   } catch (error) {
     rethrown(frame, path, error);
@@ -234,7 +239,7 @@ defineNative('java.io.File.mkdirs()', (frame, receiver) => {
 defineNative('java.io.File.createNewFile()', (frame, receiver) => {
   const path = pathOf(receiver);
   try {
-    frame.runtime.io.files.open(path, { create: 'exclusive', truncate: false, append: true });
+    frame.runtime.io.files.open(pathForOpen(path), { create: 'exclusive', truncate: false, append: true });
     return true;
   } catch (error) {
     if (!(error instanceof FileSystemError)) throw error;
@@ -276,7 +281,8 @@ defineNative('kotlin.io.File.readText()', (frame, receiver) => {
   const path = pathOf(receiver);
   const { io } = frame.runtime;
   try {
-    const reader = io.files.resolveStreamPath(path) === 'stdin' ? openInputTextReader(io) : io.openReader(path);
+    const reader =
+      io.files.resolveStreamPath(path) === 'stdin' ? openInputTextReader(io) : io.openReader(pathForOpen(path));
     return reader.readRest();
   } catch (error) {
     return rethrown(frame, path, error);
@@ -296,7 +302,7 @@ defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
     const input =
       io.files.resolveStreamPath(path) === 'stdin'
         ? io.stdin
-        : io.files.open(path, { create: 'never', truncate: false, append: false }, true);
+        : io.files.open(pathForOpen(path), { create: 'never', truncate: false, append: false }, true);
     reader = new BufferedReaderInput(input);
   } catch (error) {
     return rethrown(frame, path, error);
@@ -386,7 +392,7 @@ function openWriter(frame: Frame, file: Value, className: string): KObject {
   const path = pathOf(file);
   let handle: FileHandle;
   try {
-    handle = frame.runtime.io.files.open(path, { create: 'always', truncate: true, append: false });
+    handle = frame.runtime.io.files.open(pathForOpen(path), { create: 'always', truncate: true, append: false });
   } catch (error) {
     return rethrown(frame, path, error);
   }
