@@ -59,7 +59,7 @@ export function operatorResultError(symbol: FunctionSymbol, core: Core): string 
   if (required && !isNonNullClass(returnType, required))
     return `operator ${name} の戻り値の型は ${required.name} にしてください。`;
   if (name === 'inc' || name === 'dec') {
-    const receiver = extensionReceiver ?? owner?.type;
+    const receiver = extensionReceiver ?? owner?.selfType;
     if (receiver && !isSubtype(returnType, receiver))
       return `operator ${name} の戻り値は、レシーバーの型に代入できる型にしてください。`;
   }
