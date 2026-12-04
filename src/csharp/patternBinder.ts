@@ -427,10 +427,8 @@ export abstract class PatternBinder extends ExpressionBinder {
     let current = type;
     for (const name of sub.names ?? []) {
       const { found, inaccessible } = this.lookupMember(current, name, context.fn.typeContext);
-      // A C# 14 extension property is read as member access reads it, through its extension block's getter.
-      if (!found && this.lookupExtensionProperties(name, context.fn.typeContext).length > 0) {
-        const value: BoundExpression = { kind: 'compoundOperand', type: current, row: sub.row };
-        const read = this.toValue(this.bindInstanceMember(value, name, undefined, sub, context), sub);
+      const read = found ? undefined : this.extensionPropertyRead(current, name, sub, context);
+      if (read) {
         members.push({ read });
         owners.push(current as NamedType);
         current = read.type;
@@ -465,6 +463,21 @@ export abstract class PatternBinder extends ExpressionBinder {
       current = memberType;
     }
     return { members, owners, pattern: this.bindPattern(sub.pattern, current, context) };
+  }
+
+  /**
+   * How a property pattern reads a C# 14 extension property of the matched value, if one of the name applies: as member
+   * access reads it, through its extension block's getter.
+   */
+  private extensionPropertyRead(
+    type: Type,
+    name: string,
+    sub: Subpattern,
+    context: BindContext
+  ): BoundExpression | undefined {
+    if (this.lookupExtensionProperties(name, context.fn.typeContext).length === 0) return undefined;
+    const value: BoundExpression = { kind: 'compoundOperand', type, row: sub.row };
+    return this.toValue(this.bindInstanceMember(value, name, undefined, sub, context), sub);
   }
 
   /** Whether a pattern matches every value of its input type, which makes later cases unreachable. */
