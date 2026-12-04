@@ -488,12 +488,17 @@ export function openFileWriter(call: NativeCall, path: string, append: boolean, 
 
 /** A StreamWriter on a stream, which closes the stream when it is closed. */
 function writerOn(state: StreamState, encoding: Value): FileWriter {
+  // The stream may be closed under the writer, which .NET's then fails to write to as the stream's own members do.
+  const open = (sinkCall: NativeCall): StreamState => {
+    if (state.isClosed) throwException(sinkCall, 'System.ObjectDisposedException', CLOSED_STREAM);
+    return state;
+  };
   const sink = {
     write: (text: string, writeCall: NativeCall) => {
-      state.write(writeCall, [...encoder.encode(text)]);
+      open(writeCall).write(writeCall, [...encoder.encode(text)]);
     },
     flush: (flushCall: NativeCall) => {
-      state.flush(flushCall, false);
+      open(flushCall).flush(flushCall, false);
     },
   };
   // .NET's StreamWriter writes the byte order mark at a seekable stream's start, and always to another stream.
