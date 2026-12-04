@@ -11,7 +11,9 @@ struct __callable {
   virtual ~__callable() {}
   virtual R __call(Args... args) = 0;
   virtual __callable* __clone() const = 0;
-  // libc++ keeps a trivially copyable callable of at most three pointers in its own buffer, which a move copies.
+  // libc++ keeps a callable that fits its three-pointer buffer beside the vtable pointer, and that copies without
+  // throwing, in that buffer, which a move copies and leaves in the source; trivial copyability stands in for the
+  // nothrow copy, which no trait here answers.
   virtual bool __is_small() const = 0;
 };
 
@@ -28,7 +30,9 @@ struct __callable_of final : __callable<R, Args...> {
     else return __f(std::forward<Args>(args)...);
   }
   __callable<R, Args...>* __clone() const override { return new __callable_of(__f); }
-  bool __is_small() const override { return sizeof(F) <= 3 * sizeof(void*) && __is_trivially_copyable_storage(F); }
+  bool __is_small() const override {
+    return sizeof(F) + sizeof(void*) <= 3 * sizeof(void*) && __is_trivially_copyable_storage(F);
+  }
 };
 
 template <class F, class... Args>
