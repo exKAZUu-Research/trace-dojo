@@ -179,18 +179,9 @@ export class PatternSpaces {
   private coversList(wider: Extract<Atom, { kind: 'list' }>, narrower: Extract<Atom, { kind: 'list' }>): boolean {
     if (!this.isSubtype(narrower.type, wider.type) || narrower.min < wider.min || narrower.max > wider.max)
       return false;
-    const elementAt = (fromEnd: boolean, index: number): Space | undefined => {
-      const own = fromEnd ? narrower.end : narrower.start;
-      if (index < own.length) return own[index];
-      // A list of one exact length has every element at a position from either end.
-      if (narrower.min !== narrower.max) return undefined;
-      const other = fromEnd ? narrower.start : narrower.end;
-      const fromOther = narrower.min - 1 - index - (narrower.min - other.length);
-      return fromOther >= 0 && fromOther < other.length ? other[other.length - 1 - fromOther] : undefined;
-    };
     const holds = (constraints: Space[], fromEnd: boolean): boolean =>
       constraints.every((constraint, index) => {
-        const element = elementAt(fromEnd, index);
+        const element = listElementAt(narrower, fromEnd, index);
         return element ? element.every((part) => this.covers(constraint, part)) : isAnything(constraint);
       });
     return holds(wider.start, false) && holds(wider.end, true);
@@ -236,6 +227,19 @@ function listAtom(pattern: Extract<BoundPattern, { kind: 'list' }>, spaceOf: (su
     start: pattern.before.map(spaceOf),
     end: pattern.after.map(spaceOf).toReversed(),
   };
+}
+
+/**
+ * The space of a list atom's element at a position counted from the start or the end, or undefined where its lists'
+ * elements are not constrained by position. A list of one exact length has every element at a position from either end.
+ */
+function listElementAt(atom: Extract<Atom, { kind: 'list' }>, fromEnd: boolean, index: number): Space | undefined {
+  const own = fromEnd ? atom.end : atom.start;
+  if (index < own.length) return own[index];
+  if (atom.min !== atom.max) return undefined;
+  const otherIndex = atom.min - 1 - index;
+  const other = fromEnd ? atom.start : atom.end;
+  return otherIndex >= 0 && otherIndex < other.length ? other[otherIndex] : undefined;
 }
 
 /** Whether a space holds any value, as a discard's does, whatever its type. */
