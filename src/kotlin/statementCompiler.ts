@@ -1814,6 +1814,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (actual.nullable && !covered.has('null')) return false;
     if (actual.kind === 'nothing') return true;
     if (actual.kind !== 'class') return false;
+    if (actual.cls.kind === 'enum' && actual.commonContract) return false;
     const coversClass = (cls: ClassSymbol): boolean => {
       if (covered.has(`class:${keyOf(cls)}`)) return true;
       if (cls.kind === 'enum')
