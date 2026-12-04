@@ -60,6 +60,7 @@ import {
   isSameType,
   isSubtype,
   openCallArgument,
+  projectedWriteType,
   soleLowerBound,
 } from './typeRelations';
 import {
@@ -1322,7 +1323,7 @@ export abstract class CallCompiler extends CompilerCore {
   private functionArgumentSam(compiled: Compiled, target: KType): ReturnType<CallCompiler['samOf']> {
     const sam = this.samOf(target);
     if (!sam || this.acceptsArgument(compiled, target)) return undefined;
-    const signature = isNullable(resolved(target)) ? nullable(sam.functionType) : sam.functionType;
+    const signature = sam.acceptsNull ? nullable(sam.functionType) : sam.functionType;
     return this.acceptsArgument(compiled, signature) ? sam : undefined;
   }
 
@@ -1415,8 +1416,10 @@ export abstract class CallCompiler extends CompilerCore {
    * The function type of a `fun interface`, which a lambda converts to, with its single abstract method: for
    * `Comparator<T>`, `(T, T) -> Int`.
    */
-  protected samOf(type: KType): { functionType: FunctionType; method: FunctionSymbol; cls: ClassSymbol } | undefined {
-    const actual = resolved(type);
+  protected samOf(
+    type: KType
+  ): { functionType: FunctionType; method: FunctionSymbol; cls: ClassSymbol; acceptsNull: boolean } | undefined {
+    const actual = projectedWriteType(type);
     if (actual.kind !== 'class') return undefined;
     const method = actual.cls.samMethod;
     if (!method) return undefined;
@@ -1443,6 +1446,7 @@ export abstract class CallCompiler extends CompilerCore {
       },
       method,
       cls: actual.cls,
+      acceptsNull: actual.nullable,
     };
   }
 
@@ -1547,7 +1551,7 @@ export abstract class CallCompiler extends CompilerCore {
   /** Whether a callable reference may stand for a value of the type, which its expected function type then selects. */
   private referenceFits(type: KType): boolean {
     if (this.samOf(type)) return true;
-    const actual = resolved(type);
+    const actual = projectedWriteType(type);
     if (actual.kind === 'class') {
       return (
         actual.cls === this.core.function ||
@@ -1570,7 +1574,7 @@ export abstract class CallCompiler extends CompilerCore {
   private lambdaFits(lambda: LambdaExpression, type: KType): boolean {
     const sam = this.samOf(type);
     if (sam) return this.lambdaFits(lambda, sam.functionType);
-    const actual = resolved(type);
+    const actual = projectedWriteType(type);
     if (actual.kind === 'variable' || actual.kind === 'param') return true;
     if (actual.kind === 'class') return actual.cls === this.core.function || actual.cls === this.core.any;
     if (actual.kind !== 'function') return false;
@@ -1727,7 +1731,7 @@ export abstract class CallCompiler extends CompilerCore {
   private adaptedSamType(type: KType): KType {
     const sam = this.samOf(type);
     if (!sam) return type;
-    return isNullable(type) ? nullable(sam.functionType) : sam.functionType;
+    return sam.acceptsNull ? nullable(sam.functionType) : sam.functionType;
   }
 
   private specificityParameterType(param: ParameterSymbol, argument: ArgumentSyntax | undefined): KType {

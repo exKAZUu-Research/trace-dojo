@@ -140,6 +140,13 @@ function capturedArgument(
   return { kind: 'param', param: capture, nullable: false };
 }
 
+export function projectedWriteType(type: KType): KType {
+  const actual = resolved(type);
+  if (actual.kind !== 'param' || !actual.param.projectionLowerBound) return actual;
+  const lower = projectedWriteType(actual.param.projectionLowerBound);
+  return actual.nullable ? nullable(lower) : lower;
+}
+
 const projectedReadParameters = new WeakMap<TypeParameterSymbol, TypeParameterSymbol>();
 
 export function approximatedReadType(type: KType): KType {

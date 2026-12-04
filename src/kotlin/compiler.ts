@@ -475,7 +475,7 @@ export class Compiler extends SuspendCompiler {
       this.unavailable(sam.cls.row, 'suspend 関数や拡張関数を持つ fun interface へのラムダ式の変換');
     const implementation = samImplementation(this.core, sam.cls, sam.method);
     const evaluate = lambda.eval;
-    const preservesNull = resolved(lambda.type).nullable && resolved(type).nullable;
+    const preservesNull = resolved(lambda.type).nullable && sam.acceptsNull;
     const defersNull = JAVA_SAM_INTERFACES.has(sam.cls.qualifiedName);
     return {
       type,
