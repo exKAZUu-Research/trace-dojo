@@ -11,6 +11,7 @@ import { PointerMemory } from './pointers';
 import { TaskScheduler } from './tasks';
 import {
   baseTypeOf,
+  erasedDynamic,
   type FieldSymbol,
   type LocalSymbol,
   type MethodSymbol,
@@ -122,9 +123,9 @@ export class Frame {
     this.slots = Array.from({ length: slotCount }, () => UNASSIGNED);
   }
 
-  /** Substitutes the frame's type arguments into a type, as generic code needs at run time. */
+  /** A type as it is at run time: with the frame's type arguments substituted, and `dynamic` as `object`. */
   resolve(type: Type): Type {
-    return this.typeEnvironment.size === 0 ? type : substitute(type, this.typeEnvironment);
+    return erasedDynamic(this.typeEnvironment.size === 0 ? type : substitute(type, this.typeEnvironment));
   }
 }
 

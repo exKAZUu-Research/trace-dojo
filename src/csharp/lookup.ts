@@ -6,6 +6,7 @@ import {
   baseTypeOf,
   FieldSymbol,
   interfacesOf,
+  isPointerType,
   MethodSymbol,
   type NamedType,
   PropertySymbol,
@@ -110,6 +111,8 @@ export class LookupBinder extends DeclarationBinder {
     /** The type of the instance the access goes through, for protected access: `base` goes through the class's own. */
     through: Type = type
   ): { found: MemberLookup | undefined; inaccessible: FieldSymbol | PropertySymbol | MethodSymbol | undefined } {
+    // A pointer has no members, not even object's, which its hidden library type would otherwise give it.
+    if (isPointerType(type)) return { found: undefined, inaccessible: undefined };
     const candidates: MethodCandidate[] = [];
     let inaccessible: FieldSymbol | PropertySymbol | MethodSymbol | undefined;
     // An inaccessible nested type is left out of the lookup, as C#'s name lookup leaves it out, unless nothing else is found.

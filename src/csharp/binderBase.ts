@@ -10,6 +10,7 @@ import {
   displayType,
   displayTypeSymbol,
   ERROR_TYPE,
+  isPointerType,
   isRefLikeType,
   isRestrictedType,
   MAX_TUPLE_ARITY,
@@ -971,9 +972,12 @@ export class BinderBase {
     return namedType(symbol, args);
   }
 
-  /** Reports a ref struct as a type argument, which only a type parameter with `allows ref struct` takes. */
+  /**
+   * Reports a type that no type argument may be, a restricted type or a pointer, and a ref struct, which only a type
+   * parameter with `allows ref struct` takes.
+   */
   checkTypeArgumentKind(arg: Type, parameter: string, owner: string, row: number, allowsRefStruct = false): boolean {
-    if (isRestrictedType(arg)) {
+    if (isRestrictedType(arg) || isPointerType(arg)) {
       this.error(row, 'CS0306', `型 '${displayType(arg)}' は型引数として使用できません`);
       return false;
     }

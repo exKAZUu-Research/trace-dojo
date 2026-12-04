@@ -59,6 +59,7 @@ import {
   PropertySymbol,
   refKeyword,
   sameType,
+  sameUpToDynamic,
   specialOf,
   substitute,
   type Substitution,
@@ -2394,7 +2395,7 @@ export class DeclarationBinder extends BinderBase {
       const other = b.parameters[index];
       return (
         (parameter.refKind === undefined) === (other.refKind === undefined) &&
-        sameType(substitute(parameter.type, aSubstitution), substitute(other.type, bSubstitution))
+        sameUpToDynamic(substitute(parameter.type, aSubstitution), substitute(other.type, bSubstitution))
       );
     });
   }

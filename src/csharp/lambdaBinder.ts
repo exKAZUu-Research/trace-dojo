@@ -23,6 +23,7 @@ import {
   type ParameterSymbol,
   refKeyword,
   sameType,
+  sameUpToDynamic,
   substitute,
   type Type,
   typeKey,
@@ -241,7 +242,7 @@ export abstract class LambdaBinder extends MemberBinder {
     const mismatches = node.parameters.flatMap((parameter, index) => {
       if (!parameter.type) return [];
       const declared = this.resolveType(parameter.type, context.fn.typeContext);
-      return sameType(declared, invoke.parameterTypes[index]) ? [] : [{ parameter, index, declared }];
+      return sameUpToDynamic(declared, invoke.parameterTypes[index]) ? [] : [{ parameter, index, declared }];
     });
     if (mismatches.length > 0) {
       if (!report) return undefined;

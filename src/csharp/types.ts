@@ -557,6 +557,10 @@ export function acceptsNull(type: Type): boolean {
   return isReferenceType(type) || nullableUnderlying(type) !== undefined;
 }
 
+/**
+ * Whether two types are the same, where `dynamic` and `object` inside a constructed or array type are one type, as
+ * C#'s identity conversion between them makes them; at the top, `dynamic` stays apart, so its operations bind late.
+ */
 export function sameType(a: Type, b: Type): boolean {
   if (a === b) return true;
   if (a.kind !== b.kind) return false;
@@ -566,12 +570,12 @@ export function sameType(a: Type, b: Type): boolean {
       return (
         a.symbol === other.symbol &&
         a.args.length === other.args.length &&
-        a.args.every((arg, index) => sameType(arg, other.args[index]))
+        a.args.every((arg, index) => sameUpToDynamic(arg, other.args[index]))
       );
     }
     case 'array': {
       const other = b as ArrayType;
-      return a.rank === other.rank && sameType(a.element, other.element);
+      return a.rank === other.rank && sameUpToDynamic(a.element, other.element);
     }
     case 'typeParameter': {
       return a.symbol === (b as TypeParameterType).symbol;
@@ -580,6 +584,18 @@ export function sameType(a: Type, b: Type): boolean {
       return true;
     }
   }
+}
+
+/**
+ * Whether two types are the same up to `dynamic` and `object`, which differ only in how operations on them bind: the
+ * identity that signatures (overloads, overrides, implementations) and run-time types compare by.
+ */
+export function sameUpToDynamic(a: Type, b: Type): boolean {
+  return (isObjectLike(a) && isObjectLike(b)) || sameType(a, b);
+}
+
+function isObjectLike(type: Type): boolean {
+  return isDynamicType(type) || (type.kind === 'named' && type.symbol.special === 'object');
 }
 
 export type Substitution = ReadonlyMap<TypeParameterSymbol, Type>;
@@ -698,6 +714,19 @@ const KEYWORD_NAMES: Partial<Record<SpecialType, string>> = {
 /** Whether a type is `dynamic`, which the library's hidden `__Dynamic` stands for. */
 export function isDynamicType(type: Type): boolean {
   return type.kind === 'named' && type.symbol.isLibrary && type.symbol.name === '__Dynamic';
+}
+
+/** A type as it exists at run time, where `dynamic` is `object` however deep it is (C# spec §8.7.1). */
+export function erasedDynamic(type: Type): Type {
+  // `__Dynamic`, a class, has `object` as its base.
+  if (isDynamicType(type)) return (type as NamedType).symbol.baseType as NamedType;
+  if (type.kind === 'array') {
+    const element = erasedDynamic(type.element);
+    return element === type.element ? type : { ...type, element };
+  }
+  if (type.kind !== 'named' || type.args.length === 0) return type;
+  const args = type.args.map((arg) => erasedDynamic(arg));
+  return args.every((arg, index) => arg === type.args[index]) ? type : { ...type, args };
 }
 
 /** Whether a type is a pointer type `T*`, which the library's hidden `__Pointer<T>` stands for. */

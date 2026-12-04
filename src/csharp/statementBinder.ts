@@ -1044,7 +1044,9 @@ export abstract class StatementBinder extends PatternBinder {
         value = this.toValue(this.bindAddressOf(initializer, inner, true), initializer);
       else {
         const bound = this.bindFixedValue(initializer, inner);
-        if (bound.type.kind === 'array' || specialOf(bound.type) === 'string') {
+        if (bound.type.kind === 'null')
+          this.error(initializer, 'CS8385', '指定された式を fixed ステートメントで使用することはできません');
+        else if (bound.type.kind === 'array' || specialOf(bound.type) === 'string') {
           const element = bound.type.kind === 'array' ? bound.type.element : this.specialType('char');
           value = {
             kind: 'fixedAddress',
@@ -2267,7 +2269,7 @@ export abstract class StatementBinder extends PatternBinder {
     const special = specialOf(type);
     if (special && LITERAL_TYPES.has(special)) return true;
     if (type.kind === 'named' && type.symbol.kind === 'enum') return true;
-    return isReferenceType(type);
+    return isReferenceType(type) && !isPointerType(type);
   }
 
   private bindFor(statement: Extract<Statement, { kind: 'for' }>, context: BindContext): BoundStatement {

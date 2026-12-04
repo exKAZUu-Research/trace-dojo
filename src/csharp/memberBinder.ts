@@ -26,6 +26,7 @@ import {
   ERROR_TYPE,
   FieldSymbol,
   isDynamicType,
+  isPointerType,
   isReferenceType,
   isRefLikeType,
   isRestrictedType,
@@ -995,7 +996,8 @@ export abstract class MemberBinder extends CallBinder {
       this.unsupported(position, `MemoryExtensions.${name}`);
     const symbol =
       type.kind === 'named' ? type.symbol : type.kind === 'array' ? this.wellKnown.array.symbol : undefined;
-    if (!symbol?.isLibrary) return;
+    // A pointer's hidden library type stands for a type that has no members at all.
+    if (!symbol?.isLibrary || isPointerType(type)) return;
     for (let current: TypeSymbol | undefined = symbol; current; current = current.baseType?.symbol) {
       if (isKnownLibraryMember(current.fullName, name))
         this.unsupported(position, `${displayTypeSymbol(current)}.${name}`);
