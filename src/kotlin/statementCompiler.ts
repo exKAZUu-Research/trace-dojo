@@ -686,7 +686,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const variable = this.findVariable(scope, target.name);
     if (variable) return this.variablePlace(scope, context, variable, row, isCompound);
     for (const receiver of this.receiversOf(scope)) {
-      const property = this.findProperty(this.receiverTypeOf(receiver), target.name, row);
+      const property = this.findProperty(this.receiverTypeOf(receiver), target.name, row, scope);
       if (property) {
         if (isCompound) this.checkInitialized(context, property.symbol, property.symbol.name, row);
         return this.propertyPlace(

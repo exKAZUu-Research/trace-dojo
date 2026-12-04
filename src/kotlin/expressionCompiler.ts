@@ -628,7 +628,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     row: number
   ): Compiled | undefined {
     for (const receiver of this.receiversOf(scope)) {
-      const property = this.findProperty(this.receiverTypeOf(receiver), name, row);
+      const property = this.findProperty(this.receiverTypeOf(receiver), name, row, scope);
       if (!property) continue;
       this.checkInitialized(context, property.symbol, name, row);
       const receiverCompiled: Compiled = {
@@ -1079,7 +1079,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private qualifierHasValue(scope: Scope, name: string, row: number): boolean {
     if (this.findVariable(scope, name)) return true;
     for (const receiver of this.receiversOf(scope)) {
-      if (this.findProperty(this.receiverTypeOf(receiver), name, row)) return true;
+      if (this.findProperty(this.receiverTypeOf(receiver), name, row, scope)) return true;
     }
     return (
       this.findStaticMember(scope, name, row) !== undefined ||
