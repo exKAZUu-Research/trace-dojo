@@ -550,7 +550,11 @@ function logicalLines(source: string): LogicalLine[] {
     const startsInComment = state.inComment;
     let text = physical[row];
     let rows = 1;
-    for (let splice = LINE_SPLICE.exec(text); splice && row + rows < physical.length; splice = LINE_SPLICE.exec(text)) {
+    for (
+      let splice = LINE_SPLICE.exec(text);
+      splice && row + rows < physical.length && !endsInRawString(text, state);
+      splice = LINE_SPLICE.exec(text)
+    ) {
       text = `${text.slice(0, splice.index)}${physical[row + rows]}`;
       rows++;
     }
@@ -569,6 +573,11 @@ function logicalLines(source: string): LogicalLine[] {
     row += rows;
   }
   return lines;
+}
+
+/** Whether a line ends inside a raw string literal, whose backslash before a newline is the literal's content. */
+function endsInRawString(text: string, start: LineState): boolean {
+  return stripComments(text, start).state.rawDelimiter !== undefined;
 }
 
 function stripComments(text: string, start: LineState): { code: string; state: LineState; rawContinuation?: number } {
