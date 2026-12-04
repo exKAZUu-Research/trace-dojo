@@ -247,6 +247,7 @@ export class FunctionSymbol implements MemberBase {
   isSuspendVersion = false;
   /** Whether the function is `tailrec`, whose calls of itself in tail position reuse its frame. */
   isTailrec = false;
+  positionalArgumentsOnly = false;
   resolvesByLambdaResult = false;
   deprecation: DeprecationLevel | undefined;
   isPublishedApi = false;

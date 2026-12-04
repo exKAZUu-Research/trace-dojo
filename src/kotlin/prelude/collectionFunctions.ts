@@ -1408,6 +1408,7 @@ private fun <T> MutableList<T>.compactRandomAccess(predicate: (T) -> Boolean, re
     return true
 }
 
+@PositionalArgumentsOnly
 fun <T> MutableCollection<T>.removeIf(predicate: (T) -> Boolean): Boolean =
     NativeLists.removeIfArrayList(this, predicate) ?: filterInPlace(predicate, true)
 
@@ -1594,6 +1595,7 @@ fun <K, V> Map<K, V>.withDefault(defaultValue: (key: K) -> V): Map<K, V> =
 fun <K, V> MutableMap<K, V>.withDefault(defaultValue: (key: K) -> V): MutableMap<K, V> =
     if (this is MutableMapWithDefaultImpl<K, V>) map.withDefault(defaultValue) else MutableMapWithDefaultImpl(this, defaultValue)
 
+@PositionalArgumentsOnly
 fun <K, V> MutableMap<K, V>.merge(
     key: K,
     value: V & Any,
@@ -1606,6 +1608,7 @@ fun <K, V> MutableMap<K, V>.merge(
     return new
 }
 
+@PositionalArgumentsOnly
 fun <K, V> MutableMap<K, V>.compute(key: K, remappingFunction: (K, V?) -> V?): V? {
     if (this is HashMap<K, V>) return computeValue(key, remappingFunction)
     val old = get(key)
@@ -1618,6 +1621,7 @@ fun <K, V> MutableMap<K, V>.compute(key: K, remappingFunction: (K, V?) -> V?): V
     return new
 }
 
+@PositionalArgumentsOnly
 fun <K, V> MutableMap<K, V>.computeIfAbsent(key: K, mappingFunction: (K) -> V): V {
     if (this is HashMap<K, V>) return computeAbsentValue(key, mappingFunction)
     val current = get(key)
@@ -1627,6 +1631,7 @@ fun <K, V> MutableMap<K, V>.computeIfAbsent(key: K, mappingFunction: (K) -> V): 
     return new
 }
 
+@PositionalArgumentsOnly
 fun <K, V> MutableMap<K, V>.computeIfPresent(key: K, remappingFunction: (K, V & Any) -> V?): V? {
     if (this is HashMap<K, V>) return computePresentValue(key, remappingFunction)
     val old = get(key) ?: return null
@@ -1647,6 +1652,7 @@ private fun MutableMap<*, *>.remappingVersion(): Int? =
 
 internal external fun hashMapModCount(map: Map<*, *>): Int?
 
+@PositionalArgumentsOnly
 fun <K, V> MutableMap<K, V>.replaceAll(function: (K, V) -> V) {
     for (entry in entries) checkRemapping { entry.setValue(function(entry.key, entry.value)) }
 }
@@ -1655,6 +1661,7 @@ inline fun <K, V> Map<out K, V>.forEach(action: (Map.Entry<K, V>) -> Unit) {
     for (element in this) action(element)
 }
 
+@PositionalArgumentsOnly
 external fun <K, V> Map<out K, V>.forEach(action: (K, V) -> Unit)
 
 inline fun <K, V, R> Map<out K, V>.map(transform: (Map.Entry<K, V>) -> R): List<R> {

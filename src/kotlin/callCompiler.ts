@@ -1188,10 +1188,8 @@ export abstract class CallCompiler extends CompilerCore {
     const { symbol } = candidate;
     const owner = symbol.owner;
     if (
-      symbol.isConstructor &&
-      owner?.isLibrary &&
-      owner.isNative &&
-      owner.qualifiedName.startsWith('java.') &&
+      (symbol.positionalArgumentsOnly ||
+        (symbol.isConstructor && owner?.isLibrary && owner.isNative && owner.qualifiedName.startsWith('java.'))) &&
       args.some(({ name }) => name !== undefined)
     )
       return undefined;

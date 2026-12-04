@@ -1649,6 +1649,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const { keywords } = decl.modifiers;
     this.applyMemberModifiers(symbol, decl.modifiers, cls?.symbol);
     this.checkJvmStaticPlacement(ownerScope, decl.modifiers.annotations, cls?.symbol, keywords.has('override'));
+    symbol.positionalArgumentsOnly =
+      file.isLibrary && decl.modifiers.annotations.some(({ name }) => name === 'PositionalArgumentsOnly');
     symbol.isInline = keywords.has('inline');
     symbol.isTailrec = keywords.has('tailrec');
     symbol.isSuspend = keywords.has('suspend');
