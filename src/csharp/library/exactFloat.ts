@@ -13,6 +13,8 @@ const SINGLE: FloatFormat = { significantBits: 24, minExponent: -149 };
  * as the processor's fused instruction gives it.
  */
 export function fusedMultiplyAdd(a: number, b: number, c: number, isSingle = false): number {
+  // The exact product of finite operands is finite, even one that rounds to infinity, so an infinite addend decides.
+  if (!Number.isFinite(c) && Number.isFinite(a) && Number.isFinite(b)) return c;
   // A zero or non-finite operand leaves nothing that rounding the product first could change; a product that only
   // rounds to zero or to infinity is computed exactly, as it keeps its sign or may cancel with the addend.
   if (a === 0 || b === 0 || !Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(c)) {
