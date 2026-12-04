@@ -1097,13 +1097,14 @@ export abstract class CompilerCore {
     const enums = this.file.importedEnumEntries.get(name);
     const enumLevels = [enums?.explicit, undefined, enums?.wildcard];
     for (const [priority, level] of this.topLevelProperties(name, true).entries()) {
-      const property = level.find((candidate) => !candidate.extensionReceiver);
+      const properties = new Set(level.filter((candidate) => !candidate.extensionReceiver));
+      const [property] = properties;
       const entries =
         enumLevels[priority]?.filter(({ owner, entry, contract }) => this.canNameEnumEntry(owner, entry, contract)) ??
         [];
       if (entries.length > 1) this.error(row, `${name} が、どの enum エントリーか決められません。`);
       const entry = entries[0];
-      if (entry && property) this.error(row, `${name} が、どの宣言を指すか決められません。`);
+      if (properties.size > 1 || (entry && property)) this.error(row, `${name} が、どの宣言を指すか決められません。`);
       if (entry || property) return entry ?? property;
     }
     return undefined;
