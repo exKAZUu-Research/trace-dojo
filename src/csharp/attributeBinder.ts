@@ -220,8 +220,14 @@ export abstract class AttributeBinder extends StatementBinder {
   private resolveAttributeName(name: TypeNode, suffixed: TypeNode | undefined, context: TypeContext): Type | undefined {
     const plain = this.quietly(() => this.resolveType(name, context));
     if (plain && plain.kind !== 'error') return plain;
+    const start = this.diagnostics.length;
     if (suffixed) this.resolveType(suffixed, context);
+    const suffixedErrors = new Set(this.diagnostics.slice(start).map((diagnostic) => diagnostic.message));
+    const plainStart = this.diagnostics.length;
     const type = this.resolveType(name, context);
+    // A qualifier that does not exist is one error for both names, as Roslyn reports it.
+    const plainErrors = this.diagnostics.splice(plainStart);
+    this.diagnostics.push(...plainErrors.filter((diagnostic) => !suffixedErrors.has(diagnostic.message)));
     return type.kind === 'error' ? undefined : type;
   }
 
