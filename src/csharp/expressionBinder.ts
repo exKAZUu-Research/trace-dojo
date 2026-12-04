@@ -1795,6 +1795,13 @@ export abstract class ExpressionBinder extends LambdaBinder {
       return add.type.kind !== 'error' && this.diagnostics.length === count;
     });
     if (!fits || !this.implicitConversionOf(items, enumerable(source))) {
+      // A collection without any `Add` is reported as the member is missing, as a literal element reports it.
+      if (
+        this.quietly(() => this.bindInstanceMember(collection, 'Add', undefined, node, context))?.kind !== 'methodGroup'
+      ) {
+        this.bindInstanceMember(collection, 'Add', undefined, node, context);
+        return undefined;
+      }
       // Roslyn reports an element its Add does not take as an element that has no implicit conversion, an explicit
       // one notwithstanding.
       this.error(
