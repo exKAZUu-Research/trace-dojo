@@ -423,6 +423,8 @@ export abstract class ExpressionConverter {
           break;
         }
         case 'value_arguments': {
+          if (callee.kind === 'reference')
+            throw syntaxError(part, '参照を呼び出すには、参照全体を ( ) で囲んでください。');
           args = namedOfType(part, 'value_argument').map((argument) => this.convertArgument(argument));
           break;
         }

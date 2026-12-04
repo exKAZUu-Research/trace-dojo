@@ -669,7 +669,8 @@ export class Converter extends ExpressionConverter {
 
 /** The label written before a loop, as `outer` of `outer@ for (...)`. */
 function labelOf(node: Node): string | undefined {
-  const label = firstOfType(node, 'label');
+  const [label, extra] = namedOfType(node, 'label');
+  if (extra) throw syntaxError(extra, '同じループに複数のラベルは付けられません。');
   return label ? label.text.slice(0, -1).replaceAll(/^`|`$/g, '') : undefined;
 }
 
