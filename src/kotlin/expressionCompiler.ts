@@ -2404,7 +2404,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return convertRepr(converted, reprOf(this.core, paramType), 'ref');
     });
     const evals = receiverEval ? [receiverEval, ...argumentEvals] : argumentEvals;
-    const target = functionValue.eval;
+    const target = this.convertTo(functionValue, type, row);
     const suspends = type.isSuspend === true || functionValue.suspending === true;
     const receiverArgumentType = !receiverEval && receiverSyntax !== 'invoke' ? receiverType : undefined;
     if (type.isSuspend) this.checkSuspendFunctionInvocation(context, row, receiver?.thisOf, receiverArgumentType);
