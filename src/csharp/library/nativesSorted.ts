@@ -45,7 +45,7 @@ function enumeratorOf(call: NativeCall, elementType: Type, enumerate: () => Iter
  * The entries of a `SortedDictionary`, `SortedList`, or `SortedSet`, kept in the order of their comparer, which
  * finds a key by binary search as .NET's tree finds it by descending.
  */
-export class SortedState implements EnumerableState {
+class SortedState implements EnumerableState {
   keys: Value[] = [];
   values: Value[] = [];
   version = 0;

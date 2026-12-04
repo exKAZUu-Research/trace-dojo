@@ -353,7 +353,7 @@ export function sortChecked(call: NativeCall, comparerName: string, sort: () => 
   }
 }
 
-export const listNatives: Record<string, NativeMethod> = {
+const listNatives: Record<string, NativeMethod> = {
   [`${LIST}..ctor()`]: (call, receiver) => setNative(receiver, new ListState([], typeArgument(call))),
   [`${LIST}..ctor(int)`]: (call, receiver, [capacity]) => {
     if ((capacity as number) < 0) failOutOfRange(call, 'capacity', 'Non-negative number required.');
@@ -936,7 +936,7 @@ const addToDictionary: NativeMethod = (call, receiver, [key, value]) => {
 };
 
 /** The ArgumentException of `Dictionary<TKey, TValue>.Add` for a key the dictionary has. */
-export function failDuplicateKey(call: NativeCall, key: Value, keyType: Type): never {
+function failDuplicateKey(call: NativeCall, key: Value, keyType: Type): never {
   return fail(
     'System.ArgumentException',
     `An item with the same key has already been added. Key: ${textOf(call, key, keyType)}`
@@ -1653,7 +1653,7 @@ export function defaultEqualityComparer(call: NativeCall, type: Type): CsObject 
   return singletonOf(call, 'EqualityComparer', type, () => equalityComparerObject(call, type));
 }
 
-export function equalityComparerObject(call: NativeCall, type: Type, equality?: Equality): CsObject {
+function equalityComparerObject(call: NativeCall, type: Type, equality?: Equality): CsObject {
   const object = new CsObject(libraryType(call, 'System.Collections.Generic.EqualityComparer', [type]), []);
   object.native = equality ?? equalityOf(call, undefined);
   return object;

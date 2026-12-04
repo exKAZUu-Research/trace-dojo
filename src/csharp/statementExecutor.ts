@@ -541,7 +541,6 @@ export abstract class StatementExecutor extends PatternMatcher {
    */
   private readonly catchers = new WeakMap<CsThrow, Catcher | undefined>();
 
-  /** Finds the catch clause of a throw unless it was found already, as it was where the throw began. */
   /**
    * What an error leaving a statement that disposes or runs a finally block throws on: an exception whose catch clause
    * is found first, running the filters on the way, as .NET does before any finally block or disposal runs.

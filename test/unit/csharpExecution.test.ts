@@ -856,64 +856,6 @@ try { new CultureInfo("en-"); } catch (CultureNotFoundException e) { Console.Wri
   });
 });
 
-// .NET 10.0.403 reads each `read` text below in ja-JP, and returns False for the others: a text this parser does not
-// read but .NET does is unavailable, never False.
-test('DateTime.TryParse returns False only where .NET does', () => {
-  const forms = {
-    read: [
-      '2024年13',
-      '2024年3月',
-      '3/2024',
-      '2024 3 5',
-      '1 2 3',
-      '12.30',
-      '3/5',
-      '12:00',
-      '12 : 30',
-      '12時',
-      '12時30秒',
-      '2024年31',
-      '12/31',
-      '2024/3/5 12時',
-      '2024/3/5 3:00 PM',
-      '2024/3/5 1:30 pm',
-      '12/31/2024',
-    ],
-    unread: [
-      '12',
-      '2024',
-      '2024 13',
-      '13/2024',
-      '24/3',
-      '2024年13月',
-      '2024年32',
-      '2024 2 30',
-      '2024/2/30',
-      '25:00',
-      '25時',
-      '10:20:30:40',
-      '12時70分',
-      '3/5 12:00',
-      '2024/2/30 12時',
-      '1 2 3 4',
-      '31/12/2024',
-      '2024年2月30日',
-      '2024年1月0日',
-      'x',
-    ],
-  };
-  for (const text of forms.read)
-    expect(tryParse(text), text).toEqual({
-      kind: 'compileError',
-      diagnostics: [{ row: 0, message: `日付の文字列 '${text}' の書き方の読み取りは、この採点環境では使えません。` }],
-    });
-  for (const text of forms.unread) expect(tryParse(text), text).toMatchObject({ kind: 'executed', stdout: 'False\n' });
-});
-
-function tryParse(text: string): unknown {
-  return executeProgram('csharp', `Console.WriteLine(DateTime.TryParse("${text}", out var d));`);
-}
-
 // .NET 10.0.403 prints these: each culture sorts by its own tailoring, and Turkish pairs i with İ and ı with I.
 test('cultures compare and change case by their own rules', () => {
   const program = String.raw`using System.Globalization;

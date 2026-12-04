@@ -1811,7 +1811,7 @@ function turn(call: NativeCall, receiver: Value, quarters: number): Value {
   return undefined;
 }
 
-export { compareCulture, defaultCompare, CsThrow, mathMax, mathMin, roundEven };
+export { compareCulture, defaultCompare, CsThrow, mathMax, mathMin };
 
 function toBig(value: Value): bigint {
   return BigInt(unboxed(value) as number | bigint);

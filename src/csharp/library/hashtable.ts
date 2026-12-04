@@ -1,5 +1,4 @@
-/** The primes that .NET's `HashHelpers` sizes the tables of its hashed collections by. */
-
+/** The divisor that .NET's `HashHelpers.GetPrime` skips a candidate of when it divides the candidate less one. */
 const HASH_PRIME = 101;
 
 /**

@@ -323,13 +323,9 @@ function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNod
   if (value === undefined) return NULL_NODE;
   const scalar = scalarOf(value, type);
   if (scalar !== NOT_SCALAR && !Array.isArray(scalar)) return { kind: 'value', value: scalar as TraceScalar };
-  if (
-    typeof value !== 'object' ||
-    value instanceof CsDecimal ||
-    value instanceof CsString ||
-    value instanceof CsPointer
-  )
+  if (typeof value !== 'object' || value instanceof CsDecimal || value instanceof CsString)
     return { kind: 'value', value: shownText(String(value)) };
+  if (value instanceof CsPointer) throw new TypeError('scalarOf shows every pointer');
   if (seen.has(value)) return undefined;
   if (value instanceof CsObject && value.turtle) return turtleNodeOf(value.turtle);
   const text = value instanceof CsObject ? (value.native as NativeState | undefined)?.displayText?.() : undefined;
