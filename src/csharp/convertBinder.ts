@@ -636,7 +636,7 @@ export abstract class ConversionBinder extends LookupBinder {
   }
 
   /** Whether a constant converts to an integral type without overflow, as constant expressions are checked. */
-  private constantFits(value: NumericValue, from: SpecialType, to: SpecialType): boolean {
+  protected constantFits(value: NumericValue, from: SpecialType, to: SpecialType): boolean {
     const range = INTEGRAL_RANGES[to];
     if (!range) return true;
     if (value instanceof CsDecimal) return true;

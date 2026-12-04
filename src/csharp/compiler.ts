@@ -1221,9 +1221,23 @@ export class Compiler extends AttributeBinder {
     const isBig = underlying.symbol.special === 'long' || underlying.symbol.special === 'ulong';
     if (field.initializer) {
       // The member's value may combine other members of its enum, as `All = Read | Write`, which is a constant of it.
-      const asEnum = this.quietly(() => this.bindValue(field.initializer as Expression, context));
-      if (asEnum?.kind === 'constant' && asEnum.type.kind === 'named' && asEnum.type.symbol === owner)
-        return asEnum.value;
+      this.enumMemberOwner = owner;
+      try {
+        const saved = this.diagnostics.length;
+        let hadErrors = false;
+        const asEnum = this.quietly(() => {
+          const bound = this.bindValue(field.initializer as Expression, context);
+          hadErrors = this.diagnostics.length > saved;
+          return bound;
+        });
+        if (asEnum?.kind === 'constant' && asEnum.type.kind === 'named' && asEnum.type.symbol === owner) {
+          // A fold that did not fit, as `B = A + 1000` of a short enum, reports its error by binding again.
+          if (hadErrors) this.bindValue(field.initializer as Expression, context);
+          return asEnum.value;
+        }
+      } finally {
+        this.enumMemberOwner = undefined;
+      }
       const value = this.bindAs(field.initializer as Expression, underlying, context);
       if (value.kind !== 'constant') {
         if (value.type.kind !== 'error')

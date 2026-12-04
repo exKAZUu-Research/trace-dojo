@@ -34,6 +34,7 @@ import {
   substitute,
   substitutionOf,
   type Type,
+  type TypeSymbol,
 } from './types';
 
 const ARITHMETIC = new Set(['+', '-', '*', '/', '%']);
@@ -492,6 +493,9 @@ export abstract class OperatorBinder extends ConversionBinder {
     }
   }
 
+  /** The enum whose member initializer is being bound, where its members stand for underlying values (C# spec §19.4). */
+  protected enumMemberOwner: TypeSymbol | undefined;
+
   /** An operation on enum constants, which C# folds as one on their underlying values, as `Read | Write`. */
   private foldEnum(
     node: Extract<BoundExpression, { kind: 'binary' }>,
@@ -505,6 +509,22 @@ export abstract class OperatorBinder extends ConversionBinder {
     if (EQUALITY.has(node.operator) || RELATIONAL.has(node.operator))
       return this.constant(compareNumeric(node.operator, kind, left, right), node.type, node.row);
     const value = arithmetic(node.operator, kind, left, right, this.checkedContext !== false);
+    // A constant the enum cannot hold is an error outside an unchecked context, as a constant conversion's is; in the
+    // enum's own member initializers, whose members are of the underlying type, the conversion to that type fails.
+    if (this.checkedContext !== false && !this.constantFits(value, kind, underlying) && enumType) {
+      if (this.enumMemberOwner === enumType.symbol)
+        this.error(
+          node.row,
+          'CS0031',
+          `定数値 '${String(value)}' を '${displayType(enumType.symbol.enumUnderlying as Type)}' に変換できません`
+        );
+      else
+        this.error(
+          node.row,
+          'CS0221',
+          `定数値 '${String(value)}' は '${displayType(enumType)}' に変換できません (unchecked 構文を使ってオーバーライドしてください)`
+        );
+    }
     return this.constant(convertNumeric(value, kind, underlying), node.type, node.row);
   }
 
