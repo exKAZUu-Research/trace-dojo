@@ -98,7 +98,11 @@ function instantiateMember(member: MemberSymbol, substitution: Substitution): Me
   return { ...member, extensionReceiver, type: member.type && substitute(member.type, substitution) };
 }
 
-export function jvmParameterDescriptor(core: Core, parameter: ParameterSymbol, boxed = false): string {
+export function jvmParameterDescriptor(
+  core: Core,
+  parameter: Pick<ParameterSymbol, 'type' | 'isVararg'>,
+  boxed = false
+): string {
   const descriptor = typeDescriptor(core, parameter.type, boxed);
   return parameter.isVararg ? `[${descriptor}` : descriptor;
 }

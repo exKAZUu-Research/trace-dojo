@@ -105,7 +105,17 @@ function bridge(symbol: FunctionSymbol, target: FunctionSymbol): InvocationBridg
   const checks = target.params.map((param, index) =>
     bridgeArgumentCheck(symbol.params[index], param, from[index], to[index])
   );
+  const receiverCheck =
+    symbol.extensionReceiver &&
+    target.extensionReceiver &&
+    bridgeArgumentCheck(
+      { type: symbol.extensionReceiver, isVararg: false },
+      { type: target.extensionReceiver, isVararg: false },
+      fromReceiver,
+      toReceiver
+    );
   const same =
+    !receiverCheck &&
     !checks.some(Boolean) &&
     fromReceiver === toReceiver &&
     fromResult === toResult &&
@@ -113,7 +123,7 @@ function bridge(symbol: FunctionSymbol, target: FunctionSymbol): InvocationBridg
   const created: InvocationBridge | undefined = same
     ? undefined
     : {
-        receiver: (frame, value) => convertValue(frame, value, fromReceiver, toReceiver),
+        receiver: receiverCheck ?? ((frame, value) => convertValue(frame, value, fromReceiver, toReceiver)),
         args: (frame, values) =>
           values.map((value, index) => {
             const check = checks[index];
@@ -126,8 +136,8 @@ function bridge(symbol: FunctionSymbol, target: FunctionSymbol): InvocationBridg
 }
 
 function bridgeArgumentCheck(
-  base: ParameterSymbol | undefined,
-  param: ParameterSymbol,
+  base: Pick<ParameterSymbol, 'type' | 'isVararg'> | undefined,
+  param: Pick<ParameterSymbol, 'type' | 'isVararg'>,
   from: Repr,
   to: Repr
 ): InvocationBridge['receiver'] | undefined {
