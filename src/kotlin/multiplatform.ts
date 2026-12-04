@@ -55,6 +55,8 @@ export function matchExpectedDeclarations(
 ): void {
   const scope = new Scope(undefined, undefined);
   for (const declaration of expected) {
+    if ('modifiers' in declaration && declaration.modifiers.keywords.has('private'))
+      throw compileError(declaration.row, 'トップレベルの expect 宣言には private を付けられません。');
     switch (declaration.kind) {
       case 'function': {
         const functions = declarations.functions.get(declaration.name) ?? [];
