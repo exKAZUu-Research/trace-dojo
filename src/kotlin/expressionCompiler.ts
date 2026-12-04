@@ -1441,10 +1441,19 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const candidates = this.plainFunctionCandidates(functions);
       if (candidates.length > 0) localLevels.push({ candidates, receiver: undefined });
       if (variable && current.variables.get(name) === variable && typeArgs.length === 0) {
-        const type = resolved(variable.type);
+        const refinement = localRefinement(scope, context, variable);
+        const narrowed = refineLocalType(refinement, variable, this.flow.narrowed.get(keyOf(variable)));
+        const type = resolved(narrowed ?? variable.type);
         if (type.kind === 'function' || this.hasInvokeOperator(scope, type, row)) {
           localLevels.push({
-            functionValues: [{ functionValue: (caller) => this.readVariable(scope, caller, variable, row, 'invoke') }],
+            functionValues: [
+              {
+                functionValue: (caller) =>
+                  caller.isProbe
+                    ? { type, repr: reprOf(this.core, type), suspending: variable.suspendInvocable, eval: () => UNIT }
+                    : this.readVariable(scope, caller, variable, row, 'invoke'),
+              },
+            ],
           });
         }
       }
