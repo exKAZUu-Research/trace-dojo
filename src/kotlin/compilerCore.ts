@@ -645,7 +645,7 @@ export abstract class CompilerCore {
     const argumentsPart = ref.parts[consumed - 1];
     // A qualifier such as `Map` in `Map.Entry<K, V>` can leave out its own type arguments.
     const isQualifier = consumed < ref.parts.length;
-    let outer = cls.isInner ? cls.outer?.selfType : undefined;
+    let outer = cls.isInner && cls.outer ? this.implicitOuterType(scope, cls.outer, ref.row) : undefined;
     let args = this.resolveClassPartArguments(scope, cls, argumentsPart, outer, ref.row, isQualifier, allowsBareClass);
     for (const [index, part] of ref.parts.slice(consumed).entries()) {
       const nestedContract = commonContract?.nested.get(part.name);
@@ -669,6 +669,21 @@ export abstract class CompilerCore {
     this.checkNestedAccessible(scope, cls, ref.row, commonContract, true);
     const type: ClassType = { kind: 'class', cls, args, nullable: ref.nullable, outer, commonContract };
     return this.functionTypeOfClass(type) ?? this.typeInSource(type);
+  }
+
+  private implicitOuterType(scope: Scope, outer: ClassSymbol, row: number): ClassType {
+    for (let current: Scope | undefined = scope; current; current = current.parent) {
+      const cls = current.staticClass;
+      if (!cls) continue;
+      const match = asSuper(cls.selfType, outer);
+      if (match) return match;
+      if (!cls.isInner && !cls.isLocal) break;
+    }
+    const type = outer.selfType;
+    for (let enclosing: ClassType | undefined = type; enclosing; enclosing = enclosing.outer)
+      if (enclosing.args.length > 0)
+        this.error(row, `内部クラスの前に、型 ${enclosing.cls.name} の型引数を書いてください。`);
+    return type;
   }
 
   private functionTypeOfClass({ cls, args, nullable }: ClassType): KType | undefined {
