@@ -1,4 +1,4 @@
-import { DOTNET_MEMBERS, DOTNET_TYPES } from './library/dotnetNames';
+import { DOTNET_MEMBERS, DOTNET_NAMESPACE_NAMES, DOTNET_TYPES } from './library/dotnetNames';
 import { DOTNET_OVERLOADS } from './library/dotnetOverloads';
 
 /** What learners call the .NET features this grader rejects, by the namespace of their types. */
@@ -43,10 +43,10 @@ export function unavailableTypeOf(
 
 /** The namespaces of .NET's types and the namespaces around them, such as `System.Threading` and `System`. */
 const DOTNET_NAMESPACES = new Set(
-  DOTNET_TYPES.flatMap((fullName) => {
-    const parts = fullName.split('.').slice(0, -1);
-    return parts.map((_part, index) => parts.slice(0, index + 1).join('.'));
-  })
+  [
+    ...DOTNET_TYPES.map((fullName) => fullName.split('.').slice(0, -1)),
+    ...DOTNET_NAMESPACE_NAMES.map((name) => name.split('.')),
+  ].flatMap((parts) => parts.map((_part, index) => parts.slice(0, index + 1).join('.')))
 );
 
 /** Whether .NET has a namespace of a dotted name. */
