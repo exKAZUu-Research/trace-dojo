@@ -1290,7 +1290,11 @@ defineNatives({
   'System.Collections.Generic.CollectionExtensions.TryAdd': (call, _receiver, [dictionary, key, value]) => {
     if (dictionary === undefined) failNull('dictionary');
     const native = (dictionary as CsObject).native;
-    if (native instanceof HashState) return native.insert(key as Value, value as Value, false);
+    if (native instanceof HashState) {
+      // A Dictionary's ContainsKey, which .NET calls first, throws for a null key.
+      checkKey(key as Value);
+      return native.insert(key as Value, value as Value, false);
+    }
     const face = call.frame.runtime.library.typeNamed('System.Collections.Generic.IDictionary', 2);
     const member = (name: string): MethodSymbol =>
       face.methods.find((candidate) => candidate.name === name && candidate.parameters.length > 0) as MethodSymbol;
