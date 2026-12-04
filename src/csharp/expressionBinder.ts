@@ -2123,6 +2123,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     if (target.type.kind === 'error' || node.args.some((arg) => arg.modifier !== undefined)) return undefined;
     const peek = node.args.map((arg) => this.quietly(() => this.bindValue(arg.value, context)));
     if (!isDynamicType(target.type) && !peek.some((value) => value && isDynamicType(value.type))) return undefined;
+    if (!isDynamicType(target.type) && !this.takesDynamicIndices(target.type, node, context)) return undefined;
     const indices = node.args.map((arg) => this.bindValue(arg.value, context));
     const syntax: Expression = {
       ...node,
@@ -2130,6 +2131,22 @@ export abstract class ExpressionBinder extends LambdaBinder {
       args: node.args.map((arg, index) => ({ ...arg, value: this.lateOperand(index + 1, arg) })),
     };
     return this.late(syntax, [target, ...indices], context, { receiver: 0 });
+  }
+
+  /**
+   * Whether a statically typed receiver's indexers may take `dynamic` indices when the access runs, as Roslyn checks
+   * first: an array's access, and one no indexer can take (CS0021, CS1501), bind statically, as Roslyn's do.
+   */
+  private takesDynamicIndices(
+    type: Type,
+    node: Extract<Expression, { kind: 'elementAccess' }>,
+    context: BindContext
+  ): boolean {
+    if (type.kind === 'array') return false;
+    const indexers = this.lookupIndexers(type, context.fn.typeContext);
+    const args = this.quietly(() => this.bindArguments(node.args, context)) ?? [];
+    const candidates = indexers.map(({ property, owner }) => ({ method: this.indexerSignature(property), owner }));
+    return this.hasApplicable(candidates, args, undefined);
   }
 
   /** `d.X = v`, `d[i] += v`: an assignment to a member of a `dynamic` value, which binds when it runs. */
@@ -2357,11 +2374,17 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return bindAwaitPattern(this, node, operand, context);
   }
 
-  /**
-   * Reports an `await` in a query clause (CS1995), outside an async function (CS4032, CS4033, CS4034), in a `lock`
-   * (CS1996), a catch filter (CS7094), or an unsafe context (CS4004).
-   */
+  /** Reports an `await` where no await may be: those of checkAsyncContext, and an unsafe context (CS4004). */
   private checkAwaitContext(node: Extract<Expression, { kind: 'await' }>, fn: BindContext['fn']): void {
+    if (!node.isLowered) this.checkAsyncContext(node, fn);
+    this.reportUnsafeAwait(node);
+  }
+
+  /**
+   * Reports an await, of an expression, `await using`, or `await foreach`, in a query clause (CS1995), outside an async
+   * function (CS4032, CS4033, CS4034), in a `lock` (CS1996), or in a catch filter (CS7094).
+   */
+  protected checkAsyncContext(node: Position, fn: BindContext['fn']): void {
     if (fn.isQuery)
       this.error(
         node,
@@ -2390,7 +2413,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
     }
     if (fn.lockDepth > 0) this.error(node, 'CS1996', 'lock ステートメントの本体で待機することはできません');
     if (fn.filterDepth > 0) this.error(node, 'CS7094', 'catch 句のフィルター式を待機することはできません');
-    this.reportUnsafeAwait(node);
   }
 
   protected reportUnsafeAwait(node: Position & { awaitsUnsafely?: true }): void {

@@ -685,6 +685,7 @@ export abstract class StatementBinder extends PatternBinder {
     this.reportGotosAcrossUsing(statements.slice(0, index + 1), statements.slice(index + 1));
     const before = statements.slice(0, index).map((statement) => this.bindStatement(statement, context));
     const isAwait = declaration.using === 'await using';
+    if (isAwait) this.checkAsyncContext(declaration, context.fn);
     const resources = this.bindUsingResources(
       { kind: 'declaration', type: declaration.type, declarators: declaration.declarators },
       declaration,
@@ -737,6 +738,7 @@ export abstract class StatementBinder extends PatternBinder {
   private bindUsingStatement(statement: Extract<Statement, { kind: 'using' }>, context: BindContext): BoundStatement {
     const scope = new LocalScope(context.scope, context.fn);
     const inner: BindContext = { scope, fn: context.fn };
+    if (statement.isAwait) this.checkAsyncContext(statement, context.fn);
     const resources = this.bindUsingResources(statement.resource, statement, inner, statement.isAwait);
     const body = this.bindEmbedded(statement.body, inner);
     return {
@@ -942,6 +944,7 @@ export abstract class StatementBinder extends PatternBinder {
       }
       case 'foreach': {
         if (statement.isAwait) {
+          this.checkAsyncContext(statement, context.fn);
           this.reportUnsafeAwait(statement);
           return this.bindAwaitForeach(statement, context);
         }
@@ -1195,7 +1198,7 @@ export abstract class StatementBinder extends PatternBinder {
         body: block([
           {
             kind: 'while',
-            condition: { kind: 'await', operand: call(enumerator, 'MoveNextAsync'), ...position },
+            condition: { kind: 'await', operand: call(enumerator, 'MoveNextAsync'), isLowered: true, ...position },
             body: block([binding, statement.body]),
             ...position,
           },
@@ -1206,7 +1209,7 @@ export abstract class StatementBinder extends PatternBinder {
           ? block([
               {
                 kind: 'expression',
-                expression: { kind: 'await', operand: call(enumerator, 'DisposeAsync'), ...position },
+                expression: { kind: 'await', operand: call(enumerator, 'DisposeAsync'), isLowered: true, ...position },
                 ...position,
               },
             ])
@@ -1750,6 +1753,7 @@ export abstract class StatementBinder extends PatternBinder {
 
   /** Reports a call or property returning by `ref readonly` that a writable reference takes, telling whether it did. */
   private reportsReadonlyReference(bound: BoundExpression, operand: Position, use: 'local' | 'return'): boolean {
+    if (this.reportsReadonlyParameterReference(bound, operand, use)) return true;
     if (bound.kind === 'property' && bound.property.returnsByRef === 'readonly') {
       this.reportReadonlyRefProperty(bound.property, operand, use === 'return' ? 'CS8333' : 'CS8329');
       return true;
@@ -1765,6 +1769,42 @@ export abstract class StatementBinder extends PatternBinder {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Reports a writable reference to an `in` or `ref readonly` parameter (CS8329, CS8333) or, returned, to a member of
+   * its struct (CS8334), as Roslyn names a read-only variable; tells whether it did.
+   */
+  private reportsReadonlyParameterReference(
+    bound: BoundExpression,
+    operand: Position,
+    use: 'local' | 'return'
+  ): boolean {
+    let holder = bound;
+    while (holder.kind === 'field' && isValueType(holder.receiver.type)) holder = holder.receiver;
+    if (holder.kind !== 'local' || !holder.local.isParameter || holder.local.refKind !== 'in') return false;
+    const name = holder.local.name;
+    if (holder !== bound) {
+      // A member referred to by a ref local is CS8330, which the assignability check reports.
+      if (use !== 'return') return false;
+      this.error(
+        operand,
+        'CS8334',
+        `変数 '${name}' のメンバーは読み取り専用の変数であるため、書き込み可能な参照によって返すことはできません`
+      );
+    } else if (use === 'return')
+      this.error(
+        operand,
+        'CS8333',
+        `変数 '${name}' は読み取り専用の変数であるため、書き込み可能な参照によって返すことはできません`
+      );
+    else
+      this.error(
+        operand,
+        'CS8329',
+        `変数 '${name}' は、読み取り専用の変数であるため、ref 値または out 値として使用することはできません`
+      );
+    return true;
   }
 
   /** Reports a variable of another type than a ref local's or a method's, which a reference may not convert. */
@@ -2065,8 +2105,10 @@ export abstract class StatementBinder extends PatternBinder {
     if ((local.isScoped || local.refKind === 'out') && local.refKind !== undefined)
       this.refSafetyError(
         position,
-        'CS9075',
-        `現在のメソッドに範囲指定されているため、参照渡し '${local.name}' でパラメーターを返すことはできません`
+        isMember ? 'CS9076' : 'CS9075',
+        isMember
+          ? `現在のメソッドに範囲指定されているため、パラメーター '${local.name}' のメンバーを参照渡しで返すことはできません`
+          : `現在のメソッドに範囲指定されているため、参照渡し '${local.name}' でパラメーターを返すことはできません`
       );
     else if (isMember)
       this.refSafetyError(

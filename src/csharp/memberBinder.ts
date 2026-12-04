@@ -1960,7 +1960,7 @@ export abstract class MemberBinder extends CallBinder {
   }
 
   /** A method that stands for an indexer's parameters, which overload resolution compares. */
-  private indexerSignature(property: PropertySymbol): MethodSymbol {
+  protected indexerSignature(property: PropertySymbol): MethodSymbol {
     const accessor = (property.getter ?? property.setter) as MethodSymbol;
     if (accessor.kind === 'setter') {
       const signature = Object.create(accessor) as MethodSymbol;

@@ -286,7 +286,13 @@ export type Expression =
       isParenthesized?: true;
     } & Position)
   /** `await operand`; `awaitsUnsafely` marks one in an unsafe context, where no `await` may be (CS4004). */
-  | ({ kind: 'await'; operand: Expression; awaitsUnsafely?: true } & Position)
+  | ({
+      kind: 'await';
+      operand: Expression;
+      awaitsUnsafely?: true;
+      /** An await the compiler writes for `await foreach`, whose statement reports where it may not be. */
+      isLowered?: true;
+    } & Position)
   /** `^n`, an index from the end. */
   | ({ kind: 'fromEnd'; operand: Expression } & Position)
   /** `a..b`, a range whose omitted ends are the start and the end. */
