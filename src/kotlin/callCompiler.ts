@@ -2612,7 +2612,6 @@ function referenceBindingKey(mapping: number[][], args: ArgumentSyntax[]): strin
     .join('/');
 }
 
-/** The default and vararg parameters an attempt leaves unused, which make a candidate less specific. */
 function omittedDefaults(attempt: Attempt): number {
   const { params } = attempt.candidate.symbol;
   return attempt.mapping.filter((indexes, index) => indexes.length === 0 && params[index].hasDefault).length;
