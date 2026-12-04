@@ -152,7 +152,7 @@
     "@types/jsonwebtoken": "9.0.10",
     "@types/node": "26.6.6",
     "@types/picomatch": "4.0.3",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/react-syntax-highlighter": "15.5.13",
     "@types/seedrandom": "3.0.8",
@@ -170,7 +170,7 @@
     "refractor": "5.0.0",
     "semantic-release": "26.0.1",
     "typescript": "7.0.2",
-    "vitest": "5.1.1",
+    "vitest": "5.1.2",
     "wait-on": "9.5.1"
   },
   "resolutions": {
