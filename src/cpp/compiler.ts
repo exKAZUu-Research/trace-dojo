@@ -1219,10 +1219,6 @@ export class Compiler extends CoroutineCompiler {
     const typeNode = fieldOf(node, 'type');
     const declared = this.applyDeclarator(typeNode ? this.specifiedType(node, true) : VOID, declarator);
     const functionDeclarator = declared.function as Syntax;
-    // A member function template's trailing requires clause is read with its template head. The library's own
-    // (std::span's default constructor) are left unchecked: they reject only programs that do not compile.
-    if (!cls.isLibrarySource && functionDeclarator.children.some((child) => child.type === 'requires_clause'))
-      this.unsupported(functionDeclarator.row, 'テンプレートでないメンバ関数に付けた requires 節');
     const rawName = declared.name ?? '';
     const isDestructor = rawName.startsWith('~');
     const isConversion = declared.nameNode?.type === 'operator_cast';
@@ -1232,6 +1228,17 @@ export class Compiler extends CoroutineCompiler {
       return this.error(node.row, `デストラクタの名前は ~${cls.name} です。`);
     this.checkSpecialMemberReturnType(cls, rawName, node);
     const fn = this.functionInfo(rawName, declared.type, functionDeclarator, node, cls);
+    // A member function template's trailing requires clause is read with its template head. The library's own
+    // (std::span's default constructor) are left unchecked: they reject only programs that do not compile.
+    const constraint = functionDeclarator.children.find((child) => child.type === 'requires_clause');
+    if (constraint && !cls.isLibrarySource && !evaluateConstraint(this, constraint)) {
+      // A member whose constraint fails is no candidate for any call (C++20 [over.match.viable]p3).
+      const referenced = fn.params[0] && nonReference(fn.params[0].type);
+      const copiesOrMoves = referenced?.kind === 'class' && referenced.cls === cls;
+      if (isDestructor || rawName === 'operator=' || (isConstructor && copiesOrMoves))
+        return this.unsupported(node.row, '制約を満たさない requires 節が付いた特別なメンバ関数');
+      return fn;
+    }
     this.checkTrailingDefaults(fn.params);
     fn.access = access;
     fn.isConstructor = isConstructor;
