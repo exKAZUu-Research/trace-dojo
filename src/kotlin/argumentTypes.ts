@@ -1,5 +1,5 @@
 import type { Expression, ReferenceCall } from './ast';
-import { type Compiled, type Eval, isBareCallExpression } from './compilerBase';
+import { type Eval, isBareCallExpression } from './compilerBase';
 import { type Frame, MISSING } from './runtime';
 import type { FunctionSymbol } from './symbols';
 import {
@@ -46,7 +46,7 @@ export function firstAttempts<C, A>(levels: C[][], start: (candidate: C) => A | 
  */
 export function expectedArgumentType(
   attempts: ArgumentAttempt[],
-  compiledArgs: (Compiled | undefined)[],
+  compiledType: (index: number) => KType | undefined,
   index: number,
   argument: Expression,
   isOverloaded: boolean,
@@ -59,9 +59,9 @@ export function expectedArgumentType(
     .flatMap(
       (attempt) => attempt.mapping.find((indexes) => indexes.includes(index))?.filter((other) => other < index) ?? []
     )
-    .map((other) => compiledArgs[other])
+    .map(compiledType)
     .findLast((compiled) => compiled !== undefined);
-  return (sibling && branchHint(sibling.type, undefined, true)) ?? agreed;
+  return (sibling && branchHint(sibling, undefined, true)) ?? agreed;
 }
 
 export function siblingArguments(attempts: ArgumentAttempt[], index: number): number[] {

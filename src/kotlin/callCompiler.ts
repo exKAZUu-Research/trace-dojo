@@ -946,7 +946,7 @@ export abstract class CallCompiler extends CompilerCore {
         (annotationAttempt && this.mappedArgumentType(annotationAttempt, argument, index)) ??
         expectedArgumentType(
           viable,
-          compiledArgs,
+          (other) => this.siblingElementType(args[other], compiledArgs[other]?.type),
           index,
           argument.value,
           isOverloaded && viable.length > 1,
@@ -1092,11 +1092,12 @@ export abstract class CallCompiler extends CompilerCore {
     if (!containsBareCall(argument.value)) return undefined;
     const types = siblings.flatMap((index) => {
       const other = args[index];
-      if (other.isSpread || isLambdaArgument(other.value)) return [];
+      if (isLambdaArgument(other.value)) return [];
       const type =
         compiledArgs[index]?.type ??
         this.probeResultType(context, (probe) => this.compileExpression(scope, probe, other.value));
-      return type ? [type] : [];
+      const element = this.siblingElementType(other, type);
+      return element ? [element] : [];
     });
     const witness = siblingResultType(types, undefined);
     if (!witness || isBareCallExpression(argument.value)) return witness;
@@ -1105,6 +1106,10 @@ export abstract class CallCompiler extends CompilerCore {
       return this.compileExpression(scope, probe, argument.value);
     });
     return shape && hasOpenVariables(shape) ? fillOpenTypeArguments(shape, witness) : undefined;
+  }
+
+  private siblingElementType(argument: ArgumentSyntax, type: KType | undefined): KType | undefined {
+    return type && argument.isSpread ? this.arrayElementType(resolved(type)) : type;
   }
 
   private constrainFromLambdaParameters(scope: Scope, attempt: Attempt, args: ArgumentSyntax[]): void {
