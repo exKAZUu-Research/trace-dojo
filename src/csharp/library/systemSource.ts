@@ -1469,9 +1469,17 @@ ${longDelegateDeclarations()}
     public static ValueTuple<T1, T2, T3, T4, T5, T6, T7> Create<T1, T2, T3, T4, T5, T6, T7>(T1 item1, T2 item2, T3 item3, T4 item4, T5 item5, T6 item6, T7 item7);
   }
 ${tupleClassDeclarations()}
-  public abstract class Array : ICloneable, System.Collections.ICollection {
+  public abstract class Array : ICloneable, System.Collections.IList {
     public int Length { get; }
     int System.Collections.ICollection.Count { get; }
+    object? System.Collections.IList.this[int index] { get; set; }
+    int System.Collections.IList.Add(object? value);
+    void System.Collections.IList.Clear();
+    bool System.Collections.IList.Contains(object? value);
+    int System.Collections.IList.IndexOf(object? value);
+    void System.Collections.IList.Insert(int index, object? value);
+    void System.Collections.IList.Remove(object? value);
+    void System.Collections.IList.RemoveAt(int index);
     public long LongLength { get; }
     public int Rank { get; }
     public bool IsFixedSize { get; }

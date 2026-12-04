@@ -49,3 +49,4 @@ import './nativesSorted';
 import './nativesPriorityQueue';
 import './nativesCapacity';
 import './nativesSpan';
+import './nativesNonGenericViews';

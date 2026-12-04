@@ -45,6 +45,13 @@ export function defineNatives(natives: Record<string, NativeMethod>): void {
   }
 }
 
+/** The native registered under a key, which a native of another member runs as its own part. */
+export function definedNative(key: string): NativeMethod {
+  const native = registry.get(key);
+  if (!native) throw new Error(`No native is registered as ${key}`);
+  return native;
+}
+
 /**
  * Registers natives that take their `string` arguments and receiver with their identity and whose results keep it:
  * an argument returned is the same object, and a new plain string is an interned one.

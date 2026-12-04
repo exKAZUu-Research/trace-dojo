@@ -37,7 +37,15 @@ namespace System.Collections.Specialized {
 }
 
 namespace System.Collections.ObjectModel {
-  public class Collection<T> : IList<T>, IReadOnlyList<T> {
+  public class Collection<T> : IList<T>, IReadOnlyList<T>, System.Collections.IList {
+    object? System.Collections.IList.this[int index] { get; set; }
+    bool System.Collections.IList.IsFixedSize { get; }
+    bool System.Collections.IList.IsReadOnly { get; }
+    int System.Collections.IList.Add(object? value);
+    bool System.Collections.IList.Contains(object? value);
+    int System.Collections.IList.IndexOf(object? value);
+    void System.Collections.IList.Insert(int index, object? value);
+    void System.Collections.IList.Remove(object? value);
     public Collection();
     public Collection(IList<T> list);
     public int Count { get; }
