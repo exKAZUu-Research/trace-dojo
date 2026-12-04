@@ -198,11 +198,11 @@ export class Compiler extends AttributeBinder {
       // Roslyn reports a missing or misdeclared entry point before the errors of method bodies.
       entry = program ? program.entry : this.findMain(declared);
       for (const type of declared) this.bindTypeMembers(type);
-      this.rejectOversizedStructs(declared);
       if (program) {
         this.bindTopLevel(program, unit);
         isTopLevel = true;
       }
+      this.rejectOversizedStructs(declared);
       this.checkTypeArguments();
       this.checkAtomicAnnotations();
       // Binding the members adds the fields that capture primary constructors' parameters, which shift the slots of
@@ -1148,26 +1148,40 @@ export class Compiler extends AttributeBinder {
 
   /**
    * Rejects a struct whose layout, its nested structs' and fixed-size buffers' included, holds more slots than a struct
-   * may, which could never be made; a generic struct's layout is known only with its type arguments, when it is made.
+   * may, which could never be made: a declared struct, where a generic one counts its own members, which every
+   * construction of it holds at least, and each construction the program writes, with its type arguments.
    */
   private rejectOversizedStructs(declared: DeclaredType[]): void {
-    const counts = new Map<TypeSymbol, number>();
-    const slotsOf = (symbol: TypeSymbol): number => {
-      if (symbol.kind !== 'struct' || symbol.special !== undefined) return 0;
-      const known = counts.get(symbol);
-      if (known !== undefined) return known;
-      counts.set(symbol, 0);
-      let count = symbol.instanceFieldCount;
-      for (const field of symbol.fields)
-        if (!field.isStatic && !field.isConst && !field.byRef && field.type.kind === 'named')
-          count += slotsOf(field.type.symbol);
-      counts.set(symbol, count);
-      return count;
-    };
     for (const { symbol } of declared)
-      if (symbol.allTypeParameters.length === 0 && slotsOf(symbol) > MAX_STRUCT_SLOTS)
-        this.unsupported(symbol.row, `値の数が ${MAX_STRUCT_SLOTS} を超える構造体`);
+      if (this.structSlots(symbol.declaredType) > MAX_STRUCT_SLOTS) this.rejectOversized(symbol.row);
+    for (const { symbol, args, row } of this.constraintChecks)
+      if (this.structSlots(namedType(symbol, args)) > MAX_STRUCT_SLOTS) this.rejectOversized(row);
   }
+
+  private rejectOversized(row: number): never {
+    this.unsupported(row, `値の数が ${MAX_STRUCT_SLOTS} を超える構造体`);
+  }
+
+  /** The slots of a struct type's layout, as the evaluator counts them to make its default, up to past the limit. */
+  private structSlots(type: Type): number {
+    if (type.kind !== 'named' || type.symbol.kind !== 'struct' || type.symbol.special !== undefined) return 0;
+    const key = typeKey(type);
+    const known = this.structSlotCounts.get(key);
+    if (known !== undefined) return known;
+    this.structSlotCounts.set(key, 0);
+    const substitution = substitutionOf(type);
+    let count = type.symbol.instanceFieldCount;
+    for (const field of type.symbol.fields) {
+      if (!field.isStatic && !field.isConst && !field.byRef)
+        count += this.structSlots(substitute(field.type, substitution));
+      // Counting stops past the limit, which also ends a construction that nests ever larger ones.
+      if (count > MAX_STRUCT_SLOTS) break;
+    }
+    this.structSlotCounts.set(key, count);
+    return count;
+  }
+
+  private readonly structSlotCounts = new Map<string, number>();
 
   /** Gives a fixed-size buffer's struct its elements, as many as its length, a constant above zero, says. */
   private sizeFixedBuffer(field: FieldSymbol, buffer: NonNullable<FieldSymbol['fixedBuffer']>): void {
