@@ -637,7 +637,13 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   private namingClass(node: Syntax, owner: ClassInfo): ClassInfo {
     const scope = node.type === 'qualified_identifier' ? fieldOf(node, 'scope') : undefined;
-    if (!scope) return this.accessingClass ?? owner;
+    if (!scope) {
+      // An unqualified name is named in the class whose scope finds it, which for a nested class may be one it is
+      // nested in (C++20 [class.access.base]p5).
+      for (let cls = this.accessingClass; cls; cls = cls.outer)
+        if (cls === owner || cls.isDerivedFrom(owner)) return cls;
+      return this.accessingClass ?? owner;
+    }
     const resolved = this.resolveScope(scope);
     let naming = resolved.kind === 'class' ? resolved.cls : undefined;
     // `Outer::Inner::member` names the member in `Inner`, a member type of `Outer`.
