@@ -507,7 +507,6 @@ type KeyLess = ValueComparison<boolean>;
 const keyWithoutOrder = (keyType: Type): string =>
   `${typeName(keyType)} の値は < で比べられないので、キーにできません。`;
 
-/** A container's comparator: `std::less<K>` (the default), `std::greater<K>`, or a class the program wrote. */
 export function comparatorLess(
   compiler: ExpressionCompiler,
   keyType: Type,
@@ -636,7 +635,6 @@ export function orderedClass(
   const make = (): OrderedValue => new OrderedValue(entryType);
   // libc++ searches a tree of unique keys with both comparisons at each node, stopping at an equal key, and a tree of
   // equal keys with one, which a program's comparator can observe.
-  /** The positions of the entries with the key. */
   const range = (frame: Frame, self: OrderedValue, key: Value): [number, number] => {
     if (isMulti) return [bound(frame, self, key, false), bound(frame, self, key, true)];
     const [at, found] = findEqual(frame, self, key);

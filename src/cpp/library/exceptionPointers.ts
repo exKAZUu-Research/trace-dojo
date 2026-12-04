@@ -6,7 +6,6 @@ import type { Ptr } from '../values';
 import { NULL_PTR } from '../values';
 import { native } from './support';
 
-/** The natives of `std::exception_ptr`, which count the references to the exception objects it shares. */
 export function exceptionPointerFunctions(): Map<string, FunctionInfo[]> {
   const voidPointer = pointerTo(VOID);
   return new Map([

@@ -15,22 +15,18 @@ import { fieldOf, type Syntax } from './syntax';
 import { functionDeclarator, parameterListSpecificity } from './templateCompiler';
 import { classType, type Type, typeName } from './types';
 
-/** A deduction guide the program declares (`template <class T> Box(T) -> Box<T>;`). */
 export interface DeductionGuide {
   readonly parameters: TemplateParameter[];
-  /** The guide's declaration, whose declarator lists its parameters and gives its result after `->`. */
   readonly node: Syntax;
   readonly enclosing: Scope[];
 }
 
-/** A function a class template argument deduction considers, with its template parameters and parameter list. */
 interface Candidate {
   readonly parameters: TemplateParameter[];
   readonly declarations: readonly Syntax[];
   /** The template whose instance the candidate's parameter types are written in, with the candidate's parameters. */
   readonly template?: ProgramTemplate;
   readonly isGuide?: boolean;
-  /** The class its deduced bindings make, or undefined when they make none. */
   readonly result: (bindings: Deduction) => Type | undefined;
 }
 
@@ -85,7 +81,6 @@ export function deduceProgramClass(
   );
 }
 
-/** A candidate that deduces, with the types its parameters take in the deduced instance, when they are known. */
 interface Viable {
   readonly type: Type;
   readonly candidate: Candidate;
@@ -123,7 +118,6 @@ function compareViable(compiler: Compiler, args: readonly Expr[], a: Viable, b: 
   return 0;
 }
 
-/** The types of a candidate's parameters in the instance its deduction makes, or undefined when they cannot be told. */
 function parameterTypes(compiler: Compiler, candidate: Candidate, deduction: Deduction): Type[] | undefined {
   const { template } = candidate;
   if (!template) return undefined;

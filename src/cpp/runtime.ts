@@ -64,7 +64,6 @@ export class Frame implements TracedFrame {
   private operandAccesses?: OperandAccesses;
   /** The slot of the local variable that a `return` returned without copying (the named return value). */
   nrvoSlot: number | undefined;
-  /** The arguments a call passed to the `...` of a C variadic function, with their types after promotion. */
   variadicArguments?: readonly unknown[];
   gotoLabel = '';
 
@@ -204,18 +203,13 @@ export class Runtime implements TracedRuntime<Frame> {
   readonly removedTurtles = new Set<TurtleState>();
   deleteDepth = 0;
   readonly frames: Frame[] = [];
-  /** The frames of {@link frames} that run the program's own functions, which the call-depth limit counts. */
   private programDepth = 0;
   /** The coroutines whose frames are live, by the storage of their promises, which their handles' addresses point to. */
   readonly coroutines = new Map<Store, Coroutine>();
   readonly destroyedCoroutines = new WeakSet<Store>();
-  /** The exceptions `std::exception_ptr`s share, by the storage of their objects. */
   readonly sharedExceptions = new Map<object, CppException>();
-  /** Whether the run evaluates a constant expression while compiling, where only constexpr functions may run. */
   isConstantEvaluation = false;
-  /** How many constexpr functions and constexpr objects of the program the constant evaluation used. */
   constantUses = 0;
-  /** The arguments of the library functions running now, the innermost last, which their callables come from. */
   readonly nativeArguments: unknown[][] = [];
   readonly budget = new ExecutionBudget();
   private readonly programIO: ProgramIO;
@@ -227,18 +221,15 @@ export class Runtime implements TracedRuntime<Frame> {
   private readonly writers: Record<'stdout' | 'stderr', ByteStream>;
   /** The functions `at_quick_exit` registered, which `quick_exit` calls, the last registered first. */
   readonly quickExitHandlers: FunctionRef[] = [];
-  /** The function `std::set_terminate` installed, with a call of it, which `terminate` makes. */
   terminateHandler: { ref: FunctionRef; call: (frame: Frame) => void } | undefined;
   private isTerminating = false;
   private generatorState = 1;
 
-  /** The program's input, output and files, which a constant evaluation has none of. */
   get io(): ProgramIO {
     this.refuseInConstantEvaluation();
     return this.programIO;
   }
 
-  /** The state of `rand`, which a constant evaluation has none of. */
   get randomState(): number {
     this.refuseInConstantEvaluation();
     return this.generatorState;
@@ -252,7 +243,6 @@ export class Runtime implements TracedRuntime<Frame> {
   refuseInConstantEvaluation(): void {
     if (this.isConstantEvaluation) throw new CppRuntimeError('custom', '定数式の中では入出力や乱数は使えません。');
   }
-  /** The streams `fopen` opened that `fclose` has not closed, which `fflush(NULL)` flushes. */
   readonly openCFiles = new Set<StreamValue>();
   /** The objects with static storage duration that have destructors, in the order their construction completed. */
   readonly staticObjects: { box: Box; destroy: (frame: Frame, value: Value) => void }[] = [];

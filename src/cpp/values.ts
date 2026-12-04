@@ -41,7 +41,6 @@ export type Value =
   | typeof UNINIT
   | undefined;
 
-/** The value of an element of a union member that took over from another member and has not been written since. */
 const REINTERPRETED_BYTES = new PartialScalar(0n, 0);
 
 export function isIndeterminate(value: Value): boolean {
@@ -295,7 +294,6 @@ export class CObject extends Store {
     return this.values.length;
   }
 
-  /** The object that holds this object as a secondary base in a member, which virtual calls and downcasts reach. */
   get secondaryOwner(): CObject | undefined {
     const location = this.completeLocation;
     const store = location?.store;
@@ -775,7 +773,6 @@ export class FunctionRef {
 const functionSerials = new WeakMap<FunctionInfo, number>();
 let nextFunctionSerial = 0;
 
-/** A number telling apart functions defined on one row. */
 function functionSerial(fn: FunctionInfo): number {
   let serial = functionSerials.get(fn);
   if (serial === undefined) {
@@ -785,7 +782,6 @@ function functionSerial(fn: FunctionInfo): number {
   return serial;
 }
 
-/** The value a bit-field holds after storing a value of its type: the value's low bits, signed for a signed type. */
 function fitBitField(value: Value, type: Type, width: number): Value {
   if (type.kind !== 'int' || (typeof value !== 'number' && typeof value !== 'bigint')) return value;
   // An enumeration without a fixed type keeps a sign bit only when it has a negative enumerator, as clang does.
@@ -798,7 +794,6 @@ function fitBitField(value: Value, type: Type, width: number): Value {
   return typeof value === 'bigint' ? fitted : Number(fitted);
 }
 
-/** A pointer to a member of a class: a data member, a member function, or neither when it is null. */
 export class MemberPointer {
   constructor(
     readonly field?: FieldInfo,
@@ -822,7 +817,6 @@ export function isFirstBase(cls: ClassInfo, base: ClassInfo): boolean {
   return false;
 }
 
-/** The secondary or virtual base of a class or of its first bases through which the class derives from `base`. */
 function secondaryBaseReaching(cls: ClassInfo, base: ClassInfo): SecondaryBase | undefined {
   // A virtual base reached through any path is the complete object's one subobject.
   for (const virtual of cls.virtualBases) {
@@ -850,7 +844,6 @@ export function outermostObject(object: CObject): CObject {
   return owner;
 }
 
-/** The complete object an object is a subobject of, through the members that hold its secondary bases. */
 function completeObject(object: CObject): CObject {
   let owner = object;
   for (let next = owner.secondaryOwner; next; next = owner.secondaryOwner) owner = next;

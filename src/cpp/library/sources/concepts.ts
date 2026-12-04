@@ -3,9 +3,8 @@ import { INVOKE } from './invoke';
 import { TYPE_TRAITS } from './typeTraits';
 
 /**
- * The concepts of `<concepts>` that the ones the compiler evaluates (`std::same_as`, `std::convertible_to`, ...) and
- * the type traits express. `std::assignable_from` checks the common type where the standard checks the common
- * reference, which agrees for every type with a common type.
+ * `std::assignable_from` checks the common type where the standard checks the common reference, which agrees for every
+ * type with a common type.
  */
 export const CONCEPTS: LibrarySource = {
   names: [

@@ -354,7 +354,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return constantExpr(INT, value, node.row);
   }
 
-  /** `L'a'`, `u'a'`, `U'a'`, and `u8'a'`: a character of a character type, which must fit one code unit of it. */
   private wideCharLiteral(node: Syntax, prefix: LiteralPrefix): Expr {
     const units = literalCodeUnits(node.children, prefix);
     const { character } = LITERAL_TYPES[prefix];
@@ -363,7 +362,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return constantExpr(LITERAL_TYPES[prefix], units[0], node.row);
   }
 
-  /** A string literal with a prefix: an array of the code units of its character type, with a null one at the end. */
   private wideStringLiteral(node: Syntax, parts: readonly Syntax[], prefix: LiteralPrefix): Expr {
     const units: number[] = [];
     for (const part of parts) {
@@ -440,10 +438,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /**
-   * A user-defined literal (C++20 [lex.ext]): `10_km` calls `operator""_km`, and the library's `"abc"s` makes a
-   * `std::string`.
-   */
   private userDefinedLiteral(node: Syntax): Expr {
     const suffix = (node.children.find((child) => child.type === 'literal_suffix') as Syntax).text;
     const literal = node.children.find((child) => child.type !== 'literal_suffix') as Syntax;
@@ -457,7 +451,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.callWith(callee, args, row);
   }
 
-  /** The arguments a literal operator gets for a literal: its value, or a string literal's pointer and length. */
   private literalOperatorArguments(literal: Syntax, name: string, candidates: FunctionInfo[]): Expr[] {
     if (literal.type === 'number_literal') return this.numberLiteralOperatorArguments(literal, name, candidates);
     const value = this.compileExpression(literal);
@@ -466,7 +459,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return [this.rvalue(value), constantExpr(SIZE_T, BigInt(length - 1), literal.row)];
   }
 
-  /** A numeric literal's value for the operator that takes its kind of number, or else its characters. */
   private numberLiteralOperatorArguments(literal: Syntax, name: string, candidates: FunctionInfo[]): Expr[] {
     const value = this.compileExpression(literal);
     const takesRaw = candidates.some(
@@ -527,7 +519,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
   }
 
-  /** The pointer and length of a string literal without an encoding prefix, which `"abc"s` and `"abc"sv` take. */
   private narrowStringArguments(suffix: string, literal: Syntax, row: number): Expr[] {
     const value = this.compileExpression(literal);
     const { of, length = 1 } = value.type as Extract<Type, { kind: 'array' }>;
@@ -644,7 +635,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
   }
 
-  /** The class a qualified name names its member in: the innermost class of its nested-name-specifier. */
   private namingClass(node: Syntax, owner: ClassInfo): ClassInfo {
     const scope = node.type === 'qualified_identifier' ? fieldOf(node, 'scope') : undefined;
     if (!scope) return this.accessingClass ?? owner;
@@ -732,7 +722,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** The subobject of a class that an object of a class derived from it holds, through its secondary bases. */
   private subobject(object: Expr, owner: ClassInfo, row: number): Expr {
     let current = object;
     for (;;) {
@@ -856,7 +845,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return expr.functions ? { ...expr, functions: { ...expr.functions, isQualified: true } } : expr;
   }
 
-  /** The member functions `name` that lookup in an object's class finds in it or any of its bases, as `member` does. */
   memberFunctions(object: Expr, name: string, row: number): FunctionCandidates | undefined {
     if (object.type.kind !== 'class' || !hasMemberNamed(object.type.cls, name)) return undefined;
     return this.member(object, name, row).functions;
@@ -949,14 +937,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.missingMember(cls, name, row, true);
   }
 
-  /** A member of a library class's base after its first, as `std::istream`'s members of `std::stringstream`. */
   private libraryBaseMember(object: Expr, cls: ClassInfo, name: string, row: number): Expr | undefined {
     for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base)
       for (const base of owner.library?.additionalPublicBases ?? [])
         if (hasMemberNamed(base, name)) return this.member(object, name, row, base);
   }
 
-  /** A member that a secondary base of the class (or of its bases) declares, through the base's subobject. */
   private secondaryMember(
     object: Expr,
     cls: ClassInfo,
@@ -1816,10 +1802,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return { type, isLvalue: false, row, run: () => value };
   }
 
-  /**
-   * `object.*member` and `pointer->*member`: the member of an object that a pointer to a member designates, an lvalue
-   * for a data member, or a member function to call (C++20 [expr.mptr.oper]).
-   */
   private memberAccessThroughPointer(operator: '.*' | '->*', left: Expr, right: Expr, row: number): Expr {
     const memberType = right.type;
     if (memberType.kind !== 'memberPointer')
@@ -2252,7 +2234,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.commaWithOverloads(left, right, node.row);
   }
 
-  /** `a, b`, calling a declared `operator,` when an operand's class or enumeration has one (C++20 [over.match.oper]). */
   private commaWithOverloads(left: Expr, right: Expr, row: number): Expr {
     return overloadedOperator(this, ',', [left, right], row)?.expr ?? this.comma(left, right);
   }
@@ -2635,10 +2616,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return { ...pointer, type };
   }
 
-  /**
-   * `dynamic_cast<T>(e)`, which checks the dynamic type of a polymorphic object: a pointer cast gives a null pointer
-   * when the object is no `T`, and a reference cast throws `std::bad_cast`.
-   */
   private dynamicCast(value: Expr, type: Type, row: number): Expr {
     const isReference = type.kind === 'reference';
     const target = isReference ? type.to : type.kind === 'pointer' ? type.to : undefined;
@@ -2689,10 +2666,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /**
-   * A fold expression (C++20 [expr.prim.fold]): `(xs + ...)` and `(0 + ... + xs)` fold from the right or the left,
-   * applying the operator to the pack's elements in order.
-   */
   private foldExpression(node: Syntax): Expr {
     const operator = (fieldOf(node, 'operator') as Syntax).type;
     const left = fieldOf(node, 'left') as Syntax;
@@ -2836,7 +2809,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return expr.isLvalue ? referenceTo(expr.type) : expr.type;
   }
 
-  /** `offsetof(T, member)`, the offset in bytes of a member in the objects of a standard-layout class. */
   private offsetOf(node: Syntax): Expr {
     const type = this.typeDescriptor(fieldOf(node, 'type') as Syntax);
     const member = fieldOf(node, 'member') as Syntax;
@@ -2911,7 +2883,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   // Calls -------------------------------------------------------------------------------------------------------------
 
-  /** `va_start(ap, last)`, `va_end(ap)`, and `va_copy(dst, src)` of `<cstdarg>`, which work on a `va_list`. */
   private variadicMacro(name: string, argNodes: readonly Syntax[], row: number): Expr {
     const args = argNodes.map((arg) => this.compileExpression(arg));
     const [list, other] = args;
@@ -2951,10 +2922,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /**
-   * `typeid(T)` or `typeid(e)`: the `std::type_info` of a type, or of the dynamic type of a polymorphic object, which
-   * compares equal only to the `std::type_info` of the same type (C++20 [expr.typeid]).
-   */
   private typeidExpression(node: Syntax): Expr {
     const { row } = node;
     const typeInfo = this.findStdName('type_info');
@@ -2997,7 +2964,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** A type-trait builtin (`__is_class(T)`), a constant that tells whether its types have a property. */
   private typeTrait(name: string, argNodes: readonly Syntax[], row: number): Expr {
     const typeOf = (node: Syntax): Type =>
       this.expressionAsType(node) ?? this.error(row, `${name} の引数には型を書いてください（${node.text}）。`);
@@ -3007,7 +2973,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return constantExpr(BOOL, Number(TYPE_TRAITS[name](this as never, types, row)), row);
   }
 
-  /** The expression or initializer that direct-initializes an object of a type from arguments (`T(args...)`). */
   directInitialization(type: Type, args: Expr[], row: number): Expr | Initializer {
     if (type.kind === 'class') return this.constructObject(type.cls, args, row, false);
     if (args.length === 0) return this.valueInitialized(type, row);
@@ -3087,10 +3052,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
   }
 
-  /**
-   * `std::move(x)`, `std::forward<T>(x)`, and `std::as_const(x)` of `<utility>`, which only change the value category
-   * or the constness of their argument (C++20 [utility]).
-   */
   private utilityCast(functionNode: Syntax, argNodes: readonly Syntax[], row: number): Expr | undefined {
     const qualified = functionNode.type === 'qualified_identifier' && fieldOf(functionNode, 'scope')?.text === 'std';
     const named = qualified ? (fieldOf(functionNode, 'name') as Syntax) : functionNode;
@@ -3207,7 +3168,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.callExpr(resolved, args, object, row, candidates.isQualified === true);
   }
 
-  /** `(object.*member)(args)`, which calls the member function the pointer designates, its final overrider. */
   private callThroughMemberPointer(bound: NonNullable<Expr['boundMember']>, args: Expr[], row: number): Expr {
     const memberType = bound.member.type as Extract<Type, { kind: 'memberPointer' }>;
     const type = memberType.to as Extract<Type, { kind: 'function' }>;
@@ -3306,14 +3266,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.withLibraryAccess(() => this.callExpr(resolved, args, undefined, row));
   }
 
-  /** A concept-id used as an expression (`std::integral<int>`), which is a constant of type `bool`. */
   protected abstract conceptId(node: Syntax): Expr | undefined;
   abstract isInitializerList(cls: ClassInfo): boolean;
   protected abstract instantiateVariableTemplate(info: ClassTemplateInfo, written: Type[], row: number): Entity;
 
   abstract lambdaExpression(node: Syntax): Expr;
 
-  /** The non-member operator functions an operator expression may call, as unqualified lookup finds them. */
   nonMemberOperators(name: string, operands: Expr[]): FunctionInfo[] {
     const entity = this.findNonMemberName(name);
     const found = entity?.kind === 'functions' ? entity.functions.filter((fn) => !fn.owner && !fn.native) : [];
@@ -3379,7 +3337,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** A node that stands for an expression already compiled, in code the interpreter writes. */
   protected compiledSyntax(expr: Expr): Syntax {
     const text = `\0compiled ${this.compiledExpressions.size}`;
     this.compiledExpressions.set(text, expr);
@@ -3632,7 +3589,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return pointer;
   }
 
-  /** `new (p) T(...)`, which makes an object of `T` where `p` points, as the object of `T` that was there. */
   private placementNew(pointer: Expr, type: Type, initialize: Initializer, row: number): Expr {
     const pointee = (pointer.type as Extract<Type, { kind: 'pointer' }>).to;
     if (pointee.kind !== 'void' && !sameType(unqualified(pointee), type, false))
@@ -3736,7 +3692,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   /** `std::hash<T>` for a type, which the program may specialize. */
   abstract stdHash(type: Type): Type;
   abstract instantiateClassTemplate(info: ClassTemplateInfo, written: Type[], row: number): Type;
-  /** Whether the code being compiled is the library's C++ source, in `std`. */
   abstract readonly isLibraryCode: boolean;
 
   abstract defaultInitializer(type: Type, row: number): Initializer;
@@ -4005,7 +3960,6 @@ function bitFieldPromotionOf(type: Type, width: number): Extract<Type, { kind: '
   return undefined;
 }
 
-/** A bit-field's value after the promotion its width allows, or another value as it is. */
 function promoteBitField(expr: Expr): Expr {
   const promotion = expr.bitFieldPromotion;
   if (!promotion || expr.isLvalue) return expr;
@@ -4049,7 +4003,6 @@ function typeInfoObject(frame: Frame, cls: ClassInfo, type: Type): Ptr {
   return location;
 }
 
-/** The macros of `<cstdarg>` that the compiler gives the meaning of. */
 const VARIADIC_MACROS = new Set(['va_start', 'va_end', 'va_copy']);
 
 function stringKind(type: Type): 'string' | 'view' | 'cString' | undefined {
@@ -4080,7 +4033,6 @@ function readingLessThan(node: Syntax, name: Syntax): Syntax | undefined {
   return reread?.type === 'comma_expression' ? undefined : reread;
 }
 
-/** Whether a class from `cls` down its first bases to `owner` has a using-declaration of `name`. */
 function declaresUsing(cls: ClassInfo, owner: ClassInfo, name: string): boolean {
   for (let current: ClassInfo | undefined = cls; current; current = current.base) {
     if (current.usingAccess.has(name)) return true;

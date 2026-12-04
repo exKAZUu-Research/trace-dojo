@@ -79,7 +79,6 @@ export type LibraryTemplate =
       name: string;
       takesArrayBound?: false;
       instantiate: (args: Type[], row: number) => Type;
-      /** The class template or alias template the program declares, when the template is the program's. */
       program?: ClassTemplateInfo | ConceptInfo;
     }
   | { name: string; takesArrayBound: true; instantiate: (element: Type, bound: number) => Type; program?: undefined };
@@ -175,7 +174,6 @@ export class Library {
   private readonly globalNames = new Map<string, Entity>();
   private readonly headers = new Set<string>();
   private readonly incomplete = new Map<ClassInfo, string>();
-  /** `FILE`, which `stdin`, `stdout`, `stderr` and the files `fopen` opens point to. */
   readonly fileClass: ClassInfo;
   private readonly files = new Map<'stdin' | 'stdout' | 'stderr', Box>();
   private readonly removeFile = native('remove', [CONST_CHAR_PTR], INT, ([path], { frame }) => {
@@ -223,7 +221,6 @@ export class Library {
     stream.state |= IO_STATE.badbit;
   }
 
-  /** The stream whose state holds a `FILE*`'s indicators: standard input or a file `fopen` opened. */
   fileStream(pointer: Ptr, frame: Frame): StreamValue | undefined {
     if (pointer.isNull) throw new CppRuntimeError('nullAccess');
     if (pointer.store === this.files.get('stdin')) return frame.runtime.standardInput();
@@ -313,7 +310,6 @@ export class Library {
     return isMap && allSame ? pairArguments(first) : undefined;
   }
 
-  /** Whether the included headers declare `std::name`. */
   declaresStd(name: string): boolean {
     return this.isCompilingLibrary || isVisible(name, this.headers, 'std');
   }
@@ -385,7 +381,6 @@ export class Library {
     });
   }
 
-  /** The C library's function that a declaration declares, with the same name and parameters, whatever the headers. */
   cLibraryFunction(declaration: FunctionInfo): FunctionInfo | undefined {
     const entity = this.globalNames.get(declaration.name);
     if (entity?.kind !== 'functions') return undefined;
@@ -680,7 +675,6 @@ const MANIPULATORS: Record<string, (stream: StreamValue, frame: Frame) => void> 
   noskipws: (stream) => (stream.flags &= ~FLAGS.skipws),
 };
 
-/** The library's class templates whose deduction guides take the elements of an initializer list. */
 const DEDUCIBLE_CONTAINERS = new Set([
   'vector',
   'deque',
@@ -697,7 +691,6 @@ const DEDUCIBLE_CONTAINERS = new Set([
 ]);
 const MAP_CONTAINERS = new Set(['map', 'multimap', 'unordered_map', 'unordered_multimap']);
 
-/** The key and mapped types of a map whose elements are `pair`s of a type. */
 function pairArguments(type: Type): Type[] | undefined {
   const pair = type.kind === 'class' && type.cls.library?.kind === 'pair' ? type.cls.library.args : undefined;
   return pair && [unqualified(pair[0]), pair[1]];
@@ -714,17 +707,12 @@ function callHandler(frame: Frame, handler: unknown, row: number): void {
   if (fn) invoke(frame, fn, [], undefined, row);
 }
 
-/** The prefix of the names of `std` the interpreter declares for the library's C++ source. */
 const INTERNAL_PREFIX = '__builtin_';
 
 function abort(): never {
   throw new ProgramAbort('std::abort でプログラムが止まりました。');
 }
 
-/**
- * The functions of `<cstdlib>` and `<exception>` that end the program besides `exit`: `abort`, `terminate` with its
- * handler, `quick_exit` and `_Exit`, and the functions they and `exit` call (`atexit`, `at_quick_exit`).
- */
 function programEndings(): [string, FunctionInfo[]][] {
   return [
     ['abort', [native('abort', [], VOID, abort)]],

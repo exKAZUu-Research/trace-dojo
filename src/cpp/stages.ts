@@ -103,7 +103,6 @@ function checkInclude(node: Syntax): void {
   if (problem) unsupported(node.row, problem);
 }
 
-/** A directive the preprocessor leaves, which is none the language has. */
 function checkDirective(node: Syntax): void {
   const directive = fieldOf(node, 'directive')?.text ?? '';
   compileError(node.row, `プリプロセッサの指令 ${directive} はありません。`);

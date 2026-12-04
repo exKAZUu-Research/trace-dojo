@@ -14,13 +14,10 @@ export interface Suspension {
   isFinal: boolean;
 }
 
-/** The run of a statement of a coroutine, which yields where the coroutine suspends. */
 export type Resumption = Generator<Suspension, Completion, void>;
 
-/** A statement of a coroutine, which may suspend the coroutine before it completes. */
 export type Resumable = (frame: Frame) => Resumption;
 
-/** The state of a coroutine: its frame, which outlives the calls that resume it, and where its body is suspended. */
 export class Coroutine {
   private readonly body: Resumption;
   private isRunning = false;
@@ -41,7 +38,6 @@ export class Coroutine {
     frame.runtime.coroutines.set(promise, this);
   }
 
-  /** Runs the body from its start, in the frame of the call that made the coroutine, until it first suspends. */
   start(): void {
     try {
       this.runUntilSuspended(false);
@@ -152,7 +148,6 @@ export class Coroutine {
   }
 }
 
-/** The natives that `std::coroutine_handle` calls with the address it holds. */
 export function coroutineFunctions(): Map<string, FunctionInfo[]> {
   const voidPointer = pointerTo(VOID);
   return new Map([

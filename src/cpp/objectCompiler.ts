@@ -1010,7 +1010,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 
   private isEvaluatingConstant = false;
-  /** The storage of the constexpr arrays and objects with static storage duration, which constant evaluation reads. */
   protected readonly constantGlobals: Store[] = [];
 
   /**
@@ -1033,7 +1032,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     };
     return this.evaluateConstant(initialize, false) ? box : undefined;
   }
-  /** Whether the expression compiled now is an unevaluated operand (`sizeof`, `decltype`, `noexcept`). */
   isUnevaluated = false;
 
   private get isImmediateContext(): boolean {
@@ -1052,7 +1050,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     return { type: call.type, isLvalue: false, row: call.row, run: () => value, constant: value };
   }
 
-  /** The calls of the `noexcept(e)` operand compiled now, which tells whether one of them may throw. */
   noexceptProbe: { mayThrow: boolean } | undefined;
 
   /**
@@ -1498,7 +1495,6 @@ function finalOverrider(fn: FunctionInfo, key: string, target: CObject, owner: C
   return target.cls.virtuals.get(key) ?? fn;
 }
 
-/** A function template's name used where no function pointer type picks its instance, which deduction leaves out. */
 export const FUNCTION_TEMPLATE_DECAY = '型の決まった関数ポインタ以外への、関数テンプレートの名前の変換';
 
 function isFunctionPointer(type: Type): boolean {

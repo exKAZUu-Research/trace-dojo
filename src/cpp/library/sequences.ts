@@ -443,7 +443,6 @@ export function iteratorRange(
   };
 }
 
-/** The range between two iterators of a class that the program or the library's C++ source defines. */
 function classIteratorRange(
   compiler: ExpressionCompiler,
   params: Type[],
@@ -933,10 +932,6 @@ function listMethods(
   });
 }
 
-/**
- * The members of `std::list` that move nodes between lists or remove them by a predicate: `splice` and `merge`,
- * whose elements keep their objects and iterators, and `remove_if`.
- */
 function listTransferMethods(
   library: Library,
   cls: ClassInfo,
@@ -1017,7 +1012,6 @@ function listTransferMethods(
   });
 }
 
-/** Moves the nodes of another list before a position, keeping their elements' objects and iterators. */
 function spliceAll(self: SequenceValue, index: number, other: SequenceValue): void {
   spliceRange(self, index, other, 0, other.length);
 }

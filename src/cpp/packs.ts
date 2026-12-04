@@ -2,10 +2,8 @@ import type { CompilerBase } from './compilerBase';
 import type { Entity } from './scopes';
 import { fieldOf, type Syntax } from './syntax';
 
-/** The node type of one element of a pack expansion, which binds the packs its pattern names to their elements. */
 export const PACK_ELEMENT = '\0pack element';
 
-/** One element of a pack expansion (`xs...`): the pattern, with each pack it names bound to an element. */
 export interface PackElement extends Syntax {
   readonly bindings: ReadonlyMap<string, Entity>;
 }
@@ -42,7 +40,6 @@ export function expandPacks(compiler: CompilerBase, nodes: readonly Syntax[]): S
   });
 }
 
-/** The elements of the expansion of a pattern, one per element of the packs it names. */
 export function packElements(compiler: CompilerBase, pattern: Syntax, row: number): PackElement[] {
   const packs = packsIn(compiler, pattern);
   if (packs.size === 0) return compiler.error(row, `${pattern.text}... の中に、展開するパラメータパックがありません。`);
@@ -56,7 +53,6 @@ export function packElements(compiler: CompilerBase, pattern: Syntax, row: numbe
   });
 }
 
-/** Compiles a pack element's pattern where its packs name their elements. */
 export function withPackElement<T>(compiler: CompilerBase, element: Syntax, compile: (pattern: Syntax) => T): T {
   const { bindings } = element as PackElement;
   return compiler.withBindings(bindings, () => compile(element.children[0]));

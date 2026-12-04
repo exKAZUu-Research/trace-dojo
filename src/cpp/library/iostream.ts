@@ -116,7 +116,6 @@ const IOS_OFFSETS: Record<StreamKind, number> = {
   fstream: 432,
 };
 
-/** A stream: standard input, output or error, a string stream, or a file stream, with its formatting state. */
 export class StreamValue extends Store {
   width = 0;
   precision = 6;
@@ -129,12 +128,10 @@ export class StreamValue extends Store {
   /** Where writing continues in the buffer, overwriting what is there, as `basic_stringbuf`'s put area does. */
   writePosition = 0;
   state: number = IO_STATE.goodbit;
-  /** The number of characters the last unformatted input extracted (`gcount()`). */
   extracted = 0;
   tied = NULL_PTR;
   private readonly bases = new Map<StreamBaseKind, Ptr>();
 
-  /** The file a file stream writes to, while it is open. */
   file: FileHandle | undefined;
   isOpen = false;
   /**
@@ -289,7 +286,6 @@ export class StreamValue extends Store {
     return this.encoded.bytes;
   }
 
-  /** Starts the stream with the bytes it reads, before the program runs (standard input). */
   startWith(bytes: string): void {
     this.content = new StringValue(bytes);
   }
@@ -551,10 +547,6 @@ export class Streams {
     return cls;
   }
 
-  /**
-   * `std::ifstream`, `std::ofstream`, or `std::fstream` of `<fstream>`, which reads and writes a file of the run's
-   * file system.
-   */
   private fileStreamClass(
     kind: 'ifstream' | 'ofstream' | 'fstream',
     base: ClassInfo,
@@ -968,7 +960,6 @@ export class Streams {
     };
   }
 
-  /** The natives through which `std::istreambuf_iterator` reads a stream without changing its state. */
   streambufFunctions(): Map<string, FunctionInfo[]> {
     const pointer = pointerTo(classType(this.streambuf));
     return new Map(
@@ -1090,7 +1081,6 @@ function streamOfBuffer(buffer: unknown): StreamValue {
   return pointer.store as StreamValue;
 }
 
-/** What a stream's buffer still has to read, which is nothing for a stream not open for input. */
 function remainingInput(stream: StreamValue): string {
   return stream.mode & OPEN_MODE.in ? stream.buffer.slice(stream.position) : '';
 }
@@ -1110,9 +1100,7 @@ function bindStreamMethods(cls: ClassInfo) {
   };
 }
 
-/** The end of the input that unformatted input functions return as an `int` (`EOF`). */
 const END_OF_INPUT = -1;
-/** `std::numeric_limits<std::streamsize>::max()`, the count `ignore` takes for no limit. */
 const UNLIMITED = (1n << 63n) - 1n;
 
 /**
@@ -1203,13 +1191,11 @@ const read: InputOperation = (stream, [pointer, count], frame) => {
   }
 };
 
-/** Whether an unformatted input may read the stream, setting `failbit` when it may not. */
 function unformattedSentry(stream: StreamValue): boolean {
   stream.extracted = 0;
   return readyForInput(stream);
 }
 
-/** The check every `sentry` of `std::istream` starts with. */
 function readyForInput(stream: StreamValue): boolean {
   if (stream.isGood && stream.mode & OPEN_MODE.in) return true;
   stream.state |= IO_STATE.failbit;
@@ -1225,7 +1211,6 @@ function takeByte(stream: StreamValue): number | undefined {
   return byteAt(stream.buffer, stream.position++);
 }
 
-/** Reads characters into an array until the delimiter, which `getline` extracts and `get` leaves. */
 function readInto(stream: StreamValue, args: unknown[], frame: Frame, extractsDelimiter: boolean): void {
   const [pointer, count, delimiter] = args;
   const target = pointer as Ptr;
@@ -1428,7 +1413,6 @@ export function skipWhitespace(stream: StreamValue, frame: Frame): void {
   if (stream.position >= stream.buffer.length) stream.state |= IO_STATE.eofbit;
 }
 
-/** The input `sentry`: fails unless the stream is good, then skips whitespace, failing at the end of the text. */
 function inputSentry(stream: StreamValue, frame: Frame): boolean {
   if (!readyForInput(stream)) return false;
   if (stream.flags & FLAGS.skipws) {

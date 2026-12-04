@@ -2,7 +2,6 @@ import type { LibrarySource } from '../librarySources';
 import { ITERATOR_TRAITS } from './iterator';
 import { TYPE_TRAITS } from './typeTraits';
 
-/** `std::reverse_iterator` of `<iterator>`, for iterators the library's C++ source and programs define. */
 export const REVERSE_ITERATOR: LibrarySource = {
   names: ['reverse_iterator', 'make_reverse_iterator'],
   uses: [TYPE_TRAITS, ITERATOR_TRAITS],
@@ -105,7 +104,6 @@ constexpr reverse_iterator<It> make_reverse_iterator(It it) {
 `,
 };
 
-/** `<span>`, a view of a contiguous sequence of objects, whose iterators are pointers. */
 export const SPAN: LibrarySource = {
   names: ['span', 'dynamic_extent'],
   uses: [TYPE_TRAITS, REVERSE_ITERATOR],

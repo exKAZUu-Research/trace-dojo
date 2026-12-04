@@ -28,13 +28,11 @@ export interface EntryTable<T, Position = number> {
    * the key, or where an entry with it goes when the container's search tells.
    */
   lookup: (frame: Frame, self: T, key: Value) => { at: Position; found: boolean } | undefined;
-  /** Inserts an entry, at `slot` when the lookup of its key gave where it goes. */
   insert: (frame: Frame, self: T, entry: Value, hint?: Ptr, slot?: Position) => [Position, boolean];
   checkHint?: (self: T, hint: Ptr) => void;
   ops: () => ElementOperations;
 }
 
-/** How an associative container compiles `emplace`, `try_emplace`, and an `insert` that constructs its entry. */
 export interface EmplacementCall<T, Position> {
   types: EntryTypes;
   table: EntryTable<T, Position>;
@@ -134,7 +132,6 @@ function listInsertion(
   }
 }
 
-/** Whether `insert(args...)` constructs its entry: from an rvalue entry, or from a map's pair of another type. */
 function constructsEntry(args: Expr[], { entryType, valueType }: EntryTypes): boolean {
   const [arg] = args;
   if (args.length !== 1 || arg.type.kind !== 'class') return false;

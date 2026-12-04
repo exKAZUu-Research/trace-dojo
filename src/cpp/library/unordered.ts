@@ -170,7 +170,6 @@ const shiftMix = (value: bigint): bigint => value ^ (value >> 47n);
 
 type KeyHash = (value: Value, frame: Frame, container?: Store) => bigint;
 
-/** The hash a hash function object the program writes, or `std::hash` of a program's class, gives a key. */
 function hashWith(compiler: ExpressionCompiler, keyType: Type, hasher: Type): KeyHash {
   if (hasher.kind !== 'class' || hasher.cls.library)
     return compiler.unsupported(0, `ハッシュ関数に ${typeName(hasher)} を使うこと`);
@@ -445,7 +444,6 @@ export class HashValue extends MapValue {
     }
   }
 
-  /** The nodes from the first entry with the key to the one after the last, as `equal_range` gives them. */
   range(frame: Frame, key: Value): [HashNode | undefined, HashNode | undefined] {
     const first = this.findNode(frame, key);
     let last = first?.next;
@@ -498,7 +496,6 @@ export class HashValue extends MapValue {
     return [node, true];
   }
 
-  /** Rehashes before an insertion that would exceed the maximum load factor, giving the bucket count. */
   private grow(frame: Frame): number {
     const count = this.buckets.length;
     if (this.size + 1 > count * this.maxLoadFactor || count === 0) {
@@ -731,7 +728,6 @@ export class HashValue extends MapValue {
   }
 }
 
-/** `std::unordered_map<K, V>` or `std::unordered_set<K>`, or their `unordered_multi` forms, which take equal keys. */
 // code-gauge-allow functionNcss -- The members of the unordered containers, which share their storage.
 export function unorderedClass(
   library: Library,
@@ -1092,7 +1088,6 @@ function nodesBetween(first: HashNode | undefined, last: HashNode | undefined): 
   return nodes;
 }
 
-/** Whether two runs of entries with one key hold the same entries in any order, as `std::is_permutation` tells. */
 function isPermutation(
   frame: Frame,
   first: HashNode[],
@@ -1112,7 +1107,6 @@ function isPermutation(
   });
 }
 
-/** The natives `std::hash` computes libc++'s hashes of floating-point numbers and of strings with. */
 export function hashFunctions(): Map<string, FunctionInfo[]> {
   const hashFloat = hashOf(FLOAT) as KeyHash;
   const hashDouble = hashOf(DOUBLE) as KeyHash;

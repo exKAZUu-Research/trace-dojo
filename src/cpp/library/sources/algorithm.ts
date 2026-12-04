@@ -3,10 +3,8 @@ import { ITERATOR_TRAITS } from './iterator';
 import { TYPE_TRAITS } from './typeTraits';
 
 /**
- * The algorithms of `<algorithm>` and `<numeric>` that are plain loops over iterators, each written once with the
- * overloads libc++ declares. Those that permute elements in an order the standard leaves unspecified (`partition`,
- * the heap functions, `partial_sort`, `partial_sort_copy`, `nth_element`) follow libc++'s steps, as programs print the
- * order they leave.
+ * Those that permute elements in an order the standard leaves unspecified (`partition`, the heap functions,
+ * `partial_sort`, `partial_sort_copy`, `nth_element`) follow libc++'s steps, as programs print the order they leave.
  */
 export const ALGORITHM: LibrarySource = {
   names: [

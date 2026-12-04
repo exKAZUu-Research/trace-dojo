@@ -375,11 +375,7 @@ function characterReader(frame: Frame, pointer: Ptr): (offset: number) => number
   };
 }
 
-/**
- * The functions of `<cstdio>` that read: from standard input (`scanf`, `getchar`), from a `FILE*` (`fscanf`, `fgets`,
- * `getc`), and from a string (`sscanf`). Standard input is the stream `std::cin` reads, as when the two are
- * synchronized.
- */
+/** Standard input is the stream `std::cin` reads, as when the two are synchronized. */
 function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, streamType: Type): void {
   add(
     native(
@@ -472,7 +468,6 @@ function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, st
   );
 }
 
-/** Reads what a `scanf` format describes from where a stream's reading continues, or gives `EOF` (-1) for no stream. */
 function scanFrom(stream: StreamValue | undefined, frame: Frame, format: Ptr, args: unknown[]): number {
   if (!stream) return -1;
   const input = stream.bufferArray.subarray(stream.position);
@@ -482,7 +477,6 @@ function scanFrom(stream: StreamValue | undefined, frame: Frame, format: Ptr, ar
   return count;
 }
 
-/** Reads one byte of a stream as `getc` does, or `EOF` (-1) at its end or for no stream. */
 function readByte(stream: StreamValue | undefined): number {
   if (!stream) return -1;
   if (stream.position >= stream.buffer.length) {
@@ -499,7 +493,6 @@ const FOPEN_MODES: Record<string, number> = {
   a: OPEN_MODE.app,
 };
 
-/** `fopen`, `fclose`, and the functions that ask about a file, over the run's file system. */
 function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, streamType: Type): void {
   add(
     native('fopen', [CONST_CHAR_PTR, CONST_CHAR_PTR], streamType, ([path, mode], { frame }) => {
@@ -547,12 +540,10 @@ function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, str
   );
 }
 
-/** A C string the program wrote in UTF-8 bytes, such as a file's path. */
 function textOf(pointer: unknown, frame: Frame): string {
   return cStringText(pointer as Ptr, frame.runtime);
 }
 
-/** The stream of a file `fopen` opened. */
 function fileOf(library: Library, pointer: unknown): StreamValue {
   if ((['stdin', 'stdout', 'stderr'] as const).some((name) => (pointer as Ptr).store === library.fileStore(name)))
     throw new CppRuntimeError('custom', unsupportedMessage('fclose で標準入出力を閉じること'));

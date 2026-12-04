@@ -5,7 +5,6 @@ import { ExecutionBudget } from '../interpreter/limits';
 import { unsupported } from './errors';
 import { isLibcHeaderMacro } from './library/libcGlobals';
 
-/** A preprocessing token of a line, with whether white space comes before it. */
 interface Token {
   kind: 'identifier' | 'number' | 'string' | 'char' | 'punctuator' | 'other';
   text: string;
@@ -97,7 +96,6 @@ const OTHER_PLATFORM_MACROS = new Set([
   '__i386__',
 ]);
 
-/** The name a program's file has, which `__FILE__` gives. */
 const FILE_NAME = 'main.cpp';
 
 /**
@@ -117,7 +115,6 @@ class Preprocessor {
   private readonly errors: SourceDiagnostic[] = [];
   private lineOffset = 0;
   private row = 0;
-  /** The names the program's `#define` directives define, which are no predefined macros of clang++. */
   private programMacros = new Set<string>();
 
   constructor() {
@@ -174,7 +171,6 @@ class Preprocessor {
     return output.join('\n');
   }
 
-  /** Rejects a kept line that starts inside a block comment a left-out line opened, whose start the output lacks. */
   private rejectCommentLeftOpen(openedRow: number | undefined): void {
     if (openedRow !== undefined)
       unsupported(openedRow, 'プリプロセッサの指令の行や #if で除外される行から、残る行へ続く /* */ コメント');
@@ -376,7 +372,6 @@ class Preprocessor {
     return result;
   }
 
-  /** Expands the macros of a token list, rescanning each replacement (C++20 [cpp.rescan]). */
   private expand(tokens: Token[]): Token[] {
     const result: Token[] = [];
     for (let index = 0; index < tokens.length; index++) {
@@ -442,7 +437,6 @@ class Preprocessor {
     return unsupported(this.row, `${token.text}（翻訳した日時）`);
   }
 
-  /** The arguments of a function-like macro's invocation, from its `(` to the matching `)`. */
   private collectArguments(tokens: Token[], open: number, name: string): { args: Token[][]; end: number } {
     const args: Token[][] = [[]];
     let depth = 0;
@@ -462,7 +456,6 @@ class Preprocessor {
     return unsupported(this.row, `複数行にまたがるマクロ ${name} の呼び出し`);
   }
 
-  /** The replacement of a function-like macro with its arguments, `#` making a string of one. */
   private substitute(macro: Macro, written: Token[][], name: string): Token[] {
     const params = macro.params as string[];
     const args = params.length === 1 && written.length === 0 ? [[]] : written;
@@ -496,7 +489,6 @@ function isDynamic(name: string): boolean {
   return DYNAMIC_MACROS.includes(name);
 }
 
-/** A string literal of an argument's spelling, as `#` makes it (C++20 [cpp.stringize]). */
 function stringize(tokens: Token[]): string {
   const text = tokens
     .map((token, index) => {
@@ -526,12 +518,10 @@ function wouldMerge(left: string, right: string): boolean {
   return tokenize(left + right)[0]?.text !== left;
 }
 
-/** A logical line: physical lines that backslashes join, with its text without comments. */
 interface LogicalLine {
   row: number;
   rows: number;
   text: string;
-  /** The text with comments replaced by spaces and the backslash-newlines removed. */
   code: string;
   startsInComment: boolean;
   /** Whether a block comment the line starts goes on past it, which an expansion must keep open. */
@@ -540,7 +530,6 @@ interface LogicalLine {
   rawContinuation?: number;
 }
 
-/** What goes on from one line to the next: a block comment, or a raw string literal with its delimiter. */
 interface LineState {
   inComment: boolean;
   rawDelimiter?: string;
@@ -575,7 +564,6 @@ function logicalLines(source: string): LogicalLine[] {
   return lines;
 }
 
-/** A line's code with its comments replaced by a space, and the comment or raw string literal that continues past it. */
 function stripComments(text: string, start: LineState): { code: string; state: LineState; rawContinuation?: number } {
   let code = '';
   let index = 0;
@@ -632,10 +620,8 @@ function stripComments(text: string, start: LineState): { code: string; state: L
   return { code, state: { inComment }, rawContinuation };
 }
 
-/** A preprocessing number from its first digit: digits, letters, `.`, signed exponents, and digit separators. */
 const PP_NUMBER = /^\d(?:[eEpP][+-]|'?[\w.])*/;
 
-/** The delimiter of the raw string literal whose `"` is at `quote`, and where its content starts, if it is one. */
 function rawStringStart(text: string, quote: number): { delimiter: string; contentStart: number } | undefined {
   // The longest prefix, `u8R`, and the character before it fit in four characters.
   if (!/(?<![\w$])(?:u8|[uUL])?R$/.test(text.slice(Math.max(0, quote - 4), quote))) return undefined;
@@ -652,7 +638,6 @@ function literalEnd(text: string, start: number): number {
   return text.length;
 }
 
-/** Splits code into preprocessing tokens (C++20 [lex.pptoken]). */
 function tokenize(code: string): Token[] {
   const tokens: Token[] = [];
   let space = false;

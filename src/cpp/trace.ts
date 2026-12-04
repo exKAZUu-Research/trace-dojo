@@ -45,7 +45,6 @@ interface ShownField {
 }
 // oxlint-disable-next-line unicorn/no-null -- The trace format shows nullptr as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
-/** The library classes shown as one of their members: a smart pointer as its target, a list as its elements. */
 const WRAPPED_MEMBERS = new Map([
   ['unique_ptr', '__ptr'],
   ['shared_ptr', '__ptr'],
@@ -199,10 +198,6 @@ class Snapshotter {
     return { kind: 'object', entries };
   }
 
-  /**
-   * Collects the fields of an object under the names a program gives them, each with the class that declares it: a
-   * capture as the captured name, and the members of a base or anonymous member subobject as the object's own.
-   */
   private collectFields(
     fields: ShownField[],
     value: CObject,
@@ -236,10 +231,6 @@ class Snapshotter {
     return { message: { kind: 'value', value: new TextDecoder().decode(byteArray(value.message)) } };
   }
 
-  /**
-   * An object of a class the library's C++ source defines, shown as what it holds where that is simple to read from
-   * its implementation's members, and otherwise without them.
-   */
   // code-gauge-allow functionCognitiveComplexity -- One case per library class.
   private libraryObjectNode(value: CObject, seen: Set<unknown>): DisplayNode {
     const wrapped = WRAPPED_MEMBERS.get(value.cls.name);
@@ -362,7 +353,6 @@ class Snapshotter {
     return NOT_SCALAR;
   }
 
-  /** The text a `std::string_view` holds, or a `std::bitset`'s bits as `<<` writes them. */
   private libraryScalar(value: CObject): Scalar | typeof NOT_SCALAR | undefined {
     if (value.cls.name === 'bitset') return this.bitsOf(value);
     if (value.cls.name !== 'string_view') return NOT_SCALAR;
@@ -425,11 +415,9 @@ function activeLocals(frame: Frame, hidesArgs: boolean): Map<string, { slot: Sto
   return locals;
 }
 
-/** The fields that hold a base class's or an anonymous member's subobject, whose members a trace shows in its place. */
 const SUBOBJECT_FIELD = /^\0(?:base |virtual base |anonymous#)/;
 const ANONYMOUS_FIELD = '\0anonymous#';
 
-/** The name a trace shows a field under, or undefined for the compiler's own fields (such as a closure's `this`). */
 function shownFieldName(name: string): string | undefined {
   const shown = name.startsWith('\0capture ') ? name.slice('\0capture '.length) : name;
   return shown.startsWith('\0') ? undefined : shown;

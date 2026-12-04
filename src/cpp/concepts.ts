@@ -13,7 +13,6 @@ import { fieldOf, hasToken, type Syntax } from './syntax';
 import { isSigned, nonReference, referenceTo, sameType, type Type, unqualified, withConst } from './types';
 import { rejectNonPublicBaseConversion } from './typeTraits';
 
-/** A concept the program defines (`template <class T> concept C = ...;`). */
 export interface ConceptInfo extends ProgramTemplate {
   readonly kind: 'concept';
 }
@@ -23,7 +22,6 @@ function namedField(node: Syntax, name: string): Syntax {
   return node.children.find((child) => child.field === name) as Syntax;
 }
 
-/** The concepts of `<concepts>` the interpreter evaluates, by their name in `std`. */
 const LIBRARY_CONCEPTS: Record<string, (compiler: Compiler, args: Type[], row: number) => boolean> = {
   same_as: (_, [a, b]) => sameType(a, b),
   derived_from: (_, [a, b]) => isPubliclyDerived(a, b),
@@ -98,7 +96,6 @@ function compiles(compiler: Compiler, compile: () => unknown): boolean {
   });
 }
 
-/** The concept a name denotes, the program's or the library's, or undefined when it names no concept. */
 export function conceptNamed(
   compiler: Compiler,
   name: Syntax
@@ -192,14 +189,12 @@ export function splitConceptId(node: Syntax): { nameNode: Syntax; list: Syntax |
   return { nameNode: list ? (fieldOf(node, 'name') as Syntax) : node, list };
 }
 
-/** Whether a type satisfies a type constraint (`std::integral` of `template <std::integral T>`). */
 export function satisfiesTypeConstraint(compiler: Compiler, constraint: Syntax, type: Type): boolean {
   const named = typeConstraint(compiler, constraint);
   if (!named) return compiler.error(constraint.row, `${constraint.text} はコンセプトではありません。`);
   return satisfiesConcept(compiler, named.concept, [type, ...named.args], constraint.row);
 }
 
-/** Whether a template parameter's declared type names a concept, which makes it a constrained type parameter. */
 export function isConceptName(compiler: Compiler, node: Syntax): boolean {
   try {
     return typeConstraint(compiler, node) !== undefined;
@@ -209,7 +204,6 @@ export function isConceptName(compiler: Compiler, node: Syntax): boolean {
   }
 }
 
-/** Evaluates a constraint expression where the template's parameters are bound (C++20 [temp.constr]). */
 export function evaluateConstraint(compiler: Compiler, node: Syntax): boolean {
   switch (node.type) {
     case 'constraint_conjunction': {
@@ -330,7 +324,6 @@ function compoundRequirementHolds(compiler: Compiler, requirement: Syntax): bool
   return satisfiesTypeConstraint(compiler, constraint, compiler.decltypeOfValue(expr));
 }
 
-/** The type parameters of a template that its parameter list constrains with a concept (`template <std::integral T>`). */
 export function constrainedParameters(compiler: Compiler, parameters: TemplateParameter[]): TemplateParameter[] {
   return parameters.map((parameter) => {
     if (parameter.kind !== 'value' || !parameter.valueType || !isConceptName(compiler, parameter.valueType))

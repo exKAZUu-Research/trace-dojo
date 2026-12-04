@@ -80,7 +80,6 @@ export function overloadedOperator(
   return { expr: compiler.callExpr(best.match, [...operands, ...extra], undefined, row), ranks };
 }
 
-/** The member functions named `name` that a class declares or inherits from its first bases. */
 export function memberOperators(cls: ClassInfo, name: string): FunctionInfo[] {
   for (let current: ClassInfo | undefined = cls; current; current = current.base) {
     const methods = current.methods.get(name);
@@ -89,7 +88,6 @@ export function memberOperators(cls: ClassInfo, name: string): FunctionInfo[] {
   return [];
 }
 
-/** Whether a value of a type may pick an operator function the program declares: a class or an enumeration. */
 export function hasUserType(type: Type): boolean {
   return type.kind === 'class' || (type.kind === 'int' && type.enumeration !== undefined);
 }

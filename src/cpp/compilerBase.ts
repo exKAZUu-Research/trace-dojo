@@ -39,7 +39,6 @@ export interface Declared {
   function?: Syntax;
 }
 
-/** A `using namespace` directive in effect, with the namespace in which its nominated namespace's members appear. */
 interface Directive {
   nominated: NamespaceInfo;
   level: NamespaceInfo | undefined;
@@ -50,7 +49,6 @@ export abstract class CompilerBase {
   readonly rootScope = new Scope();
   /** The namespace whose declarations are compiled now, or undefined for the global namespace. */
   namespace: NamespaceInfo | undefined;
-  /** The bindings of the parameters of the template instances whose declarations are compiled now. */
   templateScopes: Scope[] = [];
 
   get globalScope(): Scope {
@@ -58,7 +56,6 @@ export abstract class CompilerBase {
   }
   /** The names `using namespace std;` makes visible, in effect after it appears. */
   usesStd = false;
-  /** Whether a `using namespace` directive has made the library's literal operators (`"abc"s`) visible. */
   usesStdLiterals = false;
   readonly globals: GlobalInfo[] = [];
   context: FunctionContext = new FunctionContext(undefined, undefined, VOID);
@@ -71,7 +68,6 @@ export abstract class CompilerBase {
   protected allowsVariableLength: boolean | undefined;
   /** The row of the program's statement or declaration compiled last, where errors in the library's code show. */
   protected userRow = 0;
-  /** The class that a class template's name without arguments, at the type node, denotes after deduction. */
   private deducedClass?: { node: Syntax; type: Type };
   /**
    * The lambda expressions of the declaration compiled now whose closure types deduced a class template's arguments,
@@ -101,7 +97,6 @@ export abstract class CompilerBase {
     return this.error(row, unsupportedMessage(feature));
   }
 
-  /** Stops at an anonymous union outside a class (`union { int i; long l; };`), whose members would be variables. */
   protected rejectAnonymousUnion(node: Syntax): void {
     if (node.type === 'union_specifier' && !fieldOf(node, 'name') && fieldOf(node, 'body'))
       this.unsupported(node.row, 'クラスの外の無名共用体');
@@ -199,13 +194,11 @@ export abstract class CompilerBase {
     return directives;
   }
 
-  /** Whether a namespace is `std` as the program reopens it (`namespace std { template <> struct hash<P> ... }`). */
   private isProgramStd(ns: NamespaceInfo): boolean {
     const entity = ns.parent ? undefined : this.rootScope.names.get('std');
     return entity?.kind === 'namespace' && entity.ns === ns;
   }
 
-  /** What a name denotes outside every class: in the blocks, the namespaces, and the global namespace. */
   findNonMemberName(name: string): Entity | undefined {
     return this.context.lookupLocal(name) ?? this.findInNamespaces(name) ?? this.findGlobalName(name);
   }
@@ -214,12 +207,10 @@ export abstract class CompilerBase {
     return this.usesStd || this.context.scopes.some((scope) => scope.usesStd);
   }
 
-  /** The using-directives for `std` and its literals in effect here, which a template defined here sees. */
   get stdNamesInEffect(): { usesStd: boolean; usesStdLiterals: boolean } {
     return { usesStd: this.hasUsingStd, usesStdLiterals: this.hasStdLiterals };
   }
 
-  /** Whether `"abc"s` and the other library literal suffixes may be used here, as their namespace is nominated. */
   protected get hasStdLiterals(): boolean {
     return this.hasUsingStd || this.usesStdLiterals || this.context.scopes.some((scope) => scope.usesStdLiterals);
   }
@@ -244,7 +235,6 @@ export abstract class CompilerBase {
     return found ?? std;
   }
 
-  /** What a name denotes in the global namespace, with the members of the namespaces `directives` nominate there. */
   private ordinaryGlobalName(name: string, directives: readonly Directive[]): Entity | undefined {
     const own = this.namespaceLevelName(undefined, name, directives);
     const library = this.library.global(name);
@@ -303,7 +293,6 @@ export abstract class CompilerBase {
     return !template?.program || template.program.kind === 'class' ? template : undefined;
   }
 
-  /** The template a name (`Box`, `std::vector`) names without template arguments, or undefined when it names none. */
   private namedTemplate(node: Syntax): LibraryTemplate | undefined {
     if (node.type !== 'type_identifier' && node.type !== 'identifier' && node.type !== 'qualified_identifier')
       return undefined;
@@ -318,7 +307,6 @@ export abstract class CompilerBase {
     return entity?.kind === 'template' ? entity.template : undefined;
   }
 
-  /** The string literal of the current function's unqualified name, as `__func__` gives it. */
   protected abstract functionNameLiteral(row: number): Expr;
 
   protected abstract deduceClassTemplate(template: LibraryTemplate, args: Expr[], row: number, isList: boolean): Type;
@@ -381,7 +369,6 @@ export abstract class CompilerBase {
     return cls.memberTemplates.get(name);
   }
 
-  /** A member type `std::iterator_traits` reads of a library container's iterator (C++20 [iterator.traits]). */
   private iteratorMemberType(cls: ClassInfo, name: string): Type | undefined {
     const iterator = cls.library;
     if (iterator?.kind !== 'iterator') return undefined;
@@ -408,7 +395,6 @@ export abstract class CompilerBase {
     return undefined;
   }
 
-  /** Whether a class has the member types `std::iterator_traits` needs of an iterator without `iterator_category`. */
   hasIteratorTraits(cls: ClassInfo): boolean {
     return ['value_type', 'difference_type'].every((name) => this.inheritedMember(cls, name, true) !== undefined);
   }
@@ -456,7 +442,6 @@ export abstract class CompilerBase {
     return this.lookupInClass(scope.cls, nameNode, node.row);
   }
 
-  /** Looks up a name, which may be qualified further, as a member of a namespace the program defines. */
   private lookupInProgramNamespace(ns: NamespaceInfo, nameNode: Syntax, row: number): Entity {
     if (nameNode.type === 'qualified_identifier') {
       const scopeNode = fieldOf(nameNode, 'scope') as Syntax;
@@ -685,7 +670,6 @@ export abstract class CompilerBase {
     return entity ?? this.error(node.row, '名前空間の名前を書いてください。');
   }
 
-  /** What a part of a nested namespace specifier names in the namespace the parts before it name. */
   private namespacePart(outer: Entity | undefined, name: string): Entity | undefined {
     // `std::numbers` names a namespace of the library's C++ source.
     if (outer?.kind === 'namespace') return outer.ns ? outer.ns.member(name) : this.findStdName(name);
@@ -704,14 +688,12 @@ export abstract class CompilerBase {
     return node.text;
   }
 
-  /** What a name declared in the innermost scope (a block, a class, or the global scope) denotes, if anything. */
   findDeclaredHere(name: string): Entity | undefined {
     if (this.context.fn) return this.context.scope.names.get(name);
     if (this.memberClass) return this.memberEntity(this.memberClass, name);
     return this.globalScope.names.get(name);
   }
 
-  /** Declares a type or a constant in the innermost scope: a block, a class, or the global scope. */
   declareHere(name: string, entity: Entity, row: number): void {
     this.checkHeaderMacro(name, row);
     if (this.findDeclaredHere(name)) this.error(row, `${name} はすでに宣言されています。`);
@@ -731,7 +713,6 @@ export abstract class CompilerBase {
     this.globalScope.names.set(name, entity);
   }
 
-  /** Runs `run` where some names denote the given entities, as a pack expansion's element binds its packs. */
   withBindings<T>(bindings: ReadonlyMap<string, Entity>, run: () => T): T {
     const scope = new Scope();
     for (const [name, entity] of bindings) scope.names.set(name, entity);
@@ -743,7 +724,6 @@ export abstract class CompilerBase {
     }
   }
 
-  /** The element of a pack that `xs...[i]` or `Ts...[i]` names, its index being a constant expression. */
   packElement(node: Syntax): Entity {
     const packNode = fieldOf(node, 'pack') as Syntax;
     const pack = this.findName(packNode.text);
@@ -756,7 +736,6 @@ export abstract class CompilerBase {
     return element;
   }
 
-  /** Runs `compile` with a scope of names it declares, which only it sees. */
   withNames(compile: (declare: (name: string, entity: Entity) => void) => void): void {
     const scope = new Scope();
     this.context.scopes.push(scope);
@@ -767,10 +746,6 @@ export abstract class CompilerBase {
     }
   }
 
-  /**
-   * Compiles a declaration that only declares names or checks constants: `typedef`, `using`, a namespace alias, or
-   * `static_assert`.
-   */
   declarationOnly(node: Syntax): void {
     switch (node.type) {
       case 'type_definition': {
@@ -979,7 +954,6 @@ export abstract class CompilerBase {
     );
   }
 
-  /** The arguments of a template argument list: types, or the values of constant expressions. */
   templateArguments(list: Syntax): Type[] {
     return expandPacks(this, list.children).map((argument) =>
       argument.type === PACK_ELEMENT
@@ -1041,7 +1015,6 @@ export abstract class CompilerBase {
     return this.expressionAsType(argument) ?? this.valueArgument(argument);
   }
 
-  /** The template a template argument names (`Wrap<std::vector>`), or undefined when it names none. */
   templateNameArgument(node: Syntax): Type | undefined {
     const name = node.type === 'type_descriptor' && !fieldOf(node, 'declarator') ? fieldOf(node, 'type') : node;
     const template = name && this.namedTemplate(name);
@@ -1112,7 +1085,6 @@ export abstract class CompilerBase {
     return sizedIntType(words) ?? this.error(node.row, `${node.text} という型はありません。`);
   }
 
-  /** A declarator that names a function through a function type an alias or decltype gives (`F f;`). */
   rejectFunctionTypedName(declared: Pick<Declared, 'type' | 'function'>, row: number): void {
     if (!declared.function && declared.type.kind === 'function')
       this.unsupported(row, '型の別名や decltype で関数の型を書いた宣言');
@@ -1267,10 +1239,8 @@ export abstract class CompilerBase {
   /** The type of an unevaluated expression, without a reference. */
   protected abstract typeOfExpression(operand: Syntax): Type;
 
-  /** The type `decltype(e)` names (C++20 [dcl.type.decltype]). */
   protected abstract decltypeOf(operand: Syntax): Type;
 
-  /** Declares a parameter list's names, for the unevaluated operands of a trailing return type. */
   protected abstract declareParameterNames(list: Syntax, declare: (name: string, entity: Entity) => void): void;
 
   /** The types of a parameter list's parameters, after arrays and functions decay to pointers. */
@@ -1305,7 +1275,6 @@ export abstract class CompilerBase {
 
   abstract rvalue(expr: Expr): Expr;
 
-  /** The value of a constant expression of arithmetic type, or undefined when the expression is none. */
   abstract constantValueOf(expr: Expr): number | bigint | undefined;
 
   describeType(type: Type): string {
@@ -1349,7 +1318,6 @@ function unqualifiedInt<T extends { isConst?: boolean }>(type: T): T {
 
 /** The type that `auto` stands for until an initializer decides it. */
 export const AUTO: Extract<Type, { kind: 'class' }> = classType(new ClassInfo('auto', 'class'));
-/** `decltype(auto)`, which deduces what `decltype` gives for its initializer. */
 export const DECLTYPE_AUTO: Extract<Type, { kind: 'class' }> = classType(new ClassInfo('decltype(auto)', 'class'));
 
 export function isDecltypeAuto(type: Type): boolean {
@@ -1365,14 +1333,12 @@ export function asTemplate(entity: Entity): Entity {
   return entity.kind === 'class' && entity.cls.templateEntity ? entity.cls.templateEntity : entity;
 }
 
-/** The last component of a name, qualified or not: `Inner<U>` of `ns::Outer<T>::template Inner<U>`. */
 function innermostName(node: Syntax): Syntax {
   let current = withoutTemplateKeyword(node);
   while (current.type === 'qualified_identifier') current = withoutTemplateKeyword(fieldOf(current, 'name') as Syntax);
   return current;
 }
 
-/** The name `template Inner<U>` marks as a dependent name. */
 function withoutTemplateKeyword(node: Syntax): Syntax {
   return node.type === 'dependent_name' ? (node.children[0] as Syntax) : node;
 }
@@ -1433,7 +1399,6 @@ function unsignedName(name: IntName): IntName {
   return names[name] ?? name;
 }
 
-/** Whether a declaration declares a function: its declarator ends in a parameter list. */
 function declaresFunction(declaration: Syntax): boolean {
   let current = fieldOf(declaration, 'declarator');
   while (current) {
@@ -1444,10 +1409,6 @@ function declaresFunction(declaration: Syntax): boolean {
   return false;
 }
 
-/**
- * The declarators of a conversion function (`operator int*() const`): those of the type it converts to, without the
- * innermost one, which declares the function's parameters.
- */
 function conversionDeclarators(declarator: Syntax): { type: Syntax | undefined; parameters: Syntax | undefined } {
   if (declarator.type === 'abstract_function_declarator') return { type: undefined, parameters: declarator };
   const inner = declarator.children.find((child) => child.type.endsWith('declarator'));
@@ -1463,13 +1424,11 @@ const ITERATOR_TAGS = {
   randomAccess: 'random_access_iterator_tag',
 } as const;
 
-/** Whether a member is used through an object: a non-static data member or a set of only non-static functions. */
 function needsObject(member: Entity): boolean {
   if (member.kind === 'field') return true;
   return member.kind === 'functions' && member.functions.every((fn) => fn.owner !== undefined && !fn.isStatic);
 }
 
-/** Whether a parenthesized declarator holds only a name, possibly in more parentheses (`(h)`, `((h))`). */
 function isParenthesizedName(declarator: Syntax): boolean {
   const named = declarator.children.filter((child) => child.isNamed);
   const [only] = named;
@@ -1480,7 +1439,6 @@ function isParenthesizedName(declarator: Syntax): boolean {
   return isName.includes(only.type) && !only.text.includes('*');
 }
 
-/** The identifier an abstract function declarator's parameter list holds alone (`(g)`), if that is all it holds. */
 function namesOneParameterOnly(declarator: Syntax): string | undefined {
   const parameters = (fieldOf(declarator, 'parameters')?.children ?? []).filter((child) => child.isNamed);
   const [only] = parameters;

@@ -6,7 +6,6 @@ import type { Frame } from '../runtime';
 import { type IntName, type Type, typeName } from '../types';
 import type { Ptr, Value } from '../values';
 
-/** A variadic argument as a library function receives it: its value and its type after promotion. */
 interface VariadicArgument {
   value: Value;
   type: Type;
@@ -31,7 +30,6 @@ export function scanFormat(
   return { count, consumed: scanner.position, reachedEnd: scanner.reachedEnd };
 }
 
-/** The integer type a `scanf` conversion stores through its pointer, by its length modifier. */
 function integerTarget(conversion: string, length: string): IntName {
   const signed = 'din'.includes(conversion);
   if (length === 'hh') return signed ? 'schar' : 'uchar';
@@ -151,7 +149,6 @@ class Scanner {
     return undefined;
   }
 
-  /** Reads the bytes of `%s`, `%c`, or `%[`, at most `max` of them. */
   private bytes(conversion: 's' | 'c' | '[', max: number, suppress: boolean): Stop {
     const { input } = this;
     const accept =
@@ -172,7 +169,6 @@ class Scanner {
     return undefined;
   }
 
-  /** Reads the scan set of `%[` after its bracket, giving whether it accepts a byte. */
   private scanSet(): (byte: number) => boolean {
     const { format } = this;
     const negate = format[this.index] === 0x5e;

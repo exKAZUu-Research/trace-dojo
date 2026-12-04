@@ -1,7 +1,6 @@
 import type { LibrarySource } from '../librarySources';
 import { TYPE_TRAITS } from './typeTraits';
 
-/** The parts of `<utility>` and `<iterator>` that are plain C++. */
 export const UTILITY: LibrarySource = {
   names: [
     'exchange',

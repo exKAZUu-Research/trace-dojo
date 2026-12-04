@@ -24,7 +24,6 @@ import {
 } from './types';
 import type { Value } from './values';
 
-/** How a lambda captures a variable: a copy, or a reference to it. */
 interface Capture {
   name: string;
   field: FieldInfo;
@@ -41,7 +40,6 @@ interface Capture {
  */
 class LambdaCaptures implements CaptureLookup {
   readonly captures: Capture[] = [];
-  /** The member holding the enclosing object's `this` (`[this]`), or its copy (`[*this]`). */
   thisCapture: { field: FieldInfo; byCopy: boolean } | undefined;
   private readonly explicit = new Map<string, Capture>();
 
@@ -59,17 +57,12 @@ class LambdaCaptures implements CaptureLookup {
     return this.enclosing.captures ? this.enclosing.captures.enclosingFunction : this.enclosing.fn;
   }
 
-  /** Adds a capture the lambda names: `x`, `&x`, `x = e`, or `&x = e`. */
   addExplicit(name: string, type: Type, byReference: boolean, source: Syntax, row: number): void {
     if (this.explicit.has(name) || this.packs.has(name)) this.compiler.error(row, `${name} はすでに取り込んでいます。`);
     const capture = this.addField(name, type, byReference, source, row);
     this.explicit.set(name, capture);
   }
 
-  /**
-   * Adds the captures of a pack's elements (`[args...]`, `[...xs = f(args)]`), which the body names as a pack, each
-   * initialized from its element expression in the enclosing scope.
-   */
   addPack(name: string, elements: readonly (() => Expr)[], byReference: boolean, source: Syntax): void {
     if (this.explicit.has(name) || this.packs.has(name))
       this.compiler.error(source.row, `${name} はすでに取り込んでいます。`);
@@ -143,7 +136,6 @@ class LambdaCaptures implements CaptureLookup {
 
   private readonly implicitCaptures = new Map<string, Capture>();
 
-  /** A pack of the enclosing function, whose elements a default capture captures as `[xs...]` or `[&xs...]` does. */
   private lookupPack(name: string, outer: Extract<Entity, { kind: 'pack' }>): Entity {
     const types = outer.items.map((item) =>
       item.kind === 'local' && item.staticStorage ? undefined : capturableType(item, this.enclosing.captures)
@@ -162,7 +154,6 @@ class LambdaCaptures implements CaptureLookup {
     return capturedPack(captures);
   }
 
-  /** The name an implicit capture's initializer reads in the enclosing scope. */
   private implicitSource(name: string): Syntax {
     return {
       type: 'identifier',
@@ -178,10 +169,6 @@ class LambdaCaptures implements CaptureLookup {
     };
   }
 
-  /**
-   * Captures every variable of the enclosing scopes that a lambda's parameters and body name, except where its own
-   * declarations hide them, and the enclosing object if there is one.
-   */
   captureNamed(lambda: Syntax): void {
     const scopes: Set<string>[] = [];
     const visit = (node: Syntax, parent: Syntax | undefined): void => {
@@ -224,7 +211,6 @@ class LambdaCaptures implements CaptureLookup {
     if (this.enclosingClass && !this.enclosing.isStaticContext && !this.thisCapture) this.thisObject(lambda.row);
   }
 
-  /** The enclosing object, which the body's implicit member accesses and `this` use. */
   thisObject(row: number): Expr | undefined {
     const capture = this.capturedThis(row);
     return capture && this.compiler.capturedThisObject(capture, row);
@@ -273,7 +259,6 @@ function capturedPack(captures: readonly Capture[]): Entity {
   return { kind: 'pack', items: captures.map((element) => ({ kind: 'field', field: element.field })) };
 }
 
-/** A variable of the enclosing scopes that a lambda without a default capture names but did not capture. */
 function uncaptured(compiler: Compiler, name: string): Entity {
   return {
     kind: 'value',
@@ -301,7 +286,6 @@ function uncapturedMessage(name: string): string {
   return `ラムダ式の中では、取り込んでいない変数 ${name} は使えません（[${name}] や [&] で取り込んでください）。`;
 }
 
-/** The syntax that opens a block scope, whose declarations hide outer names until it ends. */
 const SCOPE_NODES = new Set([
   'lambda_expression',
   'compound_statement',
@@ -313,7 +297,6 @@ const SCOPE_NODES = new Set([
   'catch_clause',
 ]);
 
-/** The syntax whose `declarator` children declare names. */
 const DECLARING_NODES = new Set([
   'declaration',
   'parameter_declaration',
@@ -350,10 +333,6 @@ function capturableType(entity: Entity, enclosing: CaptureLookup | undefined): T
   return isConstCopy ? withConst(type) : nonReference(type);
 }
 
-/**
- * Compiles a lambda expression: its closure type, a class whose function call operator runs the body, and the
- * closure object the expression creates (C++20 [expr.prim.lambda]).
- */
 export function compileLambda(compiler: Compiler, node: Syntax): Expr {
   const { row } = node;
   const fn = compiler.context.fn;
@@ -468,10 +447,6 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
   return { closure, captures };
 }
 
-/**
- * A function definition for a generic lambda's call operator: `auto operator()(params) const noexcept -> ret
- * requires C { body }`, as a member function template's pattern.
- */
 function genericCallOperator(node: Syntax, isMutable: boolean, trailing: Syntax | undefined): Syntax {
   const token = (type: string, field?: string, isNamed = false): Syntax => ({
     ...node,
@@ -572,7 +547,6 @@ function readCaptureList(compiler: Compiler, captures: LambdaCaptures, list: Syn
   }
 }
 
-/** Initializes a capture's member from the variable or the init-capture's expression, in the enclosing scope. */
 function captureInitializer(compiler: Compiler, capture: Capture): Initializer {
   const expr = capture.element ? capture.element() : compiler.compileExpression(capture.source);
   const { type } = capture.field;

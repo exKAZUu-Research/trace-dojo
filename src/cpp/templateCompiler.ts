@@ -48,10 +48,6 @@ interface FunctionTemplateInfo extends ProgramTemplate {
   declaredDefaults?: readonly (Syntax | undefined)[];
 }
 
-/**
- * Declares what a template declaration declares (C++20 [temp]): a function template, a class template, an alias
- * template, a specialization, or the out-of-class definition of a class template's member.
- */
 export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassInfo, access: Access = 'public'): void {
   const parameters = constrainedParameters(compiler, templateParameters(fieldOf(node, 'parameters') as Syntax));
   const constraint = node.children.find((child) => child.type === 'requires_clause');
@@ -131,10 +127,6 @@ export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassI
   }
 }
 
-/**
- * Declares an abbreviated function template (`void f(auto x)`), whose `auto` parameters are invented template
- * parameters (C++20 [dcl.fct]p18), when a function declaration has any; tells whether it did.
- */
 export function declareAbbreviatedTemplate(
   compiler: Compiler,
   node: Syntax,
@@ -155,10 +147,6 @@ function hasPlaceholder(parameter: Syntax): boolean {
   return type?.type === 'placeholder_type_specifier' && !type.children.some((child) => child.type === 'decltype');
 }
 
-/**
- * A declaration whose parameter list names an invented template parameter for each `auto` parameter type, with the
- * invented parameters: `auto... xs` invents a pack.
- */
 export function inventParameters(
   node: Syntax,
   list: Syntax,
@@ -200,7 +188,6 @@ function isFunctionDeclaration(node: Syntax): boolean {
   return declarator !== undefined && functionDeclarator(declarator) !== undefined;
 }
 
-/** The function declarator a declarator ends in, through the pointers and references of the return type. */
 export function functionDeclarator(declarator: Syntax): Syntax | undefined {
   let current: Syntax | undefined = declarator;
   while (current && current.type !== 'function_declarator' && current.type !== 'operator_cast') {
@@ -302,14 +289,12 @@ export function withDeclaredName(node: Syntax, name: string): Syntax {
   return withPlainName(node, written, { ...written, text: name });
 }
 
-/** A copy of a declaration whose declarator names `plain` where it named `written`. */
 function withPlainName(node: Syntax, written: Syntax, plain: Syntax): Syntax {
   if (node === written) return { ...plain, field: written.field };
   const all = node.all.map((child) => withPlainName(child, written, plain));
   return { ...node, all, children: all.filter((child) => child.isNamed) };
 }
 
-/** The name a declarator declares, inside its pointer, reference, and initializer parts. */
 function declaratorName(declarator: Syntax): Syntax | undefined {
   let current: Syntax | undefined = declarator;
   while (
@@ -399,7 +384,6 @@ function declareClassTemplate(
   compiler.declareHere(name, compiler.templateEntity(info), node.row);
 }
 
-/** Whether two declarations of one template declare equivalent parameter lists (C++20 [temp.over.link]). */
 function sameParameterList(compiler: Compiler, a: TemplateParameter[], b: TemplateParameter[]): boolean {
   return (
     a.length === b.length &&
@@ -674,10 +658,6 @@ function identifiersIn(node: Syntax): string[] {
   return node.children.flatMap(identifiersIn);
 }
 
-/**
- * An explicit specialization declared under its template's plain name, as `twice` for `twice<int>` or `f` for a
- * namespace's `N::f<int>`.
- */
 function withPlainFunctionName(spec: Syntax): Syntax {
   const nameNode = fieldOf(functionDeclarator(fieldOf(spec, 'declarator') as Syntax) as Syntax, 'declarator');
   let plain = nameNode;
@@ -687,7 +667,6 @@ function withPlainFunctionName(spec: Syntax): Syntax {
   return withPlainName(spec, nameNode, plain);
 }
 
-/** Deduces a function template's parameters from a call's arguments, telling whether every argument matches. */
 function deduceFromArguments(
   deduction: Deduction,
   node: Syntax,
@@ -762,7 +741,6 @@ function specializationKey(compiler: Compiler, info: FunctionTemplateInfo, spec:
   return argumentsKey(bindings.args);
 }
 
-/** Whether a function template's parameter declarations under its bindings have the given types. */
 function substitutesTo(
   compiler: Compiler,
   info: FunctionTemplateInfo,

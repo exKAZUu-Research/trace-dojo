@@ -204,7 +204,6 @@ function numberText(frame: Frame, value: unknown): Uint8Array {
   return byteArray(text);
 }
 
-/** Reads the bytes of an argument that is a `std::string` (by reference) or a `const char*`. */
 function textOf(frame: Frame, value: unknown): string {
   if (value instanceof Ptr) {
     const target = value.store instanceof StringValue && value.index === 0 ? value.store : value.read();

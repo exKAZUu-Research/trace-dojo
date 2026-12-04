@@ -22,7 +22,6 @@ export type Type =
       kind: 'int';
       name: IntName;
       enumeration?: EnumInfo;
-      /** The value of a non-type template argument this type carries (`Array<int, 3>`). */
       templateValue?: number | bigint;
       /** The character type whose values the integer type `name` holds (`wchar_t` holds `int`'s on arm64 macOS). */
       character?: CharacterTypeName;
@@ -34,7 +33,6 @@ export type Type =
   /** An array, whose length is undefined while it is incomplete (`int a[]` before its initializer). */
   | ({ kind: 'array'; of: Type; length?: number; variableLength?: Eval<unknown> } & Qualified)
   | ({ kind: 'class'; cls: ClassInfo } & Qualified)
-  /** A pointer to a member of a class (`int P::*`, `int (P::*)() const`), whose member has type `to`. */
   | ({ kind: 'memberPointer'; cls: ClassInfo; to: Type } & Qualified)
   /**
    * The type of a function's name, which only a call or a library algorithm's argument may use; a member function's
@@ -42,7 +40,6 @@ export type Type =
    */
   | { kind: 'function'; ret: Type; params: Type[]; isConstMember?: boolean; isVariadic?: boolean };
 
-/** The character types besides `char`, each a distinct type with the representation of an integer type. */
 export type CharacterTypeName = 'wchar_t' | 'char8_t' | 'char16_t' | 'char32_t';
 
 export const CHARACTER_TYPES: Readonly<Record<CharacterTypeName, IntName>> = {
@@ -86,7 +83,6 @@ export type Access = 'public' | 'protected' | 'private';
 
 export class EnumInfo {
   readonly enumerators = new Map<string, number | bigint>();
-  /** Whether a declaration with the enumerator list has been seen; an opaque declaration (`enum class E : int;`) has none. */
   isDefined = false;
   /** The namespace the enumeration is declared in, undefined for the global one. */
   namespace?: NamespaceInfo;
@@ -94,7 +90,6 @@ export class EnumInfo {
   constructor(
     readonly name: string,
     readonly isScoped: boolean,
-    /** The underlying type, which the enumerators decide unless the declaration fixes it. */
     public underlying: IntName,
     readonly hasFixedType: boolean
   ) {}
@@ -115,7 +110,6 @@ export interface FieldInfo {
   /** The default member initializer (`int speed = 2;`, `Turtle t{1, 2};`), compiled with the class. */
   initializer?: Syntax;
   isMutable?: boolean;
-  /** The alignment `alignas` gives the member, in bytes. */
   alignment?: number;
   directInitializer?: boolean;
   /** The anonymous union or struct members through which a member of one of them is reached from the class. */
@@ -133,7 +127,6 @@ export interface SecondaryBase {
   isVirtual?: boolean;
 }
 
-/** A base's member other than a function that a using-declaration makes a member of the class (`using Base::x;`). */
 export type UsingMember =
   | { kind: 'field'; field: FieldInfo }
   | { kind: 'staticField'; field: StaticFieldInfo }
@@ -179,7 +172,6 @@ export interface ParamInfo {
   };
   /** Whether a call to a library function may leave the argument out, which the library then supplies. */
   isOptional?: boolean;
-  /** The function parameter pack (`Ts... xs`) whose element the parameter is. */
   pack?: string;
   row: number;
 }
@@ -236,7 +228,6 @@ export interface FunctionInfo {
   instantiate?: (args: Expr[], templateArgs: Type[] | undefined, isAddress?: boolean) => FunctionInfo | undefined;
   /** Whether the function is an instance of a template, which overload resolution likes less than a function. */
   isTemplate?: boolean;
-  /** The function template a template's pattern declares, whose `instantiate` makes its instances. */
   templatePattern?: { node: Syntax | undefined };
   /** What partial ordering compares a function template's instance by (C++20 [temp.func.order]). */
   templateOrder?: {
@@ -252,9 +243,7 @@ export interface FunctionInfo {
   };
   /** Compiles a template instance's body the first time the program uses it. */
   lazyCompile?: () => void;
-  /** The bindings of the template parameters the function's declaration and body see. */
   templateScopes?: Scope[];
-  /** The namespace a non-member function is a member of. */
   namespace?: NamespaceInfo;
   isConversion?: boolean;
   /** Whether the function is deleted (`= delete`), which overload resolution may choose but no call may use. */
@@ -299,7 +288,6 @@ export class ClassInfo {
   memberTypes = new Map<string, Type>();
   /** The static constants of a library class, such as `std::string::npos`. */
   constants = new Map<string, (row: number) => Expr>();
-  /** The class and alias templates declared in this class. */
   memberTemplates = new Map<string, Extract<Entity, { kind: 'template' }>>();
   isTurtle = false;
   /** Whether copying is deleted, as for `Turtle`. */
@@ -316,13 +304,9 @@ export class ClassInfo {
    * assignment when it declares no move, or member by member when it declares neither.
    */
   movesByAssignment = true;
-  /** Whether the class declares its copy constructor `= default`, which copies as the implicit one does. */
   hasDefaultedCopyConstructor = false;
-  /** Whether the class declares its copy assignment `= default`, which assigns as the implicit one does. */
   hasDefaultedCopyAssignment = false;
-  /** Whether the class declares its move constructor `= default`, which moves the bases and members one by one. */
   hasDefaultedMoveConstructor = false;
-  /** Whether the class declares its move assignment `= default`, which moves the bases and members one by one. */
   hasDefaultedMoveAssignment = false;
   /** Whether the implicit copy assignment is deleted, as for a class with a const or reference member. */
   isAssignmentDeleted = false;
@@ -331,12 +315,10 @@ export class ClassInfo {
   isFinal = false;
   row = -1;
 
-  /** The class template this class is an instance of, with its arguments. */
   templateOrigin?: object;
   templateArgs?: readonly Type[];
   /** The explicit or partial specialization of the template the class is defined from; undefined for the primary. */
   templatePattern?: object;
-  /** The bindings of the template parameters the class's members see. */
   templateScopes?: Scope[];
   /** The template the class's name denotes with template arguments in its own scope (`Box<T>` in `Box`). */
   templateEntity?: Entity;
@@ -346,21 +328,16 @@ export class ClassInfo {
    * of: the program's specialization of a library template in its reopened `std`.
    */
   declaredIn?: NamespaceInfo;
-  /** The alignment `alignas` gives the class, in bytes. */
   alignment?: number;
   isLambda = false;
   /** Whether a closure's lambda has a capture list that is not empty, which leaves it no function pointer. */
   hasLambdaCapture = false;
-  /** Whether the library's C++ source defines the class, whose members are the library's implementation. */
   isLibrarySource = false;
   outer?: ClassInfo;
-  /** The scopes of the blocks a local class is defined in, whose names its members see. */
   localScopes?: Scope[];
   readonly friendClasses = new Set<ClassInfo>();
   readonly friendFunctions = new Set<FunctionInfo>();
-  /** The class templates every instance of which is a friend (`template <class U> friend class Box;`). */
   readonly friendClassTemplates = new Set<object>();
-  /** The names of the function templates every instance of which is a friend. */
   readonly friendTemplateNames = new Set<string>();
   /** Whether the class declares a constructor that `constructors` leaves out (a defaulted copy constructor). */
   declaresConstructor = false;
@@ -371,9 +348,7 @@ export class ClassInfo {
    * own, which conversions to the base and the base's members reach.
    */
   secondaryBases: SecondaryBase[] = [];
-  /** The access of each base member a using-declaration of the class names (`public: using Base::f;`), by its name. */
   usingAccess = new Map<string, Access>();
-  /** The members other than functions that the class's using-declarations name, by their name. */
   usingMembers = new Map<string, UsingMember>();
   /** The virtual bases the class's base clause names, whose members the class adds once its members are declared. */
   directVirtualBases: { cls: ClassInfo; access: Access }[] = [];
@@ -400,7 +375,6 @@ export class ClassInfo {
     return found;
   }
 
-  /** The member that holds a virtual base's subobject in this class's complete objects. */
   virtualBaseField(base: ClassInfo): FieldInfo | undefined {
     for (const current of firstBaseChain(this)) {
       const secondary = current.secondaryBases.find((candidate) => candidate.isVirtual && candidate.cls === base);
@@ -409,7 +383,6 @@ export class ClassInfo {
     return undefined;
   }
 
-  /** The members of its anonymous unions and structs, which the class names as its own. */
   anonymousFields: FieldInfo[] = [];
 
   constructor(
@@ -467,7 +440,6 @@ export function isCopyConstructor(fn: FunctionInfo, cls: ClassInfo): boolean {
   );
 }
 
-/** Whether two declarations of a function take the same parameters with the same cv- and ref-qualifiers. */
 export function sameSignature(a: FunctionInfo, b: FunctionInfo): boolean {
   return a.refQualifier === b.refQualifier && sameParameters(a, b);
 }
@@ -513,7 +485,6 @@ export function allowsMemberAssignment(type: Type): boolean {
   return type.kind !== 'class' || !(type.cls.isAssignmentDeleted || type.cls.isCopyAssignmentDeletedByMove);
 }
 
-/** Whether a member of a type can be move-assigned, as an implicit move assignment does. */
 export function allowsMemberMoveAssignment(type: Type): boolean {
   if (type.kind === 'reference' || isConstType(type)) return false;
   if (type.kind === 'array') return allowsMemberMoveAssignment(type.of);
@@ -731,7 +702,6 @@ function baseName(type: Type): string {
   }
 }
 
-/** A class's name with the classes it is nested in, such as `Outer::Inner`. */
 export function classDisplayName(cls: ClassInfo): string {
   const args = cls.templateArgs ? `<${cls.templateArgs.map(templateArgumentName).join(', ')}>` : '';
   if (cls.outer) return `${classDisplayName(cls.outer)}::${cls.name}${args}`;
@@ -1020,7 +990,6 @@ export function selfAndBases(cls: ClassInfo): ClassInfo[] {
   return found;
 }
 
-/** A class and its first bases, the class first. */
 export function firstBaseChain(cls: ClassInfo): ClassInfo[] {
   const chain: ClassInfo[] = [];
   for (let current: ClassInfo | undefined = cls; current; current = current.base) chain.push(current);

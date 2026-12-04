@@ -7,7 +7,6 @@ import { EnumInfo, intMax, intMin, type IntName, isInteger, type Type } from './
 /** The integer types an enumeration without a fixed type may take, the first that holds every enumerator. */
 const IMPLICIT_UNDERLYING: readonly IntName[] = ['int', 'uint', 'long', 'ulong'];
 
-/** Defines an enumeration or names a declared one, for an `enum_specifier`. */
 export function enumSpecifierType(compiler: CompilerBase, node: Syntax): Type {
   const nameNode = fieldOf(node, 'name');
   const body = fieldOf(node, 'body');
@@ -44,7 +43,6 @@ export function enumSpecifierType(compiler: CompilerBase, node: Syntax): Type {
   return type;
 }
 
-/** The underlying type a declaration fixes (`enum E : short`, or `int` for a scoped one), if any. */
 function fixedUnderlyingType(
   compiler: CompilerBase,
   baseNode: Syntax | undefined,
@@ -139,7 +137,6 @@ function constantValue(type: Extract<Type, { kind: 'int' }>, value: bigint): Ext
   return { kind: 'value', make: (row: number) => constantExpr(type, constant, row) };
 }
 
-/** The enumerator of a scoped enumeration that `E::name` names. */
 export function enumeratorEntity(info: EnumInfo, name: string): Entity | undefined {
   const value = info.enumerators.get(name);
   if (value === undefined) return;

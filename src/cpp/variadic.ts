@@ -9,13 +9,11 @@ export interface VariadicArgument {
   type: Type;
 }
 
-/** The `va_list` that `va_start` makes in a variadic function's frame: a pointer to its first variadic argument. */
 export function startVariadicArguments(frame: Frame): Ptr {
   const args = (frame.variadicArguments ?? []) as unknown as Value[];
   return new Ptr(new ArrayStore([...args], CHAR), 0);
 }
 
-/** The variadic arguments a `va_list` has left, for `vprintf` and the functions like it. */
 export function remainingArguments(list: Ptr): unknown[] {
   const store = list.store;
   if (!(store instanceof ArrayStore)) throw new CppRuntimeError('custom', 'va_start していない va_list を使いました。');

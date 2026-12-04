@@ -3,7 +3,6 @@ import { MEMORY } from './memory';
 import { PACK_TYPES, TUPLE } from './tuple';
 import { TYPE_TRAITS } from './typeTraits';
 
-/** The function objects of `<functional>` other than `std::function`: invoking, wrapping, and binding callables. */
 export const INVOKE: LibrarySource = {
   names: [
     'invoke',

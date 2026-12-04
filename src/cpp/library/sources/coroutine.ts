@@ -1,7 +1,7 @@
 import type { LibrarySource } from '../librarySources';
 
 /**
- * `<coroutine>`. A handle's address is the address of its coroutine's promise, which the interpreter's natives
+ * A handle's address is the address of its coroutine's promise, which the interpreter's natives
  * (`__builtin_coro_resume` and the others) map to the coroutine.
  */
 export const COROUTINE: LibrarySource = {

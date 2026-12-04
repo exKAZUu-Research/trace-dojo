@@ -17,7 +17,6 @@ const CONSTANTS: Record<OrderingName, Record<string, number>> = {
   partial_ordering: { less: -1, equivalent: 0, greater: 1, unordered: UNORDERED },
 };
 
-/** `std::strong_ordering`, `std::weak_ordering`, and `std::partial_ordering`, whose objects hold one byte. */
 export function orderingClasses(): Map<OrderingName, ClassInfo> {
   const classes = new Map<OrderingName, ClassInfo>();
   for (const name of ORDERINGS) {
@@ -59,12 +58,10 @@ export function orderingClasses(): Map<OrderingName, ClassInfo> {
   return classes;
 }
 
-/** A prvalue ordering of a class with a known value. */
 export function orderingValue(cls: ClassInfo, value: number, row: number): Expr {
   return { type: classType(cls), isLvalue: false, row, run: () => new CObject(cls, [value]), isTemporaryObject: true };
 }
 
-/** An ordering whose value `run` gives at run time. */
 export function orderingOf(cls: ClassInfo, run: Expr['run'], row: number): Expr {
   return {
     type: classType(cls),
@@ -139,7 +136,6 @@ function mirror(operator: string): string {
   return { '<': '>', '>': '<', '<=': '>=', '>=': '<=' }[operator] ?? operator;
 }
 
-/** Whether an ordering compares with zero as an operator says, an unordered one comparing false but for `!=`. */
 export function compareWithZero(operator: string, order: number): boolean {
   if (order === UNORDERED) return operator === '!=';
   switch (operator) {

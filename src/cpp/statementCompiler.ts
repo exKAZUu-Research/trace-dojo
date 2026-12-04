@@ -89,7 +89,6 @@ export type ReferenceBinding = {
   constantLocation?: ConstantLocation;
 } & ({ loc: Eval<Ptr> } | { lifetime: TemporaryBinding });
 
-/** The type an `auto` declarator deduced, which the declaration's other declarators must agree with. */
 export interface AutoDeduction {
   name: string;
   type: Type;
@@ -103,7 +102,6 @@ export interface LocalDeclaration {
   type?: Type;
 }
 
-/** How statements compile: to closures that run them at once, or to coroutine statements that may suspend. */
 export interface StatementMode<T> {
   statement: (node: Syntax) => T;
   statements: (nodes: readonly Syntax[]) => T;
@@ -444,7 +442,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     );
   }
 
-  /** A declaration among a block's statements, which the block records for the jumps that pass it. */
   private blockDeclaration(node: Syntax): Exec {
     const { exec, enter } = this.localDeclaration(node);
     if (enter !== undefined) this.context.scope.declarations.push({ node, enter });
@@ -503,7 +500,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     };
   }
 
-  /** `extern int g;` in a block, which names the namespace's variable of that name. */
   private blockExtern(node: Syntax): { exec: Exec; recordsStep: boolean } {
     const base = this.declarationType(node);
     for (const declarator of fieldsOf(node, 'declarator')) {
@@ -685,7 +681,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     return first;
   }
 
-  /** The `std::initializer_list<T>` that `auto x = {1, 2};` deduces from its elements, all of type `T`. */
   private initializerListDeduction(declarator: Syntax, value: Syntax | undefined): Type | undefined {
     if (value?.type !== 'initializer_list' || value.children.length === 0 || !hasToken(declarator, '=')) return;
     const types = value.children.map((node) =>
@@ -1194,10 +1189,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     return this.withStep(node.row, exec, onlyCalls(expressionNode));
   }
 
-  /**
-   * The condition of an `if`, a loop, or a `switch`: an expression, or the declaration of a variable whose value is
-   * the condition (`if (int n = f())`), which declares the variable in the current scope.
-   */
   private conditionOf(clause: Syntax): Eval<boolean> {
     const value = clause.type === 'condition_clause' ? fieldOf(clause, 'value') : clause;
     if (!value) return this.error(clause.row, '条件を書いてください。');
@@ -1215,7 +1206,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     };
   }
 
-  /** The value a condition tests, after the declaration of its variable when it declares one. */
   private conditionValue(value: Syntax): { declare?: Exec; expr: Expr } {
     if (value.type !== 'declaration') return { expr: this.compileExpression(value) };
     const declarator = fieldOf(value, 'declarator') as Syntax;
@@ -1238,7 +1228,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     return { declare: exec, expr: this.entityExpr(this.lookupName(name, value.row), declarator, false) };
   }
 
-  /** Compiles the init-statement of an `if`, a `switch`, or a range `for`, which runs before the rest. */
   private initStatement(clause: Syntax | undefined): Exec | undefined {
     const node = clause?.type === 'init_statement' ? clause.children[0] : clause;
     if (!node) return undefined;
@@ -1263,7 +1252,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     });
   }
 
-  /** The parts of an `if` statement, compiled in the scope of its condition. */
   protected ifParts<T>(
     node: Syntax,
     mode: StatementMode<T>
@@ -1345,7 +1333,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     return this.inScope(() => this.whileLoop(node));
   }
 
-  /** The condition and the body of a `while` loop, compiled in the scope of its condition. */
   protected whileParts<T>(node: Syntax, mode: StatementMode<T>): { condition: Eval<boolean>; body: T } {
     const condition = this.conditionOf(fieldOf(node, 'condition') as Syntax);
     return { condition, body: this.loopBody(mode, fieldOf(node, 'body') as Syntax) };
@@ -1578,7 +1565,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     };
   }
 
-  /** `begin(range)` or `end(range)`, the functions of the range's namespace a range `for` calls. */
   private rangeCall(name: string, range: Expr, row: number): Expr {
     const functions = this.withArgumentDependentLookup(name, [], [range]);
     if (functions.length === 0)
@@ -1992,7 +1978,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     return referenceTo(this.deduceAutoReference(declared.to, value), isRvalue);
   }
 
-  /** Rejects a `return` whose value deduces another type than the first one did. */
   private checkReturnDeduction(declared: Type, value: Expr | undefined, node: Syntax | undefined, row: number): void {
     const first = this.context.returnType;
     let type: Type = VOID;
@@ -2338,10 +2323,6 @@ export function endException(frame: Frame, exception: CppException): void {
   exception.endLifetime();
 }
 
-/**
- * The structured binding a declarator declares (`[a, b]`, `&[a, b]`), with its names and the declarator that declares
- * the hidden variable of the given name in its place.
- */
 function structuredBinding(
   declarator: Syntax,
   hidden: string
@@ -2360,12 +2341,10 @@ function structuredBinding(
   return { ...found, declarator: { ...declarator, all, children: all.filter((child) => child.isNamed) } };
 }
 
-/** Whether a child of a condition's declaration is one of its specifiers rather than its declarator or value. */
 function isSpecifier(child: Syntax): boolean {
   return child.field !== 'declarator' && child.field !== 'value' && child.type !== '=';
 }
 
-/** A catch clause whose handler ends with `throw;`, which rethrows the exception it handles. */
 function withRethrow(clause: Syntax): Syntax {
   const body = fieldOf(clause, 'body') as Syntax;
   const statement: Syntax = {
@@ -2383,7 +2362,6 @@ function withRethrow(clause: Syntax): Syntax {
   return { ...clause, all: parts, children: parts.filter((child) => child.isNamed) };
 }
 
-/** The labels a statement of a list carries itself (`a: b: s;`), which a `goto` reaches in that list. */
 function labelsIn(node: Syntax): string[] {
   if (node.type !== 'labeled_statement') return [];
   const label = (fieldOf(node, 'label') as Syntax).text;
@@ -2475,7 +2453,6 @@ function asZeroAssignment(node: Syntax): Syntax | undefined {
   return { ...node, type: 'expression_statement', children: [assignment], all: [assignment] };
 }
 
-/** The name a declarator declares, through its pointer, reference and parenthesized layers. */
 function declaratorName(declarator: Syntax): string {
   let current: Syntax | undefined = declarator;
   while (current && current.type !== 'identifier')

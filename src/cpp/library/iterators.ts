@@ -404,7 +404,6 @@ export function classIteratorWalk(
 
 export const REVERSE_ITERATOR_COMPARISON = 'std::reverse_iterator とコンテナの reverse_iterator の比較';
 
-/** Whether a type is an instance of the library source's `std::reverse_iterator` template. */
 export function isSourceReverseIterator(type: Type): boolean {
   const plain = unqualified(type);
   return plain.kind === 'class' && plain.cls.isLibrarySource && typeName(plain).startsWith('std::reverse_iterator<');
@@ -412,7 +411,6 @@ export function isSourceReverseIterator(type: Type): boolean {
 
 const SOURCE_ITERATOR_ADAPTORS = new Set(['reverse_iterator', 'move_iterator']);
 
-/** Whether a class template instance is a library source adaptor over a native container's iterator. */
 export function adaptsNativeIterator(template: ClassTemplateInfo, args: readonly Type[]): boolean {
   const adapted = args[0] && unqualified(args[0]);
   return (

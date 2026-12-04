@@ -94,7 +94,6 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
   __is_library_source_class: (_, [type]) => type.kind === 'class' && type.cls.isLibrarySource,
 };
 
-/** The builtins the library's code asks the compiler for a number with, by name. */
 export const TYPE_QUERIES: Readonly<Record<string, (compiler: Compiler, types: Type[], row: number) => number>> = {
   /**
    * The alternative of a `std::variant` that a value of the first type initializes: the one whose imaginary function
@@ -121,7 +120,6 @@ export const TYPE_QUERIES: Readonly<Record<string, (compiler: Compiler, types: T
   },
 };
 
-/** An lvalue of a type, or an rvalue of it when the type is an rvalue reference, as `std::declval<T>()` gives. */
 function valueOf(type: Type, row: number): Expr {
   return {
     type: nonReference(type),
@@ -201,7 +199,6 @@ export function rejectNonPublicBaseConversion(from: Type, to: Type, row: number)
   return false;
 }
 
-/** The class a type, a reference to it or a pointer to it names. */
 function pointedClass(type: Type): ClassInfo | undefined {
   const plain = unqualified(nonReference(type));
   const target = plain.kind === 'pointer' ? unqualified(plain.to) : plain;

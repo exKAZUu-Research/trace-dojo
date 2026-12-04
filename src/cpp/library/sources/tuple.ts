@@ -27,7 +27,6 @@ using index_sequence_for = make_index_sequence<sizeof...(T)>;
 `,
 };
 
-/** The type of a pack at an index, and the index of a type in a pack. */
 export const PACK_TYPES: LibrarySource = {
   names: [],
   uses: [TYPE_TRAITS],

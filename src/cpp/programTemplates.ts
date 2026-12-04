@@ -31,9 +31,7 @@ export interface TemplateParameter {
   valueType?: Syntax;
   valueDeclaration?: Syntax;
   defaultValue?: Syntax;
-  /** The concept a constrained type parameter's argument must satisfy (`template <std::integral T>`). */
   constraint?: Syntax;
-  /** A template template parameter's own parameter list. */
   templateParameters?: Syntax;
 }
 
@@ -65,7 +63,6 @@ export function valueArgument(type: IntType, value: number | bigint): TemplateAr
   return { ...unqualified(type), templateValue: value };
 }
 
-/** A key that tells template argument lists apart, for reusing an instance. */
 export function argumentsKey(args: readonly TemplateArgument[]): string {
   return args
     .map((arg) => {
@@ -75,7 +72,6 @@ export function argumentsKey(args: readonly TemplateArgument[]): string {
     .join(',');
 }
 
-/** The template argument list as C++ writes it, such as `<int, 3>`. */
 export function argumentsText(args: readonly TemplateArgument[]): string {
   const text = args.map((arg) => {
     const value = templateValue(arg);
@@ -84,7 +80,6 @@ export function argumentsText(args: readonly TemplateArgument[]): string {
   return `<${text.join(', ')}>`;
 }
 
-/** Reads a template parameter list (C++20 [temp.param]). */
 export function templateParameters(list: Syntax): TemplateParameter[] {
   return list.children.map((node) => {
     switch (node.type) {
@@ -132,7 +127,6 @@ export function templateParameters(list: Syntax): TemplateParameter[] {
   });
 }
 
-/** Declaration text with a template's parameters named by their positions, which redeclarations may rename. */
 export function positionalText(text: string, parameters: readonly TemplateParameter[]): string {
   return text.replaceAll(/[\p{L}_][\p{L}\p{N}_]*/gu, (word) => {
     const index = parameters.findIndex((parameter) => parameter.name === word);
@@ -153,7 +147,6 @@ export function templateHeadText(parameters: readonly TemplateParameter[]): stri
     .join(',');
 }
 
-/** What a template's parameters are bound to while one of its instances is compiled. */
 export class TemplateBindings {
   readonly scope = new Scope();
   readonly args: TemplateArgument[] = [];
@@ -178,12 +171,10 @@ function argumentEntity(argument: TemplateArgument): Entity {
   return { kind: 'value', make: (row) => constantExpr(plain, value, row) };
 }
 
-/** A shape a function template's parameter type has, which deduction matches an argument's type against. */
 type Pattern =
   | { kind: 'parameter'; name: string; isConst: boolean }
   | { kind: 'fixed'; node: Syntax; declarator: Syntax | undefined; isConst: boolean }
   | { kind: 'pointer'; to: Pattern; isConst: boolean }
-  /** A pointer to a member (`T C::*`, `R (K::*)(A)`) of the class the scope names. */
   | { kind: 'memberPointer'; cls: Pattern; to: Pattern }
   | { kind: 'reference'; to: Pattern; isRvalue: boolean }
   | { kind: 'array'; of: Pattern; size: string | number | undefined }
@@ -192,21 +183,15 @@ type Pattern =
       name: Syntax;
       args: (Pattern | { kind: 'valueName'; name: string })[];
       isConst: boolean;
-      /** Whether the name is a template parameter's (`C<T>`), which the argument's class template deduces. */
       isParameter: boolean;
     }
   | { kind: 'function'; ret: Pattern; params: Pattern[] }
   | { kind: 'nondeduced' };
 
-/**
- * Deduces template arguments from a call's arguments (C++20 [temp.deduct.call]), matching the shapes of the parameter
- * types against the arguments' types.
- */
 export class Deduction {
   readonly types = new Map<string, Type>();
   readonly values = new Map<string, number | bigint>();
   readonly packs = new Map<string, Type[]>();
-  /** The types of the values explicit template arguments give, which `auto` parameters take. */
   readonly valueTypes = new Map<string, Type>();
   /** The parameters explicit template arguments bind, which deduction leaves as they are. */
   readonly fixed = new Set<string>();
@@ -219,7 +204,6 @@ export class Deduction {
   private readonly listPacks = new Map<string, Type[]>();
   private readonly bracedElementTypes = new Map<Syntax, readonly Type[]>();
 
-  /** Matches a pattern against a template argument of a partial specialization. */
   matchSpecializationArgument(pattern: Pattern, type: Type): boolean {
     this.isExact = true;
     try {
@@ -238,7 +222,6 @@ export class Deduction {
     return this.parameters.find((parameter) => parameter.name === name);
   }
 
-  /** The pattern of a declaration's type: its specifiers and its declarator. */
   pattern(declaration: Syntax, declarator: Syntax | undefined): Pattern {
     const specifier = fieldOf(declaration, 'type');
     const isConst = declaration.children.some((child) => child.type === 'type_qualifier' && child.text === 'const');
@@ -378,7 +361,6 @@ export class Deduction {
     });
   }
 
-  /** Whether matching a pattern deduces a template parameter that no explicit template argument fixes. */
   deduces(pattern: Pattern | { kind: 'valueName'; name: string }): boolean {
     switch (pattern.kind) {
       case 'parameter':
@@ -409,7 +391,6 @@ export class Deduction {
     }
   }
 
-  /** Matches a call argument against a parameter's pattern, after the adjustments a call makes (C++20 [temp.deduct.call]). */
   matchArgument(pattern: Pattern, arg: Expr): boolean {
     if (arg.braced) {
       const { braced } = arg;
@@ -546,7 +527,6 @@ export class Deduction {
     return false;
   }
 
-  /** Matches the arguments of an instance of `template` against the ones a pattern writes. */
   private matchInstanceArguments(
     pattern: Extract<Pattern, { kind: 'instance' }>,
     template: object | string | undefined,
@@ -577,10 +557,6 @@ export class Deduction {
     return packName === undefined || this.bindPack(packName, args.slice(fixed.length));
   }
 
-  /**
-   * Matches an instance of an alias template (`index_sequence<I...>`) as the type it aliases: the alias's parameters
-   * deduced from the type deduce the arguments the pattern writes.
-   */
   private matchAlias(pattern: Extract<Pattern, { kind: 'instance' }>, alias: ClassTemplateInfo, type: Type): boolean {
     const node = fieldOf(alias.node as Syntax, 'type') as Syntax;
     const inner = new Deduction(this.compiler, alias.parameters);
@@ -606,13 +582,11 @@ export class Deduction {
     return true;
   }
 
-  /** The template a template parameter is bound to, as `Compiler.templateOfName` gives it, if it is bound. */
   private boundTemplate(name: string): object | string | undefined {
     const bound = this.types.get(name);
     return bound && templateIdentity(bound);
   }
 
-  /** Matches patterns against types one by one, where a trailing pack (`Args...`) takes the types left over. */
   private matchList(patterns: readonly Pattern[], types: readonly Type[]): boolean {
     const packName = this.trailingPack(patterns);
     const fixed = packName === undefined ? patterns : patterns.slice(0, -1);
@@ -627,7 +601,6 @@ export class Deduction {
     return isNamed && this.parameterNamed(last.name)?.isPack ? last.name : undefined;
   }
 
-  /** Binds a pack to the types a list gives it, or checks them against the ones another list gave it. */
   bindPack(name: string, types: readonly Type[]): boolean {
     if (this.fixed.has(name)) return true;
     const bound = this.listPacks.get(name);
@@ -663,7 +636,6 @@ export class Deduction {
   }
 }
 
-/** A template argument's template as `Compiler.templateOfName` gives it: the program's template or a library name. */
 function templateIdentity(argument: TemplateArgument): object | string | undefined {
   const template = argumentTemplate(argument);
   return template && (template.program ?? template.name);
@@ -676,17 +648,13 @@ function innerDeclarator(declarator: Syntax): Syntax | undefined {
   );
 }
 
-/** A function template, a class template, or an alias template the program declares. */
 export interface ProgramTemplate {
   readonly name: string;
   readonly parameters: TemplateParameter[];
-  /** The declaration the template declares: a function, a class, or an alias. */
   node: Syntax | undefined;
   readonly namespace: NamespaceInfo | undefined;
   readonly owner: ClassInfo | undefined;
-  /** The bindings of the templates the template is declared in, such as a class template's for a member template. */
   enclosing: Scope[];
-  /** The `requires` clauses the declaration's arguments must satisfy. */
   readonly constraints?: readonly Syntax[];
   /** The using-directives for `std` where the template is defined, which its instances see wherever they are made. */
   readonly stdNames?: { usesStd: boolean; usesStdLiterals: boolean };
@@ -697,33 +665,24 @@ export interface ClassSpecialization {
   node: Syntax;
   enclosing: Scope[];
   namespace: NamespaceInfo | undefined;
-  /** The `requires` clause of a partial specialization, which, with its constrained parameters, selects it. */
   constraints: readonly Syntax[];
 }
 
 export interface ClassTemplateInfo extends ProgramTemplate {
   readonly kind: 'class' | 'alias' | 'variable';
   readonly instances: Map<string, Type>;
-  /** The variables of a variable template's instances, by their arguments' key. */
   readonly variables: Map<string, Entity>;
   readonly guides: DeductionGuide[];
-  /**
-   * The explicit and partial specializations (`template <class T> class Box<T*>`), with the namespace each is declared
-   * in, whose names it sees (`namespace std { template <> struct hash<P> { ... }; }`).
-   */
   readonly specializations: ClassSpecialization[];
-  /** The members the program defines outside the class (`template <class T> T Box<T>::get() const`). */
   readonly outOfClassMembers: {
     parameters: TemplateParameter[];
     memberParameters: TemplateParameter[];
     node: Syntax;
     qualified: Syntax;
-    /** The arguments' key of the one instance whose member an explicit specialization (`template <> void Box<int>::f()`) defines. */
     instanceKey?: string;
   }[];
 }
 
-/** Whether an error is one that makes a template's substitution fail rather than the program. */
 export function isSubstitutionFailure(error: unknown): boolean {
   return error instanceof CompileError && !(error instanceof UnsupportedFeatureError);
 }

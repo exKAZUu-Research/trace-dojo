@@ -172,10 +172,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     if (returnStatement) this.error(returnStatement.row, 'コルーチンでは return ではなく co_return を使ってください。');
   }
 
-  /**
-   * The promise of a coroutine and its handle, as hidden variables, and the setup that makes them and the object the
-   * call returns from `get_return_object`.
-   */
   private promiseSetup(fn: FunctionInfo, row: number): { setup: (frame: Frame) => void; promiseLocation: Eval<Ptr> } {
     const traits = this.coroutineTraitsArguments(fn);
     const statements = [
@@ -239,10 +235,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     });
   }
 
-  /**
-   * The types `std::coroutine_traits` takes for a function, as hidden type names: the return type, the type of the
-   * object of a member function, and the parameter types.
-   */
   private coroutineTraitsArguments(fn: FunctionInfo): string {
     const types: Type[] = [this.context.returnType];
     const cls = this.context.cls;
@@ -527,10 +519,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     };
   }
 
-  /**
-   * A `while` loop whose condition awaits, which awaits again before each test: every iteration runs in a scope of its
-   * own, which holds what the condition declares.
-   */
   private awaitingWhile(node: Syntax): Resumable {
     const clause = fieldOf(node, 'condition') as Syntax;
     const scope = new Scope();
@@ -640,7 +628,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     if (node && isCoroutineCode(node)) this.unsupported(node.row, `${place}の中の co_await`);
   }
 
-  /** A statement whose expressions await, as the statements that await and then evaluate the rest. */
   private loweredStatement(node: Syntax): Resumable {
     const start = this.hiddenSlots.length;
     const pieces: Resumable[] = [];
@@ -770,7 +757,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     return replaceChildren(node, replacements);
   }
 
-  /** An operand evaluated before an operand that awaits: a constant, or a `co_await` whose result a hidden variable holds. */
   private evaluatedBeforeAwait(pieces: Resumable[], operand: Syntax): Syntax {
     const lowered = this.lowerExpression(pieces, operand);
     if (unparenthesized(operand).type === 'co_await_expression' || CONSTANT_LITERALS.has(operand.type)) return lowered;
@@ -842,7 +828,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     return replaced;
   }
 
-  /** The awaiter of an awaitable: what its `operator co_await` returns when it has one. */
   private awaiterOf(pieces: Resumable[], awaitableName: string, row: number): string {
     const awaitable = this.compileExpression(this.forwarded(awaitableName, row));
     const overloaded = overloadedOperator(this, ' co_await', [awaitable], row);
@@ -853,7 +838,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     return name;
   }
 
-  /** The suspension of `co_await` with an awaiter: `await_ready`, then `await_suspend` once suspended. */
   private suspension(awaiterName: string, row: number, isFinal: boolean): Resumable {
     const ready = this.fullExpression(this.condition(this.hiddenExpression(`${awaiterName}.await_ready()`, row), row));
     const suspendExpr = this.hiddenExpression(`${awaiterName}.await_suspend(${HIDDEN_PREFIX}handle)`, row);
@@ -874,7 +858,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     };
   }
 
-  /** The initial or the final suspend point, which awaits what a member function of the promise returns. */
   private suspendPoint(text: string, row: number, isFinal: boolean, resumed?: WeakSet<Frame>): Resumable {
     const start = this.hiddenSlots.length;
     const pieces: Resumable[] = [];
@@ -1078,7 +1061,6 @@ function unparenthesized(node: Syntax): Syntax {
   return current;
 }
 
-/** The node with the expression whose text is `text` replaced, or the node itself when it has none. */
 function replaceHidden(node: Syntax, text: string, replacement: Syntax): Syntax {
   if (node.text === text) return { ...replacement, field: node.field };
   let changed = false;
@@ -1101,7 +1083,6 @@ function withoutChild(node: Syntax, child: Syntax): Syntax {
   return { ...node, all, children: all.filter((candidate) => candidate.isNamed) };
 }
 
-/** An initializer of an `if` or a `for` as a statement: a declaration as it is, an expression as its statement. */
 function asStatement(initializer: Syntax): Syntax {
   if (initializer.type === 'init_statement') return initializer.children[0] as Syntax;
   if (initializer.type === 'declaration' || initializer.type.endsWith('_statement')) return initializer;
@@ -1126,7 +1107,6 @@ function replaceChildren(node: Syntax, replacements: ReadonlyMap<Syntax, Syntax>
   return { ...node, all, children: all.filter((child) => child.isNamed) };
 }
 
-/** Whether a callee names its function and the object it is called on without evaluating anything (`f`, `s.f`, `this->f`). */
 function namesObjectOnly(callee: Syntax): boolean {
   if (['identifier', 'qualified_identifier', 'template_function', 'this'].includes(callee.type)) return true;
   if (callee.type !== 'field_expression') return false;

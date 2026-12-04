@@ -3,10 +3,7 @@ import { FloatNaN } from '../floatSign';
 import { DOUBLE, FLOAT, type FunctionInfo, UINT, ULLONG } from '../types';
 import { native } from './support';
 
-/**
- * The natives `std::bit_cast` reads and writes the bits of floating-point numbers with. A NaN's sign and payload are
- * left out, so a bit_cast from or to one is reported as unsupported.
- */
+/** A NaN's sign and payload are left out, so a bit_cast from or to one is reported as unsupported. */
 export function bitCastFunctions(): Map<string, FunctionInfo[]> {
   const view = new DataView(new ArrayBuffer(8));
   return new Map([

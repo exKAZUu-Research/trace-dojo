@@ -179,9 +179,7 @@ export class Compiler extends CoroutineCompiler {
   private readonly programComparisons = new Map<string, ValueComparison<boolean>>();
   private readonly lambdaCaptures = new WeakMap<ClassInfo, CaptureLookup>();
   private readonly explicitlySpecialized = new WeakSet<FunctionInfo>();
-  /** The defaulted comparison operators that are friends of a class, which compare its objects. */
   private readonly defaultedFriends = new Map<FunctionInfo, ClassInfo>();
-  /** The variables an `extern` declaration declares, which a later declaration may define. */
   private readonly externGlobals = new Set<GlobalInfo>();
   /** Whether member function bodies wait for their first use, as a class template instance's do. */
   private defersBodies = false;
@@ -287,7 +285,6 @@ export class Compiler extends CoroutineCompiler {
     return constant === undefined ? undefined : Number(constant);
   }
 
-  /** The element `index` of a library tuple-like object a structured binding binds: `std::get<i>(e)`. */
   protected override tupleLikeElement(source: Expr, index: number, row: number): Expr {
     const get = this.libraryNamespace.member('get');
     if (get?.kind !== 'functions') return this.error(row, 'get が宣言されていません。');
@@ -309,7 +306,6 @@ export class Compiler extends CoroutineCompiler {
     return completeBindings(this, info, deduction);
   }
 
-  /** A type a template's declaration writes, in one of its instances. */
   typeInTemplate(template: ProgramTemplate, bindings: TemplateBindings, node: Syntax): Type {
     return this.inTemplate(template, bindings, () => this.typeDescriptor(node));
   }
@@ -366,10 +362,6 @@ export class Compiler extends CoroutineCompiler {
     };
   }
 
-  /**
-   * Compares two objects of a class the program wrote with the `<` or `==` it declares for them, for the library's
-   * containers and algorithms; undefined when it declares none.
-   */
   private programComparison(cls: ClassInfo, operator: '<' | '=='): ValueComparison<boolean> | undefined {
     const key = `${cls.id}${operator}`;
     const cached = this.programComparisons.get(key);
@@ -496,10 +488,6 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  /**
-   * Compiles a namespace's declarations (`namespace geo { ... }`), which reopen it when it exists; a nested name
-   * (`namespace a::b`) opens each namespace, and an unnamed namespace's members are visible in the enclosing one.
-   */
   private namespaceDefinition(node: Syntax): void {
     const nameNode = fieldOf(node, 'name');
     const names =
@@ -655,14 +643,12 @@ export class Compiler extends CoroutineCompiler {
     return undefined;
   }
 
-  /** Records where a new class is declared: in a class (a nested class) or in a function (a local class). */
   private placeClass(cls: ClassInfo): void {
     cls.namespace = this.namespace;
     if (this.memberClass && !this.context.fn) cls.outer = this.memberClass;
     else if (this.context.fn) cls.localScopes = [...this.context.scopes, ...this.context.outerScopes];
   }
 
-  /** Defines a nested class outside its enclosing class (`class Outer::Inner { ... };`). */
   private qualifiedClassDefinition(node: Syntax, nameNode: Syntax, body: Syntax | undefined): Type {
     const { scope, innermost } = this.qualifiedDeclaratorScope(nameNode);
     const name = (fieldOf(innermost, 'name') as Syntax).text;
@@ -838,10 +824,6 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  /**
-   * Declares a friend of a class: a class (`friend class B;`), a function (`friend void f(A&);`), or a function the
-   * declaration defines (`friend std::ostream& operator<<(...) { ... }`), whose body compiles with the members'.
-   */
   private friendDeclaration(cls: ClassInfo, node: Syntax, definitions: { fn: FunctionInfo; node: Syntax }[]): void {
     const inner = node.children[0];
     if (!inner) return this.error(node.row, 'friend の後に、クラスか関数を書いてください。');
@@ -882,7 +864,6 @@ export class Compiler extends CoroutineCompiler {
     cls.friendClasses.add(type.cls);
   }
 
-  /** The class `friend class B;` names, which the declaration declares when no class of that name exists yet. */
   private friendClass(node: Syntax): Type {
     if (node.type === 'type_identifier' && !this.findName(node.text, true)) {
       const friend = new ClassInfo(node.text, 'class');
@@ -947,10 +928,6 @@ export class Compiler extends CoroutineCompiler {
       if (count > 1) this.unsupported(row, `複数の${member}（= default のものを含む）を宣言するクラス`);
   }
 
-  /**
-   * The bases a base clause names, in order, with the access each has; a pack expansion (`: Ts...`) names a base for
-   * each type of its pack.
-   */
   private writtenBases(
     clause: Syntax,
     defaultAccess: Access
@@ -1028,7 +1005,6 @@ export class Compiler extends CoroutineCompiler {
     cls.secondaryBases.push({ cls: base, access, field });
   }
 
-  /** Whether the class specifier being compiled is a member declaration of its own, which declares a nested class. */
   private isClassMemberDeclaration = false;
 
   private memberDeclaration(cls: ClassInfo, node: Syntax, access: Access): void {
@@ -1122,7 +1098,6 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  /** The width of a bit-field of a type, which its clause (`: 3`) gives as an integral constant. */
   private bitFieldWidth(type: Type, clause: Syntax, name: string): number {
     const expr = this.rvalue(this.compileExpression(clause.children[0]));
     const width = this.constantValueOf(expr);
@@ -1134,10 +1109,6 @@ export class Compiler extends CoroutineCompiler {
     return Number(width);
   }
 
-  /**
-   * Adds an anonymous union (or struct) as a member whose own members the enclosing class names directly
-   * (`union { int i; float f; };`).
-   */
   private anonymousMember(cls: ClassInfo, member: ClassInfo, access: Access, row: number): void {
     if (member.anonymousFields.length > 0) this.unsupported(row, '無名の構造体や共用体の中の、無名の構造体や共用体');
     const field: FieldInfo = {
@@ -1371,7 +1342,6 @@ export class Compiler extends CoroutineCompiler {
     for (const fn of defaulted) this.defineDefaultedComparison(cls, fn);
   }
 
-  /** Declares the `==` a defaulted friend `<=>` implies where a written friend `==` would be declared. */
   private declareFriendEqual(cls: ClassInfo, equal: FunctionInfo): void {
     cls.friendFunctions.add(equal);
     const existing = this.globalScope.names.get(equal.name);
@@ -1555,7 +1525,6 @@ export class Compiler extends CoroutineCompiler {
     else this.useBaseMembers(cls, base, name, entity, access, node.row);
   }
 
-  /** Gives the class the base's members of `name` with the access of the section the using-declaration stands in. */
   private useBaseMembers(
     cls: ClassInfo,
     base: ClassInfo,
@@ -1585,7 +1554,6 @@ export class Compiler extends CoroutineCompiler {
     for (const member of members) this.checkAccess(member.access, member.owner ?? base, base, row, name);
   }
 
-  /** A constructor of a class that a base's constructor gives it, which constructs the base with its arguments. */
   private inheritedConstructor(
     cls: ClassInfo,
     base: ClassInfo,
@@ -1636,7 +1604,6 @@ export class Compiler extends CoroutineCompiler {
     return { fn, node };
   }
 
-  /** Adds a function to an overload set, rejecting a second declaration with the same parameters. */
   private addOverload(overloads: FunctionInfo[], fn: FunctionInfo, row: number): void {
     const same = overloads.find(
       (other) => !other.templatePattern && other.owner === fn.owner && sameDeclaredSignature(other, fn)
@@ -1752,7 +1719,6 @@ export class Compiler extends CoroutineCompiler {
     return Number(value) !== 0;
   }
 
-  /** The alignment an `alignas` qualifier gives: a power of two, or the alignment of a type. */
   private alignmentOf(node: Syntax): number {
     const operand = node.children[0];
     if (operand.type === 'type_descriptor') return alignOf(this.typeDescriptor(operand));
@@ -1763,7 +1729,6 @@ export class Compiler extends CoroutineCompiler {
     return alignment;
   }
 
-  /** Whether a declaration says `explicit`, or `explicit(true)` with a constant condition. */
   private isExplicitSpecified(node: Syntax): boolean {
     const specifier = node.children.find((child) => child.type === 'explicit_function_specifier');
     if (!specifier) return false;
@@ -1811,7 +1776,6 @@ export class Compiler extends CoroutineCompiler {
     return params;
   }
 
-  /** The parameters a function parameter pack (`Ts... xs`) declares, one per element of the packs its type names. */
   private packParameters(param: Syntax): ParamInfo[] {
     const written = fieldOf(param, 'declarator');
     // `const Ts&... xs` declares `xs` with the declarator around the `...`.
@@ -1957,7 +1921,6 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  /** Gives a defaulted default constructor or destructor the body the implicit one would have. */
   private defineDefaulted(cls: ClassInfo, fn: FunctionInfo): void {
     if (fn.isDestructor) {
       fn.compiled = { slotCount: 0, locals: [], body: () => {} };
@@ -2181,7 +2144,6 @@ export class Compiler extends CoroutineCompiler {
     return initializeInOrder(parts, base !== undefined, this.undoConstruction(cls));
   }
 
-  /** The member initializers of a constructor, a pack expansion among them (`Ts(xs)...`) reported as unsupported. */
   private fieldInitializers(list: Syntax | undefined): Syntax[] {
     return (list?.children ?? []).flatMap((initializer) => {
       if (initializer.type !== 'field_initializer') return [];
@@ -2317,7 +2279,6 @@ export class Compiler extends CoroutineCompiler {
     return expandPacks(this, argumentsNode?.children ?? []).map((arg) => this.argument(arg));
   }
 
-  /** Initializes the base subobject `receiver` designates, the object under construction itself by default. */
   private baseInitialization(
     base: ClassInfo,
     initializer: Syntax | undefined,
@@ -2515,7 +2476,6 @@ export class Compiler extends CoroutineCompiler {
     cls.isCopyAssignmentDeletedByMove = !cls.hasDefaultedCopyAssignment && !assignments.some(usable);
   }
 
-  /** The copy assignment a class writes (not its move assignment), unless it declares it `= default`. */
   private writtenCopyAssignment(cls: ClassInfo): FunctionInfo | undefined {
     if (cls.hasDefaultedCopyAssignment) return undefined;
     return this.assignmentOperators(cls).find((fn) => !takesRvalue(fn));
@@ -2527,7 +2487,6 @@ export class Compiler extends CoroutineCompiler {
     );
   }
 
-  /** Whether the class's objects can be move-assigned, which containers and enclosing classes' moves rely on. */
   private movesByAssignment(cls: ClassInfo): boolean {
     const memberwise = (): boolean =>
       (!cls.base || cls.base.movesByAssignment) &&
@@ -2971,7 +2930,6 @@ export class Compiler extends CoroutineCompiler {
 
   // Templates -------------------------------------------------------------------------------------------------------
 
-  /** The entity a class template or an alias template's name denotes. */
   templateEntity(info: ClassTemplateInfo): Entity {
     return {
       kind: 'template',
@@ -2983,7 +2941,6 @@ export class Compiler extends CoroutineCompiler {
     };
   }
 
-  /** The class template a name (`Box`, `geo::Box`) denotes, which the program must have declared. */
   classTemplateNamed(name: Syntax): ClassTemplateInfo {
     const entity =
       name.type === 'qualified_identifier'
@@ -2994,7 +2951,6 @@ export class Compiler extends CoroutineCompiler {
     return entity.template.program;
   }
 
-  /** The template a template type's name denotes, for deduction against an argument's class. */
   templateOfName(name: Syntax): object | string | undefined {
     const found =
       name.type === 'qualified_identifier' ? this.lookupQualified(name, true) : this.findName(name.text, true);
@@ -3004,7 +2960,6 @@ export class Compiler extends CoroutineCompiler {
     return entity.template.program ?? entity.template.name;
   }
 
-  /** The template arguments of a class that is an instance of a template, or undefined when it is not one. */
   instanceArguments(cls: ClassInfo, template: object | string | undefined): readonly Type[] | undefined {
     if (template === undefined) return undefined;
     if (typeof template === 'string') {
@@ -3016,13 +2971,11 @@ export class Compiler extends CoroutineCompiler {
     return cls.templateOrigin === template ? cls.templateArgs : undefined;
   }
 
-  /** The template a class is an instance of, as a template argument, or undefined when it is no instance. */
   classTemplateArgument(cls: ClassInfo): Type | undefined {
     const entity = cls.templateEntity ?? (cls.library && this.library.std(cls.library.kind));
     return entity?.kind === 'template' ? templateArgument(entity.template) : undefined;
   }
 
-  /** Runs `run` where a template instance's declarations are compiled: its namespace, its class, and its bindings. */
   inTemplate<T>(template: ProgramTemplate, bindings: TemplateBindings | undefined, run: () => T): T {
     const saved = {
       context: this.context,
@@ -3058,7 +3011,6 @@ export class Compiler extends CoroutineCompiler {
 
   private instantiationDepth = 0;
 
-  /** Declares a function template's pattern among the functions of its name. */
   declareFunctionTemplate(pattern: FunctionInfo): void {
     const owner = pattern.owner;
     if (owner) {
@@ -3114,7 +3066,6 @@ export class Compiler extends CoroutineCompiler {
     return pattern.templatePattern as FunctionTemplateInfo;
   }
 
-  /** Declares a function template's instance for its bindings, compiling its body when the program uses it. */
   declareTemplateFunction(info: FunctionTemplateInfo, bindings: TemplateBindings, node: Syntax): FunctionInfo {
     return this.inTemplate(info, bindings, () => {
       const written = fieldOf(node, 'declarator') as Syntax;
@@ -3148,7 +3099,6 @@ export class Compiler extends CoroutineCompiler {
     return declarations.length === 0 ? [] : this.parameterTypes(list);
   }
 
-  /** The parameter types an explicit specialization of a function template declares. */
   declaredParameterTypes(node: Syntax): Type[] | undefined {
     const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
     const parameters = declarator && fieldOf(declarator, 'parameters');
@@ -3159,7 +3109,6 @@ export class Compiler extends CoroutineCompiler {
     return this.templateArguments(list);
   }
 
-  /** A value template argument converted to its parameter's type, which may name the parameters before it. */
   valueTemplateArgument(
     info: ProgramTemplate,
     bindings: TemplateBindings,
@@ -3186,7 +3135,6 @@ export class Compiler extends CoroutineCompiler {
     };
   }
 
-  /** A parameter's default template argument, which may name the parameters before it. */
   defaultTemplateArgument(info: ProgramTemplate, bindings: TemplateBindings, parameter: TemplateParameter): Type {
     const node = parameter.defaultValue as Syntax;
     return this.inTemplate(info, bindings, () => {
@@ -3210,7 +3158,6 @@ export class Compiler extends CoroutineCompiler {
     });
   }
 
-  /** The instance of a class template or an alias template for template arguments. */
   instantiateClassTemplate(info: ClassTemplateInfo, written: Type[], row: number): Type {
     if (info.kind === 'variable') return this.error(row, `${info.name} は変数テンプレートなので、型ではありません。`);
     const bindings = this.bindTemplateArguments(info, written, row);
@@ -3233,7 +3180,6 @@ export class Compiler extends CoroutineCompiler {
     return this.defineClassInstance(info, bindings, key, row);
   }
 
-  /** The variable of a variable template's instance, which its first use defines with static storage. */
   protected override instantiateVariableTemplate(info: ClassTemplateInfo, written: Type[], row: number): Entity {
     const bindings = this.bindTemplateArguments(info, written, row);
     const key = argumentsKey(bindings.args);
@@ -3321,7 +3267,6 @@ export class Compiler extends CoroutineCompiler {
     return type;
   }
 
-  /** The specialization of a class template whose arguments match best, with its parameters' bindings. */
   private chooseSpecialization(
     info: ClassTemplateInfo,
     args: readonly Type[],
@@ -3401,7 +3346,6 @@ export class Compiler extends CoroutineCompiler {
     return Number(isFirstAsSpecialized) - Number(isSecondAsSpecialized);
   }
 
-  /** A partial specialization's arguments with a unique type for each of its type parameters. */
   private uniqueSpecializationArguments(info: ClassTemplateInfo, spec: ClassSpecialization): Type[] | undefined {
     if (spec.parameters.some((parameter) => parameter.kind !== 'type' || parameter.isPack)) return undefined;
     const bindings = new TemplateBindings();
@@ -3418,7 +3362,6 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  /** The bindings with which a partial specialization's arguments are an instance's, if they are. */
   private matchSpecialization(
     info: ClassTemplateInfo,
     spec: ClassSpecialization,
@@ -3496,7 +3439,6 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  /** Defines a class template's member that the program defines outside the class, for one instance. */
   defineTemplateMember(cls: ClassInfo, member: ClassTemplateInfo['outOfClassMembers'][number]): void {
     if (member.instanceKey !== undefined && member.instanceKey !== argumentsKey(cls.templateArgs ?? [])) return;
     const scope = fieldOf(member.qualified, 'scope') as Syntax;
@@ -3577,7 +3519,6 @@ export class Compiler extends CoroutineCompiler {
     });
   }
 
-  /** `template class Box<int>;`, which instantiates a class template's members. */
   private explicitInstantiation(node: Syntax): void {
     const typeNode = fieldOf(node, 'type');
     const declarator = fieldOf(node, 'declarator');
@@ -3634,15 +3575,10 @@ export class Compiler extends CoroutineCompiler {
     return constantExpr(BOOL, satisfiesConcept(this, concept, args, node.row) ? 1 : 0, node.row);
   }
 
-  /** Runs `run` where a template's parameters are bound, as checking a constraint does. */
   inTemplateOf<T>(template: ProgramTemplate, bindings: TemplateBindings, run: () => T): T {
     return this.inTemplate(template, bindings, run);
   }
 
-  /**
-   * Runs `run` where a parameter list's names are declared, as a requires expression, a trailing requires-clause and a
-   * noexcept-specifier see them.
-   */
   withParameterNames<T>(list: Syntax | undefined, run: () => T): T {
     let result: T | undefined;
     this.withNames((declare) => {
@@ -3682,7 +3618,6 @@ export class Compiler extends CoroutineCompiler {
     return compileLambda(this, node);
   }
 
-  /** Compiles a lambda's body as its closure type's function call operator, which sees the lambda's captures. */
   compileLambdaBody(fn: FunctionInfo, node: Syntax, captures: CaptureLookup): void {
     this.lambdaCaptures.set(captures.closure, captures);
     this.checkTrailingDefaults(fn.params);
@@ -3690,7 +3625,6 @@ export class Compiler extends CoroutineCompiler {
     this.compileFunctionBody(fn, node);
   }
 
-  /** Declares a generic lambda's function call operator, a member template whose instances see its captures. */
   declareGenericLambda(
     closure: ClassInfo,
     node: Syntax,
@@ -3705,7 +3639,6 @@ export class Compiler extends CoroutineCompiler {
     declareFunctionTemplate(this, all, [], rewritten, closure, 'public', constraint);
   }
 
-  /** The enclosing object a lambda's body uses: what the captured `this` points to, or the captured copy. */
   capturedThisObject(capture: { field: FieldInfo; byCopy: boolean }, row: number): Expr {
     const closure = classType(capture.field.owner, this.context.isConstMember);
     const self: Expr = { type: closure, isLvalue: true, isThis: true, row, run: (frame) => thisLocation(frame) };
@@ -4077,7 +4010,6 @@ export class Compiler extends CoroutineCompiler {
     };
   }
 
-  /** A name with the namespace whose declarations are compiled now, such as `cfg::level`, as the trace shows it. */
   private namespacedName(name: string): string {
     return this.namespace ? `${this.namespace.qualifiedName}::${name}` : name;
   }
@@ -4181,7 +4113,6 @@ export class Compiler extends CoroutineCompiler {
     return { run, isConstant: run.isConstant === true, isCreation, constant: this.initializerConstant(type, run) };
   }
 
-  /** Keeps the value of a constexpr array or object with static storage duration for constant evaluation. */
   private keepConstantGlobal(global: GlobalInfo, type: Type, init: Initializer): void {
     if (!global.isConstexpr) return;
     const box = this.constantObject(type, init);
@@ -4283,10 +4214,6 @@ export class Compiler extends CoroutineCompiler {
         });
   }
 
-  /**
-   * A copy of an array, element by element, which a structured binding's hidden variable and a lambda's by-copy
-   * capture make.
-   */
   arrayCopy(type: Extract<Type, { kind: 'array' }>, source: Expr, row: number): Initializer {
     const sources: Ptr[] = [];
     const element: Expr = {
@@ -4585,7 +4512,6 @@ export class Compiler extends CoroutineCompiler {
     return this.instantiateClassTemplate(template, [type], this.userRow);
   }
 
-  /** Whether a class is an instance of a class template the library's C++ source defines. */
   protected isLibraryInstance(cls: ClassInfo, name: string): boolean {
     const entity = this.libraryNamespace.scope.names.get(name);
     return (
@@ -4593,7 +4519,6 @@ export class Compiler extends CoroutineCompiler {
     );
   }
 
-  /** Whether a constructor's only parameter without a default is a `std::initializer_list`. */
   private takesInitializerList(fn: FunctionInfo): boolean {
     const [first, ...rest] = fn.params;
     const type = first && unqualified(nonReference(first.type));
@@ -4929,7 +4854,6 @@ export class Compiler extends CoroutineCompiler {
     return Array.from({ length: slots.length }, (_, index) => slots[index] ?? zero);
   }
 
-  /** The value a designator list's later designators initialize (`.p.x = 3` makes `.p = {.x = 3}`). */
   private nestedDesignation(node: Syntax, rest: Syntax[]): Syntax {
     const value = fieldOf(node, 'value') as Syntax;
     if (rest.length === 0) return value;
@@ -5338,7 +5262,6 @@ function arrayStorage(value: Value): ArrayStore | undefined {
   return value instanceof ArrayStore ? value : undefined;
 }
 
-/** Whether a braced list's clauses designate what they initialize (`{.x = 1}`, `{[2] = 3}`). */
 function isDesignated(clauses: Clauses): boolean {
   return clauses.next === 0 && clauses.nodes.some((node) => node.type === 'initializer_pair');
 }
@@ -5491,7 +5414,6 @@ function intMaxOf(type: Extract<Type, { kind: 'int' }>): bigint {
   return intMax(type.name);
 }
 
-/** A declarator without its `...`, which a function parameter pack's declarator has (`Ts&... xs`). */
 function withoutEllipsis(node: Syntax): Syntax | undefined {
   if (node.type === 'variadic_declarator') return node.children[0] && { ...node.children[0], field: node.field };
   const all = node.all.flatMap((child) => {
@@ -5502,7 +5424,6 @@ function withoutEllipsis(node: Syntax): Syntax | undefined {
   return { ...node, all, children: all.filter((child) => child.isNamed) };
 }
 
-/** A qualified name's last name and the scope before it (`std::runtime_error` of `std::runtime_error::what`). */
 function splitQualified(node: Syntax): { scope: Syntax; name: Syntax } {
   const scope = fieldOf(node, 'scope') as Syntax;
   const name = fieldOf(node, 'name') as Syntax;
@@ -5512,10 +5433,6 @@ function splitQualified(node: Syntax): { scope: Syntax; name: Syntax } {
   return { scope: { ...node, all, children: all.filter((child) => child.isNamed) }, name: inner.name };
 }
 
-/**
- * The namespace argument-dependent lookup searches for an argument of a type, `ns` undefined for the global one: that of
- * a program's class or of an enumeration.
- */
 function associatedNamespace(type: Type): { ns: NamespaceInfo | undefined } | undefined {
   const target = type.kind === 'pointer' || type.kind === 'reference' ? type.to : type;
   if (target.kind === 'class' && !target.cls.library) return { ns: namespaceOf(target.cls) };
@@ -5523,7 +5440,6 @@ function associatedNamespace(type: Type): { ns: NamespaceInfo | undefined } | un
   return undefined;
 }
 
-/** A function declaration's parameter types as written, without the parameters' names, to match redeclarations. */
 function parameterSignature(node: Syntax, templateParameters: readonly TemplateParameter[]): string {
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
   const parameters = declarator ? fieldOf(declarator, 'parameters') : undefined;
@@ -5538,7 +5454,6 @@ function parameterSignature(node: Syntax, templateParameters: readonly TemplateP
     .join(',');
 }
 
-/** What partial ordering compares a function template's instance by. */
 function templateOrder(info: FunctionTemplateInfo, node: Syntax): NonNullable<FunctionInfo['templateOrder']> {
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
   const parameters = (declarator && fieldOf(declarator, 'parameters')?.children) ?? [];
@@ -5566,7 +5481,6 @@ function referenceRank(parameter: Syntax): number | undefined {
   return (hasToken(declarator, '&&') ? 0 : 2) + (isConst ? 1 : 0);
 }
 
-/** How much a partial specialization's argument list constrains its arguments, for choosing the most specialized. */
 function specificity(node: Syntax): number {
   if (node.type === 'type_identifier' || node.type === 'identifier') return 0;
   // A pack expansion matches any number of arguments, which is less specialized than a fixed number.
@@ -5581,7 +5495,6 @@ function convertTemplateValue(value: number | bigint, type: Extract<Type, { kind
   return isWide(type) ? BigInt(value) : Number(value);
 }
 
-/** The namespace a class is a member of, through the classes it is nested in. */
 function namespaceOf(cls: ClassInfo | undefined): NamespaceInfo | undefined {
   let current = cls;
   while (current?.outer) current = current.outer;
@@ -5594,7 +5507,6 @@ function bodyNamespace(cls: ClassInfo | undefined): NamespaceInfo | undefined {
   return current?.declaredIn ?? current?.namespace;
 }
 
-/** The class a name denotes, as a class or as a type. */
 function classOfEntity(entity: Entity): ClassInfo | undefined {
   if (entity.kind === 'class') return entity.cls;
   if (entity.kind === 'type' && entity.type.kind === 'class' && !entity.type.cls.library) return entity.type.cls;
@@ -5613,7 +5525,6 @@ function specialDefinition(node: Syntax): 'default' | 'delete' | undefined {
   return undefined;
 }
 
-/** Whether a parameter's type makes a constructor or an assignment a copy one: `C`, `C&`, or `const C&`. */
 function isCopyParameter(type: Type, cls: ClassInfo): boolean {
   const target = type.kind === 'reference' ? type.to : type;
   return target.kind === 'class' && target.cls === cls;
@@ -5633,7 +5544,6 @@ function classKey(node: Syntax): ClassInfo['key'] {
   return node.type === 'union_specifier' ? 'union' : 'class';
 }
 
-/** The member of a union an aggregate initialization initializes: the one given a value, or else the first. */
 function unionMemberToInitialize(fields: readonly FieldInfo[], supplied: readonly unknown[]): number {
   const given = fields.findIndex((_, index) => supplied[index] !== undefined);
   // With no value given, the member a default member initializer names is the one made ([dcl.init.aggr]p5).
@@ -5641,7 +5551,6 @@ function unionMemberToInitialize(fields: readonly FieldInfo[], supplied: readonl
   return given === -1 ? Math.max(defaulted, 0) : given;
 }
 
-/** Whether a type may be a member of a union without the union declaring how to make and destroy it. */
 function isTrivialUnionMember(type: Type): boolean {
   if (type.kind === 'array') return isTrivialUnionMember(type.of);
   if (type.kind !== 'class') return true;
@@ -5666,7 +5575,6 @@ function parsedLibrarySource(source: LibrarySource): Syntax {
   return parsed;
 }
 
-/** The signature of the only argument's `operator()`, when the argument is an object of a class with one. */
 function callSignature(args: readonly Expr[]): Type | undefined {
   const [only] = args;
   const type = args.length === 1 ? nonReference(only.type) : undefined;
@@ -5676,7 +5584,6 @@ function callSignature(args: readonly Expr[]): Type | undefined {
   return { kind: 'function', ret: call.ret, params: call.params.map((param) => param.type) };
 }
 
-/** Whether a class of the program declares a conversion function to `target` (`operator std::string() const`). */
 function convertsToClass(cls: ClassInfo, target: ClassInfo): boolean {
   if (cls.library) return false;
   const isTarget = (fn: FunctionInfo): boolean => {
@@ -5692,7 +5599,6 @@ function asBase(side: Expr, base: ClassInfo): Expr {
   return { ...classLocation(side, base), type: classType(base, isConstType(side.type)) };
 }
 
-/** Whether a function's first parameter is an rvalue reference, as a move constructor's or move assignment's is. */
 function takesRvalue(fn: FunctionInfo): boolean {
   const parameter = fn.params[0]?.type;
   return parameter?.kind === 'reference' && parameter.isRvalue === true;

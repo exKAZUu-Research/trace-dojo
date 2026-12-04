@@ -23,10 +23,7 @@ import { TYPE_TRAITS } from './sources/typeTraits';
 import { UTILITY } from './sources/utility';
 import { VARIANT } from './sources/variant';
 
-/**
- * The parts of the standard library the interpreter defines in C++ itself, each with the names of `std` it declares.
- * They are compiled as members of `std` when a program first names one of them, and their code records no steps.
- */
+/** They are compiled as members of `std` when a program first names one of them, and their code records no steps. */
 export interface LibrarySource {
   readonly names: readonly string[];
   readonly source: string;
@@ -70,7 +67,6 @@ for (const source of LIBRARY_SOURCES) {
   for (const name of source.names) SOURCES_BY_NAME.set(name, [...(SOURCES_BY_NAME.get(name) ?? []), source]);
 }
 
-/** The parts of the library's C++ source that declare `std::name`, such as the overloads of a function. */
 export function librarySourcesDeclaring(name: string): readonly LibrarySource[] {
   return SOURCES_BY_NAME.get(name) ?? [];
 }

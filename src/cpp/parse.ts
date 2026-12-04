@@ -70,7 +70,6 @@ function withTypenameConversions(source: string): string {
   );
 }
 
-/** Whether a qualified name (`T::value_type`, `std::iterator_traits<It>::iterator_category`) and `(` or `{` follow. */
 function isFollowedByConversion(source: string, start: number): boolean {
   const name = /^\s*(?:::)?\s*[A-Za-z_]\w*/.exec(source.slice(start));
   if (!name) return false;
@@ -109,7 +108,6 @@ function rowsInsideTokens(source: string): Set<number> {
  */
 export const LIBRARY_ROW = -1_000_000;
 
-/** Parses the C++ source of part of the interpreter's library, whose rows start at `LIBRARY_ROW`. */
 export function parseLibrarySource(source: string): Syntax {
   return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) =>
     copySyntax(root, undefined, { row: LIBRARY_ROW, index: 0 })
@@ -155,7 +153,6 @@ export function parseExpressionAt(text: string, at: Syntax): Syntax | undefined 
   }
 }
 
-/** Parses a statement the interpreter writes, which it compiles as if it were written at a row. */
 export function parseStatementAt(text: string, row: number): Syntax {
   const prefix = 'void statement_probe() { ';
   const tree = parser.parse(`${prefix}${text} }`);

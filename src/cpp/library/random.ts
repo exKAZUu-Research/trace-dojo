@@ -27,7 +27,6 @@ import type { Library, LibraryTemplate } from './registry';
 import { addMethod, native, nativeConstructor } from './support';
 import { typeKey } from './templates';
 
-/** The parameters of a Mersenne Twister (`std::mersenne_twister_engine`). */
 interface EngineParameters {
   kind: 'mersenne';
   w: number;
@@ -45,7 +44,6 @@ interface EngineParameters {
   f: bigint;
 }
 
-/** The parameters of a 32-bit linear congruential engine (`std::linear_congruential_engine`). */
 interface LcgParameters {
   kind: 'lcg';
   a: bigint;
@@ -90,7 +88,6 @@ const MT19937_64: EngineParameters = {
   f: 6_364_136_223_846_793_005n,
 };
 
-/** A random number engine: a Mersenne Twister, a linear congruential engine, or `std::random_device`. */
 export class EngineValue extends Store {
   private state: bigint[] = [];
   private index = 0;
@@ -111,7 +108,6 @@ export class EngineValue extends Store {
     throw new Error('An engine is assigned by its operations');
   }
 
-  /** The number of bits of the engine's result type. */
   get bits(): number {
     return this.parameters?.kind === 'mersenne' ? this.parameters.w : 32;
   }
@@ -120,7 +116,6 @@ export class EngineValue extends Store {
     return this.parameters?.kind === 'lcg' && this.parameters.c === 0n ? 1n : 0n;
   }
 
-  /** The number of values the engine gives: `max() - min() + 1`. */
   get range(): bigint {
     if (this.parameters?.kind === 'lcg') return this.parameters.m - 1n - this.min + 1n;
     return 1n << BigInt(this.bits);
@@ -257,7 +252,6 @@ function canonical(engine: EngineValue, digits: number, isFloat: boolean): numbe
   return round(sum / base);
 }
 
-/** The engines of `<random>`, by name. */
 export function randomEngines(): Map<string, ClassInfo> {
   const engines = new Map<string, ClassInfo>();
   for (const [name, parameters, resultType] of [

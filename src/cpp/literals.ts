@@ -131,7 +131,6 @@ function escapeBytes(part: Syntax): string {
   return utf8(body);
 }
 
-/** The code unit an octal or hexadecimal escape stands for, which fits the unit's width, or undefined for another escape. */
 function numericEscape(part: Syntax, unit: IntType): number | undefined {
   const body = part.text.slice(1);
   const isOctal = /^[0-7]{1,3}$/.test(body);
@@ -156,10 +155,7 @@ export function literalPrefix(node: Syntax): LiteralPrefix | undefined {
   return /^(u8|u|U|L)(?=R?['"])/.exec(node.text)?.[1] as LiteralPrefix | undefined;
 }
 
-/**
- * The code units a prefixed literal's content stands for, in its character type, with its escapes resolved: an octal
- * or hexadecimal escape is one code unit of its value, as no encoding applies to it.
- */
+/** An octal or hexadecimal escape is one code unit of its value, as no encoding applies to it. */
 export function literalCodeUnits(parts: readonly Syntax[], prefix: LiteralPrefix): number[] {
   return parts.flatMap((part) => {
     if (!part.isNamed) return [];

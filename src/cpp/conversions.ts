@@ -240,7 +240,6 @@ export function functionTypeOf(fn: FunctionInfo): Type {
   };
 }
 
-/** The type a pointer to a member function designates: the function's type, `const` for a const member function. */
 export function memberFunctionType(fn: FunctionInfo): Type {
   return {
     ...(functionTypeOf(fn) as Extract<Type, { kind: 'function' }>),
@@ -248,10 +247,6 @@ export function memberFunctionType(fn: FunctionInfo): Type {
   };
 }
 
-/**
- * `&C::f` of overloaded member functions converted to a pointer to the member function whose type is the target's
- * (C++20 [over.over]).
- */
 function memberFunctionPointer(
   host: ConversionHost,
   expr: Expr,
@@ -311,7 +306,6 @@ export function singleFunction(expr: Expr): FunctionInfo | undefined {
   }
 }
 
-/** A function's name converted to a pointer to the overload whose type is the pointee's (C++20 [over.over]). */
 function functionPointer(
   host: ConversionHost,
   expr: Expr,
@@ -335,10 +329,6 @@ function functionPointer(
   });
 }
 
-/**
- * The instance of a function template whose type is the pointee's, deduced from the pointee's parameter types and the
- * name's explicit template arguments (C++20 [temp.deduct.funcaddr]).
- */
 function templateInstanceFor(
   candidates: readonly FunctionInfo[],
   templateArgs: Type[] | undefined,
@@ -363,7 +353,6 @@ function templateInstanceFor(
   return undefined;
 }
 
-/** A lambda without captures converted to a pointer to its function call operator (C++20 [expr.prim.lambda.closure]). */
 function lambdaPointer(
   host: ConversionHost,
   expr: Expr,
@@ -455,10 +444,6 @@ function referenceBinding(
   };
 }
 
-/**
- * Binds an lvalue reference to the lvalue a conversion function of the expression's class returns (C++20
- * [dcl.init.ref]p5.1.2).
- */
 function lvalueConversionFunction(host: ConversionHost, expr: Expr, target: Type): ConversionSequence | undefined {
   const source = expr.type;
   if (source.kind !== 'class' || source.cls.library) return undefined;
@@ -479,7 +464,6 @@ function lvalueConversionFunction(host: ConversionHost, expr: Expr, target: Type
   });
 }
 
-/** Binds an rvalue reference (`T&&`), which only an rvalue may bind: an xvalue directly, a prvalue as a temporary. */
 function rvalueReferenceBinding(
   host: ConversionHost,
   expr: Expr,

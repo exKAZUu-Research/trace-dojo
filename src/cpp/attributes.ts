@@ -1,7 +1,6 @@
 import { compileError, unsupported } from './errors';
 import { fieldOf, type Syntax } from './syntax';
 
-/** The attributes that change how objects are laid out, which the interpreter leaves out. */
 const LAYOUT_ATTRIBUTES: Record<string, string> = {
   no_unique_address: '[[no_unique_address]]',
   packed: '__attribute__((packed))',

@@ -1,7 +1,6 @@
 import type { LibrarySource } from '../librarySources';
 import { TYPE_TRAITS } from './typeTraits';
 
-/** The iterator category tags and `std::iterator_traits` of `<iterator>`, as libc++ defines them. */
 export const ITERATOR_TRAITS: LibrarySource = {
   names: [
     'input_iterator_tag',
@@ -63,10 +62,7 @@ struct __adapted_iterator_category<It, void_t<typename iterator_traits<It>::iter
 `,
 };
 
-/**
- * The stream, insert, and move iterators of `<iterator>`, as libc++ defines them. The streams are `char` streams only,
- * as the wide streams are unavailable.
- */
+/** The streams are `char` streams only, as the wide streams are unavailable. */
 export const ITERATOR_ADAPTORS: LibrarySource = {
   names: [
     'ostream_iterator',

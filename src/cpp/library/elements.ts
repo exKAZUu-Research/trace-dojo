@@ -62,7 +62,6 @@ type ElementUse = 'copy' | 'assign' | 'relocate' | 'swap';
 type MoveConstruction =
   | { kind: 'copy' | 'string' | 'sequence' | 'members' | 'library' }
   | { kind: 'array'; array: NonNullable<LibraryClass['aggregateArray']> }
-  /** A move constructor the program writes, which the library calls. */
   | { kind: 'program'; constructor: FunctionInfo };
 
 export function checkContainerElement(
@@ -524,10 +523,6 @@ function moveField(frame: Frame, type: Type, target: Value, source: Value): Valu
   return target;
 }
 
-/**
- * The function among `candidates` the program writes for moving from an object of a class: its `T(T&&)` among
- * constructors, or its `operator=(T&&)` among assignments.
- */
 function writtenMove(cls: ClassInfo, candidates: readonly FunctionInfo[]): FunctionInfo | undefined {
   return candidates.find((fn) => {
     const [param, ...rest] = fn.params;
@@ -569,10 +564,6 @@ export type Compare = (frame: Frame, a: Value, b: Value) => boolean;
 /** A comparison of two values, which a container whose comparator holds state passes itself to. */
 export type ValueComparison<T> = (a: Value, b: Value, frame: Frame, container?: Store) => T;
 
-/**
- * Applies an operator function the program declares to two objects of a class it wrote, or undefined when it declares
- * none for them; the compiler provides it.
- */
 type ProgramOperator = (cls: ClassInfo, operator: '<' | '==') => ValueComparison<boolean> | undefined;
 
 let programOperator: ProgramOperator | undefined;
@@ -685,13 +676,8 @@ export function callbackOperands(
   }));
 }
 
-/** The position of each argument of a call of a library function, which its callables are read from. */
 export const callablePositions = new WeakMap<Expr, number>();
 
-/**
- * The object of a class the program wrote with `operator()` (such as a lambda's closure), which a library function
- * received as an argument, for calling it; undefined for other arguments.
- */
 export function programCallable(arg: Expr | undefined): Expr | undefined {
   if (!arg) return undefined;
   const { type } = arg;
@@ -746,7 +732,6 @@ export function predicateCallback(
   return undefined;
 }
 
-/** Calls an argument of a class the program wrote with `operator()`, or undefined for other arguments. */
 export function callableCallback(
   compiler: ExpressionCompiler,
   arg: Expr,
@@ -795,10 +780,8 @@ export function truthy(value: Value): boolean {
 
 export { CObject, FunctionRef, SequenceValue, Store, StringValue };
 
-/** The comparator or other function object a container was given, by the container's storage. */
 export const containerFunctionObjects = new WeakMap<Store, Value>();
 
-/** Makes a container keep a copy of the function object (a `const T&` argument) it was constructed with. */
 export function functionObjectKeeper(
   compiler: ExpressionCompiler,
   type: Type
