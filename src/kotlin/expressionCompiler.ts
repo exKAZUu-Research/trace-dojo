@@ -1554,7 +1554,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const { cls, commonContract } = current;
       const contract = commonContract?.nested.get(name);
       const nested = !commonContract || contract ? cls.nested.get(name) : undefined;
-      if (nested?.isInner) return { kind: 'class', cls: nested, contract };
+      if (nested) return nested.isInner ? { kind: 'class', cls: nested, contract } : undefined;
+      if ((!commonContract || contract) && cls.typeAliases.has(name)) return undefined;
       const parent: ClassType | undefined = declaredSupertypes(current).find((candidate) => !candidate.cls.isInterface);
       current = parent && (substitute(parent, memberSubstitutionOf(current)) as ClassType);
     }
