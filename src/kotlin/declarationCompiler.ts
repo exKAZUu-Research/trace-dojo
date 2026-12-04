@@ -955,7 +955,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       return;
     }
     this.pendingAnnotationChecks.push(
-      this.preserveAnnotationContext(() => this.checkAnnotations(scope, annotations, site, seen))
+      this.preserveSourceContext(() => this.checkAnnotations(scope, annotations, site, seen))
     );
   }
 

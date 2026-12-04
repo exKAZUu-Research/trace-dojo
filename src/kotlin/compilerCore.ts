@@ -472,11 +472,11 @@ export abstract class CompilerCore {
       return;
     }
     this.pendingCommonClassifierUses.push(
-      this.preserveAnnotationContext(() => this.checkCommonClassifierAnnotations(symbol, row, contract))
+      this.preserveSourceContext(() => this.checkCommonClassifierAnnotations(symbol, row, contract))
     );
   }
 
-  protected preserveAnnotationContext(check: () => void): () => void {
+  protected preserveSourceContext(check: () => void): () => void {
     const { file, currentOptIns } = this;
     return () => {
       const saved = this.file;
@@ -755,7 +755,7 @@ export abstract class CompilerCore {
   }
 
   private checkWhenBoundsAreKnown(check: () => void): void {
-    if (this.pendingTypeBounds) this.pendingTypeBounds.push(check);
+    if (this.pendingTypeBounds) this.pendingTypeBounds.push(this.preserveSourceContext(check));
     else check();
   }
 
