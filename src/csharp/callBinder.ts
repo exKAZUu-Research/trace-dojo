@@ -498,9 +498,6 @@ export abstract class CallBinder extends OperatorBinder {
     if (refKind === 'ref' || refKind === 'out')
       return arg.refKind === refKind && (arg.isOutVar || isVariableOfType(arg, type));
     if (arg.refKind === 'ref' || arg.refKind === 'out') return false;
-    // A collection's non-generic view takes the argument as .NET's would, so that the overload .NET chooses is
-    // chosen, whose conversion of it is then unavailable.
-    if (isNonGenericView(arg.expression.type, type)) return true;
     const conversion = this.implicitConversionOf(arg.expression, type);
     return arg.isReceiver ? conversion !== undefined && receiverConverts(conversion, type) : conversion !== undefined;
   }
