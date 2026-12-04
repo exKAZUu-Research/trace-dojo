@@ -1851,6 +1851,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
       if (!sam || !lambda) throw new Error('Missing SAM constructor argument');
       return { ...this.samWrap(lambda, sam, call.type), isCreation: true, callArguments: call.callArguments };
     }
+    if (call.candidate.kind === 'constructor' && symbol.owner?.isAbstract)
+      this.error(row, `abstract なクラス ${symbol.owner.name} のインスタンスは作れません。`);
     const tailCall = this.tailCallSite;
     if (tailCall && symbol === tailCall.symbol) {
       if (!this.sameTailReceivers(tailCall, receiver, call.candidate.dispatch))

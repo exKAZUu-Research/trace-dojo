@@ -544,7 +544,6 @@ export class Compiler extends SuspendCompiler {
     if (cls.isInterface) this.error(row, `インターフェース ${cls.name} のインスタンスは作れません。`);
     if (cls.isObject) return [];
     if (cls.kind === 'enum') this.error(row, `列挙型 ${cls.name} のインスタンスは作れません。`);
-    if (cls.isAbstract) this.error(row, `abstract なクラス ${cls.name} のインスタンスは作れません。`);
     const constructors = contract?.constructors ?? cls.constructors;
     return constructors
       .filter((symbol) => !this.isHidden(symbol))
