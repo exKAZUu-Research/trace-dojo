@@ -285,6 +285,13 @@ function isPostponedArgument(expression: Expression): boolean {
   return isLambdaArgument(expression) || (expression.kind === 'reference' && expression.name !== 'class');
 }
 
+function projectedLambdaInput(type: KType): KType {
+  const actual = resolved(type);
+  const writable = projectedWriteType(actual);
+  if (writable === actual || writable.kind !== 'function' || !writable.receiver) return writable;
+  return { ...writable, params: [writable.receiver, ...writable.params], receiver: undefined };
+}
+
 function hasTypedParameters(expression: Expression | undefined): boolean {
   return (
     expression !== undefined &&
@@ -1574,7 +1581,7 @@ export abstract class CallCompiler extends CompilerCore {
   private lambdaFits(lambda: LambdaExpression, type: KType): boolean {
     const sam = this.samOf(type);
     if (sam) return this.lambdaFits(lambda, sam.functionType);
-    const actual = projectedWriteType(type);
+    const actual = projectedLambdaInput(type);
     if (actual.kind === 'variable' || actual.kind === 'param') return true;
     if (actual.kind === 'class') return actual.cls === this.core.function || actual.cls === this.core.any;
     if (actual.kind !== 'function') return false;
@@ -2238,7 +2245,7 @@ export abstract class CallCompiler extends CompilerCore {
       return referenceSam ? this.samWrap(reference, referenceSam, resolved(elementType)) : reference;
     }
     const lambda = argument.value as LambdaExpression;
-    const writable = projectedWriteType(elementType);
+    const writable = projectedLambdaInput(elementType);
     const knowsInputs =
       writable.kind === 'function' &&
       (writable.params.length === 0 || lambda.params?.every((parameter) => parameter.type !== undefined));
