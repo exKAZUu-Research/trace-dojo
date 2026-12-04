@@ -780,7 +780,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return read;
   }
 
-  private readVariableValue(scope: Scope, context: FunctionContext, variable: VariableSymbol, row: number): Compiled {
+  protected readVariableValue(scope: Scope, context: FunctionContext, variable: VariableSymbol, row: number): Compiled {
     const { backingField, delegateRead, localDelegate } = variable;
     const repr = reprOf(this.core, variable.type);
     if (backingField)

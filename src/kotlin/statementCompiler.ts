@@ -39,7 +39,7 @@ import { getPropertyValue, setPropertyValue } from './dispatch';
 import { type BoundPlace, type Place, type PlaceUse } from './expressionCompiler';
 import { applyFinallyJumpFields, finallyEffect, keepAssignedBefore, throughFinally } from './finallyFlow';
 import { caseOf, keyOf } from './flowKeys';
-import { assignedNames, forEachWithPendingWrites, localRefinement, refineLocalType } from './flowWrites';
+import { assignedNames, forEachWithPendingWrites } from './flowWrites';
 import { valueEquals } from './format';
 import { isExclusion, OperatorCompiler } from './operatorCompiler';
 import { NUMBER_OPERATOR_NAMES } from './operators';
@@ -48,7 +48,6 @@ import { needsSiblingHint, siblingResultType } from './resultInference';
 import { type Frame, LoopSignal, UNASSIGNED } from './runtime';
 import { isHiddenSubject } from './suspendRewrites';
 import { type ClassSymbol, type PropertySymbol, type TypeParameterSymbol, VariableSymbol } from './symbols';
-import { checkedRead } from './typeChecks';
 import { commonSupertype, isSubtype } from './typeRelations';
 import {
   type ClassType,
@@ -800,8 +799,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (localDelegate) return this.localDelegatePlace(context, variable, localDelegate, row);
     if (backingField) return this.backingFieldPlace(context, variable, backingField, row);
     if (delegateRead) return this.unavailable(row, '委譲したローカル変数への代入');
-    const isAssigned = this.flow.assigned.has(variable);
-    if (isCompound && !isAssigned) this.error(row, `変数 ${variable.name} に値が入っていません。`);
     if (!variable.isVar) {
       // Parameters, loop variables, and the other variables a declaration gives a value are read-only as well.
       if (!variable.awaitsValue || isCompound)
@@ -811,12 +808,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
       if (variable.owner !== context && !context.isProbe) variable.isCell = true;
     }
     const access = this.variableAccess(context, variable);
-    const { readType, read } = isCompound
-      ? this.narrowedRead(scope, context, variable, access.read)
-      : { readType: undefined, read: access.read };
+    const valueRead = isCompound ? this.readVariableValue(scope, context, variable, row) : undefined;
+    const read = valueRead?.eval ?? access.read;
     return {
       type: variable.type,
-      readType,
+      readType: valueRead?.type,
       repr: reprOf(this.core, variable.type),
       recordAssignment: (value) => {
         this.recordLocalWrite(context, variable, value.type);
@@ -825,19 +821,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
       },
       withBound: (frame, use) => use({ get: () => read(frame), set: (value) => access.write(frame, value) }),
     };
-  }
-
-  /** A compound assignment reads the value as an expression does, through the same check of its smart cast. */
-  private narrowedRead(
-    scope: Scope,
-    context: FunctionContext,
-    variable: VariableSymbol,
-    read: (frame: Frame) => Value
-  ): { readType: KType | undefined; read: (frame: Frame) => Value } {
-    const key = keyOf(variable);
-    const readType = refineLocalType(localRefinement(scope, context, variable), variable, this.flow.narrowed.get(key));
-    const isReference = reprOf(this.core, variable.type) === 'ref';
-    return { readType, read: readType && isReference ? checkedRead(this.core, read, readType) : read };
   }
 
   private backingFieldPlace(
