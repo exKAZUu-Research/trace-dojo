@@ -37,7 +37,7 @@ foreach (var name in names)
     {
         // Each overload as `required:types`, with `+` after the count when a params array ends the types. A span's
         // element is listed with `~`; overloads taking a function pointer or another ref struct (`!`) are left out,
-        // since no argument a learner writes can reach them.
+        // as the grader declares no such overload of a library method to tell apart.
         var overloads = type.GetMembers(flags)
             .OfType<MethodBase>()
             .Where((method) => method is ConstructorInfo || !method.IsSpecialName)
