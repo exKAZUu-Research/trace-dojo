@@ -1118,7 +1118,22 @@ export class DeclarationBinder extends BinderBase {
   /** Reports an explicit implementation of a member that its interface lacks (CS0539). */
   private checkExplicitImplementation(symbol: TypeSymbol, method: MethodSymbol): void {
     const face = method.explicitInterface;
-    if (!face || method.property || method.isEventAccessor) return;
+    if (!face || method.property) return;
+    if (method.isEventAccessor) {
+      // An explicit event is checked once, by its `add` accessor, against the events of the interface.
+      if (!method.name.startsWith('add_')) return;
+      const name = method.name.slice('add_'.length);
+      const hasEvent = [...this.allInterfaces(face), face].some((owner) =>
+        owner.symbol.fields.some((field) => field.isEvent && field.name === name)
+      );
+      if (!hasEvent)
+        this.error(
+          method.row,
+          'CS0539',
+          `明示的なインターフェイス宣言内の '${displayTypeSymbol(symbol)}.${name}' が、実装可能なインターフェイスのメンバーの中に見つかりません`
+        );
+      return;
+    }
     const exists = [...this.allInterfaces(face), face].some((owner) =>
       owner.symbol.methods.some(
         (member) => member.name === method.name && this.sameParameters(member, method, owner, symbol.declaredType)
@@ -1906,7 +1921,12 @@ export class DeclarationBinder extends BinderBase {
     const ownType = symbol.declaredType;
     const source = withoutNullable(method.parameters[0]?.type ?? ERROR_TYPE);
     const target = withoutNullable(method.returnType);
-    const signature = `${displayTypeSymbol(symbol)}.${method.name === 'op_Implicit' ? 'implicit' : 'explicit'} operator ${displayType(method.returnType)}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})`;
+    const signature = operatorSignature(
+      displayTypeSymbol(symbol),
+      method.name === 'op_Implicit' ? 'implicit' : 'explicit',
+      method,
+      method.parameters.map((parameter) => displayType(parameter.type)).join(', ')
+    );
     if (!sameType(source, ownType) && !sameType(target, ownType)) {
       this.error(position, 'CS0556', 'ユーザー定義の変換では、それを囲む型に/から変換しなければなりません');
       return;
@@ -2468,11 +2488,36 @@ export class DeclarationBinder extends BinderBase {
   /** Reports an interface's event that a class implements neither by a public event nor explicitly. */
   private checkEventImplementation(symbol: TypeSymbol, event: FieldSymbol, face: NamedType): void {
     const eventText = `${displayTypeSymbol(face.symbol, face.args)}.${event.name}`;
+    const expected = substitute(event.type, substitutionOf(face));
     for (let current: NamedType | undefined = symbol.declaredType; current; current = baseTypeOf(current)) {
+      const substitution = substitutionOf(current);
       const candidates = current.symbol.fields.filter((field) => field.isEvent && field.name === event.name);
-      if (candidates.some((field) => field.eventAccessors?.add.explicitInterface?.symbol === face.symbol)) return;
+      const explicit = candidates.find((field) => field.eventAccessors?.add.explicitInterface?.symbol === face.symbol);
+      if (explicit) {
+        if (!sameType(substitute(explicit.type, substitution), expected)) {
+          this.error(
+            symbol.row,
+            'CS9333',
+            `'${displayTypeSymbol(symbol)}.${event.name}': 実装されたメンバー '${eventText}' と一致させるには、型を '${displayType(expected, true)}' にする必要があります`
+          );
+          this.error(
+            symbol.row,
+            'CS0535',
+            `'${displayTypeSymbol(symbol)}' はインターフェイス メンバー '${eventText}' を実装しません`
+          );
+        }
+        return;
+      }
       const close = candidates.find((field) => !field.isStatic && !field.eventAccessors?.add.explicitInterface);
       if (!close) continue;
+      if (!sameType(substitute(close.type, substitution), expected)) {
+        this.error(
+          symbol.row,
+          'CS0738',
+          `'${displayTypeSymbol(symbol)}' は、インターフェイス メンバー '${eventText}' を実装していません。'${displayTypeSymbol(current.symbol, current.args)}.${close.name}' は一致する '${displayType(expected)}' の戻り値の型を持たないため、'${eventText}' を実装できません。`
+        );
+        return;
+      }
       if (close.access !== 'public')
         this.error(
           symbol.row,
@@ -2613,6 +2658,18 @@ export class DeclarationBinder extends BinderBase {
       this.rejectNativeWriterOverride(method, candidate);
       return;
     }
+    // A base event of the name whose accessors take another delegate type is an event of another type (CS1715).
+    if (method.isEventAccessor)
+      for (let current = base; current; current = baseTypeOf(current)) {
+        const named = current.symbol.methods.find((other) => other.isEventAccessor && other.name === method.name);
+        if (!named) continue;
+        const baseType = substitute(named.parameters[0].type, substitutionOf(current));
+        report(
+          'CS1715',
+          `'${shown}': オーバーライドされたメンバー '${shownIn(named, current)}' に対応するために、型は '${displayType(baseType)}' でなければなりません`
+        );
+        return;
+      }
     report('CS0115', `'${shown}': オーバーライドする適切なメソッドが見つかりませんでした`);
   }
 
