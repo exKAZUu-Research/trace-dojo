@@ -203,7 +203,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const receiverType = expected.receiver;
     if (receiverType) lambdaScope.receiver = new ReceiverSymbol(receiverType, lambdaContext, undefined, lambda.label);
     if (lambdaScope.receiver) lambdaScope.receiver.origin = receiverOrigin;
-    lambdaContext.restrictedScope = inline ? suspendScopeOf(context) : this.restrictedScopeOf(lambdaScope.receiver);
+    lambdaContext.restrictedScope = expected.isSuspend
+      ? this.restrictedScopeOf(lambdaScope.receiver)
+      : suspendScopeOf(context);
     const outerFlow = this.flow;
     this.flow = outerFlow.copy();
     if (!invokesExactlyOnce) this.forgetAssignedIn(scope, lambda.statements);
@@ -333,7 +335,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       scope,
       context,
       lambda,
-      { ...expected, isSuspend: true },
+      expected,
       true,
       invokesExactlyOnce,
       false,
