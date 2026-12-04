@@ -178,7 +178,7 @@ defineNatives({
     roundDigits(x as number, digits as number, mode as number),
   [`${MATHF}.Round(float, MidpointRounding)`]: (_call, _receiver, [x, mode]) =>
     float(roundByMode(x as number, mode as number)),
-  [`${MATHF}.ScaleB`]: (_call, _receiver, [x, n]) => float((x as number) * 2 ** (n as number)),
+  [`${MATHF}.ScaleB`]: (_call, _receiver, [x, n]) => float(scaleB(x as number, n as number)),
   [`${MATHF}.Sign`]: (_call, _receiver, [x]) => {
     if (Number.isNaN(x))
       fail('System.ArithmeticException', 'Function does not accept floating point Not-a-Number values.');
