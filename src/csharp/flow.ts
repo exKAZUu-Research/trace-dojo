@@ -147,7 +147,9 @@ export class FlowAnalyzer {
   ): ((local: LocalSymbol) => boolean) | 'never' {
     this.outParameters = method.locals.filter((local) => local.isParameter && local.refKind === 'out');
     this.functionLocals = method.locals;
-    const start: State = new Set([...initiallyAssigned].filter((local) => local.refKind !== 'out'));
+    const assigned: State = new Set([...initiallyAssigned].filter((local) => local.refKind !== 'out'));
+    // An iterator's body runs from its first MoveNext, after a suspension its ref struct parameters lie beyond.
+    const start = method.iterator ? this.suspend(assigned) : assigned;
     const saved = this.jumps;
     this.jumps = { breaks: [], continues: [], returns: [] };
     const end = this.statement(body, start);
@@ -239,7 +241,7 @@ export class FlowAnalyzer {
         return this.statement(statement.body, this.expression(statement.value, state));
       }
       case 'using': {
-        return this.statement(statement.body, state);
+        return this.usingStatement(statement, state);
       }
       case 'yieldReturn': {
         return this.suspend(this.expression(statement.value, state));
@@ -249,6 +251,12 @@ export class FlowAnalyzer {
         return 'unreachable';
       }
     }
+  }
+
+  /** A `using` statement's body, after which `await using` awaits the disposal, a suspension the code after lies beyond. */
+  private usingStatement(statement: Extract<BoundStatement, { kind: 'using' }>, state: State): State {
+    const after = this.statement(statement.body, state);
+    return statement.isAwait && after !== 'unreachable' ? this.suspend(after) : after;
   }
 
   /**
@@ -943,7 +951,8 @@ export class FlowAnalyzer {
     if (state === 'unreachable') return state;
     const kept = new Set<LocalSymbol>();
     for (const local of state) {
-      if ((isRefLikeType(local.type) || local.isRefLocal) && !local.isParameter) {
+      // A ref struct parameter, which an iterator may take (C# 13), is held across the suspension as a local is.
+      if (isRefLikeType(local.type) || (local.isRefLocal && !local.isParameter)) {
         this.suspended.add(local);
         this.suspensions.push(local);
       } else kept.add(local);
