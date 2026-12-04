@@ -1212,7 +1212,7 @@ export abstract class CallCompiler extends CompilerCore {
       // A bound that names another type parameter, as `T : S` in `reduce`, relates the two variables.
       for (const variable of variables) {
         for (const bound of variable.param.bounds) {
-          const substituted = substitute(bound, substitution);
+          const substituted = substitute(this.typeInSource(bound), substitution);
           if (resolved(substituted).kind === 'variable')
             isSubtype({ kind: 'variable', variable, nullable: false }, substituted);
         }
@@ -1372,7 +1372,7 @@ export abstract class CallCompiler extends CompilerCore {
   private fitsClosedBounds(param: TypeParameterSymbol, type: KType, substitution: Substitution): boolean {
     if (hasOpenVariables(type)) return true;
     return param.bounds.every((declared) => {
-      const bound = substitute(declared, substitution);
+      const bound = substitute(this.typeInSource(declared), substitution);
       return hasOpenVariables(bound) || isSubtype(type, bound);
     });
   }
@@ -1723,7 +1723,7 @@ export abstract class CallCompiler extends CompilerCore {
     }
     this.applyAliasParameters(attempt.candidate, substitution);
     for (const variable of variables)
-      variable.upper.push(...variable.param.bounds.map((bound) => substitute(bound, substitution)));
+      variable.upper.push(...variable.param.bounds.map((bound) => substitute(this.typeInSource(bound), substitution)));
     return { substitution, variables };
   }
 
@@ -2228,7 +2228,8 @@ export abstract class CallCompiler extends CompilerCore {
         if (!variable.fixed) continue;
         this.checkFixedVariable(symbol.name, variable, row);
         if (waiting.length > 0)
-          for (const bound of variable.param.bounds) isSubtype(variable.fixed, substitute(bound, substitution));
+          for (const bound of variable.param.bounds)
+            isSubtype(variable.fixed, substitute(this.typeInSource(bound), substitution));
       }
       if (waiting.length === pending.length) {
         if (allowOpen) break;
@@ -2239,10 +2240,10 @@ export abstract class CallCompiler extends CompilerCore {
     for (const param of this.inferredTypeParameters(candidate)) {
       const type = resolved(substitution.get(param) as KType);
       for (const bound of param.bounds) {
-        if (!isSubtype(type, substitute(bound, substitution))) {
+        if (!isSubtype(type, substitute(this.typeInSource(bound), substitution))) {
           this.error(
             row,
-            `型引数 ${typeToString(type)} は ${typeToString(resolved(substitute(bound, substitution)))} を満たしません。`
+            `型引数 ${typeToString(type)} は ${typeToString(resolved(substitute(this.typeInSource(bound), substitution)))} を満たしません。`
           );
         }
       }
