@@ -1588,23 +1588,7 @@ export abstract class CallCompiler extends CompilerCore {
     row: number,
     name: string
   ): Attempt {
-    for (const attempt of attempts) {
-      attempt.samArguments = new Set();
-      for (const [index, arg] of args.entries()) {
-        const param = parameterOf(attempt, index);
-        if (!param) continue;
-        const type = this.specificityParameterType(param, attempt.referenceArguments?.[index] ?? arg);
-        if (!this.samOf(type)) continue;
-        const compiled = compiledArgs[index];
-        const needsAdapter =
-          !compiled ||
-          withTemporaryInference(attempt.variables, () => {
-            const target = substitute(type, hintSubstitution(attempt.substitution, true));
-            return Boolean(this.functionArgumentSam(compiled, target));
-          });
-        if (needsAdapter) attempt.samArguments.add(index);
-      }
-    }
+    for (const attempt of attempts) attempt.samArguments = this.samArgumentIndexes(attempt, compiledArgs, args);
     let best = this.mostApplicable(attempts, compiledArgs, args);
     if (best.length === 1) return best[0];
     let contenders = best.length > 0 ? best : attempts;
@@ -1634,6 +1618,29 @@ export abstract class CallCompiler extends CompilerCore {
     )
       return best[0];
     return this.error(row, `${name} の呼び出しが、どの関数のことか決められません。`);
+  }
+
+  private samArgumentIndexes(
+    attempt: Attempt,
+    compiledArgs: (Compiled | undefined)[],
+    args: ArgumentSyntax[]
+  ): Set<number> {
+    const adapted = new Set<number>();
+    const inferred = hintSubstitution(attempt.substitution, true);
+    for (const [index, arg] of args.entries()) {
+      const param = parameterOf(attempt, index);
+      if (!param) continue;
+      const type = this.specificityParameterType(param, attempt.referenceArguments?.[index] ?? arg);
+      const target = substitute(type, inferred);
+      if (!this.samOf(target)) continue;
+      const compiled = compiledArgs[index];
+      if (
+        !compiled ||
+        withTemporaryInference(attempt.variables, () => Boolean(this.functionArgumentSam(compiled, target)))
+      )
+        adapted.add(index);
+    }
+    return adapted;
   }
 
   private resolveGenericTie(
