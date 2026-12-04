@@ -526,8 +526,7 @@ export abstract class CallCompiler extends CompilerCore {
       candidate.symbol.extensionReceiver && candidate.dispatch instanceof ReceiverSymbol
         ? candidate.dispatch
         : undefined;
-    if (!dispatch || dispatch.cls !== candidate.symbol.owner)
-      this.checkPrivateVarianceReceiver(candidate.symbol, receiverOf(candidate), row);
+    this.checkPrivateVarianceReceiver(candidate.symbol, dispatch ?? receiverOf(candidate), row);
     if (candidate.typeAlias) this.checkTypeAliasUse(candidate.typeAlias.declaration, row);
     this.recordInlineCall(context, candidate.symbol, row);
     if (candidate.symbol.isSuspend && !this.file.isLibrary) {
@@ -552,11 +551,14 @@ export abstract class CallCompiler extends CompilerCore {
   // code-gauge-allow functionCognitiveComplexity -- Property and function signatures share the receiver restriction.
   protected checkPrivateVarianceReceiver(
     symbol: FunctionSymbol | PropertySymbol,
-    receiver: Compiled | undefined,
+    receiver: Compiled | ReceiverSymbol | undefined,
     row: number
   ): void {
     const owner = symbol.owner;
-    if (!owner || symbol.visibility !== 'private' || !receiver || receiver.thisOf?.cls === owner) return;
+    if (!owner || symbol.visibility !== 'private' || !receiver) return;
+    const binding = receiver instanceof ReceiverSymbol ? receiver : receiver.thisOf;
+    const receiverClass = (binding?.origin ?? binding)?.cls;
+    if (receiverClass === owner) return;
     const parameters = new Set<TypeParameterSymbol>();
     for (let current: ClassSymbol | undefined = owner; current; current = current.isInner ? current.outer : undefined) {
       for (const parameter of current.typeParameters) if (parameter.variance !== 'inv') parameters.add(parameter);
