@@ -16,6 +16,7 @@ import {
 } from './compilerBase';
 import { type FileContext, TURTLE_PACKAGE } from './compilerCore';
 import { callFunction, parameterReprs, receiverRepr } from './dispatch';
+import { invokeFunctionValue } from './lambdaValue';
 import { libraryClass } from './natives/registry';
 import type { NativeFunction, NativeProperty } from './nativeTypes';
 import { hasNonNullReceiver, nonNullParameterIndexes, rejectNullArguments } from './nullArguments';
@@ -77,9 +78,8 @@ function samImplementation(core: Core, cls: ClassSymbol, method: FunctionSymbol)
   });
   call.invoke = (caller, receiver, args) => {
     const boxedArgs = args.map((arg, index) => convertRepr(() => arg, reprs[index], 'ref')(caller));
-    const { function: wrapped } = receiver as KObject;
-    if (!wrapped) return caller.runtime.throwError(caller, 'java.lang.NullPointerException');
-    const result = wrapped.call(caller, boxedArgs);
+    const wrapped = (receiver as KObject).fields[0] as KObject;
+    const result = invokeFunctionValue(caller, wrapped, boxedArgs);
     return convertRepr(() => result, 'ref', resultRepr)(caller);
   };
   for (const [root, member] of cls.vtable) {
@@ -446,9 +446,8 @@ export class Compiler extends SuspendCompiler {
         // rejects, while a Java interface's adapter fails only when its method calls the function.
         const fn = evaluate(frame) as KObject | undefined;
         if (!fn && !defersNull) return frame.runtime.throwError(frame, 'java.lang.NullPointerException');
-        const object = new KObject(implementation, 0);
-        object.function = fn?.function;
-        object.env = fn?.env;
+        const object = new KObject(implementation, 1);
+        object.fields[0] = fn;
         return object;
       },
     };
