@@ -935,10 +935,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     Object.defineProperty(functionContext, 'returnTarget', { value: functionContext });
     functionContext.label = decl.name || undefined;
     const functionScope = new Scope(scope, functionContext);
-    const receiverType = decl.receiver ? this.resolveType(functionScope, decl.receiver) : expected?.receiver;
+    const receiverType = decl.receiver ? this.resolveType(functionScope, decl.receiver) : undefined;
     if (receiverType)
       functionScope.receiver = new ReceiverSymbol(receiverType, functionContext, undefined, decl.name || undefined);
-    const expectedParams = expected?.params;
+    let expectedParams = expected?.params;
+    if (expected && receiverType && !expected.receiver) expectedParams = expected.params.slice(1);
+    if (expected?.receiver && !receiverType) expectedParams = [expected.receiver, ...expected.params];
     if (expectedParams && expectedParams.length !== decl.params.length)
       this.error(decl.row, `この関数には引数が ${expectedParams.length} 個要ります。`);
     this.rejectDuplicateNames(decl.params);
