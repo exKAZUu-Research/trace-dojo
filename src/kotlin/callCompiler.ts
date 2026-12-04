@@ -1512,7 +1512,7 @@ export abstract class CallCompiler extends CompilerCore {
       this.fixCallableInputs(inputs, result?.variance === 'star' ? undefined : result?.type, attempt);
     }
     const sam = this.samOf(elementType);
-    const lambdaType = this.lambdaTypeFor(sam ? sam.functionType : elementType, attempt);
+    const lambdaType = this.lambdaTypeFor(sam ? sam.functionType : projectedWriteType(elementType), attempt);
     const saved = this.referenceInference;
     this.referenceInference = { expression: value, attempt };
     let reference: Compiled;
@@ -1711,8 +1711,17 @@ export abstract class CallCompiler extends CompilerCore {
           continue;
         }
       }
-      const from = projectedWriteType(substitute(aType, aSubstitution));
-      const to = projectedWriteType(substitute(bType, bSubstitution));
+      let from = substitute(aType, aSubstitution);
+      let to = substitute(bType, bSubstitution);
+      if (
+        from.kind === 'param' &&
+        from.param.projectionLowerBound &&
+        to.kind === 'param' &&
+        to.param.projectionLowerBound
+      ) {
+        from = projectedWriteType(from);
+        to = projectedWriteType(to);
+      }
       const source = a.samArguments?.has(index) ? this.adaptedSamType(from) : from;
       const target = b.samArguments?.has(index) ? this.adaptedSamType(to) : to;
       if (!isSubtype(source, target)) return false;
@@ -2376,7 +2385,7 @@ export abstract class CallCompiler extends CompilerCore {
 
   /** The function type a lambda argument is checked against, fixing the variables its parameters need. */
   private lambdaTypeFor(type: KType, attempt: Attempt): FunctionType | undefined {
-    const target = projectedWriteType(type);
+    const target = resolved(type);
     const declaredBounds = target.kind === 'variable' ? target.variable.param.bounds : [];
     const actual =
       determinedType(target) ??
