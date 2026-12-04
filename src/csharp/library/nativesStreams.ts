@@ -1,41 +1,18 @@
-import type { FileHandle, OpenMode } from '../../interpreter/programIo';
+import type { FileHandle } from '../../interpreter/programIo';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
-import { type CsArray, CsObject, type Value } from '../values';
-import { checkLock, holdLock, type LockMode } from './fileLocks';
-import {
-  BYTE_ORDER_MARK,
-  type FileSystemInfoState,
-  FileWriter,
-  type ReaderState,
-  throwException,
-  withFiles,
-} from './nativesIo';
+import { type CsArray, type CsObject, type Value } from '../values';
+import { checkLock, holdLock } from './fileLocks';
+import { FileWriter, throwException, withFiles } from './nativesIo';
 import { fullPathOf, pathArgument } from './nativesPath';
 import { viewOf } from './nativesSpan';
 import { fail, libraryType, newArray, unsupportedCall } from './support';
 
 /**
- * FileStream and the byte operations of File: a file holds text, which they read and write as its UTF-8 bytes. Bytes
- * that do not decode as UTF-8 have no text to store, so writing them is rejected as unusable, as the grader compares
- * the files a program leaves as text.
+ * The file streams under StreamWriter and the byte operations of File: a file holds text, which they read and write as
+ * its UTF-8 bytes. Bytes that do not decode as UTF-8 have no text to store, so writing them is rejected as unusable,
+ * as the grader compares the files a program leaves as text.
  */
 
-const FILE_MODE = {
-  CreateNew: 1,
-  Create: 2,
-  Open: 3,
-  OpenOrCreate: 4,
-  Truncate: 5,
-  Append: 6,
-} as const;
-const FILE_MODE_NAMES = ['', 'CreateNew', 'Create', 'Open', 'OpenOrCreate', 'Truncate', 'Append'];
-const FILE_ACCESS = { Read: 1, Write: 2, ReadWrite: 3 } as const;
-const FILE_ACCESS_NAMES = ['', 'Read', 'Write', 'ReadWrite'];
-const FILE_SHARE_NONE = 0;
-const FILE_SHARE_READ = 1;
-const FILE_SHARE_INHERITABLE = 16;
-/** FileShare's largest value besides Inheritable, ReadWrite | Delete. */
-const FILE_SHARE_ALL = 7;
 const SEEK_ORIGIN = { Begin: 0, Current: 1, End: 2 } as const;
 
 /** The bytes a FileStream holds before it writes them, as .NET's buffer does. */
@@ -221,126 +198,6 @@ class FileStreamState implements StreamState {
 
 // ---- Opening ----
 
-function enumName(names: readonly string[], value: number): string {
-  return names[value] ?? String(value);
-}
-
-/** Opens a FileStream as .NET's constructor does, checking the arguments, then the file's locks, then the file. */
-function openStream(call: NativeCall, path: Value, mode: number, access: number, share: number): FileStreamState {
-  const target = pathArgument(path);
-  const shareWithoutInheritance = share & ~FILE_SHARE_INHERITABLE;
-  let badArgument: string | undefined;
-  if (mode < FILE_MODE.CreateNew || mode > FILE_MODE.Append) badArgument = 'mode';
-  else if (access < FILE_ACCESS.Read || access > FILE_ACCESS.ReadWrite) badArgument = 'access';
-  else if (shareWithoutInheritance < 0 || shareWithoutInheritance > FILE_SHARE_ALL) badArgument = 'share';
-  if (badArgument) fail('System.ArgumentOutOfRangeException', 'Enum value was out of legal range.', badArgument);
-  const canWrite = (access & FILE_ACCESS.Write) !== 0;
-  const canRead = (access & FILE_ACCESS.Read) !== 0;
-  if (!canWrite && mode !== FILE_MODE.Open && mode !== FILE_MODE.OpenOrCreate)
-    fail(
-      'System.ArgumentException',
-      `Combining FileMode: ${enumName(FILE_MODE_NAMES, mode)} with FileAccess: ${enumName(FILE_ACCESS_NAMES, access)} is invalid.`,
-      'access'
-    );
-  if (canRead && mode === FILE_MODE.Append)
-    fail('System.ArgumentException', 'Append access can be requested only in write-only mode.', 'access');
-  const lock: LockMode = share === FILE_SHARE_NONE ? 'exclusive' : 'shared';
-  // A new file has no lock to check, and CreateNew fails first on a file that exists.
-  if (mode !== FILE_MODE.CreateNew) checkLock(call, target, lock);
-  const files = call.frame.runtime.io.files;
-  const handle = withFiles(call, () => files.open(target, openModeOf(mode)));
-  const appendStart = mode === FILE_MODE.Append ? encoder.encode(handle.content).length : undefined;
-  return new FileStreamState(fullPathOf(target), handle, canRead, canWrite, appendStart, holdLock(handle.file, lock));
-}
-
-function openModeOf(mode: number): OpenMode {
-  switch (mode) {
-    case FILE_MODE.CreateNew: {
-      return { create: 'exclusive', truncate: false, append: false };
-    }
-    case FILE_MODE.Create: {
-      return { create: 'always', truncate: true, append: false };
-    }
-    case FILE_MODE.Open: {
-      return { create: 'never', truncate: false, append: false };
-    }
-    case FILE_MODE.Truncate: {
-      return { create: 'never', truncate: true, append: false };
-    }
-    default: {
-      return { create: 'always', truncate: false, append: false };
-    }
-  }
-}
-
-function newStream(call: NativeCall, state: FileStreamState): CsObject {
-  const stream = new CsObject(libraryType(call, 'System.IO.FileStream'), []);
-  stream.native = state;
-  return stream;
-}
-
-/** The access of `File.Open` and the FileStream constructor without one, which only appending limits to writing. */
-function defaultAccess(mode: Value): number {
-  return mode === FILE_MODE.Append ? FILE_ACCESS.Write : FILE_ACCESS.ReadWrite;
-}
-
-/** The opening natives of FileInfo, which open the file by its full path, and of File and FileStream, by a path. */
-const openers = {
-  open:
-    (share: number): NativeMethod =>
-    (call, _receiver, [path, mode, access, given]) =>
-      newStream(
-        call,
-        openStream(
-          call,
-          path as Value,
-          mode as number,
-          (access as number | undefined) ?? defaultAccess(mode as Value),
-          (given as number | undefined) ?? share
-        )
-      ),
-  fixed:
-    (mode: number, access: number, share: number): NativeMethod =>
-    (call, _receiver, [path]) =>
-      newStream(call, openStream(call, path as Value, mode, access, share)),
-};
-
-function infoStateOf(receiver: Value): FileSystemInfoState {
-  return (receiver as CsObject).native as FileSystemInfoState;
-}
-
-/** A FileInfo's opener, which opens its full path and makes the object look at the file again, as .NET does. */
-const infoOpener =
-  (opener: NativeMethod, invalidates = false): NativeMethod =>
-  (call, receiver, args) => {
-    const stream = opener(call, undefined, [infoStateOf(receiver).fullPath, ...args]);
-    if (invalidates) infoStateOf(receiver).found = 'unread';
-    return stream;
-  };
-
-defineNatives({
-  'System.IO.FileStream..ctor': (call, receiver, [path, mode, access, share]) => {
-    (receiver as CsObject).native = openStream(
-      call,
-      path as Value,
-      mode as number,
-      (access as number | undefined) ?? defaultAccess(mode as Value),
-      (share as number | undefined) ?? FILE_SHARE_READ
-    );
-  },
-  'System.IO.File.Open': openers.open(FILE_SHARE_NONE),
-  'System.IO.File.OpenRead': openers.fixed(FILE_MODE.Open, FILE_ACCESS.Read, FILE_SHARE_READ),
-  'System.IO.File.OpenWrite': openers.fixed(FILE_MODE.OpenOrCreate, FILE_ACCESS.Write, FILE_SHARE_NONE),
-  'System.IO.File.Create': openers.fixed(FILE_MODE.Create, FILE_ACCESS.ReadWrite, FILE_SHARE_NONE),
-  'System.IO.FileInfo.Open': infoOpener(openers.open(FILE_SHARE_NONE)),
-  'System.IO.FileInfo.OpenRead': infoOpener(openers.fixed(FILE_MODE.Open, FILE_ACCESS.Read, FILE_SHARE_READ)),
-  'System.IO.FileInfo.OpenWrite': infoOpener(openers.fixed(FILE_MODE.OpenOrCreate, FILE_ACCESS.Write, FILE_SHARE_NONE)),
-  'System.IO.FileInfo.Create': infoOpener(
-    openers.fixed(FILE_MODE.Create, FILE_ACCESS.ReadWrite, FILE_SHARE_NONE),
-    true
-  ),
-});
-
 // ---- Stream members ----
 
 /** The stream of a receiver, failing with .NET's message for the member when it is closed. */
@@ -454,19 +311,6 @@ defineNatives({
 
 // ---- Readers and writers on streams ----
 
-function streamArgument(stream: Value): StreamState {
-  if (stream === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'stream');
-  return (stream as CsObject).native as StreamState;
-}
-
-/** A StreamWriter on a stream, which closes the stream when it is closed, as .NET's does by default. */
-const streamWriter: NativeMethod = (call, receiver, args) => {
-  const state = streamArgument(args[0] as Value);
-  const encoding = args[1] as Value;
-  if (state.isClosed || !state.canWrite) fail('System.ArgumentException', 'Stream was not writable.');
-  (receiver as CsObject).native = writerOn(state, encoding);
-};
-
 /**
  * A StreamWriter on a file it opens by its path, through a FileStream as .NET's does, sharing the file with readers
  * and writers that share it too, and starting with a byte order mark when `encoding` is given (the library's one
@@ -510,40 +354,6 @@ function writerOn(state: StreamState, encoding: Value): FileWriter {
   };
   return writer;
 }
-
-/**
- * A StreamReader on a stream, which reads the rest of the stream when it needs more text, skips a byte order mark at
- * the start of what it reads, and closes the stream when it is closed.
- */
-const streamReader: NativeMethod = (call, receiver, args) => {
-  const state = streamArgument(args[0] as Value);
-  if (state.isClosed || !state.canRead) fail('System.ArgumentException', 'Stream was not readable.');
-  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-  let text: string | undefined;
-  const refill = (): boolean => {
-    const bytes = state.isClosed ? new Uint8Array(0) : state.read(call, Number.MAX_SAFE_INTEGER);
-    if (bytes.length === 0) return false;
-    const chunk = decoder.decode(bytes, { stream: true });
-    text = text === undefined && chunk.startsWith(BYTE_ORDER_MARK) ? chunk.slice(1) : (text ?? '') + chunk;
-    return true;
-  };
-  const reader = call.frame.runtime.io.partReader(() => text ?? '', refill);
-  (receiver as CsObject).native = {
-    name: 'StreamReader',
-    reader,
-    isClosed: false,
-    onClose: (closeCall) => {
-      state.close(closeCall);
-    },
-  } satisfies ReaderState;
-};
-
-defineNatives({
-  'System.IO.StreamWriter..ctor(Stream)': streamWriter,
-  'System.IO.StreamWriter..ctor(Stream, Encoding?)': streamWriter,
-  'System.IO.StreamReader..ctor(Stream)': streamReader,
-  'System.IO.StreamReader..ctor(Stream, Encoding?)': streamReader,
-});
 
 // ---- File's bytes ----
 

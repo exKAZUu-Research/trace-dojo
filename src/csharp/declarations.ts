@@ -510,9 +510,8 @@ export class DeclarationBinder extends BinderBase {
       symbol.interfaces.push(baseType);
       return;
     }
-    // The library's Stream runs its members on the state of a stream it opens, which a program's subclass lacks.
-    if (!symbol.isLibrary && baseType.symbol.fullName === 'System.IO.Stream')
-      this.unsupported(node, 'Stream を直接継承したクラス');
+    if (!symbol.isLibrary && isNativeStateClass(baseType.symbol))
+      this.unsupported(node, `${baseType.symbol.name} を継承したクラス`);
     const repeatsBase = part.isLater && index === 0 && symbol.baseType && sameType(symbol.baseType, baseType);
     const isInvalid = !repeatsBase && this.reportsInvalidBaseClass(symbol, node, baseType, index, part);
     // A class in the list, even an invalid one, makes a later class in the same list a second base class (CS1721).
@@ -2655,7 +2654,6 @@ export class DeclarationBinder extends BinderBase {
         );
       }
       method.overridden = candidate;
-      this.rejectNativeWriterOverride(method, candidate);
       return;
     }
     // A base event of the name whose accessors take another delegate type is an event of another type (CS1715).
@@ -2671,21 +2669,6 @@ export class DeclarationBinder extends BinderBase {
         return;
       }
     report('CS0115', `'${shown}': オーバーライドする適切なメソッドが見つかりませんでした`);
-  }
-
-  /**
-   * Rejects a program's override of `Write` or `WriteLine` in a subclass of a library writer that writes to its own
-   * state (StringWriter, StreamWriter): .NET's members there call some of the overloads a program may override and
-   * not others, which this grader does not follow.
-   */
-  private rejectNativeWriterOverride(method: MethodSymbol, overridden: MethodSymbol): void {
-    if (method.name !== 'Write' && method.name !== 'WriteLine') return;
-    if (!overridden.owner.isLibrary) return;
-    for (let type = method.owner.baseType; type; type = type.symbol.baseType) {
-      const name = type.symbol.fullName;
-      if (name === 'System.IO.StringWriter' || name === 'System.IO.StreamWriter')
-        this.unsupported(method.row, `${type.symbol.name} の ${method.name} の上書き`);
-    }
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
@@ -3425,4 +3408,17 @@ function operatorSignature(owner: string, operator: string, method: MethodSymbol
 /** Whether a type is a ref struct or a type parameter that `allows ref struct` (C# 13), which only a ref struct holds. */
 function mayBeRefLike(type: Type): boolean {
   return isRefLikeType(type) || (type.kind === 'typeParameter' && type.symbol.allowsRefStruct);
+}
+
+/**
+ * Whether a library class keeps its state natively, as the I/O readers, writers, and streams and Progress<T> do, whose
+ * members a program's subclass would reach without that state; the I/O exceptions derive as other exceptions do.
+ */
+function isNativeStateClass(symbol: TypeSymbol): boolean {
+  if (!symbol.isLibrary) return false;
+  if (symbol.fullName === 'System.Progress`1') return true;
+  if (!symbol.fullName.startsWith('System.IO.')) return false;
+  for (let current: TypeSymbol | undefined = symbol; current; current = current.baseType?.symbol)
+    if (current.fullName === 'System.Exception') return false;
+  return true;
 }

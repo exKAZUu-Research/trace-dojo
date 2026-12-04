@@ -3,9 +3,9 @@ import type { NativeCall } from '../natives';
 import { CsThrow } from '../runtime';
 
 /**
- * The locks that .NET takes on the files a program opens, as on Unix: an open with `FileShare.None` locks its file
- * exclusively and any other open shares a lock, so that a file held exclusively cannot be opened again (as after a
- * `File.Create` whose stream is never disposed) until the holder is closed. A lock follows its file when it is renamed.
+ * The locks that .NET takes on the files a program opens, as on Unix: a reader or writer shares a lock on its file,
+ * and an operation that replaces a file, as File.Copy onto it, needs the file alone, so it fails with a sharing
+ * violation while a reader or writer holds it. A lock follows its file when it is renamed.
  */
 export type LockMode = 'shared' | 'exclusive';
 

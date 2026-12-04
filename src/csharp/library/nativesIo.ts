@@ -14,18 +14,7 @@ import { fullPathOf, pathArgument, valueText } from './nativesPath';
 import { utf8Encoding } from './nativesSpan';
 import { openFileWriter } from './nativesStreams';
 import { appendToBuilder, builderText, newStringBuilder } from './nativesString';
-import { readThroughOverrides } from './programReaders';
-import { writeThroughOverrides } from './programWriters';
-import {
-  callImplementation,
-  escapeRegExp,
-  evaluatorOf,
-  fail,
-  failNull,
-  libraryType,
-  newArray,
-  unsupportedCall,
-} from './support';
+import { callImplementation, evaluatorOf, fail, failNull, libraryType, newArray, unsupportedCall } from './support';
 
 /** Where a TextWriter's text goes: the console, a file, a stream, or a string. */
 interface WriterState {
@@ -253,9 +242,8 @@ function failClosed(call: NativeCall, message: string, name: string): never {
 }
 
 const close: NativeMethod = (call, receiver) => {
-  const state = (receiver as CsObject).native as WriterState | ReaderState | undefined;
-  // A program's own TextWriter or TextReader holds nothing that the base class closes.
-  if (!state || state.isClosed) return;
+  const state = (receiver as CsObject).native as WriterState | ReaderState;
+  if (state.isClosed) return;
   // The console's writers and reader stay open, as .NET's do.
   const staysOpen = state instanceof ConsoleWriter || state.name === 'TextReader';
   // .NET marks a writer closed even when its last flush fails, so later writes fail and closing again does nothing.
@@ -285,21 +273,9 @@ const disposing: NativeMethod = (call, receiver, [isDisposing]) => {
 const writing =
   (newline: boolean): NativeMethod =>
   (call, receiver, args) => {
-    if ((receiver as CsObject).native === undefined) {
-      writeThroughOverrides(call, receiver, args as Value[], newline);
-      return;
-    }
     const writer = writerOf(call, receiver);
     writer.write(writeText(call, args as Value[]) + (newline ? '\n' : ''), call);
   };
-
-/** A TextReader member, which on a program's subclass reads through the members it may override. */
-function ownReading(native: NativeMethod): NativeMethod {
-  return (call, receiver, args) =>
-    (receiver as CsObject).native === undefined
-      ? readThroughOverrides(call, receiver, args as Value[])
-      : native(call, receiver, args);
-}
 
 export function newWriter(call: NativeCall, typeName: string, state: WriterState): CsObject {
   const writer = new CsObject(libraryType(call, typeName), []);
@@ -455,17 +431,17 @@ defineNatives({
   'System.IO.StringWriter.GetStringBuilder': (call, receiver) =>
     ((receiver as CsObject).native as StringWriterState).builderOf(call),
 
-  'System.IO.TextReader.ReadLine': ownReading((call, receiver) => readLineOf(readerOf(call, receiver).reader)),
-  'System.IO.TextReader.Read': ownReading((call, receiver) => readCharOf(readerOf(call, receiver).reader)),
-  'System.IO.TextReader.Peek': ownReading((call, receiver) => peekCharOf(readerOf(call, receiver).reader)),
-  'System.IO.TextReader.ReadToEnd': ownReading((call, receiver) => readerOf(call, receiver).reader.readRest()),
-  'System.IO.TextReader.ReadBlock': ownReading((call, receiver, args) => {
+  'System.IO.TextReader.ReadLine': (call, receiver) => readLineOf(readerOf(call, receiver).reader),
+  'System.IO.TextReader.Read': (call, receiver) => readCharOf(readerOf(call, receiver).reader),
+  'System.IO.TextReader.Peek': (call, receiver) => peekCharOf(readerOf(call, receiver).reader),
+  'System.IO.TextReader.ReadToEnd': (call, receiver) => readerOf(call, receiver).reader.readRest(),
+  'System.IO.TextReader.ReadBlock': (call, receiver, args) => {
     const [buffer, index, count] = charBufferRange(call, args);
     const text = readBlockOf(call, readerOf(call, receiver).reader, count);
     // oxlint-disable-next-line unicorn/prefer-code-point -- A char is a UTF-16 code unit.
     for (let offset = 0; offset < text.length; offset++) buffer.values[index + offset] = text.charCodeAt(offset);
     return text.length;
-  }),
+  },
   'System.IO.TextReader.Close': disposeVirtually('System.IO.TextReader'),
   'System.IO.TextReader.Dispose()': disposeVirtually('System.IO.TextReader'),
   'System.IO.TextReader.Dispose(bool)': disposing,
@@ -553,14 +529,8 @@ export function copyFile(call: NativeCall, from: Value, to: Value, overwrite: bo
       `The target file '${resolvePath(target)}' is a directory, not a file.`
     );
   if (existing === 'file' && !overwrite) failFileSystem(call, new FileSystemError('EEXIST', target));
-  // .NET keeps the source open while it opens the target, so copying a file onto itself is a sharing violation.
-  const sourceFile = files.fileOf(source);
-  const release = sourceFile ? holdLock(sourceFile, 'shared') : undefined;
-  try {
-    checkLock(call, target, 'exclusive');
-  } finally {
-    release?.();
-  }
+  if (resolvePath(source) === resolvePath(target)) unsupportedCall(call, 'ファイル自身への File.Copy');
+  checkLock(call, target, 'exclusive');
   writeFile(call, target, text, false);
 }
 
@@ -568,8 +538,9 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
   const files = call.frame.runtime.io.files;
   const source = pathArgument(from, 'sourceFileName');
   const target = pathArgument(to, 'destFileName');
-  // .NET reports a directory as the source as a file it cannot find.
-  if (files.kindOf(source) !== 'file') failFileSystem(call, new FileSystemError('ENOENT', source));
+  const kind = files.kindOf(source);
+  if (kind === 'directory') unsupportedCall(call, 'ディレクトリの File.Move');
+  if (kind !== 'file') failFileSystem(call, new FileSystemError('ENOENT', source));
   const existing = files.kindOf(target);
   if (existing === 'directory' || (existing === 'file' && !overwrite))
     failFileSystem(call, new FileSystemError('EEXIST', target));
@@ -650,24 +621,24 @@ defineNatives({
 export const ALL = Symbol('all entries');
 
 /**
- * Whether a name matches a search pattern by the Win32 wildcard rules .NET applies on every system
- * (`FileSystemName.MatchesWin32Expression`): `*` matches any run of characters; `?` matches one character other than a
- * `.` that is not the last, or none before a `.` or at the end; a `.` before `?` or `*` matches a `.` or the end; and `*.` at the end matches the names
- * without an extension, as well as those ending in `.`.
+ * Whether a name matches a search pattern of at most one `*` and no `?`, where plain matching gives .NET's result;
+ * `*.*` matches every name, as in .NET.
  */
 function matchesPattern(name: string, pattern: string): boolean {
-  if (pattern === '*' || pattern === '*.*') return true;
-  let expression = '';
-  for (const [index, char] of [...pattern].entries()) {
-    const next = pattern[index + 1];
-    if (char === '*')
-      expression += index === pattern.length - 2 && next === '.' ? String.raw`(?:[^]*\.|[^.]*)` : '[^]*';
-    else if (char === '?') expression += String.raw`(?:[^.]|\.$|(?=\.|$))`;
-    else if (char === '.' && index === pattern.length - 1 && pattern[index - 1] === '*') continue;
-    else if (char === '.' && (next === '?' || next === '*')) expression += String.raw`(?:\.|$)`;
-    else expression += escapeRegExp(char);
-  }
-  return new RegExp(`^${expression}$`, 'u').test(name);
+  if (pattern === '*.*') return true;
+  const [before, after] = pattern.split('*');
+  if (after === undefined) return name === pattern;
+  return name.length >= before.length + after.length && name.startsWith(before) && name.endsWith(after);
+}
+
+/**
+ * Whether .NET reads a search pattern as plain text with at most one `*`: one with `?`, a second `*`, a `.` right before
+ * the `*`, or a trailing `.` takes Win32 rules this grader does not follow.
+ */
+function isPlainPattern(pattern: string): boolean {
+  if (pattern === '*.*') return true;
+  if (pattern.includes('?') || pattern.split('*').length > 2) return false;
+  return !pattern.includes('.*') && !pattern.endsWith('.');
 }
 
 /** The search pattern and whether to search subdirectories, of an overload with or without them, by their names. */
@@ -708,6 +679,7 @@ export function entryPaths(
 ): string[] {
   if (pattern === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'searchPattern');
   const search = pattern === ALL ? '*' : valueText(pattern);
+  if (!isPlainPattern(search)) unsupportedCall(call, `検索パターン '${search}'`);
   const paths: string[] = [];
   const pending = [directory];
   for (let current = pending.shift(); current !== undefined; current = pending.shift()) {
