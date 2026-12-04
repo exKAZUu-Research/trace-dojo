@@ -313,20 +313,14 @@ function isArgumentSubtype(receiver: ClassType, sup: TypeArgument, index: number
     const capture = memberSubstitutionOf(receiver).get(parameter);
     return capture !== undefined && isSameType(capture, sup.type);
   }
-  switch (variance) {
-    case 'out': {
-      const read =
-        sub.variance === 'in' || sub.variance === 'star' ? projectionReadType(receiver, parameter, sup.type) : sub.type;
-      return isSubtype(read, sup.type);
-    }
-    case 'in': {
-      const write = sub.variance === 'out' || sub.variance === 'star' ? NOTHING : sub.type;
-      return isSubtype(sup.type, write);
-    }
-    default: {
-      return sub.variance === 'inv' && isSameType(sub.type, sup.type);
-    }
+  if (variance !== 'out') {
+    const write = sub.variance === 'out' || sub.variance === 'star' ? NOTHING : sub.type;
+    if (!isSubtype(sup.type, write)) return false;
   }
+  if (variance === 'in') return true;
+  const read =
+    sub.variance === 'in' || sub.variance === 'star' ? projectionReadType(receiver, parameter, sup.type) : sub.type;
+  return isSubtype(read, sup.type);
 }
 
 function projectionReadType(receiver: ClassType, parameter: TypeParameterSymbol | undefined, target: KType): KType {
