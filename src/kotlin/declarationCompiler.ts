@@ -443,7 +443,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const declaration = declared[index];
         const type = receiverType(scope, declaration.type) ?? param.type;
         const expected = { ...param, type, hasDefault: false, ...inlineParameterFlags(declaration, type, isInline) };
-        this.checkFunctionParameterModifiers(declaration, expected, isInline);
+        this.checkFunctionParameterModifiers(declaration, expected, isInline, symbol.isSuspend);
         return expected;
       });
     return {
@@ -1848,7 +1848,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(decl.row, 'reified な型引数は、インライン関数にだけ書けます。');
     this.rejectMultipleVarargs(decl.params, decl.row);
     for (const [index, param] of decl.params.entries())
-      this.checkFunctionParameterModifiers(param, symbol.params[index], symbol.isInline);
+      this.checkFunctionParameterModifiers(param, symbol.params[index], symbol.isInline, symbol.isSuspend);
     // An open member of a final class or object has no overrides, as kotlinc counts it.
     if (symbol.isTailrec && (owner?.isInterface || (symbol.isOpen && owner?.isInheritable)))
       this.error(decl.row, 'tailrec は、オーバーライドできない関数にだけ付けられます。');
@@ -1865,7 +1865,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   protected checkFunctionParameterModifiers(
     param: ParameterDecl,
     symbol: Pick<ParameterSymbol, 'type' | 'isVararg'>,
-    isInline: boolean
+    isInline: boolean,
+    isSuspend = false
   ): void {
     const { keywords } = param.modifiers;
     const misplaced = [...keywords].find((keyword) => !PARAMETER_MODIFIERS.has(keyword));
@@ -1877,6 +1878,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const isFunction = type.kind === 'function' && !symbol.isVararg;
     if ((noinline || crossinline) && (!isInline || !isFunction))
       this.error(param.row, 'noinline・crossinline は、インライン関数の関数型の引数にだけ付けられます。');
+    if (isInline && isFunction && type.isSuspend && !isSuspend && !noinline && !crossinline)
+      this.error(
+        param.row,
+        '通常のインライン関数の suspend 関数型の引数には、noinline か crossinline を付けてください。'
+      );
     if (isInline && isFunction && type.nullable && !noinline)
       this.error(param.row, 'インライン関数の null を許す関数型の引数には、noinline を付けてください。');
   }
