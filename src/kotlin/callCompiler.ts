@@ -991,7 +991,7 @@ export abstract class CallCompiler extends CompilerCore {
               )
             )
           : undefined);
-      const canDiscardHint = isOverloaded || arrayArgument;
+      const canDiscardHint = isOverloaded || arrayArgument || sibling?.kind === 'function';
       const receivesAnnotationContext =
         contextualArray !== undefined ||
         (context.allowsPrimitiveAnnotationArrayLiterals &&
@@ -1134,8 +1134,8 @@ export abstract class CallCompiler extends CompilerCore {
     const arrayArgument = passesArrayAt(position);
     if (context.allowOpenCallTypes || siblings.length === 0 || (expected && !hasOpenVariables(expected)))
       return undefined;
-    if (!arrayArgument && !containsBareCall(argument.value)) return undefined;
     const hasArrayEvidence = arrayArgument || siblings.some(passesArrayAt);
+    if (!hasArrayEvidence && !containsBareCall(argument.value)) return undefined;
     const types = siblings.flatMap((index) => {
       const other = args[index];
       if (!hasArrayEvidence && isLambdaArgument(other.value)) return [];
@@ -1146,7 +1146,13 @@ export abstract class CallCompiler extends CompilerCore {
       return element ? [element] : [];
     });
     const witness = siblingResultType(types, undefined, hasArrayEvidence);
-    if (!witness || arrayArgument || isBareCallExpression(argument.value)) return witness;
+    if (
+      !witness ||
+      arrayArgument ||
+      (hasArrayEvidence && witness.kind === 'function') ||
+      isBareCallExpression(argument.value)
+    )
+      return witness;
     const shape = this.probeResultType(context, (probe) => {
       probe.allowOpenCallTypes = true;
       return this.compileExpression(scope, probe, argument.value);
