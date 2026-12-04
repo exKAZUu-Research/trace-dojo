@@ -1076,6 +1076,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   }
 
   private staticDeclarator(base: Type, written: Syntax, declaration: Syntax): LocalDeclaration {
+    this.rejectStaticStructuredBinding(written, declaration);
     const savedVariable = this.allowsVariableLength;
     this.allowsVariableLength = false;
     try {

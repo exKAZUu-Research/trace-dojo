@@ -1206,14 +1206,17 @@ export abstract class CompilerBase {
       case 'init_declarator': {
         return this.applyDeclarator(base, fieldOf(declarator, 'declarator') as Syntax);
       }
-      case 'structured_binding_declarator': {
-        // Only a local structured binding with automatic storage reaches the binding compiler.
-        return this.unsupported(declarator.row, 'static 変数や名前空間の変数としての構造化束縛');
-      }
       default: {
         return this.error(declarator.row, `${declarator.text} は、この書き方では宣言できません。`);
       }
     }
+  }
+
+  /** Refuses a structured binding with static storage, which only a local one with automatic storage compiles as. */
+  rejectStaticStructuredBinding(written: Syntax, declaration: Syntax): void {
+    const declarator = written.type === 'init_declarator' ? fieldOf(written, 'declarator') : written;
+    if (declarator?.type === 'structured_binding_declarator' && !this.hasSpecifier(declaration, 'extern'))
+      this.unsupported(written.row, 'static 変数や名前空間の変数としての構造化束縛');
   }
 
   /**

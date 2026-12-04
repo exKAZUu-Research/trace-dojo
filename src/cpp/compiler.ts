@@ -3839,6 +3839,7 @@ export class Compiler extends CoroutineCompiler {
     const base = this.declarationType(node);
     let firstDeduced: AutoDeduction | undefined;
     for (const written of declarators) {
+      this.rejectStaticStructuredBinding(written, node);
       const declarator = this.variableOrFunctionDeclarator(base, written);
       const declared = this.applyDeclarator(base, declarator);
       this.rejectFunctionTypedName(declared, declarator.row);
