@@ -201,7 +201,7 @@ std::istream& operator>>(std::istream& is, bitset<N>& b) {
     read += static_cast<char>(is.get());
   }
   if (read.empty()) is.setstate(std::ios_base::failbit);
-  else b = bitset<N>(read);
+  b = bitset<N>(read);
   return is;
 }
 
