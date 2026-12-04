@@ -1,6 +1,9 @@
 import { convertRepr, type Core, type Eval, type Repr, reprOf } from './compilerBase';
+import { jvmErasureBound, jvmParameterDescriptor } from './jvmSignatures';
 import { type Frame, MISSING, type Suspension } from './runtime';
-import type { ClassSymbol, FunctionSymbol, PropertySymbol } from './symbols';
+import type { ClassSymbol, FunctionSymbol, ParameterSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
+import { hasJvmFunctionArity, instanceTest, throwCastFailure } from './typeChecks';
+import { classType, isNullable, type KType, resolved } from './types';
 import { Boxed, KObject, NULL, UNIT, type Value } from './values';
 
 let core: Core | undefined;
@@ -99,18 +102,65 @@ function bridge(symbol: FunctionSymbol, target: FunctionSymbol): InvocationBridg
   const toReceiver = receiverRepr(target);
   const fromResult = returnRepr(target);
   const toResult = returnRepr(symbol);
+  const checks = target.params.map((param, index) =>
+    bridgeArgumentCheck(symbol.params[index], param, from[index], to[index])
+  );
   const same =
-    fromReceiver === toReceiver && fromResult === toResult && from.every((repr, index) => repr === to[index]);
+    !checks.some(Boolean) &&
+    fromReceiver === toReceiver &&
+    fromResult === toResult &&
+    from.every((repr, index) => repr === to[index]);
   const created: InvocationBridge | undefined = same
     ? undefined
     : {
         receiver: (frame, value) => convertValue(frame, value, fromReceiver, toReceiver),
         args: (frame, values) =>
-          values.map((value, index) => convertValue(frame, value, from[index] ?? 'ref', to[index] ?? 'ref')),
+          values.map((value, index) => {
+            const check = checks[index];
+            return check ? check(frame, value) : convertValue(frame, value, from[index] ?? 'ref', to[index] ?? 'ref');
+          }),
         result: (frame, value) => convertValue(frame, value, fromResult, toResult),
       };
   bySymbol.set(symbol, created);
   return created;
+}
+
+function bridgeArgumentCheck(
+  base: ParameterSymbol | undefined,
+  param: ParameterSymbol,
+  from: Repr,
+  to: Repr
+): InvocationBridge['receiver'] | undefined {
+  const classes = coreClasses();
+  if (!base || from !== 'ref' || to !== 'ref') return;
+  if (jvmParameterDescriptor(classes, base) === jvmParameterDescriptor(classes, param)) return;
+  const target = param.isVararg ? classType(classes.array, [param.type]) : erasedArgumentType(param.type);
+  return (frame: Frame, value: Value) => {
+    if (value === undefined ? !isNullable(param.type) : !acceptsJvmArgument(value, target))
+      throwCastFailure(frame, value, target);
+    return value;
+  };
+}
+
+export function erasedArgumentType(type: KType): KType {
+  const seen = new Set<TypeParameterSymbol>();
+  let bound = resolved(type);
+  while (bound.kind === 'param' && !seen.has(bound.param)) {
+    const next = jvmErasureBound(bound.param);
+    if (next === undefined) break;
+    seen.add(bound.param);
+    bound = resolved(next);
+  }
+  return bound;
+}
+
+export function acceptsJvmArgument(value: Value, target: KType): boolean {
+  if (target.kind === 'class') {
+    if (target.cls === coreClasses().array) return instanceTest(coreClasses(), target)(value);
+    return runtimeClassOf(value).isSubclassOf(target.cls);
+  }
+  if (target.kind === 'function') return hasJvmFunctionArity(value, target);
+  return target.kind !== 'nothing';
 }
 
 function invokeFunction(

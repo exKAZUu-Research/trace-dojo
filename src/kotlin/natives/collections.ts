@@ -1,13 +1,11 @@
 // code-gauge-allow-file fileNcss -- the natives of the collections, which share the helpers of their items.
-import { callFunction, runtimeClassOf } from '../dispatch';
+import { acceptsJvmArgument, callFunction, erasedArgumentType, runtimeClassOf } from '../dispatch';
 import { hashOf, identityHash, stringOf, valueEquals } from '../format';
-import { jvmErasureBound } from '../jvmSignatures';
 import { invokeFunctionValue } from '../lambdaValue';
 import { toInt32 } from '../operators';
 import type { Frame } from '../runtime';
-import type { FunctionSymbol, TypeParameterSymbol } from '../symbols';
-import { hasJvmFunctionArity } from '../typeChecks';
-import { isNullable, type KType, resolved } from '../types';
+import type { FunctionSymbol } from '../symbols';
+import { isNullable } from '../types';
 import {
   Boxed,
   type HashEntry,
@@ -484,10 +482,10 @@ function checkNaturalComparison(frame: Frame, left: Value, right: Value): void {
   const compareTo = comparable.members.get('compareTo')?.[0];
   if (compareTo?.kind !== 'function' || !receiver.isSubclassOf(comparable)) return;
   const parameter = receiver.dispatch(compareTo).params[0].type;
-  const erasedType = comparisonArgumentErasure(parameter);
+  const erasedType = erasedArgumentType(parameter);
   if (right === undefined) {
     if (!isNullable(parameter)) throwError(frame, 'java.lang.NullPointerException');
-  } else if (!acceptsComparisonArgument(right, erasedType)) {
+  } else if (!acceptsJvmArgument(right, erasedType)) {
     throwError(frame, 'java.lang.ClassCastException');
   }
 }
@@ -522,24 +520,6 @@ defineNative(
     return -(low + 1);
   }
 );
-
-function comparisonArgumentErasure(type: KType): KType {
-  const seen = new Set<TypeParameterSymbol>();
-  let bound = resolved(type);
-  while (bound.kind === 'param' && !seen.has(bound.param)) {
-    const next = jvmErasureBound(bound.param);
-    if (next === undefined) break;
-    seen.add(bound.param);
-    bound = resolved(next);
-  }
-  return bound;
-}
-
-function acceptsComparisonArgument(value: Value, target: KType): boolean {
-  if (target.kind === 'class') return runtimeClassOf(value).isSubclassOf(target.cls);
-  if (target.kind === 'function') return hasJvmFunctionArity(value, target);
-  return target.kind !== 'nothing';
-}
 
 defineNative('kotlin.collections.ArrayList.replaceAll((E) -> E)', (frame, receiver, [operator]) => {
   const list = receiver as KObject;
