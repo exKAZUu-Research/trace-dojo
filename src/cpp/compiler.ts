@@ -2234,24 +2234,31 @@ export class Compiler extends CoroutineCompiler {
    * constructor before the object is complete (C++20 [except.ctor]).
    */
   private undoConstruction(cls: ClassInfo): (frame: Frame, isBaseComplete: boolean, target?: CObject) => void {
-    const destroyers = (cls.isUnion ? [] : cls.ownFields).map((field) => ({
+    const toDestroyer = (field: FieldInfo): { field: FieldInfo; destroy: ReturnType<Compiler['destroyerOf']> } => ({
       field,
       destroy: this.destroyerOf(field.type),
-    }));
+    });
+    const members = (cls.isUnion ? [] : ownNonVirtualFields(cls)).map(toDestroyer);
+    // The complete object's virtual bases, made before every other base, are destroyed last.
+    const virtualBases = cls.virtualBases.map((base) => toDestroyer(cls.virtualBaseField(base) as FieldInfo));
     const base = cls.base;
-    return (frame, isBaseComplete, target) => {
-      const object = target ?? (frame.self?.read() as CObject);
+    const destroyAll = (frame: Frame, object: CObject, destroyers: typeof members): void => {
       for (let index = destroyers.length - 1; index >= 0; index--) {
         const { field, destroy } = destroyers[index];
         const member = object.values[field.index];
         if (member !== UNINIT) destroy?.(frame, member);
         endLifetime(member);
       }
+    };
+    return (frame, isBaseComplete, target) => {
+      const object = target ?? (frame.self?.read() as CObject);
+      destroyAll(frame, object, members);
       const baseDestroy = base?.operations?.destroy;
       if (baseDestroy && base && isBaseComplete) {
         object.cls = base;
         baseDestroy(frame, object);
       }
+      if (object.completeClass === cls && !object.secondaryOwner) destroyAll(frame, object, virtualBases);
     };
   }
 
@@ -2634,10 +2641,8 @@ export class Compiler extends CoroutineCompiler {
 
   /** Destroys an object of a class: its destructor's body, then its members, the last first, then its base. */
   private destructionOf(cls: ClassInfo): ((frame: Frame, value: Value) => void) | undefined {
-    const isVirtualField = (field: FieldInfo): boolean =>
-      cls.secondaryBases.some((secondary) => secondary.isVirtual && secondary.field === field);
     // A union leaves destroying its member in use to the code that knows which one it is.
-    const members = (cls.isUnion ? [] : cls.ownFields.filter((field) => !isVirtualField(field)))
+    const members = (cls.isUnion ? [] : ownNonVirtualFields(cls))
       .map((field) => ({ index: field.index, destroy: this.destroyerOf(field.type) }))
       .toReversed();
     // The complete object's virtual bases are destroyed last, after every other base (C++20 [class.dtor]).
@@ -5262,6 +5267,13 @@ export class Compiler extends CoroutineCompiler {
 }
 
 class TemporaryConstructorReferenceError extends CompileError {}
+
+/** The fields of a class but those that hold its virtual bases, which only the complete object constructs. */
+function ownNonVirtualFields(cls: ClassInfo): FieldInfo[] {
+  return cls.ownFields.filter(
+    (field) => !cls.secondaryBases.some((secondary) => secondary.isVirtual && secondary.field === field)
+  );
+}
 
 /**
  * Drops the base functions that using-declarations brought into a class where the class declares a member function of
