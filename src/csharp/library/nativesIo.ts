@@ -13,6 +13,7 @@ import { fullPathOf, pathArgument, valueText } from './nativesPath';
 import { utf8Encoding } from './nativesSpan';
 import { openFileWriter } from './nativesStreams';
 import { appendToBuilder, builderText, newStringBuilder } from './nativesString';
+import { readThroughOverrides } from './programReaders';
 import { writeThroughOverrides } from './programWriters';
 import { evaluatorOf, fail, failNull, libraryType, newArray, unsupportedCall } from './support';
 
@@ -260,6 +261,14 @@ const writing =
     writer.write(writeText(call, args as Value[]) + (newline ? '\n' : ''), call);
   };
 
+/** A TextReader member, which on a program's subclass reads through the members it may override. */
+function ownReading(native: NativeMethod): NativeMethod {
+  return (call, receiver, args) =>
+    (receiver as CsObject).native === undefined
+      ? readThroughOverrides(call, receiver, args as Value[])
+      : native(call, receiver, args);
+}
+
 export function newWriter(call: NativeCall, typeName: string, state: WriterState): CsObject {
   const writer = new CsObject(libraryType(call, typeName), []);
   writer.native = state;
@@ -413,17 +422,17 @@ defineNatives({
   'System.IO.StringWriter.GetStringBuilder': (call, receiver) =>
     ((receiver as CsObject).native as StringWriterState).builderOf(call),
 
-  'System.IO.TextReader.ReadLine': (call, receiver) => readLineOf(readerOf(call, receiver).reader),
-  'System.IO.TextReader.Read': (call, receiver) => readCharOf(readerOf(call, receiver).reader),
-  'System.IO.TextReader.Peek': (call, receiver) => peekCharOf(readerOf(call, receiver).reader),
-  'System.IO.TextReader.ReadToEnd': (call, receiver) => readerOf(call, receiver).reader.readRest(),
-  'System.IO.TextReader.ReadBlock': (call, receiver, args) => {
+  'System.IO.TextReader.ReadLine': ownReading((call, receiver) => readLineOf(readerOf(call, receiver).reader)),
+  'System.IO.TextReader.Read': ownReading((call, receiver) => readCharOf(readerOf(call, receiver).reader)),
+  'System.IO.TextReader.Peek': ownReading((call, receiver) => peekCharOf(readerOf(call, receiver).reader)),
+  'System.IO.TextReader.ReadToEnd': ownReading((call, receiver) => readerOf(call, receiver).reader.readRest()),
+  'System.IO.TextReader.ReadBlock': ownReading((call, receiver, args) => {
     const [buffer, index, count] = charBufferRange(call, args);
     const text = readBlockOf(call, readerOf(call, receiver).reader, count);
     // oxlint-disable-next-line unicorn/prefer-code-point -- A char is a UTF-16 code unit.
     for (let offset = 0; offset < text.length; offset++) buffer.values[index + offset] = text.charCodeAt(offset);
     return text.length;
-  },
+  }),
   'System.IO.TextReader.Close': close,
   'System.IO.TextReader.Dispose': close,
   'System.IO.StreamReader..ctor(string)': (call, receiver, [path]) => {

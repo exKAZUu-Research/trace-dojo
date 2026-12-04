@@ -514,6 +514,9 @@ export class DeclarationBinder extends BinderBase {
       symbol.interfaces.push(baseType);
       return;
     }
+    // The library's Stream runs its members on the state of a stream it opens, which a program's subclass lacks.
+    if (!symbol.isLibrary && baseType.symbol.fullName === 'System.IO.Stream')
+      this.unsupported(node, 'Stream を直接継承したクラス');
     const repeatsBase = part.isLater && index === 0 && symbol.baseType && sameType(symbol.baseType, baseType);
     const isInvalid = !repeatsBase && this.reportsInvalidBaseClass(symbol, node, baseType, index, part);
     // A class in the list, even an invalid one, makes a later class in the same list a second base class (CS1721).
