@@ -15182,7 +15182,10 @@ test.each([
     true,
   ],
 ])('accepts inline on %s only where kotlinc does', (_name, source, compiles) => {
-  expect(executeProgram('kotlin', source).kind === 'compileError').toBe(!compiles);
+  const expected = compiles
+    ? { kind: 'executed', stdout: '2\n', uncaughtException: undefined }
+    : { kind: 'compileError' };
+  expect(executeProgram('kotlin', source)).toMatchObject(expected);
 });
 
 test('increments through a safe call and infers a fun interface from its lambda', () => {
