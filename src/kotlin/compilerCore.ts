@@ -15,7 +15,7 @@ import {
   compileError,
   type Core,
   type Eval,
-  findClassInScope,
+  findNestedInClassHierarchy,
   Flow,
   FunctionContext,
   PackageScope,
@@ -754,7 +754,7 @@ export abstract class CompilerCore {
         );
       return { variance, type: this.resolveType(scope, projection.type) };
     });
-    if (!this.file.isLibrary && cls.typeParameters.some((param) => param.bounds.length > 0)) {
+    if (!this.file.isLibrary && cls.typeParameters.length > 0) {
       const type: ClassType = { kind: 'class', cls, args, nullable: false, outer };
       this.queueTypeBounds(type, row, false);
     }
@@ -762,7 +762,7 @@ export abstract class CompilerCore {
   }
 
   protected checkTypeBoundsAfter<T>(resolve: () => T): T {
-    const previous = this.pendingTypeBounds;
+    if (this.pendingTypeBounds) return resolve();
     const pending: NonNullable<CompilerCore['pendingTypeBounds']> = [];
     this.pendingTypeBounds = pending;
     try {
@@ -770,7 +770,7 @@ export abstract class CompilerCore {
       for (const check of pending) check();
       return result;
     } finally {
-      this.pendingTypeBounds = previous;
+      this.pendingTypeBounds = undefined;
     }
   }
 
@@ -902,14 +902,8 @@ export abstract class CompilerCore {
 
   // code-gauge-allow functionCognitiveComplexity -- The order of local, explicit, package, and wildcard lookup controls precedence.
   private findClassifier(scope: Scope | undefined, name: string): ClassifierBinding | undefined {
-    const local = findClassInScope(scope, name);
-    if (local && !this.isHidden(local)) return { symbol: local };
-    for (let current = scope; current; current = current.parent) {
-      for (let cls = current.staticClass; cls; cls = cls.outer) {
-        const alias = cls.typeAliases.get(name);
-        if (alias && this.canNameTypeAlias(scope, alias)) return { symbol: alias };
-      }
-    }
+    const local = this.findScopedClassifier(scope, name);
+    if (local) return { symbol: local };
     const explicit = this.file.importedClassifiers.get(name);
     if (explicit && typeof explicit.symbol !== 'string' && this.canNameImportedClassifier(scope, explicit.symbol))
       return { symbol: explicit.symbol, contract: explicit.contract };
@@ -922,6 +916,20 @@ export abstract class CompilerCore {
     const fromDefaults = this.findClassInPackages(name, DEFAULT_IMPORTS);
     if (fromDefaults && (!javaImport || isJavaTypeAlias(javaImport, fromDefaults.kotlinName)))
       return { symbol: fromDefaults };
+    return undefined;
+  }
+
+  private findScopedClassifier(scope: Scope | undefined, name: string): Classifier | undefined {
+    for (let current = scope; current; current = current.parent) {
+      const local = current.classes.get(name);
+      if (local && !this.isHidden(local)) return local;
+      for (let cls = current.staticClass; cls; cls = cls.outer) {
+        const alias = cls.typeAliases.get(name);
+        if (alias && this.canNameTypeAlias(scope, alias)) return alias;
+        const nested = findNestedInClassHierarchy(cls, name);
+        if (nested && !this.isHidden(nested)) return nested;
+      }
+    }
     return undefined;
   }
 
@@ -1308,7 +1316,7 @@ export abstract class CompilerCore {
       if (wildcard.some(({ symbol }) => symbol === alias)) return 2;
       return -1;
     }
-    if (findClassInScope(scope, name)) return -1;
+    if (this.findScopedClassifier(scope, name)) return -1;
     if (imported && typeof imported !== 'string' && this.canNameImportedClassifier(scope, imported)) return 0;
     if (own) return 1;
     return wildcard.length === 1 ? 2 : 3;

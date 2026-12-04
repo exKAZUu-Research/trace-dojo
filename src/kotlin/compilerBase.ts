@@ -502,20 +502,7 @@ export interface TypeResolver {
   resolveType(scope: Scope, ref: TypeRef): KType;
 }
 
-/** The class a name in a scope stands for, looking in enclosing classes' nested classes too. */
-export function findClassInScope(scope: Scope | undefined, name: string): ClassSymbol | undefined {
-  for (let current = scope; current; current = current.parent) {
-    const found = current.classes.get(name);
-    if (found) return found;
-    for (let cls = current.staticClass; cls; cls = cls.outer) {
-      const nested = findNestedInClassHierarchy(cls, name);
-      if (nested) return nested;
-    }
-  }
-  return undefined;
-}
-
-function findNestedInClassHierarchy(cls: ClassSymbol, name: string): ClassSymbol | undefined {
+export function findNestedInClassHierarchy(cls: ClassSymbol, name: string): ClassSymbol | undefined {
   const visited = new Set<ClassSymbol>();
   for (
     let current: ClassSymbol | undefined = cls;

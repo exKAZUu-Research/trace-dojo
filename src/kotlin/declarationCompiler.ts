@@ -694,12 +694,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     beforeHeaders(entries);
     for (const each of entries) this.recordDeclarationAnnotations(each.symbol, each.scope, each.decl.modifiers);
     this.checkTypeBoundsAfter(() => {
-      for (const each of entries) {
-        this.rejectReifiedClassParameters(each.decl.typeParameters);
-        this.declareTypeParameters(each.scope, each.decl.typeParameters, (params) => {
-          each.symbol.typeParameters = params;
-        });
-      }
+      this.declareClassParameters(entries);
       for (const each of entries) this.declareSupertypes(each);
     });
     const order = this.classLinkOrder(entries);
@@ -892,19 +887,22 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (reified) this.error(reified.row, 'reified な型引数は、インライン関数にだけ書けます。');
   }
 
-  /** @param assign Receives the parameters before their bounds are resolved, since a bound may mention its class. */
-  protected declareTypeParameters(
-    scope: Scope,
-    decls: TypeParameterDecl[],
-    assign?: (params: TypeParameterSymbol[]) => void
-  ): TypeParameterSymbol[] {
+  protected declareTypeParameters(scope: Scope, decls: TypeParameterDecl[]): TypeParameterSymbol[] {
+    const params = this.registerTypeParameters(scope, decls);
+    this.resolveParameterBounds(scope, decls, params);
+    return params;
+  }
+
+  private registerTypeParameters(scope: Scope, decls: TypeParameterDecl[]): TypeParameterSymbol[] {
     this.rejectDuplicateNames(decls);
-    const params = decls.map((decl) => {
+    return decls.map((decl) => {
       const param = new TypeParameterSymbol(decl.name, decl.variance ?? 'inv', decl.isReified, decl.onlyInputTypes);
       scope.typeParameters.set(decl.name, param);
       return param;
     });
-    assign?.(params);
+  }
+
+  private resolveParameterBounds(scope: Scope, decls: TypeParameterDecl[], params: TypeParameterSymbol[]): void {
     for (const decl of decls)
       this.checkAnnotationAfterHeaders(scope, decl.annotations, annotationSite(['TYPE_PARAMETER']));
     // A bound may mention its own parameter, as `T : Enum<T>`, whose bounds the check needs, so it checks after all.
@@ -916,7 +914,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (cycle !== -1) this.error(decls[cycle].row, '型引数の上限に循環があります。');
       for (const [index, param] of params.entries()) this.validateParameterBounds(param, decls[index]);
     });
-    return params;
   }
 
   private validateParameterBounds(param: TypeParameterSymbol, decl: TypeParameterDecl): void {
@@ -989,18 +986,24 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.file = file;
       this.recordDeclarationAnnotations(symbol, scope, decl.modifiers);
     }
-    for (const entry of this.classEntries) {
-      this.file = entry.file;
-      this.rejectReifiedClassParameters(entry.decl.typeParameters);
-      this.declareTypeParameters(entry.scope, entry.decl.typeParameters, (params) => {
-        entry.symbol.typeParameters = params;
-      });
-    }
+    this.declareClassParameters(this.classEntries);
     for (const entry of this.classEntries) {
       this.file = entry.file;
       this.declareSupertypes(entry);
     }
     return this.classLinkOrder();
+  }
+
+  private declareClassParameters(entries: ClassEntry[]): void {
+    for (const entry of entries) {
+      this.file = entry.file;
+      this.rejectReifiedClassParameters(entry.decl.typeParameters);
+      entry.symbol.typeParameters = this.registerTypeParameters(entry.scope, entry.decl.typeParameters);
+    }
+    for (const entry of entries) {
+      this.file = entry.file;
+      this.resolveParameterBounds(entry.scope, entry.decl.typeParameters, entry.symbol.typeParameters);
+    }
   }
 
   private classLinkOrder(entries = this.classEntries): ClassEntry[] {
