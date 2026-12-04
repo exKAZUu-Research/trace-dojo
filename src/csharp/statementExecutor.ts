@@ -125,6 +125,7 @@ export abstract class StatementExecutor extends PatternMatcher {
   // code-gauge-allow functionNcss -- One case per kind of statement.
   execute(statement: BoundStatement, frame: Frame): Completion {
     this.runtime.spend();
+    frame.statementRow = statement.row;
     switch (statement.kind) {
       case 'block': {
         return this.executeBlockStatement(statement, frame);

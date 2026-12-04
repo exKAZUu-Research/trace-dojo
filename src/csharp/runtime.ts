@@ -104,6 +104,8 @@ export class Frame {
   memo: Map<BoundExpression, Value> | undefined;
   /** Whether the function is suspended at an `await` or a `yield return`, which leaves its frame for now. */
   isSuspended = false;
+  /** The row of the statement the function runs, where a rejection inside the library's own calls points. */
+  statementRow = 0;
 
   constructor(
     readonly runtime: Runtime,

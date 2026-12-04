@@ -112,7 +112,9 @@ export function fail(typeName: string, message?: string, paramName?: string): ne
 
 /** Rejects a call whose arguments use what this environment cannot run, as the compiler rejects unsupported syntax. */
 export function unsupportedCall(call: NativeCall, what: string): never {
-  throw new CompileError([{ row: call.row ?? 0, message: `${what}は、この採点環境では使えません。` }]);
+  throw new CompileError([
+    { row: call.row ?? call.frame.statementRow, message: `${what}は、この採点環境では使えません。` },
+  ]);
 }
 
 export function failNull(paramName: string): never {

@@ -907,6 +907,20 @@ static async Task<string> F() { try { await Task.Yield(); var a = new int[1]; re
   });
 });
 
+// .NET names an iterator's class by the compiler's member ordinals, which this grader does not reproduce; the
+// rejection points at the statement that formats the iterator, even when the library calls ToString itself.
+test("printing a program's iterator is unavailable at the statement that prints it", () => {
+  for (const line of ['Console.WriteLine(P());', 'Console.WriteLine($"x{P()}");', 'Console.WriteLine(P().GetType());'])
+    expect(
+      executeProgram('csharp', `Console.WriteLine("a");\n${line}\nIEnumerable<int> P() { yield return 1; }\n`)
+    ).toEqual({
+      kind: 'compileError',
+      diagnostics: [
+        { row: 1, message: '反復子メソッドが返すオブジェクトの ToString と GetTypeは、この採点環境では使えません。' },
+      ],
+    });
+});
+
 // Progress<T>, Debug, and the task members that queue work of their own are library this grader does not have.
 test('Progress<T>, Debug, and the queueing members of tasks are unavailable', () => {
   for (const [program, subject] of [
