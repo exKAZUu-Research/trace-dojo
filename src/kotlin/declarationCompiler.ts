@@ -286,6 +286,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.checkClassHeader(decl, symbol);
     const scope = new Scope(parentScope ?? outer?.scope, undefined);
     scope.staticClass = symbol;
+    scope.hidesOuterTypeParameters = outer !== undefined && !symbol.isInner;
     if (symbol.isAnnotation) symbol.annotationOrigin = { annotations: decl.modifiers.annotations, file, scope };
     const entry: ClassEntry = {
       decl,
