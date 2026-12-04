@@ -1293,29 +1293,29 @@ export abstract class MemberBinder extends CallBinder {
       (candidate) =>
         candidate.method.parameters.length === invoke.parameterTypes.length &&
         (candidate.method.typeParameters.length > 0 ||
-          this.takesDelegateArguments({ candidate, typeArgs: [], args: [] }, invoke.parameterTypes, invoke.refKinds))
+          this.takesDelegateArguments({ candidate, typeArgs: [], args: [] }, invoke, false))
     );
     let resolved: ResolvedCall | undefined;
     // A generic method shows it only once its type arguments are inferred: one that cannot gives way to the others.
     while (candidates.length > 0) {
       resolved = this.resolveCall(candidates, args, group.typeArgs, row, { name: group.name, kind: 'method' });
-      if (!resolved || this.takesDelegateArguments(resolved, invoke.parameterTypes, invoke.refKinds)) break;
+      if (!resolved || this.takesDelegateArguments(resolved, invoke, false)) break;
       const rejected = resolved.candidate;
       candidates = candidates.filter((candidate) => candidate !== rejected);
       resolved = undefined;
     }
     if (!resolved && group.extensions.length > 0 && group.receiver) {
       this.diagnostics.length = saved;
-      resolved = this.resolveCall(
+      const extension = this.resolveCall(
         group.extensions,
         [{ expression: group.receiver, name: undefined, refKind: undefined, row, target: undefined }, ...args],
         group.typeArgs,
         row,
         { name: group.name, kind: 'method', isExtension: true }
       );
+      resolved = extension && this.takesDelegateArguments(extension, invoke, true) ? extension : undefined;
     }
     this.diagnostics.length = saved;
-    if (resolved && !this.takesDelegateArguments(resolved, invoke.parameterTypes, invoke.refKinds)) return undefined;
     return resolved;
   }
 
@@ -1803,11 +1803,14 @@ export abstract class MemberBinder extends CallBinder {
    */
   private takesDelegateArguments(
     resolved: ResolvedCall,
-    argumentTypes: Type[],
-    refKinds: ('ref' | 'out' | 'in' | undefined)[]
+    {
+      parameterTypes: argumentTypes,
+      refKinds,
+    }: { parameterTypes: Type[]; refKinds: ('ref' | 'out' | 'in' | undefined)[] },
+    receiverBound: boolean
   ): boolean {
     const { method } = resolved.candidate;
-    const parameters = method.isExtension ? method.parameters.slice(1) : method.parameters;
+    const parameters = receiverBound ? method.parameters.slice(1) : method.parameters;
     if (parameters.length !== argumentTypes.length) return false;
     const substitution = this.callSubstitution(resolved.candidate, resolved.typeArgs);
     return parameters.every((parameter, index) => {
