@@ -1115,7 +1115,7 @@ export abstract class CallCompiler extends CompilerCore {
       const element = this.siblingElementType(passesArrayAt(index), type);
       return element ? [element] : [];
     });
-    const witness = siblingResultType(types, undefined);
+    const witness = siblingResultType(types, undefined, arrayArgument);
     if (!witness || arrayArgument || isBareCallExpression(argument.value)) return witness;
     const shape = this.probeResultType(context, (probe) => {
       probe.allowOpenCallTypes = true;
