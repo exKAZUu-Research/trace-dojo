@@ -11,7 +11,12 @@ export type Space = Atom[];
 type Atom =
   | { kind: 'null' }
   | { kind: 'type'; type: Type; values: ValueSet }
-  | { kind: 'tuple'; type: Type; elements: Space[] };
+  | { kind: 'tuple'; type: Type; elements: Space[] }
+  /**
+   * The lists of a type whose length is from `min` to `max` (Infinity for a slice), whose first elements match
+   * `start` and whose last ones `end`, by position.
+   */
+  | { kind: 'list'; type: Type; min: number; max: number; start: Space[]; end: Space[] };
 
 /** The values of one type: all of them, or some numbers, constants, and NaN. */
 type ValueSet =
@@ -62,8 +67,10 @@ export class PatternSpaces {
         return this.recursiveSpace(pattern, (sub) => this.under(sub)) ?? [];
       }
       case 'list': {
-        // Which lengths list patterns together cover is left out, so a list pattern covers no value for sure.
-        return [];
+        // A slice with a pattern of its own may match fewer lists than its lengths allow.
+        if (pattern.slice && !isEverything(this.under(pattern.slice.pattern), pattern.slice.pattern.inputType))
+          return [];
+        return [listAtom(pattern, (sub) => this.under(sub))];
       }
     }
   }
@@ -97,7 +104,7 @@ export class PatternSpaces {
         return this.recursiveSpace(pattern, (sub) => this.over(sub)) ?? [{ kind: 'type', type, values: 'all' }];
       }
       case 'list': {
-        return [{ kind: 'type', type: underlyingOf(pattern.inputType), values: 'all' }];
+        return [listAtom(pattern, (sub) => this.over(sub))];
       }
     }
   }
@@ -164,6 +171,31 @@ export class PatternSpaces {
     return values ? [...nullPart, { kind: 'type', type: input, values }] : undefined;
   }
 
+  /**
+   * Whether one list atom holds every list of another: its lengths take the other's, and each element it constrains,
+   * counted from the start or the end, holds what the other's lists have there, which for an element the other does
+   * not constrain at a fixed position is anything.
+   */
+  private coversList(wider: Extract<Atom, { kind: 'list' }>, narrower: Extract<Atom, { kind: 'list' }>): boolean {
+    if (!this.isSubtype(narrower.type, wider.type) || narrower.min < wider.min || narrower.max > wider.max)
+      return false;
+    const elementAt = (fromEnd: boolean, index: number): Space | undefined => {
+      const own = fromEnd ? narrower.end : narrower.start;
+      if (index < own.length) return own[index];
+      // A list of one exact length has every element at a position from either end.
+      if (narrower.min !== narrower.max) return undefined;
+      const other = fromEnd ? narrower.start : narrower.end;
+      const fromOther = narrower.min - 1 - index - (narrower.min - other.length);
+      return fromOther >= 0 && fromOther < other.length ? other[other.length - 1 - fromOther] : undefined;
+    };
+    const holds = (constraints: Space[], fromEnd: boolean): boolean =>
+      constraints.every((constraint, index) => {
+        const element = elementAt(fromEnd, index);
+        return element ? element.every((part) => this.covers(constraint, part)) : isAnything(constraint);
+      });
+    return holds(wider.start, false) && holds(wider.end, true);
+  }
+
   /** Whether a space holds every value of an atom. */
   private covers(space: Space, atom: Atom): boolean {
     if (atom.kind === 'null') return space.some((other) => other.kind === 'null');
@@ -172,6 +204,7 @@ export class PatternSpaces {
         other.kind === 'type' && other.values === 'all' && this.isSubtype(atom.type, other.type)
     );
     if (wholeTypes.length > 0) return true;
+    if (atom.kind === 'list') return space.some((other) => other.kind === 'list' && this.coversList(other, atom));
     if (atom.kind === 'tuple') {
       return space.some(
         (other) =>
@@ -190,6 +223,24 @@ export class PatternSpaces {
       values
     );
   }
+}
+
+/** A list pattern's atom: the lengths it allows, and the spaces of the elements its subpatterns match by position. */
+function listAtom(pattern: Extract<BoundPattern, { kind: 'list' }>, spaceOf: (sub: BoundPattern) => Space): Atom {
+  const fixed = pattern.before.length + pattern.after.length;
+  return {
+    kind: 'list',
+    type: underlyingOf(pattern.inputType),
+    min: fixed,
+    max: pattern.hasSlice ? Infinity : fixed,
+    start: pattern.before.map(spaceOf),
+    end: pattern.after.map(spaceOf).toReversed(),
+  };
+}
+
+/** Whether a space holds any value, as a discard's does, whatever its type. */
+function isAnything(space: Space): boolean {
+  return space.some((atom) => atom.kind === 'type' && atom.values === 'all');
 }
 
 /**
