@@ -1407,12 +1407,14 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       };
       return this.withStep(member.row, store, delegate.isCreation === true);
     }
-    if (!member.initializer || property.slot === undefined) return undefined;
+    const { initializer } = member;
+    if (!initializer || property.slot === undefined) return undefined;
     const compiled =
-      propertyEntry.initializer ?? this.compileExpression(scope, context, member.initializer, property.type);
+      propertyEntry.initializer ??
+      this.withOptIns(property.optIns, () => this.compileExpression(scope, context, initializer, property.type));
     const type = property.type as KType;
     const evaluate = convertRepr(
-      this.expectType(compiled, type, member.initializer.row),
+      this.expectType(compiled, type, initializer.row),
       reprOf(this.core, type),
       propertyRepr(property)
     );
