@@ -349,7 +349,9 @@ export abstract class ExpressionConverter {
     for (const [index, child] of nodes.entries()) {
       switch (child.type) {
         case 'string_content': {
-          const content = isRaw ? { text: child.text, consumed: 0 } : decodeContent(child, nodes[index + 1]);
+          const content = isRaw
+            ? { text: child.text.replaceAll(/\r\n?/g, '\n'), consumed: 0 }
+            : decodeContent(child, nodes[index + 1]);
           append(content.text.slice(skipped));
           skipped = content.consumed;
           break;

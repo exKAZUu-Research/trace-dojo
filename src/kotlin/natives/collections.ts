@@ -481,7 +481,8 @@ function checkNaturalComparison(frame: Frame, left: Value, right: Value): void {
   const comparable = libraryClass('kotlin.Comparable');
   const receiver = runtimeClassOf(left);
   const compareTo = comparable.members.get('compareTo')?.[0];
-  if (compareTo?.kind !== 'function' || !receiver.isSubclassOf(comparable)) return;
+  if (!receiver.isSubclassOf(comparable)) throwError(frame, 'java.lang.ClassCastException');
+  if (compareTo?.kind !== 'function') return;
   const parameter = receiver.dispatch(compareTo).params[0].type;
   const erasedType = erasedArgumentType(parameter);
   if (right === undefined) {

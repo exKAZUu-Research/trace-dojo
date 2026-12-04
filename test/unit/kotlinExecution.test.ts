@@ -11589,7 +11589,7 @@ test('checks runtime Comparable argument types in natural Kotlin sorted collecti
 }
 fun main() {
     println(sortedSetOf<Any>(Rank(2), Rank(1)).map { (it as Rank).n })
-    for (mixed in listOf(arrayOf<Any>("a", 1), arrayOf<Any>(1, "a"), arrayOf<Any>(true, "a"), arrayOf<Any>(1, 2L), arrayOf<Any>(Rank(1), "a"))) {
+    for (mixed in listOf(arrayOf<Any>("a", 1), arrayOf<Any>(1, "a"), arrayOf<Any>(true, "a"), arrayOf<Any>(1, 2L), arrayOf<Any>(Rank(1), "a"), arrayOf<Any>(1, Any()))) {
         try { println(sortedSetOf<Any>(*mixed)) }
         catch (error: ClassCastException) { println("incompatible") }
     }
@@ -11598,7 +11598,7 @@ fun main() {
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[1, 2]\nincompatible\nincompatible\nincompatible\nincompatible\nincompatible\nnull\n',
+    stdout: '[1, 2]\nincompatible\nincompatible\nincompatible\nincompatible\nincompatible\nincompatible\nnull\n',
   });
 });
 
@@ -11933,6 +11933,11 @@ suspend fun main() { ${declaration} = seed(); println(value) }`;
     expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
   }
 );
+
+test('normalizes source line endings inside Kotlin raw string templates', () => {
+  const source = 'fun main() { val n = 2; println("""one\r\n$n\\r""") }';
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'one\n2\\r\n' });
+});
 
 test('renders Kotlin string template fragments before evaluating the next suspending fragment', () => {
   const source = `class Thing(var name: String) {

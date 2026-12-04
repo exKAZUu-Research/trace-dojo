@@ -38,7 +38,6 @@ import {
   NOTHING,
   resolved,
   substitute,
-  type Substitution,
 } from './types';
 import { type CallableReference, KObject, UNIT, type Value } from './values';
 
@@ -843,13 +842,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     scope: Scope,
     name: string,
     row: number
-  ): { symbol: PropertySymbol; substitution: Substitution } | undefined {
+  ): (MemberRef<PropertySymbol> & { receiver?: ReceiverSymbol; singleton?: ClassSymbol }) | undefined {
     for (const receiver of this.receiversOf(scope)) {
       const member = this.findProperty(this.receiverTypeOf(receiver), name, row);
-      if (member) return member;
+      if (member) return { ...member, receiver };
     }
     const companion = this.findCompanionProperty(scope, name, row);
-    if (companion) return companion.property;
+    if (companion) return { ...companion.property, singleton: companion.holder.cls };
     const symbol = this.topLevelPlainProperty(name, row);
     return symbol && { symbol, substitution: new Map() };
   }
@@ -865,14 +864,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     let property: PropertySymbol | undefined;
     let receiverEval: Eval | undefined;
     if (!receiver) {
-      for (const candidate of this.receiversOf(scope)) {
-        const member = this.membersOf<PropertySymbol>(this.receiverTypeOf(candidate), name, 'property')[0];
-        if (!member) continue;
-        property = member.symbol;
-        receiverEval = this.receiverAccess(context, candidate);
-        break;
-      }
-      property ??= this.topLevelPlainProperty(name, row);
+      const member = this.freeProperty(scope, name, row);
+      property = member?.symbol;
+      if (member?.receiver) receiverEval = this.receiverAccess(context, member.receiver);
+      else if (member?.singleton) receiverEval = this.objectInstance(member.singleton);
       if (!property && this.findVariable(scope, name)) this.error(row, 'ローカル変数は :: で参照できません。');
     } else if (receiver.kind === 'expression') {
       const compiled = this.compileExpression(scope, context, receiver.expression);
