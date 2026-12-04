@@ -516,6 +516,7 @@ export abstract class LambdaBinder extends MemberBinder {
       'lambda'
     );
     fn.isQuery = node.isQuery === true;
+    fn.isAnonymousMethod = node.isAnonymousMethod === true;
     const scope = new LocalScope(outer.scope, fn);
     const context: BindContext = { scope, fn };
     const hasDiscards = node.parameters.filter((other) => other.name === '_').length > 1;

@@ -2337,13 +2337,14 @@ export abstract class ExpressionBinder extends LambdaBinder {
         "await' 演算子は、最初の 'from' 句の最初のコレクション式、または 'join' 句のコレクション式に含まれるクエリ式でのみ使用できます"
       );
     else if (!fn.method.isAsync) {
-      if (fn.kind === 'lambda')
+      if (fn.kind === 'lambda') {
+        const what = fn.isAnonymousMethod ? '匿名メソッド' : 'ラムダ式';
         this.error(
           node,
           'CS4034',
-          "await' 演算子は、非同期の ラムダ式 でのみ使用できます。この ラムダ式 を 'async' 修飾子でマークすることを検討してください。"
+          `await' 演算子は、非同期の ${what} でのみ使用できます。この ${what} を 'async' 修飾子でマークすることを検討してください。`
         );
-      else if (fn.method.returnType.kind === 'void')
+      } else if (fn.method.returnType.kind === 'void')
         this.error(
           node,
           'CS4033',
@@ -2616,18 +2617,12 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const [arg] = node.args;
     if (node.args.length !== 1 || arg.name || arg.modifier || target.type.kind === 'error') return undefined;
     const syntax = arg.value;
-    if (
-      syntax.kind !== 'fromEnd' &&
-      syntax.kind !== 'range' &&
-      syntax.kind !== 'name' &&
-      syntax.kind !== 'memberAccess'
-    )
-      return undefined;
     const indexType = namedType(this.library.typeNamed('System.Index'));
     const rangeType = namedType(this.library.typeNamed('System.Range'));
     const isIndexOrRange = (type: Type): boolean => sameType(type, indexType) || sameType(type, rangeType);
     let isRangeSyntax = syntax.kind === 'range';
-    if (syntax.kind === 'name' || syntax.kind === 'memberAccess') {
+    // Any argument of type Index or Range takes the lowering, whatever its syntax.
+    if (syntax.kind !== 'fromEnd' && syntax.kind !== 'range') {
       const peeked = this.quietly(() => this.bindValue(syntax, context));
       if (!peeked || !isIndexOrRange(peeked.type)) return undefined;
       isRangeSyntax = sameType(peeked.type, rangeType);

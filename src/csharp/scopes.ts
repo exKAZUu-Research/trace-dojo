@@ -25,6 +25,14 @@ function recordUndo(undo: () => void): void {
   undoLog?.push(undo);
 }
 
+/** Adds an item to a list that a speculative binding takes it from again, as a queue of checks made after binding. */
+export function pushUndoably<T>(list: T[], item: T): void {
+  list.push(item);
+  recordUndo(() => {
+    list.splice(list.lastIndexOf(item), 1);
+  });
+}
+
 /** A map whose additions a speculative binding undoes, as a scope's names or a binder's caches of bound syntax. */
 export class ScopeMap<K, V> extends Map<K, V> {
   override set(key: K, value: V): this {
@@ -98,6 +106,8 @@ export class FunctionScope {
   tryWithCatchDepth = 0;
   /** Whether the function is a lambda that a query clause lowers to, where `await` is an error (CS1995). */
   isQuery = false;
+  /** Whether a lambda's function is an anonymous method (`delegate { }`), which Roslyn's messages name as one. */
+  isAnonymousMethod = false;
   /** For an iterator, the type of the values its `yield return` statements produce. */
   iteratorElementType: Type | undefined;
   /** The switch statements around the statement being bound, innermost last, which `goto case` jumps within. */
