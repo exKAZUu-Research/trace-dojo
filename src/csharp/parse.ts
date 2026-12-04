@@ -206,6 +206,8 @@ function misplacedKeywordError(root: Node): SourceDiagnostic | undefined {
   return { row, message: `CS1519: メンバー宣言のトークン '${keyword.text}' が無効です` };
 }
 
+const NAMESPACE_MEMBER =
+  'CS0116: 名前空間にフィールドやメソッド、またはステートメントのようなメンバーを直接含めることはできません';
 const NAMESPACE_MODIFIERS = 'CS1671: 名前空間の宣言に、修飾子または属性を指定することはできません';
 
 /**
@@ -230,7 +232,13 @@ function namespaceModifierErrors(root: Node): SourceDiagnostic[] {
     }
     const found = [attribute, modifier].filter((token): token is Node => token !== undefined);
     found.sort((a, b) => a.startIndex - b.startIndex);
-    diagnostics.push(...found.map((token) => ({ row: token.startPosition.row, message: NAMESPACE_MODIFIERS })));
+    // A namespace inside another's body takes its modifiers as a member's of that namespace (CS0116).
+    const isNested =
+      leaves
+        .slice(0, index)
+        .reduce((depth, token) => depth + (token.type === '{' ? 1 : token.type === '}' ? -1 : 0), 0) > 0;
+    const message = isNested ? NAMESPACE_MEMBER : NAMESPACE_MODIFIERS;
+    diagnostics.push(...found.map((token) => ({ row: token.startPosition.row, message })));
   }
   return diagnostics;
 }
