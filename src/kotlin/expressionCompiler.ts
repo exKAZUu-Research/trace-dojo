@@ -2137,7 +2137,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     hasTrailingLambda: boolean,
     row: number
   ): Compiled {
-    if (name === 'invoke' && resolved(receiver.type).kind === 'function') {
+    if (name === 'invoke' && callableParameterType(resolved(receiver.type)).kind === 'function') {
       this.requireNonNullReceiver(receiver, row, false);
       return this.compileInvoke(scope, context, receiver, args, hasTrailingLambda, row, 'invoke');
     }
