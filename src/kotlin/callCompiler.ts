@@ -483,6 +483,7 @@ export abstract class CallCompiler extends CompilerCore {
    * as Kotlin's resolution goes from inner scopes to outer ones.
    */
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
+  // code-gauge-allow functionCognitiveComplexity -- Resolution validates the selected call and its receivers together.
   protected resolveCall(
     scope: Scope,
     context: FunctionContext,
@@ -521,7 +522,12 @@ export abstract class CallCompiler extends CompilerCore {
     }
     this.checkAccessible(scope, chosen.candidate.symbol, row, chosen.candidate.receiverType);
     const { candidate } = chosen;
-    this.checkPrivateVarianceReceiver(candidate.symbol, receiverOf(candidate), row);
+    const dispatch =
+      candidate.symbol.extensionReceiver && candidate.dispatch instanceof ReceiverSymbol
+        ? candidate.dispatch
+        : undefined;
+    if (!dispatch || dispatch.cls !== candidate.symbol.owner)
+      this.checkPrivateVarianceReceiver(candidate.symbol, receiverOf(candidate), row);
     if (candidate.typeAlias) this.checkTypeAliasUse(candidate.typeAlias.declaration, row);
     this.recordInlineCall(context, candidate.symbol, row);
     if (candidate.symbol.isSuspend && !this.file.isLibrary) {
@@ -562,8 +568,7 @@ export abstract class CallCompiler extends CompilerCore {
       (symbol.kind === 'property'
         ? conflicts(symbol.type, symbol.isVar ? 'inv' : 'out')
         : symbol.params.some((param) => conflicts(param.type, 'in')) ||
-          conflicts(this.ensureReturnType(symbol, row), 'out') ||
-          symbol.typeParameters.some((param) => param.bounds.some((bound) => conflicts(bound, 'in'))));
+          conflicts(this.ensureReturnType(symbol, row), 'out'));
     if (conflict) this.error(row, `${symbol.name} は、このインスタンスからだけ使えます。`);
   }
 
