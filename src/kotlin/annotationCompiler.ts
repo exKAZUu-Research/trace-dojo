@@ -14,7 +14,7 @@ import {
 } from './compilerBase';
 import type { ClassBinding } from './compilerCore';
 import { isKnownLibraryAnnotation, knownLibraryDeclaration } from './libraryApi';
-import type { ClassSymbol, DeprecationLevel, ParameterSymbol, PropertySymbol } from './symbols';
+import { ClassSymbol, type DeprecationLevel, type ParameterSymbol, type PropertySymbol } from './symbols';
 import { isSubtype } from './typeRelations';
 import { classType, type KType, resolved } from './types';
 
@@ -60,6 +60,7 @@ const UNAVAILABLE_BUILTIN_ANNOTATIONS = new Set([
  * is written on, and appears once unless it is `@Repeatable`.
  */
 export abstract class AnnotationCompiler extends BodyCompiler {
+  private readonly libraryMarkerClasses = new Map<string, ClassSymbol>();
   private readonly targetsByOrigin = new WeakMap<NonNullable<ClassSymbol['annotationOrigin']>, ReadonlySet<string>>();
 
   protected checkAnnotations(
@@ -395,11 +396,11 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     ) {
       return;
     }
-    if (value.kind === 'reference' && value.name === 'class' && this.isLibraryMarkerReference(scope, value)) {
+    const marker = value.kind === 'reference' && value.name === 'class' && this.libraryMarkerClass(scope, value);
+    if (marker) {
       const kClass = this.findQualifiedClass(['kotlin', 'reflect', 'KClass']);
-      const annotation = this.findQualifiedClass(['kotlin', 'Annotation']);
-      if (kClass && annotation) {
-        const markerType = classType(kClass, [annotation.type]);
+      if (kClass) {
+        const markerType = classType(kClass, [marker.type]);
         if (!isSubtype(markerType, expected)) this.error(row, typeMismatchMessage(expected, markerType));
       }
       if (allowsLibraryMarker) return;
@@ -693,24 +694,36 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return true;
   }
 
-  /** Whether `X::class` names an opt-in marker of Kotlin's library that the prelude does not declare. */
-  protected isLibraryMarkerReference(scope: Scope, value: Extract<Expression, { kind: 'reference' }>): boolean {
+  protected libraryMarkerClass(
+    scope: Scope,
+    value: Extract<Expression, { kind: 'reference' }>
+  ): ClassSymbol | undefined {
     const receiver = value.receiver;
-    if (receiver?.kind !== 'expression') return false;
+    if (receiver?.kind !== 'expression') return undefined;
     const path = qualifiedPath(receiver.expression);
-    if (!path) return false;
+    if (!path) return undefined;
     if (
       path.length === 1
         ? this.findClass(scope, path[0]) || this.findVariable(scope, path[0])
         : this.findQualifiedClass(path)
     )
-      return false;
+      return undefined;
     const name = path.join('.');
     const libraryName =
       path.length > 1
         ? name
         : (this.importedAnnotationName(name) ?? knownLibraryDeclaration(name, this.visiblePackageLevels()));
-    return libraryName !== undefined && isKnownLibraryAnnotation(libraryName);
+    if (!libraryName || !isKnownLibraryAnnotation(libraryName)) return undefined;
+    let marker = this.libraryMarkerClasses.get(libraryName);
+    if (!marker) {
+      const annotation = this.findQualifiedClass(['kotlin', 'Annotation']) as ClassSymbol;
+      marker = new ClassSymbol('class', libraryName.split('.').at(-1) as string, libraryName, undefined);
+      marker.isAnnotation = true;
+      marker.isLibrary = true;
+      marker.interfaces = [annotation.type];
+      this.libraryMarkerClasses.set(libraryName, marker);
+    }
+    return marker;
   }
 
   private compileAnnotationExpression(scope: Scope, value: Expression, expected?: KType, isProbe = false): Compiled {
