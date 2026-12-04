@@ -46,7 +46,7 @@ import { formatPrimitive, stringOf } from './format';
 import { mostSpecificProperties } from './inheritedMembers';
 import { invokeFunctionValue, lambdaValue } from './lambdaValue';
 import { isKnownLibraryPackage, unavailableLibraryMember, unavailableQualifiedLibraryMember } from './libraryApi';
-import { literalFits } from './literals';
+import { defaultIntegerKind, literalFits } from './literals';
 import { cloneArray } from './natives/arrays';
 import { floatRangeBounds } from './rangeBounds';
 import { type Frame, KotlinThrow, LoopSignal, ReturnSignal, SuspendCall, UNASSIGNED } from './runtime';
@@ -91,7 +91,7 @@ import {
   typeToString,
 } from './types';
 import { uninitializedCheck } from './uninitialized';
-import { box, type KObject, NULL, type PrimitiveKind, UNIT, type Value } from './values';
+import { box, type KObject, NULL, UNIT, type Value } from './values';
 
 /** A place to store a value, with its receiver and indexes evaluated. */
 export interface BoundPlace {
@@ -207,10 +207,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   protected get booleanType(): ClassType {
     return this.core.boolean.type;
-  }
-
-  protected primitiveType(kind: PrimitiveKind): ClassType {
-    return this.core.primitiveClasses[kind].type;
   }
 
   protected unitValue(eval_: Eval): Compiled {
@@ -523,12 +519,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
     const target = expected ? resolved(expected) : undefined;
     const expectedKind = target?.kind === 'class' ? this.core.primitives.get(target.cls) : undefined;
-    let kind: PrimitiveKind;
-    if (expectedKind && literalFits(literal, expectedKind)) kind = expectedKind;
-    else if (suffix === 'L') kind = 'Long';
-    else if (suffix === 'uL') kind = 'ULong';
-    else if (isUnsigned) kind = value <= 0xff_ff_ff_ffn ? 'UInt' : 'ULong';
-    else kind = BigInt.asIntN(32, value) === value ? 'Int' : 'Long';
+    const kind = expectedKind && literalFits(literal, expectedKind) ? expectedKind : defaultIntegerKind(literal);
     if (kind === 'Long' && BigInt.asIntN(64, value) !== value) this.error(row, '数が大きすぎます。');
     const runtimeValue = kind === 'Long' || kind === 'ULong' ? value : Number(value);
     return {

@@ -1283,6 +1283,10 @@ export abstract class CompilerCore {
     }
   }
 
+  protected primitiveType(kind: PrimitiveKind): ClassType {
+    return this.core.primitiveClasses[kind].type;
+  }
+
   protected primitiveOf(type: KType): PrimitiveKind | undefined {
     const actual = resolved(type);
     if (actual.kind !== 'class' || actual.nullable) return undefined;

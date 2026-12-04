@@ -35,7 +35,7 @@ import {
   returnRepr,
 } from './dispatch';
 import { mostSpecificReceivers, type ReceiverSpecificity } from './extensionResolution';
-import { literalFits } from './literals';
+import { defaultIntegerKind, literalFits } from './literals';
 import { nonReifiedRuntimeParameter, runtimeType } from './reified';
 import { siblingResultType } from './resultInference';
 import { type Frame, SuspendCall } from './runtime';
@@ -1794,8 +1794,9 @@ export abstract class CallCompiler extends CompilerCore {
       // An integer literal is an Int unless only another integer type fits, as `1..4` calls `rangeTo(Int)`; a type
       // parameter fits any, so `maxOf(Long, Long)` is as specific as `maxOf(T, T)` for `maxOf(1, 2L)`.
       if (compiled?.integerLiteral && aType.kind !== 'param' && bType.kind !== 'param') {
-        const aIsLiteral = isSubtype(compiled.type, substitute(aType, a.substitution));
-        const bIsLiteral = isSubtype(compiled.type, substitute(bType, b.substitution));
+        const literalType = this.primitiveType(defaultIntegerKind(compiled.integerLiteral));
+        const aIsLiteral = isSubtype(literalType, substitute(aType, a.substitution));
+        const bIsLiteral = isSubtype(literalType, substitute(bType, b.substitution));
         if (aIsLiteral !== bIsLiteral) {
           if (!aIsLiteral) return false;
           continue;
