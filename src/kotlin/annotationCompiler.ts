@@ -509,19 +509,11 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         if (['?:', '..', '..<', '===', '!=='].includes(expression.operator) || !check(expression.left)) return false;
         if (expression.operator !== '/' && expression.operator !== '%')
           return check(expression.right) && this.isConstantOperator(resolvedValue());
-        const divisorDependencies = new Set<PropertySymbol>();
-        const divisor = this.compileAnnotationExpression(scope, expression.right);
-        if (!this.isConstantExpression(scope, expression.right, divisor, divisorDependencies)) return false;
-        for (const property of divisorDependencies) dependencies?.add(property);
         const operation = resolvedValue();
-        if (!this.isConstantOperator(operation)) return false;
-        if (operation.repr !== 'Double' && operation.repr !== 'Float')
-          this.constantDivisors.push({
-            row: expression.row,
-            evaluate: divisor.eval,
-            dependencies: divisorDependencies,
-          });
-        return true;
+        return (
+          this.isConstantOperator(operation) &&
+          this.checkConstantDivisor(scope, expression.right, operation, dependencies)
+        );
       }
       case 'infix': {
         return (
@@ -536,7 +528,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         return this.checkConstantProperty(scope, expression, compiled, dependencies);
       }
       case 'call': {
-        return this.isConstantConversion(scope, expression, check, compiled);
+        return this.isConstantCall(scope, expression, compiled, dependencies);
       }
       default: {
         return false;
@@ -575,28 +567,40 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return false;
   }
 
-  private isConstantConversion(
+  private isConstantCall(
     scope: Scope,
     expression: Extract<Expression, { kind: 'call' }>,
-    check: (part: Expression) => boolean,
-    compiled: Compiled | undefined
+    compiled: Compiled | undefined,
+    dependencies?: Set<PropertySymbol>
   ): boolean {
-    const { callee } = expression;
-    if (callee.kind !== 'member' || callee.isSafe || !CONSTANT_CONVERSIONS.has(callee.name)) return false;
+    const { callee, args } = expression;
+    if (callee.kind !== 'member' || callee.isSafe || expression.typeArgs.length > 0 || expression.trailingLambda)
+      return false;
     if (
-      expression.args.length > 0 ||
-      expression.typeArgs.length > 0 ||
-      expression.trailingLambda ||
-      !check(callee.receiver)
+      !CONSTANT_METHODS.has(callee.name) ||
+      !this.isConstantExpression(scope, callee.receiver, undefined, dependencies)
     )
       return false;
-    const symbol = (compiled ?? this.compileAnnotationExpression(scope, expression)).calledFunction;
-    const owner = symbol?.owner;
-    if (!symbol?.isLibrary || !owner) return false;
-    return (
-      this.core.primitives.has(owner) ||
-      (symbol.name === 'toString' && (owner === this.core.boolean || owner === this.core.string))
-    );
+    const operation = compiled ?? this.compileAnnotationExpression(scope, expression);
+    if (!operation.calledFunction || !this.isConstantOperator(operation)) return false;
+    if (callee.name === 'div' || callee.name === 'rem' || callee.name === 'mod')
+      return args.length === 1 && this.checkConstantDivisor(scope, args[0].value, operation, dependencies);
+    return args.every(({ value }) => this.isConstantExpression(scope, value, undefined, dependencies));
+  }
+
+  private checkConstantDivisor(
+    scope: Scope,
+    expression: Expression,
+    operation: Compiled,
+    dependencies?: Set<PropertySymbol>
+  ): boolean {
+    const divisorDependencies = new Set<PropertySymbol>();
+    const divisor = this.compileAnnotationExpression(scope, expression);
+    if (!this.isConstantExpression(scope, expression, divisor, divisorDependencies)) return false;
+    for (const property of divisorDependencies) dependencies?.add(property);
+    if (operation.repr !== 'Double' && operation.repr !== 'Float')
+      this.constantDivisors.push({ row: expression.row, evaluate: divisor.eval, dependencies: divisorDependencies });
+    return true;
   }
 
   /** Whether `X::class` names an opt-in marker of Kotlin's library that the prelude does not declare. */
@@ -703,7 +707,21 @@ function qualifiedPath(expression: Expression): string[] | undefined {
 }
 
 /** The conversions of constants that kotlinc folds into constants. */
-const CONSTANT_CONVERSIONS = new Set([
+const CONSTANT_INFIX_OPERATORS = new Set(['shl', 'shr', 'ushr', 'and', 'or', 'xor']);
+
+const CONSTANT_METHODS = new Set([
+  ...CONSTANT_INFIX_OPERATORS,
+  'inv',
+  'plus',
+  'minus',
+  'times',
+  'div',
+  'rem',
+  'mod',
+  'compareTo',
+  'unaryPlus',
+  'unaryMinus',
+  'not',
   'toByte',
   'toShort',
   'toInt',
@@ -716,8 +734,6 @@ const CONSTANT_CONVERSIONS = new Set([
 
 /** The properties of constants that kotlinc folds into constants: a Char's code and a String's length. */
 const CONSTANT_PROPERTIES = new Set(['code', 'length']);
-
-const CONSTANT_INFIX_OPERATORS = new Set(['shl', 'shr', 'ushr', 'and', 'or', 'xor']);
 
 const FORBIDDEN_OPT_IN_DECLARATION_TARGETS = new Set(['EXPRESSION', 'FILE', 'TYPE', 'TYPE_PARAMETER']);
 
