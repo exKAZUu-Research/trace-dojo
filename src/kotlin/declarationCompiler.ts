@@ -1061,6 +1061,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.error(entry.decl.row, `${entry.symbol.name} の継承関係が循環しています。`);
       }
       active.add(entry);
+      if (entry.outer && included.has(entry.outer)) visit(entry.outer);
       for (const { cls } of entry.symbol.supertypes) {
         const parent = this.entryOfClass.get(cls);
         if (parent && included.has(parent)) visit(parent);
