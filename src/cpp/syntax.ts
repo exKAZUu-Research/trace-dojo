@@ -48,6 +48,22 @@ export function unparenthesized(node: Syntax): Syntax {
   return current;
 }
 
+const DERIVED_DECLARATORS = new Set(['pointer_declarator', 'reference_declarator', 'array_declarator']);
+
+/** Whether a declarator declares a function, which the derivation nearest the name decides. */
+export function isFunctionDeclarator(declarator: Syntax): boolean {
+  // `int (*fp)(int)` and `void (A::*pm)()` declare pointers; `int* f()` and `int& f()` declare functions.
+  let declaresFunction = false;
+  let current: Syntax | undefined = declarator;
+  while (current) {
+    if (current.type === 'operator_cast') return true;
+    if (current.type === 'function_declarator') declaresFunction = true;
+    else if (DERIVED_DECLARATORS.has(current.type)) declaresFunction = false;
+    current = fieldOf(current, 'declarator') ?? current.children.find((child) => child.type.endsWith('declarator'));
+  }
+  return declaresFunction;
+}
+
 export function fieldOf(node: Syntax, name: string): Syntax | undefined {
   return node.all.find((child) => child.field === name);
 }

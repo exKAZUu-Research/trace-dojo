@@ -1,5 +1,5 @@
 import { compileError, unsupported } from './errors';
-import { fieldOf, type Syntax } from './syntax';
+import { fieldOf, isFunctionDeclarator, type Syntax } from './syntax';
 
 const LAYOUT_ATTRIBUTES: Record<string, string> = {
   no_unique_address: '[[no_unique_address]]',
@@ -57,7 +57,7 @@ function isFunctionBoundary(type: string): boolean {
 function declaresFunction(node: Syntax): boolean {
   if (node.type === 'function_definition' || node.type === 'function_declarator') return true;
   const declarator = fieldOf(node, 'declarator');
-  return declarator?.type === 'function_declarator';
+  return declarator !== undefined && isFunctionDeclarator(declarator);
 }
 
 function checkAttributes(attributes: readonly Syntax[], isFunction: boolean): void {
