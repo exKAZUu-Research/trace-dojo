@@ -59,6 +59,7 @@ import {
   hasIntersectionSupertype,
   isSameType,
   isSubtype,
+  openCallArgument,
   soleLowerBound,
 } from './typeRelations';
 import {
@@ -893,8 +894,7 @@ export abstract class CallCompiler extends CompilerCore {
     const compiled = this.compileExpression(scope, context, value, expected, 'argument');
     const type = resolved(compiled.type);
     if (type.kind !== 'class' || type.args.every((argument) => argument.variance === 'inv')) return compiled;
-    // Projection captures are keyed by the argument list. Each expression opens its own projected type.
-    return { ...compiled, type: { ...type, args: [...type.args] } };
+    return { ...compiled, type: openCallArgument(type) };
   }
 
   /** The arguments other than lambdas, which compile against the parameter types the attempts agree on. */

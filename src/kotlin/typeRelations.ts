@@ -54,6 +54,14 @@ const capturesOfReceiver = new WeakMap<
   Map<ClassType | undefined, Map<TypeParameterSymbol, TypeParameterSymbol>>
 >();
 
+const callArgumentProjections = new WeakSet<TypeArgument[]>();
+
+export function openCallArgument(type: ClassType): ClassType {
+  const args = [...type.args];
+  callArgumentProjections.add(args);
+  return { ...type, args };
+}
+
 export function memberSubstitutionOf(type: ClassType): Map<TypeParameterSymbol, KType> {
   return substitutionWithCaptures(type, true);
 }
@@ -242,7 +250,12 @@ function isArgumentSubtype(receiver: ClassType, sup: TypeArgument, index: number
   const parameter = receiver.cls.typeParameters[index];
   if (!sub) return false;
   const variance = sup.variance === 'inv' ? (parameter?.variance ?? 'inv') : sup.variance;
-  if (variance === 'inv' && parameter && sub.variance !== 'inv') {
+  if (
+    variance === 'inv' &&
+    parameter &&
+    sub.variance !== 'inv' &&
+    (sup.type.kind === 'variable' || callArgumentProjections.has(receiver.args))
+  ) {
     const capture = memberSubstitutionOf(receiver).get(parameter);
     return capture !== undefined && isSameType(capture, sup.type);
   }
