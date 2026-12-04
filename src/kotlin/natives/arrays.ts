@@ -294,6 +294,19 @@ export function arrayContentString(frame: Frame, array: Value, kind?: PrimitiveK
   return joinRendered(frame, boxedItems(array, kind), '[', ']', (value) => stringOf(frame, value));
 }
 
+export function arrayContentEquals(
+  frame: Frame,
+  array: Value,
+  other: Value,
+  kind?: PrimitiveKind | 'Boolean'
+): boolean {
+  if (array === other) return true;
+  if (array === NULL || other === NULL) return false;
+  const a = boxedItems(array, kind);
+  const b = boxedItems(other, kind);
+  return a.length === b.length && a.every((value, index) => objectsEqual(frame, value, b[index]));
+}
+
 export function arrayContentHash(frame: Frame, array: Value, kind?: PrimitiveKind | 'Boolean'): number {
   if (array === NULL) return 0;
   let hash = 1;
@@ -426,13 +439,9 @@ function defineArrayReading(receiver: string, kind: PrimitiveKind | 'Boolean' | 
   defineNative(`${prefix}.copyOfRange(Int, Int)`, (frame, array, [from, to]) =>
     copyArrayRange(frame, kind, array, from as number, to as number)
   );
-  defineNative(`${prefix}?.contentEquals(${receiver}?)`, (frame, array, [other]) => {
-    if (array === other) return true;
-    if (array === NULL || other === NULL) return false;
-    const a = boxedItems(array, kind);
-    const b = boxedItems(other, kind);
-    return a.length === b.length && a.every((value, index) => objectsEqual(frame, value, b[index]));
-  });
+  defineNative(`${prefix}?.contentEquals(${receiver}?)`, (frame, array, [other]) =>
+    arrayContentEquals(frame, array, other, kind)
+  );
 }
 
 function sliceArrayByIndex(frame: Frame, array: Value, indices: Value, zero: Value): Value {

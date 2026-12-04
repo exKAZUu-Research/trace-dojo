@@ -65,7 +65,7 @@ import {
 import { jvmParameterDescriptor, jvmSignatures, overriddenMembers } from './jvmSignatures';
 import { isKnownLibraryAnnotation, isKnownLibraryPackage } from './libraryApi';
 import { type ActualDeclaration, type ExpectedDeclarationBindings, matchExpectedDeclarations } from './multiplatform';
-import { arrayContentHash } from './natives/arrays';
+import { arrayContentEquals, arrayContentHash } from './natives/arrays';
 import { suspendNatives } from './natives/registry';
 import { type NativeFunction, type NativeProperty, typeRefText } from './nativeTypes';
 import { nonNullParameterIndexes, rejectNullArguments } from './nullArguments';
@@ -1199,7 +1199,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     for (const member of decl.members) this.declareMember(entry, member);
     if (symbol.isValue) this.checkValueClassStorage(entry);
-    if (symbol.isData || symbol.isValue || (symbol.isObject && decl.modifiers.keywords.has('data')))
+    if (
+      symbol.isAnnotation ||
+      symbol.isData ||
+      symbol.isValue ||
+      (symbol.isObject && decl.modifiers.keywords.has('data'))
+    )
       this.declareDataMembers(entry, usesConsistentCopyVisibility);
   }
 
@@ -2024,12 +2029,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.set = native.set;
   }
 
-  /** The members a data class, a value class, and a data object get: `toString`, `equals`, `hashCode`, `copy`, `componentN`. */
   private declareDataMembers(entry: ClassEntry, usesConsistentCopyVisibility: boolean): void {
     const { symbol } = entry;
     const properties = entry.parameterProperties.map((item) => item.symbol);
     this.declareDataAnyMembers(symbol, properties);
-    if (symbol.isObject || symbol.isValue) return;
+    if (symbol.isObject || symbol.isValue || symbol.isAnnotation) return;
     for (const [index, property] of properties.entries()) {
       const name = `component${index + 1}`;
       const declared = declaredFunction(symbol, name, 0);
@@ -2099,7 +2103,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): string {
     if (symbol.isObject) return symbol.name;
     // Checking the length as fields render stops a rendering beyond the limit before it is built.
-    let length = symbol.name.length;
+    const name = symbol.isAnnotation ? `@${symbol.kotlinName}` : symbol.name;
+    let length = name.length;
     const fields = properties.map((property, index) => {
       const field = `${property.name}=${dataFieldString(frame, this.boxedField(receiver, property), arrays[index])}`;
       length += field.length + 2;
@@ -2107,7 +2112,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       return field;
     });
     frame.runtime.allocateString(frame, length);
-    return `${symbol.name}(${fields.join(', ')})`;
+    return `${name}(${fields.join(', ')})`;
   }
 
   private dataObjectHash(
@@ -2123,7 +2128,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       const value = this.boxedField(receiver, property);
       const array = arrays[index];
       const elementHash = array ? arrayContentHash(frame, value, array.storage) : hashOf(frame, value);
-      hash = toInt32(Math.imul(hash, 31) + elementHash);
+      hash = symbol.isAnnotation
+        ? toInt32(hash + (Math.imul(stringHash(property.name, frame), 127) ^ elementHash))
+        : toInt32(Math.imul(hash, 31) + elementHash);
     }
     return hash;
   }
@@ -2131,9 +2138,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private dataObjectEquals(frame: Frame, receiver: KObject, other: Value, properties: PropertySymbol[]): boolean {
     if (receiver === other) return true;
     if (!(other instanceof KObject) || other.cls !== receiver.cls) return false;
-    return properties.every((property) =>
-      valueEquals(frame, this.boxedField(receiver, property), this.boxedField(other, property))
-    );
+    return properties.every((property) => {
+      const first = this.boxedField(receiver, property);
+      const second = this.boxedField(other, property);
+      const array = receiver.cls.isAnnotation && dataArrayField(property.type);
+      return array ? arrayContentEquals(frame, first, second, array.storage) : valueEquals(frame, first, second);
+    });
   }
 
   /** `copy` of a data class, whose omitted arguments are the receiver's properties. */
