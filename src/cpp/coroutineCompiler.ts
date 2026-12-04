@@ -193,7 +193,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     if (declared.kind === 'class') {
       const lvalueOf = (type: Type): Expr => ({ type: nonReference(type), isLvalue: true, row, run: () => {} });
       const args = [
-        ...(fn.owner && !fn.isStatic ? [lvalueOf(classType(fn.owner))] : []),
+        ...(fn.owner && !fn.isStatic ? [lvalueOf(classType(fn.owner, fn.isConst))] : []),
         ...fn.params.map((param) => lvalueOf(param.type)),
       ];
       const candidates = declared.cls.constructors.filter((ctor) => !isCopyConstructor(ctor, declared.cls));
