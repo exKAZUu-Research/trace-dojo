@@ -393,6 +393,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         expandAlias: (alias, row) => this.typeAliasExpansion(alias, row),
         unit: this.core.unit.type,
         beforeLinking,
+        members: (type, name, kind) => this.membersOf(type, name, kind),
         bind,
       });
     }

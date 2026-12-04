@@ -10,6 +10,7 @@ import type {
 } from './ast';
 import { visibilityOfKeywords, writtenVisibility } from './ast';
 import { compileError, type PackageScope, Scope } from './compilerBase';
+import type { MemberRef } from './compilerCore';
 import { unavailableMessage } from './convertSupport';
 import type {
   ClassSymbol,
@@ -42,6 +43,7 @@ interface ContractResolver {
   expandAlias: (alias: TypeAliasSymbol, row: number) => KType;
   unit: KType;
   beforeLinking: boolean;
+  members: (type: ClassType, name: string, kind: 'function' | 'property') => MemberRef[];
   bind?: ExpectedDeclarationBindings;
 }
 
@@ -128,6 +130,7 @@ function matchesClassKind(declaration: ClassDecl, symbol: ClassSymbol): boolean 
 
 // code-gauge-allow functionCognitiveComplexity -- Methods, nested members, and supertypes share the matched classifier and alias substitution.
 // code-gauge-allow functionNcss -- Methods, nested members, and supertypes share the matched classifier and alias substitution.
+// code-gauge-allow duplicateLines -- Function and property matching use separate typed signatures and bindings.
 function matchClassContract(
   declaration: ClassDecl,
   type: ClassType,
@@ -173,14 +176,30 @@ function matchClassContract(
         const functions = (type.cls.members.get(member.name) ?? []).filter(
           (symbol): symbol is FunctionSymbol => symbol.kind === 'function'
         );
-        matchFunction(member, functions, scope, substitution, matched, resolver, markerRequired);
+        const inherited = resolver
+          .members(type, member.name, 'function')
+          .filter(
+            (candidate): candidate is MemberRef<FunctionSymbol> =>
+              candidate.symbol.kind === 'function' &&
+              candidate.symbol.owner !== type.cls &&
+              !candidate.symbol.isAbstract
+          );
+        matchFunction(member, functions, scope, substitution, matched, resolver, markerRequired, inherited);
         break;
       }
       case 'property': {
         const properties = (type.cls.members.get(member.name) ?? []).filter(
           (symbol): symbol is PropertySymbol => symbol.kind === 'property'
         );
-        matchProperty(member, properties, scope, substitution, matched, resolver, markerRequired);
+        const inherited = resolver
+          .members(type, member.name, 'property')
+          .filter(
+            (candidate): candidate is MemberRef<PropertySymbol> =>
+              candidate.symbol.kind === 'property' &&
+              candidate.symbol.owner !== type.cls &&
+              !candidate.symbol.isAbstract
+          );
+        matchProperty(member, properties, scope, substitution, matched, resolver, markerRequired, inherited);
         break;
       }
       case 'constructor': {
@@ -203,6 +222,7 @@ function matchClassContract(
 
 // code-gauge-allow functionCognitiveComplexity -- Candidate selection compares one signature across the expected and implementation contexts.
 // code-gauge-allow functionParameterCount -- Candidate selection compares one signature across the expected and implementation contexts.
+// code-gauge-allow duplicateLines -- Function and property matches validate different signatures and bind different declarations.
 function matchFunction(
   declaration: FunctionDecl,
   functions: FunctionSymbol[],
@@ -210,12 +230,21 @@ function matchFunction(
   substitution: Substitution,
   matched: Set<ActualDeclaration>,
   resolver: ContractResolver,
-  markerRequired = true
+  markerRequired = true,
+  inherited: MemberRef<FunctionSymbol>[] = []
 ): void {
   if (declaration.body) throw compileError(declaration.row, 'expect 関数には本体を書けません。');
   rejectExpectedDefaults(declaration.params);
-  for (const symbol of functions) {
-    if ((markerRequired && !resolver.isActual(symbol)) || !matchesMemberModifiers(declaration.modifiers, symbol))
+  for (const candidate of [
+    ...functions.map((symbol) => ({ symbol, substitution, inherited: false })),
+    ...inherited.map((ref) => ({ ...ref, inherited: true })),
+  ]) {
+    const { symbol } = candidate;
+    const substitution = candidate.substitution;
+    if (
+      (markerRequired && !candidate.inherited && !resolver.isActual(symbol)) ||
+      !matchesMemberModifiers(declaration.modifiers, symbol, candidate.inherited)
+    )
       continue;
     const scope = new Scope(parent, undefined);
     if (
@@ -229,7 +258,7 @@ function matchFunction(
           : symbol.returnType !== undefined &&
             samePhysicalType(resolver.unit, substitute(symbol.returnType, substitution))))
     ) {
-      if (markerRequired) markMatched(declaration, symbol, matched);
+      if (markerRequired && !candidate.inherited) markMatched(declaration, symbol, matched);
       resolver.bind?.function(declaration, symbol, scope);
       return;
     }
@@ -249,6 +278,7 @@ function matchesFunctionModifiers({ keywords }: Modifiers, symbol: FunctionSymbo
 
 // code-gauge-allow functionCognitiveComplexity -- Candidate selection compares property type, receiver, and access in the expected and implementation contexts.
 // code-gauge-allow functionParameterCount -- Candidate selection compares property type, receiver, and access in the expected and implementation contexts.
+// code-gauge-allow duplicateLines -- Function and property matches validate different signatures and bind different declarations.
 function matchProperty(
   declaration: PropertyDecl,
   properties: PropertySymbol[],
@@ -256,7 +286,8 @@ function matchProperty(
   substitution: Substitution,
   matched: Set<ActualDeclaration>,
   resolver: ContractResolver,
-  markerRequired = true
+  markerRequired = true,
+  inherited: MemberRef<PropertySymbol>[] = []
 ): void {
   if (
     !declaration.type ||
@@ -269,8 +300,16 @@ function matchProperty(
       declaration.row,
       'expect プロパティには型を書き、初期値・委譲・アクセサの本体は書かないでください。'
     );
-  for (const symbol of properties) {
-    if ((markerRequired && !resolver.isActual(symbol)) || !matchesMemberModifiers(declaration.modifiers, symbol))
+  for (const candidate of [
+    ...properties.map((symbol) => ({ symbol, substitution, inherited: false })),
+    ...inherited.map((ref) => ({ ...ref, inherited: true })),
+  ]) {
+    const { symbol } = candidate;
+    const substitution = candidate.substitution;
+    if (
+      (markerRequired && !candidate.inherited && !resolver.isActual(symbol)) ||
+      !matchesMemberModifiers(declaration.modifiers, symbol, candidate.inherited)
+    )
       continue;
     const scope = new Scope(parent, undefined);
     if (
@@ -281,7 +320,7 @@ function matchProperty(
       ((!symbol.type && resolver.beforeLinking) ||
         matchesType(declaration.type, symbol.type, scope, substitution, resolver))
     ) {
-      if (markerRequired) markMatched(declaration, symbol, matched);
+      if (markerRequired && !candidate.inherited) markMatched(declaration, symbol, matched);
       resolver.bind?.property(declaration, symbol, scope);
       return;
     }
@@ -321,11 +360,15 @@ function matchConstructor(
   resolver.bind?.constructor(declaration, match, scope);
 }
 
-function matchesMemberModifiers(modifiers: Modifiers, symbol: FunctionSymbol | PropertySymbol): boolean {
+function matchesMemberModifiers(
+  modifiers: Modifiers,
+  symbol: FunctionSymbol | PropertySymbol,
+  inherited = false
+): boolean {
   const expected = visibilityOfKeywords(modifiers.keywords);
   return (
     matchesVisibility(expected, symbol.visibility) &&
-    matchesModality(modifiers, symbol, symbol.owner?.isInterface === true && expected !== 'private')
+    matchesModality(modifiers, symbol, !inherited && symbol.owner?.isInterface === true && expected !== 'private')
   );
 }
 
