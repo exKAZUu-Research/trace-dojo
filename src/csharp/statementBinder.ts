@@ -2821,7 +2821,7 @@ export abstract class StatementBinder extends PatternBinder {
     if (fn.returnType === undefined) {
       // A lambda whose return type is being inferred collects the types its returns return.
       if (!statement.value) return { kind: 'return', value: undefined, row: statement.row, step: 'none' };
-      const value = this.bindValue(statement.value, context);
+      const value = this.withNaturalType(this.bindValue(statement.value, context), statement.value);
       fn.returnsValue = true;
       fn.returnTypes.push(value.type);
       return { kind: 'return', value, row: statement.row, step: 'none' };

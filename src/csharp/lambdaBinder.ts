@@ -578,6 +578,16 @@ export abstract class LambdaBinder extends MemberBinder {
     return this.expressionLambdaBody(node, written, value, returnType, report);
   }
 
+  /**
+   * A value a lambda whose return type is being inferred returns, where a lambda or method group, which has no type of
+   * its own, takes its natural type (C# 10), so `(int x) => (int y) => x + y` returns a `Func<int, int>`.
+   */
+  protected withNaturalType(value: BoundExpression, position: Position): BoundExpression {
+    if (value.kind !== 'unbound') return value;
+    const natural = this.naturalTypeOf(value);
+    return natural ? this.convert(value, natural, position) : value;
+  }
+
   /** The body of a lambda with an expression body, converted to the delegate's return type. */
   private expressionLambdaBody(
     node: LambdaExpression,
@@ -587,8 +597,9 @@ export abstract class LambdaBinder extends MemberBinder {
     report: boolean
   ): { body: BoundBlock; inferred: Type | undefined } {
     if (returnType === undefined) {
-      const inferred = value.kind === 'throw' ? undefined : value.kind === 'unbound' ? undefined : value.type;
-      return { body: this.expressionBody(value, inferred, node.row), inferred };
+      const typed = this.withNaturalType(value, bodyNode);
+      const inferred = typed.kind === 'throw' || typed.kind === 'unbound' ? undefined : typed.type;
+      return { body: this.expressionBody(typed, inferred, node.row), inferred };
     }
     if (returnType.kind === 'void')
       return { body: this.voidLambdaBody(node, bodyNode, value, report), inferred: VOID_TYPE };
