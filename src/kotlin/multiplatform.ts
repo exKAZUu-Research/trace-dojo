@@ -98,8 +98,11 @@ function validateExpectedModifiers(declaration: Declaration | MemberDecl, owner?
   }
   if (declaration.kind !== 'constructor' && keywords.has('private'))
     throw compileError(declaration.row, 'expect 宣言には private を付けられません。');
-  if (declaration.kind === 'property' && keywords.has('lateinit'))
-    throw compileError(declaration.row, 'expect プロパティには lateinit を付けられません。');
+  if (declaration.kind === 'property') {
+    for (const modifier of ['lateinit', 'const'])
+      if (keywords.has(modifier))
+        throw compileError(declaration.row, `expect プロパティには ${modifier} を付けられません。`);
+  }
   if (declaration.kind === 'class' && keywords.has('expect') && keywords.has('data'))
     throw compileError(declaration.row, 'expect と data は一緒に使えません。');
 }
@@ -423,11 +426,7 @@ function matchProperty(
 
 function matchesPropertyModifiers(declaration: PropertyDecl, symbol: PropertySymbol): boolean {
   const { keywords } = declaration.modifiers;
-  return (
-    declaration.isVar === symbol.isVar &&
-    symbol.isLateinit === keywords.has('lateinit') &&
-    (!keywords.has('const') || symbol.isConst)
-  );
+  return declaration.isVar === symbol.isVar && symbol.isLateinit === keywords.has('lateinit');
 }
 
 // code-gauge-allow functionParameterCount -- Expected parameters and the actual candidate list are resolved in their separate scopes.
