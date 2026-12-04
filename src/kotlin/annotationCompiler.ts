@@ -558,7 +558,9 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   private isConstantOperator(compiled: Compiled): boolean {
     const symbol = compiled.calledFunction;
     if (!symbol) return true;
-    const { owner } = symbol;
+    const { owner, extensionReceiver } = symbol;
+    if (symbol.isLibrary && symbol.packageName === 'kotlin' && (symbol.name === 'mod' || symbol.name === 'floorDiv'))
+      return extensionReceiver?.kind === 'class' && this.core.primitives.has(extensionReceiver.cls);
     return (
       symbol.isLibrary &&
       owner !== undefined &&
@@ -602,7 +604,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       return false;
     const operation = compiled ?? this.compileAnnotationExpression(scope, expression);
     if (!operation.calledFunction || !this.isConstantOperator(operation)) return false;
-    if (callee.name === 'div' || callee.name === 'rem' || callee.name === 'mod')
+    if (CONSTANT_DIVISOR_METHODS.has(callee.name))
       return args.length === 1 && this.checkConstantDivisor(scope, args[0].value, operation, dependencies);
     return args.every(({ value }) => this.isConstantExpression(scope, value, undefined, dependencies));
   }
@@ -725,15 +727,15 @@ function qualifiedPath(expression: Expression): string[] | undefined {
 
 const CONSTANT_INFIX_OPERATORS = new Set(['shl', 'shr', 'ushr', 'and', 'or', 'xor']);
 
+const CONSTANT_DIVISOR_METHODS = new Set(['div', 'rem', 'mod', 'floorDiv']);
+
 const CONSTANT_METHODS = new Set([
+  ...CONSTANT_DIVISOR_METHODS,
   ...CONSTANT_INFIX_OPERATORS,
   'inv',
   'plus',
   'minus',
   'times',
-  'div',
-  'rem',
-  'mod',
   'compareTo',
   'unaryPlus',
   'unaryMinus',
