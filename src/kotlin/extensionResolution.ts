@@ -2,7 +2,7 @@ import type { PackageScope } from './compilerBase';
 import type { MemberRef } from './compilerCore';
 import type { FunctionSymbol, MemberSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
 import { anyType, fixVariable, isSubtype } from './typeRelations';
-import { childTypes, hasOpenVariables, type KType, resolved, substitute } from './types';
+import { childTypes, hasOpenVariables, isNullable, type KType, nonNull, resolved, substitute } from './types';
 
 export interface ReceiverSpecificity {
   type: KType;
@@ -56,12 +56,19 @@ export function matchExtensionReceiver(
     );
     if (!next) break;
     propagated.add(next.param);
-    const concrete = (next.lower.length > 0 ? next.lower : next.upper).filter((type) => !hasOpenVariables(type));
-    for (const bound of boundsInSource(next.param)) {
+    const declaredBounds = boundsInSource(next.param);
+    if (next.lower.length === 0 && declaredBounds.some((bound) => !isNullable(bound))) {
+      next.upper = next.upper.map(nonNull);
+    }
+    const candidate = fixVariable({
+      ...next,
+      lower: next.lower.filter((type) => !hasOpenVariables(type)),
+      upper: next.upper.filter((type) => !hasOpenVariables(type)),
+    });
+    if (!candidate) continue;
+    for (const bound of declaredBounds) {
       const target = substitute(bound, substitution);
-      if (hasOpenVariables(target)) {
-        for (const type of concrete) isSubtype(type, target);
-      }
+      if (hasOpenVariables(target)) isSubtype(candidate, target);
     }
   }
   const constrained = variables.filter((variable) => variable.lower.length > 0 || variable.upper.length > 0);
