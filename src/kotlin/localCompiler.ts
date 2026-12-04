@@ -202,7 +202,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const { name, row } = expression;
     if (options.functions.length === 0) return false;
     if (target.kind === 'free' && this.localFunctionLevels(scope, name).length > 0) return false;
-    const property = this.referenceProperty(scope, target, name, row);
+    const property =
+      target.kind === 'free'
+        ? this.competingFreeProperty(scope, context, expression, options)
+        : this.referenceProperty(scope, target, name, row);
     const receiverType =
       target.kind === 'free' ? undefined : target.kind === 'unbound' ? target.type : target.receiver.type;
     if (!property || !this.isVisible(scope, property.symbol, receiverType)) return false;
@@ -243,6 +246,44 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       });
     if (propertyFits && functionFits) this.error(row, `${name} の参照が、関数かプロパティか決められません。`);
     return propertyFits && !functionFits;
+  }
+
+  private competingFreeProperty(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'reference' }>,
+    {
+      functions,
+      expectedFunction,
+      reflective,
+    }: { functions: Candidate[]; expectedFunction?: FunctionType; reflective?: ClassType }
+  ): MemberRef<PropertySymbol> | undefined {
+    if (expectedFunction && (expectedFunction.params.length > 0 || expectedFunction.receiver)) return undefined;
+    const { name, row } = expression;
+    const propertyLevels = this.topLevelProperties(name, true);
+    const propertyLevel = propertyLevels.findIndex((level) => level.some((symbol) => !symbol.extensionReceiver));
+    if (propertyLevel === -1) return this.freeProperty(scope, name, row);
+    let selected: FunctionSymbol | undefined = functions[0]?.symbol;
+    if (expectedFunction) {
+      selected = undefined;
+      this.probeApplicability(context, (probe) => {
+        this.compileTypedFunctionReference(
+          scope,
+          probe,
+          { kind: 'free' },
+          expression,
+          expectedFunction,
+          reflective,
+          (symbol) => {
+            selected = symbol;
+          }
+        );
+      });
+    }
+    const functionLevel =
+      selected && this.topLevelFunctions(name, true).findIndex((level) => level.includes(selected!));
+    if (functionLevel !== undefined && functionLevel >= 0 && functionLevel < propertyLevel) return undefined;
+    return this.freeProperty(scope, name, row);
   }
 
   // code-gauge-allow functionCognitiveComplexity -- The intrinsic signature and its adaptations determine both applicability and the reference object.
@@ -303,7 +344,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     target: ReferenceTarget,
     expression: Extract<Expression, { kind: 'reference' }>,
     expected: FunctionType,
-    reflective: ClassType | undefined
+    reflective: ClassType | undefined,
+    selected?: (symbol: FunctionSymbol) => void
   ): Compiled {
     const { name, row } = expression;
     const fitted = this.fitReferenceParameters(target, expected);
@@ -316,6 +358,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const getter = this.compileLambda(scope, context, lambda, inferred, false, false, true);
     const { calledFunction: declaration, referenceArguments, ...callable } = getter;
     if (!declaration) return this.withReferenceIdentity(scope, context, target, callable);
+    selected?.(declaration);
     const coercesToUnit =
       isNonNullClass(fitted.returnType, this.core.unit) &&
       (declaration.isConstructor || !isNonNullClass(declaration.returnType, this.core.unit));
