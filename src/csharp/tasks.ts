@@ -28,6 +28,12 @@ export function taskObject(type: NamedType, state: TaskState): CsObject {
 }
 
 /** A wait that no task, queued work, or timer can ever end, which stops the run as a runtime error. */
+/**
+ * A wait nested above another that has ended, which .NET's blocked thread would leave, but which the single scheduler
+ * can leave only after the nested one ends.
+ */
+export class BuriedWaitError extends Error {}
+
 export class DeadlockError extends Error {
   constructor() {
     super('デッドロックが起きました。すべてのスレッドやタスクが待ったままで、どれも先に進めません。');
@@ -192,14 +198,10 @@ export class TaskScheduler {
   private readonly timers: Timer[] = [];
   private timerCount = 0;
   private taskCount = 0;
-  /** For each queued item or timer continuation running, nested in the blocking waits that run them, the frame count below it. */
-  private readonly runningBases: number[] = [];
+  /** The conditions of the blocking waits in progress, each nested in the ones before it. */
+  private readonly waits: (() => boolean)[] = [];
 
-  constructor(
-    private readonly spend: () => void,
-    /** How many frames the program's stack holds, where a running item's own frames begin. */
-    private readonly frameCount: () => number
-  ) {}
+  constructor(private readonly spend: () => void) {}
 
   /** A new task's state, numbered as .NET numbers tasks from 1. */
   newTask(): TaskState {
@@ -230,20 +232,29 @@ export class TaskScheduler {
     return performance.now() + this.now;
   }
 
-  /** Where the frames of the innermost queued item or timer continuation running begin, if one is running. */
-  get runningItemBase(): number | undefined {
-    return this.runningBases.at(-1);
+  /**
+   * Runs queued work and timers until `isDone` holds, as a thread blocked on a task waits for the others. A wait runs the
+   * others on its own stack, so when only timers or nothing remain while a wait it is nested in has ended, the order or
+   * the deadlock differs from .NET's, whose blocked thread would go on first (BuriedWaitError).
+   */
+  runUntil(isDone: () => boolean): void {
+    this.waits.push(isDone);
+    try {
+      this.runWaiting(isDone);
+    } finally {
+      this.waits.pop();
+    }
   }
 
-  /** Runs queued work and timers until `isDone` holds, as a thread blocked on a task waits for the others. */
-  runUntil(isDone: () => boolean): void {
+  private runWaiting(isDone: () => boolean): void {
     while (!isDone()) {
       this.spend();
       const next = this.ready.shift();
       if (next) {
-        this.running(next);
+        next();
         continue;
       }
+      if (this.waits.slice(0, -1).some((outer) => outer())) throw new BuriedWaitError();
       if (this.timers.length === 0) throw new DeadlockError();
       let earliest = 0;
       for (const [index, timer] of this.timers.entries()) {
@@ -252,7 +263,7 @@ export class TaskScheduler {
       }
       const [timer] = this.timers.splice(earliest, 1);
       this.now = Math.max(this.now, timer.due);
-      this.running(timer.run);
+      timer.run();
     }
   }
 
@@ -260,16 +271,7 @@ export class TaskScheduler {
   runReady(): void {
     for (let next = this.ready.shift(); next; next = this.ready.shift()) {
       this.spend();
-      this.running(next);
-    }
-  }
-
-  private running(run: () => void): void {
-    this.runningBases.push(this.frameCount());
-    try {
-      run();
-    } finally {
-      this.runningBases.pop();
+      next();
     }
   }
 }

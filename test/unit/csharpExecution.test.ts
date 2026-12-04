@@ -234,7 +234,8 @@ lost.Write("lost");
 });
 
 // One thread runs every task: Task.Run work waits until the running code awaits, timers fire by a virtual clock, and
-// WhenAll gathers exceptions in the order the tasks faulted. A wait that nothing can end is a deadlock, an error.
+// WhenAll gathers exceptions in the order the tasks faulted. A blocking wait runs the other work on its own stack, so
+// one nested in a wait that has ended is unavailable. A wait that nothing can end is a deadlock, an error.
 test('async methods and tasks run in a fixed order', () => {
   const program = String.raw`var slow = Work("slow", 30);
 var fast = Work("fast", 10);
@@ -268,6 +269,31 @@ static async IAsyncEnumerable<int> Count(int count)
     kind: 'executed',
     stdout: 'wait\n',
     uncaughtException: 'デッドロックが起きました。すべてのスレッドやタスクが待ったままで、どれも先に進めません。',
+  });
+  const blocking = String.raw`await Helper();
+var inner = Task.Run(() => { var x = Task.Run(() => 5).Result; Console.WriteLine($"inner {x}"); });
+inner.Wait();
+Console.WriteLine(Task.Delay(3).ContinueWith(_ => Task.Run(() => 7).Result).Result);
+
+static async Task Helper()
+{ await Task.Delay(10); Console.WriteLine($"helper {Compute().Result}"); }
+
+static async Task<int> Compute()
+{ await Task.Delay(5); return 3; }
+`;
+  expect(executeProgram('csharp', blocking)).toMatchObject({
+    kind: 'executed',
+    stdout: 'helper 3\ninner 5\n7\n',
+  });
+  const buried = 'var never = new TaskCompletionSource();\nTask.Run(() => never.Task.Wait()).Wait(100);\n';
+  expect(executeProgram('csharp', buried)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      {
+        message:
+          'タスクの中でのブロッキング待機（Wait、Result、GetResult、WaitAll、WaitAny）は、この採点環境では使えません。',
+      },
+    ],
   });
 });
 

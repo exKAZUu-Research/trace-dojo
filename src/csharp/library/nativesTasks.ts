@@ -5,6 +5,7 @@ import { CsThrow, type ExceptionState, type Runtime } from '../runtime';
 import {
   awaitedFailure,
   blockingFailures,
+  BuriedWaitError,
   cancellationTokenOf,
   isCancellationException,
   TASK_STATUS,
@@ -60,19 +61,18 @@ function waitFor(call: NativeCall, state: TaskState): void {
 }
 
 /**
- * Blocks until a condition holds, running the other work meanwhile, as a thread blocked on tasks waits for them. Only
- * Main's own flow may block, the methods it calls and its continuations after an await included: the single scheduler
- * would run other work nested on a queued task's blocked stack, where a wait can end in a deadlock .NET's thread pool
- * does not have, so blocking there is unavailable.
+ * Blocks until a condition holds, running the other work meanwhile, as a thread blocked on tasks waits for them. A wait
+ * nested in one that has ended, which .NET would resume first, is unavailable.
  */
 function block(call: NativeCall, isDone: () => boolean): void {
   if (isDone()) return;
-  const runtime = call.frame.runtime;
-  const base = runtime.scheduler.runningItemBase;
-  const entry = evaluatorOf(call).program.entry;
-  if (base !== undefined && !runtime.frames.slice(base).some((frame) => frame.method === entry))
-    unsupportedCall(call, 'タスクの中でのブロッキング待機（Wait、Result、GetResult、WaitAll、WaitAny）');
-  runtime.scheduler.runUntil(isDone);
+  try {
+    call.frame.runtime.scheduler.runUntil(isDone);
+  } catch (error) {
+    if (error instanceof BuriedWaitError)
+      unsupportedCall(call, 'タスクの中でのブロッキング待機（Wait、Result、GetResult、WaitAll、WaitAny）');
+    throw error;
+  }
 }
 
 /**
