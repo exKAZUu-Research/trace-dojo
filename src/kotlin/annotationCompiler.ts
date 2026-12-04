@@ -482,7 +482,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
             this.membersOf(type, name, 'function').length > 0 || this.membersOf(type, name, 'property').length > 0
         )
       ) {
-        const called = this.compileAnnotationExpression(scope, value, expected).calledFunction;
+        const called = this.compileAnnotationExpression(scope, value, expected, true).calledFunction;
         if (!called || !functions.includes(called)) return undefined;
       }
     }
@@ -694,7 +694,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   }
 
   /** Whether `X::class` names an opt-in marker of Kotlin's library that the prelude does not declare. */
-  private isLibraryMarkerReference(scope: Scope, value: Extract<Expression, { kind: 'reference' }>): boolean {
+  protected isLibraryMarkerReference(scope: Scope, value: Extract<Expression, { kind: 'reference' }>): boolean {
     const receiver = value.receiver;
     if (receiver?.kind !== 'expression') return false;
     const path = qualifiedPath(receiver.expression);
@@ -713,11 +713,11 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return libraryName !== undefined && isKnownLibraryAnnotation(libraryName);
   }
 
-  private compileAnnotationExpression(scope: Scope, value: Expression, expected?: KType): Compiled {
+  private compileAnnotationExpression(scope: Scope, value: Expression, expected?: KType, isProbe = false): Compiled {
     const savedFlow = this.flow;
     this.flow = new Flow();
     try {
-      const context = new FunctionContext(undefined, false, '<annotation>', this.file.isLibrary, undefined);
+      const context = new FunctionContext(undefined, false, '<annotation>', this.file.isLibrary, undefined, isProbe);
       context.forbidsReturn = true;
       context.isAnnotationValue = true;
       return this.compileExpression(new Scope(scope, context), context, value, expected);

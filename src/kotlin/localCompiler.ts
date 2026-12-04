@@ -917,6 +917,17 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       args: [{ variance, type }],
       nullable: false,
     });
+    if (context.isAnnotationValue && context.isProbe && this.isLibraryMarkerReference(scope, expression)) {
+      const annotation = this.findQualifiedClass(['kotlin', 'Annotation']) as ClassSymbol;
+      return {
+        type: typed(annotation.type, 'inv'),
+        repr: 'ref',
+        eval: () => {
+          throw new Error('An annotation type probe cannot be evaluated.');
+        },
+        isClassLiteral: true,
+      };
+    }
     if (!receiver) return this.error(row, '::class の前に、クラスか値を書いてください。');
     const qualifier = receiver.kind === 'expression' ? this.compileQualifier(scope, receiver.expression) : undefined;
     const simpleName =
