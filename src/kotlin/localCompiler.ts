@@ -81,10 +81,20 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     expression: Extract<Expression, { kind: 'reference' }>,
     expected: KType | undefined
   ): Compiled {
-    const { row, name } = expression;
-    if (name === 'class') return this.compileClassReference(scope, context, expression);
+    if (expression.name === 'class') return this.compileClassReference(scope, context, expression);
     const referenceScope = new Scope(scope, context);
-    const target = this.referenceTarget(referenceScope, context, expression);
+    const target = this.referenceTarget(referenceScope, context, expression, expected);
+    return this.compileReferenceTarget(referenceScope, context, target, expression, expected);
+  }
+
+  private compileReferenceTarget(
+    referenceScope: Scope,
+    context: FunctionContext,
+    target: ReferenceTarget,
+    expression: Extract<Expression, { kind: 'reference' }>,
+    expected: KType | undefined
+  ): Compiled {
+    const { row, name } = expression;
     const reflective = this.reflectiveFunctionSignature(expected);
     const expectedFunction = this.expectedFunctionType(expected, reflective !== undefined);
     const functions = this.referenceFunctions(referenceScope, target, name, row);
@@ -418,10 +428,11 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private referenceTarget(
     scope: Scope,
     context: FunctionContext,
-    expression: Extract<Expression, { kind: 'reference' }>
+    expression: Extract<Expression, { kind: 'reference' }>,
+    expected: KType | undefined
   ): ReferenceTarget {
     const { receiver, name } = expression;
-    if (!receiver) return this.freeReferenceTarget(scope, context, name, expression.row);
+    if (!receiver) return this.freeReferenceTarget(scope, context, expression, expected);
     if (receiver.kind === 'type') {
       const type = resolved(this.resolveType(scope, receiver.type, true));
       const inferArguments = receiver.type.kind === 'named' && receiver.type.parts.at(-1)?.args.length === 0;
@@ -440,7 +451,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     );
   }
 
-  private freeReferenceTarget(scope: Scope, context: FunctionContext, name: string, row: number): ReferenceTarget {
+  private freeReferenceTarget(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'reference' }>,
+    expected: KType | undefined
+  ): ReferenceTarget {
+    const { name, row } = expression;
     if (this.localFunctionLevels(scope, name).length > 0) return { kind: 'free' };
     const receivers = this.receiversOf(scope);
     const hasVisibleMember = (type: KType): boolean =>
@@ -449,25 +466,29 @@ export abstract class LocalCompiler extends AnnotationCompiler {
           ({ symbol }) => !symbol.extensionReceiver && !this.isHidden(symbol) && this.isVisible(scope, symbol, type)
         )
       );
+    const fits = (compiled: Compiled): boolean =>
+      !expected ||
+      !this.probeApplicability(context, (probe) => {
+        const probeScope = new Scope(scope, probe);
+        const target = this.boundTarget(probeScope, probe, compiled, row);
+        this.expectType(this.compileReferenceTarget(probeScope, probe, target, expression, expected), expected, row);
+      });
     for (const receiver of receivers) {
       const type = this.receiverTypeOf(receiver);
-      if (hasVisibleMember(type))
-        return this.boundTarget(
-          scope,
-          context,
-          {
-            type,
-            repr: reprOf(this.core, type),
-            eval: this.receiverAccess(context, receiver),
-            thisOf: receiver,
-          },
-          row
-        );
+      if (!hasVisibleMember(type)) continue;
+      const compiled = {
+        type,
+        repr: reprOf(this.core, type),
+        eval: this.receiverAccess(context, receiver),
+        thisOf: receiver,
+      };
+      if (fits(compiled)) return this.boundTarget(scope, context, compiled, row);
     }
     for (const receiver of receivers) {
       const companion = receiver.cls?.companion && this.singletonType(receiver.cls);
-      if (companion && hasVisibleMember(companion))
-        return this.boundTarget(scope, context, this.singletonValue(companion), row);
+      if (!companion || !hasVisibleMember(companion)) continue;
+      const compiled = this.singletonValue(companion);
+      if (fits(compiled)) return this.boundTarget(scope, context, compiled, row);
     }
     return { kind: 'free' };
   }
