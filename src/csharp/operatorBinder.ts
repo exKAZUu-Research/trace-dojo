@@ -368,7 +368,14 @@ export abstract class OperatorBinder extends ConversionBinder {
     const bound: { expression: BoundExpression; types: Type[] }[] = [];
     for (const choice of combinations(options)) {
       const expression = this.withoutErrors(() => bind(choice));
-      if (expression) bound.push({ expression, types: parameterTypesOf(expression, choice) });
+      if (!expression) continue;
+      const types = parameterTypesOf(expression, choice);
+      // Two conversions reaching the same operator are one candidate, through the conversion to its parameter type
+      // itself, as the most specific user-defined conversion is (C# spec §10.5.5).
+      const same = bound.findIndex((other) => other.types.every((type, index) => sameType(type, types[index])));
+      if (same === -1) bound.push({ expression, types });
+      else if (choice.every((operand, index) => sameType(operand.type, types[index])))
+        bound[same] = { expression, types };
     }
     const originals = operands.map((operand) => operand.type);
     const best = bound.find((candidate) =>
