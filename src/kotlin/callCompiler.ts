@@ -52,7 +52,6 @@ import {
   checkVariableBounds,
   commonGenericHint,
   commonSupertype,
-  constrainThroughBounds,
   determinedType,
   fillOpenTypeArguments,
   fixVariable,
@@ -2354,8 +2353,26 @@ export abstract class CallCompiler extends CompilerCore {
       const refersTo = (candidate: InferenceVariable): boolean => candidate === variable;
       const isInput = inputs.some((input) => mentionsVariable(input, refersTo));
       if (isInput || (result && mentionsVariable(result, refersTo)))
-        constrainThroughBounds(variable, variables, substitution);
+        this.constrainThroughBounds(variable, variables, substitution);
       if (isInput) fixVariable(variable);
+    }
+  }
+
+  /**
+   * Fixes the variables whose bounds mention `target` and checks those bounds, which gives `target` its lower bounds, as
+   * `C : Iterable<T>` of `onEach` gives `T` the element type of the receiver before the lambda's body is compiled.
+   */
+  private constrainThroughBounds(
+    target: InferenceVariable,
+    variables: InferenceVariable[],
+    substitution: Substitution
+  ): void {
+    for (const other of variables) {
+      if (other === target || other.fixed) continue;
+      const bounds = other.param.bounds.map((bound) => substitute(this.typeInSource(bound), substitution));
+      if (!bounds.some((bound) => mentionsVariable(bound, (candidate) => candidate === target))) continue;
+      const fixed = fixVariable(other);
+      if (fixed) for (const bound of bounds) isSubtype(fixed, bound);
     }
   }
 

@@ -9,14 +9,12 @@ import {
   isNothing,
   isNullable,
   type KType,
-  mentionsVariable,
   nonNull,
   NOTHING,
   nullable,
   physicalType,
   resolved,
   substitute,
-  type Substitution,
   type TypeArgument,
   withNullability,
 } from './types';
@@ -617,24 +615,6 @@ export function fixVariable(variable: InferenceVariable): KType | undefined {
   }
   if (fixed) variable.fixed = fixed;
   return fixed;
-}
-
-/**
- * Fixes the variables whose bounds mention `target` and checks those bounds, which gives `target` its lower bounds, as
- * `C : Iterable<T>` of `onEach` gives `T` the element type of the receiver before the lambda's body is compiled.
- */
-export function constrainThroughBounds(
-  target: InferenceVariable,
-  variables: InferenceVariable[],
-  substitution: Substitution
-): void {
-  for (const other of variables) {
-    if (other === target || other.fixed) continue;
-    const bounds = other.param.bounds.map((bound) => substitute(bound, substitution));
-    if (!bounds.some((bound) => mentionsVariable(bound, (candidate) => candidate === target))) continue;
-    const fixed = fixVariable(other);
-    if (fixed) for (const bound of bounds) isSubtype(fixed, bound);
-  }
 }
 
 /** The type that all lower bounds of an open variable agree on, which an integer literal passed for it may take. */
