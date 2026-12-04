@@ -88,19 +88,22 @@ function dateOrder(date: RegExpExecArray, culture: Culture): string {
 
 /**
  * Whether a string that `DateTime.Parse` did not read is a date in a form that .NET reads but this parser does not:
- * a month or day name or an AM/PM designator of the culture or the invariant culture, a month and day without a year, a
- * year and month without a day, a year alone with `年`, a date separated by spaces, a time alone, or a numeric date whose
- * four-digit year is not where the culture's order puts it.
+ * a month or day name or an AM/PM designator of the culture or the invariant culture, a numeric date whose four-digit
+ * year is not where the culture's order puts it, or another text of numbers and date or time marks, such as a month
+ * and day, a year and month, or a time alone. Forms whose numbers .NET checks, such as `2024/13` and `25:00`, are left
+ * unread when a number is out of range, as .NET leaves them.
  */
 export function isUnreadDateForm(text: string, culture: Culture): boolean {
   const trimmed = text.trim();
-  if (/^\d{1,2}\s*[/.-]\s*\d{1,2}$/.test(trimmed) || isPartialDate(trimmed) || isTimeAlone(trimmed)) return true;
+  const checked = checkedPartialDate(trimmed) ?? checkedTime(trimmed);
+  if (checked !== undefined) return checked;
   const date = numericDate(text, culture);
   if (date) {
     const order = dateOrder(date, culture);
     const yearAt = [1, 2, 3].find((group) => date[group].length === 4);
     return yearAt !== undefined && order[yearAt - 1] !== 'y';
   }
+  if (isNumbersAndMarks(trimmed)) return true;
   const lower = text.toLowerCase();
   return [culture, INVARIANT]
     .flatMap((each) => [
@@ -115,17 +118,16 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
 }
 
 /**
- * Whether a text is a year and a month (in either order, or with `年` and `月`), a year with `年`, or a year, month,
- * and day separated by spaces, each in range, as .NET reads it.
+ * Whether .NET reads a year and a month (in either order, or with `年` and `月`) or a year, month, and day separated
+ * by spaces, which it does only with each number in range; undefined for a text of another form.
  */
-function isPartialDate(text: string): boolean {
-  const yearFirst = /^(\d{4})\s*(?:[/.-]|\s|年)\s*(\d{1,2})月?$/.exec(text);
+function checkedPartialDate(text: string): boolean | undefined {
+  const yearFirst = /^(\d{4})\s*[/.\s-]\s*(\d{1,2})$/.exec(text) ?? /^(\d{4})\s*年\s*(\d{1,2})\s*月$/.exec(text);
   if (yearFirst) return isMonth(Number(yearFirst[2]));
-  const monthFirst = /^(\d{1,2})\s*(?:[/.-]|\s)\s*\d{4}$/.exec(text);
+  const monthFirst = /^(\d{1,2})\s*[/.\s-]\s*\d{4}$/.exec(text);
   if (monthFirst) return isMonth(Number(monthFirst[1]));
-  if (/^\d{4}年$/.test(text)) return true;
   const spaced = /^(\d{4})\s+(\d{1,2})\s+(\d{1,2})$/.exec(text);
-  if (!spaced) return false;
+  if (!spaced) return undefined;
   const [year, month, day] = spaced.slice(1).map(Number);
   return isMonth(month) && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
@@ -134,17 +136,26 @@ function isMonth(month: number): boolean {
   return month >= 1 && month <= 12;
 }
 
-/** Whether a text is a time of day alone, in range, which .NET reads as that time today. */
-function isTimeAlone(text: string): boolean {
+/**
+ * Whether .NET reads a time of day alone written with colons or with `時`, `分`, and `秒`, which it does only with each
+ * number in range; undefined for a text of another form.
+ */
+function checkedTime(text: string): boolean | undefined {
   const time =
-    /^(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.\d+)?)?$/.exec(text) ??
-    /^(\d{1,2})時(?:(\d{1,2})分(?:(\d{1,2})秒)?)?$/.exec(text);
-  if (!time) return false;
-  const [hour, minute = 0, second = 0] = time
+    /^(\d{1,2})\s*:\s*(\d{1,2})(?:\s*:\s*(\d{1,2})(?:\.\d+)?)?$/.exec(text) ??
+    /^(\d{1,2})\s*時\s*(\d{1,2})\s*分(?:\s*(\d{1,2})\s*秒)?$/.exec(text);
+  if (!time) return undefined;
+  const [hour, minute, second = 0] = time
     .slice(1)
     .filter((part) => part !== undefined)
     .map(Number);
   return hour < 24 && minute < 60 && second < 60;
+}
+
+/** Whether a text is numbers with date or time marks between them, other than a single number, which .NET rejects. */
+function isNumbersAndMarks(text: string): boolean {
+  if (!/^[\d\s/.:年月日時分秒-]+$/.test(text) || !/\d/.test(text)) return false;
+  return /[年月日時分秒]/.test(text) || (text.match(/\d+/g) ?? []).length >= 2;
 }
 
 /** Whether a text has a name, as a whole word when the name is written in Latin letters. */
