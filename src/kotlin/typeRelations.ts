@@ -1,5 +1,6 @@
 import { type ClassSymbol, TypeParameterSymbol } from './symbols';
 import {
+  childTypes,
   type ClassType,
   classType,
   type FunctionType,
@@ -79,10 +80,15 @@ function substitutionWithCaptures(type: ClassType, capture: boolean): Map<TypePa
   const substitution = type.outer
     ? substitutionWithCaptures(type.outer, capture)
     : new Map<TypeParameterSymbol, KType>();
+  const stars = new Map<TypeParameterSymbol, KType>();
   const pending: { param: TypeParameterSymbol; capture: TypeParameterSymbol }[] = [];
   for (const [index, param] of type.cls.typeParameters.entries()) {
     const argument = type.args[index];
     if (!argument) continue;
+    if (!capture && argument.variance === 'star') {
+      stars.set(param, upperBoundOf(param));
+      continue;
+    }
     const value =
       capture && argument.variance !== 'inv' && argument.variance !== param.variance
         ? capturedArgument(type, param, argument, pending)
@@ -91,11 +97,28 @@ function substitutionWithCaptures(type: ClassType, capture: boolean): Map<TypePa
           : argument.type;
     substitution.set(param, value);
   }
+  for (const param of stars.keys()) resolveStarBound({ kind: 'param', param, nullable: false }, stars, substitution);
   for (const { param, capture: variable } of pending) {
     const bounds = param.bounds.length > 0 ? param.bounds : [anyType(true)];
     variable.bounds = bounds.map((bound) => substitute(bound, substitution));
   }
   return substitution;
+}
+
+function resolveStarBound(
+  type: KType,
+  stars: Map<TypeParameterSymbol, KType>,
+  substitution: Map<TypeParameterSymbol, KType>
+): void {
+  if (type.kind !== 'param') {
+    for (const part of childTypes(type)) resolveStarBound(part, stars, substitution);
+    return;
+  }
+  const bound = stars.get(type.param);
+  if (!bound) return;
+  stars.delete(type.param);
+  resolveStarBound(bound, stars, substitution);
+  substitution.set(type.param, substitute(bound, substitution));
 }
 
 function capturedArgument(
