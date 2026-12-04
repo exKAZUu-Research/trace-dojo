@@ -1126,11 +1126,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       undefined
     );
     Object.defineProperty(functionContext, 'returnTarget', { value: functionContext });
-    functionContext.label = label ?? (decl.name || undefined);
+    const receiverLabel = label ?? (decl.name || undefined);
+    functionContext.label = receiverLabel ?? expression.implicitReturnLabel;
     const functionScope = new Scope(scope, functionContext);
     const receiverType = decl.receiver ? this.resolveType(functionScope, decl.receiver) : undefined;
     if (receiverType)
-      functionScope.receiver = new ReceiverSymbol(receiverType, functionContext, undefined, functionContext.label);
+      functionScope.receiver = new ReceiverSymbol(receiverType, functionContext, undefined, receiverLabel);
     let expectedParams = expected?.params;
     if (expected && receiverType && !expected.receiver) expectedParams = expected.params.slice(1);
     if (expected?.receiver && !receiverType) expectedParams = [expected.receiver, ...expected.params];

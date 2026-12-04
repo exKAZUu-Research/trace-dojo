@@ -412,6 +412,7 @@ type ExpressionKind =
 export interface AnonymousFunctionExpression {
   kind: 'anonymousFunction';
   label?: string;
+  implicitReturnLabel?: string;
   row: number;
   endRow: number;
   decl: FunctionDecl;
