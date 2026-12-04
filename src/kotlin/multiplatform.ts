@@ -111,7 +111,9 @@ function matchClass(
     !matchesModality(declaration.modifiers, type.cls, declaration.classKind === 'interface') ||
     (declaration.isFunInterface && !type.cls.isFunInterface) ||
     !parameters ||
-    !matchTypeParameters(declaration.typeParameters, parameters, scope, resolver)
+    !matchTypeParameters(declaration.typeParameters, parameters, scope, resolver, new Map(), false) ||
+    ((declaration.primaryConstructor || declaration.members.some((member) => member.kind === 'constructor')) &&
+      declaration.typeParameters.some((parameter, index) => parameter.name !== type.cls.typeParameters[index]?.name))
   )
     noActual(declaration);
   scope.staticClass = type.cls;
@@ -429,14 +431,15 @@ function matchTypeParameters(
   actual: TypeParameterSymbol[],
   scope: Scope,
   resolver: ContractResolver,
-  substitution: Substitution = new Map()
+  substitution: Substitution,
+  matchNames = true
 ): boolean {
   if (expected.length !== actual.length) return false;
   for (const [index, parameter] of expected.entries()) scope.typeParameters.set(parameter.name, actual[index]);
   return expected.every((parameter, index) => {
     const found = actual[index];
     return (
-      parameter.name === found.name &&
+      (!matchNames || parameter.name === found.name) &&
       (parameter.variance ?? 'inv') === found.variance &&
       parameter.isReified === found.isReified &&
       parameter.bounds.length === found.bounds.length &&
