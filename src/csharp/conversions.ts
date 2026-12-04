@@ -214,8 +214,9 @@ export class Conversions {
   /** Whether a value of type `from` is also of type `to` without changing its representation. */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   isReferenceConvertible(from: Type, to: Type): boolean {
-    if (sameType(from, to)) return true;
-    if (to.kind === 'named' && to.symbol === this.types.object.symbol) return true;
+    if (sameUpToDynamic(from, to)) return true;
+    // dynamic is object for conversions (C# spec §10.2.2).
+    if ((to.kind === 'named' && to.symbol === this.types.object.symbol) || isDynamicType(to)) return true;
     if (from.kind === 'array') {
       if (to.kind === 'array') {
         return (
