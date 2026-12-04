@@ -1,21 +1,21 @@
 import type { FileHandle } from '../../interpreter/programIo';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { type CsArray, type CsObject, type Value } from '../values';
-import { checkLock, holdLock } from './fileLocks';
+import { holdLock } from './fileLocks';
 import { FileWriter, throwException, withFiles } from './nativesIo';
-import { fullPathOf, pathArgument } from './nativesPath';
+import { pathArgument } from './nativesPath';
 import { viewOf } from './nativesSpan';
 import { fail, libraryType, newArray, unsupportedCall } from './support';
 
 /**
- * The file streams under StreamWriter and the byte operations of File: a file holds text, which they read and write as
- * its UTF-8 bytes. Bytes that do not decode as UTF-8 have no text to store, so writing them is rejected as unusable,
- * as the grader compares the files a program leaves as text.
+ * The file under a StreamWriter on a path, the console's streams' members, and the byte operations of File: a file
+ * holds text, which they write as its UTF-8 bytes. Bytes that do not decode as UTF-8 have no text to store, so writing
+ * them is rejected as unusable, as the grader compares the files a program leaves as text.
  */
 
 const SEEK_ORIGIN = { Begin: 0, Current: 1, End: 2 } as const;
 
-/** The bytes a FileStream holds before it writes them, as .NET's buffer does. */
+/** The bytes the FileStream under a StreamWriter holds before it writes them, as .NET's buffer does. */
 const BUFFER_SIZE = 4096;
 
 const INVALID_BYTES = 'UTF-8 として正しくないバイト列のファイルへの書き込み';
@@ -43,7 +43,7 @@ function incompleteTailLength(bytes: Uint8Array): number {
   return 0;
 }
 
-/** What the Stream members read and write: a FileStream's file, or the console's input or output. */
+/** What the Stream members read and write: the console's input or output. */
 export interface StreamState {
   readonly name: string;
   readonly canRead: boolean;
@@ -60,10 +60,9 @@ export interface StreamState {
   close(call: NativeCall): void;
 }
 
-/** An open FileStream, which reads and writes its file's bytes at its position. */
-class FileStreamState implements StreamState {
-  readonly canSeek = true;
-  position = 0;
+/** The file a StreamWriter on a path writes, as the FileStream under .NET's does: in order, through its buffer. */
+class FileSink {
+  position: number;
   isClosed = false;
   /** The bytes written but not yet stored, from a position of the file, which the stream's buffer holds. */
   private pending: { at: number; bytes: number[] } | undefined;
@@ -72,40 +71,13 @@ class FileStreamState implements StreamState {
    * write completes it; .NET's buffer has written them, so they take none of its room.
    */
   private tail: { at: number; bytes: number[] } | undefined;
-  /** The file's text and its bytes when last encoded, which reads reuse while the text stays the same. */
-  private encoded: { text: string; bytes: Uint8Array } | undefined;
 
   constructor(
-    readonly name: string,
     private readonly handle: FileHandle,
-    readonly canRead: boolean,
-    readonly canWrite: boolean,
-    /** Where a stream opened to append starts, before which it cannot seek. */
-    private readonly appendStart: number | undefined,
+    append: boolean,
     private readonly release: () => void
   ) {
-    if (appendStart !== undefined) this.position = appendStart;
-  }
-
-  storedBytes(): Uint8Array {
-    const text = this.handle.content;
-    if (this.encoded?.text !== text) this.encoded = { text, bytes: encoder.encode(text) };
-    return this.encoded.bytes;
-  }
-
-  /** The length, counting the bytes written but not yet stored, as .NET's buffered stream does. */
-  get length(): number {
-    const ends = [this.tail, this.pending].map((part) => (part ? part.at + part.bytes.length : 0));
-    return Math.max(this.storedBytes().length, ...ends);
-  }
-
-  read(call: NativeCall, count: number): Uint8Array {
-    this.flush(call, false);
-    const bytes = this.storedBytes();
-    if (this.position >= bytes.length) return new Uint8Array(0);
-    const read = bytes.subarray(this.position, Math.min(bytes.length, this.position + count));
-    this.position += read.length;
-    return read;
+    this.position = append ? encoder.encode(handle.content).length : 0;
   }
 
   /**
@@ -131,13 +103,6 @@ class FileStreamState implements StreamState {
     if (rest.length >= BUFFER_SIZE) this.flush(call, false);
   }
 
-  /** Writes a byte, which .NET's buffered stream adds after writing its buffer once it holds all but one byte. */
-  writeByte(call: NativeCall, byte: number): void {
-    if (this.bufferAtPosition(call).length >= BUFFER_SIZE - 1) this.flush(call, false);
-    this.bufferAtPosition(call).push(byte);
-    this.position++;
-  }
-
   /** The bytes held to write at the position, after writing those held for elsewhere. */
   private bufferAtPosition(call: NativeCall): number[] {
     const { pending } = this;
@@ -158,7 +123,7 @@ class FileStreamState implements StreamState {
     this.pending = undefined;
     const last = parts.at(-1);
     if (!last || (last === this.tail && !isClosing)) return;
-    const stored = this.storedBytes();
+    const stored = encoder.encode(this.handle.content);
     const end = Math.max(stored.length, ...parts.map((part) => part.at + part.bytes.length));
     const bytes = new Uint8Array(end);
     bytes.set(stored);
@@ -172,22 +137,6 @@ class FileStreamState implements StreamState {
     this.tail = kept > 0 ? { at: end - kept, bytes: [...bytes.subarray(end - kept)] } : undefined;
   }
 
-  seek(call: NativeCall, offset: number, origin: number): number {
-    this.flush(call, false);
-    const base = origin === SEEK_ORIGIN.Begin ? 0 : origin === SEEK_ORIGIN.Current ? this.position : this.length;
-    const target = base + offset;
-    // Unix's lseek refuses a negative position, which .NET reports with the file's path.
-    if (target < 0) throwException(call, 'System.IO.IOException', `Invalid argument : '${this.name}'`);
-    if (this.appendStart !== undefined && target < this.appendStart)
-      throwException(
-        call,
-        'System.IO.IOException',
-        'Unable seek backward to overwrite data that previously existed in a file opened in Append mode.'
-      );
-    this.position = target;
-    return target;
-  }
-
   close(call: NativeCall): void {
     if (this.isClosed) return;
     this.flush(call, true);
@@ -195,8 +144,6 @@ class FileStreamState implements StreamState {
     this.release();
   }
 }
-
-// ---- Opening ----
 
 // ---- Stream members ----
 
@@ -306,51 +253,31 @@ defineNatives({
   },
   'System.IO.Stream.Close': closing,
   'System.IO.Stream.Dispose': closing,
-  'System.IO.FileStream.get_Name': (_call, receiver) => ((receiver as CsObject).native as FileStreamState).name,
 });
 
-// ---- Readers and writers on streams ----
+// ---- Writers on files ----
 
 /**
- * A StreamWriter on a file it opens by its path, through a FileStream as .NET's does, sharing the file with readers
- * and writers that share it too, and starting with a byte order mark when `encoding` is given (the library's one
- * Encoding, UTF-8) and the file is empty.
+ * A StreamWriter on a file it opens by its path, sharing the file with the other readers and writers, and starting with
+ * a byte order mark when `encoding` is given (the library's one Encoding, UTF-8) and the file is empty.
  */
 export function openFileWriter(call: NativeCall, path: string, append: boolean, encoding?: Value): FileWriter {
-  checkLock(call, path, 'shared');
   const files = call.frame.runtime.io.files;
   const handle = withFiles(call, () => files.open(path, { create: 'always', truncate: !append, append }));
-  const appendStart = append ? encoder.encode(handle.content).length : undefined;
-  const state = new FileStreamState(
-    fullPathOf(path),
-    handle,
-    false,
-    true,
-    appendStart,
-    holdLock(handle.file, 'shared')
+  const sink = new FileSink(handle, append, holdLock(handle.file));
+  const writer = new FileWriter(
+    {
+      write: (text: string, writeCall: NativeCall) => {
+        sink.write(writeCall, [...encoder.encode(text)]);
+      },
+      flush: (flushCall: NativeCall) => {
+        sink.flush(flushCall, false);
+      },
+    },
+    encoding !== undefined && sink.position === 0
   );
-  return writerOn(state, encoding);
-}
-
-/** A StreamWriter on a stream, which closes the stream when it is closed. */
-function writerOn(state: StreamState, encoding: Value): FileWriter {
-  // The stream may be closed under the writer, which .NET's then fails to write to as the stream's own members do.
-  const open = (sinkCall: NativeCall): StreamState => {
-    if (state.isClosed) throwException(sinkCall, 'System.ObjectDisposedException', CLOSED_STREAM);
-    return state;
-  };
-  const sink = {
-    write: (text: string, writeCall: NativeCall) => {
-      open(writeCall).write(writeCall, [...encoder.encode(text)]);
-    },
-    flush: (flushCall: NativeCall) => {
-      open(flushCall).flush(flushCall, false);
-    },
-  };
-  // .NET's StreamWriter writes the byte order mark at a seekable stream's start, and always to another stream.
-  const writer = new FileWriter(sink, encoding !== undefined && (!state.canSeek || state.position === 0));
   writer.onClose = (closeCall) => {
-    state.close(closeCall);
+    sink.close(closeCall);
   };
   return writer;
 }
@@ -367,7 +294,6 @@ function writeBytes(call: NativeCall, path: Value, bytes: Value, append: boolean
   const array = bytesArgument(bytes);
   const text = decodeUtf8(Uint8Array.from(array.values as number[]));
   if (text === undefined) unsupportedCall(call, INVALID_BYTES);
-  checkLock(call, target, 'shared');
   const files = call.frame.runtime.io.files;
   withFiles(call, () => files.open(target, { create: 'always', truncate: !append, append }).write(text));
 }
@@ -375,7 +301,6 @@ function writeBytes(call: NativeCall, path: Value, bytes: Value, append: boolean
 defineNatives({
   'System.IO.File.ReadAllBytes': (call, _receiver, [path]) => {
     const target = pathArgument(path as Value);
-    checkLock(call, target, 'shared');
     const files = call.frame.runtime.io.files;
     const bytes = encoder.encode(withFiles(call, () => files.readFile(target)));
     return newArray(call, libraryType(call, 'System.Byte'), [...bytes]);

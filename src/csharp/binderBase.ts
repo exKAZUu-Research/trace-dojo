@@ -951,6 +951,12 @@ export class BinderBase {
   /** The constructed types whose type arguments the compiler checks against their constraints once they are known. */
   readonly constraintChecks: { symbol: TypeSymbol; args: Type[]; row: number }[] = [];
 
+  /**
+   * Whether the types constructed now stand for unbound generic types in `nameof` (`nameof(Box<>)`), whose type
+   * arguments Roslyn does not check against the constraints.
+   */
+  isConstructingUnbound = false;
+
   /** Constructs a generic type with its arguments, checking their number. */
   construct(position: Position, symbol: TypeSymbol, args: Type[]): Type {
     const expected = symbol.allTypeParameters.length;
@@ -962,6 +968,7 @@ export class BinderBase {
       );
       return ERROR_TYPE;
     }
+    if (this.isConstructingUnbound) return namedType(symbol, args);
     if (
       symbol.special === 'nullable' &&
       args[0].kind === 'named' &&

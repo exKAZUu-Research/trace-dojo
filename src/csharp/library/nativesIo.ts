@@ -5,7 +5,7 @@ import { CsThrow, type ExceptionState, type NativeState } from '../runtime';
 import type { MethodSymbol } from '../types';
 import { CsObject, isString, type Value } from '../values';
 import { type ConsoleRedirection, forwardTo, redirectionOf } from './consoleRedirection';
-import { checkLock, holdLock } from './fileLocks';
+import { checkUnheld, holdLock } from './fileLocks';
 import { iterate } from './iteration';
 import { listAsyncEnumerable } from './nativesAsyncStreams';
 import { charBufferRange, writeText } from './nativesCore';
@@ -16,7 +16,7 @@ import { openFileWriter } from './nativesStreams';
 import { appendToBuilder, builderText, newStringBuilder } from './nativesString';
 import { callImplementation, evaluatorOf, fail, failNull, libraryType, newArray, unsupportedCall } from './support';
 
-/** Where a TextWriter's text goes: the console, a file, a stream, or a string. */
+/** Where a TextWriter's text goes: the console, a file, or a string. */
 interface WriterState {
   /** The writer's type name, which an ObjectDisposedException names. */
   readonly name: string;
@@ -27,7 +27,7 @@ interface WriterState {
   onClose?: (call: NativeCall) => void;
 }
 
-/** What a TextReader reads: standard input, a file, a stream, or a string. */
+/** What a TextReader reads: standard input, a file, or a string. */
 export interface ReaderState {
   readonly name: string;
   readonly reader: TextReader;
@@ -35,7 +35,7 @@ export interface ReaderState {
   onClose?: (call: NativeCall) => void;
 }
 
-/** Where a StreamWriter's encoded text goes: a file's text, or the bytes of a stream. */
+/** Where a StreamWriter's encoded text goes: its file's text. */
 export interface TextSink {
   write(text: string, call: NativeCall): void;
   flush?(call: NativeCall): void;
@@ -102,7 +102,7 @@ export class FileWriter implements WriterState {
   /** The byte order mark yet to write, which goes out with the first flush, even of no text, as .NET writes it. */
   private preamble: string;
 
-  /** @param preamble Whether the text starts with a byte order mark, as Encoding.UTF8 writes one at a stream's start. */
+  /** @param preamble Whether the text starts with a byte order mark, as Encoding.UTF8 writes one at an empty file's start. */
   constructor(
     private readonly sink: TextSink,
     preamble: boolean
@@ -286,7 +286,6 @@ export function newWriter(call: NativeCall, typeName: string, state: WriterState
 /** A StreamReader on a file it opens by its path, which skips a byte order mark at the file's start. */
 export function openFileReader(call: NativeCall, path: string): ReaderState {
   const io = call.frame.runtime.io;
-  checkLock(call, path, 'shared');
   const reader = withFiles(call, () => io.openReader(path));
   if (reader.position === 0 && reader.text.startsWith(BYTE_ORDER_MARK)) reader.position = 1;
   const file = io.files.fileOf(path);
@@ -294,7 +293,7 @@ export function openFileReader(call: NativeCall, path: string): ReaderState {
     name: 'StreamReader',
     reader,
     isClosed: false,
-    onClose: file && holdLock(file, 'shared'),
+    onClose: file && holdLock(file),
   };
 }
 
@@ -468,7 +467,6 @@ defineNatives({
 /** Writes a text to a file, after a byte order mark when `encoding` is given and the file is empty. */
 function writeFile(call: NativeCall, path: string, text: string, append: boolean, encoding?: Value): void {
   const files = call.frame.runtime.io.files;
-  checkLock(call, path, 'shared');
   const handle = withFiles(call, () => files.open(path, { create: 'always', truncate: !append, append }));
   handle.write(encoding !== undefined && handle.content === '' ? `${BYTE_ORDER_MARK}${text}` : text);
 }
@@ -499,7 +497,6 @@ function readFile(call: NativeCall, path: Value, args: readonly unknown[] = []):
   const files = call.frame.runtime.io.files;
   const target = pathArgument(path);
   encodingArgument(call, args, 1);
-  checkLock(call, target, 'shared');
   const text = withFiles(call, () => files.readFile(target));
   return text.startsWith(BYTE_ORDER_MARK) ? text.slice(1) : text;
 }
@@ -519,7 +516,6 @@ export function copyFile(call: NativeCall, from: Value, to: Value, overwrite: bo
   const files = call.frame.runtime.io.files;
   const source = pathArgument(from, 'sourceFileName');
   const target = pathArgument(to, 'destFileName');
-  checkLock(call, source, 'shared');
   const text = withFiles(call, () => files.readFile(source));
   const existing = files.kindOf(target);
   if (existing === 'directory')
@@ -530,7 +526,7 @@ export function copyFile(call: NativeCall, from: Value, to: Value, overwrite: bo
     );
   if (existing === 'file' && !overwrite) failFileSystem(call, new FileSystemError('EEXIST', target));
   if (resolvePath(source) === resolvePath(target)) unsupportedCall(call, 'ファイル自身への File.Copy');
-  checkLock(call, target, 'exclusive');
+  checkUnheld(call, target);
   writeFile(call, target, text, false);
 }
 

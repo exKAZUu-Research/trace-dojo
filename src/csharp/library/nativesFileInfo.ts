@@ -220,8 +220,8 @@ function createSubdirectory(call: NativeCall, receiver: Value, path: Value): CsO
   const trimmedCreated = trimEnd(created);
   const trimmedCurrent = trimEnd(fullPath);
   const isInside =
-    trimmedCreated.startsWith(trimmedCurrent) &&
-    (trimmedCreated.length === trimmedCurrent.length || created[trimmedCurrent.length] === '/');
+    trimmedCreated === trimmedCurrent ||
+    trimmedCreated.startsWith(trimmedCurrent.endsWith('/') ? trimmedCurrent : `${trimmedCurrent}/`);
   if (!isInside)
     fail(
       'System.ArgumentException',

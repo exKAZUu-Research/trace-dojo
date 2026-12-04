@@ -24,8 +24,8 @@ export function redirectionOf(call: NativeCall): ConsoleRedirection {
 
 /**
  * Calls the member of a redirected TextWriter or TextReader that a Console method stands for, the one of the same
- * name and parameters, as .NET's Console forwards `WriteLine(x)` to `Out.WriteLine(x)`, so a program's own writer
- * receives the call.
+ * name and parameters, as .NET's Console forwards `WriteLine(x)` to `Out.WriteLine(x)`, so the writer formats the
+ * value as its own overload does.
  */
 export function forwardTo(
   call: NativeCall,

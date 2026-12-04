@@ -120,12 +120,25 @@ defineNativesKeepingStrings({
 
 /** `Object.ToString()`, which returns the type's name that .NET makes once, unless a library type says otherwise. */
 function objectString(call: NativeCall, receiver: Value): string | CsString {
+  rejectIteratorName(call, receiver);
   const text = defaultToString(evaluatorOf(call), receiver);
   const type = call.frame.runtime.runtimeTypeOf(receiver);
   const linqName = receiver instanceof CsObject ? linqDisplayName(receiver.native) : undefined;
   const typeName = linqName ?? (type && !(receiver instanceof CsBox) ? runtimeTypeName(type) : undefined);
   return text === typeName ? typeString(call, 'ToString', text) : freshString(text);
 }
+
+/**
+ * Rejects naming a program's iterator, whose type .NET names by the compiler's member ordinals (`Program+<G>d__3`),
+ * which this grader does not reproduce.
+ */
+function rejectIteratorName(call: NativeCall, receiver: Value): void {
+  const type = call.frame.runtime.runtimeTypeOf(receiver);
+  if (type?.kind === 'named' && ITERATOR_CLASSES.has(type.symbol.fullName))
+    unsupportedCall(call, '反復子メソッドが返すオブジェクトの ToString と GetType');
+}
+
+const ITERATOR_CLASSES = new Set(['System.Linq.Internal.YieldIterator`1', 'System.Linq.Internal.YieldAsyncIterator`1']);
 
 /** A name of a type that `Type`'s properties return, which .NET makes once for each type and property. */
 function typeString(call: NativeCall, property: string, text: string): CsString {
@@ -144,6 +157,7 @@ defineNatives({
     return primitiveHash(receiver) ?? identityHash(call.frame.runtime, receiver);
   },
   'System.Object.GetType': (call, receiver) => {
+    rejectIteratorName(call, receiver);
     const linqName = receiver instanceof CsObject ? linqDisplayName(receiver.native) : undefined;
     return typeObject(
       call,

@@ -2,13 +2,14 @@ import type { Expression, TypeNode } from './ast';
 
 /**
  * The argument of `nameof` with each unbound generic name, as `List<>` (C# 14), given `object` type arguments, whose
- * members are the same as the generic type's for the name to bind to.
+ * members are the same as the generic type's for the name to bind to; the argument itself when it has none.
  */
 export function withBoundTypeArguments(expression: Expression): Expression {
-  if (expression.kind === 'name') return { ...expression, ...objectTypeArguments(expression) };
-  if (expression.kind === 'memberAccess')
-    return { ...expression, target: withBoundTypeArguments(expression.target), ...objectTypeArguments(expression) };
-  return expression;
+  if (expression.kind !== 'name' && expression.kind !== 'memberAccess') return expression;
+  const target = expression.kind === 'memberAccess' ? withBoundTypeArguments(expression.target) : undefined;
+  if (expression.unboundArity === undefined && (expression.kind === 'name' || target === expression.target))
+    return expression;
+  return { ...expression, ...(target && { target }), ...objectTypeArguments(expression) };
 }
 
 function objectTypeArguments(node: Expression & { unboundArity?: number }): {

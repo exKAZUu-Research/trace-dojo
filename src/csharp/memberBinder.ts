@@ -1563,11 +1563,14 @@ export abstract class MemberBinder extends CallBinder {
       this.error(arg, 'CS8081', '式に名前がありません。');
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
+    const bound = withBoundTypeArguments(value);
     this.isBindingName = true;
+    this.isConstructingUnbound = bound !== value;
     try {
-      this.bindExpression(withBoundTypeArguments(value), context);
+      this.bindExpression(bound, context);
     } finally {
       this.isBindingName = false;
+      this.isConstructingUnbound = false;
     }
     return this.constant(name, this.stringType, node.row);
   }
