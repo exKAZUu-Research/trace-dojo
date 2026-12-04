@@ -966,11 +966,13 @@ export abstract class CallCompiler extends CompilerCore {
         passesArrayAt
       );
       const known = expectedType && !hasOpenVariables(expectedType) ? expectedType : undefined;
-      const expected = sibling ?? known ?? this.laterArgumentHint(scope, context, args, viable, index) ?? expectedType;
+      const expected = sibling ?? known;
       const mapped = expected && this.varargArgumentHint(viable, argument, index, expected);
       const argumentHint =
         contextualArray ??
-        (annotationAttempt ? expected : mapped) ??
+        (annotationAttempt ? expectedType : mapped) ??
+        this.laterArgumentHint(scope, context, args, viable, index) ??
+        (expectedType && this.varargArgumentHint(viable, argument, index, expectedType)) ??
         (argument.name !== undefined || containsBareCall(argument.value) || isTrailingLambdaCall(argument.value)
           ? this.checkArgumentHints(
               scope,
@@ -1065,7 +1067,12 @@ export abstract class CallCompiler extends CompilerCore {
     index: number
   ): KType | undefined {
     const expression = args[index].value;
-    if (this.probingArgumentHint || expression.kind !== 'call' || !expression.trailingLambda) return undefined;
+    if (
+      this.probingArgumentHint ||
+      expression.kind !== 'call' ||
+      (!expression.trailingLambda && args[index].name === undefined)
+    )
+      return undefined;
     const witnesses = args
       .flatMap(({ value }, position) => {
         if (position <= index || isPostponedArgument(value)) return [];
@@ -1092,7 +1099,8 @@ export abstract class CallCompiler extends CompilerCore {
           )
         )
           return [];
-        return argumentTypeHints([attempt], index, true);
+        const [element] = argumentTypeHints([attempt], index, true);
+        return element ? [this.argumentHintForCandidate(attempt, args[index], index, element)] : [];
       } finally {
         for (const { variable, lower, upper } of saved) {
           variable.lower.splice(0, variable.lower.length, ...lower);
