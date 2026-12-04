@@ -1605,6 +1605,22 @@ export abstract class CallCompiler extends CompilerCore {
       const fewest = Math.min(...best.map(omittedDefaults));
       best = best.filter((attempt) => omittedDefaults(attempt) === fewest);
     }
+    if (best.length > 1) {
+      const direct = best.filter(
+        (attempt) =>
+          !args.some((arg, index) => {
+            const parameter = parameterOf(attempt, index);
+            return (
+              parameter &&
+              this.adaptedSamType(
+                substitute(this.specificityParameterType(parameter, arg), attempt.substitution),
+                compiledArgs[index]
+              )
+            );
+          })
+      );
+      if (direct.length > 0) best = direct;
+    }
     const declared = best.filter(({ candidate }) => !candidate.isSamConstructor);
     if (declared.length > 0) best = declared;
     if (best.length === 1) return best[0];
@@ -1698,14 +1714,21 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   private asSpecificArgument(from: KType, to: KType, compiled: Compiled | undefined): boolean {
-    const actual = resolved(to);
-    if (actual.kind === 'class' && actual.cls.samMethod) {
-      const direct =
-        compiled && isSubtype(compiled.type, { ...actual, args: actual.args.map(() => ({ variance: 'star' })) });
-      const sam = !direct && this.samOf(actual);
-      if (sam && isSubtype(from, isNullable(to) ? nullable(sam.functionType) : sam.functionType)) return true;
+    const source = this.adaptedSamType(from, compiled);
+    const target = this.adaptedSamType(to, compiled);
+    return isSubtype(source ?? from, target ?? to);
+  }
+
+  private adaptedSamType(type: KType, compiled: Compiled | undefined): KType | undefined {
+    const actual = resolved(type);
+    if (actual.kind !== 'class' || !actual.cls.samMethod) return undefined;
+    if (compiled) {
+      const value = resolved(compiled.type);
+      if (value.kind !== 'function' && !isSubtype(value, nullable(this.core.function.type))) return undefined;
+      if (isSubtype(value, actual)) return undefined;
     }
-    return isSubtype(from, to);
+    const sam = this.samOf(actual);
+    return sam && (isNullable(type) ? nullable(sam.functionType) : sam.functionType);
   }
 
   private specificityParameterType(param: ParameterSymbol, argument: ArgumentSyntax | undefined): KType {
