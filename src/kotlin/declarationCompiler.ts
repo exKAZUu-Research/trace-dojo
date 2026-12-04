@@ -672,6 +672,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           this.resolveTypeAliasExpansion(scope, decl.type, typeParameters)
         );
         if (!file.isLibrary) {
+          if (resolved(expansion).kind === 'param')
+            this.error(decl.row, '型引数そのものには型の別名を付けられません。');
           const exposed = exposedAliasType(expansion, symbol.visibility, outer?.symbol);
           if (exposed)
             this.error(decl.row, `${symbol.name} の宣言には、公開範囲が狭い型 ${exposed.name} を使えません。`);
