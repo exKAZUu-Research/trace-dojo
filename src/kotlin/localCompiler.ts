@@ -108,7 +108,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         expectedFunction,
         reflective
       );
-    const signature = this.referencedSignature(referenceScope, target, name, row, preferProperty);
+    const signature = this.referencedSignature(referenceScope, target, name, row, preferProperty ? [] : functions);
     const params = target.kind === 'unbound' ? [target.type, ...signature.params] : signature.params;
     const suspendReference = signature.symbol.kind === 'function' && signature.symbol.isSuspend;
     const getter = this.compileLambda(
@@ -654,11 +654,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     target: ReferenceTarget,
     name: string,
     row: number,
-    preferProperty = false
+    candidates: Candidate[]
   ): ReferencedSignature {
     const receiverType =
       target.kind === 'free' ? undefined : target.kind === 'unbound' ? target.type : target.receiver.type;
-    const functions = preferProperty ? [] : this.referenceFunctions(scope, target, name, row);
+    const functions = candidates.filter(({ symbol }) => this.isVisible(scope, symbol, receiverType));
+    if (functions.length === 0 && candidates.length > 0)
+      this.checkAccessible(scope, candidates[0].symbol, row, receiverType);
     if (functions.length > 1)
       this.error(row, `${name} は多重定義されているので、参照の型を書いて、どれを使うかを決めてください。`);
     const [candidate] = functions;
