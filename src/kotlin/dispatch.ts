@@ -1,5 +1,5 @@
 import { convertRepr, type Core, type Eval, type Repr, reprOf } from './compilerBase';
-import { erasedArgumentType, jvmParameterDescriptor } from './jvmSignatures';
+import { erasedArgumentType, jvmParameterDescriptor, overriddenMembers } from './jvmSignatures';
 import { type Frame, MISSING, type Suspension } from './runtime';
 import type { ClassSymbol, FunctionSymbol, ParameterSymbol, PropertySymbol } from './symbols';
 import { convertErasedResult, hasJvmFunctionArity, instanceTest, throwCastFailure } from './typeChecks';
@@ -74,6 +74,7 @@ function convertValue(frame: Frame, value: Value, fromRepr: Repr, toRepr: Repr):
 }
 
 interface InvocationBridge {
+  collectionBarrier: { accepts: (value: Value) => boolean; fallback: Value } | undefined;
   receiver: (frame: Frame, value: Value) => Value;
   args: (frame: Frame, values: Value[]) => Value[];
   result: (frame: Frame, value: Value) => Value;
@@ -123,6 +124,7 @@ function bridge(symbol: FunctionSymbol, target: FunctionSymbol): InvocationBridg
   const created: InvocationBridge | undefined = same
     ? undefined
     : {
+        collectionBarrier: collectionBarrier(symbol, target),
         receiver: receiverCheck ?? ((frame, value) => convertValue(frame, value, fromReceiver, toReceiver)),
         args: (frame, values) =>
           values.map((value, index) => {
@@ -133,6 +135,33 @@ function bridge(symbol: FunctionSymbol, target: FunctionSymbol): InvocationBridg
       };
   bySymbol.set(symbol, created);
   return created;
+}
+
+const collectionMissValues = new Map<string, Value>([
+  ['kotlin.collections.Collection.contains', false],
+  ['kotlin.collections.MutableCollection.remove', false],
+  ['kotlin.collections.List.indexOf', -1],
+  ['kotlin.collections.List.lastIndexOf', -1],
+  ['kotlin.collections.Map.containsKey', false],
+  ['kotlin.collections.Map.containsValue', false],
+  ['kotlin.collections.Map.get', undefined],
+  ['kotlin.collections.MutableMap.remove', undefined],
+]);
+
+function collectionBarrier(symbol: FunctionSymbol, target: FunctionSymbol): InvocationBridge['collectionBarrier'] {
+  const param = target.params[0];
+  if (!param || target.params.length !== 1) return undefined;
+  for (const base of [symbol, ...overriddenMembers(symbol)]) {
+    if (!base.owner?.isLibrary) continue;
+    const key = `${base.owner.kotlinName}.${base.name}`;
+    if (!collectionMissValues.has(key)) continue;
+    const type = erasedArgumentType(param.type);
+    return {
+      accepts: (value) => (value === undefined ? isNullable(param.type) : acceptsJvmArgument(value, type)),
+      fallback: collectionMissValues.get(key),
+    };
+  }
+  return undefined;
 }
 
 function bridgeArgumentCheck(
@@ -281,6 +310,8 @@ function invokeTarget(
 ): Value {
   const adapt = target === symbol ? undefined : bridge(symbol, target);
   if (!adapt) return invokeFunction(target, frame, receiver, args, callRow);
+  const barrier = adapt.collectionBarrier;
+  if (barrier && !barrier.accepts(args[0])) return barrier.fallback;
   const prepared = adapt.args(frame, args);
   return adapt.result(frame, invokeFunction(target, frame, adapt.receiver(frame, receiver), prepared, callRow));
 }
