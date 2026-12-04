@@ -854,6 +854,23 @@ foreach (var name in new[] { "en-US", "sv-SE", "es-ES", "cs-CZ", "tr-TR" })
   });
 });
 
+// .NET 10.0.403 prints these: a spread converts each element of what it enumerates, an interface included, and a call
+// through an interface chooses its non-generic overload over a generic one.
+test('spreads convert their elements and interface overloads resolve as in .NET', () => {
+  const program = String.raw`List<long> a = [..Enumerable.Range(1, 3)];
+IEnumerable<int> e = new List<int> { 1, 2 };
+List<double> b = [..e, ..new[] { 4 }];
+List<object> c = [.."ab"];
+IG g = new C();
+g.G(5);
+g.G("x");
+Console.WriteLine($"{a.Count} {b[2]} {c[1]}");
+interface IG { void G<T>(T x); void G(int x); }
+class C : IG { public void G<T>(T x) => Console.WriteLine($"gen {x}"); public void G(int x) => Console.WriteLine($"int {x}"); }
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'int 5\ngen x\n3 4 b\n' });
+});
+
 // .NET 10.0.403 prints these: an error the runtime raises in a try body that awaits, before or after the await, goes to
 // the try's catch clause, as a thrown exception does.
 test('runtime exceptions in a try body that awaits are caught as in .NET', () => {
