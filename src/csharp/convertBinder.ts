@@ -546,7 +546,10 @@ export abstract class ConversionBinder extends LookupBinder {
       this.error(row, 'CS0031', `定数値 '${constantText(expression.value)}' を '${to}' に変換できません`);
       return;
     }
-    if (this.conversions.explicit(expression.type, target)) {
+    if (
+      this.conversions.explicit(expression.type, target) ||
+      this.conversionCandidates(expression, target, true).length > 0
+    ) {
       this.error(
         row,
         'CS0266',
