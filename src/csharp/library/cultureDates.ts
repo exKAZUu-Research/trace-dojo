@@ -88,11 +88,14 @@ function dateOrder(date: RegExpExecArray, culture: Culture): string {
 
 /**
  * Whether a string that `DateTime.Parse` did not read is a date in a form that .NET reads but this parser does not:
- * a month or day name or an AM/PM designator of the culture or the invariant culture, a month and day without a year,
- * a time alone, or a numeric date whose four-digit year is not where the culture's order puts it.
+ * a month or day name or an AM/PM designator of the culture or the invariant culture, a month and day without a year, a
+ * year and month without a day, a time alone, or a numeric date whose four-digit year is not where the culture's order
+ * puts it.
  */
 export function isUnreadDateForm(text: string, culture: Culture): boolean {
   if (/^\s*\d{1,2}\s*[/.-]\s*\d{1,2}\s*$/.test(text)) return true;
+  // A year and month without a day, which .NET reads as the first day of the month.
+  if (/^\s*\d{4}\s*[/.-]\s*\d{1,2}\s*$/.test(text)) return true;
   // A time alone, which .NET reads as a time of today.
   if (/^\s*\d{1,2}(?::\d{1,2}){1,2}(?:\.\d+)?\s*$|^\s*\d{1,2}時\d{1,2}分(?:\d{1,2}秒)?\s*$/.test(text)) return true;
   const date = numericDate(text, culture);
