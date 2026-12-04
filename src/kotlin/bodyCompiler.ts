@@ -284,7 +284,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       if (symbol.isSuspend) {
         context.isSuspend = true;
         this.compileSuspendFunction(entry, scope, context, defaults, hiddenEnd);
-        if (!entry.cls) symbol.invokeSuspend = initializeFileBefore(entry.file, symbol.invokeSuspend);
+        if (!entry.cls && !symbol.isInline)
+          symbol.invokeSuspend = initializeFileBefore(entry.file, symbol.invokeSuspend);
         this.validateOperatorResult(decl, symbol);
         entry.state = 'done';
         return;
@@ -316,7 +317,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       }
       this.validateOperatorResult(decl, symbol);
       this.finishFunction(symbol, context, defaults, body, hiddenEnd);
-      if (!entry.cls) symbol.invoke = initializeFileBefore(entry.file, symbol.invoke);
+      if (!entry.cls && !symbol.isInline) symbol.invoke = initializeFileBefore(entry.file, symbol.invoke);
       entry.state = 'done';
     });
   }
@@ -1655,7 +1656,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   protected abstract enumEntriesValue(): (entries: KObject[]) => KObject;
 }
 
-function initializeFileBefore<Args extends unknown[], Result>(
+export function initializeFileBefore<Args extends unknown[], Result>(
   file: FileContext,
   invoke: ((frame: Frame, ...args: Args) => Result) | undefined
 ): ((frame: Frame, ...args: Args) => Result) | undefined {

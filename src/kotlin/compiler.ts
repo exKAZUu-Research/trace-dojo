@@ -1,6 +1,7 @@
 import { annotationSite } from './annotationSites';
 import { arrayComponentOf } from './arrayTypes';
 import type { Declaration, KotlinFile } from './ast';
+import { initializeFileBefore } from './bodyCompiler';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
 import {
   type Compiled,
@@ -90,7 +91,7 @@ function samImplementation(core: Core, cls: ClassSymbol, method: FunctionSymbol)
 
 /** A program ready to run. */
 export interface CompiledProgram {
-  main: FunctionSymbol;
+  main: Pick<FunctionSymbol, 'name' | 'params' | 'invoke' | 'invokeSuspend'>;
   /** Whether `main` takes the command line's arguments. */
   mainTakesArgs: boolean;
   /** Initializes top-level properties, the library's first, in declaration order. */
@@ -371,15 +372,22 @@ export class Compiler extends SuspendCompiler {
     return { globals, objects };
   }
 
-  findMain(context: FileContext): FunctionSymbol | undefined {
+  findMain(context: FileContext): CompiledProgram['main'] | undefined {
     const candidates = this.packages.get(context.packageName)?.functions.get('main') ?? [];
     const entryPoints = candidates.filter(
       (symbol) => !symbol.isLibrary && this.isDeclarationInFileScope(symbol, context) && this.isJvmMain(symbol)
     );
-    return (
+    const main =
       chooseMain(entryPoints.filter((symbol) => this.entryOfFunction.get(symbol)?.file === context)) ??
-      chooseMain(entryPoints)
-    );
+      chooseMain(entryPoints);
+    if (!main?.isInline) return main;
+    const file = this.entryOfFunction.get(main)?.file ?? context;
+    return {
+      name: main.name,
+      params: main.params,
+      invoke: initializeFileBefore(file, main.invoke),
+      invokeSuspend: initializeFileBefore(file, main.invokeSuspend),
+    };
   }
 
   // Implementations of the hooks the compiler's layers declare.
