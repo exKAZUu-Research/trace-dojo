@@ -1455,7 +1455,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const { kind } = node as { kind?: string };
     if (kind === 'call' && this.isSuspendingCall(scope, node as Expression, unresolvedNamesMaySuspend)) return true;
     if (kind !== undefined && OPAQUE_KINDS.has(kind)) return false;
-    return Object.values(node).some((child) => this.mayYield(scope, child, unresolvedNamesMaySuspend));
+    // Nested blocks and when subjects introduce bindings that are resolved only when the block compiles.
+    const nestedBindings =
+      unresolvedNamesMaySuspend || 'statements' in node || (kind === 'when' && 'subjectVariable' in node);
+    return Object.values(node).some((child) => this.mayYield(scope, child, nestedBindings));
   }
 
   /**
