@@ -221,13 +221,12 @@ export function isSubtype(subType: KType, superType: KType): boolean {
   }
   if (isNullable(sub) && !isNullable(sup)) return false;
   if (sub.kind === 'nothing') return true;
-  if (sup.kind === 'nothing') return false;
   if (sup.kind === 'class' && sup.cls === coreClasses().any && !sup.commonContract) return true;
   if (sub.kind === 'param') {
     if (sup.kind === 'param' && sup.param === sub.param) return true;
     return classBoundsOf(withNullability(sub, false)).some((bound) => isSubtype(bound, withNullability(sup, true)));
   }
-  if (sup.kind === 'param') return false;
+  if (sup.kind === 'param' || sup.kind === 'nothing') return false;
   if (sub.kind === 'function') return isFunctionSubtypeOf(sub, sup);
   if (sup.kind === 'function') {
     const asInterface = functionInterfaceOf(sup);
