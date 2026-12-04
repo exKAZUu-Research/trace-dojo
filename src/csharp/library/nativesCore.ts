@@ -142,6 +142,7 @@ const ITERATOR_CLASSES = new Set([
   'System.Linq.Internal.YieldIterator`1',
   'System.Linq.Internal.YieldEnumerator`1',
   'System.Linq.Internal.YieldAsyncIterator`1',
+  'System.Linq.Internal.YieldAsyncEnumerator`1',
 ]);
 
 /** A name of a type that `Type`'s properties return, which .NET makes once for each type and property. */

@@ -436,4 +436,4 @@ function enumUnderlyingOf(type: Type): Type {
 }
 
 /** The most slots a struct's layout may hold, its nested structs' included. */
-const MAX_STRUCT_SLOTS = 4096;
+export const MAX_STRUCT_SLOTS = 4096;

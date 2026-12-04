@@ -258,11 +258,8 @@ export class Evaluator extends PointerEvaluator {
     frame: Frame
   ): CsObject {
     const elementType = frame.resolve(iterator.elementType);
-    const className = frame.method?.isAsync
-      ? 'System.Linq.Internal.YieldAsyncIterator'
-      : iterator.isEnumerable
-        ? 'System.Linq.Internal.YieldIterator'
-        : 'System.Linq.Internal.YieldEnumerator';
+    const kind = frame.method?.isAsync ? 'Async' : '';
+    const className = `System.Linq.Internal.Yield${kind}${iterator.isEnumerable ? 'Iterator' : 'Enumerator'}`;
     const type = namedType(this.runtime.library.typeNamed(className, 1), [elementType]);
     const create = (runFrame: Frame): IteratorState => ({
       method: runFrame.method as MethodSymbol,

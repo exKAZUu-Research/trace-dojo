@@ -1,5 +1,4 @@
 import { CompileError } from '../interpreter/diagnostics';
-import { LIMITS } from '../interpreter/limits';
 import { misplacedAtomicMessage, type TraceOptions } from '../interpreter/traceAnnotations';
 import type {
   Argument,
@@ -15,6 +14,7 @@ import { type Library, markOverflowChecks, type TypeContext } from './binderBase
 import type { BoundBlock, BoundExpression, BoundStatement } from './bound';
 import { type BindContext, lateOperandName } from './convertBinder';
 import { type DeclaredType, displayMethodIn } from './declarations';
+import { MAX_STRUCT_SLOTS } from './evaluatorBase';
 import { FlowAnalyzer } from './flow';
 import { discardResult, typeIdentityKey } from './lambdaBinder';
 import { COLLECTIONS_SOURCE } from './library/collectionsSource';
@@ -1157,9 +1157,9 @@ export class Compiler extends AttributeBinder {
     const length = Number(this.constantValueOf(size));
     if (length <= 0 && this.diagnostics.length === errors)
       this.error(field.row, 'CS1665', '固定サイズ バッファーには、0 よりも大きい値を指定しなければなりません');
-    // A buffer longer than a run's slots holds could never be made, so its element symbols are not built either.
-    if (length > LIMITS.maxSlots)
-      this.unsupported(field.row, `要素数が ${LIMITS.maxSlots} を超える固定サイズ バッファー`);
+    // A buffer longer than a struct's layout holds could never be made, so its element symbols are not built either.
+    if (length > MAX_STRUCT_SLOTS)
+      this.unsupported(field.row, `要素数が ${MAX_STRUCT_SLOTS} を超える固定サイズ バッファー`);
     buffer.length = Math.max(length, 1);
     const elements = (field.type as NamedType).symbol;
     elements.fields = Array.from({ length: buffer.length }, (_, index) => {

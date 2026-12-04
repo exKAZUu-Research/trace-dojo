@@ -719,6 +719,8 @@ namespace System.Linq.Internal {
   public sealed class YieldEnumerator<T> : IEnumerator<T> { public T Current { get; } public bool MoveNext(); public void Reset(); public void Dispose(); }
   /** What an async iterator method returns, which runs the method's body as \`MoveNextAsync\` asks for its values. */
   public sealed class YieldAsyncIterator<T> : IAsyncEnumerable<T>, IAsyncEnumerator<T> { public IAsyncEnumerator<T> GetAsyncEnumerator(System.Threading.CancellationToken cancellationToken = default); public T Current { get; } public System.Threading.Tasks.ValueTask<bool> MoveNextAsync(); public System.Threading.Tasks.ValueTask DisposeAsync(); }
+  /** What an async iterator method declared to return an async enumerator returns, which is no async enumerable. */
+  public sealed class YieldAsyncEnumerator<T> : IAsyncEnumerator<T> { public T Current { get; } public System.Threading.Tasks.ValueTask<bool> MoveNextAsync(); public System.Threading.Tasks.ValueTask DisposeAsync(); }
   /** An async stream of values the library has at hand, which \`MoveNextAsync\` gives at once. */
   public sealed class ListAsyncEnumerable<T> : IAsyncEnumerable<T>, IAsyncEnumerator<T> { public IAsyncEnumerator<T> GetAsyncEnumerator(System.Threading.CancellationToken cancellationToken = default); public T Current { get; } public System.Threading.Tasks.ValueTask<bool> MoveNextAsync(); public System.Threading.Tasks.ValueTask DisposeAsync(); }
   public sealed class Grouping<TKey, TElement> : IGrouping<TKey, TElement> { public TKey Key { get; } public IEnumerator<TElement> GetEnumerator(); }

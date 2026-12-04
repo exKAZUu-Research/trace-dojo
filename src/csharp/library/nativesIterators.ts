@@ -54,9 +54,12 @@ defineNatives({
     passEnumeratorToken(call, stateOf(enumerator), token as Value);
     return enumerator;
   },
-  'System.Linq.Internal.YieldAsyncIterator`1.get_Current': (_call, receiver) => stateOf(receiver).current,
-  'System.Linq.Internal.YieldAsyncIterator`1.MoveNextAsync': (call, receiver) =>
-    valueTaskOf(call, evaluatorOf(call).moveNextAsync(stateOf(receiver)), libraryType(call, 'System.Boolean')),
-  'System.Linq.Internal.YieldAsyncIterator`1.DisposeAsync': (call, receiver) =>
-    valueTaskOf(call, evaluatorOf(call).disposeAsyncIterator(stateOf(receiver))),
 });
+for (const name of ['System.Linq.Internal.YieldAsyncIterator`1', 'System.Linq.Internal.YieldAsyncEnumerator`1'])
+  defineNatives({
+    [`${name}.get_Current`]: (_call, receiver) => stateOf(receiver).current,
+    [`${name}.MoveNextAsync`]: (call, receiver) =>
+      valueTaskOf(call, evaluatorOf(call).moveNextAsync(stateOf(receiver)), libraryType(call, 'System.Boolean')),
+    [`${name}.DisposeAsync`]: (call, receiver) =>
+      valueTaskOf(call, evaluatorOf(call).disposeAsyncIterator(stateOf(receiver))),
+  });
