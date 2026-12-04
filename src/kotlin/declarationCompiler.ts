@@ -4,6 +4,7 @@ import {
   accessorAnnotationSite,
   type AnnotationSite,
   annotationSite,
+  classAnnotationSite,
   parameterAnnotationSite,
 } from './annotationSites';
 import { visibilityOfKeywords, writtenVisibility } from './ast';
@@ -554,11 +555,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private validateExpectedClassAnnotations(scope: Scope, declaration: ClassDecl, contract: CommonClassContract): void {
     const { modifiers } = declaration;
     this.publishedApi(scope, modifiers, visibilityOfKeywords(modifiers.keywords));
-    this.validateAnnotations(
-      scope,
-      modifiers,
-      annotationSite(modifiers.keywords.has('annotation') ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS'])
-    );
+    this.validateAnnotations(scope, modifiers, classAnnotationSite(declaration, true));
     this.validateExpectedTypeParameters(scope, declaration.typeParameters);
     for (const entry of declaration.enumEntries)
       contract.enumEntries.set(entry.name, this.enumEntryAnnotationEffects(scope, entry.modifiers));
@@ -1050,7 +1047,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
    */
   private validateClassAnnotations(entry: ClassEntry): void {
     const { symbol } = entry;
-    const site = annotationSite(symbol.isAnnotation ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS']);
+    const site = classAnnotationSite(entry.decl);
     this.withOptIns(this.classOptIns(symbol), () => this.validateAnnotations(entry.scope, entry.decl.modifiers, site));
   }
 

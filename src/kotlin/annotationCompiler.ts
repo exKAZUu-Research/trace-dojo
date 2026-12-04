@@ -86,7 +86,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         for (const { value } of annotation.args ?? []) this.checkSuppression(argumentScope, value);
       this.checkRepeatedAnnotation(cls, annotation, elements, seen, origin);
     }
-    if (site.targets.includes('ANNOTATION_CLASS')) this.checkAnnotationDeclaration(scope, annotations);
+    if (site.targets.includes('ANNOTATION_CLASS')) this.checkAnnotationDeclaration(scope, annotations, site);
   }
 
   private annotationArgumentScope(scope: Scope, site: AnnotationSite): Scope {
@@ -122,8 +122,10 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return cls;
   }
 
-  private checkAnnotationDeclaration(scope: Scope, annotations: Annotation[]): void {
+  private checkAnnotationDeclaration(scope: Scope, annotations: Annotation[], site: AnnotationSite): void {
     const marker = this.builtinAnnotation(scope, annotations, 'kotlin.RequiresOptIn');
+    if (marker && site.isExpectOrActualClass)
+      this.error(marker.row, 'オプトインを要求するアノテーションには expect や actual を付けられません。');
     const target = this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Target');
     const targets = target ? this.annotationTargetNames(scope, target) : [];
     const targetsExpression = targets.includes('EXPRESSION');
