@@ -562,10 +562,7 @@ export function acceptsNull(type: Type): boolean {
   return isReferenceType(type) || nullableUnderlying(type) !== undefined;
 }
 
-/**
- * Whether two types are the same, where `dynamic` and `object` inside a constructed or array type are one type, as
- * C#'s identity conversion between them makes them; at the top, `dynamic` stays apart, so its operations bind late.
- */
+/** Whether two types are the same, where `dynamic` stays apart from `object`, so that its operations bind late. */
 export function sameType(a: Type, b: Type): boolean {
   if (a === b) return true;
   if (a.kind !== b.kind) return false;
@@ -575,12 +572,12 @@ export function sameType(a: Type, b: Type): boolean {
       return (
         a.symbol === other.symbol &&
         a.args.length === other.args.length &&
-        a.args.every((arg, index) => sameUpToDynamic(arg, other.args[index]))
+        a.args.every((arg, index) => sameType(arg, other.args[index]))
       );
     }
     case 'array': {
       const other = b as ArrayType;
-      return a.rank === other.rank && sameUpToDynamic(a.element, other.element);
+      return a.rank === other.rank && sameType(a.element, other.element);
     }
     case 'typeParameter': {
       return a.symbol === (b as TypeParameterType).symbol;
@@ -721,17 +718,13 @@ export function isDynamicType(type: Type): boolean {
   return type.kind === 'named' && type.symbol.isLibrary && type.symbol.name === '__Dynamic';
 }
 
-/** A type as it exists at run time, where `dynamic` is `object` however deep it is (C# spec §8.7.1). */
-export function erasedDynamic(type: Type): Type {
-  // `__Dynamic`, a class, has `object` as its base.
-  if (isDynamicType(type)) return (type as NamedType).symbol.baseType as NamedType;
-  if (type.kind === 'array') {
-    const element = erasedDynamic(type.element);
-    return element === type.element ? type : { ...type, element };
-  }
-  if (type.kind !== 'named' || type.args.length === 0) return type;
-  const args = type.args.map((arg) => erasedDynamic(arg));
-  return args.every((arg, index) => arg === type.args[index]) ? type : { ...type, args };
+/**
+ * Whether a type has `dynamic` as a type argument or an array's element type at any depth, which the grader does not
+ * support: `dynamic` binds late only as the type of a variable, a member, or a return.
+ */
+export function hasDynamicArgument(type: Type): boolean {
+  if (type.kind === 'array') return isDynamicType(type.element) || hasDynamicArgument(type.element);
+  return type.kind === 'named' && type.args.some((arg) => isDynamicType(arg) || hasDynamicArgument(arg));
 }
 
 /** Whether a type is a pointer type `T*`, which the library's hidden `__Pointer<T>` stands for. */

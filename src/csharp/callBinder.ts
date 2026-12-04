@@ -16,6 +16,7 @@ import {
   displayType,
   displayTypeSymbol,
   ERROR_TYPE,
+  hasDynamicArgument,
   isDynamicType,
   isReferenceType,
   isRefLikeType,
@@ -26,7 +27,6 @@ import {
   type ParameterSymbol,
   runtimeBinderTypeName,
   sameType,
-  sameUpToDynamic,
   specialOf,
   substitute,
   substitutionOf,
@@ -526,6 +526,7 @@ export abstract class CallBinder extends OperatorBinder {
       }),
       pending: new Set(),
     };
+    this.inferenceMetDynamic = false;
     this.inferFromStaticReceiver(candidate, inference);
     this.inferFromArguments(inference, method, parameterOf);
     for (let round = 0; round <= parameters.length + args.length; round++) {
@@ -533,12 +534,29 @@ export abstract class CallBinder extends OperatorBinder {
       const unfixed = parameters.filter((parameter) => !inference.fixed.has(parameter));
       if (unfixed.length === 0) break;
       const progress = this.fixBoundedParameters(inference, unfixed);
-      if (progress === 'failed') return undefined;
+      if (progress === 'failed') return this.withoutDynamic(inference, undefined);
       if (!progress && inference.pending.size === 0) break;
       if (!progress && this.lambdasAwaitUnfixed(inference)) break;
     }
-    if (parameters.some((parameter) => !inference.fixed.has(parameter))) return undefined;
-    return parameters.map((parameter) => inference.fixed.get(parameter) as Type);
+    if (parameters.some((parameter) => !inference.fixed.has(parameter)))
+      return this.withoutDynamic(inference, undefined);
+    return this.withoutDynamic(
+      inference,
+      parameters.map((parameter) => inference.fixed.get(parameter) as Type)
+    );
+  }
+
+  /** Whether the last inference met `dynamic` in a bound or a type argument, which the grader does not support. */
+  private inferenceMetDynamic = false;
+
+  /** Inferred type arguments, or none when a bound or one of them has `dynamic` in it, noting that it did. */
+  private withoutDynamic(inference: Inference, inferred: Type[] | undefined): Type[] | undefined {
+    const types = [
+      ...[...inference.bounds.values()].flatMap((bound) => [...bound.exact, ...bound.lower, ...bound.upper]),
+      ...inference.fixed.values(),
+    ];
+    this.inferenceMetDynamic = types.some((type) => isDynamicType(type) || hasDynamicArgument(type));
+    return this.inferenceMetDynamic ? undefined : inferred;
   }
 
   /** The type that a static member of an extension block is accessed through infers the block's type arguments. */
@@ -750,31 +768,25 @@ export abstract class CallBinder extends OperatorBinder {
       const fits =
         bounds.exact.every((type) => sameType(type, first)) &&
         bounds.lower.every((lower) => this.conversions.implicit(lower, first) !== undefined) &&
-        bounds.upper.every((upper) => this.typeConverts(first, upper));
+        bounds.upper.every((upper) => this.converts(first, upper));
       return fits ? first : undefined;
     }
-    // dynamic and object are one candidate, identity-convertible (C# spec §10.2.2), which fixes to dynamic.
-    const candidates = [...bounds.lower, ...bounds.upper]
-      .toSorted((a, b) => Number(isDynamicType(b)) - Number(isDynamicType(a)))
-      .filter((type, index, list) => list.findIndex((other) => sameUpToDynamic(other, type)) === index);
+    const candidates = [...bounds.lower, ...bounds.upper].filter(
+      (type, index, list) => list.findIndex((other) => sameType(other, type)) === index
+    );
     const viable = candidates.filter(
       (candidate) =>
-        bounds.lower.every((lower) => this.typeConverts(lower, candidate)) &&
-        bounds.upper.every((upper) => this.typeConverts(candidate, upper))
+        bounds.lower.every((lower) => this.converts(lower, candidate)) &&
+        bounds.upper.every((upper) => this.converts(candidate, upper))
     );
     if (viable.length === 1) return viable[0];
     const best = viable.filter((candidate) =>
-      viable.every((other) => other === candidate || this.typeConverts(other, candidate))
+      viable.every((other) => other === candidate || this.converts(other, candidate))
     );
     return best.length === 1 ? best[0] : undefined;
   }
 
-  /**
-   * Whether a type converts implicitly to another as fixing counts it: a conversion between types, which the implicit
-   * dynamic conversion is not, being one from an expression (C# spec §10.2.10), so `{dynamic, int}` fixes to dynamic.
-   */
-  private typeConverts(from: Type, to: Type): boolean {
-    if (isDynamicType(from) && specialOf(to) !== 'object' && !isDynamicType(to)) return false;
+  private converts(from: Type, to: Type): boolean {
     return this.conversions.implicit(from, to) !== undefined;
   }
 
@@ -1603,6 +1615,7 @@ export abstract class CallBinder extends OperatorBinder {
       this.inferTypeArguments(candidate, args, mapping.parameterOf, !this.mapArguments(method, args, false))
     )
       return false;
+    if (this.inferenceMetDynamic) this.unsupported(row, 'dynamic からの型引数の推論');
     if (candidate.staticReceiver && method.extensionProperty) {
       // An extension property takes no type arguments, so Roslyn finds none that the type can access.
       const receiver = displayType(candidate.staticReceiver);

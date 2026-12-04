@@ -1345,6 +1345,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     );
     const typed = values.filter((value): value is BoundExpression => value !== undefined);
     const element = this.bestCommonType(typed);
+    if (element) this.withoutDynamicArgument(arrayType(element), node);
     if (!element || element.kind === 'error') {
       if (!element) this.error(node, 'CS0826', '暗黙的に型指定された配列の最適な型が見つかりませんでした');
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
@@ -1379,6 +1380,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     collect(node.initializer, 0);
     const bound = new Map(leaves.map((leaf) => [leaf, this.bindValue(leaf, context)]));
     const element = this.bestCommonType([...bound.values()]);
+    if (element) this.withoutDynamicArgument(arrayType(element), node);
     if (!element || element.kind === 'error') {
       if (!element) this.error(node, 'CS0826', '暗黙的に型指定された配列の最適な型が見つかりませんでした');
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
@@ -1403,10 +1405,13 @@ export abstract class ExpressionBinder extends LambdaBinder {
       this.error(node, 'CS8210', "タプルに 'void' 型の値を含めることはできません。");
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
-    const type = this.tupleType(
-      elements.map((element) => element.type),
-      uniqueNames,
-      node.row
+    const type = this.withoutDynamicArgument(
+      this.tupleType(
+        elements.map((element) => element.type),
+        uniqueNames,
+        node.row
+      ),
+      node
     );
     return { kind: 'tuple', elements, type, row: node.row };
   }
@@ -3032,7 +3037,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const types = node.elements.map((element, index) => this.mergedElementType(element.value, targets[index], context));
     if (types.includes(undefined)) return undefined;
     const known = types as Type[];
-    return known.some((type) => type.kind === 'error') ? ERROR_TYPE : this.tupleType(known);
+    return known.some((type) => type.kind === 'error')
+      ? ERROR_TYPE
+      : this.withoutDynamicArgument(this.tupleType(known), node);
   }
 
   /** The type of one element of a deconstructed tuple literal, or undefined when it leaves no type. */

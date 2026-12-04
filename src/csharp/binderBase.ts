@@ -10,6 +10,7 @@ import {
   displayType,
   displayTypeSymbol,
   ERROR_TYPE,
+  hasDynamicArgument,
   isPointerType,
   isRefLikeType,
   isRestrictedType,
@@ -534,9 +535,23 @@ export class BinderBase {
   }
 
   /** Resolves a type in a declaration's context, reporting the names it cannot find. */
+  resolveType(node: TypeNode, context: TypeContext): Type {
+    const type = this.resolveTypeSyntax(node, context);
+    return context.type?.isLibrary ? type : this.withoutDynamicArgument(type, node);
+  }
+
+  /**
+   * A type, rejecting `dynamic` as a type argument or an array's element type, which a program writes or a natural type
+   * gives (hasDynamicArgument).
+   */
+  protected withoutDynamicArgument<T extends Type>(type: T, position: Position): T {
+    if (hasDynamicArgument(type)) this.unsupported(position, '型引数や配列の要素型としての dynamic');
+    return type;
+  }
+
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
-  resolveType(node: TypeNode, context: TypeContext): Type {
+  private resolveTypeSyntax(node: TypeNode, context: TypeContext): Type {
     switch (node.kind) {
       case 'predefinedType': {
         return this.resolvePredefinedType(node);

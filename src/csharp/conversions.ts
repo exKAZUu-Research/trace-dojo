@@ -10,7 +10,6 @@ import {
   type NamedType,
   nullableUnderlying,
   sameType,
-  sameUpToDynamic,
   specialOf,
   type SpecialType,
   type Type,
@@ -214,9 +213,8 @@ export class Conversions {
   /** Whether a value of type `from` is also of type `to` without changing its representation. */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   isReferenceConvertible(from: Type, to: Type): boolean {
-    if (sameUpToDynamic(from, to)) return true;
-    // dynamic is object for conversions (C# spec §10.2.2).
-    if ((to.kind === 'named' && to.symbol === this.types.object.symbol) || isDynamicType(to)) return true;
+    if (sameType(from, to)) return true;
+    if (to.kind === 'named' && to.symbol === this.types.object.symbol) return true;
     if (from.kind === 'array') {
       if (to.kind === 'array') {
         return (
@@ -261,8 +259,7 @@ export class Conversions {
     return from.symbol.typeParameters.every((parameter, index) => {
       const a = from.args[index];
       const b = to.args[index];
-      // object and dynamic are one type argument, identity-convertible (C# spec §10.2.2).
-      if (sameUpToDynamic(a, b)) return true;
+      if (sameType(a, b)) return true;
       if (parameter.variance === 'out') return isReferenceType(a) && this.isReferenceConvertible(a, b);
       if (parameter.variance === 'in') return isReferenceType(b) && this.isReferenceConvertible(b, a);
       return false;

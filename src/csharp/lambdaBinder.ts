@@ -63,6 +63,11 @@ export abstract class LambdaBinder extends MemberBinder {
   private readonly anonymousDelegates = new AnonymousDelegates(() => this.wellKnown.multicastDelegate);
 
   protected naturalTypeOf(expression: Unbound): Type | undefined {
+    const type = this.naturalTypeOfFunction(expression);
+    return type && this.withoutDynamicArgument(type, expression.node);
+  }
+
+  private naturalTypeOfFunction(expression: Unbound): Type | undefined {
     const node = expression.node;
     if (expression.methodGroup)
       return this.naturalTypeOfGroup(expression.methodGroup as Extract<NonValue, { kind: 'methodGroup' }>);
