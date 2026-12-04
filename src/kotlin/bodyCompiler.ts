@@ -842,11 +842,15 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     context.returnType = this.core.unit.type;
     const value = this.newParameter(scope, context, setter.parameterName ?? 'value', type, setter.row);
     this.flow.assigned.add(value);
-    const compiled =
-      setter.body.kind === 'expression'
-        ? this.compileForEffect(scope, context, setter.body.expression)
-        : this.compileStatementsValue(scope, context, setter.body.block.statements, undefined, true, false);
-    const evaluate = compiled.eval;
+    const body = setter.body;
+    const evaluate =
+      body.kind === 'expression'
+        ? this.expectType(
+            this.compileExpression(scope, context, body.expression, this.unitType),
+            this.unitType,
+            body.expression.row
+          )
+        : this.compileStatementsValue(scope, context, body.block.statements, undefined, true, false).eval;
     const { info } = context;
     const none: unknown[] = [];
     const local = this.localCapture(entry.cls?.symbol, context);
