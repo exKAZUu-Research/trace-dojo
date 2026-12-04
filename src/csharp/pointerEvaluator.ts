@@ -47,7 +47,7 @@ export abstract class PointerEvaluator extends AsyncExecutor {
         return this.unboundPointerAt(this.addressOf(expression.target, frame));
       }
       case 'deref': {
-        return readAt(this.pointerValue(expression.pointer, frame), frame.resolve(expression.type));
+        return readAt(this.pointerValue(expression.pointer, frame), frame.resolve(expression.type), expression.row);
       }
       case 'pointerArith': {
         // Arithmetic reads no storage, so a null pointer moves as address 0 does.

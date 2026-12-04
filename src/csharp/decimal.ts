@@ -1,6 +1,6 @@
 /** The largest coefficient of a .NET decimal, whose 96 bits hold it. */
 const MAX_COEFFICIENT = (1n << 96n) - 1n;
-export const MAX_SCALE = 28;
+const MAX_SCALE = 28;
 /** The digits of the largest coefficient, 79228162514264337593543950335. */
 const MAX_DIGITS = 29;
 /** The significant digits of a numeral that parsing keeps, beyond the 29 a decimal holds and its rounding digit. */

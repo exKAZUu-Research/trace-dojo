@@ -29,5 +29,5 @@ defineNatives({
 });
 
 function charAt(call: NativeCall, pointer: CsPointer, index: number): number {
-  return readAt(pointer.moved(index * CHAR_SIZE), libraryType(call, 'System.Char')) as Value as number;
+  return readAt(pointer.moved(index * CHAR_SIZE), libraryType(call, 'System.Char'), call.row ?? 0) as Value as number;
 }

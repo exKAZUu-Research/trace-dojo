@@ -1,5 +1,5 @@
-import { CsDecimal, MAX_SCALE } from './decimal';
-import { isPointerType, isValueType, type NamedType, sameType, substitute, substitutionOf, type Type } from './types';
+import { CompileError } from '../interpreter/diagnostics';
+import { isPointerType, isValueType, sameType, substitute, substitutionOf, type Type } from './types';
 import { CsStruct, type Value } from './values';
 
 const PRIMITIVE_SIZES: Partial<Record<string, number>> = {
@@ -157,18 +157,26 @@ export interface BlockParts {
 
 // ---- Reading and writing ----
 
-/** Reads a value of a type at a pointer, reinterpreting the bytes of what is stored there when the types differ. */
-export function readAt(pointer: CsPointer, type: Type): Value {
+/**
+ * Reads a value of a type at a pointer: what is stored there, a struct's field of that type, or the bytes of stored
+ * primitives reinterpreted as another primitive.
+ */
+export function readAt(pointer: CsPointer, type: Type, row: number): Value {
   const { block, index, inner } = locate(pointer, sizeOf(type));
   const element = block.get(index);
   if (inner === 0 && sameType(type, block.elementType)) return element;
   if (inner + sizeOf(type) <= block.elementSize)
-    return readWithin(element, block.elementType, inner, type, block.memory);
+    return readWithin(element, block.elementType, inner, type, {
+      memory: block.memory,
+      row,
+      stored: block.elementType,
+    });
+  checkReinterpretable(block.elementType, type, row);
   return decode(spanBytes(block, pointer.offset, sizeOf(type)), type, block.memory);
 }
 
-/** Writes a value of a type at a pointer, into a struct's field in place or over the bytes stored there. */
-export function writeAt(pointer: CsPointer, type: Type, value: Value): void {
+/** Writes a value of a type at a pointer, into a struct's field in place or over the bytes of stored primitives. */
+export function writeAt(pointer: CsPointer, type: Type, value: Value, row: number): void {
   const { block, index, inner } = locate(pointer, sizeOf(type));
   if (!block.set) throw new PointerRangeError();
   if (inner === 0 && sameType(type, block.elementType)) {
@@ -176,9 +184,17 @@ export function writeAt(pointer: CsPointer, type: Type, value: Value): void {
     return;
   }
   if (inner + sizeOf(type) <= block.elementSize) {
-    block.set(index, writeWithin(block.get(index), block.elementType, inner, type, value, block.memory));
+    block.set(
+      index,
+      writeWithin(block.get(index), block.elementType, inner, type, value, {
+        memory: block.memory,
+        row,
+        stored: block.elementType,
+      })
+    );
     return;
   }
+  checkReinterpretable(block.elementType, type, row);
   const bytes = encode(value, type);
   for (let at = 0; at < bytes.length;) {
     const offset = pointer.offset + at;
@@ -214,39 +230,63 @@ function fieldAt(type: Type, inner: number, size: number): Layout['fields'][numb
   );
 }
 
-function readWithin(value: Value, valueType: Type, inner: number, type: Type, memory: PointerMemory): Value {
+/**
+ * The storage an access reads or writes through, the row of the access, where a rejection of it is reported, and the
+ * type stored there, whose fields a struct's access may reach only as their own types.
+ */
+interface Access {
+  memory: PointerMemory;
+  row: number;
+  stored: Type;
+}
+
+function readWithin(value: Value, valueType: Type, inner: number, type: Type, access: Access): Value {
   if (inner === 0 && sameType(type, valueType)) return value;
   if (value instanceof CsStruct && !primitiveOf(valueType)) {
     const field = fieldAt(valueType, inner, sizeOf(type));
-    if (field) return readWithin(value.fields[field.slot], field.type, inner - field.offset, type, memory);
+    if (field) return readWithin(value.fields[field.slot], field.type, inner - field.offset, type, access);
   }
-  return decode(encode(value, valueType).subarray(inner, inner + sizeOf(type)), type, memory);
+  checkReinterpretable(access.stored, type, access.row);
+  return decode(encode(value, valueType).subarray(inner, inner + sizeOf(type)), type, access.memory);
 }
 
-function writeWithin(
-  holder: Value,
-  holderType: Type,
-  inner: number,
-  type: Type,
-  value: Value,
-  memory: PointerMemory
-): Value {
+function writeWithin(holder: Value, holderType: Type, inner: number, type: Type, value: Value, access: Access): Value {
   if (inner === 0 && sameType(type, holderType)) return value;
   if (holder instanceof CsStruct && !primitiveOf(holderType)) {
     const field = fieldAt(holderType, inner, sizeOf(type));
     if (field) {
       // A struct holds its fields in place, so a pointer into a local's struct changes the local itself.
       const fieldValue = holder.fields[field.slot];
-      holder.fields[field.slot] = writeWithin(fieldValue, field.type, inner - field.offset, type, value, memory);
+      holder.fields[field.slot] = writeWithin(fieldValue, field.type, inner - field.offset, type, value, access);
       return holder;
     }
   }
+  checkReinterpretable(access.stored, type, access.row);
   const bytes = encode(holder, holderType);
   bytes.set(encode(value, type), inner);
-  return decode(bytes, holderType, memory);
+  return decode(bytes, holderType, access.memory);
 }
 
-/** The little-endian bytes of a value, as .NET stores it on the machines it runs on. */
+/**
+ * Rejects reading the bytes stored as one type as another, unless both are primitives or pointers, whose bytes are
+ * their values: a struct's or a decimal's bytes would need a layout of each type.
+ */
+function checkReinterpretable(stored: Type, read: Type, row: number): void {
+  if (hasPlainBytes(stored) && hasPlainBytes(read)) return;
+  throw new CompileError([
+    { row, message: '構造体や decimal を別の型のポインターで読み書きすることは、この採点環境では使えません。' },
+  ]);
+}
+
+function hasPlainBytes(type: Type): boolean {
+  const primitive = primitiveOf(type);
+  return (
+    (primitive !== undefined && primitive !== 'decimal' && PRIMITIVE_SIZES[primitive] !== undefined) ||
+    isPointerType(type)
+  );
+}
+
+/** The little-endian bytes of a primitive or a pointer, as .NET stores it on the machines it runs on. */
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
 function encode(value: Value, type: Type): Uint8Array {
   const layout = layoutOf(type);
@@ -287,19 +327,6 @@ function encode(value: Value, type: Type): Uint8Array {
       view.setFloat64(0, value as number, true);
       return bytes;
     }
-    case 'decimal': {
-      // .NET lays a decimal out as its flags (the scale in bits 16 to 23, the sign in bit 31), then the high 32 bits
-      // and the low 64 bits of its coefficient.
-      const { coefficient, scale, isNegative } = value as CsDecimal;
-      view.setUint32(0, ((scale << 16) | (isNegative ? 0x80_00_00_00 : 0)) >>> 0, true);
-      view.setUint32(4, Number(coefficient >> 64n), true);
-      view.setBigUint64(8, BigInt.asUintN(64, coefficient), true);
-      return bytes;
-    }
-  }
-  if (value instanceof CsStruct && type.kind === 'named') {
-    for (const field of layout.fields) bytes.set(encode(value.fields[field.slot], field.type), field.offset);
-    return bytes;
   }
   if (isPointerType(type)) {
     view.setBigUint64(0, (value as CsPointer | undefined)?.address ?? 0n, true);
@@ -309,7 +336,6 @@ function encode(value: Value, type: Type): Uint8Array {
   throw new PointerRangeError();
 }
 
-// code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
 // code-gauge-allow duplicateLines -- Each interpreter decodes the bytes of its own numeric types.
 function decode(bytes: Uint8Array, type: Type, memory: PointerMemory): Value {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -348,19 +374,7 @@ function decode(bytes: Uint8Array, type: Type, memory: PointerMemory): Value {
     case 'double': {
       return view.getFloat64(0, true);
     }
-    case 'decimal': {
-      const flags = view.getUint32(0, true);
-      const coefficient = (BigInt(view.getUint32(4, true)) << 64n) | view.getBigUint64(8, true);
-      return new CsDecimal(coefficient, Math.min((flags >>> 16) & 0xff, MAX_SCALE), flags >= 0x80_00_00_00);
-    }
   }
   if (isPointerType(type)) return memory.pointerAt(view.getBigUint64(0, true));
-  if (type.kind === 'named' && isValueType(type)) {
-    const layout = layoutOf(type);
-    const fields: Value[] = Array.from({ length: (type as NamedType).symbol.instanceFieldCount });
-    for (const field of layout.fields)
-      fields[field.slot] = decode(bytes.subarray(field.offset, field.offset + sizeOf(field.type)), field.type, memory);
-    return new CsStruct(type as NamedType, fields);
-  }
   throw new PointerRangeError();
 }

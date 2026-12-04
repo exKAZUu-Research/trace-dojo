@@ -1179,7 +1179,10 @@ export class Evaluator extends PointerEvaluator {
       case 'deref': {
         const pointer = this.pointerValue(target.pointer, frame);
         const type = frame.resolve(target.type);
-        return { get: () => readAt(pointer, type), set: (value) => writeAt(pointer, type, value) };
+        return {
+          get: () => readAt(pointer, type, target.row),
+          set: (value) => writeAt(pointer, type, value, target.row),
+        };
       }
       case 'refValue': {
         return refValuePlace(this.evaluate(target.operand, frame), frame.resolve(target.type));
