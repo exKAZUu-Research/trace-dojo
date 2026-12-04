@@ -5,17 +5,23 @@ import { fma as binaryFma } from '../interpreter/binaryFloat';
 import { CompileError } from '../interpreter/diagnostics';
 import { arithmeticOperation, convertNumeric, type NumericValue } from './arithmetic';
 import { byteAt } from './bytes';
-import { hasAuto, isAuto } from './compilerBase';
+import { asTemplate, hasAuto, isAuto } from './compilerBase';
+import { requirementsHold } from './concepts';
 import {
   classLocation,
+  conversionFunctions,
   type ConversionSequence,
   convertArithmetic,
+  decayedFunction,
+  functionTypeOf,
   implicitConversion,
+  memberFunctionType,
   Rank,
   scalarValue,
   sequence,
+  singleFunction,
 } from './conversions';
-import { CppRuntimeError } from './errors';
+import { CppRuntimeError, unsupportedMessage } from './errors';
 import {
   constantExpr,
   constantLocationOf,
@@ -29,46 +35,85 @@ import {
   memberConstantOf,
   NO_CONSTANT_MEMBERS,
   offsetConstantLocation,
+  zeroLiteral,
 } from './expr';
 import { type FloatingValue, fusedNaN, negateFloat } from './floatSign';
-import { moveValue } from './library/elements';
-import { throwLibrary } from './library/support';
-import { checkLiteralPrefix, literalBytes, numberLiteral } from './literals';
-import { constructArray, initializeAt, ObjectCompiler, zeroOf } from './objectCompiler';
-import { erasePointee, recoverPointee } from './pointerCasts';
+import { isOrderingClass, orderingNumber, orderingOf, UNORDERED } from './library/compare';
+import { lessThan, moveValue } from './library/elements';
+import { isSourceReverseIterator, REVERSE_ITERATOR_COMPARISON } from './library/iterators';
+import { isStringView } from './library/string';
+import { cStringStore, throwLibrary } from './library/support';
+import { typeKey } from './library/templates';
+import {
+  codeUnits,
+  LITERAL_TYPES,
+  literalBytes,
+  literalCodeUnits,
+  type LiteralPrefix,
+  literalPrefix,
+  numberLiteral,
+  utf8,
+} from './literals';
+import {
+  constructArray,
+  FUNCTION_TEMPLATE_DECAY,
+  initializeAt,
+  invoke,
+  isMovable,
+  ObjectCompiler,
+  zeroOf,
+} from './objectCompiler';
+import { hasUserType, overloadedOperator, withOverloads } from './operatorOverloads';
+import { expandPacks, PACK_ELEMENT, packElements, packsIn, withPackElement } from './packs';
+import { parseExpressionAt } from './parse';
+import { erasePointee, IncompatiblePointer, recoverPointee } from './pointerCasts';
+import type { ClassTemplateInfo } from './programTemplates';
 import { type Eval, type Frame, holdAll } from './runtime';
 import type { Entity } from './scopes';
-import { fieldOf, type Syntax, tokenOf } from './syntax';
+import { fieldOf, type Syntax, tokenOf, unparenthesized } from './syntax';
 import {
+  alignOf,
   type ArithmeticType,
   BOOL,
   CHAR,
   type ClassInfo,
   classType,
   type FieldInfo,
+  fieldSubobjectOffset,
   type FunctionInfo,
   type GlobalInfo,
+  holdsEmptySecondaryBase,
+  holdsTuple,
+  holdsVirtualBases,
   INT,
   isArithmetic,
+  isCharType,
   isConstType,
   isCopyConstructor,
   isInteger,
   isReferenceRelated,
+  isScopedEnum,
+  isSigned,
   isWide,
+  LDOUBLE,
   LONG,
   nonReference,
   NULLPTR,
   pointerTo,
   PTRDIFF_T,
+  referenceTo,
   sameType,
+  type SecondaryBase,
   SIZE_T,
   sizeOf,
   type StaticFieldInfo,
   type Type,
   typeName,
+  ULLONG,
   unqualified,
   withConst,
 } from './types';
+import { TYPE_QUERIES, TYPE_TRAITS } from './typeTraits';
 import {
   ArrayStore,
   Box,
@@ -77,11 +122,15 @@ import {
   FunctionRef,
   holdValues,
   Liveness,
+  MemberPointer,
   NULL_PTR,
+  outermostObject,
   Ptr,
   Store,
+  UNINIT,
   type Value,
 } from './values';
+import { nextVariadicArgument, startVariadicArguments } from './variadic';
 
 const RELATIONAL_OPERATORS = ['<', '<=', '>', '>='];
 const COMPARISONS = new Set(['==', '!=', ...RELATIONAL_OPERATORS]);
@@ -89,9 +138,15 @@ const ARITHMETIC_OPERATORS = new Set(['+', '-', '*', '/', '%', '&', '|', '^', '<
 
 type FloatingFactors = [FloatingValue, FloatingValue];
 
-/** Compiles expressions to closures that evaluate them. */
 export abstract class ExpressionCompiler extends ObjectCompiler {
-  protected isUnevaluated = false;
+  /** Whether `auto` deduces an array from an array, as a structured binding's hidden variable does. */
+  protected deducesArrays = false;
+
+  /**
+   * The expressions the interpreter has compiled, by the text of the `compiled_expression` nodes that stand for them
+   * in the code it writes.
+   */
+  private readonly compiledExpressions = new Map<string, Expr>();
   /** The storage of the string literals by their bytes, which identical literals share as clang++ merges them. */
   private readonly literalStores = new Map<string, Box>();
   // A replacement evaluator must explicitly preserve factor evaluation, including any new side effects.
@@ -99,6 +154,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   compileExpression(node: Syntax): Expr {
     switch (node.type) {
+      case 'compiled_expression': {
+        return this.compiledExpressions.get(node.text) as Expr;
+      }
       case 'number_literal': {
         // The grammar reads a sign before a number as part of the literal; C++ reads it as a unary operator.
         const sign = /^[+-]/.exec(node.text)?.[0];
@@ -115,8 +173,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.charLiteral(node);
       }
       case 'string_literal':
+      case 'raw_string_literal':
       case 'concatenated_string': {
         return this.stringLiteral(node);
+      }
+      case 'user_defined_literal': {
+        return this.userDefinedLiteral(node);
       }
       case 'true':
       case 'false': {
@@ -135,15 +197,45 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.identifier(node);
       }
       case 'qualified_identifier': {
-        const expr = this.entityExpr(this.lookupQualified(node), node, true);
+        const concept = this.conceptId(node);
+        if (concept) return concept;
+        const entity = this.lookupQualified(node);
+        let name = fieldOf(node, 'name') as Syntax;
+        while (name.type === 'qualified_identifier') name = fieldOf(name, 'name') as Syntax;
+        const variable = entity.kind === 'template' ? entity.template.program : undefined;
+        if (variable?.kind === 'variable' && (name.type === 'template_function' || name.type === 'template_type')) {
+          const written = this.templateArguments(fieldOf(name, 'arguments') as Syntax);
+          return this.entityExpr(this.instantiateVariableTemplate(variable, written, node.row), node, true);
+        }
+        const expr = this.entityExpr(entity, node, true);
         // `std::min<long long>` names a function template with its template arguments.
-        const name = fieldOf(node, 'name') as Syntax;
         if (name.type !== 'template_function' || !expr.functions) return expr;
         const templateArgs = this.templateArguments(fieldOf(name, 'arguments') as Syntax);
         return { ...expr, functions: { ...expr.functions, templateArgs } };
       }
       case 'template_function': {
         return this.templateFunction(node);
+      }
+      case 'typeid_expression': {
+        return this.typeidExpression(node);
+      }
+      case 'va_arg_expression': {
+        return this.vaArgExpression(node);
+      }
+      case 'requires_expression': {
+        return constantExpr(BOOL, Number(requirementsHold(this as never, node)), node.row);
+      }
+      case PACK_ELEMENT: {
+        return withPackElement(this, node, (pattern) => this.compileExpression(pattern));
+      }
+      case 'fold_expression': {
+        return this.foldExpression(node);
+      }
+      case 'pack_index_expression': {
+        return this.entityExpr(this.packElement(node), fieldOf(node, 'pack') as Syntax, false);
+      }
+      case 'dependent_name': {
+        return this.compileExpression({ ...node.children[0], field: node.field });
       }
       case 'this': {
         return this.thisExpr(node.row);
@@ -161,7 +253,13 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.callExpression(node);
       }
       case 'binary_expression': {
-        return this.binaryExpression(node);
+        try {
+          return this.binaryExpression(node);
+        } catch (error) {
+          const reread = error instanceof LessThanAfterName ? readingLessThan(node, error.nameNode) : undefined;
+          if (!reread) throw error;
+          return this.compileExpression(reread);
+        }
       }
       case 'unary_expression': {
         return this.unaryExpression(node);
@@ -203,11 +301,34 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       case 'compound_literal_expression': {
         return this.bracedCast(node);
       }
+      case 'lambda_expression': {
+        return this.deducingLambdas?.get(node) ?? this.lambdaExpression(node);
+      }
+      case 'extension_expression': {
+        return this.compileExpression(node.children[0]);
+      }
+      case 'alignof_expression': {
+        const operand = fieldOf(node, 'type') ?? node.children[0];
+        const type =
+          operand.type === 'type_descriptor' ? this.typeDescriptor(operand) : this.compileExpression(operand).type;
+        this.rejectUnsupportedLayout(nonReference(type), node.row, 'alignof', 'アラインメント');
+        return constantExpr(SIZE_T, BigInt(alignOf(nonReference(type))), node.row);
+      }
+      case 'offsetof_expression': {
+        return this.offsetOf(node);
+      }
+      case 'generic_expression': {
+        return this.genericSelection(node);
+      }
       case 'initializer_list': {
         return this.error(node.row, '{...} は、この場所では値として使えません。');
       }
       case 'throw_statement': {
         return this.error(node.row, 'throw を式の中に書くことは、この採点環境ではできません。');
+      }
+      case 'co_await_expression': {
+        // The coroutine compiler lowers every co_await in a position it supports before this compiles it.
+        return this.unsupported(node.row, 'この位置の co_await');
       }
       default: {
         return this.error(node.row, `${node.text} は式として使えません。`);
@@ -218,7 +339,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   // Literals ---------------------------------------------------------------------------------------------------------
 
   private charLiteral(node: Syntax): Expr {
-    checkLiteralPrefix(node);
+    const prefix = literalPrefix(node);
+    if (prefix) return this.wideCharLiteral(node, prefix);
     const bytes = literalBytes(node.children);
     if (bytes.length === 1) {
       const code = byteAt(bytes);
@@ -236,12 +358,67 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return constantExpr(INT, value, node.row);
   }
 
+  private wideCharLiteral(node: Syntax, prefix: LiteralPrefix): Expr {
+    const units = literalCodeUnits(node.children, prefix);
+    const { character } = LITERAL_TYPES[prefix];
+    if (units.length !== 1)
+      return this.error(node.row, `文字リテラル ${node.text} は、${character} の1文字に収まりません。`);
+    return constantExpr(LITERAL_TYPES[prefix], units[0], node.row);
+  }
+
+  private wideStringLiteral(node: Syntax, parts: readonly Syntax[], prefix: LiteralPrefix): Expr {
+    const units: number[] = [];
+    for (const part of parts) {
+      const own = literalPrefix(part);
+      if (own && own !== prefix) return this.error(part.row, '接頭辞の違う文字列リテラルはつなげられません。');
+      units.push(
+        ...(part.type === 'raw_string_literal'
+          ? codeUnits(utf8(part.children.find((child) => child.type === 'raw_string_content')?.text ?? ''), prefix)
+          : literalCodeUnits(part.children, prefix))
+      );
+    }
+    units.push(0);
+    const element = LITERAL_TYPES[prefix];
+    const key = `${prefix}\0${units.join(',')}`;
+    let box = this.literalStores.get(key);
+    if (!box) {
+      const store = new ArrayStore(units, element);
+      store.isLiteral = true;
+      box = new Box(store);
+      this.literalStores.set(key, box);
+    }
+    const location = new Ptr(box, 0);
+    return {
+      type: { kind: 'array', of: withConst(element), length: units.length },
+      isLvalue: true,
+      row: node.row,
+      run: () => location,
+      staticAddress: true,
+    };
+  }
+
+  protected override functionNameLiteral(row: number): Expr {
+    const name = this.context.fn?.name ?? '';
+    const literal = parseExpressionAt(JSON.stringify(name), { row, start: 0 } as Syntax) as Syntax;
+    return this.stringLiteral(literal);
+  }
+
   private stringLiteral(node: Syntax): Expr {
     const parts = node.type === 'concatenated_string' ? node.children : [node];
     let bytes = '';
+    // A literal with a prefix (`L"..."`, `u8"..."`), or that concatenates with one, has the prefix's character type.
+    const prefix = parts.map((part) => literalPrefix(part)).find(Boolean);
+    if (prefix) return this.wideStringLiteral(node, parts, prefix);
     for (const part of parts) {
-      if (part.type !== 'string_literal') return this.unsupported(part.row, '生の文字列リテラル（R"(...)"）');
-      checkLiteralPrefix(part);
+      if (part.type === 'raw_string_literal') {
+        // A raw string literal holds its characters as written, with no escape sequences (C++20 [lex.string]).
+        bytes += utf8(part.children.find((child) => child.type === 'raw_string_content')?.text ?? '');
+        continue;
+      }
+      // <cinttypes>'s format macros, such as PRId64, are the headers' only string macros, and their text is the platform's.
+      if (part.type === 'identifier' && /^(PRI|SCN)/.test(part.text) && this.library.isHeaderMacro(part.text))
+        return this.unsupported(part.row, `文字列リテラルにつなげたマクロ（${part.text}）`);
+      if (part.type !== 'string_literal') return this.error(part.row, `${part.text} は文字列リテラルではありません。`);
       bytes += literalBytes(part.children);
     }
     let box = this.literalStores.get(bytes);
@@ -265,6 +442,94 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
+  private userDefinedLiteral(node: Syntax): Expr {
+    const suffix = (node.children.find((child) => child.type === 'literal_suffix') as Syntax).text;
+    const literal = node.children.find((child) => child.type !== 'literal_suffix') as Syntax;
+    const { row } = node;
+    if (!suffix.startsWith('_')) return this.standardLiteral(suffix, literal, row);
+    const name = `operator""${suffix}`;
+    const entity = this.findName(name);
+    if (entity?.kind !== 'functions') return this.error(row, `リテラル演算子 ${name} は宣言されていません。`);
+    const callee = this.entityExpr(entity, { ...node, text: name }, false);
+    const args = this.literalOperatorArguments(literal, name, entity.functions);
+    return this.callWith(callee, args, row);
+  }
+
+  private literalOperatorArguments(literal: Syntax, name: string, candidates: FunctionInfo[]): Expr[] {
+    if (literal.type === 'number_literal') return this.numberLiteralOperatorArguments(literal, name, candidates);
+    const value = this.compileExpression(literal);
+    if (literal.type === 'char_literal') return [value];
+    const length = (value.type as Extract<Type, { kind: 'array' }>).length ?? 1;
+    return [this.rvalue(value), constantExpr(SIZE_T, BigInt(length - 1), literal.row)];
+  }
+
+  private numberLiteralOperatorArguments(literal: Syntax, name: string, candidates: FunctionInfo[]): Expr[] {
+    const value = this.compileExpression(literal);
+    const takesRaw = candidates.some(
+      (fn) => fn.params.length === 1 && fn.params[0].type.kind === 'pointer' && isCharType(fn.params[0].type.to)
+    );
+    const isInteger = value.type.kind === 'int';
+    const cookedType = isInteger ? ULLONG : LDOUBLE;
+    const cooked = candidates.some(
+      (fn) => fn.params.length === 1 && sameType(unqualified(fn.params[0].type), cookedType)
+    );
+    const isTemplate = candidates.some((fn) => fn.params.length === 0);
+    // A literal operator template (`template <char...> operator""_x()`) takes the literal's characters as its arguments.
+    if (isTemplate && !cooked && !takesRaw)
+      return this.unsupported(literal.row, `テンプレートのリテラル演算子 ${name}（template <char...>）`);
+    if (!cooked && !takesRaw && !isTemplate && !candidates.every(hasStandardLiteralParameters))
+      return this.unsupported(literal.row, `標準にない仮引数のリテラル演算子 ${name}`);
+    if (!cooked && !takesRaw && !isTemplate)
+      return this.error(
+        literal.row,
+        `リテラル演算子 ${name} は、${isInteger ? '整数' : '浮動小数点数'}のリテラルには使えません。`
+      );
+    if (!cooked && takesRaw)
+      return [
+        this.stringLiteral({
+          ...literal,
+          type: 'string_literal',
+          children: [{ ...literal, type: 'string_content' }],
+          all: [{ ...literal, type: 'string_content' }],
+        }),
+      ];
+    return [convertArithmetic(this.rvalue(value), cookedType)];
+  }
+
+  /**
+   * The library's literal suffixes: `"abc"s` makes a `std::string` and `"abc"sv` a `std::string_view`; the others need
+   * what the interpreter leaves out.
+   */
+  private standardLiteral(suffix: string, literal: Syntax, row: number): Expr {
+    if (literal.type === 'char_literal') return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
+    if (['s', 'sv', 'i', 'if', 'il'].includes(suffix) && !this.hasStdLiterals)
+      return this.error(
+        row,
+        `リテラル演算子 operator""${suffix} は宣言されていません（using namespace std::literals; を書くと使えます）。`
+      );
+    if (suffix === 's' && literal.type !== 'number_literal')
+      return this.constructObject(
+        this.library.stringClass,
+        this.narrowStringArguments(suffix, literal, row),
+        row,
+        false
+      );
+    if (['h', 'min', 's', 'ms', 'us', 'ns', 'y', 'd'].includes(suffix))
+      return this.unsupported(row, '<chrono> の時間のリテラル');
+    if (['i', 'if', 'il'].includes(suffix)) return this.unsupported(row, '<complex> の虚数のリテラル');
+    const view = suffix === 'sv' && literal.type !== 'number_literal' ? this.findStdName('string_view') : undefined;
+    if (view?.kind === 'class')
+      return this.constructObject(view.cls, this.narrowStringArguments(suffix, literal, row), row, false);
+    return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
+  }
+
+  private narrowStringArguments(suffix: string, literal: Syntax, row: number): Expr[] {
+    const value = this.compileExpression(literal);
+    const { of, length = 1 } = value.type as Extract<Type, { kind: 'array' }>;
+    if (!sameType(unqualified(of), CHAR)) return this.unsupported(row, `ワイド文字列などのリテラル（L"..."${suffix}）`);
+    return [this.rvalue(value), constantExpr(SIZE_T, BigInt(length - 1), row)];
+  }
+
   // Names -----------------------------------------------------------------------------------------------------------
 
   private identifier(node: Syntax): Expr {
@@ -280,7 +545,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     switch (entity.kind) {
       case 'local': {
         const { slot, type } = entity.local;
-        const constant = entity.constant;
+        const { constant, constantStore } = entity;
         if (entity.isReference) {
           const reference = entity.constantReference;
           return {
@@ -302,6 +567,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           ...arithmeticVariableValue(type, constant, entity.foldedValue, entity.isConstexpr),
           constantDesignation: true,
           run: (frame) => {
+            if (constantStore && frame.runtime.isConstantEvaluation) {
+              frame.runtime.constantUses++;
+              return new Ptr(constantStore, 0);
+            }
             const store = frame.slots[slot];
             if (!store) throw new CppRuntimeError('uninitialized');
             return new Ptr(store as Store, 0);
@@ -309,6 +578,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         };
       }
       case 'global': {
+        if (!entity.global.isDefined) this.requireStaticDefinition(entity.global, row);
         return this.staticStorageExpr(entity.global, row, entity.constant);
       }
       case 'field': {
@@ -319,9 +589,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         }
         if (isQualified && !this.context.cls)
           return this.error(row, `メンバ変数 ${name} を使うには、オブジェクトが要ります。`);
-        const object = this.implicitThis(row, name);
+        const object = this.subobject(this.implicitThis(row, name, field.owner), field.owner, row);
         this.checkAccess(field.access, field.owner, this.namingClass(node, field.owner), row, name, this.context.cls);
-        return this.fieldAccess(object, field, row);
+        return { ...this.fieldAccess(object, field, row), ...entity.folded };
       }
       case 'staticField': {
         const { field } = entity;
@@ -330,7 +600,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       }
       case 'functions': {
         const members = entity.functions.filter((fn) => fn.owner && !fn.isStatic);
-        const object = members.length > 0 && !this.context.isStaticContext ? this.implicitThis(row, name) : undefined;
+        const object =
+          members.length > 0 && !this.context.isStaticContext
+            ? this.implicitThis(row, name, members[0].owner)
+            : undefined;
         const owner = entity.functions.find((fn) => fn.owner && !fn.native)?.owner;
         const namingClass = owner && this.namingClass(node, owner);
         const functions: FunctionCandidates = { name, candidates: entity.functions, object, isQualified, namingClass };
@@ -354,8 +627,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       case 'namespace': {
         return this.error(row, `${node.text} は名前空間の名前なので、値としては使えません。`);
       }
+      case 'pack': {
+        return this.error(row, `パラメータパック ${name} は、... で展開して使ってください。`);
+      }
       case 'ambiguous': {
-        return this.error(row, `${name} が、自分で宣言したものと std::${name} のどちらを指すのか決まりません。`);
+        return this.ambiguityError(entity, row);
       }
       case 'unsupported': {
         return this.unsupported(row, entity.feature);
@@ -363,28 +639,132 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
   }
 
-  /** The class a member's name was looked up in: `C` of `C::name`, else the class of the code compiled now. */
   private namingClass(node: Syntax, owner: ClassInfo): ClassInfo {
     const scope = node.type === 'qualified_identifier' ? fieldOf(node, 'scope') : undefined;
-    if (!scope) return this.enclosingClass ?? owner;
+    if (!scope) {
+      // An unqualified name is named in the class whose scope finds it, which for a nested class may be one it is
+      // nested in (C++20 [class.access.base]p5).
+      for (let cls = this.accessingClass; cls; cls = cls.outer)
+        if (cls === owner || cls.isDerivedFrom(owner)) return cls;
+      return this.accessingClass ?? owner;
+    }
     const resolved = this.resolveScope(scope);
-    return resolved.kind === 'class' ? resolved.cls : owner;
+    let naming = resolved.kind === 'class' ? resolved.cls : undefined;
+    // `Outer::Inner::member` names the member in `Inner`, a member type of `Outer`.
+    for (
+      let rest = fieldOf(node, 'name');
+      naming && rest?.type === 'qualified_identifier';
+      rest = fieldOf(rest, 'name')
+    ) {
+      const inner = naming.memberTypes.get(fieldOf(rest, 'scope')?.text ?? '');
+      naming = inner?.kind === 'class' ? inner.cls : undefined;
+    }
+    return naming ?? owner;
   }
 
   private templateFunction(node: Syntax): Expr {
     const nameNode = fieldOf(node, 'name') as Syntax;
+    const concept = this.conceptId(node);
+    if (concept) return concept;
     const entity =
       nameNode.type === 'qualified_identifier'
         ? this.lookupQualified(nameNode)
         : this.lookupName(nameNode.text, node.row);
+    if (entity.kind !== 'functions' && entity.kind !== 'template') throw new LessThanAfterName(nameNode);
     const templateArgs = this.templateArguments(fieldOf(node, 'arguments') as Syntax);
+    const variable = entity.kind === 'template' ? entity.template.program : undefined;
+    if (variable?.kind === 'variable')
+      return this.entityExpr(this.instantiateVariableTemplate(variable, templateArgs, node.row), nameNode, true);
     if (entity.kind !== 'functions') return this.error(node.row, `${nameNode.text} は関数テンプレートではありません。`);
     const expr = this.entityExpr(entity, nameNode, nameNode.type === 'qualified_identifier');
     return { ...expr, functions: { ...(expr.functions as FunctionCandidates), templateArgs } };
   }
 
+  /**
+   * `p->~A()`, which runs the object's destructor and those of its members and bases without freeing its storage
+   * (C++20 [class.dtor]p15).
+   */
+  private destructorCall(object: Expr, name: Syntax, row: number): Expr {
+    const type = object.type;
+    const written = name.children[0]?.text ?? '';
+    const cls = type.kind === 'class' ? type.cls : undefined;
+    // `x.~T()` names the type through a name for it, such as a template parameter.
+    const named = this.findName(written, true);
+    const namesType =
+      (named?.kind === 'type' && sameType(unqualified(named.type), unqualified(type), false)) ||
+      (named?.kind === 'class' && named.cls === cls);
+    if (cls && !namesType && written !== cls.name && written !== cls.name.replace(/^std::/, '').replace(/<.*$/, ''))
+      return this.error(row, `デストラクタの名前 ~${written} が ${typeName(type)} と合いません。`);
+    const destroyStatic = this.destroyerOf(type, row);
+    const hasVirtualDestructor = cls?.destructor?.isVirtual === true;
+    const call: FunctionInfo = {
+      name: `~${written}`,
+      displayName: `~${written}`,
+      params: [],
+      ret: { kind: 'void' },
+      owner: cls,
+      isStatic: false,
+      isVirtual: false,
+      isConst: false,
+      isPure: false,
+      isConstructor: false,
+      isDestructor: true,
+      isNoexcept: true,
+      isOverride: false,
+      isFinal: false,
+      access: 'public',
+      row,
+      isAtomic: false,
+      isDefined: true,
+      native: (_args, { frame, selfLocation }) => {
+        const self = selfLocation?.read() as Value;
+        const destroy = hasVirtualDestructor && self instanceof CObject ? self.cls.operations?.destroy : destroyStatic;
+        destroy?.(frame, self);
+        return;
+      },
+    };
+    return {
+      type: { kind: 'void' },
+      isLvalue: false,
+      row,
+      run: () => {},
+      functions: { name: call.name, candidates: [call], object, isQualified: true },
+    };
+  }
+
+  private subobject(object: Expr, owner: ClassInfo, row: number): Expr {
+    let current = object;
+    for (;;) {
+      if (current.type.kind !== 'class') return current;
+      let found: ClassInfo['secondaryBases'][number] | undefined;
+      for (let cls: ClassInfo | undefined = current.type.cls; cls && !found; cls = cls.base) {
+        if (cls === owner) return current;
+        found = cls.secondaryBases.find((secondary) => secondary.cls.isDerivedFrom(owner));
+      }
+      if (!found) return current;
+      current = this.baseSubobject(current, found, row);
+    }
+  }
+
+  /**
+   * The subobject of a secondary base that an object holds; a virtual base's is the complete object's, which only
+   * converting the object at run time reaches.
+   */
+  private baseSubobject(object: Expr, secondary: SecondaryBase, row: number): Expr {
+    if (!secondary.isVirtual) return this.fieldAccess(object, secondary.field, row);
+    const view = classLocation(this.materialize(object), secondary.cls);
+    return { ...view, type: classType(secondary.cls, isConstType(object.type)), isLvalue: true };
+  }
+
   /** `this` as the object it points to, for a member a member function names without `this->`. */
-  private implicitThis(row: number, name: string): Expr {
+  private implicitThis(row: number, name: string, owner?: ClassInfo): Expr {
+    const { captures } = this.context;
+    if (captures && owner !== captures.closure) {
+      // A lambda's body names the members of the enclosing object through the `this` it captures.
+      const object = captures.thisObject(row);
+      if (!object) return this.error(row, `ラムダ式で this を取り込んでいないので、メンバ ${name} は使えません。`);
+      return object;
+    }
     if (this.context.isStaticContext || !this.context.cls) {
       return this.error(row, `static のメンバ関数（または関数）の中では、メンバ ${name} は使えません。`);
     }
@@ -399,7 +779,17 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
+  compileThis(row: number): Expr {
+    return this.thisExpr(row);
+  }
+
   private thisExpr(row: number): Expr {
+    const { captures } = this.context;
+    if (captures) {
+      const object = captures.thisObject(row);
+      if (!object) return this.error(row, 'ラムダ式で this を取り込んでいないので、this は使えません。');
+      return this.addressOf(object, row);
+    }
     if (this.context.isStaticContext || !this.context.cls) {
       return this.error(row, 'this は、static でないメンバ関数の中でしか使えません。');
     }
@@ -412,16 +802,38 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   private fieldExpression(node: Syntax): Expr {
     const isArrow = tokenOf(node, ['->', '.']) === '->';
     const argument = this.compileExpression(fieldOf(node, 'argument') as Syntax);
-    const object = isArrow ? this.arrow(argument, node.row) : argument;
     const fieldNode = fieldOf(node, 'field') as Syntax;
-    if (fieldNode.type === 'destructor_name') return this.unsupported(node.row, 'デストラクタの明示的な呼び出し');
+    if (fieldNode.type === 'destructor_name') {
+      // A pseudo-destructor call (`p->~T()` for a scalar `T`) goes through a pointer `arrow` rejects.
+      const destroyed = !isArrow
+        ? argument
+        : argument.type.kind === 'pointer'
+          ? this.dereference(this.rvalue(argument), node.row)
+          : this.arrow(argument, node.row);
+      return this.destructorCall(destroyed, fieldNode, node.row);
+    }
+    const object = isArrow ? this.arrow(argument, node.row) : argument;
     if (fieldNode.type === 'qualified_identifier') return this.qualifiedMember(object, fieldNode);
+    // `obj.f<int>` and `obj.template f<int>` name a member function template with template arguments.
+    const method = fieldNode.type === 'dependent_name' ? fieldNode.children[0] : fieldNode;
+    if (method?.type === 'template_method') {
+      const member = this.member(object, (fieldOf(method, 'name') as Syntax).text, node.row);
+      if (!member.functions) return this.error(node.row, `${method.text} はメンバ関数テンプレートではありません。`);
+      const templateArgs = this.templateArguments(fieldOf(method, 'arguments') as Syntax);
+      return { ...member, functions: { ...member.functions, templateArgs } };
+    }
     return this.member(object, fieldNode.text, node.row);
   }
 
   /** The object `p->` designates: what a pointer points to, or what an iterator's `->` gives. */
   arrow(pointer: Expr, row: number): Expr {
     const type = pointer.type;
+    if (type.kind === 'class' && !type.cls.library) {
+      // `p->m` calls `p.operator->()` and applies `->` again to its result (C++20 [over.ref]).
+      const overloaded = overloadedOperator(this, '->', [pointer], row);
+      if (!overloaded) return this.error(row, `${typeName(type)} には operator-> がありません。`);
+      return this.arrow(overloaded.expr, row);
+    }
     if (type.kind === 'class' && type.cls.library?.operator) {
       const result = type.cls.library.operator(this, '->', [pointer], row);
       if (result) return result;
@@ -443,11 +855,23 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return expr.functions ? { ...expr, functions: { ...expr.functions, isQualified: true } } : expr;
   }
 
+  memberFunctions(object: Expr, name: string, row: number): FunctionCandidates | undefined {
+    if (object.type.kind !== 'class' || !hasMemberNamed(object.type.cls, name)) return undefined;
+    return this.member(object, name, row).functions;
+  }
+
   /**
    * The member `name` of an object, looked up in its class or in `naming`, a base of it that a qualified name names: a
-   * data member as an lvalue, or member functions to call.
+   * data member as an lvalue, or member functions to call. `access` is the naming class and the object's class the
+   * access checks use when the lookup continues in a base's subobject.
    */
-  member(object: Expr, name: string, row: number, naming?: ClassInfo): Expr {
+  member(
+    object: Expr,
+    name: string,
+    row: number,
+    naming?: ClassInfo,
+    access?: { naming: ClassInfo; objectClass: ClassInfo }
+  ): Expr {
     const type = object.type;
     if (type.kind !== 'class') {
       return this.error(
@@ -459,11 +883,22 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       return this.error(row, `クラス ${type.cls.name} はまだ定義されていません。`);
     this.checkLibraryLayout(type, row);
     const cls = naming ?? type.cls;
+    const accessNaming = access?.naming ?? cls;
+    const objectClass = access?.objectClass ?? type.cls;
+    const found = this.lookupMember(cls, name);
+    if (found?.kind === 'ambiguous') return this.ambiguityError(found, row);
     for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
-      const field = owner.ownFields.find((candidate) => candidate.name === name);
+      const field =
+        owner.ownFields.find((candidate) => candidate.name === name) ??
+        owner.anonymousFields.find((candidate) => candidate.name === name);
       if (field) {
-        this.checkAccess(field.access, owner, cls, row, name, type.cls);
-        return this.fieldAccess(object, field, row);
+        this.checkAccess(field.access, owner, accessNaming, row, name, objectClass);
+        return this.fieldAccess(this.subobject(object, owner, row), field, row);
+      }
+      const used = owner.usingMembers.get(name);
+      if (used?.kind === 'field') {
+        this.checkAccess(used.field.access, used.field.owner, accessNaming, row, name, objectClass);
+        return this.fieldAccess(this.subobject(object, used.field.owner, row), used.field, row);
       }
       const methods = owner.methods.get(name);
       if (methods) {
@@ -472,7 +907,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           isLvalue: false,
           row,
           run: () => new FunctionRef(methods),
-          functions: { name, candidates: methods, object, namingClass: cls },
+          functions: { name, candidates: methods, object, namingClass: accessNaming },
         };
       }
       const constant = owner.constants.get(name);
@@ -488,9 +923,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           },
         };
       }
-      const staticField = owner.staticFields.get(name);
+      const staticField = owner.staticFields.get(name) ?? (used?.kind === 'staticField' ? used.field : undefined);
       if (staticField) {
-        this.checkAccess(staticField.access, owner, cls, row, name);
+        this.checkAccess(staticField.access, staticField.owner, accessNaming, row, name);
         return this.staticMemberExpr(staticField, row, object);
       }
     }
@@ -503,7 +938,41 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         functions: { name, candidates: [], object },
       };
     }
-    return this.missingMember(cls, name, row);
+    // The bases of a named base class are reached from that base's subobject, not from the whole object's.
+    const named = naming && naming !== type.cls ? this.subobject(object, naming, row) : object;
+    const inSecondary =
+      this.secondaryMember(named, cls, name, row, { naming: accessNaming, objectClass }) ??
+      this.libraryBaseMember(named, cls, name, row);
+    if (inSecondary) return inSecondary;
+    return this.missingMember(cls, name, row, true);
+  }
+
+  private libraryBaseMember(object: Expr, cls: ClassInfo, name: string, row: number): Expr | undefined {
+    for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base)
+      for (const base of owner.library?.additionalPublicBases ?? [])
+        if (hasMemberNamed(base, name)) return this.member(object, name, row, base);
+  }
+
+  private secondaryMember(
+    object: Expr,
+    cls: ClassInfo,
+    name: string,
+    row: number,
+    access: { naming: ClassInfo; objectClass: ClassInfo }
+  ): Expr | undefined {
+    const found: Expr[] = [];
+    for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
+      for (const secondary of owner.secondaryBases) {
+        // A member of a virtual base is one member, which the virtual base's own entry reaches.
+        if (!hasMemberNamed(secondary.cls, name, secondary.isVirtual === true)) continue;
+        // A using-declaration on the way makes the member one of its class's, which names it with its own access.
+        if (declaresUsing(cls, owner, name)) this.checkAccess('public', secondary.cls, cls, row, name);
+        else this.checkBaseConversion(cls, secondary.cls, row);
+        found.push(this.member(this.baseSubobject(object, secondary, row), name, row, undefined, access));
+      }
+    }
+    if (found.length > 1) return this.error(row, `${name} は複数の親クラスにあるので、どれを指すのか決まりません。`);
+    return found[0];
   }
 
   private staticMemberExpr(field: StaticFieldInfo, row: number, object?: Expr): Expr {
@@ -527,7 +996,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const evaluateObject = object ? this.materialize(object).run : undefined;
     const locate = (frame: Frame): Ptr => {
       evaluateObject?.(frame);
-      const box = frame.runtime.globals[index] as Box;
+      const box = frame.runtime.globals[index] as Box | undefined;
+      // Constant evaluation has the storage of the constexpr arrays and objects only.
+      if (!box) throw new CppRuntimeError('custom', '定数式の中では、この変数を読めません。');
+      if (frame.runtime.isConstantEvaluation) frame.runtime.constantUses++;
       return isReference ? (box.get(0) as Ptr) : new Ptr(box, 0);
     };
     return {
@@ -556,15 +1028,26 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   protected abstract requireStaticDefinition(global: GlobalInfo, row: number): void;
+  /** Runs a check once the translation unit's declarations are all known, which a use may need (C++20 [temp.point]). */
+  abstract checkWhenUsed(check: () => void): void;
 
   /** The data member of an object, as an lvalue that is const when the object is. */
   fieldAccess(object: Expr, field: FieldInfo, row: number): Expr {
+    if (field.path) {
+      const [first, ...rest] = field.path;
+      return this.fieldAccess(
+        this.fieldAccess(object, first, row),
+        { ...field, path: rest.length > 0 ? rest : undefined },
+        row
+      );
+    }
     const { index } = field;
-    const type = isConstType(object.type) ? withConst(field.type) : field.type;
+    const type = isConstType(object.type) && !field.isMutable ? withConst(field.type) : field.type;
     if (field.type.kind === 'reference') {
       const objectRun = this.objectOf(object);
       return {
         type: field.type.to,
+        memberType: field.type,
         isLvalue: true,
         memberConstant: object.isThis && isArithmetic(field.type.to) ? (members) => members.get(field) : undefined,
         row,
@@ -573,10 +1056,15 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
     const cls = object.type.kind === 'class' ? object.type.cls : field.owner;
     const locate = (location: Ptr): Ptr => new Ptr(location.read() as CObject, index, { location, cls });
+    const isBitField = field.bitWidth !== undefined;
+    const bitFieldPromotion = isBitField ? bitFieldPromotionOf(type, field.bitWidth as number) : undefined;
     if (object.isLvalue) {
       const { run, temporaryBinding } = object;
       return {
         type,
+        memberType: field.type,
+        bitFieldPromotion,
+        isBitField,
         isLvalue: true,
         isXvalue: object.isXvalue,
         staticAddress: object.staticAddress,
@@ -585,13 +1073,16 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         memberConstant: object.isThis && isArithmetic(type) ? (members) => members.get(field) : undefined,
         row,
         run: (frame) => locate(run(frame) as Ptr),
-        description: field.name,
+        description: field.name.replace(/^\0capture /, ''),
         temporaryBinding: temporaryBinding && ((frame, retain) => locate(temporaryBinding(frame, retain))),
       };
     }
     const materialized = this.temporaryLocation(object);
     return {
       type,
+      memberType: field.type,
+      bitFieldPromotion,
+      isBitField,
       isLvalue: true,
       isXvalue: true,
       row,
@@ -603,6 +1094,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   // Operators ---------------------------------------------------------------------------------------------------------
 
   private binaryExpression(node: Syntax): Expr {
+    const memberOperator = tokenOf(node, ['.*', '->*']) as '.*' | '->*' | undefined;
+    if (memberOperator) {
+      const left = this.compileExpression(fieldOf(node, 'left') as Syntax);
+      const right = this.compileExpression(fieldOf(node, 'right') as Syntax);
+      return this.memberAccessThroughPointer(memberOperator, left, right, node.row);
+    }
     const operator =
       tokenOf(node, [
         ...ARITHMETIC_OPERATORS,
@@ -618,10 +1115,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         'not_eq',
       ]) ?? '';
     const normalized = ALTERNATIVE_TOKENS[operator] ?? operator;
-    if (normalized === '<=>') return this.unsupported(node.row, '三方比較演算子（<=>）');
     const leftNode = fieldOf(node, 'left') as Syntax;
     const left = this.compileExpression(leftNode);
     const right = this.compileExpression(fieldOf(node, 'right') as Syntax);
+    if (normalized === '<=>') return this.threeWay(left, right, node.row);
     if (RELATIONAL_OPERATORS.includes(normalized))
       this.checkChainedComparison(normalized, leftNode, left, right, node.row);
     return this.binary(normalized, left, right, node.row);
@@ -642,11 +1139,170 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
   }
 
-  /** Compiles a binary operator on two compiled operands. */
   binary(operator: string, left: Expr, right: Expr, row: number): Expr {
+    if (!left.functions && !right.functions && (hasUserType(left.type) || hasUserType(right.type)))
+      return this.withComparisonRewrites(operator, left, right, row);
+    return this.builtinBinary(operator, left, right, row);
+  }
+
+  /**
+   * A binary operator with the operator functions the program declares, including the comparisons C++20 rewrites:
+   * `a != b` as `!(a == b)` and `a == b` as `b == a` when only those are declared (C++20 [over.match.oper]p3).
+   */
+  private withComparisonRewrites(operator: string, left: Expr, right: Expr, row: number): Expr {
+    const builtin = (): Expr => this.builtinBinary(operator, left, right, row);
+    const direct = overloadedOperator(this, operator, [left, right], row);
+    if (direct) return withOverloads(this, operator, [left, right], row, builtin);
+    if (operator === '==' || operator === '!=') {
+      const equal =
+        overloadedOperator(this, '==', [left, right], row) ?? overloadedOperator(this, '==', [right, left], row);
+      if (equal) return operator === '==' ? equal.expr : this.unary('!', equal.expr, row);
+    }
+    if (RELATIONAL_OPERATORS.includes(operator)) {
+      // `a < b` compares `a <=> b` with 0, or `b <=> a` the other way (C++20 [over.match.oper]p3).
+      const forward = overloadedOperator(this, '<=>', [left, right], row);
+      if (forward) return this.binary(operator, forward.expr, zeroLiteral(row), row);
+      const reversed = overloadedOperator(this, '<=>', [right, left], row);
+      if (reversed) return this.binary(operator, zeroLiteral(row), reversed.expr, row);
+    }
+    return builtin();
+  }
+
+  /**
+   * `a <=> b` (C++20 [expr.spaceship]): an operator function the program declares, or the built-in comparison of
+   * arithmetic values (a `std::strong_ordering` for integers, a `std::partial_ordering` for floating-point values)
+   * and of pointers, or the library's three-way comparison of its classes. An operator function that takes the
+   * operands the other way round gives `0 <=> (b <=> a)` (C++20 [over.match.oper]p3).
+   */
+  threeWay(writtenLeft: Expr, writtenRight: Expr, row: number): Expr {
+    if (hasUserType(writtenLeft.type) || hasUserType(writtenRight.type)) {
+      const overloaded = overloadedOperator(this, '<=>', [writtenLeft, writtenRight], row);
+      if (overloaded) return overloaded.expr;
+      const reversed = overloadedOperator(this, '<=>', [writtenRight, writtenLeft], row);
+      if (reversed) return this.reversedOrdering(reversed.expr, row);
+    }
+    const [left, right] = this.stringComparisonOperands(writtenLeft, writtenRight, row);
+    const a = promoteBitField(this.rvalue(left));
+    const b = promoteBitField(this.rvalue(right));
+    // Values of one enumeration compare as their underlying values, a scoped enumeration's with its own only.
+    const scopedMismatch =
+      (isScopedEnum(a.type) || isScopedEnum(b.type)) && !sameType(unqualified(a.type), unqualified(b.type));
+    if (isArithmetic(a.type) && isArithmetic(b.type) && !scopedMismatch) {
+      const common = commonType(unqualified(a.type) as never, unqualified(b.type) as never) as ArithmeticType;
+      const x = convertArithmetic(a, common).run;
+      const y = convertArithmetic(b, common).run;
+      const cls = this.builtinOrdering(row, common.kind === 'float' ? 'partial_ordering' : 'strong_ordering');
+      return orderingOf(
+        cls,
+        (frame) =>
+          frame.unsequencedOperands(x, y, (first, second) => {
+            const p = first as number | bigint;
+            const q = second as number | bigint;
+            if (Number.isNaN(Number(p)) || Number.isNaN(Number(q))) return UNORDERED;
+            return p < q ? -1 : p > q ? 1 : 0;
+          }),
+        row
+      );
+    }
+    // Function pointers have no three-way comparison (C++20 [expr.spaceship]).
+    if (a.type.kind === 'pointer' && b.type.kind === 'pointer' && a.type.to.kind !== 'function') {
+      const x = a.run;
+      const y = b.run;
+      return orderingOf(
+        this.builtinOrdering(row, 'strong_ordering'),
+        (frame) => Math.sign((x(frame) as Ptr).compareAddress(y(frame) as Ptr)),
+        row
+      );
+    }
+    const less = sameType(unqualified(left.type), unqualified(right.type), false)
+      ? lessThan(unqualified(left.type))
+      : undefined;
+    if (less && left.type.kind === 'class') {
+      const x = this.materialize(left).run;
+      const y = this.materialize(right).run;
+      return orderingOf(
+        this.builtinOrdering(row, 'strong_ordering'),
+        (frame) => {
+          const p = (x(frame) as Ptr).read();
+          const q = (y(frame) as Ptr).read();
+          return Math.sign(less(p, q, frame));
+        },
+        row
+      );
+    }
+    return this.error(row, `演算子 <=> は ${typeName(left.type)} と ${typeName(right.type)} には使えません。`);
+  }
+
+  /** The ordering class a built-in `<=>` gives, which `<compare>` must declare (C++20 [expr.spaceship]p8). */
+  private builtinOrdering(row: number, name: 'strong_ordering' | 'partial_ordering'): ClassInfo {
+    if (!this.library.declaresStd(name))
+      this.error(row, `組み込みの <=> を使うには、std::${name} を宣言する #include <compare> を書いてください。`);
+    return this.library.ordering(name);
+  }
+
+  private reversedOrdering(order: Expr, row: number): Expr {
+    const { type } = order;
+    if (type.kind !== 'class' || !isOrderingClass(type.cls)) return this.threeWay(zeroLiteral(row), order, row);
+    const run = this.rvalue(order).run;
+    return orderingOf(
+      type.cls,
+      (frame) => {
+        const value = orderingNumber(run(frame) as Value);
+        return value === UNORDERED || value === 0 ? value : -value;
+      },
+      row
+    );
+  }
+
+  /**
+   * The operands of `s <=> "abc"` and `view <=> s` converted to one string type, as libc++'s `operator<=>` overloads
+   * that take a `const CharT*` or a `type_identity_t<basic_string_view>` do.
+   */
+  private stringComparisonOperands(left: Expr, right: Expr, row: number): Expr[] {
+    const operands = [left, right];
+    const kinds = operands.map(({ type }) => stringKind(unqualified(type)));
+    const targetKind = kinds.includes('view') ? 'view' : kinds.includes('string') ? 'string' : undefined;
+    if (!targetKind) return operands;
+    const target = unqualified(operands[kinds.indexOf(targetKind)].type);
+    return operands.map((operand, index) =>
+      kinds[index] === 'cString' || (kinds[index] === 'string' && targetKind === 'view')
+        ? this.convert(operand, target, row)
+        : operand
+    );
+  }
+
+  private builtinBinary(operator: string, written: Expr, writtenRight: Expr, row: number): Expr {
+    const isLogical = operator === '&&' || operator === '||';
+    let left = isLogical ? this.logicalOperand(written) : this.builtinOperand(written);
+    let right = isLogical ? this.logicalOperand(writtenRight) : this.builtinOperand(writtenRight);
+    if (COMPARISONS.has(operator)) [left, right] = this.withFunctionPointers(left, right, row);
     const libraryResult = this.libraryOperator(operator, [left, right], row);
     if (libraryResult) return libraryResult;
-    if (operator === '&&' || operator === '||') return this.logical(operator, left, right, row);
+    if (isLogical) return this.logical(operator, left, right, row);
+    const members = [left, right].flatMap((operand) =>
+      operand.type.kind === 'memberPointer' ? [unqualified(operand.type)] : []
+    );
+    if (members.length > 0 && (operator === '==' || operator === '!=')) {
+      // Pointers to members compare equal when they designate the same member, or are both null, compared as their
+      // composite type, the operand type the other converts to (`int S::*` and `const int S::*` as the latter).
+      const member =
+        members.find((type) => [left, right].every((operand) => implicitConversion(this, operand, type))) ?? members[0];
+      const a = this.convert(left, unqualified(member), row).run;
+      const b = this.convert(right, unqualified(member), row).run;
+      return {
+        type: BOOL,
+        isLvalue: false,
+        row,
+        run: (frame) =>
+          holdAll(
+            frame,
+            [a, b],
+            ([x, y]) => Number((x as MemberPointer).equals(y as MemberPointer) === (operator === '==')) as Value
+          ),
+      };
+    }
+    if (isSourceReverseIterator(left.type) && isNativeReverseIterator(right.type))
+      return this.unsupported(row, REVERSE_ITERATOR_COMPARISON);
     for (const operand of [left, right]) {
       if (operand.type.kind === 'class') {
         return this.error(
@@ -662,6 +1318,15 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const rightValue = this.rvalue(right);
     const lt = leftValue.type;
     const rt = rightValue.type;
+    // A scoped enumeration takes part only in comparisons with its own type (C++20 [expr.rel], [expr.eq]).
+    if (
+      (isScopedEnum(lt) || isScopedEnum(rt)) &&
+      (!COMPARISONS.has(operator) || !sameType(unqualified(lt), unqualified(rt)))
+    )
+      return this.error(
+        row,
+        `演算子 ${operator} は ${typeName(lt)} と ${typeName(rt)} には使えません（enum class の値は整数として計算できません）。`
+      );
     if (isArithmetic(lt) && isArithmetic(rt)) return this.arithmetic(operator, leftValue, rightValue, row);
     return this.pointerOperation(operator, leftValue, rightValue, row);
   }
@@ -698,7 +1363,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /** An arithmetic operator on two arithmetic prvalues, after the usual arithmetic conversions. */
-  arithmetic(operator: string, left: Expr, right: Expr, row: number): Expr {
+  arithmetic(operator: string, written: Expr, right: Expr, row: number): Expr {
+    const left = promoteBitField(written);
+    right = promoteBitField(right);
     const lt = left.type as ArithmeticType;
     const rt = right.type as ArithmeticType;
     if (['%', '<<', '>>', '&', '|', '^'].includes(operator) && (!isInteger(lt) || !isInteger(rt))) {
@@ -778,7 +1445,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
   }
 
-  private shift(operator: '<<' | '>>', left: Expr, right: Expr, row: number): Expr {
+  private shift(operator: '<<' | '>>', written: Expr, right: Expr, row: number): Expr {
+    const left = promoteBitField(written);
     const type = promote(unqualified(left.type) as never) as Extract<Type, { kind: 'int' }>;
     const a = convertArithmetic(left, type);
     const b = this.rvalue(right);
@@ -849,6 +1517,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
     if (COMPARISONS.has(operator) && (isPointerLike(lt) || isPointerLike(rt)))
       return this.pointerComparison(operator, left, right, row);
+    if (isSourceReverseIterator(lt) && isNativeReverseIterator(rt))
+      return this.unsupported(row, REVERSE_ITERATOR_COMPARISON);
     return this.error(row, `演算子 ${operator} は ${typeName(lt)} と ${typeName(rt)} には使えません。`);
   }
 
@@ -871,8 +1541,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** A pointer moved by a number of elements, which must stay within its array or one past its end. */
-  /** `pointer + offset` (or `- offset`), evaluating the offset first when it is the left operand. */
+  /**
+   * `pointer + offset` (or `- offset`), a pointer moved by a number of elements, which must stay within its array or
+   * one past its end; the offset is evaluated first when it is the left operand.
+   */
   pointerOffset(pointer: Expr, offset: Expr, sign: 1 | -1, row: number, offsetFirst = false): Expr {
     const type = pointer.type as Extract<Type, { kind: 'pointer' }>;
     this.checkPointerArithmetic(type, row);
@@ -916,6 +1588,36 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   unary(operator: string, operand: Expr, row: number): Expr {
+    if (!operand.functions && hasUserType(operand.type))
+      return withOverloads(this, operator, [operand], row, () => this.builtinUnary(operator, operand, row));
+    return this.builtinUnary(operator, operand, row);
+  }
+
+  /**
+   * The operand a built-in operator takes for an object of a class that the program wrote: the value of its only
+   * implicit conversion function (C++20 [over.built]), which for a closure without captures converts it to a pointer
+   * to its function (`+[](int a) { ... }`), or the object itself.
+   */
+  protected builtinOperand(expr: Expr): Expr {
+    if (expr.type.kind !== 'class' || expr.type.cls.library) return expr;
+    const { cls } = expr.type;
+    const [call] = cls.isLambda && cls.fields.length === 0 ? (cls.methods.get('operator()') ?? []) : [];
+    if (call) return this.convert(expr, pointerTo(functionTypeOf(call)), expr.row);
+    const [only, ...others] = conversionFunctions(expr.type.cls).filter((fn) => !fn.isExplicit);
+    return only && others.length === 0 ? this.callConversion(expr, only) : expr;
+  }
+
+  /**
+   * The operand of `!`, `&&` or `||`, which converts an object of a program's class to `bool` contextually, as
+   * `condition` does, so an explicit `operator bool` takes part.
+   */
+  private logicalOperand(expr: Expr): Expr {
+    this.rejectCallableTruth(expr, expr.row);
+    return expr.type.kind === 'class' && !expr.type.cls.isLambda ? expr : this.builtinOperand(expr);
+  }
+
+  private builtinUnary(operator: string, writtenOperand: Expr, row: number): Expr {
+    const operand = operator === '!' ? this.logicalOperand(writtenOperand) : this.builtinOperand(writtenOperand);
     const libraryResult = this.libraryOperator(operator, [operand], row);
     if (libraryResult) return libraryResult;
     if (operator === '!') {
@@ -927,10 +1629,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       if (constant !== undefined) expr.constant = Number(constant) === 0 ? 1 : 0;
       return expr;
     }
-    const value = this.rvalue(operand);
+    const value = promoteBitField(this.rvalue(operand));
     const type = value.type;
     if (operator === '+' && type.kind === 'pointer') return value;
-    if (!isArithmetic(type) || (operator === '~' && !isInteger(type))) {
+    if (!isArithmetic(type) || (operator === '~' && !isInteger(type)) || isScopedEnum(type)) {
       return this.error(row, `演算子 ${operator} は ${typeName(type)} には使えません。`);
     }
     const promoted = isInteger(type)
@@ -979,8 +1681,42 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.increment(target, operator, isPrefix, node.row);
   }
 
-  // code-gauge-allow functionNcss -- The result category and shared update depend on the same operand.
+  /**
+   * Whether a class is an input iterator: one with `value_type` and `difference_type` and `==`, `!=`, `*` and both `++`
+   * (C++20 [iterator.traits]p2, cpp17-input-iterator). The native range functions walk one the library's C++ source
+   * defines and report a program's as unsupported.
+   */
+  isInputIteratorClass(type: Type, row: number): boolean {
+    if (type.kind !== 'class' || !this.hasIteratorTraits(type.cls)) return false;
+    const iterator: Expr = { type, isLvalue: true, row, run: () => {} };
+    try {
+      this.binary('==', iterator, iterator, row);
+      this.binary('!=', iterator, iterator, row);
+      this.unary('*', iterator, row);
+      this.increment(iterator, '++', true, row);
+      this.increment(iterator, '++', false, row);
+      return true;
+    } catch (error) {
+      if (error instanceof CompileError) return false;
+      throw error;
+    }
+  }
+
   increment(target: Expr, operator: '++' | '--', isPrefix: boolean, row: number): Expr {
+    if (hasUserType(target.type))
+      return withOverloads(
+        this,
+        operator,
+        [target],
+        row,
+        () => this.builtinIncrement(target, operator, isPrefix, row),
+        !isPrefix
+      );
+    return this.builtinIncrement(target, operator, isPrefix, row);
+  }
+
+  // code-gauge-allow functionNcss -- The result category and shared update depend on the same operand.
+  private builtinIncrement(target: Expr, operator: '++' | '--', isPrefix: boolean, row: number): Expr {
     const libraryResult = this.libraryOperator(isPrefix ? operator : `x${operator}`, [target], row);
     if (libraryResult) return libraryResult;
     this.checkAssignable(target, row, operator);
@@ -993,6 +1729,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     } else if (isArithmetic(type)) {
       if (type.kind === 'int' && type.name === 'bool')
         return this.error(row, `bool の変数には ${operator} を使えません（C++17 から）。`);
+      if (type.kind === 'int' && type.enumeration)
+        return this.error(row, `列挙 ${type.enumeration.name} の変数には ${operator} を使えません。`);
       const common = commonType(unqualified(type) as never, INT as never) as ArithmeticType;
       const add = arithmeticOperation('+', common);
       const one = common.kind === 'int' && isWide(common) ? BigInt(delta) : delta;
@@ -1031,15 +1769,101 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   private pointerExpression(node: Syntax): Expr {
     const operator = tokenOf(node, ['*', '&']);
-    const operand = this.compileExpression(fieldOf(node, 'argument') as Syntax);
+    const argument = fieldOf(node, 'argument') as Syntax;
+    const member =
+      operator === '&' && argument.type === 'qualified_identifier' ? this.memberPointer(argument) : undefined;
+    if (member) return member;
+    const operand = this.compileExpression(argument);
+    // The library's C++ source takes the built-in address, as libc++ does through std::addressof.
+    if (operator === '&' && hasUserType(operand.type) && !this.isLibraryCode)
+      return withOverloads(this, '&', [operand], node.row, () => this.addressOf(operand, node.row));
     if (operator === '&') return this.addressOf(operand, node.row);
     return this.dereferenceOperator(operand, node.row);
   }
 
+  /** `&C::m` of a non-static member: a pointer to the member, or undefined for another qualified name. */
+  private memberPointer(node: Syntax): Expr | undefined {
+    const scopeNode = fieldOf(node, 'scope');
+    const scope = scopeNode && this.resolveScope(scopeNode);
+    if (scope?.kind !== 'class') return undefined;
+    const entity = this.lookupQualified(node);
+    const { row } = node;
+    if (entity.kind === 'field') {
+      const { field } = entity;
+      const value = new MemberPointer(field);
+      return {
+        type: { kind: 'memberPointer', cls: field.owner, to: field.type },
+        isLvalue: false,
+        row,
+        run: () => value,
+      };
+    }
+    if (entity.kind !== 'functions') return undefined;
+    const members = entity.functions.filter((fn) => fn.owner && !fn.isStatic && !fn.isConstructor);
+    if (members.length === 0) return undefined;
+    const [fn, ...others] = members;
+    if (others.length > 0) {
+      const functions = { name: node.text, candidates: members, isMemberAddress: true };
+      return { type: { kind: 'void' }, isLvalue: false, row, run: () => new FunctionRef(members), functions };
+    }
+    this.checkDefined(fn, row);
+    const value = new MemberPointer(undefined, fn);
+    const type: Type = { kind: 'memberPointer', cls: fn.owner as ClassInfo, to: memberFunctionType(fn) };
+    return { type, isLvalue: false, row, run: () => value };
+  }
+
+  private memberAccessThroughPointer(operator: '.*' | '->*', left: Expr, right: Expr, row: number): Expr {
+    const memberType = right.type;
+    if (memberType.kind !== 'memberPointer')
+      return this.error(row, `${operator} の右には、メンバへのポインタを書いてください（${typeName(memberType)}）。`);
+    const object = operator === '->*' ? this.arrow(left, row) : left;
+    if (object.type.kind !== 'class' || !object.type.cls.isDerivedFrom(memberType.cls))
+      return this.error(row, `${typeName(object.type)} には、${typeName(memberType)} の指すメンバがありません。`);
+    // The object of a temporary (`S{}.*pm`) binds the implicit object parameter as an lvalue would.
+    const base = this.convert(
+      { ...this.materialize(object), isXvalue: false },
+      referenceTo(classType(memberType.cls, isConstType(object.type))),
+      row
+    );
+    const location = base.run;
+    const member = this.rvalue(right).run;
+    if (memberType.to.kind === 'function') {
+      return {
+        type: { kind: 'void' },
+        isLvalue: false,
+        row,
+        run: () => {},
+        boundMember: { object: base, member: this.rvalue(right) },
+      };
+    }
+    const type = isConstType(object.type) ? withConst(memberType.to) : memberType.to;
+    return {
+      type,
+      isLvalue: true,
+      row,
+      run: (frame) =>
+        holdAll(frame, [location, member], ([place, pointer]) => {
+          const field = (pointer as MemberPointer).field;
+          if (!field) throw new CppRuntimeError('nullAccess');
+          const target = (place as Ptr).forClass(field.owner);
+          return new Ptr(target.read() as CObject, field.index, { location: target, cls: field.owner });
+        }),
+    };
+  }
+
   dereferenceOperator(operand: Expr, row: number): Expr {
+    if (hasUserType(operand.type))
+      return withOverloads(this, '*', [operand], row, () => this.builtinDereference(operand, row));
+    return this.builtinDereference(operand, row);
+  }
+
+  private builtinDereference(operand: Expr, row: number): Expr {
     const libraryResult = this.libraryOperator('*', [operand], row);
     if (libraryResult) return libraryResult;
+    if (operand.functions) return operand;
     const value = this.rvalue(operand);
+    // `*fp` designates the function, which a call uses as it uses the pointer.
+    if (value.type.kind === 'pointer' && value.type.to.kind === 'function') return value;
     if (value.type.kind !== 'pointer')
       return this.error(row, `* はポインタにしか使えません（${typeName(value.type)}）。`);
     return this.dereference(value, row);
@@ -1067,9 +1891,16 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   addressOf(operand: Expr, row: number): Expr {
-    if (operand.functions) return this.unsupported(row, '関数ポインタ');
+    if (operand.functions) {
+      const library = operand.functions.candidates.find((fn) => fn.owner?.library && !fn.isStatic);
+      if (library) return this.unsupported(row, `ライブラリのメンバ関数へのポインタ（&${library.displayName}）`);
+      if (operand.functions.object || operand.functions.candidates.some((fn) => fn.owner && !fn.isStatic))
+        return this.error(row, 'メンバ関数へのポインタは、&クラス名::関数名 と書いて作ってください。');
+      return operand;
+    }
     if (!operand.isLvalue || operand.isXvalue)
       return this.error(row, '& は、変数などの場所を持つ値（左辺値）にしか使えません。');
+    if (operand.isBitField) return this.error(row, 'ビットフィールドのアドレスは取れません。');
     if (operand.type.kind === 'class' && operand.type.cls.library?.operator) {
       const result = operand.type.cls.library.operator(this, '&', [operand], row);
       if (result) return result;
@@ -1102,9 +1933,21 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.assign(normalized, target, source, node.row);
   }
 
-  /** Compiles `target = source` or a compound assignment. */
   // code-gauge-allow functionNcss -- Both assignments share storage tracking and preserve C++ operand order.
   assign(operator: string, target: Expr, source: Expr, row: number): Expr {
+    if (target.type.kind === 'class' && !target.type.cls.library) {
+      const { cls } = target.type;
+      const implicit = operator === '=' ? this.implicitAssignment(cls, source) : undefined;
+      // The implicit assignment hides every operator= of the bases.
+      const overloaded =
+        implicit && !cls.methods.get('operator=')?.length
+          ? undefined
+          : overloadedOperator(this, operator, [target, source], row, false, implicit);
+      if (overloaded) return overloaded.expr;
+    } else if (hasUserType(source.type) || (target.type.kind === 'int' && target.type.enumeration)) {
+      const overloaded = overloadedOperator(this, operator, [target, source], row);
+      if (overloaded && operator !== '=') return overloaded.expr;
+    }
     if (target.type.kind === 'class') {
       const libraryResult = this.libraryOperator(operator, [target, source], row);
       if (libraryResult) return libraryResult;
@@ -1137,7 +1980,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       row,
       run: (frame) => frame.pending.at(-1) as unknown as Ptr,
     };
-    const right = scalarValue(this, source);
+    const right = scalarValue(this, this.builtinOperand(source));
     const operand: Expr = { ...right, run: (frame) => frame.pending.at(-2) as Value };
     const factors = right.type.kind === 'float' ? this.floatingProducts.get(right.run) : undefined;
     if (factors && right.type.kind === 'float') {
@@ -1162,13 +2005,34 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
+  /**
+   * The conversion of `source` to the parameter of the class's implicit or defaulted copy or move assignment, unless
+   * the class writes the assignment that would take it (C++20 [class.copy.assign]).
+   */
+  private implicitAssignment(cls: ClassInfo, source: Expr): ConversionSequence | undefined {
+    if (source.type.kind !== 'class' || !source.type.cls.isDerivedFrom(cls)) return undefined;
+    const parameters = (cls.methods.get('operator=') ?? []).map(({ params }) => params[0]?.type);
+    const writes = (isMove: boolean): boolean =>
+      parameters.some((type) => {
+        const parameter = type?.kind === 'reference' ? type.to : type;
+        const takesRvalue = type?.kind === 'reference' && type.isRvalue === true;
+        return parameter?.kind === 'class' && parameter.cls === cls && takesRvalue === isMove;
+      });
+    const writesCopy = writes(false);
+    const movesImplicitly =
+      cls.hasDefaultedMoveAssignment || !(writesCopy || writes(true) || cls.hasDefaultedCopyAssignment);
+    if (isMovable(source) && movesImplicitly)
+      return implicitConversion(this, source, referenceTo(classType(cls), true));
+    return writesCopy ? undefined : implicitConversion(this, source, referenceTo(classType(cls, true)));
+  }
+
   private assignObject(target: Expr, source: Expr, row: number): Expr {
     this.checkAssignable(target, row, '=');
     const cls = (target.type as Extract<Type, { kind: 'class' }>).cls;
-    if (cls.isAssignmentDeleted)
-      return this.error(row, `${cls.name} のオブジェクトには代入できません（代入演算子が削除されています）。`);
     const bound = this.convert(source, { kind: 'reference', to: classType(cls, true) }, row);
     const moves = bound.isXvalue && !isConstType(bound.type);
+    if (moves ? !cls.movesByAssignment : cls.isAssignmentDeleted || cls.isCopyAssignmentDeletedByMove)
+      return this.error(row, `${cls.name} のオブジェクトには代入できません（代入演算子が削除されています）。`);
     this.requireObjectUse(target.type, moves ? 'move-assign' : 'assign', row);
     const location = target.run;
     return {
@@ -1214,11 +2078,36 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
   }
 
+  /** `a ?: b` (a GNU extension clang++ accepts), which gives `a` when it is true and else `b`, evaluating `a` once. */
+  private elvis(test: Expr, alternative: Expr, row: number): Expr {
+    const value = this.rvalue(test);
+    const held: Value[] = [];
+    const first: Expr = { ...value, run: () => held.at(-1) as Value, constant: undefined };
+    const condition = this.condition(first, row);
+    const { left, right, type } = this.conditionalOperands(first, alternative, row);
+    const leftValue = this.rvalue(left).run;
+    const rightValue = this.rvalue(right).run;
+    return {
+      type,
+      isLvalue: false,
+      row,
+      run: (frame) => {
+        held.push(value.run(frame) as Value);
+        try {
+          return condition(frame) ? leftValue(frame) : rightValue(frame);
+        } finally {
+          held.pop();
+        }
+      },
+    };
+  }
+
   private conditionalExpression(node: Syntax): Expr {
     const test = this.compileExpression(fieldOf(node, 'condition') as Syntax);
     const condition = this.condition(test, node.row);
     const consequenceNode = fieldOf(node, 'consequence');
-    if (!consequenceNode) return this.unsupported(node.row, '条件演算子の省略形（x ?: y）');
+    if (!consequenceNode)
+      return this.elvis(test, this.compileExpression(fieldOf(node, 'alternative') as Syntax), node.row);
     const a = this.compileExpression(consequenceNode);
     const b = this.compileExpression(fieldOf(node, 'alternative') as Syntax);
     const { left, right, type, isLvalue } = this.conditionalOperands(a, b, node.row);
@@ -1264,10 +2153,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   private conditionalOperands(
-    a: Expr,
-    b: Expr,
+    written: Expr,
+    writtenRight: Expr,
     row: number
   ): { left: Expr; right: Expr; type: Type; isLvalue: boolean } {
+    const [a, b] = this.withFunctionPointers(written, writtenRight, row);
     const glvalue = this.conditionalGlvalueType(a, b, row);
     if (glvalue) {
       const withBaseLocation = (expr: Expr): Expr =>
@@ -1304,7 +2194,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         isLvalue: false,
       };
     }
-    if (av.type.kind === 'class' || bv.type.kind === 'class') {
+    // A pointer to member takes the other operand when it is a null pointer constant or points to a base's member.
+    if ([av.type.kind, bv.type.kind].some((kind) => kind === 'class' || kind === 'memberPointer')) {
       const toLeft = implicitConversion(this, b, av.type);
       const toRight = implicitConversion(this, a, bv.type);
       if (toLeft && toRight)
@@ -1315,6 +2206,24 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return { left: toRight.apply(a), right: this.convert(b, bv.type, row), type: bv.type, isLvalue: false };
     }
     return this.error(row, `条件演算子の2つの値の型（${typeName(a.type)} と ${typeName(b.type)}）が合いません。`);
+  }
+
+  /**
+   * The operands with the name of a single function converted to a pointer to it, as a comparison and `?:` convert it
+   * (C++20 [expr.eq], [expr.cond]).
+   */
+  private withFunctionPointers(a: Expr, b: Expr, row: number): [Expr, Expr] {
+    const toPointer = (operand: Expr): Expr => {
+      if (!operand.functions) return operand;
+      const { candidates, name } = operand.functions;
+      if (candidates.length !== 1 || candidates[0].isTemplate)
+        return this.unsupported(
+          row,
+          `比較や条件演算子での、オーバーロードされた関数や関数テンプレートの名前（${name}）`
+        );
+      return decayedFunction(this, operand);
+    };
+    return [toPointer(a), toPointer(b)];
   }
 
   private conditionalGlvalueType(a: Expr, b: Expr, row: number): Type | undefined {
@@ -1332,6 +2241,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   private commaExpression(node: Syntax): Expr {
     const left = this.compileExpression(fieldOf(node, 'left') as Syntax);
     const right = this.compileExpression(fieldOf(node, 'right') as Syntax);
+    return this.commaWithOverloads(left, right, node.row);
+  }
+
+  private commaWithOverloads(left: Expr, right: Expr, row: number): Expr {
+    return overloadedOperator(this, ',', [left, right], row)?.expr ?? this.comma(left, right);
+  }
+
+  comma(left: Expr, right: Expr): Expr {
     const { run: second, temporaryBinding } = right;
     const value = this.rvalue(left);
     const hasConstantLeft = value.constant !== undefined;
@@ -1388,11 +2305,15 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   subscript(array: Expr, index: Expr, row: number): Expr {
+    if (array.type.kind === 'class' && !array.type.cls.library) {
+      const overloaded = overloadedOperator(this, '[]', [array, index], row);
+      if (overloaded) return overloaded.expr;
+    }
     const libraryResult = this.libraryOperator('[]', [array, index], row);
     if (libraryResult) return libraryResult;
     if (index.braced) return this.error(row, 'この型の [] の中に {...} は書けません。');
-    const left = this.rvalue(array);
-    const right = this.rvalue(index);
+    const left = this.rvalue(this.builtinOperand(array));
+    const right = this.rvalue(this.builtinOperand(index));
     const reversed = isInteger(left.type) && right.type.kind === 'pointer';
     const pointer = reversed ? right : left;
     const offset = reversed ? left : right;
@@ -1460,15 +2381,23 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /** Converts a value to `bool` as a condition does (contextual conversion). */
   condition(expr: Expr, row: number): Eval<boolean> {
+    this.rejectCallableTruth(expr, row);
     const value = this.rvalue(expr);
     const type = value.type;
     const run = value.run;
+    if (isScopedEnum(type)) return this.error(row, `enum class（${typeName(type)}）の値は条件に使えません。`);
     if (isArithmetic(type))
       return (frame) => {
         const v = run(frame);
         return v !== 0 && v !== 0n;
       };
-    if (type.kind === 'pointer' || type.kind === 'nullptr') return (frame) => !(run(frame) as Ptr).isNull;
+    if (type.kind === 'pointer' || type.kind === 'nullptr' || type.kind === 'memberPointer')
+      return (frame) => !(run(frame) as Ptr | MemberPointer).isNull;
+    if (type.kind === 'class' && !type.cls.library) {
+      // A condition converts to `bool` contextually, which may use an explicit conversion function.
+      const conversion = implicitConversion(this, expr, BOOL, true, true);
+      if (conversion) return this.condition(conversion.apply(expr), row);
+    }
     const libraryBool = this.libraryBool(expr, row);
     if (libraryBool) {
       const test = libraryBool.run;
@@ -1519,7 +2448,21 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.convert(expr, unqualified(type), row);
   }
 
+  /**
+   * The argument a direct-initialization of a `type` object converts, which may be converted already: a direct
+   * initialization may use an explicit conversion function of the argument's class (C++20 [over.match.conv],
+   * [over.match.copy]), and an object of a class takes a conversion function that gives that class, as the copy and
+   * move constructors, implicit ones included, would.
+   */
   directInitializerArgument(type: Type, expr: Expr, row = expr.row): Expr {
+    const source = expr.type;
+    if (source.kind === 'class' && !source.cls.library && type.kind !== 'reference') {
+      const target = unqualified(type);
+      const isClassTarget = target.kind === 'class';
+      const derivesTarget = isClassTarget && source.cls.isDerivedFrom(target.cls);
+      const conversion = derivesTarget ? undefined : implicitConversion(this, expr, target, true, true);
+      if (conversion && (!isClassTarget || conversion.user?.isConversion)) return conversion.apply(expr);
+    }
     if (type.kind !== 'int' || type.name !== 'bool') return expr;
     if (expr.type.kind !== 'nullptr') return this.libraryBool(expr, row) ?? expr;
     const value = this.rvalue(expr);
@@ -1544,6 +2487,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   ): Expr {
     const { type: from } = expr;
     const { to } = type;
+    // `static_cast<T&&>(x)` makes an xvalue of an lvalue, as `std::move` does.
+    if (
+      type.isRvalue &&
+      expr.isLvalue &&
+      sameType(unqualified(from), unqualified(to), false) &&
+      (!isConstType(from) || isConstType(to))
+    )
+      return { ...expr, type: to, isXvalue: true };
     if (
       expr.isLvalue &&
       !expr.isXvalue &&
@@ -1555,7 +2506,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       return this.castClassLocation(expr, to, from.cls, to.cls, row, kind);
     }
     const converted = this.convert(expr, type, row);
-    return { ...converted, type: to, isLvalue: true, isXvalue: false };
+    return { ...converted, type: to, isLvalue: true, isXvalue: type.isRvalue === true };
   }
 
   private castPointer(
@@ -1568,8 +2519,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const { to } = type;
     const related =
       sameType(from, to, false) ||
-      to.kind === 'void' ||
-      from.kind === 'void' ||
+      (to.kind === 'void' && from.kind !== 'function') ||
+      (from.kind === 'void' && to.kind !== 'function') ||
       (from.kind === 'class' &&
         to.kind === 'class' &&
         (from.cls.isDerivedFrom(to.cls) || to.cls.isDerivedFrom(from.cls)));
@@ -1578,7 +2529,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         row,
         kind === 'C' ? '関係のない型のポインタへのキャスト（reinterpret_cast にあたる）' : 'reinterpret_cast'
       );
-    if (isConstType(from) && !isConstType(to)) return this.unsupported(row, 'const を外すキャスト（const_cast）');
+    // A C-style cast may take `const` away, as const_cast does; static_cast may not.
+    if (isConstType(from) && !isConstType(to) && kind !== 'C')
+      return this.error(row, `static_cast では const を外せません（${typeName(value.type)} から ${typeName(type)}）。`);
     if (from.kind === 'class' && to.kind === 'class')
       return this.castClassLocation(value, type, from.cls, to.cls, row, kind);
     const run = value.run;
@@ -1619,14 +2572,169 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   private namedCast(node: Syntax): Expr {
     const keyword = node.all.find((child) => !child.isNamed && child.type.endsWith('_cast'))?.type;
-    if (keyword !== 'static_cast') return this.unsupported(node.row, keyword ?? 'キャスト');
     const type = this.typeDescriptor(fieldOf(node, 'type') as Syntax);
-    return this.explicitConversion(this.compileExpression(fieldOf(node, 'value') as Syntax), type, node.row, 'static');
+    const value = this.compileExpression(fieldOf(node, 'value') as Syntax);
+    const { row } = node;
+    switch (keyword) {
+      case 'static_cast': {
+        return this.explicitConversion(value, type, row, 'static');
+      }
+      case 'const_cast': {
+        return this.constCast(value, type, row);
+      }
+      case 'dynamic_cast': {
+        return this.dynamicCast(value, type, row);
+      }
+      case 'reinterpret_cast': {
+        // The cases whose results do not depend on how the machine lays out values in memory.
+        const target = nonReference(type);
+        const source = this.rvalue(value).type;
+        if (
+          target.kind === 'pointer' &&
+          source.kind === 'pointer' &&
+          sameType(unqualified(target.to), unqualified(source.to), false)
+        ) {
+          if (isConstType(source.to) && !isConstType(target.to))
+            return this.error(
+              row,
+              `reinterpret_cast では const を外せません（${typeName(source)} から ${typeName(type)}）。`
+            );
+          return this.explicitConversion(value, type, row, 'C');
+        }
+        return this.unsupported(row, 'reinterpret_cast（値のメモリ上の表し方は、CPU や OS によって違います）');
+      }
+      default: {
+        return this.unsupported(row, keyword ?? 'キャスト');
+      }
+    }
+  }
+
+  private constCast(value: Expr, type: Type, row: number): Expr {
+    const strip = (t: Type): Type => (t.kind === 'pointer' ? pointerTo(strip(t.to)) : unqualified(t));
+    if (type.kind === 'reference') {
+      if (!value.isLvalue || !sameType(strip(value.type), strip(type.to), false))
+        return this.error(row, `${typeName(value.type)} は const_cast で ${typeName(type)} に変換できません。`);
+      return { ...value, type: type.to, isXvalue: type.isRvalue === true ? true : undefined };
+    }
+    const pointer = this.rvalue(value);
+    if (
+      type.kind !== 'pointer' ||
+      pointer.type.kind !== 'pointer' ||
+      !sameType(strip(pointer.type), strip(type), false)
+    )
+      return this.error(row, `${typeName(value.type)} は const_cast で ${typeName(type)} に変換できません。`);
+    return { ...pointer, type };
+  }
+
+  private dynamicCast(value: Expr, type: Type, row: number): Expr {
+    const isReference = type.kind === 'reference';
+    const target = isReference ? type.to : type.kind === 'pointer' ? type.to : undefined;
+    const source = isReference ? value.type : this.rvalue(value).type;
+    const from = isReference ? source : source.kind === 'pointer' ? source.to : undefined;
+    if (target?.kind === 'void' && !isReference && from?.kind === 'class')
+      return this.unsupported(row, 'dynamic_cast<void*>');
+    if (target?.kind !== 'class' || from?.kind !== 'class')
+      return this.error(row, 'dynamic_cast には、クラスへのポインタか参照を書いてください。');
+    if (isConstType(from) && !isConstType(target))
+      return this.error(row, `dynamic_cast では const を外せません（${typeName(source)}）。`);
+    if (from.cls.isDerivedFrom(target.cls))
+      return isReference
+        ? this.castReference(value, type as Extract<Type, { kind: 'reference' }>, row, 'static')
+        : this.convert(value, type, row);
+    if (!from.cls.isPolymorphic)
+      return this.error(row, `${typeName(from)} は仮想関数を持たないので、dynamic_cast できません。`);
+    const cls = target.cls;
+    const badCast = this.library.exception('bad_cast');
+    if (isReference) {
+      const run = value.run;
+      return {
+        type: target,
+        isLvalue: true,
+        row,
+        run: (frame) => {
+          const location = run(frame) as Ptr;
+          const object = location.read();
+          if (!(object instanceof CObject) || !outermostObject(object).cls.isDerivedFrom(cls))
+            throwLibrary(frame, badCast, 'std::bad_cast');
+          return location.forClass(cls);
+        },
+      };
+    }
+    const run = this.rvalue(value).run;
+    return {
+      type,
+      isLvalue: false,
+      row,
+      run: (frame) => {
+        const location = run(frame) as Ptr;
+        if (location.isNull) return NULL_PTR;
+        const object = location.read();
+        return object instanceof CObject && outermostObject(object).cls.isDerivedFrom(cls)
+          ? location.forClass(cls)
+          : NULL_PTR;
+      },
+    };
+  }
+
+  private foldExpression(node: Syntax): Expr {
+    const operator = (fieldOf(node, 'operator') as Syntax).type;
+    const left = fieldOf(node, 'left') as Syntax;
+    const right = fieldOf(node, 'right') as Syntax;
+    const isPack = (side: Syntax): boolean => side.isNamed && packsIn(this, side).size > 0;
+    const isRightFold = left.isNamed && isPack(left);
+    const pattern = isRightFold ? left : right;
+    const init = isRightFold ? (right.isNamed ? right : undefined) : left.isNamed ? left : undefined;
+    const operands = packElements(this, pattern, node.row).map((element) => this.compileExpression(element));
+    if (init) {
+      const initial = this.compileExpression(init);
+      if (isRightFold) operands.push(initial);
+      else operands.unshift(initial);
+    }
+    if (operands.length === 0) {
+      // An empty pack folds to the operator's identity, which only `&&`, `||`, and `,` have.
+      if (operator === '&&') return constantExpr(BOOL, 1, node.row);
+      if (operator === '||') return constantExpr(BOOL, 0, node.row);
+      if (operator === ',') return { type: { kind: 'void' }, isLvalue: false, row: node.row, run: () => {} };
+      return this.error(node.row, `空のパラメータパックは、演算子 ${operator} で畳み込めません。`);
+    }
+    // A right fold applies the operator from the last element back, a left fold from the first forward.
+    const [first, ...rest] = isRightFold ? operands.toReversed() : operands;
+    let folded = first;
+    for (const operand of rest)
+      folded = isRightFold
+        ? this.foldOperation(operator, operand, folded, node.row)
+        : this.foldOperation(operator, folded, operand, node.row);
+    return folded;
+  }
+
+  private foldOperation(operator: string, left: Expr, right: Expr, row: number): Expr {
+    if (operator === ',') return this.commaWithOverloads(left, right, row);
+    if (operator.endsWith('=') && !['==', '!=', '<=', '>='].includes(operator))
+      return this.assign(operator, left, right, row);
+    return this.binary(ALTERNATIVE_TOKENS[operator] ?? operator, left, right, row);
   }
 
   private sizeofExpression(node: Syntax): Expr {
-    if (node.all.some((child) => child.type === '...')) return this.unsupported(node.row, 'sizeof...');
+    if (node.all.some((child) => child.type === '...')) {
+      const name = fieldOf(node, 'value') as Syntax;
+      const entity = this.findName(name.text);
+      if (entity?.kind !== 'pack') return this.error(node.row, `${name.text} はパラメータパックではありません。`);
+      return constantExpr(SIZE_T, BigInt(entity.items.length), node.row);
+    }
     const type = this.sizeofOperandType(node);
+    if (type.kind === 'array' && type.variableLength) {
+      const value = fieldOf(node, 'value');
+      if (!value) return this.unsupported(node.row, '型名の中の、大きさが定数でない配列（可変長配列）');
+      // A variable-length array's size is its length at run time, times its element's.
+      const array = this.compileExpression(value).run;
+      const element = BigInt(sizeOf(type.of));
+      return {
+        type: SIZE_T,
+        isLvalue: false,
+        row: node.row,
+        run: (frame) => BigInt(((array(frame) as Ptr).read() as ArrayStore).length) * element,
+      };
+    }
     if (type.kind === 'function') return this.error(node.row, '関数には sizeof を使えません。');
     if (type.kind === 'void') return this.error(node.row, 'void 型には sizeof を使えません。');
     if (type.kind === 'array' && type.length === undefined)
@@ -1636,7 +2744,15 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (element.kind === 'class' && !element.cls.isComplete)
       return this.error(node.row, `クラス ${element.cls.name} はまだ定義されていません。`);
     this.checkLibraryLayout(element, node.row);
+    this.rejectUnsupportedLayout(type, node.row, 'sizeof', '大きさ');
     return constantExpr(SIZE_T, BigInt(sizeOf(type)), node.row);
+  }
+
+  private rejectUnsupportedLayout(type: Type, row: number, operator: string, property: string): void {
+    if (holdsVirtualBases(type)) this.unsupported(row, `${operator} による、仮想基底クラスを持つクラスの${property}`);
+    if (holdsEmptySecondaryBase(type))
+      this.unsupported(row, `${operator} による、2 番目以降に空の基底クラスを持つクラスの${property}`);
+    if (holdsTuple(type)) this.unsupported(row, `${operator} による、std::tuple を持つ型の${property}`);
   }
 
   private sizeofOperandType(node: Syntax): Type {
@@ -1657,7 +2773,90 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const target = value.type === 'parenthesized_expression' ? value.children[0] : undefined;
       const type = target && this.expressionAsType(target);
       if (type) return type;
-      return this.compileExpression(value).type;
+      const operand = this.compileExpression(value);
+      if (operand.isBitField) return this.error(node.row, 'ビットフィールドには sizeof を使えません。');
+      return operand.type;
+    } finally {
+      this.isUnevaluated = previous;
+    }
+  }
+
+  protected typeOfExpression(operand: Syntax): Type {
+    return this.unevaluated(() => this.compileExpression(operand).type);
+  }
+
+  protected decltypeOf(operand: Syntax): Type {
+    const previous = this.isUnevaluated;
+    this.isUnevaluated = true;
+    try {
+      // An unparenthesized name or member access gives the type its entity was declared with.
+      if (operand.type === 'identifier' || operand.type === 'qualified_identifier') {
+        const entity =
+          operand.type === 'identifier' ? this.lookupName(operand.text, operand.row) : this.lookupQualified(operand);
+        if (entity.kind === 'local') return entity.local.type;
+        if (entity.kind === 'global') return entity.global.type;
+        if (entity.kind === 'field') return entity.field.type;
+        if (entity.kind === 'staticField') return entity.field.type;
+      }
+      const expr = this.compileExpression(operand);
+      if (operand.type === 'field_expression' && expr.memberType) return expr.memberType;
+      if (expr.functions) {
+        const [fn, ...others] = expr.functions.candidates;
+        if (others.length > 0) return this.error(operand.row, `${expr.functions.name} はオーバーロードされています。`);
+        if (fn.templatePattern)
+          return this.unsupported(operand.row, `${FUNCTION_TEMPLATE_DECAY}（${expr.functions.name}）`);
+        // `&f` keeps the overload set of `f` until a target type chooses one, so its type is formed here.
+        const isAddress = operand.type === 'pointer_expression' && tokenOf(operand, ['&']) === '&';
+        return isAddress ? pointerTo(functionTypeOf(fn)) : functionTypeOf(fn);
+      }
+      return this.decltypeOfValue(expr);
+    } finally {
+      this.isUnevaluated = previous;
+    }
+  }
+
+  /** What `decltype` gives for an expression other than a name: a reference to an lvalue's or an xvalue's type. */
+  decltypeOfValue(expr: Expr): Type {
+    if (expr.isXvalue) return referenceTo(expr.type, true);
+    return expr.isLvalue ? referenceTo(expr.type) : expr.type;
+  }
+
+  private offsetOf(node: Syntax): Expr {
+    const type = this.typeDescriptor(fieldOf(node, 'type') as Syntax);
+    const member = fieldOf(node, 'member') as Syntax;
+    if (type.kind !== 'class') return this.error(node.row, `${typeName(type)} はクラスではありません。`);
+    const field = type.cls.fields.find((candidate) => candidate.name === member.text);
+    if (!field) return this.error(node.row, `${typeName(type)} に ${member.text} というメンバはありません。`);
+    return constantExpr(SIZE_T, BigInt(fieldSubobjectOffset(type.cls, field)), node.row);
+  }
+
+  /**
+   * `_Generic(e, T1: v1, default: v2)` (a C11 feature clang++ accepts), which gives the value whose type is the
+   * controlling expression's after array and function decay and without qualifiers.
+   */
+  private genericSelection(node: Syntax): Expr {
+    const [control, ...associations] = node.children;
+    const controlType = this.unevaluated(() => this.rvalue(this.compileExpression(control)).type);
+    let fallback: Syntax | undefined;
+    for (let index = 0; index + 1 < associations.length; index += 2) {
+      const typeNode = associations[index];
+      const value = associations[index + 1];
+      if (typeNode.text === 'default') {
+        fallback = value;
+        continue;
+      }
+      if (sameType(unqualified(this.typeDescriptor(typeNode)), unqualified(controlType)))
+        return this.compileExpression(value);
+    }
+    if (fallback) return this.compileExpression(fallback);
+    return this.error(node.row, `_Generic に ${typeName(controlType)} 型に合うものがありません。`);
+  }
+
+  unevaluated<T>(run: () => T): T {
+    const previous = this.isUnevaluated;
+    this.isUnevaluated = true;
+    try {
+      return run();
     } finally {
       this.isUnevaluated = previous;
     }
@@ -1666,23 +2865,163 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   /** `T{...}`, a braced functional cast, which list-initializes a prvalue. */
   private bracedCast(node: Syntax): Expr {
     const typeNode = fieldOf(node, 'type') as Syntax;
-    if (typeNode.type === 'type_descriptor') return this.unsupported(node.row, '複合リテラル（(型){...}）');
-    const type = this.resolveTypeSpecifier(typeNode);
+    // `(T){...}` is a C99 compound literal, which clang++ makes a temporary as `T{...}`.
     const list = fieldOf(node, 'value') as Syntax;
-    const value = this.listValue(type, list, true, node.row);
+    if (typeNode.type !== 'type_descriptor' && this.namedClassTemplate(typeNode)) {
+      // `Box{1}` deduces a class template's arguments, from the lambdas it initializes the object with too.
+      const nodes = expandPacks(this, list.children);
+      const args = nodes.map((arg) => this.argument(arg));
+      const saved = this.deducingLambdas;
+      this.deducingLambdas = new Map(saved);
+      for (const [index, arg] of nodes.entries())
+        if (arg.type === 'lambda_expression') this.deducingLambdas.set(arg, args[index]);
+      try {
+        const type = this.withDeducedClass(typeNode, args, () => this.resolveTypeSpecifier(typeNode), true);
+        return this.listObject(type, list, node.row);
+      } finally {
+        this.deducingLambdas = saved;
+      }
+    }
+    const type =
+      typeNode.type === 'type_descriptor' ? this.typeDescriptor(typeNode) : this.resolveTypeSpecifier(typeNode);
+    return this.listObject(type, list, node.row);
+  }
+
+  private listObject(type: Type, list: Syntax, row: number): Expr {
+    const value = this.listValue(type, list, true, row);
     const object = { ...value, onlyCalls: type.kind === 'class' };
     return list.children.length === 0 ? constantFunctor(type, object) : object;
   }
 
   // Calls -------------------------------------------------------------------------------------------------------------
 
+  private variadicMacro(name: string, argNodes: readonly Syntax[], row: number): Expr {
+    const args = argNodes.map((arg) => this.compileExpression(arg));
+    const [list, other] = args;
+    if (!list?.isLvalue) return this.error(row, `${name} の最初の引数には va_list の変数を書いてください。`);
+    if (name === 'va_start' && !this.context.fn?.isVariadic)
+      return this.error(row, 'va_start は、可変長引数（...）をとる関数の中でしか使えません。');
+    const location = list.run;
+    const source = name === 'va_copy' && other ? this.rvalue(other).run : undefined;
+    return {
+      type: { kind: 'void' },
+      isLvalue: false,
+      row,
+      run: (frame) => {
+        const target = location(frame) as Ptr;
+        if (name === 'va_start') target.write(startVariadicArguments(frame));
+        else if (source) target.write(source(frame) as Ptr);
+        return;
+      },
+    };
+  }
+
+  private vaArgExpression(node: Syntax): Expr {
+    const list = this.compileExpression(fieldOf(node, 'value') as Syntax);
+    const type = unqualified(this.typeDescriptor(fieldOf(node, 'type') as Syntax));
+    if (!list.isLvalue) return this.error(node.row, 'va_arg の最初の引数には va_list の変数を書いてください。');
+    const location = list.run;
+    return {
+      type,
+      isLvalue: false,
+      row: node.row,
+      run: (frame) => {
+        const place = location(frame) as Ptr;
+        const { value, next } = nextVariadicArgument(place.read() as Ptr, type);
+        place.write(next);
+        return value;
+      },
+    };
+  }
+
+  private typeidExpression(node: Syntax): Expr {
+    const { row } = node;
+    const typeInfo = this.findStdName('type_info');
+    if (typeInfo?.kind !== 'class') return this.error(row, 'typeid を使うには #include <typeinfo> を書いてください。');
+    const { cls } = typeInfo;
+    const result = { type: withConst(classType(cls)), isLvalue: true, row };
+    const typeNode = fieldOf(node, 'type');
+    if (typeNode) {
+      const type = this.typeDescriptor(typeNode);
+      return { ...result, run: (frame) => typeInfoObject(frame, cls, type) };
+    }
+    const valueNode = fieldOf(node, 'value') as Syntax;
+    // `typeid(Base)` names a type with a name the grammar reads as an expression.
+    const named = this.expressionAsType(valueNode);
+    if (named) return { ...result, run: (frame) => typeInfoObject(frame, cls, named) };
+    const probe = this.unevaluated(() => this.compileExpression(valueNode));
+    const operandType = probe.type;
+    if (!(probe.isLvalue && operandType.kind === 'class' && operandType.cls.isPolymorphic))
+      return { ...result, run: (frame) => typeInfoObject(frame, cls, operandType) };
+    // A polymorphic glvalue's typeid names the dynamic type of the object, which runs the operand.
+    // `typeid(*p)` with a null `p` throws instead of dereferencing it (C++20 [expr.typeid]p3).
+    let inner = valueNode;
+    while (inner.type === 'parenthesized_expression') inner = inner.children[0];
+    const pointerNode =
+      inner.type === 'pointer_expression' && tokenOf(inner, ['*', '&']) === '*'
+        ? (fieldOf(inner, 'argument') as Syntax)
+        : undefined;
+    const pointer = pointerNode && this.compileExpression(pointerNode);
+    const operand = (pointer?.type.kind === 'pointer' ? this.rvalue(pointer) : this.compileExpression(valueNode)).run;
+    const badTypeid = this.library.exception('bad_typeid');
+    return {
+      ...result,
+      run: (frame) => {
+        const location = operand(frame) as Ptr;
+        if (location.isNull) throwLibrary(frame, badTypeid, 'std::bad_typeid');
+        const object = location.read();
+        const dynamic = object instanceof CObject ? classType(outermostObject(object).cls) : operandType;
+        return typeInfoObject(frame, cls, dynamic);
+      },
+    };
+  }
+
+  private typeTrait(name: string, argNodes: readonly Syntax[], row: number): Expr {
+    const typeOf = (node: Syntax): Type =>
+      this.expressionAsType(node) ?? this.error(row, `${name} の引数には型を書いてください（${node.text}）。`);
+    const types = argNodes.map((arg) => (arg.type === PACK_ELEMENT ? withPackElement(this, arg, typeOf) : typeOf(arg)));
+    if (Object.hasOwn(TYPE_QUERIES, name))
+      return constantExpr(SIZE_T, BigInt(TYPE_QUERIES[name](this as never, types, row)), row);
+    return constantExpr(BOOL, Number(TYPE_TRAITS[name](this as never, types, row)), row);
+  }
+
+  directInitialization(type: Type, args: Expr[], row: number): Expr | Initializer {
+    if (type.kind === 'class') return this.constructObject(type.cls, args, row, false);
+    if (args.length === 0) return this.valueInitialized(type, row);
+    if (args.length === 1) return this.convert(this.directInitializerArgument(type, args[0]), type, row);
+    return this.error(row, `${typeName(type)} は値1つで初期化してください。`);
+  }
+
   private callExpression(node: Syntax): Expr {
     const functionNode = fieldOf(node, 'function') as Syntax;
     const argsNode = fieldOf(node, 'arguments') as Syntax;
-    const argNodes = argsNode.children;
+    const argNodes = expandPacks(this, argsNode.children);
     const isUnqualified = functionNode.type === 'identifier';
+    if (isUnqualified && VARIADIC_MACROS.has(functionNode.text) && this.library.isFunctionMacro(functionNode.text))
+      return this.variadicMacro(functionNode.text, argNodes, node.row);
     if (isUnqualified && this.library.isFunctionMacro(functionNode.text))
       return this.unsupported(functionNode.row, `マクロ（${functionNode.text}）`);
+    // The grammar reads the `noexcept(e)` operator as a call.
+    if (functionNode.type === 'identifier' && functionNode.text === 'noexcept' && argNodes.length === 1)
+      return this.noexceptOperator(argNodes[0], node.row);
+    if (
+      isUnqualified &&
+      (Object.hasOwn(TYPE_TRAITS, functionNode.text) || Object.hasOwn(TYPE_QUERIES, functionNode.text))
+    )
+      return this.typeTrait(functionNode.text, argNodes, node.row);
+    const cast = this.utilityCast(functionNode, argNodes, node.row);
+    if (cast) return cast;
+    // `Box(5)` makes an instance of a class template, deducing its arguments from the call's.
+    if (this.namedClassTemplate(functionNode)) {
+      const args = argNodes.map((arg) => this.argument(arg));
+      const deduced = this.withDeducedClass(functionNode, args, () => this.resolveTypeSpecifier(functionNode));
+      if (deduced.kind === 'class') return this.constructObject(deduced.cls, args, node.row, false);
+    }
+    // The grammar reads a cast to a type named in parentheses, before a parenthesized operand (`(Color)(x)`), as a call.
+    if (functionNode.type === 'parenthesized_expression' && argNodes.length === 1) {
+      const castTarget = this.callTypeTarget(unparenthesized(functionNode));
+      if (castTarget) return this.explicitConversion(this.compileExpression(argNodes[0]), castTarget, node.row, 'C');
+    }
     const typeTarget = this.callTypeTarget(functionNode);
     if (typeTarget) {
       if (argNodes.length === 1 && typeTarget.kind !== 'class') {
@@ -1709,14 +3048,70 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.callWith(callee, args, node.row, isUnqualified);
   }
 
+  private noexceptOperator(operand: Syntax, row: number): Expr {
+    return constantExpr(BOOL, this.compileProbingExceptions(operand).mayThrow ? 0 : 1, row);
+  }
+
+  /**
+   * Compiles an unevaluated expression, telling whether it may throw: whether it calls a function that may, or makes
+   * an object with `new` or `throw` (C++20 [expr.unary.noexcept]).
+   */
+  compileProbingExceptions(operand: Syntax): { expr: Expr; mayThrow: boolean } {
+    const previous = { probe: this.noexceptProbe, unevaluated: this.isUnevaluated };
+    const probe = { mayThrow: false };
+    this.noexceptProbe = probe;
+    this.isUnevaluated = true;
+    try {
+      return { expr: this.compileExpression(operand), mayThrow: probe.mayThrow };
+    } finally {
+      this.noexceptProbe = previous.probe;
+      this.isUnevaluated = previous.unevaluated;
+    }
+  }
+
+  private utilityCast(functionNode: Syntax, argNodes: readonly Syntax[], row: number): Expr | undefined {
+    const qualified = functionNode.type === 'qualified_identifier' && fieldOf(functionNode, 'scope')?.text === 'std';
+    const named = qualified ? (fieldOf(functionNode, 'name') as Syntax) : functionNode;
+    const plain = named.type === 'template_function' ? (fieldOf(named, 'name') as Syntax) : named;
+    if (!['move', 'forward', 'as_const'].includes(plain.text) || argNodes.length !== 1) return undefined;
+    // An unqualified name means std's only through `using namespace std;` with nothing else of that name.
+    if (!qualified) {
+      const entity = this.findName(plain.text);
+      const std = this.findStdName(plain.text);
+      // std::forward is an unsupported name of the library, which this cast implements.
+      const isStd =
+        entity?.kind === 'functions'
+          ? std?.kind === 'functions' && entity.functions.every((fn) => std.functions.includes(fn))
+          : entity?.kind === 'unsupported' && std?.kind === 'unsupported';
+      if (!isStd) return undefined;
+    }
+    const arg = this.compileExpression(argNodes[0]);
+    if (arg.functions) return undefined;
+    if (plain.text === 'as_const') {
+      if (!arg.isLvalue || arg.isXvalue) return this.error(row, 'std::as_const には左辺値を渡してください。');
+      return { ...arg, type: withConst(arg.type), onlyCalls: true };
+    }
+    if (plain.text === 'move') {
+      if (!arg.isLvalue) return { ...this.materialize(arg), isXvalue: true, onlyCalls: true };
+      return { ...arg, isXvalue: true, onlyCalls: true };
+    }
+    const list = named.type === 'template_function' ? fieldOf(named, 'arguments') : undefined;
+    if (!list) return this.error(row, 'std::forward には <型> でテンプレート引数を書いてください。');
+    const [type] = this.templateArguments(list);
+    const isLvalue = type?.kind === 'reference' && !type.isRvalue;
+    const value = arg.isLvalue ? arg : this.materialize(arg);
+    return { ...value, isXvalue: isLvalue ? undefined : true, onlyCalls: true };
+  }
+
   /** The type a call's function names, when the call is a functional cast `T(...)` rather than a function call. */
-  private callTypeTarget(node: Syntax): Type | undefined {
+  protected callTypeTarget(node: Syntax): Type | undefined {
     if (node.type === 'primitive_type' || node.type === 'sized_type_specifier' || node.type === 'template_type') {
       return this.resolveTypeSpecifier(node);
     }
     if (node.type === 'template_function') {
       const name = fieldOf(node, 'name') as Syntax;
-      const entity = name.type === 'qualified_identifier' ? this.lookupQualified(name) : this.findName(name.text);
+      const found = name.type === 'qualified_identifier' ? this.lookupQualified(name) : this.findName(name.text);
+      const entity = found && asTemplate(found);
       if (entity?.kind === 'template') {
         return this.instantiateTemplate(entity.template, fieldOf(node, 'arguments') as Syntax, node.row);
       }
@@ -1738,6 +3133,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /** An argument of a call, which may be a braced list only for parameters whose type the call decides. */
   argument(node: Syntax): Expr {
+    if (node.type === PACK_ELEMENT) return withPackElement(this, node, (pattern) => this.argument(pattern));
     if (node.type === 'initializer_list') {
       return { type: { kind: 'void' }, isLvalue: false, row: node.row, run: () => {}, braced: node };
     }
@@ -1752,7 +3148,20 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const result = object.type.cls.library.memberCall(this, object, candidates.name, args, row);
       if (result) return result;
     }
+    if (callee.boundMember) return this.callThroughMemberPointer(callee.boundMember, args, row);
     if (!candidates) {
+      const pointee = callee.type.kind === 'pointer' ? callee.type.to : callee.type;
+      if (pointee.kind === 'function') return this.callThroughPointer(callee, pointee, args, row);
+      if (callee.type.kind === 'class' && !callee.type.cls.library) {
+        const overloaded = overloadedOperator(this, '()', [callee, ...args], row);
+        if (overloaded) return overloaded.expr;
+        const calls = this.memberFunctions(callee, 'operator()', row);
+        if (calls) this.resolve(`${typeName(callee.type)} の operator()`, calls.candidates, args, calls.object, row);
+        return this.error(
+          row,
+          `${typeName(callee.type)} 型の値は関数として呼び出せません（operator() がありません）。`
+        );
+      }
       if (callee.type.kind === 'class' && callee.type.cls.library?.call) {
         const result = callee.type.cls.library.call(this, callee, args, row);
         if (result) return result;
@@ -1776,6 +3185,93 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.callExpr(resolved, args, object, row, candidates.isQualified === true);
   }
 
+  private callThroughMemberPointer(bound: NonNullable<Expr['boundMember']>, args: Expr[], row: number): Expr {
+    const memberType = bound.member.type as Extract<Type, { kind: 'memberPointer' }>;
+    const type = memberType.to as Extract<Type, { kind: 'function' }>;
+    if (isConstType(bound.object.type) && !type.isConstMember)
+      return this.error(row, `const のオブジェクトで、const でないメンバ関数（${typeName(memberType)}）は呼べません。`);
+    const signature: FunctionInfo = { ...this.pointerSignature(type, typeName(memberType), row), isStatic: false };
+    const resolved = this.resolve(`メンバへのポインタ（${typeName(memberType)}）`, [signature], args, undefined, row);
+    const argRuns = this.callArguments(signature, this.convertArguments(resolved, args), row);
+    const object = bound.object.run;
+    const member = bound.member.run;
+    const isReference = type.ret.kind === 'reference';
+    const result = nonReference(type.ret);
+    return {
+      type: result,
+      isLvalue: isReference,
+      row,
+      onlyCalls: true,
+      isTemporaryObject: !isReference && result.kind === 'class',
+      run: (frame) =>
+        holdAll(frame, [object, member, ...argRuns], ([receiver, pointer, ...values]) => {
+          const fn = (pointer as MemberPointer).fn;
+          if (!fn) throw new CppRuntimeError('nullAccess');
+          return this.prepareInvocation(fn, row)(frame, values, receiver as Ptr);
+        }),
+    };
+  }
+
+  private pointerSignature(type: Extract<Type, { kind: 'function' }>, displayName: string, row: number): FunctionInfo {
+    return {
+      name: '(関数ポインタ)',
+      displayName,
+      params: type.params.map((param) => ({ name: undefined, type: param, row })),
+      ret: type.ret,
+      isStatic: true,
+      isVirtual: false,
+      isConst: false,
+      isPure: false,
+      isConstructor: false,
+      isDestructor: false,
+      isOverride: false,
+      isFinal: false,
+      access: 'public',
+      row,
+      isAtomic: false,
+      isDefined: true,
+    };
+  }
+
+  private callThroughPointer(callee: Expr, type: Extract<Type, { kind: 'function' }>, args: Expr[], row: number): Expr {
+    const signature: FunctionInfo = {
+      name: '(関数ポインタ)',
+      displayName: typeName(callee.type),
+      params: type.params.map((param) => ({ name: undefined, type: param, row })),
+      ret: type.ret,
+      isStatic: true,
+      isVirtual: false,
+      isConst: false,
+      isPure: false,
+      isConstructor: false,
+      isDestructor: false,
+      isOverride: false,
+      isFinal: false,
+      access: 'public',
+      row,
+      isAtomic: false,
+      isDefined: true,
+      isVariadic: type.isVariadic,
+    };
+    const resolved = this.resolve(`関数ポインタ（${typeName(callee.type)}）`, [signature], args, undefined, row);
+    const argRuns = this.callArguments(signature, this.convertArguments(resolved, args), row);
+    const target = this.rvalue(callee).run;
+    const isReference = type.ret.kind === 'reference';
+    const result = nonReference(type.ret);
+    return {
+      type: result,
+      isLvalue: isReference,
+      row,
+      onlyCalls: true,
+      isTemporaryObject: !isReference && result.kind === 'class',
+      run: (frame) =>
+        holdAll(frame, [target, ...argRuns], ([pointer, ...values]) => {
+          if (!(pointer instanceof FunctionRef)) throw new CppRuntimeError('nullAccess');
+          return invoke(frame, pointer.candidates[0], values, undefined, row, true);
+        }),
+    };
+  }
+
   callCallback(candidates: FunctionCandidates, args: Expr[], row: number): Expr {
     const resolved = this.resolve('関数', candidates.candidates, args, undefined, row, candidates.templateArgs, true);
     const { fn } = resolved;
@@ -1787,6 +3283,18 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.withLibraryAccess(() => this.callExpr(resolved, args, undefined, row));
   }
 
+  protected abstract conceptId(node: Syntax): Expr | undefined;
+  abstract isInitializerList(cls: ClassInfo): boolean;
+  protected abstract instantiateVariableTemplate(info: ClassTemplateInfo, written: Type[], row: number): Entity;
+
+  abstract lambdaExpression(node: Syntax): Expr;
+
+  nonMemberOperators(name: string, operands: Expr[]): FunctionInfo[] {
+    const entity = this.findNonMemberName(name);
+    const found = entity?.kind === 'functions' ? entity.functions.filter((fn) => !fn.owner && !fn.native) : [];
+    return this.withArgumentDependentLookup(name, found, operands).filter((fn) => !fn.owner && !fn.native);
+  }
+
   /** Adds the library's functions an unqualified call finds through its arguments' types (C++20 [basic.lookup.argdep]). */
   protected abstract withArgumentDependentLookup(name: string, functions: FunctionInfo[], args: Expr[]): FunctionInfo[];
 
@@ -1796,7 +3304,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const binding = implicitConversion(this, arg, to, false);
       if (binding) return { ...binding, apply: () => binding.apply(arg) };
     }
-    if (to.kind === 'reference' && !isConstType(to.to)) return undefined;
+    // A braced list binds a const lvalue reference or an rvalue reference to a temporary (C++20 [dcl.init.list]p3.10).
+    if (to.kind === 'reference' && !to.isRvalue && !isConstType(to.to)) return undefined;
     const type = unqualified(nonReference(to));
     let value: Expr;
     try {
@@ -1805,15 +3314,21 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       if (error instanceof CompileError) return undefined;
       throw error;
     }
-    let rank: Rank = type.kind === 'class' ? Rank.UserDefined : Rank.Exact;
-    if (type.kind !== 'class' && arg) rank = implicitConversion(this, arg, type)?.rank ?? Rank.Conversion;
-    return sequence(rank, () => (to.kind === 'reference' ? this.materialize(value) : value));
+    const apply = (): Expr => (to.kind === 'reference' ? this.materialize(value) : value);
+    if (type.kind === 'class')
+      return sequence(Rank.UserDefined, apply, this.isInitializerList(type.cls) ? { isInitializerList: true } : {});
+    return sequence(arg ? (implicitConversion(this, arg, type)?.rank ?? Rank.Conversion) : Rank.Exact, apply);
   }
 
-  protected listReferenceValue(list: Syntax, referent: Type, direct: boolean): Expr | undefined {
+  protected listReferenceValue(
+    list: Syntax,
+    reference: Extract<Type, { kind: 'reference' }>,
+    direct: boolean
+  ): Expr | undefined {
+    const referent = reference.to;
     const target = this.singleListExpression(list);
     if (target && isReferenceRelated(target.type, referent)) return target;
-    if (isConstType(referent)) return this.listValue(unqualified(referent), list, direct);
+    if (reference.isRvalue || isConstType(referent)) return this.listValue(unqualified(referent), list, direct);
   }
 
   private singleListExpression(list: Syntax): Expr | undefined {
@@ -1839,8 +3354,33 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** A prvalue object of a class made from constructor arguments, or by aggregate initialization when braced. */
+  protected compiledSyntax(expr: Expr): Syntax {
+    const text = `\0compiled ${this.compiledExpressions.size}`;
+    this.compiledExpressions.set(text, expr);
+    const { row } = expr;
+    return {
+      type: 'compiled_expression',
+      text,
+      row,
+      endRow: row,
+      start: 0,
+      end: 0,
+      isNamed: true,
+      field: undefined,
+      all: [],
+      children: [],
+    };
+  }
+
+  /**
+   * A prvalue object of a class made from constructor arguments, or by aggregate initialization when braced; a
+   * parenthesized argument may give it through an explicit conversion function (`directInitializerArgument`).
+   */
   constructObject(cls: ClassInfo, args: Expr[], row: number, isBraced: boolean): Expr {
+    if (args.length === 1 && !args[0].braced) {
+      const converted = this.directInitializerArgument(classType(cls), args[0], row);
+      if (converted !== args[0]) return converted;
+    }
     if (args.length === 0 || args[0].braced?.children.length === 0)
       return constantFunctor(classType(cls), this.constructArguments(cls, args, row, isBraced));
     return this.constructArguments(cls, args, row, isBraced);
@@ -1848,7 +3388,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   private constructArguments(cls: ClassInfo, args: Expr[], row: number, isBraced: boolean): Expr {
     if (!cls.isComplete && cls.library) return this.error(row, `クラス ${cls.name} はまだ定義されていません。`);
-    if (args.length === 0 && cls.library?.defaultInitializer) return this.defaultConstructed(cls, row, true);
+    if (args.length === 0 && (!cls.library || cls.library.defaultInitializer))
+      return this.defaultConstructed(cls, row, true);
     const list = args.length === 1 ? args[0].braced : undefined;
     if (list && cls.library) {
       const initialize = cls.library.listInitializer;
@@ -1874,11 +3415,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (args.length === 1 && args[0].type.kind === 'class' && args[0].type.cls.isDerivedFrom(cls) && !isBraced) {
       const source = args[0];
       if (source.type.kind === 'class' && source.type.cls === cls && source.isTemporaryObject) return source;
-      if (cls.constructors.every((ctor) => ctor.native !== undefined || !isCopyConstructor(ctor, cls)))
-        return this.copyObject(source, cls);
+      if (this.copiesImplicitly(cls, source)) return this.copyObject(source, cls);
     }
     if (cls.constructors.length === 0 && !cls.library) {
-      if (args.length === 0) return this.defaultConstructed(cls, row, true);
       const aggregate = this.parenthesizedAggregate(cls, args, row);
       if (aggregate) return aggregate;
       return this.error(
@@ -1886,16 +3425,27 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         `${cls.name} には、引数（${args.map((arg) => typeName(arg.type)).join(', ')}）をとるコンストラクタがありません。`
       );
     }
+    // A library container takes a `std::initializer_list` as the range of its elements.
+    const [only] = args;
+    if (cls.library && args.length === 1 && only.type.kind === 'class' && this.isInitializerList(only.type.cls)) {
+      const range = this.materialize(only);
+      const ends = ['begin', 'end'].map((end) => this.callWith(this.member(range, end, row), [], row));
+      return this.constructArguments(cls, ends, row, isBraced);
+    }
+    // A library class takes an object of the program's class through the class's conversion function.
+    if (cls.library && args.length === 1 && only.type.kind === 'class' && !only.type.cls.library) {
+      const conversions = [...only.type.cls.methods.values()].flat().filter((fn) => fn.isConversion);
+      const conversion = conversions.length > 0 ? implicitConversion(this, only, classType(cls)) : undefined;
+      if (conversion) return conversion.apply(only);
+    }
     const resolved = this.resolve(`${cls.name} のコンストラクタ`, cls.constructors, args, undefined, row);
     return this.constructWith(cls, resolved, args, row);
   }
 
-  /** A default-initialized object of a class: its default constructor's, or an implicit one's. */
   abstract defaultConstructed(cls: ClassInfo, row: number, isValueInitialized: boolean): Expr;
 
   protected abstract parenthesizedAggregate(cls: ClassInfo, args: Expr[], row: number): Expr | undefined;
 
-  /** A value-initialized prvalue of a type, as `T()` makes. */
   valueInitialized(type: Type, row: number): Expr {
     if (type.kind === 'reference') return this.error(row, '参照には初期値を書いてください。');
     if (type.kind === 'class') return this.defaultConstructed(type.cls, row, true);
@@ -1928,7 +3478,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** Compiles a braced initializer list for an object of a type, as list-initialization does. */
   abstract listInitializer(type: Type, list: Syntax, row: number, direct?: boolean): Initializer;
 
   protected abstract initializeList(type: Type, elements: readonly Syntax[], row: number): Initializer;
@@ -1937,13 +3486,49 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   // new and delete ---------------------------------------------------------------------------------------------------
 
+  /**
+   * Whether copying or moving an object of a class from a source takes the implicit (member-wise) operation: the class
+   * writes no copy or move constructor, or declares the one the source selects `= default`.
+   */
+  copiesImplicitly(cls: ClassInfo, source: Expr): boolean {
+    if (cls.constructors.every((ctor) => ctor.native !== undefined || !isCopyConstructor(ctor, cls))) return true;
+    return isMovable(source) ? cls.hasDefaultedMoveConstructor : cls.hasDefaultedCopyConstructor;
+  }
+
   private newExpression(node: Syntax): Expr {
-    if (fieldOf(node, 'placement')) return this.unsupported(node.row, '配置 new（new (場所) 型）');
-    let baseType = this.specifiedType(node, true);
+    if (this.noexceptProbe) this.noexceptProbe.mayThrow = true;
+    const argsNode = fieldOf(node, 'arguments');
+    const typeNode = fieldOf(node, 'type');
+    if (!typeNode || !argsNode || fieldOf(node, 'declarator') || !this.namedClassTemplate(typeNode))
+      return this.newObject(node, this.specifiedType(node, true));
+    // `new V{1, 2}` deduces a class template's arguments from its initializer, as a declaration does, from the
+    // lambdas it initializes the object with too.
+    const nodes = expandPacks(this, argsNode.children);
+    const args = nodes.map((arg) => this.argument(arg));
+    const saved = this.deducingLambdas;
+    this.deducingLambdas = new Map(saved);
+    for (const [index, arg] of nodes.entries())
+      if (arg.type === 'lambda_expression') this.deducingLambdas.set(arg, args[index]);
+    try {
+      const type = this.withDeducedClass(
+        typeNode,
+        args,
+        () => this.specifiedType(node, true),
+        argsNode.type === 'initializer_list'
+      );
+      return this.newObject(node, type);
+    } finally {
+      this.deducingLambdas = saved;
+    }
+  }
+
+  private newObject(node: Syntax, specified: Type): Expr {
+    const placement = this.placementOf(node);
+    const argsNode = fieldOf(node, 'arguments');
+    let baseType = specified;
     let declarator = fieldOf(node, 'declarator');
     for (; declarator?.type === 'abstract_pointer_declarator'; declarator = fieldOf(declarator, 'declarator'))
       baseType = pointerTo(baseType, this.hasSpecifier(declarator, 'const'));
-    const argsNode = fieldOf(node, 'arguments');
     if (hasAuto(baseType)) {
       if (declarator || argsNode?.children.length !== 1)
         return this.error(node.row, 'new の auto 型には、初期値を1つ書いてください。');
@@ -1961,6 +3546,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       let elementType = baseType;
       for (const length of lengths.slice(1).toReversed())
         elementType = { kind: 'array', of: elementType, length: this.arrayLength(length) };
+      if (placement) return this.unsupported(node.row, '配列の配置 new（new (場所) 型[要素の数]）');
       return this.newArray(elementType, lengths[0], argsNode, node.row);
     }
     if (baseType.kind === 'void') return this.error(node.row, 'void のオブジェクトは new で作れません。');
@@ -1970,7 +3556,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     else if (argsNode.type === 'initializer_list') {
       initialize = this.listInitializer(type, argsNode, node.row, true);
     } else {
-      const args = argsNode.children.map((arg) => this.argument(arg));
+      const args = expandPacks(this, argsNode.children).map((arg) => this.argument(arg));
       if (type.kind === 'class')
         initialize = this.copyInitializer(type, this.constructObject(type.cls, args, node.row, false), node.row, false);
       else if (args.length === 0) initialize = this.valueInitialized(type, node.row).run as Eval<Value>;
@@ -1978,6 +3564,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         initialize = this.convert(this.directInitializerArgument(type, args[0]), type, node.row).run as Eval<Value>;
       else return this.error(node.row, `new ${typeName(type)}(...) には値を1つだけ書いてください。`);
     }
+    if (placement) return this.placementNew(placement, type, initialize, node.row);
     return {
       type: pointerTo(baseType),
       isLvalue: false,
@@ -2003,9 +3590,52 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
+  /**
+   * The pointer a placement `new (p) T` makes its object at, or undefined for an ordinary `new`, which
+   * `new (std::nothrow) T` is too, since allocation never fails.
+   */
+  private placementOf(node: Syntax): Expr | undefined {
+    const placement = fieldOf(node, 'placement');
+    if (!placement) return undefined;
+    const args = placement.children;
+    if (args.length === 1 && /^(?:std::)?nothrow$/.test(args[0].text.replaceAll(/\s/g, ''))) return undefined;
+    if (args.length !== 1) return this.unsupported(node.row, '引数が2つ以上の配置 new');
+    const pointer = this.rvalue(this.compileExpression(args[0]));
+    if (pointer.type.kind !== 'pointer')
+      return this.error(node.row, `配置 new の場所には、ポインタを書いてください（${typeName(pointer.type)}）。`);
+    return pointer;
+  }
+
+  private placementNew(pointer: Expr, type: Type, initialize: Initializer, row: number): Expr {
+    const pointee = (pointer.type as Extract<Type, { kind: 'pointer' }>).to;
+    if (pointee.kind !== 'void' && !sameType(unqualified(pointee), type, false))
+      return this.unsupported(row, `${typeName(pointee)} の場所に ${typeName(type)} を作る配置 new`);
+    const place = pointer.run;
+    return {
+      type: pointerTo(type),
+      isLvalue: false,
+      row,
+      onlyCalls: type.kind === 'class',
+      run: (frame) => {
+        const written = place(frame) as Ptr;
+        if (written.isNull) throw new CppRuntimeError('nullAccess');
+        const location = pointee.kind === 'void' ? recoverPointee(written, type) : written;
+        if (location instanceof IncompatiblePointer)
+          throw new CppRuntimeError(
+            'custom',
+            unsupportedMessage(`${typeName(location.pointee)} の場所に ${typeName(type)} を作る配置 new`)
+          );
+        initializeAt(frame, type, location, location.readRaw(), (target) =>
+          initialize(frame, target, false, 'full-expression')
+        );
+        return location;
+      },
+    };
+  }
+
   private newArray(elementType: Type, lengthNode: Syntax, argsNode: Syntax | undefined, row: number): Expr {
     this.checkAllocatedElement(elementType, row);
-    const lengthExpr = this.rvalue(this.compileExpression(lengthNode));
+    const lengthExpr = this.rvalue(this.builtinOperand(this.compileExpression(lengthNode)));
     if (!isInteger(lengthExpr.type))
       return this.error(row, `new[] の要素の数には整数を書いてください（${typeName(lengthExpr.type)}）。`);
     const length = convertArithmetic(lengthExpr, LONG).run;
@@ -2076,8 +3706,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /** The value copy-initialization gives an object of a type; `isList` checks for narrowing conversions. */
   abstract copyInitializer(type: Type, expr: Expr, row: number, isList: boolean): Initializer;
+  /** `std::hash<T>` for a type, which the program may specialize. */
+  abstract stdHash(type: Type): Type;
+  abstract instantiateClassTemplate(info: ClassTemplateInfo, written: Type[], row: number): Type;
+  abstract readonly isLibraryCode: boolean;
 
-  /** The value default-initialization gives an object of a type. */
   abstract defaultInitializer(type: Type, row: number): Initializer;
 
   private deleteExpression(node: Syntax): Expr {
@@ -2125,10 +3758,24 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   /** The type of an `auto` variable, deduced from its initializer as a function template parameter would be. */
   deduceAuto(declared: Type, init: Expr, row: number): Type {
     if (!hasAuto(declared)) return declared;
-    if (init.functions) return this.unsupported(row, '関数ポインタ');
+    if (init.functions) {
+      // A function's name decays to a pointer to the function, which must be the only one of that name.
+      const named = init.functions.templateArgs
+        ? init.functions.candidates.filter((fn) => fn.templatePattern)
+        : init.functions.candidates;
+      const [fn, ...others] = named;
+      if (!fn || others.length > 0)
+        return this.error(row, `${init.functions.name} はオーバーロードされているので、auto の型が決まりません。`);
+      if (fn.owner && !fn.isStatic)
+        return this.error(row, 'メンバ関数へのポインタは、&クラス名::関数名 と書いて作ってください。');
+      const instance = singleFunction(init);
+      if (!instance) return this.unsupported(row, `${FUNCTION_TEMPLATE_DECAY}（${init.functions.name}）`);
+      return this.deduceAutoPattern(declared, pointerTo(functionTypeOf(instance)), row);
+    }
     if (init.type.kind === 'void')
       return this.error(row, 'auto の変数の初期値に、値を返さない関数（void）の結果は使えません。');
-    const decayed = init.type.kind === 'array' ? pointerTo(init.type.of) : unqualified(init.type);
+    const decayed =
+      init.type.kind === 'array' && !this.deducesArrays ? pointerTo(init.type.of) : unqualified(init.type);
     return this.deduceAutoPattern(declared, decayed, row);
   }
 
@@ -2208,7 +3855,8 @@ function combinedPointee(left: Type, right: Type): Type | undefined {
 
 const isPointerLike = (type: Type): boolean => type.kind === 'pointer' || type.kind === 'nullptr';
 
-const asPointer = (value: unknown): Ptr => (value instanceof Ptr ? value : NULL_PTR);
+const asPointer = (value: unknown): Ptr | FunctionRef =>
+  value instanceof Ptr || value instanceof FunctionRef ? value : NULL_PTR;
 
 const ALTERNATIVE_TOKENS: Record<string, string> = {
   and: '&&',
@@ -2241,12 +3889,11 @@ function signedByte(code: number): number {
   return code >= 128 ? code - 256 : code;
 }
 
-/** The location of the object a member function runs for. */
-function thisLocation(frame: Frame): Ptr {
+export function thisLocation(frame: Frame): Ptr {
   return frame.self as Ptr;
 }
 
-function comparePointers(operator: string, a: Ptr, b: Ptr): number {
+function comparePointers(operator: string, a: Ptr | FunctionRef, b: Ptr | FunctionRef): number {
   if (operator === '==') return a.equals(b) ? 1 : 0;
   if (operator === '!=') return a.equals(b) ? 0 : 1;
   const order = a.compareAddress(b);
@@ -2301,7 +3948,8 @@ function isConstantObject(object: Expr | undefined): boolean {
 function downcastLocation(location: Ptr, to: ClassInfo): Ptr {
   const object = location.read();
   let view: Ptr | undefined;
-  if (object instanceof CObject) view = object.cls.isDerivedFrom(to) ? location.forClass(to) : undefined;
+  if (object instanceof CObject)
+    view = outermostObject(object).cls.isDerivedFrom(to) ? location.forClass(to) : undefined;
   else if (object instanceof Store) view = object.classView(location, to);
   if (!view) throw new CppRuntimeError('custom', `${to.name} 型ではないオブジェクトをキャストしました。`);
   return view;
@@ -2315,4 +3963,115 @@ function virtualBaseBetween(derived: ClassInfo, base: ClassInfo): ClassInfo | un
     const found = virtualBaseBetween(parent, base);
     if (found) return found;
   }
+}
+
+/**
+ * The promotion of a bit-field's type that its width allows: int when int holds every value of the width, else
+ * unsigned int when that does, else none beyond its type's own (C++20 [conv.prom]).
+ */
+function bitFieldPromotionOf(type: Type, width: number): Extract<Type, { kind: 'int' }> | undefined {
+  if (type.kind !== 'int' || type.enumeration || sizeOf(type) < 4) return undefined;
+  const signed = isSigned(type);
+  if (width < 32 || (signed && width === 32)) return INT;
+  if (width === 32) return { kind: 'int', name: 'uint' };
+  return undefined;
+}
+
+function promoteBitField(expr: Expr): Expr {
+  const promotion = expr.bitFieldPromotion;
+  if (!promotion || expr.isLvalue) return expr;
+  return { ...convertArithmetic(expr, promotion), bitFieldPromotion: undefined };
+}
+
+/** Whether a class or one of its bases declares a member of a name, through its virtual bases only `withVirtual`. */
+export function hasMemberNamed(cls: ClassInfo, name: string, withVirtual = true): boolean {
+  for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
+    if (owner.ownFields.some((field) => field.name === name) || owner.methods.has(name)) return true;
+    if (owner.staticFields.has(name) || owner.constants.has(name) || owner.memberTypes.has(name)) return true;
+    for (const secondary of owner.secondaryBases)
+      if ((withVirtual || !secondary.isVirtual) && hasMemberNamed(secondary.cls, name, withVirtual)) return true;
+    if (withVirtual && owner.directVirtualBases.some((base) => hasMemberNamed(base.cls, name))) return true;
+  }
+  return false;
+}
+
+const typeInfoObjects = new WeakMap<object, Map<string, Ptr>>();
+
+/** The `std::type_info` object of a type, one for each type in a run of a program. */
+function typeInfoObject(frame: Frame, cls: ClassInfo, type: Type): Ptr {
+  const name = typeKey(unqualified(nonReference(type)));
+  let objects = typeInfoObjects.get(frame.runtime);
+  if (!objects) {
+    objects = new Map();
+    typeInfoObjects.set(frame.runtime, objects);
+  }
+  let location = objects.get(name);
+  if (!location) {
+    const object = new CObject(
+      cls,
+      cls.fields.map(() => UNINIT)
+    );
+    object.values[0] = new Ptr(cStringStore(name), 0);
+    const box = new Box(object);
+    location = box.location(0);
+    object.completeLocation = location;
+    objects.set(name, location);
+  }
+  return location;
+}
+
+const VARIADIC_MACROS = new Set(['va_start', 'va_end', 'va_copy']);
+
+function stringKind(type: Type): 'string' | 'view' | 'cString' | undefined {
+  if (type.kind === 'array' || type.kind === 'pointer') return 'cString';
+  if (type.kind !== 'class') return undefined;
+  if (type.cls.library?.kind === 'string') return 'string';
+  if (isStringView(type)) return 'view';
+  return undefined;
+}
+
+/** A `<` the grammar read as a template argument list after a name that names no template (C++20 [temp.names]p3). */
+class LessThanAfterName extends CompileError {
+  constructor(readonly nameNode: Syntax) {
+    super([{ row: nameNode.row, message: `${nameNode.text} は関数テンプレートではありません。` }]);
+  }
+}
+
+/**
+ * An expression reparsed with a name that names no template in parentheses, which makes the `<` after it a less-than
+ * operator (`i < n && std::cin >> x`, which the grammar reads as `i<n && std::cin> > x`), or undefined when the
+ * expression does not read so.
+ */
+function readingLessThan(node: Syntax, name: Syntax): Syntax | undefined {
+  if (name.start < node.start || name.end > node.end) return undefined;
+  const at = name.start - node.start;
+  const text = `${node.text.slice(0, at)}(${name.text})${node.text.slice(at + name.text.length)}`;
+  const reread = parseExpressionAt(text, node);
+  return reread?.type === 'comma_expression' ? undefined : reread;
+}
+
+function declaresUsing(cls: ClassInfo, owner: ClassInfo, name: string): boolean {
+  for (let current: ClassInfo | undefined = cls; current; current = current.base) {
+    if (current.usingAccess.has(name)) return true;
+    if (current === owner) return false;
+  }
+  return false;
+}
+
+function isNativeReverseIterator(type: Type): boolean {
+  const plain = unqualified(type);
+  return plain.kind === 'class' && plain.cls.library?.kind === 'iterator' && plain.cls.library.isReverse === true;
+}
+
+/** Whether a literal operator takes one of the parameter lists C++20 [over.literal]p3 allows. */
+function hasStandardLiteralParameters(fn: FunctionInfo): boolean {
+  const types = fn.params.map((param) => unqualified(param.type));
+  if (types.length === 0) return true;
+  const [first, second] = types;
+  if (types.length === 2)
+    return (
+      first.kind === 'pointer' && isCharType(unqualified(first.to)) && second.kind === 'int' && second.name === 'ulong'
+    );
+  if (first.kind === 'pointer') return isCharType(unqualified(first.to));
+  return sameType(first, ULLONG) || sameType(first, LDOUBLE) || isCharType(first);
 }

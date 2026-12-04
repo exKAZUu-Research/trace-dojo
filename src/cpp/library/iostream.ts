@@ -1,16 +1,20 @@
 import { isFloatUnderflow, isSpaceByte, parseFloatPrefix } from '../../c/library/numberParsing';
 import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
+import { type FileHandle, FileSystemError } from '../../interpreter/programIo';
 import { byteArray, byteAt } from '../bytes';
 import { scalarValue } from '../conversions';
-import { CppRuntimeError } from '../errors';
+import { CppRuntimeError, unsupportedMessage } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
+import { utf8 } from '../literals';
 import { type Frame, holdAll } from '../runtime';
 import {
   BOOL,
   CHAR,
   ClassInfo,
   classType,
+  type FunctionInfo,
+  INT,
   isCharType,
   isConstType,
   LONG,
@@ -23,7 +27,7 @@ import {
   UINT,
   VOID,
 } from '../types';
-import { NULL_PTR, type Ptr, Store, type Value } from '../values';
+import { type ArrayStore, NULL_PTR, Ptr, Store, type Value } from '../values';
 import { formatFloat, pointerText } from './formatting';
 import type { LibraryClass } from './libraryClass';
 import type { Library } from './registry';
@@ -33,6 +37,8 @@ import {
   asNumber,
   CONST_CHAR_PTR,
   constRef,
+  cStringText,
+  decodeUtf8,
   generic,
   native,
   nativeConstructor,
@@ -62,8 +68,14 @@ export const FLAGS = {
   floatfield: 0x1_00 | 0x4,
 } as const;
 
-const OPEN_MODE = { app: 0x01, ate: 0x02, binary: 0x04, in: 0x08, out: 0x10, trunc: 0x20 } as const;
-const IO_STATE = { goodbit: 0, badbit: 1, eofbit: 2, failbit: 4 } as const;
+export const OPEN_MODE = { app: 0x01, binary: 0x04, in: 0x08, out: 0x10, trunc: 0x20 } as const;
+export const IO_STATE = { goodbit: 0, badbit: 1, eofbit: 2, failbit: 4 } as const;
+
+const NO_BYTES = new Uint8Array();
+
+const rejectUnflushedFileAccess = (): never => {
+  throw new CppRuntimeError('custom', unsupportedMessage('flush や close の前に、書き込んだファイルを別に開くこと'));
+};
 
 const STREAM_SIZES = {
   ios_base: 136,
@@ -73,6 +85,9 @@ const STREAM_SIZES = {
   ostringstream: 264,
   istringstream: 272,
   stringstream: 280,
+  ifstream: 576,
+  ofstream: 568,
+  fstream: 584,
 } as const;
 
 type StreamKind = Exclude<keyof typeof STREAM_SIZES, 'ios_base' | 'ios'>;
@@ -85,6 +100,9 @@ const STREAM_BASES: Record<StreamKind, readonly StreamBaseKind[]> = {
   ostringstream: ['ios_base', 'ios', 'ostream'],
   istringstream: ['ios_base', 'ios', 'istream'],
   stringstream: ['ios_base', 'ios', 'ostream', 'istream'],
+  ifstream: ['ios_base', 'ios', 'istream'],
+  ofstream: ['ios_base', 'ios', 'ostream'],
+  fstream: ['ios_base', 'ios', 'ostream', 'istream'],
 };
 
 const IOS_OFFSETS: Record<StreamKind, number> = {
@@ -93,29 +111,133 @@ const IOS_OFFSETS: Record<StreamKind, number> = {
   ostringstream: 112,
   istringstream: 120,
   stringstream: 128,
+  ifstream: 424,
+  ofstream: 416,
+  fstream: 432,
 };
 
-/** A stream: standard output or error, or a string stream, with its formatting state. */
 export class StreamValue extends Store {
   width = 0;
   precision = 6;
   fill = ' ';
   flags: number = FLAGS.skipws | FLAGS.dec;
-  private readonly content = new StringValue('');
+  private content = new StringValue('');
+  private encoded: { source: string; bytes: Uint8Array } | undefined;
   /** Where reading continues in the buffer. */
   position = 0;
   /** Where writing continues in the buffer, overwriting what is there, as `basic_stringbuf`'s put area does. */
   writePosition = 0;
   state: number = IO_STATE.goodbit;
+  extracted = 0;
   tied = NULL_PTR;
   private readonly bases = new Map<StreamBaseKind, Ptr>();
 
+  file: FileHandle | undefined;
+  isOpen = false;
+  /**
+   * Whether a file stream open both to read and to write has read or written, since it reads the file as it was
+   * when opened and writes it through a separate position, so it may do only one of them.
+   */
+  private fileDirection: 'read' | 'write' | undefined;
+  private decoder = fileDecoder();
+
   constructor(
     private readonly kind: StreamKind,
-    readonly target: 'stdout' | 'stderr' | 'buffer',
-    readonly mode = OPEN_MODE.in | OPEN_MODE.out
+    readonly target: 'stdout' | 'stderr' | 'buffer' | 'file',
+    public mode: number = OPEN_MODE.in | OPEN_MODE.out
   ) {
     super();
+  }
+
+  /**
+   * Opens a file as `basic_filebuf::open` does (C++20 [filebuf.members]): reading needs the file to exist, writing
+   * creates it and empties it unless the mode appends or reads too; failing sets `failbit`.
+   */
+  openFile(frame: Frame, path: string, mode: number): void {
+    const { files } = frame.runtime.io;
+    if (this.isOpen) {
+      this.state |= IO_STATE.failbit;
+      return;
+    }
+    this.mode = mode;
+    const reads = (mode & OPEN_MODE.in) !== 0;
+    const writes = (mode & (OPEN_MODE.out | OPEN_MODE.app)) !== 0;
+    // A mode that neither reads nor writes is none of `basic_filebuf::open`'s modes, which fails to open the file.
+    if (!reads && !writes) {
+      this.state |= IO_STATE.failbit;
+      return;
+    }
+    try {
+      const appends = (mode & OPEN_MODE.app) !== 0;
+      const truncates = (mode & OPEN_MODE.trunc) !== 0 || (writes && !reads && !appends);
+      if (writes)
+        this.file = files.open(path, {
+          create: reads && !truncates && !appends ? 'never' : 'always',
+          truncate: truncates,
+          append: appends,
+        });
+      this.startWith(reads ? utf8(files.readFile(path)) : '');
+      this.position = 0;
+      this.fileDirection = undefined;
+      this.isOpen = true;
+      this.state = IO_STATE.goodbit;
+    } catch (error) {
+      if (!(error instanceof FileSystemError)) throw error;
+      this.state |= IO_STATE.failbit;
+    }
+  }
+
+  closeFile(): boolean {
+    if (!this.isOpen) {
+      this.state |= IO_STATE.failbit;
+      return false;
+    }
+    this.flush();
+    this.file?.write(decodeFileBytes(() => this.decoder.decode()));
+    this.file = undefined;
+    this.isOpen = false;
+    this.startWith('');
+    this.position = 0;
+    return true;
+  }
+
+  /**
+   * Takes another stream's formatting, state, and buffer or file, leaving it with an empty buffer and no file, as the
+   * move assignment of a string or file stream does after closing this stream's file (C++20 [filebuf.assign]).
+   */
+  moveFrom(source: StreamValue): void {
+    if (this.isOpen) this.closeFile();
+    this.width = source.width;
+    this.precision = source.precision;
+    this.fill = source.fill;
+    this.flags = source.flags;
+    this.content = source.content;
+    this.encoded = source.encoded;
+    this.position = source.position;
+    this.writePosition = source.writePosition;
+    this.state = source.state;
+    this.extracted = source.extracted;
+    this.tied = source.tied;
+    this.file = source.file;
+    this.isOpen = source.isOpen;
+    this.fileDirection = source.fileDirection;
+    this.decoder = source.decoder;
+    this.mode = source.mode;
+    source.content = new StringValue('');
+    source.encoded = undefined;
+    source.position = 0;
+    source.writePosition = 0;
+    source.tied = NULL_PTR;
+    source.file = undefined;
+    source.isOpen = false;
+    source.fileDirection = undefined;
+    source.decoder = fileDecoder();
+  }
+
+  moved(): StreamValue {
+    const stream = new StreamValue(this.kind, this.target);
+    stream.moveFrom(this);
+    return stream;
   }
 
   override classView(location: Ptr, cls: ClassInfo): Ptr | undefined {
@@ -129,7 +251,7 @@ export class StreamValue extends Store {
       const offset =
         kind === 'ios' || kind === 'ios_base'
           ? IOS_OFFSETS[this.kind]
-          : this.kind === 'stringstream' && kind === 'ostream'
+          : (this.kind === 'stringstream' || this.kind === 'fstream') && kind === 'ostream'
             ? 16
             : 0;
       view = new StreamBaseStorage(complete, this, offset, sizeOf(classType(cls))).location(0);
@@ -147,13 +269,35 @@ export class StreamValue extends Store {
   }
 
   get buffer(): string {
+    this.useFileFor('read');
     return this.content.bytes;
+  }
+
+  private useFileFor(direction: 'read' | 'write'): void {
+    if (!this.file || !(this.mode & OPEN_MODE.in)) return;
+    if (this.fileDirection !== undefined && this.fileDirection !== direction)
+      throw new CppRuntimeError(
+        'custom',
+        unsupportedMessage('読み書き両用で開いたファイルを、読み込みと書き込みの両方に使うこと')
+      );
+    this.fileDirection = direction;
+  }
+
+  /** The buffer as an array, encoded once per content so that repeated `scanf` calls cost only what they read. */
+  get bufferArray(): Uint8Array {
+    const source = this.buffer;
+    if (this.encoded?.source !== source) this.encoded = { source, bytes: byteArray(source) };
+    return this.encoded.bytes;
+  }
+
+  startWith(bytes: string): void {
+    this.content = new StringValue(bytes);
   }
 
   resetBuffer(frame: Frame, bytes: string): void {
     this.content.replaceBytes(frame, bytes);
     this.position = 0;
-    this.writePosition = this.mode & (OPEN_MODE.app | OPEN_MODE.ate) ? bytes.length : 0;
+    this.writePosition = this.mode & OPEN_MODE.app ? bytes.length : 0;
   }
 
   get(index: number): Value {
@@ -187,9 +331,31 @@ export class StreamValue extends Store {
       if (end > LIMITS.maxStringLength) throw new ExecutionLimitError('storage');
       this.content.replaceBytes(frame, this.buffer.slice(0, at) + bytes + this.buffer.slice(end), bytes.length);
       this.writePosition = end;
+    } else if (this.target === 'file') {
+      this.writeFile(bytes);
     } else {
       frame.runtime.write(this.target, bytes);
     }
+  }
+
+  private writeFile(bytes: string): void {
+    if (!this.file) {
+      this.state |= IO_STATE.badbit;
+      return;
+    }
+    this.useFileFor('write');
+    // The file system rejects every write while the mark below is set, this stream's own too.
+    this.flush();
+    this.file.write(decodeFileBytes(() => this.decoder.decode(byteArray(bytes), { stream: true })));
+    if (!(this.flags & FLAGS.unitbuf)) this.file.writeBytes(NO_BYTES, undefined, rejectUnflushedFileAccess);
+  }
+
+  /**
+   * Clears the mark {@link write} leaves on a file: libc++ keeps a file's output in a buffer whose size depends on the
+   * platform until a flush, so opening the file again before then is rejected instead of showing the output.
+   */
+  flush(): void {
+    this.file?.writeBytes(NO_BYTES);
   }
 
   /** Writes a formatted field, padded to the width, which the insertion then resets (C++20 [ostream.formatted]). */
@@ -261,8 +427,13 @@ export class Streams {
   readonly ostringstream: ClassInfo;
   readonly istringstream: ClassInfo;
   readonly stringstream: ClassInfo;
+  readonly ifstream: ClassInfo;
+  readonly ofstream: ClassInfo;
+  readonly fstream: ClassInfo;
   readonly iosBase: ClassInfo;
   readonly ios: ClassInfo;
+  /** `std::streambuf`, whose pointer an input stream's `rdbuf()` gives only to be inserted into an output stream. */
+  readonly streambuf = streambufInfo();
   /** A manipulator that both `<<` and `>>` apply. */
   readonly manipulator: ClassInfo;
   /** A manipulator that only `<<` applies, such as `std::endl` or `std::setfill('*')`. */
@@ -283,6 +454,9 @@ export class Streams {
     this.ostringstream = this.streamClass('ostringstream', this.ostream, true, false);
     this.istringstream = this.streamClass('istringstream', this.istream, false, true);
     this.stringstream = this.streamClass('stringstream', this.ostream, true, true, [this.istream]);
+    this.ifstream = this.fileStreamClass('ifstream', this.istream, false, true);
+    this.ofstream = this.fileStreamClass('ofstream', this.ostream, true, false);
+    this.fstream = this.fileStreamClass('fstream', this.ostream, true, true, [this.istream]);
     this.commonMethods();
   }
 
@@ -329,7 +503,10 @@ export class Streams {
         throw new Error('A stream cannot be copied');
       },
       assign: () => {},
+      // `std::istream` and `std::ostream` move only as the base of another stream, which moves them with it.
+      move: kind === 'istream' || kind === 'ostream' ? undefined : moveStream,
     };
+    if (kind === 'istream') addInputMembers(cls, this.streambuf);
     if (kind === 'ostream' || kind === 'istream') cls.isDefaultConstructorDeleted = true;
     else {
       const defaultMode = (isInput ? OPEN_MODE.in : 0) | (isOutput ? OPEN_MODE.out : 0);
@@ -370,6 +547,78 @@ export class Streams {
         })
       );
     }
+    if (isOutput) this.addOutputMembers(cls);
+    return cls;
+  }
+
+  private fileStreamClass(
+    kind: 'ifstream' | 'ofstream' | 'fstream',
+    base: ClassInfo,
+    isOutput: boolean,
+    isInput: boolean,
+    additionalPublicBases?: readonly ClassInfo[]
+  ): ClassInfo {
+    const cls = streamInfo(kind, base, {
+      additionalPublicBases,
+      operator: (compiler, operator, operands, row) =>
+        this.operator(compiler, cls, isOutput, isInput, operator, operands, row),
+    });
+    cls.operations = {
+      copy: () => {
+        throw new Error('A stream cannot be copied');
+      },
+      assign: () => {},
+      destroy: (_frame, value) => {
+        const stream = value as StreamValue;
+        if (stream.isOpen) stream.closeFile();
+      },
+      move: moveStream,
+    };
+    const defaultMode = (isInput ? OPEN_MODE.in : 0) | (isOutput ? OPEN_MODE.out : 0);
+    const requiredMode = kind === 'fstream' ? 0 : defaultMode;
+    const open = (stream: StreamValue, frame: Frame, path: string, mode: unknown): void =>
+      stream.openFile(frame, path, (mode === undefined ? defaultMode : asNumber(mode)) | requiredMode);
+    const make = (frame: Frame, path?: string, mode?: unknown): StreamValue => {
+      const stream = new StreamValue(kind, 'file', defaultMode);
+      if (path !== undefined) open(stream, frame, path, mode);
+      return stream;
+    };
+    const stringRef = constRef(this.library.stringType);
+    cls.constructors = [
+      nativeConstructor(cls, [], (_args, { frame }) => make(frame)),
+      nativeConstructor(
+        cls,
+        [CONST_CHAR_PTR, UINT],
+        ([path, mode], { frame }) => make(frame, pathOf(path, frame), mode),
+        {
+          isExplicit: true,
+          optional: 1,
+        }
+      ),
+      nativeConstructor(cls, [stringRef, UINT], ([path, mode], { frame }) => make(frame, stringPath(path), mode), {
+        isExplicit: true,
+        optional: 1,
+      }),
+    ];
+    const method = bindStreamMethods(cls);
+    method(
+      'open',
+      [CONST_CHAR_PTR, UINT],
+      VOID,
+      (stream, [path, mode], frame) => open(stream, frame, pathOf(path, frame), mode),
+      { optional: 1 }
+    );
+    method(
+      'open',
+      [stringRef, UINT],
+      VOID,
+      (stream, [path, mode], frame) => open(stream, frame, stringPath(path), mode),
+      { optional: 1 }
+    );
+    method('is_open', [], BOOL, (stream) => (stream.isOpen ? 1 : 0), { isConst: true });
+    method('close', [], VOID, (stream) => {
+      stream.closeFile();
+    });
     if (isOutput) this.addOutputMembers(cls);
     return cls;
   }
@@ -469,7 +718,7 @@ export class Streams {
       }
       stream.write(frame, bytes);
     });
-    output('flush', [], () => {});
+    output('flush', [], (stream) => stream.flush());
   }
 
   manipulatorType(isOutputOnly: boolean): Type {
@@ -502,6 +751,14 @@ export class Streams {
     if (((operator === '<<' && isOutput) || (operator === '>>' && isInput)) && isConstType(left.type))
       return compiler.error(row, `const の ${typeName(left.type)} には演算子 ${operator} を使えません。`);
     if (operator === '<<' && isOutput) {
+      // C++20 deletes the insertions of the other character types and their strings into a narrow stream.
+      const value =
+        right.type.kind === 'array' ? right.type.of : right.type.kind === 'pointer' ? right.type.to : right.type;
+      if (value.kind === 'int' && value.character)
+        return compiler.error(
+          row,
+          `C++20 では、${typeName(right.type)} の値は ${typeName(left.type)} に << で出力できません。`
+        );
       const named = this.namedManipulator(compiler, left, right, row, true);
       return named ?? this.streamResult(left, this.insertion(compiler, left, right, row), this.ostream);
     }
@@ -571,27 +828,32 @@ export class Streams {
     };
   }
 
-  /** How `<<` writes a value of the right operand's type. */
   // code-gauge-allow functionCognitiveComplexity -- One case per kind of value a stream writes.
-  private writer(compiler: ExpressionCompiler, right: Expr, row: number): (frame: Frame, stream: StreamValue) => void {
-    if (right.functions)
-      return compiler.error(row, `関数 ${right.functions.name} の後に (...) を書いて呼び出してください。`);
-    const type = right.type;
+  private writer(
+    compiler: ExpressionCompiler,
+    written: Expr,
+    row: number
+  ): (frame: Frame, stream: StreamValue) => void {
+    if (written.functions) return compiler.unsupported(row, '関数の名前やアドレスの出力');
+    const type = written.type;
     if (type.kind === 'class' && [this.manipulator, this.outputManipulator].includes(type.cls)) {
-      const run = compiler.rvalue(right).run;
+      const run = compiler.rvalue(written).run;
       return (frame, stream) => (run(frame) as ManipulatorValue).apply(stream, frame);
     }
     if (type.kind === 'class' && type.cls === this.library.stringClass) {
       // A temporary string lives until the end of the full expression, as the reference parameter binding it does.
-      const run = compiler.materialize(right).run;
+      const run = compiler.materialize(written).run;
       return (frame, stream) => stream.writeField(frame, ((run(frame) as Ptr).read() as StringValue).bytes);
     }
-    const value = scalarValue(compiler, right);
+    const value = scalarValue(compiler, written);
     const run = value.run;
     const valueType = value.type;
     if (valueType.kind === 'void') return compiler.error(row, '値を返さない関数（void）の結果は表示できません。');
+    if (valueType.kind === 'int' && valueType.enumeration?.isScoped)
+      return compiler.error(row, `演算子 << は std::ostream と ${typeName(type)} には使えません。`);
     if (valueType.kind === 'int') {
-      if (isCharType(valueType)) {
+      // An enumeration with a fixed character type prints with the character type's operator (C++20 [over.ics.rank]).
+      if (isCharType(valueType) && (!valueType.enumeration || valueType.enumeration.hasFixedType)) {
         return (frame, stream) => stream.writeField(frame, String.fromCodePoint(asNumber(run(frame)) & 0xff));
       }
       if (valueType.name === 'bool') return (frame, stream) => writeBool(frame, stream, asNumber(run(frame)) !== 0);
@@ -606,6 +868,13 @@ export class Streams {
         stream.writeField(frame, 'nullptr');
       };
     }
+    // No operator<< takes a function or member pointer, which converts to bool (C++20 [conv.bool]).
+    if ((valueType.kind === 'pointer' && valueType.to.kind === 'function') || valueType.kind === 'memberPointer') {
+      const test = compiler.condition(value, row);
+      return (frame, stream) => writeBool(frame, stream, test(frame));
+    }
+    if (valueType.kind === 'pointer' && valueType.to.kind === 'class' && valueType.to.cls === this.streambuf)
+      return (frame, stream) => insertRemainingInput(frame, stream, run(frame) as Ptr);
     if (valueType.kind === 'pointer') {
       if (isCharType(valueType.to)) {
         return (frame, stream) => {
@@ -624,10 +893,28 @@ export class Streams {
       return compiler.error(row, '>> の右には、値を入れられる変数を書いてください。');
     }
     const type = right.type;
+    if (type.kind === 'int' && type.enumeration)
+      return compiler.error(row, `演算子 >> は ${typeName(left.type)} と ${typeName(type)} には使えません。`);
     let read: (stream: StreamValue, frame: Frame) => Value | undefined;
     if (type.kind === 'class' && type.cls === this.library.stringClass) {
       return this.extractWith(compiler, left, right, row, (stream, target, frame) => {
         (target.read() as StringValue).replaceBytes(frame, readWord(stream, frame));
+      });
+    }
+    if (type.kind === 'array' && type.of.kind === 'int' && isCharType(type.of) && type.length !== undefined) {
+      const { of: element, length } = type;
+      // C++20 [istream.extractors]p11: a word of at most the array's length less one, with a terminating null.
+      return this.extractWith(compiler, left, right, row, (stream, array, frame) => {
+        const target = new Ptr(array.read() as ArrayStore, 0);
+        const max = (stream.width > 0 ? Math.min(stream.width, length) : length) - 1;
+        stream.width = max;
+        const word = max > 0 ? readWord(stream, frame) : '';
+        if (max <= 0) stream.state |= IO_STATE.failbit;
+        for (let index = 0; index < word.length; index++) {
+          const byte = byteAt(word, index);
+          target.offset(index).write(element.name === 'uchar' ? byte : signedChar(byte));
+        }
+        target.offset(word.length).write(0);
       });
     }
     if (type.kind === 'int' && isCharType(type)) {
@@ -693,10 +980,31 @@ export class Streams {
     };
   }
 
-  /** `std::getline(stream, s)` and `std::getline(stream, s, delimiter)`. */
+  streambufFunctions(): Map<string, FunctionInfo[]> {
+    const pointer = pointerTo(classType(this.streambuf));
+    return new Map(
+      (
+        [
+          ['__builtin_streambuf_sgetc', 0],
+          ['__builtin_streambuf_sbumpc', 1],
+        ] as const
+      ).map(([name, advance]) => [
+        name,
+        [
+          native(name, [pointer], INT, ([buffer]) => {
+            const stream = streamOfBuffer(buffer);
+            if (!(stream.mode & OPEN_MODE.in) || stream.position >= stream.buffer.length) return END_OF_INPUT;
+            stream.position += advance;
+            return byteAt(stream.buffer, stream.position - advance);
+          }),
+        ],
+      ])
+    );
+  }
+
   getline(): ReturnType<typeof native>[] {
     const stringRef: Type = { kind: 'reference', to: this.library.stringType };
-    const input = new Set([this.istream, this.istringstream, this.stringstream]);
+    const input = new Set([this.istream, this.istringstream, this.stringstream, this.ifstream, this.fstream]);
     return [
       generic('getline', (args) => {
         const stream = args[0];
@@ -711,6 +1019,30 @@ export class Streams {
   }
 }
 
+/**
+ * A decoder of the bytes a program writes to a file, which keeps a byte order mark and rejects bytes that are not
+ * UTF-8, since the run's files hold text.
+ */
+function fileDecoder(): TextDecoder {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+}
+
+function decodeFileBytes(decode: () => string): string {
+  try {
+    return decode();
+  } catch (error) {
+    if (error instanceof TypeError)
+      throw new CppRuntimeError('custom', unsupportedMessage('UTF-8 でないバイト列のファイルへの書き込み'));
+    throw error;
+  }
+}
+
+function moveStream(source: Value, target?: Value): Value {
+  if (!target) return (source as StreamValue).moved();
+  (target as StreamValue).moveFrom(source as StreamValue);
+  return target;
+}
+
 function streamInfo(
   kind: keyof typeof STREAM_SIZES,
   base?: ClassInfo,
@@ -721,8 +1053,56 @@ function streamInfo(
   cls.isNoncopyable = true;
   cls.isAssignmentDeleted = true;
   cls.base = base;
-  cls.library = { kind, args: [], size: STREAM_SIZES[kind], align: 8, ...members };
+  cls.library = {
+    kind,
+    args: [],
+    size: STREAM_SIZES[kind],
+    align: 8,
+    memberCall: (compiler, _object, name, args, row) =>
+      name === 'rdbuf' && args.length > 0
+        ? compiler.unsupported(row, `${cls.name}::rdbuf（ストリームバッファの付け替え）`)
+        : undefined,
+    ...members,
+  };
   return cls;
+}
+
+function streambufInfo(): ClassInfo {
+  const cls = new ClassInfo('std::streambuf', 'class');
+  cls.isComplete = true;
+  cls.isNoncopyable = true;
+  cls.isAssignmentDeleted = true;
+  cls.isDefaultConstructorDeleted = true;
+  cls.library = { kind: 'streambuf', args: [], size: 64, align: 8 };
+  return cls;
+}
+
+/**
+ * `out << in.rdbuf()`, which copies the rest of the input without changing the input stream's state and fails the
+ * output when it copies nothing (C++20 [ostream.inserters]).
+ */
+function insertRemainingInput(frame: Frame, stream: StreamValue, buffer: Ptr): void {
+  if (!stream.isGood) return;
+  if (buffer.isNull) {
+    stream.state |= IO_STATE.badbit;
+    return;
+  }
+  const input = streamOfBuffer(buffer);
+  const bytes = remainingInput(input);
+  frame.runtime.spend(Math.ceil(bytes.length / 64));
+  input.position += bytes.length;
+  if (bytes === '') stream.state |= IO_STATE.failbit;
+  else stream.write(frame, bytes);
+}
+
+function streamOfBuffer(buffer: unknown): StreamValue {
+  const pointer = buffer as Ptr;
+  if (pointer.isNull) throw new CppRuntimeError('nullAccess');
+  return pointer.store as StreamValue;
+}
+
+function remainingInput(stream: StreamValue): string {
+  return stream.mode & OPEN_MODE.in ? stream.buffer.slice(stream.position) : '';
 }
 
 function bindStreamMethods(cls: ClassInfo) {
@@ -738,6 +1118,160 @@ function bindStreamMethods(cls: ClassInfo) {
       native(name, params, ret, (args, { self: object, frame }) => run(self(object), args, frame), options)
     );
   };
+}
+
+const END_OF_INPUT = -1;
+const UNLIMITED = (1n << 63n) - 1n;
+
+/**
+ * The unformatted input functions of `std::istream` (C++20 [istream.unformatted]), whose `sentry` does not skip
+ * whitespace.
+ */
+function addInputMembers(cls: ClassInfo, streambuf: ClassInfo): void {
+  const input = inputMethod(cls);
+  const charPointer = pointerTo(CHAR);
+  input('get', [], INT, (stream) => (unformattedSentry(stream) ? (takeByte(stream) ?? fail(stream)) : END_OF_INPUT));
+  input('get', [referenceTo(CHAR)], 'self', getCharacter);
+  input('get', [charPointer, LONG, CHAR], 'self', (stream, args, frame) => readInto(stream, args, frame, false), {
+    optional: 1,
+  });
+  input('getline', [charPointer, LONG, CHAR], 'self', (stream, args, frame) => readInto(stream, args, frame, true), {
+    optional: 1,
+  });
+  input('peek', [], INT, peek);
+  input('ignore', [LONG, INT], 'self', ignore, { optional: 2 });
+  input('read', [charPointer, LONG], 'self', read);
+  input('gcount', [], LONG, (stream) => BigInt(stream.extracted), { isConst: true });
+  input('rdbuf', [], pointerTo(classType(streambuf)), (stream) => new Ptr(stream, 0), { isConst: true });
+}
+
+type InputOperation = (stream: StreamValue, args: unknown[], frame: Frame) => unknown;
+
+/** Adds a member of `std::istream` to a class, which returns the stream itself when it returns `'self'`. */
+function inputMethod(cls: ClassInfo) {
+  const istream = referenceTo(classType(cls));
+  return (
+    name: string,
+    params: Type[],
+    ret: Type | 'self',
+    run: InputOperation,
+    options: { optional?: number; isConst?: boolean } = {}
+  ): void => {
+    addMethod(
+      cls,
+      native(
+        name,
+        params,
+        ret === 'self' ? istream : ret,
+        (args, { self: object, selfLocation, frame }) => {
+          const result = run(self(object), args, frame);
+          return ret === 'self' ? selfLocation?.forClass(cls) : result;
+        },
+        options
+      )
+    );
+  };
+}
+
+const getCharacter: InputOperation = (stream, [target]) => {
+  if (!unformattedSentry(stream)) return;
+  const byte = takeByte(stream);
+  if (byte === undefined) stream.state |= IO_STATE.failbit;
+  else (target as Ptr).write(signedChar(byte));
+};
+
+const peek: InputOperation = (stream) => {
+  if (!unformattedSentry(stream)) return END_OF_INPUT;
+  if (stream.position < stream.buffer.length) return byteAt(stream.buffer, stream.position);
+  stream.state |= IO_STATE.eofbit;
+  return END_OF_INPUT;
+};
+
+const ignore: InputOperation = (stream, [count, delimiter], frame) => {
+  if (!unformattedSentry(stream)) return;
+  const limit = count === undefined ? 1n : BigInt(count as bigint);
+  const separator = delimiter === undefined ? END_OF_INPUT : asNumber(delimiter);
+  while (limit === UNLIMITED || BigInt(stream.extracted) < limit) {
+    if (stream.extracted % 64 === 0) frame.runtime.spend();
+    const byte = takeByte(stream);
+    if (byte === undefined || byte === separator) break;
+  }
+};
+
+const read: InputOperation = (stream, [pointer, count], frame) => {
+  if (!unformattedSentry(stream)) return;
+  for (let index = 0; index < Number(count); index++) {
+    if (index % 64 === 0) frame.runtime.spend();
+    const byte = takeByte(stream);
+    if (byte === undefined) {
+      stream.state |= IO_STATE.failbit;
+      return;
+    }
+    (pointer as Ptr).offset(index).write(signedChar(byte));
+  }
+};
+
+function unformattedSentry(stream: StreamValue): boolean {
+  stream.extracted = 0;
+  return readyForInput(stream);
+}
+
+function readyForInput(stream: StreamValue): boolean {
+  if (stream.isGood && stream.mode & OPEN_MODE.in) return true;
+  stream.state |= IO_STATE.failbit;
+  return false;
+}
+
+function takeByte(stream: StreamValue): number | undefined {
+  if (stream.position >= stream.buffer.length) {
+    stream.state |= IO_STATE.eofbit;
+    return undefined;
+  }
+  stream.extracted++;
+  return byteAt(stream.buffer, stream.position++);
+}
+
+function readInto(stream: StreamValue, args: unknown[], frame: Frame, extractsDelimiter: boolean): void {
+  const [pointer, count, delimiter] = args;
+  const target = pointer as Ptr;
+  const limit = Number(count);
+  const separator = delimiter === undefined ? 10 : asNumber(delimiter) & 0xff;
+  let written = 0;
+  let isFull = false;
+  if (unformattedSentry(stream)) {
+    for (;;) {
+      if (written % 64 === 0) frame.runtime.spend();
+      // `get` stops at its count before it looks for the end of input; `getline` looks first.
+      if (!extractsDelimiter && written >= limit - 1) break;
+      if (stream.position >= stream.buffer.length) {
+        stream.state |= IO_STATE.eofbit;
+        break;
+      }
+      const byte = byteAt(stream.buffer, stream.position);
+      if (byte === separator) {
+        if (extractsDelimiter) {
+          stream.position++;
+          stream.extracted++;
+        }
+        break;
+      }
+      if (written >= limit - 1) {
+        isFull = true;
+        break;
+      }
+      target.offset(written).write(signedChar(byte));
+      written++;
+      stream.position++;
+      stream.extracted++;
+    }
+  }
+  if (limit > 0) target.offset(written).write(0);
+  if (stream.extracted === 0 || (extractsDelimiter && isFull)) stream.state |= IO_STATE.failbit;
+}
+
+function fail(stream: StreamValue): number {
+  stream.state |= IO_STATE.failbit;
+  return END_OF_INPUT;
 }
 
 const readLine: NativeFunction = ([stream, text, delimiter], { frame }) => {
@@ -764,6 +1298,14 @@ const readLine: NativeFunction = ([stream, text, delimiter], { frame }) => {
 };
 
 const self = (value: unknown): StreamValue => value as StreamValue;
+
+function pathOf(path: unknown, frame: Frame): string {
+  return cStringText(path as Ptr, frame.runtime);
+}
+
+function stringPath(path: unknown): string {
+  return decodeUtf8(((path as Ptr).read() as StringValue).bytes);
+}
 
 /** A manipulator such as `std::endl` or `std::setw(3)`, which `<<` applies to a stream. */
 export class ManipulatorValue extends Store {
@@ -877,12 +1419,22 @@ function chargeInput(frame: Frame, offset: number): void {
   if (offset % 64 === 0) frame.runtime.spend();
 }
 
-/** The input `sentry`: fails unless the stream is good, then skips whitespace, failing at the end of the text. */
-function inputSentry(stream: StreamValue, frame: Frame): boolean {
+/** `std::ws`, which skips whitespace, reaching the end of the text without failing (C++20 [istream.manip]). */
+export function skipWhitespace(stream: StreamValue, frame: Frame): void {
   if (!stream.isGood || !(stream.mode & OPEN_MODE.in)) {
     stream.state |= IO_STATE.failbit;
-    return false;
+    return;
   }
+  const start = stream.position;
+  while (stream.position < stream.buffer.length && isSpaceByte(byteAt(stream.buffer, stream.position))) {
+    chargeInput(frame, stream.position - start);
+    stream.position++;
+  }
+  if (stream.position >= stream.buffer.length) stream.state |= IO_STATE.eofbit;
+}
+
+function inputSentry(stream: StreamValue, frame: Frame): boolean {
+  if (!readyForInput(stream)) return false;
   if (stream.flags & FLAGS.skipws) {
     const start = stream.position;
     while (stream.position < stream.buffer.length) {

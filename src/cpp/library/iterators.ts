@@ -1,8 +1,10 @@
 import { holdsForOrder } from '../../interpreter/comparison';
+import { CompileError } from '../../interpreter/diagnostics';
 import { CppRuntimeError } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
-import { type Eval, holdAll } from '../runtime';
+import type { ClassTemplateInfo } from '../programTemplates';
+import { type Eval, type Frame, holdAll } from '../runtime';
 import {
   BOOL,
   ClassInfo,
@@ -17,7 +19,7 @@ import {
   unqualified,
   withConst,
 } from '../types';
-import { NULL_PTR, Ptr, type Store } from '../values';
+import { type CObject, NULL_PTR, Ptr, type Store } from '../values';
 import type { BitReferences } from './bitReference';
 import type { IteratorCategory } from './libraryClass';
 import { nativeConstructor } from './support';
@@ -305,6 +307,7 @@ function iteratorOperator(
     case '>':
     case '>=': {
       if (!isSelf(second)) {
+        if (isSourceReverseIterator(second.type)) return compiler.unsupported(row, REVERSE_ITERATOR_COMPARISON);
         return compiler.error(
           row,
           `演算子 ${operator} は ${typeName(first.type)} と ${typeName(second.type)} には使えません。`
@@ -347,4 +350,73 @@ function compareIterators(operator: string, a: Ptr, b: Ptr, isReverse: boolean, 
   if (a.store !== b.store) throw new CppRuntimeError('invalidIterator');
   const difference = isReverse ? b.index - a.index : a.index - b.index;
   return Number(holdsForOrder(operator, difference));
+}
+
+/**
+ * Walks from one iterator to another of a class that the library's C++ source defines, with the class's `!=`, `*`, and
+ * prefix `++`, giving what `use` makes of each element; undefined for any other class, a program's iterator class
+ * included, which the call then reports as unsupported.
+ * The iterators are the by-value parameters of the library function, so the walk advances the first one itself.
+ */
+export function classIteratorWalk(
+  compiler: ExpressionCompiler,
+  type: Type,
+  row: number,
+  use: (element: Expr) => Expr
+): ((frame: Frame, first: unknown, last: unknown) => unknown[]) | undefined {
+  if (type.kind !== 'class' || !type.cls.isLibrarySource || !compiler.isInputIteratorClass(type, row)) return;
+  const bases: number[] = [];
+  const [current, end] = [0, 1].map((index): Expr => ({
+    type,
+    isLvalue: true,
+    row,
+    run: (frame) => frame.pending[(bases.at(-1) as number) + index],
+  }));
+  let notEnd: Eval<boolean>;
+  let element: Eval<unknown>;
+  let advance: Eval<unknown>;
+  try {
+    notEnd = compiler.condition(compiler.binary('!=', current, end, row), row);
+    element = use(compiler.unary('*', current, row)).run;
+    advance = compiler.discardedValue(compiler.increment(current, '++', true, row));
+  } catch (error) {
+    if (error instanceof CompileError) return;
+    throw error;
+  }
+  return (frame, first, last) => {
+    const base = frame.pending.length;
+    for (const iterator of [first, last]) frame.pending.push((iterator as CObject).parameterStorage().location(0));
+    bases.push(base);
+    try {
+      const values: unknown[] = [];
+      while (notEnd(frame)) {
+        frame.runtime.spend();
+        values.push(element(frame));
+        advance(frame);
+      }
+      return values;
+    } finally {
+      bases.pop();
+      frame.pending.length = base;
+    }
+  };
+}
+
+export const REVERSE_ITERATOR_COMPARISON = 'std::reverse_iterator とコンテナの reverse_iterator の比較';
+
+export function isSourceReverseIterator(type: Type): boolean {
+  const plain = unqualified(type);
+  return plain.kind === 'class' && plain.cls.isLibrarySource && typeName(plain).startsWith('std::reverse_iterator<');
+}
+
+const SOURCE_ITERATOR_ADAPTORS = new Set(['reverse_iterator', 'move_iterator']);
+
+export function adaptsNativeIterator(template: ClassTemplateInfo, args: readonly Type[]): boolean {
+  const adapted = args[0] && unqualified(args[0]);
+  return (
+    (template.node?.row ?? 0) < 0 &&
+    SOURCE_ITERATOR_ADAPTORS.has(template.name) &&
+    adapted?.kind === 'class' &&
+    adapted.cls.library?.kind === 'iterator'
+  );
 }

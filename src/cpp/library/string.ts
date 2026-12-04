@@ -2,7 +2,7 @@ import { isFloatUnderflow, isSpaceByte, parseFloatPrefix, parseIntegerPrefix } f
 import { LIMITS } from '../../interpreter/limits';
 import { convertNumeric, type NumericValue } from '../arithmetic';
 import { byteArray, byteAt } from '../bytes';
-import { scalarValue } from '../conversions';
+import { type ConversionHost, type ConversionSequence, implicitConversion, scalarValue } from '../conversions';
 import { CppRuntimeError } from '../errors';
 import { type Expr, type Initializer, initializerWithConstancy, type LibraryConstant } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
@@ -17,6 +17,7 @@ import {
   classType,
   DOUBLE,
   FLOAT,
+  type FunctionInfo,
   INT,
   isArithmetic,
   isConstType,
@@ -36,7 +37,7 @@ import {
 } from '../types';
 import { endLifetime, NULL_PTR, Ptr, Store, type Value } from '../values';
 import { formatFloat } from './formatting';
-import { randomAccessIterator, WRAPPED_POINTER_ITERATOR } from './iterators';
+import { classIteratorWalk, randomAccessIterator, WRAPPED_POINTER_ITERATOR } from './iterators';
 import type { Library } from './registry';
 import {
   addMethod,
@@ -44,6 +45,7 @@ import {
   checkByteWrite,
   CONST_CHAR_PTR,
   constRef,
+  decodeUtf8,
   native,
   nativeConstructor,
   readCString,
@@ -190,18 +192,11 @@ class StringBuffer extends Store {
   }
 }
 
-export function decodeUtf8(bytes: string): string {
-  // oxlint-disable-next-line no-control-regex -- ASCII text decodes to itself.
-  if (/^[\u0000-\u007F]*$/.test(bytes)) return bytes;
-  return new TextDecoder().decode(byteArray(bytes));
-}
-
 const NPOS = 0xff_ff_ff_ff_ff_ff_ff_ffn;
 const MAX_SIZE = 0x7f_ff_ff_ff_ff_ff_ff_f6n;
 /** The longest string that the interpreter makes, which is far shorter than `max_size()`. */
 const MAX_LENGTH = LIMITS.maxStringLength;
 
-/** Reads the bytes of an argument that is a `std::string` (by reference) or a `const char*`. */
 /** The bytes a numeric conversion copies and scans, charged per 64 bytes like other byte scans. */
 function numberText(frame: Frame, value: unknown): Uint8Array {
   const text = textOf(frame, value);
@@ -236,7 +231,6 @@ function found(index: number): bigint {
   return index < 0 ? NPOS : BigInt(index);
 }
 
-/** Defines `std::string` and the free functions of `<string>`. */
 export function stringClass(library: Library): ClassInfo {
   const cls = new ClassInfo('std::string', 'class');
   cls.isComplete = true;
@@ -347,11 +341,11 @@ export function stringClass(library: Library): ClassInfo {
     {
       ...nativeConstructor(cls, [], () => {}),
       instantiate: (args) => {
-        const iterator = args.length === 2 ? inputIterator(args, 0) : undefined;
+        const iterator = args.length === 2 ? inputIterator(library.compiler, args, 0) : undefined;
         if (!iterator) return;
         return {
           ...nativeConstructor(cls, [iterator.type, iterator.type], ([first, last], { frame }) =>
-            makeString(frame, rangeBytes(frame, first as Ptr, last as Ptr, iterator))
+            makeString(frame, iterator.bytes(frame, first, last))
           ),
           isTemplate: true,
         };
@@ -396,15 +390,16 @@ export function stringClass(library: Library): ClassInfo {
     addMethod(cls, {
       ...native(name, [], VOID, () => {}),
       instantiate: (args) => {
-        const iterator = args.length === params.length + 2 ? inputIterator(args, params.length) : undefined;
+        const iterator =
+          args.length === params.length + 2 ? inputIterator(library.compiler, args, params.length) : undefined;
         if (!iterator) return;
         const fn = native(
           name,
           [...params, iterator.type, iterator.type],
           ret,
           (callArgs, { self, selfLocation, frame }) => {
-            const [first, last] = callArgs.slice(params.length) as Ptr[];
-            const result = run(self as StringValue, callArgs, rangeBytes(frame, first, last, iterator), frame);
+            const [first, last] = callArgs.slice(params.length);
+            const result = run(self as StringValue, callArgs, iterator.bytes(frame, first, last), frame);
             return ret.kind === 'reference' && result === self ? selfLocation : result;
           },
           { owner: cls }
@@ -732,6 +727,23 @@ export function stringClass(library: Library): ClassInfo {
   return cls;
 }
 
+/**
+ * The conversion of a `std::string_view` argument to a `const std::string&` parameter of a `std::string` member, which
+ * libc++ declares as a template taking any type that converts to `string_view`, though `string_view` converts to
+ * `std::string` only explicitly.
+ */
+export function stringViewArgument(
+  host: ConversionHost,
+  fn: FunctionInfo,
+  arg: Expr,
+  param: Type
+): ConversionSequence | undefined {
+  if (fn.owner?.library?.kind !== 'string' || !isStringView(arg.type)) return undefined;
+  if (param.kind !== 'reference' || param.isRvalue || !isConstType(param.to)) return undefined;
+  const conversion = implicitConversion(host, arg, unqualified(param.to), true, true);
+  return conversion && { ...conversion, apply: (expr) => host.materialize(conversion.apply(expr)) };
+}
+
 export function makeString(frame: Frame, bytes: string): StringValue {
   checkStringLength(bytes.length);
   reserveStringBuffer(frame, fittingCapacity(bytes.length));
@@ -841,13 +853,19 @@ function copyCharacters(frame: Frame, length: number, read: (index: number) => V
 
 interface CharacterInputIterator {
   type: Type;
-  element: ArithmeticType;
-  isReverse: boolean;
+  bytes: (frame: Frame, first: unknown, last: unknown) => string;
 }
 
-function inputIterator(args: Expr[], at: number): CharacterInputIterator | undefined {
-  const [first, second] = args.slice(at, at + 2).map((arg) => decay(arg.type));
+function inputIterator(compiler: ExpressionCompiler, args: Expr[], at: number): CharacterInputIterator | undefined {
+  const [first, written] = args.slice(at, at + 2).map((arg) => decay(arg.type));
+  // A braced end (`{}`) is no deduced context, so it takes the first iterator's type (C++20 [temp.deduct.call]).
+  const second = args[at + 1]?.braced ? first : written;
   if (!first || !second || typeKey(first) !== typeKey(second)) return undefined;
+  if (first.kind === 'class' && !first.cls.library) {
+    const row = args[at].row;
+    const walk = classIteratorWalk(compiler, first, row, (element) => compiler.convert(element, CHAR, row));
+    return walk && { type: first, bytes: (frame, a, b) => walk(frame, a, b).map(charOf).join('') };
+  }
   const element =
     first.kind === 'pointer'
       ? first.to
@@ -855,12 +873,13 @@ function inputIterator(args: Expr[], at: number): CharacterInputIterator | undef
         ? first.cls.library.args[0]
         : undefined;
   if (!element || !isArithmetic(element)) return undefined;
-  return { type: first, element, isReverse: first.kind === 'class' && first.cls.library?.isReverse === true };
+  const isReverse = first.kind === 'class' && first.cls.library?.isReverse === true;
+  return { type: first, bytes: (frame, a, b) => rangeBytes(frame, a as Ptr, b as Ptr, element, isReverse) };
 }
 
 const decay = (type: Type): Type => (type.kind === 'array' ? pointerTo(type.of) : unqualified(type));
 
-function rangeBytes(frame: Frame, first: Ptr, last: Ptr, { element, isReverse }: CharacterInputIterator): string {
+function rangeBytes(frame: Frame, first: Ptr, last: Ptr, element: ArithmeticType, isReverse: boolean): string {
   const length = first.rangeLength(last, isReverse);
   if (length === 0) return '';
   const store = first.target();
@@ -871,7 +890,6 @@ function rangeBytes(frame: Frame, first: Ptr, last: Ptr, { element, isReverse }:
   });
 }
 
-/** The position of an iterator into the string it belongs to. */
 function iteratorIndex(s: StringValue, iterator: unknown): number {
   const pointer = iterator as Ptr;
   if (pointer.store !== s.characterBuffer() || pointer.index > s.bytes.length)
@@ -987,6 +1005,12 @@ function stringOperator(
     const { type, run } = compiler.rvalue(expr);
     if (type.kind === 'pointer' && isPlainChar(type.to)) return { kind: 'pointer', run };
   };
+  // `+=` and `=` are non-template members, so a class converting to `std::string` binds to them.
+  const convertedOperand = (expr: Expr): TextOperand | undefined => {
+    if (expr.type.kind !== 'class') return;
+    const converted = implicitConversion(compiler, expr, type, true, isStringView(expr.type))?.apply(expr);
+    if (converted) return { kind: 'string', run: compiler.objectOf(converted) };
+  };
   // Concatenation deduces char from both operands, while assignment converts arithmetic values to char.
   const characterOperand = (expr: Expr, accepts: (type: Type) => boolean): TextOperand | undefined => {
     const value = compiler.rvalue(expr);
@@ -1019,7 +1043,8 @@ function stringOperator(
       const append = operator === '+=';
       const moves = !append && canMoveString(right);
       const location = left.run;
-      const source = textOperand(right) ?? characterOperand(scalarValue(compiler, right), isArithmetic);
+      const source =
+        textOperand(right) ?? characterOperand(scalarValue(compiler, right), isArithmetic) ?? convertedOperand(right);
       if (!source) return undefined;
       return {
         type: left.type,
@@ -1190,6 +1215,11 @@ export function stringFunctions(library: Library, cls: ClassInfo): Map<string, R
     );
   }
   return functions;
+}
+
+export function isStringView(type: Type): boolean {
+  const target = unqualified(type);
+  return target.kind === 'class' && target.cls.name === 'string_view' && target.cls.namespace?.name === 'std';
 }
 
 export { isSpaceByte, NULL_PTR };

@@ -32,12 +32,15 @@ export function parseSource<T>(
     locateErrors = (_root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] => errors,
     isBenignError = (_node: Node): boolean => false,
     progress,
+    acceptsMissing,
   }: {
     maxNestingDepth?: number;
     tooDeepMessage?: string;
     locateErrors?: (root: Node, errors: SourceDiagnostic[]) => SourceDiagnostic[];
     isBenignError?: (node: Node) => boolean;
     progress?: (cost?: number) => void;
+    /** Whether a token the parser inserted stands for something the language lets a program leave out. */
+    acceptsMissing?: (node: Node) => boolean;
   } = {}
 ): T {
   const tree = parseTree(parser, source, progress);
@@ -45,12 +48,19 @@ export function parseSource<T>(
     assertNestingDepth(tree.rootNode, maxNestingDepth, tooDeepMessage, progress);
     const syntaxErrors = locateErrors(
       tree.rootNode,
-      collectSyntaxErrors(tree.rootNode, missingTokenNames, false, isBenignError, progress)
+      collectSyntaxErrors(tree.rootNode, missingTokenNames, false, isBenignError, progress, acceptsMissing)
     );
     if (syntaxErrors.length > 0) throw new CompileError(syntaxErrors);
     const converted = convert(tree.rootNode);
     // The converter's own checks name the errors it recognizes better than an error only the tree's flags show.
-    const hiddenErrors = collectSyntaxErrors(tree.rootNode, missingTokenNames, true, isBenignError, progress);
+    const hiddenErrors = collectSyntaxErrors(
+      tree.rootNode,
+      missingTokenNames,
+      true,
+      isBenignError,
+      progress,
+      acceptsMissing
+    );
     if (hiddenErrors.length > 0) throw new CompileError(hiddenErrors);
     return converted;
   } finally {
@@ -164,12 +174,18 @@ function collectSyntaxErrors(
   missingTokenNames: Record<string, string>,
   includeHidden: boolean,
   isBenignError: (node: Node) => boolean = () => false,
-  progress?: (cost?: number) => void
+  progress?: (cost?: number) => void,
+  acceptsMissing?: (node: Node) => boolean
 ): SourceDiagnostic[] {
   const errors: SourceDiagnostic[] = [];
+  const isAccepted = (node: Node): boolean =>
+    acceptsMissing !== undefined &&
+    !node.isError &&
+    (node.isMissing ? acceptsMissing(node) : node.children.every((child) => !child.hasError || isAccepted(child)));
   const visit = (node: Node): void => {
     if (errors.length >= 5) return;
     if (isBenignError(node)) return;
+    if (node.hasError && isAccepted(node)) return;
     const own = ownError(node, missingTokenNames);
     if (own) {
       errors.push(own);

@@ -273,7 +273,8 @@ function dequeBlockElements(elementSize: number): number {
 
 /** Associates a node's address with its current position in a container's traversal order. */
 export class NodePositions {
-  private positions = new Map<number, NodePosition>();
+  // Indexed by position, so a list's insertion or erasure in the middle shifts the later nodes with a native splice.
+  private positions: (NodePosition | undefined)[] = [];
   private end: NodePosition;
 
   constructor(private readonly owner: Store) {
@@ -283,10 +284,10 @@ export class NodePositions {
   at(index: number): NodePosition {
     if (index === this.owner.length) return this.end;
     if (index < 0 || index > this.owner.length) throw new CppRuntimeError('invalidIterator');
-    let node = this.positions.get(index);
+    let node = this.positions[index];
     if (!node) {
       node = new NodePosition(this.owner, index);
-      this.positions.set(index, node);
+      this.positions[index] = node;
     }
     return node;
   }
@@ -297,19 +298,20 @@ export class NodePositions {
   }
 
   invalidate(index: number): void {
-    const node = this.positions.get(index);
-    if (node) node.position = -1;
-    this.positions.delete(index);
+    const node = this.positions[index];
+    if (!node) return;
+    node.position = -1;
+    this.positions[index] = undefined;
   }
 
   install(node: NodePosition): void {
-    this.positions.set(node.index, node);
+    this.positions[node.index] = node;
   }
 
   detach(index: number, value: Value): NodePosition | undefined {
-    const node = this.positions.get(index);
+    const node = this.positions[index];
     if (!node) return;
-    this.positions.delete(index);
+    this.positions[index] = undefined;
     node.owner = new Box(value, false);
     node.position = 0;
     return node;
@@ -319,9 +321,9 @@ export class NodePositions {
     const start = destination.owner.length;
     for (let offset = 0; offset < count; offset++) {
       const index = from + offset;
-      const node = this.positions.get(index);
+      const node = this.positions[index];
       if (!node) continue;
-      this.positions.delete(index);
+      this.positions[index] = undefined;
       node.owner = destination.owner;
       node.position = start + offset;
       destination.install(node);
@@ -332,9 +334,9 @@ export class NodePositions {
     const moved: NodePosition[] = [];
     const count = last - first;
     for (let index = destination; index < last; index++) {
-      const node = this.positions.get(index);
+      const node = this.positions[index];
       if (!node) continue;
-      this.positions.delete(index);
+      this.positions[index] = undefined;
       node.position = index < first ? index + count : destination + index - first;
       moved.push(node);
     }
@@ -342,58 +344,52 @@ export class NodePositions {
   }
 
   invalidateFrom(index: number, until = Infinity): void {
-    // No position lies past the owner's length while its suffix is invalidated, so a short range is visited directly.
-    const last = Math.min(until, this.owner.length + 1);
-    if (last - index < this.positions.size) {
-      for (let position = Math.max(index, 0); position < last; position++) this.invalidate(position);
-      return;
-    }
-    for (const [position, node] of this.positions) {
-      if (position < index || position >= until) continue;
-      node.position = -1;
-      this.positions.delete(position);
-    }
+    const last = Math.min(until, this.positions.length);
+    for (let position = Math.max(index, 0); position < last; position++) this.invalidate(position);
   }
 
   splice(from: number, remove: number, insert: number): void {
-    if (this.positions.size === 0 || (remove === 0 && from === this.owner.length)) return;
-    const next = new Map<number, NodePosition>();
-    for (const [index, node] of this.positions) {
-      if (index < from) next.set(index, node);
-      else if (index < from + remove) node.position = -1;
-      else {
-        node.position = index - remove + insert;
-        next.set(node.position, node);
-      }
+    if (from >= this.positions.length) return;
+    const removed = this.positions.splice(from, remove);
+    if (insert > 0) {
+      // oxlint-disable-next-line unicorn/prefer-spread -- Concatenation avoids spreading a large insertion as arguments.
+      this.positions = this.positions
+        .slice(0, from)
+        .concat(Array.from<undefined>({ length: insert }), this.positions.slice(from));
     }
-    this.positions = next;
+    for (const node of removed) if (node) node.position = -1;
+    if (remove === insert) return;
+    for (let index = from + insert; index < this.positions.length; index++) {
+      const node = this.positions[index];
+      if (node) node.position = index;
+    }
   }
 
   reorder(order: IndexedValue[]): void {
     const previous = this.positions;
-    this.positions = new Map();
+    this.positions = [];
     for (const [index, entry] of order.entries()) {
-      const node = previous.get(entry.index);
+      const node = previous[entry.index];
       if (!node) continue;
       node.position = index;
-      this.positions.set(index, node);
-      previous.delete(entry.index);
+      this.positions[index] = node;
+      previous[entry.index] = undefined;
     }
-    for (const discarded of previous.values()) discarded.position = -1;
+    for (const discarded of previous) if (discarded) discarded.position = -1;
   }
 
   take(other: NodePositions): void {
-    for (const node of this.positions.values()) node.position = -1;
+    for (const node of this.positions) if (node) node.position = -1;
     this.positions = other.positions;
-    other.positions = new Map();
-    for (const node of this.positions.values()) node.owner = this.owner;
+    other.positions = [];
+    for (const node of this.positions) if (node) node.owner = this.owner;
   }
 
   swap(other: NodePositions): void {
     if (this === other) return;
     [this.positions, other.positions] = [other.positions, this.positions];
-    for (const node of this.positions.values()) node.owner = this.owner;
-    for (const node of other.positions.values()) node.owner = other.owner;
+    for (const node of this.positions) if (node) node.owner = this.owner;
+    for (const node of other.positions) if (node) node.owner = other.owner;
   }
 }
 

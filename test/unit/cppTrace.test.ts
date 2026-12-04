@@ -31,6 +31,80 @@ int main() { int sum = fixed + folded + Settings::value; }`;
   expect(trace.traceItems.some(({ vars }) => Object.hasOwn(vars, 'folded'))).toBe(false);
 });
 
+test('shows the library classes written in C++ by what they hold, without their implementation', () => {
+  const program = `#include <memory>
+#include <optional>
+#include <string_view>
+#include <tuple>
+#include <variant>
+struct Node : std::enable_shared_from_this<Node> { int value = 7; };
+int main() {
+  std::optional<int> empty = std::nullopt;
+  std::optional<int> held = 5;
+  auto shared = std::make_shared<Node>();
+  std::variant<int, double> either = 2.5;
+  std::tuple<int, char> pair{1, 'c'};
+  std::string_view view = std::string_view("hello world").substr(0, 5);
+  int end = 0;
+}`;
+  const last = traceProgram('cpp', program, program).traceItems.at(-1);
+  expect(last?.vars).toEqual({ view: 'hello', end: 0 });
+  expect(last?.referenceVars).toEqual({
+    // oxlint-disable-next-line unicorn/no-null -- The trace protocol represents an empty optional as null.
+    empty: { kind: 'value', value: null },
+    held: { kind: 'value', value: 5 },
+    shared: { kind: 'object', entries: { value: { kind: 'value', value: 7 } } },
+    either: { kind: 'value', value: 2.5 },
+    pair: {
+      kind: 'array',
+      entries: { 0: { kind: 'value', value: 1 }, 1: { kind: 'value', value: 'c' } },
+    },
+  });
+});
+
+test('shows the containers and values of the library classes written in C++ by what they hold', () => {
+  const program = `#include <bitset>
+#include <forward_list>
+#include <functional>
+#include <initializer_list>
+#include <memory>
+int main() {
+  std::forward_list<int> items{1, 2};
+  std::bitset<70> bits(5);
+  int target = 3;
+  std::reference_wrapper<int> wrapper = std::ref(target);
+  auto shared = std::make_shared<int>(4);
+  std::weak_ptr<int> weak = shared;
+  std::initializer_list<int> list = {4, 5};
+  int end = 0;
+}`;
+  const last = traceProgram('cpp', program, program).traceItems.at(-1);
+  expect(last?.vars).toEqual({ bits: `${'0'.repeat(67)}101`, target: 3, end: 0 });
+  expect(last?.referenceVars).toEqual({
+    items: { kind: 'array', entries: { 0: { kind: 'value', value: 1 }, 1: { kind: 'value', value: 2 } } },
+    wrapper: { kind: 'value', value: 3 },
+    shared: { kind: 'value', value: 4 },
+    weak: { kind: 'value', value: 4 },
+    list: { kind: 'array', entries: { 0: { kind: 'value', value: 4 }, 1: { kind: 'value', value: 5 } } },
+  });
+});
+
+test.each([
+  'struct A { int x = 1; }; struct B : A { int x = 2; };',
+  'struct A { union { int x = 1; }; }; struct B : A { int x = 2; };',
+  'struct A { int x = 1; }; struct B : A { union { int x; }; B() { x = 2; } };',
+])('shows a shadowed base member qualified and the member `s.x` reads plain in %s', (classes) => {
+  const program = `${classes}
+struct S : B {};
+int main() { S s; int read = s.x; }`;
+  const last = traceProgram('cpp', program, program).traceItems.at(-1);
+  expect(last?.vars).toEqual({ read: 2 });
+  expect(last?.referenceVars.s).toEqual({
+    kind: 'object',
+    entries: { x: { kind: 'value', value: 2 }, 'A::x': { kind: 'value', value: 1 } },
+  });
+});
+
 test.each([
   'std::ostringstream stream(source);',
   'std::istringstream stream(source);',
@@ -210,6 +284,25 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', uncaughtException: message });
 });
+
+test.each(['u.i = 65; std::cout << u.c[0];', 'u.s.a = 1; u.i = 5; std::cout << u.s.a;'])(
+  'rejects reading an element of a union member that took over from another member in %s',
+  (body) => {
+    const program = `#include <iostream>
+struct S { int a; int b; };
+union U { int i; char c[4]; S s; };
+int main() {
+  U u;
+  ${body}
+}`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'executed',
+      stdout: '',
+      uncaughtException:
+        '共用体で、最後に書き込んだのとは別のメンバーを読むこと（値のメモリ上の表し方は、CPU や OS によって違います）は、この採点環境では使えません。',
+    });
+  }
+);
 
 test.each(['P p{7}; void* q = &p + 1;', 'P* p = new P{7}; void* q = p + 1;'])(
   'rejects reading a first member through a one-past object pointer after %s',
@@ -1684,6 +1777,19 @@ int main() {
   expect(traceProgram('cpp', program, program)).toMatchObject({ stdout: 'ok' });
 });
 
+test('tracing continues past a string_view of dead or unwritten characters', () => {
+  const program = `#include <iostream>
+#include <string>
+#include <string_view>
+int main() {
+  std::string_view dangling = std::string("hello world, long string beyond sso");
+  char buf[8];
+  std::string_view unwritten(buf, 8);
+  std::cout << "ok";
+}`;
+  expect(traceProgram('cpp', program, program)).toMatchObject({ stdout: 'ok' });
+});
+
 test('a character pointer can refer to one character without representing a C string', () => {
   const program = `int main() {
   char c = 'A';
@@ -2206,10 +2312,10 @@ test.each([
 });
 
 test('the interpreter rejects the syntax it leaves out with a message naming it', () => {
-  const execution = executeProgram('cpp', 'int main() {\n  auto f = [](int x) { return x; };\n}');
+  const execution = executeProgram('cpp', 'int main() {\n  asm("nop");\n}');
   expect(execution).toEqual({
     kind: 'compileError',
-    diagnostics: [{ row: 1, message: 'ラムダ式は、この採点環境では使えません。' }],
+    diagnostics: [{ row: 1, message: 'インラインアセンブリ（asm）は、この採点環境では使えません。' }],
   });
 });
 

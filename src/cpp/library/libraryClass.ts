@@ -70,13 +70,13 @@ interface LibraryMembers {
   readonly iteratorReference?: Type;
   readonly valueInitializedMembers?: readonly Type[];
   outputContainer?: Type;
+  tupleElements?: (compiler: ExpressionCompiler, object: Expr, count: number, row: number) => Expr[];
   /** Whether a program's class may derive from this one, as from the exception classes. */
   isInheritable?: boolean;
 }
 
 /** How objects of a class are copied, assigned, and destroyed, which the compiler or the library provides. */
 export interface ClassOperations {
-  /** Copies an object, as the copy constructor does. */
   copy: (frame: Frame, source: Value, destination?: CObject, sourceIsConst?: boolean) => Value;
   readonly copyIsNoexcept?: boolean;
   /**
@@ -86,4 +86,9 @@ export interface ClassOperations {
   assign: (frame: Frame, target: Value, source: Value) => Value | void;
   /** Runs the destructor of an object and of its members, when one of them has any effect. */
   destroy?: (frame: Frame, object: Value) => void;
+  /**
+   * Moves an object that a member-wise move would not move: into a new object, as the move constructor does, or into
+   * an existing `target`, as the move assignment operator does.
+   */
+  move?: (source: Value, target?: Value) => Value;
 }

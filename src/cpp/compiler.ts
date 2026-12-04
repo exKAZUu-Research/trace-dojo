@@ -4,18 +4,37 @@ import { ExecutionLimitError } from '../interpreter/limits';
 import { misplacedAtomicMessage, type TraceOptions } from '../interpreter/traceAnnotations';
 import { isBaseAccessible, isMemberAccessible } from './access';
 import { byteAt } from './bytes';
-import { type Declared, hasAuto } from './compilerBase';
-import { implicitConversion } from './conversions';
-import { CppException, CppRuntimeError, NarrowingConversionError } from './errors';
+import { deduceProgramClass } from './classTemplateDeduction';
+import { asTemplate, type Declared, hasAuto } from './compilerBase';
 import {
+  type ConceptInfo,
+  conceptNamed,
+  evaluateConstraint,
+  satisfiesConcept,
+  satisfiesTypeConstraint,
+  splitConceptId,
+} from './concepts';
+import { classLocation, convertArithmetic, implicitConversion } from './conversions';
+import { CoroutineCompiler, isCoroutineCode } from './coroutineCompiler';
+import { enumeratorEntity } from './enums';
+import { CppException, CppRuntimeError, isHostStackOverflow, NarrowingConversionError } from './errors';
+import {
+  constantExpr,
   type Expr,
   type Initializer,
   type InitializerTarget,
   initializerWithConstancy,
   memberConstantOf,
   NO_CONSTANT_MEMBERS,
+  zeroLiteral,
 } from './expr';
-import type { Library } from './library/registry';
+import { thisLocation } from './expressionCompiler';
+import { compileLambda } from './lambdas';
+import { type OrderingName, orderingNumber, ORDERINGS } from './library/compare';
+import { provideProgramOperators, type ValueComparison } from './library/elements';
+import { adaptsNativeIterator } from './library/iterators';
+import { type LibrarySource, librarySourcesDeclaring } from './library/librarySources';
+import type { Library, LibraryTemplate } from './library/registry';
 import {
   bindRetainedTemporary,
   constructArray,
@@ -31,20 +50,50 @@ import {
   zeroMembers,
   zeroOf,
 } from './objectCompiler';
-import { type CompiledFunction, type Eval, type Exec, type Frame, holdAll, RETURN, type Runtime } from './runtime';
-import { type Entity, FunctionContext } from './scopes';
+import { memberOperators } from './operatorOverloads';
+import { expandPacks, packElements, withPackElement } from './packs';
+import { parseLibrarySource } from './parse';
 import {
-  type AutoDeduction,
-  deducedType,
-  endScope,
-  type ReferenceBinding,
-  StatementCompiler,
-} from './statementCompiler';
+  argumentKind,
+  argumentsKey,
+  argumentsText,
+  type ClassSpecialization,
+  type ClassTemplateInfo,
+  Deduction,
+  isSubstitutionFailure,
+  positionalText,
+  type ProgramTemplate,
+  type TemplateArgument,
+  templateArgument,
+  TemplateBindings,
+  type TemplateParameter,
+  templateValue,
+  valueArgument,
+} from './programTemplates';
+import { type CompiledFunction, type Eval, type Exec, type Frame, holdAll, RETURN, type Runtime } from './runtime';
+import { type CaptureLookup, type Entity, FunctionContext, NamespaceInfo } from './scopes';
+import { type AutoDeduction, deducedType, endScope, type ReferenceBinding } from './statementCompiler';
 import { isObjectCreation } from './stepRules';
-import { fieldOf, fieldsOf, hasToken, type Syntax } from './syntax';
+import { fieldOf, fieldsOf, hasToken, isFunctionDeclarator, namespaceParts, type Syntax } from './syntax';
+import {
+  completeBindings,
+  declareAbbreviatedTemplate,
+  declareDeductionGuide,
+  declareFunctionTemplate,
+  declareTemplate,
+  functionDeclarator,
+  type FunctionTemplateInfo,
+  inventParameters,
+  parameterListSpecificity,
+  withDeclaredDefaults,
+  withDeclaredName,
+} from './templateCompiler';
 import {
   type Access,
+  alignOf,
   allowsMemberAssignment,
+  allowsMemberMoveAssignment,
+  BOOL,
   ClassInfo,
   classType,
   type FieldInfo,
@@ -58,15 +107,21 @@ import {
   isCopyConstructor,
   isInteger,
   isReferenceRelated,
+  isWide,
   nonReference,
   type ParamInfo,
-  sameParameters,
+  referenceTo,
+  repeatedBase,
+  sameSignature,
   sameType,
+  type SecondaryBase,
+  SIZE_T,
   sizeOf,
   type Type,
   typeName,
   unqualified,
   VOID,
+  withConst,
 } from './types';
 import {
   ArrayStore,
@@ -85,7 +140,6 @@ export interface CompileOptions {
   trace?: TraceOptions;
 }
 
-/** A program ready to run: its static storage and its entry point. */
 export interface CompiledProgram {
   main: FunctionInfo;
   globals: GlobalInfo[];
@@ -93,14 +147,20 @@ export interface CompiledProgram {
   createGlobals: (runtime: Runtime) => Box[];
   /** Runs constant initialization before declaration-ordered dynamic initialization. */
   initializeGlobals: (frame: Frame) => void;
-  /** The static members and global variables learners see, by global index. */
   shownGlobals: GlobalInfo[];
-  /** Whether `main` takes `argc` and `argv`. */
   mainTakesArguments: boolean;
 }
 
-/** Compiles a translation unit of C++20 that uses the interpreter's subset of the language and its library. */
-export class Compiler extends StatementCompiler {
+/** How deeply instantiations may nest, short of the host's stack, as compilers limit recursive templates. */
+const MAX_INSTANTIATION_DEPTH = 1024;
+
+const PARAMETER_KIND_NAMES: Record<TemplateParameter['kind'], string> = {
+  type: '型',
+  value: '値',
+  template: 'クラステンプレート',
+};
+
+export class Compiler extends CoroutineCompiler {
   readonly recordsSteps: boolean;
   private readonly atomicRows: ReadonlyMap<number, number>;
   private readonly usedAtomicRows = new Set<number>();
@@ -115,6 +175,19 @@ export class Compiler extends StatementCompiler {
   private readonly implicitDefaults = new WeakMap<ClassInfo, () => FunctionInfo | undefined>();
   private readonly delegatedConstructors = new WeakMap<FunctionInfo, FunctionInfo>();
   private pendingObjectUses: (() => void)[] | undefined = [];
+  private readonly programComparisons = new Map<string, ValueComparison<boolean>>();
+  private readonly lambdaCaptures = new WeakMap<ClassInfo, CaptureLookup>();
+  private readonly explicitlySpecialized = new WeakSet<FunctionInfo>();
+  /** The members declared with a trailing requires clause that holds for their instance. */
+  private readonly constrainedMembers = new WeakSet<FunctionInfo>();
+  private readonly defaultedFriends = new Map<FunctionInfo, ClassInfo>();
+  private readonly externGlobals = new Set<GlobalInfo>();
+  /** Whether member function bodies wait for their first use, as a class template instance's do. */
+  private defersBodies = false;
+  /** The bodies of nested classes' member functions, which compile when the outermost class is complete. */
+  private nestedBodies: (() => void)[] | undefined;
+  private readonly libraryNamespace = new NamespaceInfo('std', undefined);
+  private readonly compiledSources = new Set<LibrarySource>();
   private defaultDependencies?: {
     functions: Map<FunctionInfo, number>;
     staticMembers: Map<GlobalInfo, number>;
@@ -124,30 +197,145 @@ export class Compiler extends StatementCompiler {
   constructor(library: Library, options: CompileOptions = {}) {
     super(library);
     library.compiler = this;
+    provideProgramOperators((cls, operator) => this.programComparison(cls, operator));
     this.recordsSteps = options.trace !== undefined;
     this.atomicRows = options.trace?.atomicAnnotations ?? new Map();
   }
 
   compile(root: Syntax): CompiledProgram {
-    for (const item of root.children) this.topLevel(item);
+    try {
+      return this.compileProgram(root);
+    } catch (error) {
+      // An error in the library's code that a program's use of it causes is reported where the program uses it.
+      if (error instanceof CompileError && error.diagnostics.some((diagnostic) => diagnostic.row < 0))
+        throw new CompileError(
+          error.diagnostics.map((diagnostic) =>
+            diagnostic.row < 0 ? { ...diagnostic, row: this.userRow } : diagnostic
+          )
+        );
+      // How deep compilation may nest, such as recursive template instantiations, depends on the host's stack.
+      if (isHostStackOverflow(error))
+        this.unsupported(this.userRow, 'テンプレートの実体化などを、ここまで深く重ねること');
+      throw error;
+    }
+  }
+
+  protected override librarySourceEntity(name: string): Entity | undefined {
+    const sources = librarySourcesDeclaring(name);
+    if (sources.length === 0) return undefined;
+    for (const source of sources) this.compileLibrarySource(source);
+    return this.libraryNamespace.member(name);
+  }
+
+  private compileLibrarySource(source: LibrarySource): void {
+    if (this.compiledSources.has(source)) return;
+    this.compiledSources.add(source);
+    for (const used of source.uses ?? []) this.compileLibrarySource(used);
+    const saved = {
+      context: this.context,
+      memberClass: this.memberClass,
+      namespace: this.namespace,
+      templateScopes: this.templateScopes,
+      usesStd: this.usesStd,
+      usesStdLiterals: this.usesStdLiterals,
+      defersBodies: this.defersBodies,
+      userRow: this.userRow,
+    };
+    this.context = new FunctionContext(undefined, undefined, VOID);
+    this.memberClass = undefined;
+    this.namespace = this.libraryNamespace;
+    this.templateScopes = [];
+    this.usesStd = false;
+    this.usesStdLiterals = false;
+    this.defersBodies = false;
+    try {
+      for (const item of parsedLibrarySource(source).children) this.topLevel(item);
+    } finally {
+      Object.assign(this, saved);
+    }
+  }
+
+  protected override deduceClassTemplate(template: LibraryTemplate, args: Expr[], row: number, isList: boolean): Type {
+    const info = template.program;
+    // `std::function f = callable;` takes the signature of the callable's `operator()`, which libc++'s guide reads
+    // through a pointer to the member function.
+    const signature = info?.namespace === this.libraryNamespace && info.name === 'function' && callSignature(args);
+    if (signature && info?.kind === 'class') return this.instantiateClassTemplate(info, [signature], row);
+    if (info?.kind === 'class') return deduceProgramClass(this, info, args, row, isList);
+    const deduced = info ? undefined : this.library.deduceTemplateArguments(template.name, args, isList);
+    if (deduced && template.takesArrayBound)
+      return template.instantiate(deduced[0], Number(templateValue(deduced[1] as TemplateArgument)));
+    if (deduced && !template.takesArrayBound) return template.instantiate(deduced, row);
+    return this.error(
+      row,
+      `${template.name} のテンプレート引数を、初期値から推論できません（<...> で書いてください）。`
+    );
+  }
+
+  protected override tupleLikeSize(type: Type): number | undefined {
+    const tupleSize = this.libraryNamespace.member('tuple_size');
+    const info = tupleSize?.kind === 'template' ? tupleSize.template.program : undefined;
+    if (info?.kind !== 'class') return undefined;
+    const size = this.instantiateClassTemplate(info, [unqualified(type)], 0);
+    if (size.kind !== 'class' || !size.cls.isComplete) return undefined;
+    const value = this.lookupInClass(size.cls, { type: 'identifier', text: 'value' } as Syntax, 0);
+    if (value.kind !== 'value' && value.kind !== 'staticField') return undefined;
+    const constant = this.constantValueOf(
+      this.entityExpr(value, { type: 'identifier', text: 'value' } as Syntax, true)
+    );
+    return constant === undefined ? undefined : Number(constant);
+  }
+
+  protected override tupleLikeElement(source: Expr, index: number, row: number): Expr {
+    const get = this.libraryNamespace.member('get');
+    if (get?.kind !== 'functions') return this.error(row, 'get が宣言されていません。');
+    const callee: Expr = {
+      type: VOID,
+      isLvalue: false,
+      row,
+      run: () => {},
+      functions: {
+        name: 'get',
+        candidates: get.functions,
+        templateArgs: [{ kind: 'int', name: 'ulong', templateValue: BigInt(index) }],
+      },
+    };
+    return this.callWith(callee, [source], row);
+  }
+
+  completeTemplateBindings(info: ProgramTemplate, deduction: Deduction): TemplateBindings | undefined {
+    return completeBindings(this, info, deduction);
+  }
+
+  typeInTemplate(template: ProgramTemplate, bindings: TemplateBindings, node: Syntax): Type {
+    return this.inTemplate(template, bindings, () => this.typeDescriptor(node));
+  }
+
+  private compileProgram(root: Syntax): CompiledProgram {
+    for (const [index, item] of root.children.entries()) this.topLevel(item, root.children[index + 1]);
     const objectUses = this.pendingObjectUses;
     this.pendingObjectUses = undefined;
     for (const check of objectUses ?? []) check();
     this.checkLibraryGlobalDeclarations();
-    const main = this.globalScope.names.get('main');
+    const main = this.rootScope.names.get('main');
     if (main?.kind !== 'functions')
       return this.error(0, 'main 関数がありません。int main() { ... } を書いてください。');
     const mainFunction = main.functions.find((fn) => fn.isDefined);
     if (!mainFunction) return this.error(0, 'main 関数の本体がありません。');
     if (main.functions.length > 1) return this.error(mainFunction.row, 'main 関数はオーバーロードできません。');
     for (const [fn, row] of this.usedFunctions) {
+      // A class template's member used before its out-of-class definition gets its body only at that definition.
+      if (fn.lazyCompile) this.checkDefined(fn, row);
+      // A declaration of a C library function (`extern "C" int abs(int);`) links to the library's.
+      const linked = !fn.isDefined && !fn.native && !fn.owner ? this.library.cLibraryFunction(fn) : undefined;
+      if (linked) fn.native = linked.native;
       if (!fn.isDefined && !fn.native) {
         this.error(row, `関数 ${fn.displayName} は宣言だけで、定義（本体）がありません。`);
       }
       this.inlineDependencies.get(fn)?.();
     }
     for (const [member, row] of this.usedStaticMembers) {
-      if (!member.isDefined) this.error(row, `static のメンバ変数 ${member.name} は宣言だけで、定義がありません。`);
+      if (!member.isDefined) this.error(row, `変数 ${member.name} は宣言だけで、定義がありません。`);
     }
     for (const row of this.atomicRows.keys()) {
       if (!this.usedAtomicRows.has(row)) this.error(row, misplacedAtomicMessage);
@@ -169,14 +357,48 @@ export class Compiler extends StatementCompiler {
         for (const init of this.constantInitializers) init(frame);
         for (const init of this.dynamicInitializers) init(frame);
       },
-      shownGlobals: this.globals.filter((global) => global.isShown),
+      // The variables the library's C++ source declares, at negative rows, are its implementation.
+      shownGlobals: this.globals.filter((global) => global.isShown && global.row >= 0),
       mainTakesArguments: mainFunction.params.length === 2,
     };
   }
 
+  private programComparison(cls: ClassInfo, operator: '<' | '=='): ValueComparison<boolean> | undefined {
+    const key = `${cls.id}${operator}`;
+    const cached = this.programComparisons.get(key);
+    if (cached) return cached;
+    const operands: Ptr[][] = [];
+    const operand = (index: number): Expr => ({
+      type: classType(cls, true),
+      isLvalue: true,
+      row: cls.row,
+      run: () => (operands.at(-1) as Ptr[])[index],
+    });
+    let comparison: ValueComparison<boolean> | undefined;
+    try {
+      const overloaded = this.binary(operator, operand(0), operand(1), cls.row);
+      if (overloaded) {
+        const test = this.condition(overloaded, cls.row);
+        comparison = (a, b, frame) => {
+          operands.push([new Ptr(new Box(a), 0), new Ptr(new Box(b), 0)]);
+          try {
+            return withTemporaries(frame, () => test(frame));
+          } finally {
+            operands.pop();
+          }
+        };
+      }
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+    }
+    // A comparison missing now may be declared later in the program, so only a found one is kept.
+    if (comparison) this.programComparisons.set(key, comparison);
+    return comparison;
+  }
+
   private libcOverrides(): ReadonlyMap<string, FunctionInfo> {
     const overrides = new Map<string, FunctionInfo>();
-    for (const entity of this.globalScope.names.values()) {
+    for (const entity of this.rootScope.names.values()) {
       if (entity.kind !== 'functions') continue;
       for (const fn of entity.functions) {
         if (this.library.isLibcDefinition(fn)) overrides.set(fn.name, fn);
@@ -186,7 +408,7 @@ export class Compiler extends StatementCompiler {
   }
 
   private checkLibraryGlobalDeclarations(): void {
-    for (const [name, entity] of this.globalScope.names) {
+    for (const [name, entity] of this.rootScope.names) {
       if (entity.kind === 'global' && this.library.conflictsWithGlobal(name, entity.global.type))
         this.error(entity.global.row, `${name} はヘッダーにある名前の宣言と重複しています。`);
       if (entity.kind === 'functions') {
@@ -196,7 +418,9 @@ export class Compiler extends StatementCompiler {
     }
   }
 
-  private topLevel(node: Syntax): void {
+  /** @param next The item after `node`, which a storage class without a declaration (`static union { ... };`) leads. */
+  private topLevel(node: Syntax, next?: Syntax): void {
+    if (node.row >= 0) this.userRow = node.row;
     switch (node.type) {
       case 'preproc_include': {
         this.library.include(fieldOf(node, 'path')?.text.slice(1, -1).trim() ?? '');
@@ -207,16 +431,50 @@ export class Compiler extends StatementCompiler {
         return;
       }
       case 'class_specifier':
-      case 'struct_specifier': {
-        this.classSpecifierType(node);
+      case 'struct_specifier':
+      case 'union_specifier':
+      case 'enum_specifier': {
+        this.rejectAnonymousUnion(node);
+        this.resolveTypeSpecifier(node);
         return;
       }
       case 'function_definition': {
+        if (declareAbbreviatedTemplate(this, node)) return;
         this.functionDefinition(node);
         return;
       }
       case 'declaration': {
+        if (declareAbbreviatedTemplate(this, node)) return;
         this.globalDeclaration(node);
+        return;
+      }
+      case 'type_definition':
+      case 'alias_declaration':
+      case 'static_assert_declaration':
+      case 'namespace_alias_definition': {
+        this.declarationOnly(node);
+        return;
+      }
+      case 'namespace_definition': {
+        this.namespaceDefinition(node);
+        return;
+      }
+      case 'linkage_specification': {
+        // `extern "C"` gives declarations C's linkage, which a program of one file needs no different handling for.
+        const body = fieldOf(node, 'body');
+        for (const item of body?.type === 'declaration_list' ? body.children : body ? [body] : []) this.topLevel(item);
+        return;
+      }
+      case 'pragma_operator': {
+        // clang++ ignores the pragmas a program of the interpreter's subset may write, as `#pragma` lines.
+        return;
+      }
+      case 'template_declaration': {
+        declareTemplate(this, node);
+        return;
+      }
+      case 'template_instantiation': {
+        this.explicitInstantiation(node);
         return;
       }
       case 'expression_statement': {
@@ -225,26 +483,65 @@ export class Compiler extends StatementCompiler {
         return;
       }
       default: {
+        if (node.type === 'storage_class_specifier' && next) this.rejectAnonymousUnion(next);
         this.error(node.row, `${node.text.split('\n')[0]} は、関数の外には書けません。`);
       }
     }
   }
 
+  private namespaceDefinition(node: Syntax): void {
+    const nameNode = fieldOf(node, 'name');
+    const names =
+      nameNode?.type === 'nested_namespace_specifier'
+        ? namespaceParts(nameNode).map((part) => part.text)
+        : [nameNode?.text];
+    const saved = this.namespace;
+    try {
+      for (const name of names) this.namespace = this.openNamespace(name, hasToken(node, 'inline'), node.row);
+      const items = fieldOf(node, 'body')?.children ?? [];
+      for (const [index, item] of items.entries()) this.topLevel(item, items[index + 1]);
+    } finally {
+      this.namespace = saved;
+    }
+  }
+
+  private openNamespace(name: string | undefined, isInline: boolean, row: number): NamespaceInfo {
+    const parent = this.namespace;
+    const scope = this.globalScope;
+    const key = name ?? '\0unnamed';
+    const existing = scope.names.get(key);
+    if (existing?.kind === 'namespace' && existing.ns) return existing.ns;
+    if (existing) return this.error(row, `${name ?? ''} はすでに名前空間以外として宣言されています。`);
+    const ns = new NamespaceInfo(name ?? '(anonymous namespace)', parent);
+    scope.names.set(key, { kind: 'namespace', name: ns.name, ns });
+    if (isInline) parent?.inlineNamespaces.push(ns);
+    if (isInline && !parent) this.rootScope.usings.push(ns);
+    if (!name) scope.usings.push(ns);
+    return ns;
+  }
+
   usingDeclaration(node: Syntax): void {
-    const isNamespace = hasToken(node, 'namespace');
     const target = node.children[0];
     if (!target) return;
-    if (isNamespace) {
-      if (target.text !== 'std') return this.unsupported(node.row, `名前空間 ${target.text}`);
-      if (this.context.fn) this.context.scope.usesStd = true;
-      else this.usesStd = true;
+    if (hasToken(node, 'enum')) {
+      const type = this.resolveTypeSpecifier(target);
+      const info = type.kind === 'int' ? type.enumeration : undefined;
+      if (!info) return this.error(node.row, `${target.text} は列挙ではありません。`);
+      for (const name of info.enumerators.keys())
+        this.declareHere(name, enumeratorEntity(info, name) as Entity, node.row);
       return;
     }
+    if (hasToken(node, 'namespace')) return this.usingDirective(target, node.row);
     if (target.type !== 'qualified_identifier') return this.unsupported(node.row, `using ${target.text}`);
-    const scope = fieldOf(target, 'scope');
-    if (scope?.text !== 'std') return this.unsupported(node.row, '名前空間以外の using 宣言（using Base::f; など）');
+    // A leading `::` (`using ::std::cout;`) makes a qualified name without a scope around the rest of the name.
+    const qualified = fieldOf(target, 'scope') ? target : (fieldOf(target, 'name') as Syntax);
+    const scope = fieldOf(qualified, 'scope');
+    if (scope && scope.text !== 'std' && this.resolveScope(scope).kind === 'class')
+      return this.unsupported(node.row, 'クラスのメンバの using 宣言（using Base::f; など）');
     const entity = this.lookupQualified(target);
-    const name = (fieldOf(target, 'name') as Syntax).text;
+    let nameNode = fieldOf(target, 'name') as Syntax;
+    while (nameNode.type === 'qualified_identifier') nameNode = fieldOf(nameNode, 'name') as Syntax;
+    const name = nameNode.text;
     const names = (this.context.fn ? this.context.scope : this.globalScope).names;
     const previous = names.get(name);
     if (!previous) {
@@ -268,40 +565,136 @@ export class Compiler extends StatementCompiler {
     names.set(name, { kind: 'functions', functions });
   }
 
+  private usingDirective(target: Syntax, row: number): void {
+    const nominated = target.text.replaceAll(/\s+/g, '');
+    const flags = this.context.fn ? this.context.scope : this;
+    if (/^std::(?:literals(?:::\w+_literals)?|\w+_literals)$/.test(nominated)) flags.usesStdLiterals = true;
+    // The interpreter makes `"..."s` itself, which needs no namespace of the library.
+    if (/^std::(?:literals(?:::string_literals)?|string_literals)$/.test(nominated)) return;
+    if (/^std::(?:literals::)?(?:chrono_literals|chrono)$/.test(nominated)) return this.unsupported(row, '<chrono>');
+    const scope = this.resolveScope(target);
+    if (scope.kind !== 'namespace') return this.error(row, `${target.text} は名前空間ではありません。`);
+    if (scope.ns) (this.context.fn ? this.context.scope : this.globalScope).usings.push(scope.ns);
+    else flags.usesStd = true;
+  }
+
   // Classes ----------------------------------------------------------------------------------------------------------
 
   protected classSpecifierType(node: Syntax): Type {
     const nameNode = fieldOf(node, 'name');
     if (nameNode) this.checkHeaderMacro(nameNode.text, nameNode.row);
     const body = fieldOf(node, 'body');
-    if (!nameNode) return this.unsupported(node.row, '名前のないクラス');
+    const key = classKey(node);
+    if (!nameNode) {
+      if (!body) return this.error(node.row, 'クラスの名前を書いてください。');
+      const unnamed = new ClassInfo(`(unnamed ${key})`, key);
+      unnamed.isUnnamed = true;
+      unnamed.row = node.row;
+      this.placeClass(unnamed);
+      this.defineClass(unnamed, node, body);
+      return classType(unnamed);
+    }
+    if (nameNode.type === 'qualified_identifier') return this.qualifiedClassDefinition(node, nameNode, body);
     if (nameNode.type !== 'type_identifier') return this.unsupported(node.row, `クラス ${nameNode.text} の定義`);
     const name = nameNode.text;
     let cls: ClassInfo;
-    const existing = this.globalScope.names.get(name);
-    if (existing?.kind === 'class') {
-      cls = existing.cls;
+    // `struct time t;` names a class declared in an enclosing scope, which a library name of the same name hides.
+    const existing =
+      this.findDeclaredHere(name) ??
+      (body
+        ? undefined
+        : (this.context.lookupLocal(name, (entity) => classOfEntity(entity) !== undefined) ??
+          this.enclosingClassNamed(name) ??
+          this.globalScope.names.get(name)));
+    const existingClass = existing && classOfEntity(existing);
+    if (existingClass) {
+      cls = existingClass;
       if (body && cls.isComplete) return this.error(node.row, `クラス ${name} はすでに定義されています。`);
     } else {
       if (existing) return this.error(node.row, `${name} はすでに別のものとして宣言されています。`);
-      if (this.context.fn) return this.unsupported(node.row, '関数の中のクラスの定義');
-      if (this.library.global(name)?.kind === 'type')
+      if (!this.context.fn && !this.memberClass && this.library.global(name)?.kind === 'type')
         return this.error(node.row, `${name} はヘッダーで型として宣言されています。`);
-      cls = new ClassInfo(name, node.type === 'struct_specifier' ? 'struct' : 'class');
+      cls = new ClassInfo(name, key);
       cls.row = node.row;
-      this.globalScope.names.set(name, { kind: 'class', cls });
+      // A class a member's type first names without a body goes to the enclosing namespace ([basic.scope.pdecl]p7);
+      // a member declaration of the class alone (`class Iterator;`) declares a nested class.
+      const saved = this.memberClass;
+      if (!body && !this.context.fn && !this.isClassMemberDeclaration) this.memberClass = undefined;
+      try {
+        this.placeClass(cls);
+        this.declareHere(name, { kind: 'class', cls }, node.row);
+      } finally {
+        this.memberClass = saved;
+      }
     }
     if (body) this.defineClass(cls, node, body);
     return classType(cls);
   }
 
+  /**
+   * The class an elaborated name (`struct Node*`) finds in the classes being defined around it: one of them, or a
+   * class nested in one of them ([basic.lookup.elab]).
+   */
+  private enclosingClassNamed(name: string): Entity | undefined {
+    for (let outer = this.enclosingClass; outer; outer = outer.outer) {
+      if (outer.name === name) return { kind: 'class', cls: outer };
+      const member = outer.memberTypes.get(name);
+      if (member?.kind === 'class') return { kind: 'class', cls: member.cls };
+    }
+    return undefined;
+  }
+
+  private placeClass(cls: ClassInfo): void {
+    cls.namespace = this.namespace;
+    if (this.memberClass && !this.context.fn) cls.outer = this.memberClass;
+    else if (this.context.fn) cls.localScopes = [...this.context.scopes, ...this.context.outerScopes];
+  }
+
+  private qualifiedClassDefinition(node: Syntax, nameNode: Syntax, body: Syntax | undefined): Type {
+    const { scope, innermost } = this.qualifiedDeclaratorScope(nameNode);
+    const name = (fieldOf(innermost, 'name') as Syntax).text;
+    if (scope.kind !== 'class') return this.unsupported(node.row, `クラス ${nameNode.text} の定義`);
+    const member = scope.cls.memberTypes.get(name);
+    if (member?.kind !== 'class')
+      return this.error(node.row, `${scope.cls.name} に ${name} というクラスは宣言されていません。`);
+    if (!body) return member;
+    if (member.cls.isComplete) return this.error(node.row, `クラス ${nameNode.text} はすでに定義されています。`);
+    const saved = this.memberClass;
+    this.memberClass = scope.cls;
+    try {
+      this.defineClass(member.cls, node, body);
+    } finally {
+      this.memberClass = saved;
+    }
+    return member;
+  }
+
   private defineClass(cls: ClassInfo, node: Syntax, body: Syntax): void {
+    // The members of a local class are declared in the class, which sees the names of the enclosing blocks.
+    const savedContext = this.context;
+    if (savedContext.fn) this.context = FunctionContext.classBody(savedContext);
+    try {
+      this.defineClassMembers(cls, node, body);
+    } finally {
+      this.context = savedContext;
+    }
+  }
+
+  private defineClassMembers(cls: ClassInfo, node: Syntax, body: Syntax): void {
+    cls.isLibrarySource = node.row < 0;
+    const alignment = node.children.find((child) => child.type === 'alignas_qualifier');
+    if (alignment) cls.alignment = this.alignmentOf(alignment);
     const isFinalClass = node.children.some((child) => child.type === 'virtual_specifier' && child.text === 'final');
-    const defaultAccess: Access = node.type === 'struct_specifier' ? 'public' : 'private';
+    const defaultAccess: Access = classKey(node) === 'class' ? 'private' : 'public';
     this.baseClause(cls, node, defaultAccess);
     const savedClass = this.memberClass;
     this.memberClass = cls;
     const definitions: { fn: FunctionInfo; node: Syntax }[] = [];
+    // The member functions of a nested class may use every member of the classes it is in (C++20 [class.mem]),
+    // so their bodies compile once the outermost class is complete.
+    const isNested = cls.outer !== undefined && this.nestedBodies !== undefined;
+    const savedNested = this.nestedBodies;
+    if (!isNested) this.nestedBodies = [];
     try {
       let access: Access = defaultAccess;
       for (const member of body.children) {
@@ -311,25 +704,47 @@ export class Compiler extends StatementCompiler {
             break;
           }
           case 'field_declaration': {
+            if (declareAbbreviatedTemplate(this, member, cls, access)) break;
             this.memberDeclaration(cls, member, access);
             break;
           }
           case 'declaration': {
+            if (declareAbbreviatedTemplate(this, member, cls, access)) break;
             this.memberDeclaration(cls, member, access);
             break;
           }
           case 'function_definition': {
+            if (declareAbbreviatedTemplate(this, member, cls, access)) break;
             const fn = this.memberFunction(cls, member, access, true);
             definitions.push({ fn, node: member });
             break;
           }
           case 'using_declaration': {
-            this.unsupported(member.row, 'クラスの中の using 宣言（using Base::Base; など）');
+            this.memberUsing(cls, member, access, definitions);
+            break;
+          }
+          case 'enum_specifier': {
+            this.resolveTypeSpecifier(member);
+            break;
+          }
+          case 'friend_declaration': {
+            this.friendDeclaration(cls, member, definitions);
+            break;
+          }
+          case 'template_declaration': {
+            declareTemplate(this, member, cls, access);
+            break;
+          }
+          case 'type_definition':
+          case 'alias_declaration':
+          case 'static_assert_declaration': {
+            this.declarationOnly(member);
             break;
           }
           case 'class_specifier':
-          case 'struct_specifier': {
-            this.unsupported(member.row, '入れ子のクラス');
+          case 'struct_specifier':
+          case 'union_specifier': {
+            this.resolveTypeSpecifier(member);
             break;
           }
           default: {
@@ -337,7 +752,15 @@ export class Compiler extends StatementCompiler {
           }
         }
       }
+      hideUsingDeclaredOverloads(cls);
+      const [, second] = cls.isUnion ? cls.ownFields.filter((field) => field.initializer) : [];
+      if (second) this.error(second.row, '共用体の2つ以上のメンバに、既定の初期値は書けません。');
+      this.completeVirtualBases(cls);
+      const repeated = repeatedBase(cls);
+      if (repeated) this.unsupported(node.row, `基底クラス ${repeated.name} を複数の経路で継承するクラス`);
+      this.rejectSpecialMemberVariants(cls, node.row);
       this.completeClass(cls, isFinalClass);
+      this.defineDefaultedComparisons(cls);
       for (const fn of cls.constructors) this.bindDefaultArguments(fn);
       for (const methods of cls.methods.values()) {
         for (const fn of methods) this.bindDefaultArguments(fn);
@@ -350,25 +773,124 @@ export class Compiler extends StatementCompiler {
           }
         }
       }
-      for (const { fn, node: definition } of definitions) this.compileFunction(fn, definition);
-      for (const fn of [...cls.constructors, ...(cls.destructor ? [cls.destructor] : [])]) {
-        if (fn.isDefined && !fn.compiled && fn.definition) this.compileFunction(fn, fn.definition);
+      const defers = this.defersBodies;
+      const compileBodies = (): void => {
+        // The bodies that wait for their first use are set up first, so that the others may call them.
+        const ordered = defers
+          ? definitions.toSorted((a, b) => Number(!this.defersBody(a.fn)) - Number(!this.defersBody(b.fn)))
+          : definitions;
+        for (const { fn, node: definition } of ordered) {
+          if (!fn.isDefaulted && !fn.isDeleted) this.compileFunction(fn, definition);
+        }
+        for (const fn of [...cls.constructors, ...(cls.destructor ? [cls.destructor] : [])]) {
+          if (fn.isDefined && !fn.compiled && fn.definition) this.compileFunction(fn, fn.definition);
+        }
+      };
+      if (isNested) {
+        const context = this.context;
+        const templateScopes = this.templateScopes;
+        const namespace = this.namespace;
+        this.nestedBodies?.push(() =>
+          this.withClassState(
+            { memberClass: cls, defersBodies: defers, context, templateScopes, namespace },
+            compileBodies
+          )
+        );
+      } else {
+        compileBodies();
+        for (let index = 0; index < (this.nestedBodies?.length ?? 0); index++) this.nestedBodies?.[index]();
       }
     } finally {
       this.memberClass = savedClass;
+      if (!isNested) this.nestedBodies = savedNested;
     }
+  }
+
+  private withClassState(
+    state: Pick<Compiler, 'memberClass' | 'context' | 'templateScopes' | 'namespace'> & { defersBodies: boolean },
+    run: () => void
+  ): void {
+    const saved = {
+      memberClass: this.memberClass,
+      defersBodies: this.defersBodies,
+      context: this.context,
+      templateScopes: this.templateScopes,
+      namespace: this.namespace,
+    };
+    Object.assign(this, state);
+    try {
+      run();
+    } finally {
+      Object.assign(this, saved);
+    }
+  }
+
+  private friendDeclaration(cls: ClassInfo, node: Syntax, definitions: { fn: FunctionInfo; node: Syntax }[]): void {
+    const inner = node.children[0];
+    if (!inner) return this.error(node.row, 'friend の後に、クラスか関数を書いてください。');
+    if (inner.type === 'declaration' || inner.type === 'function_definition') {
+      const isDefinition = inner.type === 'function_definition';
+      const base = this.specifiedType(inner, true);
+      const declarators = isDefinition ? [fieldOf(inner, 'declarator') as Syntax] : fieldsOf(inner, 'declarator');
+      if (declarators.length === 0) {
+        // `friend class B;` with an elaborated type specifier.
+        if (base.kind !== 'class') return this.error(node.row, 'friend にはクラスか関数を書いてください。');
+        cls.friendClasses.add(base.cls);
+        return;
+      }
+      for (const declarator of declarators) {
+        const declared = this.applyDeclarator(base, declarator);
+        if (!declared.function) return this.error(declarator.row, 'friend にはクラスか関数を書いてください。');
+        if (declared.nameNode?.type === 'qualified_identifier')
+          return this.unsupported(
+            declarator.row,
+            `クラスのメンバ関数を名指しする friend 宣言（friend ${declared.nameNode.text}）`
+          );
+        const isDefaulted = isDefinition && specialDefinition(inner) === 'default';
+        const fn = this.declareFunction(inner, declared, isDefinition && !isDefaulted);
+        cls.friendFunctions.add(fn);
+        if (isDefaulted) {
+          // A defaulted comparison of a class may be its friend (`friend bool operator==(const P&, const P&) = default;`).
+          if (!isDefaultableComparison(fn))
+            this.error(inner.row, `${fn.displayName} には = default を付けられません。`);
+          fn.isDefaulted = true;
+          fn.isDefined = true;
+          this.defaultedFriends.set(fn, cls);
+        } else if (isDefinition) definitions.push({ fn, node: inner });
+      }
+      return;
+    }
+    const type = this.friendClass(inner);
+    if (type.kind !== 'class') return this.error(node.row, `${inner.text} はクラスではありません。`);
+    cls.friendClasses.add(type.cls);
+  }
+
+  private friendClass(node: Syntax): Type {
+    if (node.type === 'type_identifier' && !this.findName(node.text, true)) {
+      const friend = new ClassInfo(node.text, 'class');
+      friend.row = node.row;
+      friend.namespace = this.namespace;
+      this.globalScope.names.set(node.text, { kind: 'class', cls: friend });
+      return classType(friend);
+    }
+    return this.resolveTypeSpecifier(node, false, true);
   }
 
   private baseClause(cls: ClassInfo, node: Syntax, defaultAccess: Access): void {
     const clause = node.children.find((child) => child.type === 'base_class_clause');
     if (!clause) return;
-    const bases = clause.children.filter((child) => child.type !== 'access_specifier');
-    if (bases.length > 1) return this.unsupported(clause.row, '多重継承');
-    if (hasToken(clause, 'virtual')) return this.unsupported(clause.row, '仮想継承（virtual で継承すること）');
-    const baseName = bases[0];
-    const baseType = this.resolveTypeSpecifier(baseName, false, true);
+    const written = this.writtenBases(clause, defaultAccess);
+    for (const { type, access, node: base } of written.filter((candidate) => candidate.isVirtual)) {
+      if (type.kind !== 'class' || type.cls.library)
+        return this.error(base.row, `${base.text} は、virtual で継承できるクラスではありません。`);
+      cls.directVirtualBases.push({ cls: type.cls, access });
+    }
+    const [first, ...others] = written.filter((candidate) => !candidate.isVirtual);
+    if (!first) return;
+    for (const { type, access, node: written } of others) this.secondaryBase(cls, clause, written, type, access);
+    const baseType = first.type;
     if (baseType.kind !== 'class')
-      return this.error(clause.row, `${bases[0].text} はクラスではないので継承できません。`);
+      return this.error(clause.row, `${first.node.text} はクラスではないので継承できません。`);
     const base = baseType.cls;
     if (!base.isComplete)
       return this.error(clause.row, `クラス ${base.name} はまだ定義されていないので継承できません。`);
@@ -377,41 +899,169 @@ export class Compiler extends StatementCompiler {
       return this.unsupported(clause.row, `標準ライブラリのクラス ${base.name} の継承`);
     }
     cls.base = base;
-    const accessNode = clause.children.find((child) => child.type === 'access_specifier');
-    cls.baseAccess = (accessNode?.text as Access | undefined) ?? defaultAccess;
-    cls.fields = [...base.fields];
+    cls.baseAccess = first.access;
+    cls.fields = [...base.fields, ...cls.fields];
+    for (const [index, field] of cls.fields.entries()) if (field.owner === cls) field.index = index;
   }
+
+  /**
+   * Reports a class declaring more than one copy constructor, move constructor, copy assignment or move assignment
+   * (`T(T&)` beside `T(const T&)`, or a written one beside one declared `= default`), whose choice is left out.
+   */
+  private rejectSpecialMemberVariants(cls: ClassInfo, row: number): void {
+    const constructors = cls.constructors.filter((fn) => !fn.native && isCopyConstructor(fn, cls));
+    const assignments = (cls.methods.get('operator=') ?? []).filter(
+      (fn) => !fn.isDefaulted && fn.params.length === 1 && isCopyConstructor(fn, cls)
+    );
+    const counts: [string, number][] = [
+      [
+        'コピーコンストラクタ',
+        constructors.filter((fn) => !takesRvalue(fn)).length + Number(cls.hasDefaultedCopyConstructor),
+      ],
+      ['ムーブコンストラクタ', constructors.filter(takesRvalue).length + Number(cls.hasDefaultedMoveConstructor)],
+      [
+        'コピー代入演算子',
+        assignments.filter((fn) => !takesRvalue(fn)).length + Number(cls.hasDefaultedCopyAssignment),
+      ],
+      ['ムーブ代入演算子', assignments.filter(takesRvalue).length + Number(cls.hasDefaultedMoveAssignment)],
+    ];
+    for (const [member, count] of counts)
+      if (count > 1) this.unsupported(row, `複数の${member}（= default のものを含む）を宣言するクラス`);
+  }
+
+  private writtenBases(
+    clause: Syntax,
+    defaultAccess: Access
+  ): { node: Syntax; type: Type; access: Access; isVirtual: boolean }[] {
+    const bases: { node: Syntax; type: Type; access: Access; isVirtual: boolean }[] = [];
+    let access = defaultAccess;
+    let isVirtual = false;
+    for (const [index, child] of clause.all.entries()) {
+      if (child.type === 'access_specifier') access = child.text as Access;
+      if (child.type === 'virtual') isVirtual = true;
+      if (child.type === ',') {
+        access = defaultAccess;
+        isVirtual = false;
+      }
+      if (!child.isNamed || child.type === 'access_specifier' || child.type === 'virtual') continue;
+      if (clause.all[index + 1]?.type === '...') {
+        if (!isBarePackName(child))
+          return this.unsupported(child.row, `親クラスのパック展開 ${child.text}...（Ts... の形だけ使えます）`);
+        for (const element of packElements(this, child, child.row)) {
+          const type = withPackElement(this, element, (pattern) => this.resolveTypeSpecifier(pattern, false, true));
+          bases.push({ node: child, type, access, isVirtual });
+        }
+        continue;
+      }
+      bases.push({ node: child, type: this.resolveTypeSpecifier(child, false, true), access, isVirtual });
+    }
+    return bases;
+  }
+
+  /**
+   * Adds a member for each virtual base of a class that no first base already holds, once the class's own members
+   * are declared, so that the complete objects of the class hold its subobject after their other members.
+   */
+  private completeVirtualBases(cls: ClassInfo): void {
+    for (const base of cls.virtualBases) {
+      if (cls.virtualBaseField(base)) continue;
+      const access = cls.directVirtualBases.find((direct) => direct.cls === base)?.access ?? 'public';
+      const field: FieldInfo = {
+        name: `\0virtual base ${base.name}`,
+        type: classType(base),
+        index: cls.fields.length,
+        access: 'public',
+        owner: cls,
+        row: cls.row,
+        isBase: true,
+      };
+      cls.fields.push(field);
+      cls.secondaryBases.push({ cls: base, access, field, isVirtual: true });
+    }
+  }
+
+  /**
+   * Adds a base after the first (`class C : public A, public B`), whose subobject is a member of the class's objects,
+   * placed after the first base's.
+   */
+  private secondaryBase(cls: ClassInfo, clause: Syntax, node: Syntax, type: Type, access: Access): void {
+    if (type.kind !== 'class') return this.error(clause.row, `${node.text} はクラスではないので継承できません。`);
+    const base = type.cls;
+    if (!base.isComplete)
+      return this.error(clause.row, `クラス ${base.name} はまだ定義されていないので継承できません。`);
+    if (base.isFinal) return this.error(clause.row, `クラス ${base.name} は final なので継承できません。`);
+    if (base.library) return this.unsupported(clause.row, `標準ライブラリのクラス ${base.name} の多重継承`);
+    if (cls.secondaryBases.some((other) => other.cls === base))
+      return this.error(clause.row, `${base.name} を2回継承しています。`);
+    const field: FieldInfo = {
+      name: `\0base ${base.name}#${cls.secondaryBases.length}`,
+      type: classType(base),
+      index: cls.fields.length,
+      access: 'public',
+      owner: cls,
+      row: clause.row,
+      isBase: true,
+    };
+    cls.fields.push(field);
+    cls.secondaryBases.push({ cls: base, access, field });
+  }
+
+  private isClassMemberDeclaration = false;
 
   private memberDeclaration(cls: ClassInfo, node: Syntax, access: Access): void {
     const declarators = fieldsOf(node, 'declarator');
     const type = fieldOf(node, 'type');
     if (
-      type &&
-      (type.type === 'class_specifier' || type.type === 'struct_specifier') &&
-      (fieldOf(type, 'body') || declarators.length === 0)
-    )
-      return this.unsupported(type.row, 'クラスの中のクラスの宣言');
+      declarators.length === 0 &&
+      (type?.type === 'class_specifier' || type?.type === 'struct_specifier' || type?.type === 'union_specifier')
+    ) {
+      // Only a declaration of the class alone sets it; a class body compiles its own members with it unset.
+      this.isClassMemberDeclaration = !fieldOf(type, 'body');
+      let declared: Type;
+      try {
+        declared = this.resolveTypeSpecifier(type);
+      } finally {
+        this.isClassMemberDeclaration = false;
+      }
+      if (!fieldOf(type, 'name') && declared.kind === 'class')
+        this.anonymousMember(cls, declared.cls, access, node.row);
+      return;
+    }
+    if (declarators.length === 0 && type?.type === 'enum_specifier') {
+      this.resolveTypeSpecifier(type);
+      return;
+    }
     if (declarators.length === 0) return this.error(node.row, 'メンバの名前を書いてください。');
     const isStatic = this.hasSpecifier(node, 'static');
     const isConstexpr = this.isConstexpr(node);
     const isInline = this.hasSpecifier(node, 'inline') || isConstexpr;
     let base: Type | undefined;
     for (const declarator of declarators) {
-      if (this.isFunctionDeclarator(declarator)) {
+      const clause = node.all[node.all.indexOf(declarator) + 1];
+      if (isFunctionDeclarator(declarator)) {
+        if (clause?.type === 'bitfield_clause')
+          this.error(declarator.row, 'メンバ関数はビットフィールドにできません。');
         this.memberFunction(cls, node, access, false, declarator);
         continue;
       }
       if (hasToken(node, 'virtual')) this.error(declarator.row, 'virtual はメンバ関数にしか付けられません。');
-      base ??= this.specifiedType(node);
+      base ??= this.specifiedType(node, isStatic);
       const declared = this.applyDeclarator(base, declarator);
+      this.rejectFunctionTypedName(declared, declarator.row);
       const name = declared.name as string;
+      const bitWidth = clause?.type === 'bitfield_clause' ? this.bitFieldWidth(declared.type, clause, name) : undefined;
+      if (!name && bitWidth !== undefined) return this.unsupported(declarator.row, '名前のないビットフィールド');
+      if (bitWidth === 0) this.error(declarator.row, `名前のあるビットフィールド ${name} の幅を 0 にはできません。`);
       if (this.memberEntity(cls, name)) this.error(declarator.row, `メンバ ${name} はすでに宣言されています。`);
       const initializer = this.defaultValueOf(node, declarator);
       const directInitializer =
         initializer?.type === 'initializer_list' && node.all[node.all.indexOf(initializer) - 1]?.type !== '=';
       if (isStatic) {
-        if (isConstexpr) this.requireConstantInitializer(declared.type, initializer, declarator.row, directInitializer);
-        this.staticMember(cls, name, declared.type, access, declarator.row, initializer, {
+        if (bitWidth !== undefined)
+          this.error(declarator.row, `static のメンバ ${name} はビットフィールドにできません。`);
+        const { type, initializer: deduced } = this.staticMemberType(declared.type, declarator, initializer, name);
+        if (isConstexpr) this.requireConstantInitializer(type, deduced, declarator.row, directInitializer);
+        this.staticMember(cls, name, type, access, declarator.row, deduced, {
           isInline,
           isConstexpr,
           directInitializer,
@@ -426,6 +1076,12 @@ export class Compiler extends StatementCompiler {
       if (declared.type.kind === 'array' && declared.type.length === undefined) {
         this.unsupported(declarator.row, '大きさのない配列のメンバ（柔軟な配列メンバ）');
       }
+      const isMutable = this.hasSpecifier(node, 'mutable');
+      const alignas = node.children
+        .flatMap((child) => child.children)
+        .find((child) => child.type === 'alignas_qualifier');
+      if (isMutable && (declared.type.kind === 'reference' || isConstType(declared.type)))
+        this.error(declarator.row, `mutable は const のメンバや参照のメンバには付けられません（${name}）。`);
       const field: FieldInfo = {
         name,
         type: declared.type,
@@ -435,8 +1091,39 @@ export class Compiler extends StatementCompiler {
         row: declarator.row,
         initializer,
         directInitializer,
+        isMutable,
+        alignment: alignas && this.alignmentOf(alignas),
+        bitWidth,
       };
       cls.fields.push(field);
+    }
+  }
+
+  private bitFieldWidth(type: Type, clause: Syntax, name: string): number {
+    const expr = this.rvalue(this.compileExpression(clause.children[0]));
+    const width = this.constantValueOf(expr);
+    if (!isInteger(type))
+      return this.error(clause.row, `ビットフィールド ${name} の型は整数型か列挙型にしてください。`);
+    if (!isInteger(expr.type) || width === undefined || width < 0)
+      return this.error(clause.row, `ビットフィールド ${name} の幅には、0 以上の整数の定数式を書いてください。`);
+    if (width > sizeOf(type) * 8) this.unsupported(clause.row, '型の幅より広いビットフィールド');
+    return Number(width);
+  }
+
+  private anonymousMember(cls: ClassInfo, member: ClassInfo, access: Access, row: number): void {
+    if (member.anonymousFields.length > 0) this.unsupported(row, '無名の構造体や共用体の中の、無名の構造体や共用体');
+    const field: FieldInfo = {
+      name: `\0anonymous#${cls.fields.length}`,
+      type: classType(member),
+      index: cls.fields.length,
+      access,
+      owner: cls,
+      row,
+    };
+    cls.fields.push(field);
+    for (const inner of [...member.ownFields, ...member.anonymousFields]) {
+      if (this.memberEntity(cls, inner.name)) this.error(row, `メンバ ${inner.name} はすでに宣言されています。`);
+      cls.anonymousFields.push({ ...inner, owner: cls, access, path: [field, ...(inner.path ?? [])] });
     }
   }
 
@@ -446,6 +1133,27 @@ export class Compiler extends StatementCompiler {
       .slice(index + 1)
       .find((child) => child.field === 'declarator' || child.field === 'default_value');
     return next?.field === 'default_value' ? next : undefined;
+  }
+
+  /**
+   * A static data member's type, a placeholder deduced from its initializer, with the initializer to initialize it
+   * from: the expression the deduction compiled, when the initializer is one, whose type (a closure's, say) a second
+   * compilation would not repeat.
+   */
+  private staticMemberType(
+    declared: Type,
+    declarator: Syntax,
+    initializer: Syntax | undefined,
+    name: string
+  ): { type: Type; initializer: Syntax | undefined } {
+    const type = this.decltypeAutoType(declared, declarator, initializer, name);
+    if (!hasAuto(type)) return { type, initializer };
+    const written = this.autoInitializer(declarator, initializer, name);
+    const value = this.compileExpression(written);
+    const compiled = written === initializer ? this.compiledSyntax(value) : initializer;
+    if (type.kind !== 'reference') return { type: this.deduceAuto(type, value, declarator.row), initializer: compiled };
+    const isRvalue = type.isRvalue === true && (!value.isLvalue || value.isXvalue === true);
+    return { type: referenceTo(this.deduceAutoReference(type.to, value), isRvalue), initializer: compiled };
   }
 
   private staticMember(
@@ -488,16 +1196,6 @@ export class Compiler extends StatementCompiler {
       this.error(row, 'クラスの中で初期化する static const の整数には定数を書いてください。');
   }
 
-  private isFunctionDeclarator(declarator: Syntax): boolean {
-    let current: Syntax | undefined = declarator;
-    while (current) {
-      if (current.type === 'function_declarator') return true;
-      if (current.type === 'parenthesized_declarator') return false;
-      current = fieldOf(current, 'declarator') ?? current.children.find((child) => child.type.endsWith('declarator'));
-    }
-    return false;
-  }
-
   /** Declares a member function, constructor, or destructor of a class from its declaration or in-class definition. */
   private memberFunction(
     cls: ClassInfo,
@@ -511,19 +1209,36 @@ export class Compiler extends StatementCompiler {
     const functionDeclarator = declared.function as Syntax;
     const rawName = declared.name ?? '';
     const isDestructor = rawName.startsWith('~');
-    const isConstructor = !typeNode && !isDestructor;
+    const isConversion = declared.nameNode?.type === 'operator_cast';
+    const isConstructor = !typeNode && !isDestructor && !isConversion;
     if (isConstructor && rawName !== cls.name) return this.error(node.row, `${rawName} の戻り値の型を書いてください。`);
     if (isDestructor && rawName !== `~${cls.name}`)
       return this.error(node.row, `デストラクタの名前は ~${cls.name} です。`);
     this.checkSpecialMemberReturnType(cls, rawName, node);
     const fn = this.functionInfo(rawName, declared.type, functionDeclarator, node, cls);
+    // A member function template's trailing requires clause is read with its template head. The library's own
+    // (std::span's default constructor) are left unchecked: they reject only programs that do not compile.
+    const constraint = functionDeclarator.children.find((child) => child.type === 'requires_clause');
+    if (constraint && !cls.isLibrarySource && !evaluateConstraint(this, constraint)) {
+      // A member whose constraint fails is no candidate for any call (C++20 [over.match.viable]p3).
+      const referenced = fn.params[0] && nonReference(fn.params[0].type);
+      const copiesOrMoves = referenced?.kind === 'class' && referenced.cls === cls;
+      if (isDestructor || rawName === 'operator=' || (isConstructor && copiesOrMoves))
+        return this.unsupported(node.row, '制約を満たさない requires 節が付いた特別なメンバ関数');
+      return fn;
+    }
     this.checkTrailingDefaults(fn.params);
     fn.access = access;
     fn.isConstructor = isConstructor;
     fn.isDestructor = isDestructor;
-    if (isDestructor) fn.isNoexcept = true;
+    // A destructor without an exception specification is noexcept (C++20 [except.spec]p8).
+    if (isDestructor && !functionDeclarator.children.some((child) => child.type === 'noexcept')) fn.isNoexcept = true;
     fn.isStatic = this.hasSpecifier(node, 'static');
-    const inheritedVirtual = !isConstructor && cls.base?.virtuals.has(isDestructor ? '~' : virtualKey(fn));
+    const inheritedVirtual =
+      !isConstructor &&
+      [cls.base, ...cls.secondaryBases.map((secondary) => secondary.cls)].some((base) =>
+        base?.virtuals.has(isDestructor ? '~' : virtualKey(fn))
+      );
     fn.isVirtual = hasToken(node, 'virtual') || inheritedVirtual === true;
     fn.isInline = isDefinition || this.hasSpecifier(node, 'inline');
     if ((isConstructor || isDestructor) && fn.isStatic)
@@ -547,14 +1262,51 @@ export class Compiler extends StatementCompiler {
         this.error(node.row, '= 0 は virtual のメンバ関数にしか付けられません。');
       fn.isPure = true;
     }
-    if (isDefinition) {
+    const clause = isDefinition ? specialDefinition(node) : undefined;
+    if (clause === 'delete') {
+      fn.isDeleted = true;
+      fn.isDefined = true;
+    } else if (clause === 'default') {
+      fn.isDefaulted = true;
+      fn.isDefined = true;
+      this.checkDefaultable(cls, fn, node.row);
+      // A defaulted copy or move operation behaves as the implicit one, which the class keeps.
+      if ((isConstructor && fn.params.length > 0) || rawName === 'operator=') {
+        // The class keeps no access for a defaulted copy or move, so one outside a public section is left out.
+        if (access !== 'public')
+          return this.unsupported(node.row, `${access} の部分で = default にしたコピー・ムーブの関数`);
+        const [param] = fn.params;
+        if (param?.type.kind === 'reference' && param.type.isRvalue) {
+          if (isConstructor) cls.hasDefaultedMoveConstructor = true;
+          else cls.hasDefaultedMoveAssignment = true;
+        } else if (isConstructor) cls.hasDefaultedCopyConstructor = true;
+        else cls.hasDefaultedCopyAssignment = true;
+        cls.declaresConstructor ||= isConstructor;
+        return fn;
+      }
+    } else if (isDefinition) {
       fn.isDefined = true;
       fn.definition = node;
       this.claimAtomic(fn, node);
     }
+    // Overloads told apart only by their constraints would need constraint subsumption to choose between them.
+    if (constraint) this.constrainedMembers.add(fn);
+    const overloads = isConstructor ? cls.constructors : (cls.methods.get(rawName) ?? []);
+    if (
+      overloads.some(
+        (other) =>
+          (constraint !== undefined || this.constrainedMembers.has(other)) &&
+          !other.isInherited &&
+          sameDeclaredSignature(other, fn)
+      )
+    )
+      return this.unsupported(node.row, '引数が同じで制約だけが違うメンバ関数');
     if (isConstructor) {
+      const hidden = cls.constructors.findIndex((other) => other.isInherited && sameDeclaredSignature(other, fn));
+      if (hidden !== -1) cls.constructors.splice(hidden, 1);
       this.addOverload(cls.constructors, fn, node.row);
     } else if (isDestructor) {
+      if (fn.isDefaulted) this.defineDefaulted(cls, fn);
       if (cls.destructor) this.error(node.row, `デストラクタ ~${cls.name} はすでに宣言されています。`);
       if (fn.params.length > 0) this.error(node.row, 'デストラクタは引数をとれません。');
       cls.destructor = fn;
@@ -569,14 +1321,310 @@ export class Compiler extends StatementCompiler {
     return fn;
   }
 
-  /** Adds a function to an overload set, rejecting a second declaration with the same parameters. */
+  /**
+   * Gives the defaulted comparison operators of a class their bodies (C++20 [class.compare]): `==` compares the
+   * members in order, `<=>` gives the first unequal member's ordering, and a defaulted `<=>` declares `==` too.
+   */
+  private defineDefaultedComparisons(cls: ClassInfo): void {
+    const friends = [...this.defaultedFriends].filter(([, owner]) => owner === cls).map(([fn]) => fn);
+    const defaulted = [...[...cls.methods.values()].flat(), ...friends].filter(
+      (fn) => fn.isDefaulted && isDefaultableComparison(fn) && !fn.compiled
+    );
+    const spaceship = defaulted.find((fn) => fn.name === 'operator<=>');
+    // A defaulted `<=>` returns an ordering class, which `<compare>` must declare (C++20 [class.spaceship]).
+    if (spaceship && !this.library.declaresStd('strong_ordering'))
+      this.error(
+        spaceship.row,
+        `${spaceship.displayName} を = default にするには、std::strong_ordering を宣言する #include <compare> を書いてください。`
+      );
+    const declaresEqual =
+      cls.methods.has('operator==') || [...cls.friendFunctions].some((fn) => fn.name === 'operator==');
+    if (spaceship && !declaresEqual) {
+      const equal: FunctionInfo = {
+        ...spaceship,
+        name: 'operator==',
+        displayName: spaceship.owner ? `${cls.name}::operator==` : 'operator==',
+        ret: BOOL,
+      };
+      if (spaceship.owner) cls.methods.set('operator==', [equal]);
+      else this.declareFriendEqual(cls, equal);
+      defaulted.push(equal);
+    }
+    for (const fn of defaulted) this.defineDefaultedComparison(cls, fn);
+  }
+
+  private declareFriendEqual(cls: ClassInfo, equal: FunctionInfo): void {
+    cls.friendFunctions.add(equal);
+    const existing = this.globalScope.names.get(equal.name);
+    if (existing?.kind === 'functions') existing.functions.push(equal);
+    else if (!existing) this.globalScope.names.set(equal.name, { kind: 'functions', functions: [equal] });
+  }
+
+  private defineDefaultedComparison(cls: ClassInfo, fn: FunctionInfo): void {
+    const context = new FunctionContext(fn, fn.owner, fn.ret);
+    const saved = this.context;
+    this.context = context;
+    try {
+      const operands = fn.params.map((param): Expr => {
+        const local = context.declareLocal(param.name ?? `\0operand${param.row}`, param.type, true);
+        const isReference = param.type.kind === 'reference';
+        return {
+          type: withConst(nonReference(param.type)),
+          isLvalue: true,
+          row: fn.row,
+          run: (frame) => (isReference ? (frame.slots[local.slot] as Ptr) : new Ptr(frame.slots[local.slot] as Box, 0)),
+        };
+      });
+      const self: Expr = {
+        type: classType(cls, true),
+        isLvalue: true,
+        isThis: true,
+        row: fn.row,
+        run: (frame) => thisLocation(frame),
+      };
+      const [left, right] = fn.owner ? [self, operands[0]] : [operands[0], operands[1]];
+      if (!left || !right) return this.error(fn.row, `${fn.displayName} の引数が足りません。`);
+      let body: (frame: Frame) => void;
+      try {
+        body = this.comparisonBody(cls, fn, left, right);
+      } catch (error) {
+        // A subobject without the comparison makes the defaulted operator deleted (C++20 [class.compare.default]p2).
+        if (!isSubstitutionFailure(error)) throw error;
+        fn.isDeleted = true;
+        return;
+      }
+      fn.compiled = { slotCount: context.slotCount, locals: context.locals, body };
+    } finally {
+      this.context = saved;
+    }
+  }
+
+  private comparisonBody(cls: ClassInfo, fn: FunctionInfo, left: Expr, right: Expr): (frame: Frame) => void {
+    const row = fn.row;
+    const operands = this.comparedSubobjects(cls, left, right, row);
+    if (fn.name === 'operator==') {
+      const tests = operands.map(([a, b]) => this.condition(this.binary('==', a, b, row), row));
+      return (frame) => {
+        frame.returnValue = Number(tests.every((test) => test(frame)));
+      };
+    }
+    if (fn.name === 'operator<=>') {
+      const orders = operands.map(([a, b]) => this.threeWay(a, b, row));
+      // The result is the weakest category of the members' comparisons.
+      let weakest: OrderingName = 'strong_ordering';
+      for (const order of orders) {
+        const name = (order.type as Extract<Type, { kind: 'class' }>).cls.library?.kind as OrderingName;
+        if (ORDERINGS.indexOf(name) > ORDERINGS.indexOf(weakest)) weakest = name;
+      }
+      const result = this.library.ordering(weakest);
+      if (hasAuto(fn.ret)) fn.ret = classType(result);
+      const runs = orders.map((order) => this.rvalue(order).run);
+      return (frame) => {
+        for (const run of runs) {
+          const value = orderingNumber(run(frame) as Value);
+          if (value !== 0) {
+            frame.returnValue = new CObject(result, [value]);
+            return;
+          }
+        }
+        frame.returnValue = new CObject(result, [0]);
+      };
+    }
+    // A defaulted relational operator compares `<=>` with 0.
+    const test = this.condition(
+      this.binary(fn.name.slice('operator'.length), this.threeWay(left, right, row), zeroLiteral(row), row),
+      row
+    );
+    return (frame) => {
+      frame.returnValue = Number(test(frame));
+    };
+  }
+
+  /**
+   * The pairs of subobjects a defaulted comparison compares, in order: each direct base with the base's own operators,
+   * then each member, an array element by element (C++20 [class.compare.default]).
+   */
+  private comparedSubobjects(cls: ClassInfo, left: Expr, right: Expr, row: number): [Expr, Expr][] {
+    const pairs: [Expr, Expr][] = [];
+    const bases = [
+      ...(cls.base ? [cls.base] : []),
+      ...cls.secondaryBases.filter((secondary) => !secondary.isVirtual).map((secondary) => secondary.cls),
+      ...cls.directVirtualBases.map((direct) => direct.cls),
+    ];
+    for (const base of bases) pairs.push([asBase(left, base), asBase(right, base)]);
+    const addElements = (a: Expr, b: Expr): void => {
+      if (a.type.kind !== 'array') {
+        pairs.push([a, b]);
+        return;
+      }
+      for (let index = 0; index < (a.type.length ?? 0); index++) {
+        const at = constantExpr(INT, index, row);
+        addElements(this.subscript(a, at, row), this.subscript(b, at, row));
+      }
+    };
+    for (const field of cls.ownFields)
+      if (!field.isBase) addElements(this.fieldAccess(left, field, row), this.fieldAccess(right, field, row));
+    return pairs;
+  }
+
+  /** Rejects `= default` on a function that is no special member function (C++20 [dcl.fct.def.default]). */
+  private checkDefaultable(cls: ClassInfo, fn: FunctionInfo, row: number): void {
+    const isCopy = fn.params.length === 1 && isCopyParameter(fn.params[0].type, cls);
+    const isSpecial =
+      (fn.isConstructor && (fn.params.length === 0 || isCopy)) ||
+      fn.isDestructor ||
+      (fn.name === 'operator=' && isCopy) ||
+      isDefaultableComparison(fn);
+    if (!isSpecial)
+      this.error(row, `${fn.displayName} には = default を付けられません（特別なメンバ関数ではありません）。`);
+  }
+
+  /**
+   * A using-declaration in a class (C++20 [namespace.udecl]): `using Base::Base;` inherits the base's constructors,
+   * and `using Base::f;` makes the base's member functions of that name overloads of the class's.
+   */
+  private memberUsing(
+    cls: ClassInfo,
+    node: Syntax,
+    access: Access,
+    definitions: { fn: FunctionInfo; node: Syntax }[]
+  ): void {
+    const target = node.children[0];
+    if (hasToken(node, 'enum')) return this.unsupported(node.row, 'クラスの中の using enum 宣言');
+    if (target?.type !== 'qualified_identifier')
+      return this.error(node.row, `using ${target?.text ?? ''} は書けません。`);
+    const { scope: scopeNode, name: nameNode } = splitQualified(target);
+    if (hasToken(node, '...')) {
+      // `using Ts::operator()...;` brings the member of each base a pack names.
+      if (!isBarePackName(scopeNode))
+        return this.unsupported(node.row, `using 宣言のパック展開 ${scopeNode.text}::...（Ts:: の形だけ使えます）`);
+      const name = this.plainName(nameNode);
+      if (name !== 'operator()')
+        return this.unsupported(node.row, `using 宣言のパック展開 ${target.text}...（operator() だけ使えます）`);
+      for (const element of packElements(this, scopeNode, node.row)) {
+        const scope = withPackElement(this, element, (pattern) => this.resolveScope(pattern));
+        if (scope.kind !== 'class' || !cls.isDerivedFrom(scope.cls))
+          return this.error(node.row, `${element.text} は ${cls.name} の親クラスではありません。`);
+        const functions = memberOperators(scope.cls, name);
+        if (functions.length === 0)
+          return this.error(node.row, `${scope.cls.name} に operator() というメンバはありません。`);
+        this.useBaseMembers(cls, scope.cls, name, { kind: 'functions', functions }, access, node.row);
+      }
+      return;
+    }
+    const scope = this.resolveScope(scopeNode);
+    if (scope.kind !== 'class' || !cls.isDerivedFrom(scope.cls) || scope.cls === cls)
+      return this.error(node.row, `${scopeNode.text} は ${cls.name} の親クラスではありません。`);
+    const base = scope.cls;
+    const name = this.plainName(nameNode);
+    if (name === base.name || name === base.name.replace(/^std::/, '')) {
+      for (const constructor of base.constructors) {
+        if (isCopyConstructor(constructor, base) || constructor.templatePattern) continue;
+        const inherited = this.inheritedConstructor(cls, base, constructor);
+        definitions.push(inherited);
+      }
+      return;
+    }
+    const entity = this.lookupQualified(target);
+    if (
+      entity.kind !== 'functions' &&
+      entity.kind !== 'field' &&
+      entity.kind !== 'staticField' &&
+      entity.kind !== 'type'
+    )
+      return this.error(node.row, `${target.text} はメンバではありません。`);
+    if (entity.kind === 'type') cls.usingMembers.set(name, entity);
+    else this.useBaseMembers(cls, base, name, entity, access, node.row);
+  }
+
+  private useBaseMembers(
+    cls: ClassInfo,
+    base: ClassInfo,
+    name: string,
+    entity: Extract<Entity, { kind: 'functions' | 'field' | 'staticField' }>,
+    access: Access,
+    row: number
+  ): void {
+    this.checkUsingAccess(cls, base, entity.kind === 'functions' ? entity.functions : [entity.field], row, name);
+    cls.usingAccess.set(name, access);
+    if (entity.kind === 'functions') cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...entity.functions]);
+    else cls.usingMembers.set(name, entity);
+  }
+
+  /**
+   * Stops at a using-declaration naming a member its class may not access (C++20 [namespace.udecl]p19): each member
+   * is named through the base the declaration names, whatever the class's other using-declarations of the name record.
+   */
+  private checkUsingAccess(
+    cls: ClassInfo,
+    base: ClassInfo,
+    members: readonly { access: Access; owner?: ClassInfo }[],
+    row: number,
+    name: string
+  ): void {
+    if (members.length > 0) this.checkBaseConversion(cls, base, row);
+    for (const member of members) this.checkAccess(member.access, member.owner ?? base, base, row, name);
+  }
+
+  private inheritedConstructor(
+    cls: ClassInfo,
+    base: ClassInfo,
+    constructor: FunctionInfo
+  ): { fn: FunctionInfo; node: Syntax } {
+    const row = cls.row;
+    const synthetic = (type: string, text: string, children: Syntax[] = [], field?: string): Syntax => ({
+      type,
+      text,
+      row,
+      endRow: row,
+      start: 0,
+      end: 0,
+      isNamed: true,
+      field,
+      all: children,
+      children,
+    });
+    const names = constructor.params.map((_, index) => `\0inherited${index}`);
+    const args = synthetic(
+      'argument_list',
+      '',
+      names.map((name) => synthetic('identifier', name))
+    );
+    const baseName = synthetic('type_identifier', base.name);
+    const initializer = synthetic('field_initializer', base.name, [baseName, args]);
+    const list = synthetic('field_initializer_list', '', [initializer]);
+    const body = synthetic('compound_statement', '{}', [], 'body');
+    const node = synthetic('function_definition', '', [list, body]);
+    const fn: FunctionInfo = {
+      ...constructor,
+      name: cls.name,
+      displayName: `${cls.name}::${cls.name}`,
+      owner: cls,
+      params: constructor.params.map((param, index) => ({ ...param, name: names[index] })),
+      native: undefined,
+      instantiate: undefined,
+      compiled: undefined,
+      // An inherited constructor has the access of the base's constructor, not of the using-declaration
+      // (C++20 [namespace.udecl]p19).
+      access: constructor.access,
+      isConstructor: true,
+      isDefined: true,
+      definition: node,
+      isInline: true,
+      isInherited: true,
+    };
+    if (!cls.constructors.some((other) => sameDeclaredSignature(other, fn))) cls.constructors.push(fn);
+    return { fn, node };
+  }
+
   private addOverload(overloads: FunctionInfo[], fn: FunctionInfo, row: number): void {
-    const same = overloads.find((other) => sameDeclaredSignature(other, fn));
+    const same = overloads.find(
+      (other) => !other.templatePattern && other.owner === fn.owner && sameDeclaredSignature(other, fn)
+    );
     if (same) this.error(row, `${fn.displayName} は、同じ引数の型ですでに宣言されています。`);
     overloads.push(fn);
   }
 
-  /** A function's declaration from its declarator, with the names and types of its parameters. */
   private functionInfo(
     name: string,
     ret: Type,
@@ -590,12 +1638,13 @@ export class Compiler extends StatementCompiler {
     const specifiers = declarator.children
       .filter((child) => child.type === 'virtual_specifier')
       .map((child) => child.text);
-    if (qualifiers.has('volatile')) this.unsupported(node.row, 'volatile');
-    if (this.hasSpecifier(node, 'constexpr') && !this.context.fn) this.unsupported(node.row, 'constexpr の関数');
-    if (hasAuto(ret)) this.unsupported(node.row, '戻り値の型の auto');
     if (ret.kind === 'array') this.error(node.row, '関数は配列を返せません。');
     const params = this.parameters(fieldOf(declarator, 'parameters') as Syntax);
-    const displayName = owner ? `${owner.name}::${name}` : name;
+    const displayName = owner
+      ? `${owner.name}::${name}`
+      : this.namespace
+        ? `${this.namespace.qualifiedName}::${name}`
+        : name;
     if ((specifiers.length > 0 || qualifiers.has('const')) && !owner) {
       this.error(
         node.row,
@@ -608,11 +1657,21 @@ export class Compiler extends StatementCompiler {
       params,
       ret,
       owner,
+      namespace: owner ? undefined : this.namespace,
+      templateScopes: this.templateScopes.length > 0 ? [...this.templateScopes] : undefined,
+      isExplicit: this.isExplicitSpecified(node),
+      isConversion: declarator.type === 'abstract_function_declarator' && name.startsWith('operator '),
       isStatic: false,
       isVirtual: false,
       isInline: this.hasSpecifier(node, 'inline'),
       isConst: qualifiers.has('const'),
-      isNoexcept: declarator.children.some((child) => child.type === 'noexcept'),
+      isVariadic: (fieldOf(declarator, 'parameters')?.children ?? []).some(
+        (param) => param.type === 'variadic_parameter'
+      ),
+      isNoexcept: this.exceptionSpecification(declarator),
+      isConstexpr: this.hasSpecifier(node, 'constexpr') || this.hasSpecifier(node, 'consteval'),
+      isConsteval: this.hasSpecifier(node, 'consteval'),
+      refQualifier: declarator.children.find((child) => child.type === 'ref_qualifier')?.text as '&' | '&&' | undefined,
       isPure: false,
       isConstructor: false,
       isDestructor: false,
@@ -625,15 +1684,91 @@ export class Compiler extends StatementCompiler {
     };
   }
 
-  private parameters(list: Syntax): ParamInfo[] {
+  private parameterPackNames(params: readonly Syntax[]): string[] {
+    return params.flatMap((param) => {
+      const packDeclarator = param.type === 'variadic_parameter_declaration' ? fieldOf(param, 'declarator') : undefined;
+      const inner = packDeclarator && withoutEllipsis(packDeclarator);
+      const name = inner && this.applyDeclarator(INT, inner).name;
+      return name ? [name] : [];
+    });
+  }
+
+  protected declareParameterNames(list: Syntax, declare: (name: string, entity: Entity) => void): void {
+    // A parameter pack with no elements is still a pack.
+    const packs = new Map<string, Entity[]>(this.parameterPackNames(list.children).map((name) => [name, []]));
+    for (const param of this.parameters(list)) {
+      if (!param.name) continue;
+      const local = { name: param.name, slot: -1, type: param.type, isParameter: true };
+      const entity: Entity = { kind: 'local', local, isReference: param.type.kind === 'reference' };
+      if (param.pack) packs.get(param.pack)?.push(entity);
+      else declare(param.name, entity);
+    }
+    for (const [name, items] of packs) declare(name, { kind: 'pack', items });
+  }
+
+  protected parameterTypes(list: Syntax): Type[] {
+    return this.parameters(list).map((param) => param.type);
+  }
+
+  /**
+   * Whether a function declarator's exception specification says it throws nothing: `noexcept`, `noexcept(true)`,
+   * or `throw()` (C++20 [except.spec]).
+   */
+  exceptionSpecification(declarator: Syntax): boolean {
+    const throwSpecifier = declarator.children.find((child) => child.type === 'throw_specifier');
+    if (throwSpecifier) {
+      if (throwSpecifier.children.length > 0)
+        this.error(throwSpecifier.row, 'C++17 からは throw(型) の例外の指定は使えません。noexcept を使ってください。');
+      return true;
+    }
+    const specifier = declarator.children.find((child) => child.type === 'noexcept');
+    if (!specifier) return false;
+    const condition = specifier.children[0];
+    if (!condition) return true;
+    const value = this.constantValueOf(
+      this.withParameterNames(fieldOf(declarator, 'parameters'), () => this.compileExpression(condition))
+    );
+    if (value === undefined) this.error(condition.row, 'noexcept(...) の条件は定数式でなければなりません。');
+    return Number(value) !== 0;
+  }
+
+  private alignmentOf(node: Syntax): number {
+    const operand = node.children[0];
+    if (operand.type === 'type_descriptor') return alignOf(this.typeDescriptor(operand));
+    const value = this.constantValueOf(this.compileExpression(operand));
+    const alignment = Number(value);
+    if (value === undefined || alignment <= 0 || (alignment & (alignment - 1)) !== 0)
+      return this.error(node.row, 'alignas には 2 のべき乗の定数を書いてください。');
+    return alignment;
+  }
+
+  private isExplicitSpecified(node: Syntax): boolean {
+    const specifier = node.children.find((child) => child.type === 'explicit_function_specifier');
+    if (!specifier) return false;
+    const condition = specifier.children[0];
+    if (!condition) return true;
+    const value = this.constantValueOf(this.compileExpression(condition));
+    if (value === undefined) this.error(condition.row, 'explicit(...) の条件は定数式でなければなりません。');
+    return Number(value) !== 0;
+  }
+
+  parameters(list: Syntax): ParamInfo[] {
     const params: ParamInfo[] = [];
     const declarations = list.children;
     for (const param of declarations) {
-      if (param.type === 'variadic_parameter') return this.unsupported(param.row, '可変長引数（...）');
+      // A C variadic parameter (`...`), which `isVariadic` marks on the function.
+      if (param.type === 'variadic_parameter') continue;
+      if (param.type === 'variadic_parameter_declaration') {
+        params.push(...this.packParameters(param));
+        continue;
+      }
       const base = this.specifiedType(param, true);
       const declarator = fieldOf(param, 'declarator');
-      const declared = declarator ? this.applyDeclarator(base, declarator) : { name: undefined, type: base };
-      let type = declared.type;
+      const declared: Pick<Declared, 'name' | 'type' | 'function'> = declarator
+        ? this.applyDeclarator(base, declarator)
+        : { name: undefined, type: base };
+      // A parameter declared as a function (`int g(int)`) has the function's type, which decays below.
+      let type = declared.function ? this.functionType(declared.type, declared.function) : declared.type;
       if (type.kind === 'void') {
         if (!declarator && !isConstType(type) && declarations.length === 1) return [];
         this.error(param.row, '引数の型に void は書けません。');
@@ -641,6 +1776,7 @@ export class Compiler extends StatementCompiler {
       if (hasAuto(type)) this.unsupported(param.row, '引数の型の auto（省略形の関数テンプレート）');
       // An array parameter is a pointer (C++20 [dcl.fct]).
       if (type.kind === 'array') type = { kind: 'pointer', to: type.of };
+      if (type.kind === 'function') type = { kind: 'pointer', to: type };
       const defaultValue =
         param.type === 'optional_parameter_declaration' ? fieldOf(param, 'default_value') : undefined;
       params.push({
@@ -651,6 +1787,28 @@ export class Compiler extends StatementCompiler {
       });
     }
     return params;
+  }
+
+  private packParameters(param: Syntax): ParamInfo[] {
+    const written = fieldOf(param, 'declarator');
+    // `const Ts&... xs` declares `xs` with the declarator around the `...`.
+    const inner = written && withoutEllipsis(written);
+    const declarator = written;
+    const pattern: Syntax = {
+      ...param,
+      type: 'parameter_declaration',
+      all: param.all.filter((child) => child !== declarator),
+    };
+    const elements = packElements(this, pattern, param.row);
+    const name = inner ? this.applyDeclarator(INT, inner).name : undefined;
+    return elements.map((element, index) =>
+      withPackElement(this, element, (declaration) => {
+        let type = this.specifiedType(declaration, true);
+        if (inner) type = this.applyDeclarator(type, inner).type;
+        if (type.kind === 'array') type = { kind: 'pointer', to: type.of };
+        return { name: name && `\0${name}#${index}`, type, row: param.row, pack: name };
+      })
+    );
   }
 
   /** Marks a function atomic when an `// atomic` annotation is on its header, from its start through its body's `{`. */
@@ -666,9 +1824,18 @@ export class Compiler extends StatementCompiler {
   }
 
   /** Completes a class once its members are declared: virtual functions, special members, and object operations. */
-  private completeClass(cls: ClassInfo, isFinalClass: boolean): void {
+  completeClass(cls: ClassInfo, isFinalClass: boolean): void {
     cls.isFinal = isFinalClass;
     if (cls.base) for (const [key, fn] of cls.base.virtuals) cls.virtuals.set(key, fn);
+    // A function a base overrides in a more derived class than another base's is the final overrider.
+    for (const { cls: base } of cls.secondaryBases) {
+      for (const [key, fn] of base.virtuals) {
+        const existing = cls.virtuals.get(key);
+        const isMoreDerived =
+          fn.owner && existing?.owner && fn.owner !== existing.owner && fn.owner.isDerivedFrom(existing.owner);
+        if (!existing || key === '~' || isMoreDerived) cls.virtuals.set(key, fn);
+      }
+    }
     for (const overloads of cls.methods.values()) {
       for (const fn of overloads) this.completeVirtual(cls, fn, virtualKey(fn));
     }
@@ -676,15 +1843,29 @@ export class Compiler extends StatementCompiler {
     cls.hasUserDestructor = cls.destructor !== undefined;
     if (!cls.destructor && baseDestructor?.isVirtual) cls.destructor = this.implicitDestructor(cls);
     if (cls.destructor) this.completeVirtual(cls, cls.destructor, '~');
-    const copies = this.writtenCopyConstructors(cls);
+    // A copy constructor declared `= default` copies as the implicit one does, beside any move constructor written.
+    const copies = cls.hasDefaultedCopyConstructor ? [] : this.writtenCopyConstructors(cls);
     if (copies.length === 0) this.completeImplicitCopy(cls);
-    cls.isAssignmentDeleted =
-      cls.base?.isAssignmentDeleted === true || cls.ownFields.some((field) => !allowsMemberAssignment(field.type));
+    const userAssignment = this.writtenCopyAssignment(cls);
+    cls.isAssignmentDeleted = userAssignment
+      ? userAssignment.isDeleted === true
+      : cls.base?.isAssignmentDeleted === true || cls.ownFields.some((field) => !allowsMemberAssignment(field.type));
+    this.deleteCopiesForDeclaredMoves(cls);
+    cls.movesByAssignment = this.movesByAssignment(cls);
     cls.isComplete = true;
-    if (cls.constructors.length === 0) {
+    for (const constructor of cls.constructors) {
+      if (constructor.isDefaulted) this.defineDefaulted(cls, constructor);
+    }
+    if (cls.constructors.length === 0 && cls.declaresConstructor) cls.isDefaultConstructorDeleted = true;
+    else if (cls.constructors.length === 0) {
       cls.isDefaultConstructorDeleted =
         (cls.base !== undefined && !this.isDefaultInitializable(classType(cls.base), cls, true)) ||
-        cls.ownFields.some((field) => !field.initializer && !this.isDefaultInitializable(field.type, cls));
+        cls.ownFields.some(
+          (field) => !field.initializer && !this.isDefaultInitializable(field.type, cls, field.isBase)
+        ) ||
+        (cls.isUnion &&
+          cls.ownFields.every((field) => !field.initializer) &&
+          cls.ownFields.some((field) => !isTrivialUnionMember(field.type)));
       if (!cls.isDefaultConstructorDeleted) {
         this.implicitDefaults.set(cls, this.bindImplicitDefault(cls));
       }
@@ -699,15 +1880,21 @@ export class Compiler extends StatementCompiler {
       cls.ownFields.every((field) => this.hasConstCopyParameter(field.type));
     cls.isNoncopyable =
       (base !== undefined && !this.isCopyInitializable(base, cls, true)) ||
-      cls.ownFields.some((field) => !this.isCopyInitializable(field.type, cls));
+      cls.ownFields.some(
+        (field) =>
+          !this.isCopyInitializable(field.type, cls, field.isBase) || (cls.isUnion && !isTrivialUnionMember(field.type))
+      );
   }
 
   private isCopyInitializable(type: Type, owner: ClassInfo, isBase = false): boolean {
     if (type.kind === 'array') return type.length === 0 || this.isCopyInitializable(type.of, owner);
     if (type.kind !== 'class') return true;
     const { cls } = type;
-    if (cls.isNoncopyable) return false;
+    if (cls.isNoncopyable || cls.isCopyDeletedByMove) return false;
     const object = isBase ? owner : cls;
+    // A copy constructor declared `= default` copies as the implicit one, which the class's isNoncopyable answers.
+    if (cls.hasDefaultedCopyConstructor)
+      return !cls.destructor || isMemberAccessible(cls.destructor.access, cls, cls, owner, object);
     if (cls.destructor && !isMemberAccessible(cls.destructor.access, cls, cls, owner, object)) return false;
     const sourceIsConst = owner.implicitCopyFromConst || isConstType(type);
     if (this.writtenCopyConstructors(cls).length === 0) return !sourceIsConst || cls.implicitCopyFromConst;
@@ -747,6 +1934,22 @@ export class Compiler extends StatementCompiler {
     }
   }
 
+  private defineDefaulted(cls: ClassInfo, fn: FunctionInfo): void {
+    if (fn.isDestructor) {
+      fn.compiled = { slotCount: 0, locals: [], body: () => {} };
+      return;
+    }
+    const isDeleted =
+      (cls.base !== undefined && !this.isDefaultInitializable(classType(cls.base), cls, true)) ||
+      cls.ownFields.some((field) => !field.initializer && !this.isDefaultInitializable(field.type, cls, field.isBase));
+    if (isDeleted) {
+      fn.isDeleted = true;
+      return;
+    }
+    const implicit = this.implicitDefaultConstructor(cls);
+    fn.compiled = implicit?.compiled ?? { slotCount: 0, locals: [], body: () => {} };
+  }
+
   private bindImplicitDefault(cls: ClassInfo): () => FunctionInfo | undefined {
     try {
       return this.bindDependencies(() => this.implicitDefaultConstructor(cls));
@@ -759,9 +1962,14 @@ export class Compiler extends StatementCompiler {
   }
 
   private completeVirtual(cls: ClassInfo, fn: FunctionInfo, key: string): void {
-    const overridden = cls.base?.virtuals.get(key);
-    if (overridden) {
-      this.checkOverrider(fn, overridden);
+    const overridden = new Set(
+      [cls.base, ...cls.secondaryBases.map((secondary) => secondary.cls)].flatMap((base) => {
+        const virtual = base?.virtuals.get(key);
+        return virtual ? [virtual] : [];
+      })
+    );
+    if (overridden.size > 0) {
+      for (const virtual of overridden) this.checkOverrider(fn, virtual);
       fn.isVirtual = true;
     } else if (fn.isOverride) {
       this.error(fn.row, `override を付けた ${fn.name} は、親クラスの仮想関数を上書きしていません。`);
@@ -848,25 +2056,49 @@ export class Compiler extends StatementCompiler {
   // code-gauge-allow functionCognitiveComplexity -- A constructor initializes its base, then each member, from three possible sources.
   private memberInitialization(cls: ClassInfo, fn: FunctionInfo, list: Syntax | undefined): Exec | undefined {
     const initializers = new Map<string, Syntax>();
+    let initializedVariant: string | undefined;
+    const virtualInitializers = new Map<ClassInfo, Syntax>();
+    const virtualBases = cls.virtualBases;
     let baseInitializer: Syntax | undefined;
     let delegate: Syntax | undefined;
-    for (const initializer of list?.children ?? []) {
-      if (initializer.type !== 'field_initializer') continue;
-      const nameNode = initializer.children[0];
-      const { text: name } = nameNode;
+    for (const initializer of this.fieldInitializers(list)) {
+      const { text: name } = initializer.children[0];
+      const names = (candidate: ClassInfo): boolean => this.namesClass(initializer.children[0], candidate);
       if (name === cls.name) {
         delegate = initializer;
         continue;
       }
-      if (cls.base && this.namesClass(nameNode, cls.base)) {
+      // A virtual base, direct or not, takes the initializer of the constructor of the complete object's class.
+      const virtualBase = virtualBases.find(names);
+      if (virtualBase) {
+        virtualInitializers.set(virtualBase, initializer);
+        continue;
+      }
+      if (cls.base && names(cls.base)) {
         if (baseInitializer) this.error(initializer.row, `親クラス ${name} の初期化が重複しています。`);
         baseInitializer = initializer;
         continue;
+      }
+      const secondary = cls.secondaryBases.find((candidate) => names(candidate.cls));
+      if (secondary) {
+        if (initializers.has(secondary.field.name))
+          this.error(initializer.row, `親クラス ${name} の初期化が重複しています。`);
+        initializers.set(secondary.field.name, initializer);
+        continue;
+      }
+      if (cls.anonymousFields.some((field) => field.name === name)) {
+        this.unsupported(initializer.row, 'コンストラクタの初期化子で、無名の共用体や構造体のメンバを初期化すること');
       }
       if (!cls.ownFields.some((field) => field.name === name)) {
         this.error(initializer.row, `${name} は ${cls.name} のメンバでも親クラスでもありません。`);
       }
       if (initializers.has(name)) this.error(initializer.row, `メンバ ${name} の初期化が重複しています。`);
+      if (cls.isUnion && initializedVariant !== undefined && initializedVariant !== name)
+        this.error(
+          initializer.row,
+          `共用体のメンバ ${initializedVariant} と ${name} を両方とも初期化することはできません。`
+        );
+      if (cls.isUnion) initializedVariant ??= name;
       initializers.set(name, initializer);
     }
     if (delegate) {
@@ -877,23 +2109,111 @@ export class Compiler extends StatementCompiler {
     }
     const parts: Exec[] = [];
     const base = cls.base;
-    if (base) parts.push(this.baseInitialization(cls, base, baseInitializer));
-    else if (baseInitializer) this.error(baseInitializer.row, `${cls.name} には親クラスがありません。`);
+    const virtualPart = this.virtualBaseInitialization(cls, virtualInitializers);
+    if (base) {
+      const baseInitialization = this.baseInitialization(base, baseInitializer, baseInitializer?.row ?? cls.row);
+      parts.push(
+        virtualPart
+          ? (frame) => {
+              virtualPart(frame);
+              return baseInitialization(frame);
+            }
+          : baseInitialization
+      );
+    } else if (baseInitializer) this.error(baseInitializer.row, `${cls.name} には親クラスがありません。`);
+    else if (virtualPart) parts.push(virtualPart);
     parts.push((frame) => {
       (frame.self?.read() as CObject).cls = cls;
       return;
     });
-    let hasWork = base !== undefined;
+    let hasWork = base !== undefined || virtualPart !== undefined;
     for (const field of cls.ownFields) {
       const explicit = initializers.get(field.name);
-      const part = this.fieldInitialization(field, explicit);
+      // A union makes a member with a constructor only when told to, since its other members share the room, and a
+      // member a mem-initializer names replaces the one a default member initializer would make.
+      const isLeftOut = initializedVariant !== undefined || (!field.initializer && !isTrivialUnionMember(field.type));
+      if (cls.isUnion && !explicit && isLeftOut) continue;
+      const secondary = cls.secondaryBases.find((candidate) => candidate.field === field);
+      if (secondary?.isVirtual) continue;
+      const part = secondary
+        ? this.secondaryBaseInitialization(secondary, explicit)
+        : this.fieldInitialization(field, explicit);
       if (part) {
         parts.push(part);
         hasWork = true;
       }
     }
     if (!hasWork && !list && fn.params.length === 0) return undefined;
+    if (cls.isUnion) {
+      // The members of a union that hold objects are made alike, but only an initialized member is in use.
+      const active = cls.ownFields.find((field) =>
+        initializedVariant === undefined ? field.initializer : field.name === initializedVariant
+      )?.index;
+      parts.push((frame) => {
+        (frame.self?.read() as CObject).activeMember = active;
+        return;
+      });
+    }
     return initializeInOrder(parts, base !== undefined, this.undoConstruction(cls));
+  }
+
+  private fieldInitializers(list: Syntax | undefined): Syntax[] {
+    return (list?.children ?? []).flatMap((initializer) => {
+      if (initializer.type !== 'field_initializer') return [];
+      if (hasToken(initializer, '...'))
+        return this.unsupported(initializer.row, 'コンストラクタの初期化子でのパック展開（Ts(x)...）');
+      return [initializer];
+    });
+  }
+
+  /**
+   * Initializes the virtual bases of a class's complete object, before its other bases, from the initializers of the
+   * constructor of the complete object's class; a constructor for a subobject leaves them (C++20 [class.base.init]).
+   */
+  private virtualBaseInitialization(cls: ClassInfo, initializers: ReadonlyMap<ClassInfo, Syntax>): Exec | undefined {
+    const bases = cls.virtualBases;
+    if (bases.length === 0) return undefined;
+    const parts = bases.map((base) =>
+      this.secondaryBaseInitialization(
+        { cls: base, access: 'public', field: cls.virtualBaseField(base) as FieldInfo, isVirtual: true },
+        initializers.get(base)
+      )
+    );
+    return (frame) => {
+      const object = frame.self?.read() as CObject;
+      if (object.completeClass !== cls || object.secondaryOwner) return;
+      for (const part of parts) part(frame);
+      return;
+    };
+  }
+
+  /**
+   * Initializes the subobject of a base after the first, or of a virtual base, in the member that holds it, as a base
+   * is initialized: an abstract base and a protected constructor are allowed, and the subobject initializes no virtual
+   * base of its own.
+   */
+  private secondaryBaseInitialization(secondary: SecondaryBase, initializer: Syntax | undefined): Exec {
+    const { cls: base, field } = secondary;
+    const { index, type } = field;
+    const row = initializer?.row ?? field.row;
+    const subobjectOf = (frame: Frame): Ptr => ((frame.self?.read() as CObject).values[index] as CObject).receiver();
+    const initialize = this.baseInitialization(base, initializer, row, subobjectOf);
+    const exec: Exec = (frame) => {
+      const object = frame.self?.read() as CObject;
+      object.basesInProgress++;
+      try {
+        initializeAt(frame, type, object.location(index), object.values[index], (target) => {
+          const subobject = newObject(frame, base, object.zeroInitialized, asObject(target));
+          initialize(frame);
+          subobject.needsConstruction = false;
+          return subobject;
+        });
+      } finally {
+        object.basesInProgress--;
+      }
+      return;
+    };
+    return this.withStep(row, exec, true);
   }
 
   /**
@@ -901,21 +2221,31 @@ export class Compiler extends StatementCompiler {
    * constructor before the object is complete (C++20 [except.ctor]).
    */
   private undoConstruction(cls: ClassInfo): (frame: Frame, isBaseComplete: boolean, target?: CObject) => void {
-    const destroyers = cls.ownFields.map((field) => ({ field, destroy: this.destroyerOf(field.type) }));
+    const toDestroyer = (field: FieldInfo): { field: FieldInfo; destroy: ReturnType<Compiler['destroyerOf']> } => ({
+      field,
+      destroy: this.destroyerOf(field.type),
+    });
+    const members = (cls.isUnion ? [] : ownNonVirtualFields(cls)).map(toDestroyer);
+    // The complete object's virtual bases, made before every other base, are destroyed last.
+    const virtualBases = cls.virtualBases.map((base) => toDestroyer(cls.virtualBaseField(base) as FieldInfo));
     const base = cls.base;
-    return (frame, isBaseComplete, target) => {
-      const object = target ?? (frame.self?.read() as CObject);
+    const destroyAll = (frame: Frame, object: CObject, destroyers: typeof members): void => {
       for (let index = destroyers.length - 1; index >= 0; index--) {
         const { field, destroy } = destroyers[index];
         const member = object.values[field.index];
         if (member !== UNINIT) destroy?.(frame, member);
         endLifetime(member);
       }
+    };
+    return (frame, isBaseComplete, target) => {
+      const object = target ?? (frame.self?.read() as CObject);
+      destroyAll(frame, object, members);
       const baseDestroy = base?.operations?.destroy;
       if (baseDestroy && base && isBaseComplete) {
         object.cls = base;
         baseDestroy(frame, object);
       }
+      if (object.completeClass === cls && !object.secondaryOwner) destroyAll(frame, object, virtualBases);
     };
   }
 
@@ -923,6 +2253,16 @@ export class Compiler extends StatementCompiler {
   private namesClass(node: Syntax, cls: ClassInfo): boolean {
     let entity: Entity | undefined;
     try {
+      if (node.type === 'template_type' || node.type === 'template_function' || node.type === 'template_method') {
+        // `: Base<int>(...)` names the base with its template arguments.
+        const name = fieldOf(node, 'name') as Syntax;
+        const type = this.resolveTypeSpecifier({
+          ...node,
+          type: 'template_type',
+          all: node.all.map((child) => (child === name ? { ...name, type: 'type_identifier' } : child)),
+        });
+        return type.kind === 'class' && type.cls === cls;
+      }
       entity = node.type === 'qualified_identifier' ? this.lookupQualified(node) : this.findName(node.text);
     } catch {
       return false;
@@ -956,15 +2296,19 @@ export class Compiler extends StatementCompiler {
 
   private initializerArguments(initializer: Syntax): Expr[] {
     const argumentsNode = initializer.children[1];
-    return (argumentsNode?.children ?? []).map((arg) => this.argument(arg));
+    return expandPacks(this, argumentsNode?.children ?? []).map((arg) => this.argument(arg));
   }
 
-  private baseInitialization(cls: ClassInfo, base: ClassInfo, initializer: Syntax | undefined): Exec {
-    const row = initializer?.row ?? cls.row;
+  private baseInitialization(
+    base: ClassInfo,
+    initializer: Syntax | undefined,
+    row: number,
+    receiver: (frame: Frame) => Ptr = (frame) => frame.self as Ptr
+  ): Exec {
     this.requireVirtualDefinitions(base, row);
     const braces = initializer?.children[1];
     if (braces?.type === 'initializer_list' && this.isAggregate(base)) {
-      return this.initializeBaseInPlace(base, this.listInitializer(classType(base), braces, row));
+      return this.initializeBaseInPlace(base, this.listInitializer(classType(base), braces, row), receiver);
     }
     const args = initializer ? this.initializerArguments(initializer) : [];
     if (base.constructors.length === 0) {
@@ -975,12 +2319,13 @@ export class Compiler extends StatementCompiler {
             ? this.copyObject(source, base)
             : this.parenthesizedAggregate(base, args, row);
         if (!object) return this.error(row, `${base.name} には引数をとるコンストラクタがありません。`);
-        return this.initializeBaseInPlace(base, this.objectInitializer(object));
+        return this.initializeBaseInPlace(base, this.objectInitializer(object), receiver);
       }
       if (base.isDefaultConstructorDeleted) this.error(row, deletedDefaultMessage(base));
       const implicit = this.implicitDefaults.get(base)?.();
       return (frame) => {
-        const object = frame.self?.read() as CObject;
+        const self = receiver(frame);
+        const object = self.read() as CObject;
         object.cls = base;
         const zeroInitialized = object.zeroInitialized;
         if (initializer && !zeroInitialized) {
@@ -988,30 +2333,52 @@ export class Compiler extends StatementCompiler {
           object.zeroInitialized = true;
         }
         try {
-          if (implicit) invoke(frame, implicit, [], frame.self, row);
+          if (implicit) invoke(frame, implicit, [], self, row);
         } finally {
           object.zeroInitialized = zeroInitialized;
         }
         return;
       };
     }
+    // `: Base(other)` copies the base of an object of a derived class with the implicit copy constructor.
+    const [source] = args;
+    if (
+      args.length === 1 &&
+      source.type.kind === 'class' &&
+      source.type.cls.isDerivedFrom(base) &&
+      base.constructors.every((ctor) => ctor.native !== undefined || !isCopyConstructor(ctor, base))
+    )
+      return this.initializeBaseInPlace(base, this.objectInitializer(this.copyObject(source, base)), receiver);
     const resolved = this.resolveConstructor(base, args, row, initializer?.children[1]?.type === 'initializer_list');
     this.checkDefined(resolved.fn, row);
     if (!resolved.fn.native && resolved.fn.access === 'private')
       this.error(row, `${base.name} のコンストラクタは private です。`);
     const runs = this.callArguments(resolved.fn, this.convertArguments(resolved, args), row);
+    // `: Base()` value-initializes, which zero-initializes a base whose default constructor is defaulted.
+    const zeroes = initializer !== undefined && args.length === 0 && resolved.fn.isDefaulted === true;
     return this.fullExpression<undefined>((frame) =>
       holdAll<undefined>(frame, runs, (values) => {
-        (frame.self?.read() as CObject).cls = base;
-        invoke(frame, resolved.fn, values, frame.self, row, true);
+        const self = receiver(frame);
+        const object = self.read() as CObject;
+        object.cls = base;
+        const zeroInitialized = object.zeroInitialized;
+        if (zeroes && !zeroInitialized) {
+          zeroMembers(frame.runtime, base, object);
+          object.zeroInitialized = true;
+        }
+        try {
+          invoke(frame, resolved.fn, values, self, row, true);
+        } finally {
+          object.zeroInitialized = zeroInitialized;
+        }
         return;
       })
     );
   }
 
-  private initializeBaseInPlace(base: ClassInfo, initialize: Initializer): Exec {
+  private initializeBaseInPlace(base: ClassInfo, initialize: Initializer, receiver: (frame: Frame) => Ptr): Exec {
     return this.fullExpression<undefined>((frame) => {
-      const target = frame.self?.read() as CObject;
+      const target = receiver(frame).read() as CObject;
       target.cls = base;
       installBaseValue(base, target, initialize(frame, target) as CObject);
       return;
@@ -1099,7 +2466,7 @@ export class Compiler extends StatementCompiler {
     direct = false
   ): Eval<Value | Ptr> {
     const target = this.referenceMemberTarget(type, expr, row, direct);
-    if (!target.isLvalue || target.isXvalue || target.temporaryBinding || !isReferenceRelated(target.type, type.to))
+    if (!target.isLvalue || target.temporaryBinding || !isReferenceRelated(target.type, type.to))
       throw new TemporaryConstructorReferenceError([
         { row, message: 'コンストラクタで参照メンバを一時的な値に束縛できません。' },
       ]);
@@ -1110,7 +2477,51 @@ export class Compiler extends StatementCompiler {
     return type.kind === 'class' || (type.kind === 'array' && this.isClassType(type.of));
   }
 
-  /** How objects of a class are copied, assigned, and destroyed. */
+  /**
+   * Marks deleted the implicit copy constructor and copy assignment of a class that declares a move constructor or move
+   * assignment and no copy operation of that kind (C++20 [class.copy.ctor]p6, [class.copy.assign]p2).
+   */
+  private deleteCopiesForDeclaredMoves(cls: ClassInfo): void {
+    const constructors = this.writtenCopyConstructors(cls);
+    const assignments = this.assignmentOperators(cls);
+    const declaresMove =
+      cls.hasDefaultedMoveConstructor ||
+      cls.hasDefaultedMoveAssignment ||
+      constructors.some(takesRvalue) ||
+      assignments.some(takesRvalue);
+    if (!declaresMove) return;
+    // A copy declared `= delete` is no usable copy either, so the class's moves stay what copies it.
+    const usable = (fn: FunctionInfo): boolean => !takesRvalue(fn) && !fn.isDeleted;
+    cls.isCopyDeletedByMove = !cls.hasDefaultedCopyConstructor && !constructors.some(usable);
+    cls.isCopyAssignmentDeletedByMove = !cls.hasDefaultedCopyAssignment && !assignments.some(usable);
+  }
+
+  private writtenCopyAssignment(cls: ClassInfo): FunctionInfo | undefined {
+    if (cls.hasDefaultedCopyAssignment) return undefined;
+    return this.assignmentOperators(cls).find((fn) => !takesRvalue(fn));
+  }
+
+  private assignmentOperators(cls: ClassInfo): FunctionInfo[] {
+    return (cls.methods.get('operator=') ?? []).filter(
+      (fn) => fn.params.length === 1 && isCopyParameter(fn.params[0].type, cls)
+    );
+  }
+
+  private movesByAssignment(cls: ClassInfo): boolean {
+    const memberwise = (): boolean =>
+      (!cls.base || cls.base.movesByAssignment) &&
+      cls.ownFields.every((field) => allowsMemberMoveAssignment(field.type));
+    // A defaulted move assignment is deleted when a member cannot be move-assigned (C++20 [class.copy.assign]p7).
+    if (cls.hasDefaultedMoveAssignment) return memberwise();
+    const written = this.assignmentOperators(cls);
+    const move = written.find(takesRvalue);
+    if (move) return !move.isDeleted;
+    const copy = written.find((fn) => !takesRvalue(fn));
+    if (copy) return !copy.isDeleted;
+    if (cls.isCopyAssignmentDeletedByMove) return false;
+    return memberwise();
+  }
+
   private classOperations(cls: ClassInfo, hasUserCopy: boolean): ClassInfo['operations'] {
     const base = cls.base;
     const ownFields = cls.ownFields;
@@ -1141,6 +2552,7 @@ export class Compiler extends StatementCompiler {
             this.copyMember(frame, field.type, member, destination, cls.implicitCopyFromConst)
           );
         }
+        target.activeMember = source.activeMember;
       } catch (error) {
         if (error instanceof CppException) undo(frame, isBaseComplete, target);
         throw error;
@@ -1148,7 +2560,18 @@ export class Compiler extends StatementCompiler {
         frame.pending.length = mark;
       }
     };
+    const userAssignment = this.writtenCopyAssignment(cls);
     const assignInto = (frame: Frame, target: CObject, source: CObject): void => {
+      if (userAssignment) {
+        if (userAssignment.isDeleted)
+          throw new CppRuntimeError('custom', `${cls.name} のオブジェクトには代入できません（= delete）。`);
+        const parameter = userAssignment.params[0].type;
+        const argument = parameter.kind === 'reference' ? source.receiver(cls) : this.copyArgument(frame, cls, source);
+        withTemporaries(frame, () =>
+          invoke(frame, userAssignment, [argument], target.receiver(cls), userAssignment.row)
+        );
+        return;
+      }
       if (base) base.operations?.assign(frame, target, source);
       for (const field of ownFields) {
         target.values[field.index] = assignValue(
@@ -1158,6 +2581,7 @@ export class Compiler extends StatementCompiler {
           source.values[field.index]
         );
       }
+      target.activeMember = source.activeMember;
     };
     const destroy = this.destructionOf(cls);
     return {
@@ -1173,6 +2597,10 @@ export class Compiler extends StatementCompiler {
       },
       destroy,
     };
+  }
+
+  private copyArgument(frame: Frame, cls: ClassInfo, source: CObject): Value {
+    return cls.operations?.copy(frame, source) ?? source;
   }
 
   private copyMember(
@@ -1200,25 +2628,54 @@ export class Compiler extends StatementCompiler {
 
   /** Destroys an object of a class: its destructor's body, then its members, the last first, then its base. */
   private destructionOf(cls: ClassInfo): ((frame: Frame, value: Value) => void) | undefined {
-    const members = cls.ownFields
+    // A union leaves destroying its member in use to the code that knows which one it is.
+    const members = (cls.isUnion ? [] : ownNonVirtualFields(cls))
       .map((field) => ({ index: field.index, destroy: this.destroyerOf(field.type) }))
+      .toReversed();
+    // The complete object's virtual bases are destroyed last, after every other base (C++20 [class.dtor]).
+    const virtualBases = cls.virtualBases
+      .map((base) => ({
+        index: (cls.virtualBaseField(base) as FieldInfo).index,
+        destroy: this.destroyerOf(classType(base)),
+      }))
       .toReversed();
     const baseDestroy = cls.base?.operations?.destroy;
     const destructor = cls.destructor;
-    const mayOwnReferenceTemporaries = cls.ownFields.some((field) => field.type.kind === 'reference');
-    if (!destructor && !members.some((member) => member.destroy) && !baseDestroy && !mayOwnReferenceTemporaries)
+    // A `std::initializer_list` owns the array a braced list made for it (C++20 [dcl.init.list]p6).
+    const mayOwnReferenceTemporaries =
+      cls.ownFields.some((field) => field.type.kind === 'reference') ||
+      (this.isInitializerList(cls) && this.destroyerOf(unqualified(cls.templateArgs?.[0] as Type)) !== undefined);
+    if (
+      !destructor &&
+      !members.some((member) => member.destroy) &&
+      !virtualBases.some((member) => member.destroy) &&
+      !baseDestroy &&
+      !mayOwnReferenceTemporaries
+    )
       return undefined;
     return (frame, value) => {
       const object = value as CObject;
       if (object.liveness !== Liveness.Alive || object.needsConstruction) return;
       object.cls = cls;
       if (destructor?.compiled) invoke(frame, destructor, [], object.receiver(), undefined as unknown as number);
-      for (const { index, destroy } of members) {
-        const member = object.values[index];
-        if (member !== UNINIT) destroy?.(frame, member);
-        endLifetime(member);
+      object.basesInProgress++;
+      try {
+        for (const { index, destroy } of members) {
+          const member = object.values[index];
+          if (member !== UNINIT) destroy?.(frame, member);
+          endLifetime(member);
+        }
+        if (baseDestroy) baseDestroy(frame, object);
+        if (object.completeClass === cls && !object.secondaryOwner) {
+          for (const { index, destroy } of virtualBases) {
+            const member = object.values[index];
+            if (member !== UNINIT) destroy?.(frame, member);
+            endLifetime(member);
+          }
+        }
+      } finally {
+        object.basesInProgress--;
       }
-      if (baseDestroy) baseDestroy(frame, object);
       object.destroyReferenceTemporaries(frame);
     };
   }
@@ -1226,8 +2683,12 @@ export class Compiler extends StatementCompiler {
   // Functions -------------------------------------------------------------------------------------------------------
 
   private functionDefinition(node: Syntax): void {
-    // A function returning a pointer or a reference wraps its function declarator (`int& f()`).
     const written = fieldOf(node, 'declarator') as Syntax;
+    if (written.type === 'qualified_identifier' && fieldOf(written, 'name')?.type === 'operator_cast') {
+      this.outOfClassDefinition(node, written);
+      return;
+    }
+    // A function returning a pointer or a reference wraps its function declarator (`int& f()`).
     const declarator = innermostFunctionDeclarator(written);
     if (!declarator) return this.error(node.row, '関数の定義には (...) で引数を書いてください。');
     const inner = fieldOf(declarator, 'declarator') as Syntax;
@@ -1237,7 +2698,18 @@ export class Compiler extends StatementCompiler {
     }
     if (!fieldOf(node, 'type')) return this.error(node.row, '関数の戻り値の型を書いてください。');
     const declared = this.applyDeclarator(this.specifiedType(node, true), written);
-    const fn = this.declareFunction(node, declared, true);
+    const clause = specialDefinition(node);
+    if (clause === 'default')
+      this.error(
+        node.row,
+        `${declared.name ?? ''} には = default を付けられません（特別なメンバ関数ではありません）。`
+      );
+    const fn = this.declareFunction(node, declared, clause === undefined);
+    if (clause === 'delete') {
+      fn.isDeleted = true;
+      fn.isDefined = true;
+      return;
+    }
     this.compileFunction(fn, node);
   }
 
@@ -1246,8 +2718,6 @@ export class Compiler extends StatementCompiler {
       this.error(node.row, 'virtual はメンバ関数にしか付けられません。');
     const name = declared.name as string;
     if (name === 'main') this.checkMainSpecifiers(node);
-    else if (!isDefinition && this.hasSpecifier(node, 'static'))
-      this.unsupported(node.row, 'static の関数（内部結合）');
     const fn = this.functionInfo(name, declared.type, declared.function as Syntax, node, undefined);
     if (name === 'main') {
       if (!sameType(fn.ret, INT)) this.error(node.row, 'main 関数の戻り値の型は int にしてください。');
@@ -1257,7 +2727,7 @@ export class Compiler extends StatementCompiler {
     if (existing && existing.kind !== 'functions')
       return this.error(node.row, `${name} はすでに別のものとして宣言されています。`);
     const overloads = existing?.kind === 'functions' ? existing.functions : [];
-    let same = overloads.find((other) => sameDeclaredSignature(other, fn));
+    let same = overloads.find((other) => !other.templatePattern && sameDeclaredSignature(other, fn));
     if (same?.native) {
       if (!this.library.sameCFunction(fn, same))
         this.error(node.row, `関数 ${name} は、同じ型の引数を取る using 宣言と重複しています。`);
@@ -1310,9 +2780,37 @@ export class Compiler extends StatementCompiler {
     }
   }
 
-  private outOfClassDefinition(node: Syntax, qualified: Syntax): void {
-    const scopeNode = fieldOf(qualified, 'scope') as Syntax;
-    const scope = this.resolveScope(scopeNode);
+  private outOfClassDefinition(node: Syntax, qualified: Syntax, isExplicitSpecialization = false): void {
+    const { scope, innermost } = this.qualifiedDeclaratorScope(qualified);
+    if (scope.kind === 'namespace' && scope.ns) {
+      // `void geo::f() { ... }` defines a function its namespace declares.
+      const saved = this.namespace;
+      this.namespace = scope.ns;
+      try {
+        const declared = this.applyDeclarator(this.specifiedType(node, true), fieldOf(node, 'declarator') as Syntax);
+        const existing = scope.ns.scope.names.get(declared.name ?? '');
+        const probe = this.functionInfo(
+          declared.name ?? '',
+          declared.type,
+          declared.function as Syntax,
+          node,
+          undefined
+        );
+        // A qualified definition only defines a function its namespace declares with the same parameters.
+        if (
+          existing?.kind !== 'functions' ||
+          !existing.functions.some((fn) => !fn.templatePattern && sameDeclaredSignature(fn, probe))
+        )
+          return this.error(
+            node.row,
+            `${qualified.text} は、この引数で名前空間 ${scope.ns.qualifiedName} に宣言されていません。`
+          );
+        this.compileFunction(this.declareFunction(node, declared, true), node);
+      } finally {
+        this.namespace = saved;
+      }
+      return;
+    }
     if (scope.kind !== 'class') return this.unsupported(node.row, '名前空間のメンバの定義');
     const cls = scope.cls;
     if (cls.library) return this.error(node.row, `標準ライブラリのクラス ${cls.name} のメンバは定義できません。`);
@@ -1322,23 +2820,29 @@ export class Compiler extends StatementCompiler {
     this.memberClass = cls;
     try {
       const declarator = fieldOf(node, 'declarator') as Syntax;
-      const nameNode = fieldOf(qualified, 'name') as Syntax;
+      const nameNode = fieldOf(innermost, 'name') as Syntax;
       this.checkSpecialMemberReturnType(cls, nameNode.text, node);
-      const declared = this.applyDeclarator(ret, declarator);
+      const declared = this.applyDeclarator(ret, nameNode.type === 'operator_cast' ? nameNode : declarator);
       const probe = this.functionInfo(declared.name ?? '', declared.type, declared.function as Syntax, node, cls);
+      // The member a failing requires clause leaves out of this instance (memberFunction) has nothing to define.
+      const constraint = (declared.function as Syntax).children.find((child) => child.type === 'requires_clause');
+      if (constraint && !evaluateConstraint(this, constraint)) return;
       let candidates: FunctionInfo[];
       if (nameNode.type === 'destructor_name') candidates = cls.destructor ? [cls.destructor] : [];
       else if (nameNode.text === cls.name && !typeNode) candidates = cls.constructors;
-      else candidates = cls.methods.get(nameNode.text) ?? [];
-      const fn = candidates.find(
-        (candidate) => sameParameters(candidate, probe) && candidate.isConst === probe.isConst
-      );
+      else candidates = cls.methods.get(this.plainName(nameNode)) ?? [];
+      const fn = candidates.find((candidate) => sameSignature(candidate, probe));
       if (!fn)
         return this.error(
           node.row,
           `${cls.name} に ${qualified.text} という（この引数の）メンバ関数は宣言されていません。`
         );
-      if (fn.isDefined) return this.error(node.row, `${fn.displayName} はすでに定義されています。`);
+      if (this.explicitlySpecialized.has(fn) && !isExplicitSpecialization) return;
+      // An explicit specialization (`template <> void Box<int>::f()`) replaces its instance's member definition.
+      if (isExplicitSpecialization && !this.explicitlySpecialized.has(fn)) {
+        if (fn.compiled) return this.unsupported(node.row, `使った後の ${fn.displayName} の明示的特殊化`);
+        this.explicitlySpecialized.add(fn);
+      } else if (fn.isDefined) return this.error(node.row, `${fn.displayName} はすでに定義されています。`);
       this.checkExceptionSpecifier(fn, probe, node.row);
       if (typeNode && !sameType(fn.ret, probe.ret))
         return this.error(node.row, `${fn.displayName} の戻り値の型が宣言と違います。`);
@@ -1354,6 +2858,8 @@ export class Compiler extends StatementCompiler {
       fn.isDefined = true;
       fn.definition = node;
       fn.params = probe.params;
+      // The definition's template head may name the class template's parameters differently (`Box<U>::get`).
+      if (probe.templateScopes) fn.templateScopes = probe.templateScopes;
       if (probe.isInline) fn.isInline = true;
       this.claimAtomic(fn, node);
       if (cls === fn.owner && fn.isDestructor) {
@@ -1362,10 +2868,22 @@ export class Compiler extends StatementCompiler {
           destroy: this.destructionOf(cls),
         };
       }
-      this.compileFunction(fn, node);
+      if (specialDefinition(node) === 'default') this.defineDefaultedOutside(cls, fn, node.row);
+      else this.compileFunction(fn, node);
     } finally {
       this.memberClass = savedClass;
     }
+  }
+
+  /**
+   * Gives a special member function that `= default` defines outside its class the body the implicit one would have;
+   * unlike one defaulted in the class, it is user-provided, so the class keeps the flags its declaration set.
+   */
+  private defineDefaultedOutside(cls: ClassInfo, fn: FunctionInfo, row: number): void {
+    this.checkDefaultable(cls, fn, row);
+    if (isDefaultableComparison(fn)) this.defineDefaultedComparison(cls, fn);
+    else if (fn.isDestructor || (fn.isConstructor && fn.params.length === 0)) this.defineDefaulted(cls, fn);
+    else this.unsupported(row, 'クラスの外の = default で、コピーやムーブの演算を定義すること');
   }
 
   private checkExceptionSpecifier(previous: FunctionInfo, declared: FunctionInfo, row: number): void {
@@ -1383,8 +2901,17 @@ export class Compiler extends StatementCompiler {
     }
   }
 
+  /** Whether a class template's member function compiles when the program uses it (C++20 [temp.inst]). */
+  private defersBody(fn: FunctionInfo): boolean {
+    return !fn.isVirtual;
+  }
+
   /** Compiles a function's body, binding its parameters to the first slots of its frame. */
   private compileFunction(fn: FunctionInfo, node: Syntax): void {
+    if (this.defersBodies && this.defersBody(fn)) {
+      this.deferBody(fn, node);
+      return;
+    }
     if (fn.isInline && fn.name !== 'main') {
       this.inlineDependencies.set(
         fn,
@@ -1395,9 +2922,787 @@ export class Compiler extends StatementCompiler {
     this.compileFunctionBody(fn, node);
   }
 
+  /**
+   * Compiles a function's body where the program first uses it ({@link checkDefined}), with the names of where it was
+   * defined, so a library body never sees the program's `using namespace std;`.
+   */
+  private deferBody(fn: FunctionInfo, node: Syntax): void {
+    const defined = {
+      memberClass: this.memberClass,
+      namespace: this.namespace,
+      usesStd: this.usesStd,
+      usesStdLiterals: this.usesStdLiterals,
+    };
+    fn.lazyCompile = () => {
+      const saved = {
+        memberClass: this.memberClass,
+        namespace: this.namespace,
+        usesStd: this.usesStd,
+        usesStdLiterals: this.usesStdLiterals,
+      };
+      Object.assign(this, defined);
+      try {
+        this.compileFunctionBody(fn, node);
+      } finally {
+        Object.assign(this, saved);
+      }
+    };
+  }
+
+  // Templates -------------------------------------------------------------------------------------------------------
+
+  templateEntity(info: ClassTemplateInfo): Entity {
+    return {
+      kind: 'template',
+      template: {
+        name: info.name,
+        program: info,
+        instantiate: (args, row) => this.instantiateClassTemplate(info, args, row),
+      },
+    };
+  }
+
+  classTemplateNamed(name: Syntax): ClassTemplateInfo {
+    const entity =
+      name.type === 'qualified_identifier'
+        ? this.lookupQualified(name, true)
+        : this.lookupName(name.text, name.row, true);
+    if (entity.kind !== 'template' || !entity.template.program || entity.template.program.kind !== 'class')
+      return this.error(name.row, `${name.text} はクラステンプレートではありません。`);
+    return entity.template.program;
+  }
+
+  templateOfName(name: Syntax): object | string | undefined {
+    const found =
+      name.type === 'qualified_identifier' ? this.lookupQualified(name, true) : this.findName(name.text, true);
+    // A class template's name in its own scope names the class, and with arguments the template.
+    const entity = found && asTemplate(found);
+    if (entity?.kind !== 'template') return undefined;
+    return entity.template.program ?? entity.template.name;
+  }
+
+  instanceArguments(cls: ClassInfo, template: object | string | undefined): readonly Type[] | undefined {
+    if (template === undefined) return undefined;
+    if (typeof template === 'string') {
+      if (cls.library?.kind !== template) return undefined;
+      // `std::array<T, N>` deduces its extent too.
+      const extent = template === 'array' ? cls.library.aggregateArray?.type.length : undefined;
+      return extent === undefined ? cls.library.args : [...cls.library.args, valueArgument(SIZE_T, extent)];
+    }
+    return cls.templateOrigin === template ? cls.templateArgs : undefined;
+  }
+
+  classTemplateArgument(cls: ClassInfo): Type | undefined {
+    const entity = cls.templateEntity ?? (cls.library && this.library.std(cls.library.kind));
+    return entity?.kind === 'template' ? templateArgument(entity.template) : undefined;
+  }
+
+  inTemplate<T>(template: ProgramTemplate, bindings: TemplateBindings | undefined, run: () => T): T {
+    const saved = {
+      context: this.context,
+      memberClass: this.memberClass,
+      namespace: this.namespace,
+      templateScopes: this.templateScopes,
+      usesStd: this.usesStd,
+      usesStdLiterals: this.usesStdLiterals,
+    };
+    this.context = new FunctionContext(undefined, undefined, VOID);
+    this.memberClass = template.owner;
+    this.namespace = template.namespace;
+    this.templateScopes = bindings ? [...template.enclosing, bindings.scope] : [...template.enclosing];
+    // The library's C++ source, at negative rows, never sees the program's `using namespace std;`, and a program's
+    // template sees the directives where it is defined, even when the library's C++ instantiates it.
+    if ((template.node?.row ?? 0) < 0) {
+      this.usesStd = false;
+      this.usesStdLiterals = false;
+    } else if (template.stdNames) Object.assign(this, template.stdNames);
+    if (bindings && this.instantiationDepth >= MAX_INSTANTIATION_DEPTH)
+      return this.error(
+        template.node?.row ?? 0,
+        `テンプレート ${template.name} の実体化が深すぎます（再帰を終わらせる特殊化がありますか）。`
+      );
+    if (bindings) this.instantiationDepth++;
+    try {
+      return run();
+    } finally {
+      if (bindings) this.instantiationDepth--;
+      Object.assign(this, saved);
+    }
+  }
+
+  private instantiationDepth = 0;
+
+  declareFunctionTemplate(pattern: FunctionInfo): void {
+    const owner = pattern.owner;
+    if (owner) {
+      if (pattern.isConstructor) owner.constructors.push(pattern);
+      else owner.methods.set(pattern.name, [...(owner.methods.get(pattern.name) ?? []), pattern]);
+      return;
+    }
+    const existing = this.globalScope.names.get(pattern.name);
+    if (existing && existing.kind !== 'functions')
+      return this.error(pattern.row, `${pattern.name} はすでに別のものとして宣言されています。`);
+    if (existing) existing.functions.push(pattern);
+    else this.globalScope.names.set(pattern.name, { kind: 'functions', functions: [pattern] });
+  }
+
+  functionTemplates(name: string, owner: ClassInfo | undefined): FunctionInfo[] {
+    const functions = owner
+      ? name === owner.name
+        ? owner.constructors
+        : (owner.methods.get(name) ?? [])
+      : (() => {
+          const entity = this.globalScope.names.get(name);
+          return entity?.kind === 'functions' ? entity.functions : [];
+        })();
+    return functions.filter((fn) => fn.templatePattern);
+  }
+
+  /**
+   * The function template of a name that a declaration with these template parameters and this function
+   * declaration redeclares: the same number of template parameters and the same parameter types as written, whatever
+   * the template parameters are named.
+   */
+  functionTemplateIfAny(
+    name: string,
+    owner: ClassInfo | undefined,
+    parameters: readonly TemplateParameter[],
+    declaration?: Syntax,
+    overloadText?: string
+  ): FunctionTemplateInfo | undefined {
+    const patterns = this.functionTemplates(name, owner).map((fn) => fn.templatePattern as FunctionTemplateInfo);
+    const signature = declaration && parameterSignature(declaration, parameters);
+    return patterns.find(
+      (pattern) =>
+        pattern.parameters.length === parameters.length &&
+        (overloadText === undefined || pattern.overloadText === overloadText) &&
+        (signature === undefined ||
+          (pattern.node && parameterSignature(pattern.node, pattern.parameters) === signature))
+    );
+  }
+
+  functionTemplateNamed(name: string, owner: ClassInfo | undefined, row: number): FunctionTemplateInfo {
+    const [pattern] = this.functionTemplates(name, owner);
+    if (!pattern) return this.error(row, `${name} は関数テンプレートではありません。`);
+    return pattern.templatePattern as FunctionTemplateInfo;
+  }
+
+  declareTemplateFunction(info: FunctionTemplateInfo, bindings: TemplateBindings, node: Syntax): FunctionInfo {
+    return this.inTemplate(info, bindings, () => {
+      const written = fieldOf(node, 'declarator') as Syntax;
+      const declared = this.applyDeclarator(fieldOf(node, 'type') ? this.specifiedType(node, true) : VOID, written);
+      const fn = this.functionInfo(info.name, declared.type, declared.function as Syntax, node, info.owner);
+      fn.isStatic = info.isStatic;
+      fn.isConstructor = info.owner !== undefined && info.name === info.owner.name;
+      fn.access = info.access;
+      fn.isTemplate = true;
+      fn.isInline = true;
+      fn.templateOrder = templateOrder(info, node);
+      fn.params = withDeclaredDefaults(info, fn.params);
+      this.checkTrailingDefaults(fn.params);
+      this.bindDefaultArguments(fn);
+      if (node.type === 'function_definition') {
+        fn.isDefined = true;
+        fn.definition = node;
+        this.deferBody(fn, node);
+      }
+      return fn;
+    });
+  }
+
+  parameterTypesOf(declarations: readonly Syntax[]): Type[] {
+    const list: Syntax = {
+      ...(declarations[0] as Syntax),
+      type: 'parameter_list',
+      all: [...declarations],
+      children: [...declarations],
+    };
+    return declarations.length === 0 ? [] : this.parameterTypes(list);
+  }
+
+  declaredParameterTypes(node: Syntax): Type[] | undefined {
+    const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
+    const parameters = declarator && fieldOf(declarator, 'parameters');
+    return parameters ? this.parameterTypes(parameters) : undefined;
+  }
+
+  templateArgumentsOf(list: Syntax): Type[] {
+    return this.templateArguments(list);
+  }
+
+  valueTemplateArgument(
+    info: ProgramTemplate,
+    bindings: TemplateBindings,
+    parameter: TemplateParameter,
+    value: number | bigint,
+    written?: Type
+  ): Type {
+    // `template <auto V>` takes the argument's type.
+    if (fieldOf(parameter.valueDeclaration as Syntax, 'type')?.text === 'auto')
+      return written?.kind === 'int' ? written : { kind: 'int', name: 'int', templateValue: Number(value) };
+    const type = this.inTemplate(info, bindings, () =>
+      this.typeDescriptor({
+        ...(parameter.valueDeclaration as Syntax),
+        all: (parameter.valueDeclaration as Syntax).all.filter(
+          (child) => child.field !== 'declarator' && child.field !== 'default_value'
+        ),
+      })
+    );
+    if (type.kind !== 'int') return this.unsupported(info.node?.row ?? 0, `${typeName(type)} 型のテンプレート引数`);
+    const { isConst: _, ...plain } = type;
+    return {
+      ...plain,
+      templateValue: type.name === 'bool' ? Number(Number(value) !== 0) : convertTemplateValue(value, type),
+    };
+  }
+
+  defaultTemplateArgument(info: ProgramTemplate, bindings: TemplateBindings, parameter: TemplateParameter): Type {
+    const node = parameter.defaultValue as Syntax;
+    return this.inTemplate(info, bindings, () => {
+      if (parameter.kind === 'template') {
+        const argument = this.templateNameArgument(node);
+        return argument ?? this.error(node.row, `${node.text} はクラステンプレートではありません。`);
+      }
+      if (parameter.kind === 'type')
+        return this.typeDescriptor(
+          node.type === 'type_descriptor'
+            ? node
+            : {
+                ...node,
+                type: 'type_descriptor',
+                all: [{ ...node, field: 'type' }],
+                children: [{ ...node, field: 'type' }],
+              }
+        );
+      const [argument] = this.templateArguments({ ...node, all: [node], children: [node] });
+      return this.valueTemplateArgument(info, bindings, parameter, templateValue(argument) ?? 0, argument);
+    });
+  }
+
+  instantiateClassTemplate(info: ClassTemplateInfo, written: Type[], row: number): Type {
+    if (info.kind === 'variable') return this.error(row, `${info.name} は変数テンプレートなので、型ではありません。`);
+    const bindings = this.bindTemplateArguments(info, written, row);
+    if (adaptsNativeIterator(info, bindings.args))
+      return this.unsupported(row, `コンテナのイテレータを包む std::${info.name}`);
+    const key = argumentsKey(bindings.args);
+    const cached = info.instances.get(key);
+    if (cached) return cached;
+    if (!this.satisfies(info, bindings))
+      return this.error(row, `${info.name}${argumentsText(bindings.args)} は、テンプレートの制約を満たしません。`);
+    if (info.kind === 'alias') {
+      const node = info.node as Syntax;
+      const type = this.inTemplate(info, bindings, () => this.typeDescriptor(fieldOf(node, 'type') as Syntax));
+      info.instances.set(key, type);
+      return type;
+    }
+    // An instance named before the template's definition would have to be completed by that definition later.
+    if (info.kind === 'class' && !(info.node && fieldOf(info.node, 'body')) && info.specializations.length === 0)
+      return this.unsupported(row, `定義より前で使うクラステンプレート ${info.name}`);
+    return this.defineClassInstance(info, bindings, key, row);
+  }
+
+  protected override instantiateVariableTemplate(info: ClassTemplateInfo, written: Type[], row: number): Entity {
+    const bindings = this.bindTemplateArguments(info, written, row);
+    const key = argumentsKey(bindings.args);
+    const cached = info.variables.get(key);
+    if (cached) return cached;
+    if (!this.satisfies(info, bindings))
+      return this.error(row, `${info.name}${argumentsText(bindings.args)} は、テンプレートの制約を満たしません。`);
+    const chosen = this.chooseSpecialization(info, bindings.args, row);
+    const template: ProgramTemplate = chosen
+      ? { ...info, enclosing: chosen.spec.enclosing, namespace: chosen.spec.namespace }
+      : info;
+    const entity = this.inTemplate(template, chosen?.bindings ?? bindings, () => {
+      // Each instance is declared in a namespace of its own, so that instances of one template do not collide.
+      const name = `${info.name}${argumentsText(bindings.args)}`;
+      const instanceNamespace = new NamespaceInfo(name, info.namespace);
+      this.namespace = instanceNamespace;
+      // The instance's own name, which no identifier spells, leaves `fact<N - 1>` in its initializer to the template.
+      this.globalDeclaration(withDeclaredName(chosen?.spec.node ?? (info.node as Syntax), name));
+      return instanceNamespace.member(name) as Entity;
+    });
+    info.variables.set(key, entity);
+    return entity;
+  }
+
+  private bindTemplateArguments(info: ClassTemplateInfo, written: Type[], row: number): TemplateBindings {
+    const bindings = new TemplateBindings();
+    for (const [index, parameter] of info.parameters.entries()) {
+      if (parameter.isPack) {
+        bindings.bind(parameter, written.slice(index));
+        break;
+      }
+      let argument: Type | undefined = written[index];
+      if (!argument && parameter.defaultValue) argument = this.defaultTemplateArgument(info, bindings, parameter);
+      if (!argument) return this.error(row, `${info.name} のテンプレート引数が足りません。`);
+      const value = templateValue(argument);
+      if (argumentKind(argument) !== parameter.kind) {
+        // A class template's name in its own scope names the class, which a template parameter takes as the template.
+        if (parameter.kind === 'template' && argument.kind === 'class' && argument.cls.templateEntity)
+          return this.unsupported(row, `クラステンプレートの中での自分の名前 ${argument.cls.name} のテンプレート引数`);
+        return this.error(
+          row,
+          `${info.name} の ${index + 1} 番目のテンプレート引数には、${PARAMETER_KIND_NAMES[parameter.kind]}を書いてください。`
+        );
+      }
+      if (parameter.kind === 'value')
+        argument = this.valueTemplateArgument(info, bindings, parameter, value as number | bigint, argument);
+      bindings.bind(parameter, argument);
+    }
+    if (!info.parameters.some((parameter) => parameter.isPack) && written.length > info.parameters.length)
+      return this.error(row, `${info.name} のテンプレート引数が多すぎます。`);
+    return bindings;
+  }
+
+  private defineClassInstance(info: ClassTemplateInfo, bindings: TemplateBindings, key: string, row: number): Type {
+    const chosen = this.chooseSpecialization(info, bindings.args, row);
+    const node = chosen?.spec.node ?? info.node;
+    const cls = new ClassInfo(info.name, node ? classKey(node) : 'class');
+    cls.row = node?.row ?? row;
+    cls.templateOrigin = info;
+    cls.templateArgs = bindings.args;
+    cls.templatePattern = chosen?.spec;
+    cls.templateEntity = this.templateEntity(info);
+    cls.namespace = info.namespace;
+    if (chosen && chosen.spec.namespace !== info.namespace) cls.declaredIn = chosen.spec.namespace;
+    cls.outer = info.owner;
+    const type = classType(cls);
+    info.instances.set(key, type);
+    const instanceBindings = chosen?.bindings ?? bindings;
+    const body = node && fieldOf(node, 'body');
+    if (!node || !body) return type;
+    const template: ProgramTemplate = chosen
+      ? { ...info, enclosing: chosen.spec.enclosing, namespace: chosen.spec.namespace }
+      : info;
+    this.inTemplate(template, instanceBindings, () => {
+      cls.templateScopes = [...this.templateScopes];
+      const savedDefers = this.defersBodies;
+      this.defersBodies = true;
+      try {
+        this.defineClass(cls, node, body);
+        for (const member of info.outOfClassMembers) this.defineTemplateMember(cls, member);
+      } finally {
+        this.defersBodies = savedDefers;
+      }
+    });
+    return type;
+  }
+
+  private chooseSpecialization(
+    info: ClassTemplateInfo,
+    args: readonly Type[],
+    row: number
+  ): { spec: ClassSpecialization; bindings: TemplateBindings } | undefined {
+    const key = argumentsKey(args);
+    const explicit = info.specializations.find((spec) => {
+      if (spec.parameters.length > 0) return false;
+      const declared = { ...info, enclosing: spec.enclosing, namespace: spec.namespace };
+      const list = fieldOf(fieldOf(spec.node, 'name') as Syntax, 'arguments') as Syntax;
+      return argumentsKey(this.inTemplate(declared, undefined, () => this.templateArguments(list))) === key;
+    });
+    if (explicit) return { spec: explicit, bindings: new TemplateBindings() };
+    let best:
+      | { spec: ClassSpecialization; bindings: TemplateBindings; score: number; pattern: string; constrained: boolean }
+      | undefined;
+    for (const spec of info.specializations) {
+      if (spec.parameters.length === 0) continue;
+      const matched = this.matchSpecialization(info, spec, args);
+      if (!matched) continue;
+      const { template, bindings, list } = matched;
+      const constrained = spec.constraints.length > 0 || spec.parameters.some((parameter) => parameter.constraint);
+      if (constrained && !this.satisfies(template, bindings)) continue;
+      const candidate = {
+        spec,
+        bindings,
+        score: specificity(list),
+        pattern: positionalText(list.text, spec.parameters),
+        constrained,
+      };
+      if (!best) {
+        best = candidate;
+        continue;
+      }
+      const order = this.compareSpecializations(info, spec, best.spec) ?? candidate.score - best.score;
+      if (order === 0) best = this.constrainedOfTied(info, args, row, best, candidate);
+      else if (order > 0) best = candidate;
+    }
+    return best;
+  }
+
+  /**
+   * The constrained one of two equally specialized partial specializations of the same arguments, which is the more
+   * specialized one (C++20 [temp.func.order]).
+   */
+  private constrainedOfTied<T extends { pattern: string; constrained: boolean }>(
+    info: ClassTemplateInfo,
+    args: readonly Type[],
+    row: number,
+    first: T,
+    second: T
+  ): T {
+    if (first.pattern === second.pattern && first.constrained !== second.constrained)
+      return first.constrained ? first : second;
+    if (first.constrained || second.constrained)
+      return this.unsupported(row, `制約の包含関係による ${info.name} の部分特殊化の選択`);
+    return this.error(
+      row,
+      `${info.name}${argumentsText(args)} に合う部分特殊化が複数あり、どれを使うのか決まりません。`
+    );
+  }
+
+  /**
+   * Which of two partial specializations is more specialized (C++20 [temp.class.order]): positive for the first, negative
+   * for the second, and 0 when neither is, or undefined when a value or a pack parameter leaves it to `specificity`.
+   */
+  private compareSpecializations(
+    info: ClassTemplateInfo,
+    first: ClassSpecialization,
+    second: ClassSpecialization
+  ): number | undefined {
+    const firstArgs = this.uniqueSpecializationArguments(info, first);
+    const secondArgs = this.uniqueSpecializationArguments(info, second);
+    if (!firstArgs || !secondArgs) return undefined;
+    const isFirstAsSpecialized = this.matchSpecialization(info, second, firstArgs) !== undefined;
+    const isSecondAsSpecialized = this.matchSpecialization(info, first, secondArgs) !== undefined;
+    return Number(isFirstAsSpecialized) - Number(isSecondAsSpecialized);
+  }
+
+  private uniqueSpecializationArguments(info: ClassTemplateInfo, spec: ClassSpecialization): Type[] | undefined {
+    if (spec.parameters.some((parameter) => parameter.kind !== 'type' || parameter.isPack)) return undefined;
+    const bindings = new TemplateBindings();
+    for (const parameter of spec.parameters)
+      bindings.bind(parameter, classType(new ClassInfo(parameter.name ?? '', 'class')));
+    const template = { ...info, parameters: spec.parameters, enclosing: spec.enclosing, namespace: spec.namespace };
+    const list = fieldOf(fieldOf(spec.node, 'name') as Syntax, 'arguments') as Syntax;
+    try {
+      return this.inTemplate(template, bindings, () => this.templateArguments(list));
+    } catch (error) {
+      // An argument the unique types cannot form (`Box<typename T::type>`) leaves the choice to `specificity`.
+      if (!(error instanceof CompileError)) throw error;
+      return undefined;
+    }
+  }
+
+  private matchSpecialization(
+    info: ClassTemplateInfo,
+    spec: ClassSpecialization,
+    args: readonly Type[]
+  ): { template: ProgramTemplate; bindings: TemplateBindings; list: Syntax } | undefined {
+    const key = argumentsKey(args);
+    const declared = { ...info, enclosing: spec.enclosing, namespace: spec.namespace };
+    const list = fieldOf(fieldOf(spec.node, 'name') as Syntax, 'arguments') as Syntax;
+    const deduction = new Deduction(this, spec.parameters);
+    // A pack expansion last (`template <class H, class... R> struct S<H, R...>`) takes the arguments left over.
+    const last = list.children.at(-1);
+    const packPattern = last?.type === 'parameter_pack_expansion' ? fieldOf(last, 'pattern') : undefined;
+    const packName = packPattern?.type === 'type_descriptor' ? fieldOf(packPattern, 'type')?.text : packPattern?.text;
+    const pack = spec.parameters.find((parameter) => parameter.isPack && parameter.name === packName);
+    const fixed = pack ? list.children.slice(0, -1) : list.children;
+    if (pack ? args.length < fixed.length : args.length !== fixed.length) return undefined;
+    if (pack) deduction.bindPack(pack.name as string, args.slice(fixed.length));
+    // The names in the specialization's arguments are those its declaration sees.
+    const matches = this.inTemplate(declared, undefined, () =>
+      fixed.every((argument, index) => {
+        const actual = args[index];
+        if (!actual) return false;
+        const value = templateValue(actual);
+        if (argument.type === 'type_descriptor') {
+          const named = fieldOf(argument, 'type') as Syntax;
+          const parameter = spec.parameters.find((candidate) => candidate.name === named.text);
+          if (parameter?.kind === 'value' && !fieldOf(argument, 'declarator'))
+            return value !== undefined && deduction.bindValue(named.text, value);
+          return (
+            value === undefined &&
+            deduction.matchSpecializationArgument(deduction.pattern(argument, fieldOf(argument, 'declarator')), actual)
+          );
+        }
+        if (value === undefined) return false;
+        if (argument.type === 'identifier' && spec.parameters.some((parameter) => parameter.name === argument.text))
+          return deduction.bindValue(argument.text, value);
+        // A specialization for a value (`template <class T> struct S<true, T>`) matches that value.
+        const fixed = this.inTemplate(declared, undefined, () =>
+          templateValue(this.templateArguments({ ...list, children: [argument], all: [argument] })[0])
+        );
+        return fixed !== undefined && BigInt(fixed) === BigInt(value);
+      })
+    );
+    if (!matches) return undefined;
+    const bindings = new TemplateBindings();
+    for (const parameter of spec.parameters) {
+      const name = parameter.name ?? '';
+      if (parameter.isPack) bindings.bind(parameter, deduction.packs.get(name) ?? []);
+      else if (parameter.kind === 'value' && deduction.values.has(name))
+        bindings.bind(
+          parameter,
+          this.valueTemplateArgument(declared, bindings, parameter, deduction.values.get(name) as number | bigint)
+        );
+      else if (deduction.types.has(name)) bindings.bind(parameter, deduction.types.get(name) as Type);
+      else return undefined;
+    }
+    const template = {
+      ...info,
+      parameters: spec.parameters,
+      enclosing: spec.enclosing,
+      constraints: spec.constraints,
+    };
+    // Deduction skips the arguments it cannot deduce from (`std::string`, `std::void_t<typename T::type>`), so the
+    // specialization matches only when its arguments, substituted, are the instance's (C++20 [temp.spec.partial.match]).
+    if (!this.substitutesTo(template, bindings, list, key)) return undefined;
+    return { template, bindings, list };
+  }
+
+  private substitutesTo(template: ProgramTemplate, bindings: TemplateBindings, list: Syntax, key: string): boolean {
+    try {
+      return argumentsKey(this.inTemplate(template, bindings, () => this.templateArguments(list))) === key;
+    } catch (error) {
+      if (!isSubstitutionFailure(error)) throw error;
+      return false;
+    }
+  }
+
+  defineTemplateMember(cls: ClassInfo, member: ClassTemplateInfo['outOfClassMembers'][number]): void {
+    if (member.instanceKey !== undefined && member.instanceKey !== argumentsKey(cls.templateArgs ?? [])) return;
+    const scope = fieldOf(member.qualified, 'scope') as Syntax;
+    const list = fieldOf(scope, 'arguments') as Syntax;
+    const classParameters = member.parameters.slice(0, member.parameters.length - member.memberParameters.length);
+    if (!definesMemberOf(cls.templatePattern as ClassSpecialization | undefined, member, list, classParameters)) return;
+    const deduction = new Deduction(this, classParameters);
+    const args = cls.templateArgs ?? [];
+    for (const [index, argument] of list.children.entries()) {
+      const actual = args[index];
+      const value = actual && templateValue(actual);
+      const named = argument.type === 'type_descriptor' ? fieldOf(argument, 'type') : argument;
+      if (value !== undefined && named) deduction.bindValue(named.text, value);
+      else if (actual && argument.type === 'type_descriptor')
+        deduction.match(deduction.pattern(argument, fieldOf(argument, 'declarator')), actual);
+    }
+    const bindings = new TemplateBindings();
+    for (const parameter of classParameters) {
+      const name = parameter.name ?? '';
+      const value = deduction.values.get(name);
+      bindings.bind(
+        parameter,
+        value === undefined
+          ? (deduction.types.get(name) as Type)
+          : this.valueTemplateArgument(
+              {
+                name: cls.name,
+                parameters: classParameters,
+                node: member.node,
+                namespace: cls.namespace,
+                owner: undefined,
+                enclosing: [],
+              },
+              bindings,
+              parameter,
+              value
+            )
+      );
+    }
+    const template: ProgramTemplate = {
+      name: cls.name,
+      parameters: classParameters,
+      node: member.node,
+      namespace: cls.namespace,
+      owner: undefined,
+      enclosing: (cls.templateOrigin as ClassTemplateInfo).enclosing,
+    };
+    if (member.memberParameters.length > 0) {
+      // A member template's definition, which its pattern in the instance uses.
+      const name = this.plainName(fieldOf(member.qualified, 'name') as Syntax);
+      const pattern = this.functionTemplateIfAny(name, cls, member.memberParameters);
+      if (!pattern) return;
+      // The definition's template heads may name the class's and the member's parameters differently from the
+      // declaration (`template <class V> template <class Y> Y Box<V>::as()`), and its body uses its own names.
+      pattern.node = member.node;
+      pattern.enclosing = [...template.enclosing, bindings.scope];
+      for (const [index, parameter] of pattern.parameters.entries())
+        parameter.name = member.memberParameters[index]?.name ?? parameter.name;
+      return;
+    }
+    const name = this.plainName(fieldOf(member.qualified, 'name') as Syntax);
+    for (const fn of cls.methods.get(name) ?? []) {
+      const row = fn.isDefined ? undefined : this.usedFunctions.get(fn);
+      if (row !== undefined)
+        this.unsupported(row, `定義より前で使うクラステンプレートのメンバ関数 ${cls.name}::${name}`);
+    }
+    this.inTemplate(template, bindings, () => {
+      const savedDefers = this.defersBodies;
+      this.defersBodies = true;
+      try {
+        if (member.node.type === 'function_definition')
+          this.outOfClassDefinition(member.node, member.qualified, member.instanceKey !== undefined);
+        else if (member.node.type === 'declaration') this.globalDeclaration(member.node);
+        else this.resolveTypeSpecifier(member.node);
+      } finally {
+        this.defersBodies = savedDefers;
+      }
+    });
+  }
+
+  private explicitInstantiation(node: Syntax): void {
+    const typeNode = fieldOf(node, 'type');
+    const declarator = fieldOf(node, 'declarator');
+    const written = declarator && functionDeclarator(declarator);
+    if (written) {
+      // `template int twice<int>(int);` names an instance of a function template, which its first use makes.
+      const name = fieldOf(written, 'declarator') as Syntax;
+      const plain = name.type === 'template_function' ? (fieldOf(name, 'name') as Syntax) : name;
+      this.functionTemplateNamed(this.plainName(plain), undefined, node.row);
+      return;
+    }
+    if (!typeNode) return this.error(node.row, '実体化するクラスか関数を書いてください。');
+    const nameNode = fieldOf(typeNode, 'name') ?? typeNode;
+    const type = this.resolveTypeSpecifier(nameNode, false, true);
+    if (type.kind !== 'class') return this.error(node.row, `${typeNode.text} はクラスではありません。`);
+    for (const methods of type.cls.methods.values()) {
+      for (const fn of methods) if (!fn.templatePattern && fn.isDefined) this.checkDefined(fn, node.row);
+    }
+  }
+
+  /**
+   * Whether a template's arguments satisfy its constraints: its parameters' type constraints and its `requires`
+   * clauses (C++20 [temp.constr.decl]).
+   */
+  satisfies(info: ProgramTemplate, bindings: TemplateBindings): boolean {
+    return this.inTemplate(info, bindings, () => {
+      for (const parameter of info.parameters) {
+        if (!parameter.constraint || !parameter.name) continue;
+        const entity = bindings.scope.names.get(parameter.name);
+        const types = entity?.kind === 'pack' ? entity.items : entity ? [entity] : [];
+        for (const item of types) {
+          if (item.kind === 'type' && !satisfiesTypeConstraint(this, parameter.constraint, item.type)) return false;
+        }
+      }
+      const constraints = info.constraints ?? [];
+      if (constraints.length === 0) return true;
+      // A function template's trailing requires-clause sees the function's parameters (`requires (sizeof(a) > 1)`).
+      const written = info.node && fieldOf(info.node, 'declarator');
+      const declarator = written && functionDeclarator(written);
+      return this.withParameterNames(declarator && fieldOf(declarator, 'parameters'), () =>
+        constraints.every((constraint) => evaluateConstraint(this, constraint))
+      );
+    });
+  }
+
+  protected conceptId(node: Syntax): Expr | undefined {
+    let named: Syntax | undefined = node;
+    while (named?.type === 'qualified_identifier') named = fieldOf(named, 'name');
+    if (named?.type !== 'template_function') return undefined;
+    const { nameNode, list } = splitConceptId(node);
+    const concept = conceptNamed(this, nameNode);
+    if (!concept) return undefined;
+    const args = this.templateArguments(list as Syntax);
+    return constantExpr(BOOL, satisfiesConcept(this, concept, args, node.row) ? 1 : 0, node.row);
+  }
+
+  inTemplateOf<T>(template: ProgramTemplate, bindings: TemplateBindings, run: () => T): T {
+    return this.inTemplate(template, bindings, run);
+  }
+
+  withParameterNames<T>(list: Syntax | undefined, run: () => T): T {
+    let result: T | undefined;
+    this.withNames((declare) => {
+      if (list) this.declareParameterNames(list, declare);
+      result = run();
+    });
+    return result as T;
+  }
+
+  declareConcept(parameters: TemplateParameter[], node: Syntax): void {
+    const name = (fieldOf(node, 'name') as Syntax).text;
+    const expression = node.children.find((child) => child.field !== 'name') as Syntax;
+    const info: ConceptInfo = {
+      kind: 'concept',
+      name,
+      parameters,
+      node: expression,
+      namespace: this.namespace,
+      owner: undefined,
+      enclosing: [...this.templateScopes],
+    };
+    this.declareHere(
+      name,
+      {
+        kind: 'template',
+        template: {
+          name,
+          program: info,
+          instantiate: (_args, row) => this.error(row, `コンセプト ${name} は型ではありません。`),
+        },
+      },
+      node.row
+    );
+  }
+
+  lambdaExpression(node: Syntax): Expr {
+    return compileLambda(this, node);
+  }
+
+  compileLambdaBody(fn: FunctionInfo, node: Syntax, captures: CaptureLookup): void {
+    this.lambdaCaptures.set(captures.closure, captures);
+    this.checkTrailingDefaults(fn.params);
+    this.bindDefaultArguments(fn);
+    this.compileFunctionBody(fn, node);
+  }
+
+  declareGenericLambda(
+    closure: ClassInfo,
+    node: Syntax,
+    parameters: TemplateParameter[],
+    captures: CaptureLookup,
+    constraint: Syntax | undefined
+  ): void {
+    this.lambdaCaptures.set(closure, captures);
+    const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
+    const list = declarator && fieldOf(declarator, 'parameters');
+    const { node: rewritten, parameters: all } = list ? inventParameters(node, list, parameters) : { node, parameters };
+    declareFunctionTemplate(this, all, [], rewritten, closure, 'public', constraint);
+  }
+
+  capturedThisObject(capture: { field: FieldInfo; byCopy: boolean }, row: number): Expr {
+    const closure = classType(capture.field.owner, this.context.isConstMember);
+    const self: Expr = { type: closure, isLvalue: true, isThis: true, row, run: (frame) => thisLocation(frame) };
+    const member = this.fieldAccess(self, capture.field, row);
+    return capture.byCopy ? member : this.dereference(this.rvalue(member), row);
+  }
+
+  referenceInitializer(type: Extract<Type, { kind: 'reference' }>, expr: Expr, row: number): Initializer {
+    return this.constructorReference(type, expr, row, true) as Initializer;
+  }
+
   private compileFunctionBody(fn: FunctionInfo, node: Syntax): void {
+    // A function's body sees the names of the namespace it is a member of and of its template's parameters, and
+    // the access of its own class, even when library code instantiates it (`std::function`'s constructor template).
+    const savedNamespace = this.namespace;
+    const savedTemplates = this.templateScopes;
+    const savedDefers = this.defersBodies;
+    const savedLibraryAccess = this.usingLibraryAccess;
+    this.namespace = fn.namespace ?? bodyNamespace(fn.owner);
+    this.templateScopes = fn.templateScopes ?? fn.owner?.templateScopes ?? [];
+    this.defersBodies = false;
+    this.usingLibraryAccess = false;
+    try {
+      this.compileFunctionBodyIn(fn, node);
+    } finally {
+      this.namespace = savedNamespace;
+      this.templateScopes = savedTemplates;
+      this.defersBodies = savedDefers;
+      this.usingLibraryAccess = savedLibraryAccess;
+    }
+  }
+
+  private compileFunctionBodyIn(fn: FunctionInfo, node: Syntax): void {
     const cls = fn.owner;
     const context = new FunctionContext(fn, cls, fn.isConstructor || fn.isDestructor ? VOID : fn.ret);
+    context.captures = fn.owner?.isLambda ? this.lambdaCaptures.get(fn.owner) : undefined;
+    // A member function of a local class sees the names of the blocks around the class.
+    for (let outer = cls; outer; outer = outer.outer) {
+      if (outer.localScopes) {
+        context.outerScopes.push(...outer.localScopes);
+        break;
+      }
+    }
     const saved = this.context;
     this.context = context;
     try {
@@ -1413,29 +3718,51 @@ export class Compiler extends StatementCompiler {
           );
         }
         const local = context.declareLocal(param.name ?? `\0param${param.row}`, type, true);
-        if (param.name) {
+        const entity: Entity = { kind: 'local', local, isReference: type.kind === 'reference' };
+        if (param.pack) {
+          // The elements of a function parameter pack make the pack its name denotes.
+          const pack = scope.names.get(param.pack);
+          if (pack?.kind === 'pack') pack.items.push(entity);
+          else scope.names.set(param.pack, { kind: 'pack', items: [entity] });
+        } else if (param.name) {
           if (scope.names.has(param.name)) this.error(param.row, `引数 ${param.name} の名前が重複しています。`);
-          scope.names.set(param.name, { kind: 'local', local, isReference: type.kind === 'reference' });
+          scope.names.set(param.name, entity);
         }
       }
-      // The grammar gives a constructor's function-try-block no `body` field.
-      if (node.children.some((child) => child.type === 'try_statement'))
-        return this.unsupported(node.row, '関数の try ブロック');
-      const body = fieldOf(node, 'body');
-      if (!body) {
-        if (node.children.some((child) => child.type === 'default_method_clause'))
-          this.unsupported(node.row, '= default');
-        return this.error(node.row, `${fn.displayName} の本体を書いてください。`);
+      // A function parameter pack with no elements is still a pack.
+      const declarator = fieldOf(node, 'declarator');
+      const written = declarator && functionDeclarator(declarator);
+      for (const name of this.parameterPackNames((written && fieldOf(written, 'parameters')?.children) ?? []))
+        if (!scope.names.has(name)) scope.names.set(name, { kind: 'pack', items: [] });
+      // A function-try-block (`A() try : x(f()) { } catch (...) { }`) catches what the member initializers and the
+      // body throw; the grammar gives a constructor's no `body` field.
+      const body = fieldOf(node, 'body') ?? node.children.find((child) => child.type === 'try_statement');
+      if (!body) return this.error(node.row, `${fn.displayName} の本体を書いてください。`);
+      const isTryBlock = body.type === 'try_statement';
+      if (!isTryBlock && isCoroutineCode(body)) {
+        fn.compiled = this.coroutineFunction(fn, body);
+        return;
       }
-      const initializerList = node.children.find((child) => child.type === 'field_initializer_list');
-      const memberInit = fn.isConstructor && cls ? this.memberInitialization(cls, fn, initializerList) : undefined;
+      const initializerList = (isTryBlock ? body : node).children.find(
+        (child) => child.type === 'field_initializer_list'
+      );
+      const initialization = fn.isConstructor && cls ? this.memberInitialization(cls, fn, initializerList) : undefined;
       if (!fn.isConstructor && initializerList) {
         this.error(node.row, 'メンバの初期化子の並び（: x(...)）は、コンストラクタにしか書けません。');
       }
-      const statements = this.compileStatements(body.children);
-      context.endBody();
+      const memberInit = isTryBlock ? undefined : initialization;
       const undo = fn.isConstructor && cls ? this.constructorBodyFailure(cls, initializerList) : undefined;
-      fn.compiled = this.functionBody(fn, context, memberInit, statements, undo);
+      const statements = isTryBlock
+        ? this.functionTryBlock(body, initialization, fn, undo)
+        : this.compileStatements(body.children);
+      this.endBody('内側のブロックやループ、if・switch の中のラベルへ、その外から goto で移ること');
+      // A function whose `auto` return type no `return` statement decided returns nothing.
+      if (hasAuto(context.returnType)) {
+        context.returnType = VOID;
+        fn.ret = VOID;
+      }
+      // A function-try-block undoes the construction itself, before its handler runs.
+      fn.compiled = this.functionBody(fn, context, memberInit, statements, isTryBlock ? undefined : undo);
     } finally {
       this.context = saved;
     }
@@ -1492,21 +3819,30 @@ export class Compiler extends StatementCompiler {
   // Global variables ------------------------------------------------------------------------------------------------
 
   private globalDeclaration(node: Syntax): void {
+    if (declareDeductionGuide(this, [], node)) return;
     const typeNode = fieldOf(node, 'type');
     const declarators = fieldsOf(node, 'declarator');
     if (declarators.length === 0) {
-      if (typeNode?.type === 'class_specifier' || typeNode?.type === 'struct_specifier') {
-        this.classSpecifierType(typeNode);
+      if (
+        typeNode?.type === 'class_specifier' ||
+        typeNode?.type === 'struct_specifier' ||
+        typeNode?.type === 'union_specifier' ||
+        typeNode?.type === 'enum_specifier'
+      ) {
+        this.rejectAnonymousUnion(typeNode);
+        this.resolveTypeSpecifier(typeNode);
         return;
       }
       return this.error(node.row, '宣言する名前を書いてください。');
     }
     // The specified type defines the class of `struct P { ... } origin;`.
-    const base = this.specifiedType(node, true);
+    const base = this.declarationType(node);
     let firstDeduced: AutoDeduction | undefined;
     for (const written of declarators) {
+      this.rejectStaticStructuredBinding(written, node);
       const declarator = this.variableOrFunctionDeclarator(base, written);
       const declared = this.applyDeclarator(base, declarator);
+      this.rejectFunctionTypedName(declared, declarator.row);
       if (declared.function && declarator.type !== 'init_declarator') {
         if (declared.nameNode?.type === 'qualified_identifier')
           this.error(declarator.row, `${declared.nameNode.text} の宣言はクラスの中に書いてください。`);
@@ -1518,7 +3854,9 @@ export class Compiler extends StatementCompiler {
         continue;
       }
       const name = declared.name as string;
-      const type = this.globalVariable(declarator, name, declared.type, this.isConstexpr(node));
+      const type = this.withSharedClosures(() =>
+        this.globalVariable(declarator, name, declared.type, this.isConstexpr(node), this.hasSpecifier(node, 'extern'))
+      );
       firstDeduced = this.checkAutoDeduction(
         firstDeduced,
         hasAuto(declared.type) ? { name, type: deducedType(declared.type, type) } : undefined,
@@ -1528,9 +3866,9 @@ export class Compiler extends StatementCompiler {
   }
 
   private staticMemberDefinition(nameNode: Syntax, type: Type, declarator: Syntax): void {
-    const scope = this.resolveScope(fieldOf(nameNode, 'scope') as Syntax);
+    const { scope, innermost } = this.qualifiedDeclaratorScope(nameNode);
     if (scope.kind !== 'class') return this.unsupported(declarator.row, '名前空間のメンバの定義');
-    const name = (fieldOf(nameNode, 'name') as Syntax).text;
+    const name = (fieldOf(innermost, 'name') as Syntax).text;
     const info = scope.cls.staticFields.get(name);
     if (!info)
       return this.error(declarator.row, `${scope.cls.name} に static のメンバ変数 ${name} は宣言されていません。`);
@@ -1556,10 +3894,45 @@ export class Compiler extends StatementCompiler {
     }
   }
 
-  private globalVariable(declarator: Syntax, name: string, declaredType: Type, isConstexpr: boolean): Type {
-    if (this.globalScope.names.has(name)) return this.error(declarator.row, `${name} はすでに宣言されています。`);
+  private globalVariable(
+    declarator: Syntax,
+    name: string,
+    declaredType: Type,
+    isConstexpr: boolean,
+    isExtern = false
+  ): Type {
     const value = declarator.type === 'init_declarator' ? fieldOf(declarator, 'value') : undefined;
-    let type = declaredType;
+    const existing = this.globalScope.names.get(name);
+    // `extern int g;` declares a variable that a later declaration defines (C++20 [basic.def]).
+    if (existing?.kind === 'global' && this.externGlobals.has(existing.global)) {
+      if (!sameType(existing.global.type, declaredType))
+        return this.error(declarator.row, `変数 ${name} の型が、前の extern の宣言と違います。`);
+      if (isExtern && !value) return declaredType;
+      if (existing.global.isDefined) return this.error(declarator.row, `変数 ${name} はすでに定義されています。`);
+      existing.global.isDefined = true;
+      existing.constant = this.initializeGlobal(
+        existing.global,
+        declaredType,
+        value,
+        declarator.row,
+        !hasToken(declarator, '=')
+      );
+      return declaredType;
+    }
+    // `extern int g;` after the definition of `g` declares it again.
+    if (existing?.kind === 'global' && isExtern && !value) {
+      if (!sameType(existing.global.type, declaredType))
+        return this.error(declarator.row, `変数 ${name} の型が、前の宣言と違います。`);
+      return declaredType;
+    }
+    if (existing) return this.error(declarator.row, `${name} はすでに宣言されています。`);
+    if (isExtern && !value) {
+      const global = this.declareStaticStorage(this.namespacedName(name), declaredType, declarator.row, true);
+      this.externGlobals.add(global);
+      this.globalScope.names.set(name, { kind: 'global', global, isReference: false });
+      return declaredType;
+    }
+    let type = this.decltypeAutoType(declaredType, declarator, value, name);
     if (type.kind === 'reference') return this.globalReference(name, type, declarator, isConstexpr);
     if (hasAuto(type))
       type = this.deduceAuto(
@@ -1577,7 +3950,7 @@ export class Compiler extends StatementCompiler {
       return this.error(declarator.row, `配列 ${name} の大きさを書いてください。`);
     if (type.kind === 'void') return this.error(declarator.row, `void 型の変数 ${name} は作れません。`);
     const isConstant = isConstType(type) && isArithmetic(type);
-    const global = this.declareStaticStorage(name, type, declarator.row, !isConstant);
+    const global = this.declareStaticStorage(this.namespacedName(name), type, declarator.row, !isConstant);
     global.isDefined = true;
     global.isConstexpr = isConstexpr;
     global.isConstexprPointer = isConstexpr && type.kind === 'pointer';
@@ -1598,7 +3971,7 @@ export class Compiler extends StatementCompiler {
   ): Type {
     const { row } = declarator;
     const binding = this.bindReference(name, declared, declarator, this.globalScope.names);
-    const global = this.declareStaticStorage(name, binding.type, row, true);
+    const global = this.declareStaticStorage(this.namespacedName(name), binding.type, row, true);
     global.isDefined = true;
     this.globalScope.names.set(name, { kind: 'global', global, isReference: true });
     this.initializeFileReference(global, binding, row, isConstexpr);
@@ -1660,6 +4033,10 @@ export class Compiler extends StatementCompiler {
     };
   }
 
+  private namespacedName(name: string): string {
+    return this.namespace ? `${this.namespace.qualifiedName}::${name}` : name;
+  }
+
   declareStaticStorage(name: string, type: Type, row: number, isShown: boolean): GlobalInfo {
     const global: GlobalInfo = { name, type, index: this.globals.length, row, isDefined: false, isShown };
     this.globals.push(global);
@@ -1693,6 +4070,7 @@ export class Compiler extends StatementCompiler {
       global.foldedValue = this.initializerFoldedValue(type, init.run);
       if ((type.kind === 'class' || type.kind === 'array') && isConstType(type))
         global.hasConstantObjectValue = init.isConstant;
+      this.keepConstantGlobal(global, type, init.run);
       if (global.isConstexprPointer && init.isConstant) global.constantPointee = init.run.constantPointee;
       if (global.isConstexprPointer && !init.isConstant)
         this.error(row, 'constexpr の変数の初期値には定数式を書いてください。');
@@ -1740,7 +4118,7 @@ export class Compiler extends StatementCompiler {
       run = this.listInitializer(type, value, row, direct);
       isCreation = createsClass || isObjectCreation(value);
     } else if (value.type === 'argument_list') {
-      const args = value.children.map((arg) => this.argument(arg));
+      const args = expandPacks(this, value.children).map((arg) => this.argument(arg));
       if (type.kind === 'class') {
         run = this.objectInitializer(this.constructObject(type.cls, args, row, false));
         isCreation = createsClass;
@@ -1758,6 +4136,12 @@ export class Compiler extends StatementCompiler {
     return { run, isConstant: run.isConstant === true, isCreation, constant: this.initializerConstant(type, run) };
   }
 
+  private keepConstantGlobal(global: GlobalInfo, type: Type, init: Initializer): void {
+    if (!global.isConstexpr) return;
+    const box = this.constantObject(type, init);
+    if (box) this.constantGlobals[global.index] = box;
+  }
+
   staticInitializer(
     global: GlobalInfo,
     type: Type,
@@ -1771,6 +4155,7 @@ export class Compiler extends StatementCompiler {
     global.foldedValue = this.initializerFoldedValue(type, init.run);
     if ((type.kind === 'class' || type.kind === 'array') && isConstType(type))
       global.hasConstantObjectValue = init.isConstant;
+    this.keepConstantGlobal(global, type, init.run);
     const register = this.staticRegistration(type, row);
     const initialize = this.fullExpression<undefined>((frame) => {
       const box = frame.runtime.globals[index] as Box;
@@ -1809,6 +4194,28 @@ export class Compiler extends StatementCompiler {
     if (type.kind === 'array') {
       if (expr.literalBytes !== undefined && isCharacterArray(type))
         return initializerWithConstancy(this.charArrayFromLiteral(type, expr.literalBytes, row), true);
+      if (this.deducesArrays && sameType(unqualified(expr.type), unqualified(type), false))
+        return this.arrayCopy(type, expr, row);
+      // A wide or Unicode string literal initializes an array of its character type, padded with null characters.
+      const literalType = expr.type;
+      if (
+        expr.staticAddress &&
+        literalType.kind === 'array' &&
+        type.of.kind === 'int' &&
+        type.of.character !== undefined &&
+        sameType(unqualified(literalType.of), unqualified(type.of)) &&
+        (literalType.length ?? 0) <= (type.length ?? 0)
+      ) {
+        const source = expr.run;
+        const length = type.length ?? 0;
+        return (frame) => {
+          const units = ((source(frame) as Ptr).read() as ArrayStore).values;
+          return new ArrayStore(
+            Array.from({ length }, (_, index) => units[index] ?? 0),
+            type.of
+          );
+        };
+      }
       return this.error(row, `配列は ${typeName(expr.type)} 型の値では初期化できません。{...} を使ってください。`);
     }
     if (isList) this.checkNarrowing(expr, type, row);
@@ -1828,6 +4235,40 @@ export class Compiler extends StatementCompiler {
           foldedValue: converted.foldedValue,
           constantPointee: converted.constantPointee,
         });
+  }
+
+  arrayCopy(type: Extract<Type, { kind: 'array' }>, source: Expr, row: number): Initializer {
+    const sources: Ptr[] = [];
+    const element: Expr = {
+      type: source.type.kind === 'array' ? source.type.of : type.of,
+      isLvalue: true,
+      row,
+      run: () => sources.at(-1) as Ptr,
+    };
+    const copy =
+      type.of.kind === 'array'
+        ? this.arrayCopy(type.of, element, row)
+        : this.copyInitializer(type.of, element, row, false);
+    const destroy = this.destroyerOf(type.of);
+    const locate = this.rvalue(source).run;
+    return (frame, target) => {
+      const array = locate(frame) as Ptr;
+      return constructArray(
+        frame,
+        type.length ?? 0,
+        type.of,
+        (f, storage, index) => {
+          sources.push(array.offset(index));
+          try {
+            return copy(f, storage);
+          } finally {
+            sources.pop();
+          }
+        },
+        destroy,
+        target instanceof ArrayStore ? target : undefined
+      );
+    };
   }
 
   private objectInitializer(expr: Expr): Initializer {
@@ -1856,12 +4297,17 @@ export class Compiler extends StatementCompiler {
   /** Stops at a narrowing conversion in list-initialization (C++20 [dcl.init.list]). */
   private checkNarrowing(expr: Expr, type: Type, row: number): void {
     const value = this.rvalue(expr);
-    const from = value.type;
     const to = unqualified(type);
+    // The value a conversion function produces is narrowed as one of its return type, never a constant ([dcl.init.list]p7).
+    const user =
+      value.type.kind === 'class' && isArithmetic(to)
+        ? implicitConversion(this, value, to, true, true)?.user
+        : undefined;
+    const from = user ? unqualified(user.ret.kind === 'reference' ? user.ret.to : user.ret) : value.type;
     const narrowing =
       from.kind === 'pointer'
         ? to.kind === 'int' && to.name === 'bool'
-        : isArithmetic(from) && isArithmetic(to) && isNarrowing(from, to, value.constant);
+        : isArithmetic(from) && isArithmetic(to) && isNarrowing(from, to, user ? undefined : value.constant);
     if (narrowing) {
       throw new NarrowingConversionError([
         {
@@ -1909,6 +4355,7 @@ export class Compiler extends StatementCompiler {
       return this.error(row, `${cls.name} は抽象クラス（純粋仮想関数があるクラス）なので、オブジェクトを作れません。`);
     const libraryDefault = cls.library?.defaultInitializer;
     if (libraryDefault) {
+      this.probeConstruction(undefined, row);
       return {
         type: classType(cls),
         isLvalue: false,
@@ -1920,10 +4367,15 @@ export class Compiler extends StatementCompiler {
     if (cls.constructors.length > 0) {
       const resolved = this.resolve(`${cls.name} のコンストラクタ`, cls.constructors, [], undefined, row);
       this.checkListConstructor(resolved.fn, allowsExplicit, row);
-      return this.constructWith(cls, resolved, [], row);
+      const constructed = this.constructWith(cls, resolved, [], row);
+      // A default constructor that is not user-provided zero-initializes the object first (C++20 [dcl.init]p8).
+      if (!isValueInitialized || !resolved.fn.isDefaulted) return constructed;
+      const { run } = constructed;
+      return { ...constructed, run: (frame, _zero, destination, lifetime) => run(frame, true, destination, lifetime) };
     }
     this.requireVirtualDefinitions(cls, row);
     if (cls.isDefaultConstructorDeleted) return this.error(row, deletedDefaultMessage(cls));
+    this.probeConstruction(undefined, row);
     const implicit = this.implicitDefaults.get(cls)?.();
     return {
       type: classType(cls),
@@ -1942,7 +4394,7 @@ export class Compiler extends StatementCompiler {
   }
 
   listInitializer(type: Type, list: Syntax, row: number, direct = false): Initializer {
-    return this.initializeList(type, list.children, row, direct);
+    return this.initializeList(type, expandPacks(this, list.children), row, direct);
   }
 
   protected initializeList(type: Type, elements: readonly Syntax[], row: number, direct = false): Initializer {
@@ -1960,7 +4412,23 @@ export class Compiler extends StatementCompiler {
     if (elements[0].type === 'initializer_list')
       return this.error(row, `${typeName(type)} 型の値は、入れ子の {...} では初期化できません。`);
     const expr = this.compileExpression(elements[0]);
-    return this.copyInitializer(type, direct ? this.directInitializerArgument(type, expr) : expr, row, true);
+    if (direct) {
+      const enumValue = this.enumFromUnderlying(type, expr, row);
+      if (enumValue) return this.copyInitializer(type, enumValue, row, true);
+    }
+    if (!direct) return this.copyInitializer(type, expr, row, true);
+    if (expr.type.kind === 'class') this.checkNarrowing(expr, type, row);
+    return this.copyInitializer(type, this.directInitializerArgument(type, expr), row, true);
+  }
+
+  /** `E x{n}` and `E{n}` convert an integer to an enumeration with a fixed underlying type (C++20 [dcl.init.list]p3.8). */
+  private enumFromUnderlying(type: Type, expr: Expr, row: number): Expr | undefined {
+    const target = unqualified(type);
+    if (target.kind !== 'int' || !target.enumeration?.hasFixedType) return;
+    const value = this.rvalue(expr);
+    if (value.type.kind !== 'int' || value.type.enumeration?.isScoped) return;
+    this.checkNarrowing(value, target, row);
+    return convertArithmetic(value, target);
   }
 
   private initializeClassList(
@@ -1976,11 +4444,14 @@ export class Compiler extends StatementCompiler {
     if (!this.isUnevaluated) this.checkLibraryStorage(type.cls, row);
     const isAggregate = this.isAggregate(type.cls);
     const single =
-      elements.length === 1 && elements[0].type !== 'initializer_list'
+      elements.length === 1 && elements[0].type !== 'initializer_list' && elements[0].type !== 'initializer_pair'
         ? this.compileExpression(elements[0])
         : undefined;
     const copy = single?.type.kind === 'class' && single.type.cls.isDerivedFrom(type.cls) ? single : undefined;
     if (copy && (isAggregate || library?.aggregateArray)) return this.copyInitializer(type, copy, row, false);
+    // `std::string s{name}` takes an object of the program's class through its conversion function.
+    if (library && single?.type.kind === 'class' && !copy && convertsToClass(single.type.cls, type.cls))
+      return this.copyInitializer(type, this.constructObject(type.cls, [single], row, true), row, false);
     if (library?.aggregateArray) {
       const clauses: Clauses = { nodes: elements, next: 0, compiled: new Map() };
       const run = this.takeLibraryArrayClauses(library.aggregateArray, clauses, row)();
@@ -1988,20 +4459,139 @@ export class Compiler extends StatementCompiler {
         return this.error(row, `${type.cls.name} を初期化する {...} の値が多すぎます。`);
       return run;
     }
+    // A sole item that cannot be an element (`std::set<int, C> s{comparator}`) goes to the constructors instead.
+    const notElement =
+      single?.type.kind === 'class' &&
+      library?.listElementType !== undefined &&
+      !implicitConversion(this, single, library.listElementType);
     if (
       library?.listInitializer &&
+      !(notElement && !copy) &&
       (!copy || (library.listElementType && implicitConversion(this, copy, library.listElementType)))
     ) {
       const run = library.listInitializer(this, elements, row);
       if (run) return run;
     }
     if (copy && library) return this.copyInitializer(type, copy, row, false);
+    if (this.isInitializerList(type.cls)) return this.initializerListOf(type.cls, elements);
     if (isAggregate) return this.aggregateInitializer(type.cls, elements, row);
+    // List-initialization prefers a constructor that takes a `std::initializer_list` (C++20 [over.match.list]).
+    const listConstructors = type.cls.constructors.filter((fn) => this.takesInitializerList(fn));
+    if (
+      listConstructors.length > 0 &&
+      (elements.length > 0 || !type.cls.constructors.some((fn) => fn.params.length === 0))
+    ) {
+      const whole: Expr = {
+        type: VOID,
+        isLvalue: false,
+        row,
+        run: () => {},
+        braced: {
+          type: 'initializer_list',
+          text: '',
+          row,
+          endRow: row,
+          start: 0,
+          end: 0,
+          isNamed: true,
+          field: undefined,
+          all: elements,
+          children: elements,
+        },
+      };
+      const viable = this.matchingOverloads(listConstructors, [whole]);
+      const chosen = this.chooseOverload(`${type.cls.name} のコンストラクタ`, viable, row);
+      if (chosen) {
+        this.checkListConstructor(chosen.fn, direct, row);
+        return this.objectInitializer(this.constructWith(type.cls, chosen, [whole], row));
+      }
+    }
     if (elements.length === 0) return this.objectInitializer(this.defaultConstructed(type.cls, row, true, direct));
+    // Without a viable initializer-list constructor, a prvalue of the class itself initializes the object without a
+    // copy, as clang++ elides it.
+    if (copy && !copy.isLvalue && copy.type.kind === 'class' && copy.type.cls === type.cls)
+      return this.copyInitializer(type, copy, row, false);
+    // `T{other}` copies an object of the class as `T(other)` does.
+    if (copy && this.copiesImplicitly(type.cls, copy)) return this.copyInitializer(type, copy, row, false);
+    // `T{v}` and `T t = {v}` take the class from an explicit conversion function of `v`'s class, as clang++ does.
+    const converted = single && this.directInitializerArgument(type, single, row);
+    if (converted && converted !== single) return this.copyInitializer(type, converted, row, false);
     const args = single ? [single] : elements.map((element) => this.argument(element));
     const resolved = this.resolveConstructor(type.cls, args, row, true);
     this.checkListConstructor(resolved.fn, direct, row);
     return this.objectInitializer(this.constructWith(type.cls, resolved, args, row));
+  }
+
+  isInitializerList(cls: ClassInfo): boolean {
+    return this.isLibraryInstance(cls, 'initializer_list');
+  }
+
+  get isLibraryCode(): boolean {
+    for (let ns = this.namespace; ns; ns = ns.parent) if (ns === this.libraryNamespace) return true;
+    return false;
+  }
+
+  stdHash(type: Type): Type {
+    const entity = this.findStdName('hash');
+    const template = entity?.kind === 'template' ? entity.template.program : undefined;
+    if (template?.kind !== 'class')
+      return this.error(this.userRow, 'std::hash を使うには <functional> などを #include してください。');
+    return this.instantiateClassTemplate(template, [type], this.userRow);
+  }
+
+  protected isLibraryInstance(cls: ClassInfo, name: string): boolean {
+    const entity = this.libraryNamespace.scope.names.get(name);
+    return (
+      entity?.kind === 'template' && cls.templateOrigin !== undefined && cls.templateOrigin === entity.template.program
+    );
+  }
+
+  private takesInitializerList(fn: FunctionInfo): boolean {
+    const [first, ...rest] = fn.params;
+    const type = first && unqualified(nonReference(first.type));
+    return (
+      type?.kind === 'class' &&
+      this.isInitializerList(type.cls) &&
+      rest.every((param) => param.defaultValue !== undefined)
+    );
+  }
+
+  /**
+   * A `std::initializer_list<E>` that a braced list makes: an array of its elements, each copy-initialized as an `E`
+   * without narrowing, which the list designates (C++20 [dcl.init.list]p5).
+   */
+  private initializerListOf(cls: ClassInfo, elements: readonly Syntax[]): Initializer {
+    const element = withConst(cls.templateArgs?.[0] as Type);
+    const plain = unqualified(element);
+    const initializers = elements.map((node) =>
+      node.type === 'initializer_list'
+        ? this.listInitializer(plain, node, node.row)
+        : this.copyInitializer(plain, this.compileExpression(node), node.row, true)
+    );
+    const destroy = this.destroyerOf(plain);
+    const destroyArray = this.destroyerOf({ kind: 'array', of: plain, length: initializers.length });
+    return (frame, target) => {
+      const store = constructArray(
+        frame,
+        initializers.length,
+        plain,
+        (current, slot, index) => initializers[index](current, slot, false, 'full-expression'),
+        destroy
+      );
+      const object = newObject(frame, cls, false, asObject(target));
+      object.values[0] = new Ptr(store, 0);
+      object.values[1] = BigInt(initializers.length);
+      object.needsConstruction = false;
+      if (destroyArray)
+        (object.referenceTemporaries ??= []).push({
+          object: store,
+          destroy: (f) => {
+            destroyArray(f, store);
+            endLifetime(store);
+          },
+        });
+      return object;
+    };
   }
 
   private checkListConstructor(constructor: FunctionInfo, allowsExplicit: boolean, row: number): void {
@@ -2022,8 +4612,8 @@ export class Compiler extends StatementCompiler {
   }
 
   /** Whether a class is an aggregate, which braces initialize member by member (C++20 [dcl.init.aggr]). */
-  private isAggregate(cls: ClassInfo): boolean {
-    if (cls.library || cls.constructors.length > 0 || cls.isPolymorphic) return false;
+  isAggregate(cls: ClassInfo): boolean {
+    if (cls.library || cls.declaresConstructor || cls.constructors.length > 0 || cls.isPolymorphic) return false;
     if (cls.base && cls.baseAccess !== 'public') return false;
     return cls.ownFields.every((field) => field.access === 'public');
   }
@@ -2055,7 +4645,8 @@ export class Compiler extends StatementCompiler {
   }
 
   private aggregateElementTypes(cls: ClassInfo): Type[] {
-    const members = cls.ownFields.map((field) => field.type);
+    // Braces without designators initialize the first member of a union.
+    const members = cls.ownFields.slice(0, cls.isUnion ? 1 : undefined).map((field) => field.type);
     return cls.base ? [classType(cls.base), ...members] : members;
   }
 
@@ -2074,7 +4665,7 @@ export class Compiler extends StatementCompiler {
   }
 
   bracedArrayLength(type: Extract<Type, { kind: 'array' }>, list: Syntax): number {
-    const elements = list.children;
+    const elements = expandPacks(this, list.children);
     const literal = this.bracedStringLiteral(type, elements);
     if (literal) return (literal.literalBytes as string).length + 1;
     const clauses: Clauses = { nodes: elements, next: 0, compiled: new Map() };
@@ -2082,7 +4673,8 @@ export class Compiler extends StatementCompiler {
   }
 
   protected bracedArrayInitializers(element: Type, list: Syntax): Initializer[] {
-    const literal = this.bracedStringLiteral({ kind: 'array', of: element }, list.children);
+    const elements = expandPacks(this, list.children);
+    const literal = this.bracedStringLiteral({ kind: 'array', of: element }, elements);
     const bytes = literal?.literalBytes;
     if (bytes !== undefined) {
       const signed = element.kind === 'int' && element.name !== 'uchar';
@@ -2091,7 +4683,7 @@ export class Compiler extends StatementCompiler {
         return () => value;
       });
     }
-    const clauses: Clauses = { nodes: list.children, next: 0, compiled: new Map() };
+    const clauses: Clauses = { nodes: elements, next: 0, compiled: new Map() };
     return this.takeArrayElements(element, Infinity, clauses, list.row).map((take) => take());
   }
 
@@ -2175,8 +4767,7 @@ export class Compiler extends StatementCompiler {
   ): Expr {
     if (!expr.braced) return expr;
     return (
-      this.listReferenceValue(expr.braced, type.to, direct) ??
-      this.error(row, '参照メンバを {...} の値に束縛できません。')
+      this.listReferenceValue(expr.braced, type, direct) ?? this.error(row, '参照メンバを {...} の値に束縛できません。')
     );
   }
 
@@ -2247,13 +4838,120 @@ export class Compiler extends StatementCompiler {
   }
 
   private takeArrayElements(element: Type, limit: number, clauses: Clauses, row: number): (() => Initializer)[] {
+    if (isDesignated(clauses)) return this.designatedElements(element, limit, clauses, row);
     const taken: (() => Initializer)[] = [];
     while (taken.length < limit && clauses.next < clauses.nodes.length)
       taken.push(this.takeClauses(element, clauses, row));
     return taken;
   }
 
+  /**
+   * The elements of an array that a designated initializer list (`{[1] = 5, [3 ... 4] = 7}`, a C99 and GNU extension
+   * clang++ accepts) initializes, by index, with the next clause after each designated one.
+   */
+  private designatedElements(element: Type, limit: number, clauses: Clauses, row: number): (() => Initializer)[] {
+    const slots: (() => Initializer)[] = [];
+    let position = 0;
+    for (const node of clauses.nodes.slice(clauses.next)) {
+      let [first, last] = [position, position];
+      let value = node;
+      const designators = node.type === 'initializer_pair' ? fieldsOf(node, 'designator') : [];
+      if (designators.length > 0) {
+        const designator = designators[0];
+        if (designator.type === 'field_designator') return this.error(node.row, '配列の初期値に .名前 は書けません。');
+        const bound = (field: string): number => {
+          const expr = this.rvalue(this.compileExpression(fieldOf(designator, field) ?? designator.children[0]));
+          if (expr.constant === undefined || !isInteger(expr.type))
+            return this.error(node.row, '配列の添字の指定には整数の定数式を書いてください。');
+          return Number(expr.constant);
+        };
+        first = designator.type === 'subscript_range_designator' ? bound('start') : bound('');
+        last = designator.type === 'subscript_range_designator' ? bound('end') : first;
+        value = this.nestedDesignation(node, designators.slice(1));
+      }
+      if (first < 0 || last >= limit || first > last)
+        return this.error(node.row, `配列の添字の指定 ${node.text.split('=')[0].trim()} が範囲を超えています。`);
+      for (let index = first; index <= last; index++) {
+        slots[index] = this.takeClauses(element, { nodes: [value], next: 0, compiled: clauses.compiled }, row);
+      }
+      position = last + 1;
+    }
+    clauses.next = clauses.nodes.length;
+    const zero = (): Initializer => this.initializeList(element, [], row);
+    return Array.from({ length: slots.length }, (_, index) => slots[index] ?? zero);
+  }
+
+  private nestedDesignation(node: Syntax, rest: Syntax[]): Syntax {
+    const value = fieldOf(node, 'value') as Syntax;
+    if (rest.length === 0) return value;
+    const pair: Syntax = { ...node, all: [...rest, value], children: [...rest, value] };
+    return { ...node, type: 'initializer_list', all: [pair], children: [pair] };
+  }
+
+  /**
+   * The members a designated initializer list (`{.x = 1, .y = 2}`) initializes, by name, with the next member after
+   * each designated one; the ones it leaves out take their default member initializers, and a base its empty braces.
+   */
+  private designatedMembers(cls: ClassInfo, clauses: Clauses, row: number): () => Initializer {
+    const fields = cls.ownFields;
+    const grouped: Syntax[][] = fields.map(() => []);
+    const direct = new Map<number, Syntax>();
+    let designatedVariant: string | undefined;
+    let position = 0;
+    for (const node of clauses.nodes.slice(clauses.next)) {
+      const designators = node.type === 'initializer_pair' ? fieldsOf(node, 'designator') : [];
+      // Mixing plain elements into a designated list is clang++'s extension, whose numbering past a base is left out.
+      if (designators.length === 0 && cls.base)
+        return this.unsupported(node.row, '基底クラスのある集成体の、指示付きの {...} の中の位置で決まる値');
+      let index = position;
+      const inner = designators.slice(1);
+      if (designators.length > 0) {
+        const designator = designators[0];
+        if (designator.type !== 'field_designator')
+          return this.error(node.row, 'クラスの初期値に [添字] は書けません。');
+        const name = designator.children[0].text;
+        index = fields.findIndex((field) => field.name === name);
+        if (cls.anonymousFields.some((field) => field.name === name))
+          return this.unsupported(node.row, '指示付きの {...} で、無名の共用体や構造体のメンバを初期化すること');
+        if (index < 0) return this.error(node.row, `${cls.name} に ${name} というメンバはありません。`);
+        designatedVariant ??= name;
+        if (cls.isUnion && designatedVariant !== undefined && designatedVariant !== name)
+          return this.error(node.row, '共用体の2つ以上のメンバを、指示付きの初期値で初期化することはできません。');
+      }
+      if (index >= fields.length) return this.error(node.row, `${cls.name} を初期化する {...} の値が多すぎます。`);
+      if (inner.length > 0) {
+        const nested: Syntax = {
+          ...node,
+          all: [...inner, fieldOf(node, 'value') as Syntax],
+          children: [...inner, fieldOf(node, 'value') as Syntax],
+        };
+        grouped[index].push(nested);
+        direct.delete(index);
+      } else {
+        direct.set(index, designators.length > 0 ? (fieldOf(node, 'value') as Syntax) : node);
+        grouped[index] = [];
+      }
+      position = index + 1;
+    }
+    clauses.next = clauses.nodes.length;
+    const taken = fields.map((field, index) => {
+      const value = direct.get(index);
+      const nested = grouped[index];
+      if (!value && nested.length === 0) return;
+      const node = value ?? { ...nested[0], type: 'initializer_list', all: nested, children: nested };
+      return this.takeClauses(field.type, { nodes: [node], next: 0, compiled: clauses.compiled }, row);
+    });
+    if (cls.base) taken.unshift(undefined);
+    return () =>
+      this.initializeAggregate(
+        cls,
+        taken.map((take) => take?.()),
+        row
+      );
+  }
+
   private takeMemberClauses(cls: ClassInfo, clauses: Clauses, row: number): () => Initializer {
+    if (isDesignated(clauses)) return this.designatedMembers(cls, clauses, row);
     const taken = this.aggregateElementTypes(cls).map((type) =>
       clauses.next < clauses.nodes.length ? this.takeClauses(type, clauses, row) : undefined
     );
@@ -2271,12 +4969,29 @@ export class Compiler extends StatementCompiler {
     const initializeBase = base && (elements[0] ?? this.initializeList(classType(base), [], row));
     const destroyBase = base && this.destroyerOf(classType(base), row);
     const supplied = base ? elements.slice(1) : elements;
+    const made = cls.isUnion
+      ? fields.length > 0
+        ? [unionMemberToInitialize(fields, supplied)]
+        : []
+      : fields.map((_, index) => index);
+    if (
+      this.noexceptProbe &&
+      fields.some((field, index) => !supplied[index] && made.includes(index) && field.initializer)
+    )
+      this.unsupported(row, 'noexcept 演算子の中での、既定のメンバ初期化子を使う集成体初期化');
     const defaults = fields.map((field, index) =>
-      supplied[index] ? undefined : (this.aggregateDefaults.get(field)?.() ?? this.bindAggregateDefault(field, row))
+      supplied[index] || !made.includes(index)
+        ? undefined
+        : (this.aggregateDefaults.get(field)?.() ?? this.bindAggregateDefault(field, row))
     );
     const destroyers = fields.map((field) => this.destroyerOf(field.type));
     const isConstant =
-      (!initializeBase || initializeBase.isConstant === true) && this.constantAggregate(fields, supplied, defaults);
+      (!initializeBase || initializeBase.isConstant === true) &&
+      this.constantAggregate(
+        made.map((index) => fields[index]),
+        made.map((index) => supplied[index]),
+        made.map((index) => defaults[index])
+      );
     return initializerWithConstancy((frame, target, zeroInitialize, referenceLifetime) => {
       const object = newObject(frame, cls, zeroInitialize, asObject(target));
       const owner = referenceLifetime === 'full-expression' ? referenceLifetime : object;
@@ -2294,8 +5009,9 @@ export class Compiler extends StatementCompiler {
         object.cls = cls;
         makeEach(
           frame,
-          fields.length,
-          (index) => {
+          made.length,
+          (position) => {
+            const index = made[position];
             const init = supplied[index];
             const field = fields[index];
             return initializeAt(
@@ -2311,8 +5027,19 @@ export class Compiler extends StatementCompiler {
                     )
             );
           },
-          (index) => destroyers[index]
+          (position) => destroyers[made[position]]
         );
+        if (cls.isUnion) {
+          for (const field of fields) {
+            if (
+              object.values[field.index] === UNINIT &&
+              (field.type.kind === 'class' || field.type.kind === 'array') &&
+              isTrivialUnionMember(field.type)
+            )
+              object.values[field.index] = staticZero(frame.runtime, field.type, object.location(field.index));
+          }
+          object.activeMember = fields[made[0]]?.index;
+        }
         object.needsConstruction = false;
         return object;
       } catch (error) {
@@ -2382,13 +5109,41 @@ export class Compiler extends StatementCompiler {
   // Names -------------------------------------------------------------------------------------------------------------
 
   protected withArgumentDependentLookup(name: string, functions: FunctionInfo[], args: Expr[]): FunctionInfo[] {
-    if (!args.some((arg) => this.library.isStdType(arg.type))) return functions;
-    const found = this.findStdName(name);
-    if (found?.kind !== 'functions') return functions;
-    return [...new Set([...functions, ...found.functions])];
+    const found = new Set(functions);
+    if (args.some((arg) => this.library.isStdType(arg.type))) {
+      const std = this.findStdName(name);
+      if (std?.kind === 'functions') for (const fn of std.functions) found.add(fn);
+    }
+    // The namespaces of the arguments' classes and enumerations add their functions of that name
+    // (C++20 [basic.lookup.argdep]).
+    for (const arg of args) {
+      const associated = associatedNamespace(arg.type);
+      if (!associated) continue;
+      const { ns } = associated;
+      const member = ns ? ns.member(name) : this.rootScope.names.get(name);
+      if (member?.kind === 'functions') for (const fn of member.functions) found.add(fn);
+    }
+    return [...found];
   }
 
   checkDefined(fn: FunctionInfo, row: number): void {
+    if (fn.isDeleted) this.error(row, `削除された関数 ${fn.displayName} は使えません（= delete）。`);
+    const compile = fn.lazyCompile;
+    if (compile) {
+      fn.lazyCompile = undefined;
+      // The body is no unevaluated operand even when the use is (`decltype(f(x))` deduces f's return type from it),
+      // and a body that fails, as a constraint's probe may make it, fails again at the next use.
+      const wasUnevaluated = this.isUnevaluated;
+      this.isUnevaluated = false;
+      try {
+        compile();
+      } catch (error) {
+        fn.lazyCompile = compile;
+        throw error;
+      } finally {
+        this.isUnevaluated = wasUnevaluated;
+      }
+    }
     if (this.isUnevaluated) return;
     if (fn.native) {
       if (fn.isConstructor && fn.owner) this.checkLibraryStorage(fn.owner, row);
@@ -2399,7 +5154,7 @@ export class Compiler extends StatementCompiler {
     if (!functions.has(fn)) functions.set(fn, row);
   }
 
-  protected checkWhenUsed(check: () => void): void {
+  checkWhenUsed(check: () => void): void {
     const checks = this.defaultDependencies?.checks ?? this.pendingObjectUses;
     if (checks) checks.push(check);
     else check();
@@ -2468,14 +5223,31 @@ export class Compiler extends StatementCompiler {
     }
   }
 
+  protected override variableLengthOf(size: Syntax): Eval<unknown> | undefined {
+    const expr = this.rvalue(this.compileExpression(size));
+    if (!isInteger(expr.type) || this.constantValueOf(expr) !== undefined) return undefined;
+    const run = convertArithmetic(expr, { kind: 'int', name: 'long' }).run;
+    return (frame) => {
+      const length = Number(run(frame));
+      if (length < 0) throw new CppRuntimeError('custom', `可変長配列の大きさが ${length} になりました。`);
+      return length;
+    };
+  }
+
   protected arrayLength(size: Syntax): number {
     const expr = this.rvalue(this.compileExpression(size));
     if (!isInteger(expr.type))
       return this.error(size.row, `配列の大きさには整数を書いてください（${typeName(expr.type)}）。`);
-    if (expr.constant === undefined) {
-      return this.unsupported(size.row, '大きさが定数でない配列（可変長配列）');
+    const constant = this.constantValueOf(expr);
+    if (constant === undefined && this.allowsVariableLength === undefined && this.context.fn)
+      return this.unsupported(size.row, '型名の中の、大きさが定数でない配列（可変長配列）');
+    if (constant === undefined) {
+      return this.error(
+        size.row,
+        '大きさが定数でない配列（可変長配列）は、関数の中の static でない変数にしか使えません。'
+      );
     }
-    const length = Number(expr.constant);
+    const length = Number(constant);
     if (length < 0) return this.error(size.row, '配列の大きさは負にできません。');
     if (!Number.isSafeInteger(length)) return this.error(size.row, '配列の大きさが大きすぎます。');
     return length;
@@ -2484,8 +5256,32 @@ export class Compiler extends StatementCompiler {
 
 class TemporaryConstructorReferenceError extends CompileError {}
 
+/** The fields of a class but those that hold its virtual bases, which only the complete object constructs. */
+function ownNonVirtualFields(cls: ClassInfo): FieldInfo[] {
+  return cls.ownFields.filter(
+    (field) => !cls.secondaryBases.some((secondary) => secondary.isVirtual && secondary.field === field)
+  );
+}
+
+/**
+ * Drops the base functions that using-declarations brought into a class where the class declares a member function of
+ * the same parameters and qualifiers, which hides it wherever either is written (C++20 [namespace.udecl]p14).
+ */
+function hideUsingDeclaredOverloads(cls: ClassInfo): void {
+  for (const [name, overloads] of cls.methods) {
+    const own = overloads.filter((fn) => fn.owner === cls && !fn.templatePattern);
+    const hidden = (fn: FunctionInfo): boolean =>
+      fn.owner !== cls && own.some((member) => sameDeclaredSignature(member, fn));
+    if (overloads.some(hidden))
+      cls.methods.set(
+        name,
+        overloads.filter((fn) => !hidden(fn))
+      );
+  }
+}
+
 function sameDeclaredSignature(a: FunctionInfo, b: FunctionInfo): boolean {
-  return !a.instantiate && !b.instantiate && sameParameters(a, b);
+  return !a.instantiate && !b.instantiate && sameSignature(a, b);
 }
 
 function registerStaticTemporary(frame: Frame, box: Box): void {
@@ -2498,6 +5294,10 @@ function asObject(value: InitializerTarget | undefined): CObject | undefined {
 
 function arrayStorage(value: Value): ArrayStore | undefined {
   return value instanceof ArrayStore ? value : undefined;
+}
+
+function isDesignated(clauses: Clauses): boolean {
+  return clauses.next === 0 && clauses.nodes.some((node) => node.type === 'initializer_pair');
 }
 
 /** The initializer-clauses of a braced list, which the elements of an aggregate take in order. */
@@ -2588,7 +5388,7 @@ function assignValue(frame: Frame, type: Type, target: Value, source: Value): Va
 }
 
 /** Whether converting an arithmetic value to another type narrows it (C++20 [dcl.init.list]). */
-function isNarrowing(
+export function isNarrowing(
   from: Extract<Type, { kind: 'int' | 'float' }>,
   to: Extract<Type, { kind: 'int' | 'float' }>,
   constant: number | bigint | undefined
@@ -2648,7 +5448,122 @@ function intMaxOf(type: Extract<Type, { kind: 'int' }>): bigint {
   return intMax(type.name);
 }
 
-/** The function declarator of a declarator, which pointer and reference declarators may wrap (`int* f()`). */
+function withoutEllipsis(node: Syntax): Syntax | undefined {
+  if (node.type === 'variadic_declarator') return node.children[0] && { ...node.children[0], field: node.field };
+  const all = node.all.flatMap((child) => {
+    if (!child.isNamed) return child.type === '...' ? [] : [child];
+    const inner = withoutEllipsis(child);
+    return inner ? [inner] : [];
+  });
+  return { ...node, all, children: all.filter((child) => child.isNamed) };
+}
+
+function splitQualified(node: Syntax): { scope: Syntax; name: Syntax } {
+  const scope = fieldOf(node, 'scope') as Syntax;
+  const name = fieldOf(node, 'name') as Syntax;
+  if (name.type !== 'qualified_identifier') return { scope, name };
+  const inner = splitQualified(name);
+  const all = node.all.map((child) => (child === name ? { ...inner.scope, field: 'name' } : child));
+  return { scope: { ...node, all, children: all.filter((child) => child.isNamed) }, name: inner.name };
+}
+
+function associatedNamespace(type: Type): { ns: NamespaceInfo | undefined } | undefined {
+  const target = type.kind === 'pointer' || type.kind === 'reference' ? type.to : type;
+  if (target.kind === 'class' && !target.cls.library) return { ns: namespaceOf(target.cls) };
+  if (target.kind === 'int' && target.enumeration) return { ns: target.enumeration.namespace };
+  return undefined;
+}
+
+function parameterSignature(node: Syntax, templateParameters: readonly TemplateParameter[]): string {
+  const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
+  const parameters = declarator ? fieldOf(declarator, 'parameters') : undefined;
+  return (parameters?.children ?? [])
+    .map((parameter) => {
+      const type = fieldOf(parameter, 'type')?.text ?? '';
+      const written = fieldOf(parameter, 'declarator');
+      const shape = written ? written.text.replaceAll(/[\p{L}_][\p{L}\p{N}_]*/gu, '') : '';
+      const isConst = parameter.children.some((child) => child.type === 'type_qualifier') ? 'const ' : '';
+      return positionalText(`${isConst}${type}${shape}`, templateParameters).replaceAll(/\s+/g, '');
+    })
+    .join(',');
+}
+
+function templateOrder(info: FunctionTemplateInfo, node: Syntax): NonNullable<FunctionInfo['templateOrder']> {
+  const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
+  const parameters = (declarator && fieldOf(declarator, 'parameters')?.children) ?? [];
+  const constraints = [...info.constraints, ...info.parameters.map((parameter) => parameter.constraint)]
+    .filter((constraint): constraint is Syntax => constraint !== undefined)
+    .map((constraint) => constraint.text)
+    .join('|');
+  return {
+    specificity: parameterListSpecificity(parameters, info.parameters),
+    hasTrailingPack: parameters.at(-1)?.type === 'variadic_parameter_declaration',
+    references: parameters.map(referenceRank),
+    signature: parameterSignature(node, info.parameters),
+    constraints: positionalText(constraints, info.parameters).replaceAll(/\s+/g, ''),
+  };
+}
+
+/**
+ * How a reference parameter orders against another reference parameter (C++20 [temp.deduct.partial]p9): an lvalue
+ * reference over an rvalue one, then the more cv-qualified; undefined for a parameter of no reference type.
+ */
+function referenceRank(parameter: Syntax): number | undefined {
+  const declarator = fieldOf(parameter, 'declarator');
+  if (!declarator?.type.endsWith('reference_declarator')) return undefined;
+  const isConst = parameter.children.some((child) => child.type === 'type_qualifier' && child.text === 'const');
+  return (hasToken(declarator, '&&') ? 0 : 2) + (isConst ? 1 : 0);
+}
+
+function specificity(node: Syntax): number {
+  if (node.type === 'type_identifier' || node.type === 'identifier') return 0;
+  // A pack expansion matches any number of arguments, which is less specialized than a fixed number.
+  if (node.type === 'parameter_pack_expansion') return -1;
+  // A parameter's name alone, which the grammar reads as a type, is as general as an argument gets.
+  if (node.type === 'type_descriptor' && node.children.length === 1 && node.children[0].type === 'type_identifier')
+    return 0;
+  return 1 + node.children.reduce((sum, child) => sum + specificity(child), 0);
+}
+
+function convertTemplateValue(value: number | bigint, type: Extract<Type, { kind: 'int' }>): number | bigint {
+  return isWide(type) ? BigInt(value) : Number(value);
+}
+
+function namespaceOf(cls: ClassInfo | undefined): NamespaceInfo | undefined {
+  let current = cls;
+  while (current?.outer) current = current.outer;
+  return current?.namespace;
+}
+
+function bodyNamespace(cls: ClassInfo | undefined): NamespaceInfo | undefined {
+  let current = cls;
+  while (current?.outer) current = current.outer;
+  return current?.declaredIn ?? current?.namespace;
+}
+
+function classOfEntity(entity: Entity): ClassInfo | undefined {
+  if (entity.kind === 'class') return entity.cls;
+  if (entity.kind === 'type' && entity.type.kind === 'class' && !entity.type.cls.library) return entity.type.cls;
+  return undefined;
+}
+
+function isDefaultableComparison(fn: FunctionInfo): boolean {
+  return ['operator==', 'operator!=', 'operator<=>', 'operator<', 'operator>', 'operator<=', 'operator>='].includes(
+    fn.name
+  );
+}
+
+function specialDefinition(node: Syntax): 'default' | 'delete' | undefined {
+  if (node.children.some((child) => child.type === 'default_method_clause')) return 'default';
+  if (node.children.some((child) => child.type === 'delete_method_clause')) return 'delete';
+  return undefined;
+}
+
+function isCopyParameter(type: Type, cls: ClassInfo): boolean {
+  const target = type.kind === 'reference' ? type.to : type;
+  return target.kind === 'class' && target.cls === cls;
+}
+
 function innermostFunctionDeclarator(declarator: Syntax): Syntax | undefined {
   let current: Syntax | undefined = declarator;
   while (current && current.type !== 'function_declarator') {
@@ -2656,4 +5571,96 @@ function innermostFunctionDeclarator(declarator: Syntax): Syntax | undefined {
     current = fieldOf(current, 'declarator') ?? current.children.find((child) => child.type.endsWith('declarator'));
   }
   return current;
+}
+
+function classKey(node: Syntax): ClassInfo['key'] {
+  if (node.type === 'struct_specifier') return 'struct';
+  return node.type === 'union_specifier' ? 'union' : 'class';
+}
+
+function unionMemberToInitialize(fields: readonly FieldInfo[], supplied: readonly unknown[]): number {
+  const given = fields.findIndex((_, index) => supplied[index] !== undefined);
+  // With no value given, the member a default member initializer names is the one made ([dcl.init.aggr]p5).
+  const defaulted = fields.findIndex((field) => field.initializer !== undefined);
+  return given === -1 ? Math.max(defaulted, 0) : given;
+}
+
+function isTrivialUnionMember(type: Type): boolean {
+  if (type.kind === 'array') return isTrivialUnionMember(type.of);
+  if (type.kind !== 'class') return true;
+  const { cls } = type;
+  return (
+    !cls.library &&
+    cls.constructors.length === 0 &&
+    !cls.destructor &&
+    !cls.isPolymorphic &&
+    cls.fields.every((field) => !field.initializer && isTrivialUnionMember(field.type))
+  );
+}
+
+const parsedSources = new WeakMap<LibrarySource, Syntax>();
+
+function parsedLibrarySource(source: LibrarySource): Syntax {
+  let parsed = parsedSources.get(source);
+  if (!parsed) {
+    parsed = parseLibrarySource(source.source);
+    parsedSources.set(source, parsed);
+  }
+  return parsed;
+}
+
+function callSignature(args: readonly Expr[]): Type | undefined {
+  const [only] = args;
+  const type = args.length === 1 ? nonReference(only.type) : undefined;
+  if (type?.kind !== 'class') return undefined;
+  const [call, ...others] = type.cls.methods.get('operator()') ?? [];
+  if (!call || others.length > 0 || call.templatePattern) return undefined;
+  return { kind: 'function', ret: call.ret, params: call.params.map((param) => param.type) };
+}
+
+function convertsToClass(cls: ClassInfo, target: ClassInfo): boolean {
+  if (cls.library) return false;
+  const isTarget = (fn: FunctionInfo): boolean => {
+    const type = unqualified(nonReference(fn.ret));
+    return fn.isConversion === true && type.kind === 'class' && type.cls.isDerivedFrom(target);
+  };
+  for (let current: ClassInfo | undefined = cls; current; current = current.base)
+    for (const overloads of current.methods.values()) if (overloads.some(isTarget)) return true;
+  return false;
+}
+
+function asBase(side: Expr, base: ClassInfo): Expr {
+  return { ...classLocation(side, base), type: classType(base, isConstType(side.type)) };
+}
+
+function takesRvalue(fn: FunctionInfo): boolean {
+  const parameter = fn.params[0]?.type;
+  return parameter?.kind === 'reference' && parameter.isRvalue === true;
+}
+
+/**
+ * Whether a member defined outside the class belongs to the pattern an instance is defined from: the primary template
+ * when its scope's arguments repeat the parameters (`Box<T>`), or the partial specialization whose arguments they
+ * repeat (`Box<T*>`). An explicit specialization's members are defined in it, never by the primary's definitions.
+ */
+function definesMemberOf(
+  pattern: ClassSpecialization | undefined,
+  member: ClassTemplateInfo['outOfClassMembers'][number],
+  list: Syntax,
+  classParameters: readonly TemplateParameter[]
+): boolean {
+  if (member.instanceKey !== undefined) return pattern === undefined;
+  const written = positionalText(list.text, classParameters).replaceAll(/\s+/g, '');
+  if (!pattern) {
+    const parameters = classParameters.map((parameter, index) => `$${index}${parameter.isPack ? '...' : ''}`);
+    return written === `<${parameters.join(',')}>`;
+  }
+  if (pattern.parameters.length === 0) return false;
+  const specialized = fieldOf(fieldOf(pattern.node, 'name') as Syntax, 'arguments') as Syntax;
+  return written === positionalText(specialized.text, pattern.parameters).replaceAll(/\s+/g, '');
+}
+
+/** Whether a pack expansion's pattern is a pack's bare name (`Ts`), the only pattern a base clause or using takes. */
+function isBarePackName(pattern: Syntax): boolean {
+  return ['type_identifier', 'namespace_identifier', 'identifier'].includes(pattern.type);
 }
