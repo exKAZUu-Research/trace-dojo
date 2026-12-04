@@ -1,5 +1,6 @@
 // code-gauge-allow-file fileNcss -- The callBinder module keeps one stage of the C# interpreter together.
 import type { BoundArgument, BoundArguments, BoundExpression, BoundLValue } from './bound';
+import type { ConversionKind } from './conversions';
 import { displayExtensionBlock, displayExtensionMember, displayMethodIn } from './declarations';
 import { convertHandlerArguments, interpolationTargetOf, type PendingHandlerArgument } from './interpolatedConversions';
 import { liftedCandidates, liftKindOf } from './liftedOperators';
@@ -488,7 +489,8 @@ export abstract class CallBinder extends OperatorBinder {
     if (refKind === 'ref' || refKind === 'out')
       return arg.refKind === refKind && (arg.isOutVar || isVariableOfType(arg, type));
     if (arg.refKind === 'ref' || arg.refKind === 'out') return false;
-    return this.implicitConversionOf(arg.expression, type) !== undefined;
+    const conversion = this.implicitConversionOf(arg.expression, type);
+    return arg.isReceiver ? conversion !== undefined && receiverConverts(conversion, type) : conversion !== undefined;
   }
 
   /** Infers a generic method's type arguments from its arguments in C#'s two phases. */
@@ -1820,4 +1822,14 @@ function compareExactConversions(arg: ArgumentInfo, a: Type, b: Type): number | 
   const bExact = sameType(arg.expression.type, b);
   if (aExact === bExact) return undefined;
   return aExact ? 1 : -1;
+}
+
+/**
+ * Whether an extension method's receiver may take a conversion (C# spec §12.8.10.3): an identity, implicit reference,
+ * or boxing one, or the implicit span conversion of C# 14, which the library declares as a user-defined one.
+ */
+function receiverConverts(conversion: ConversionKind, type: Type): boolean {
+  if (conversion === 'userDefined')
+    return type.kind === 'named' && ['System.Span`1', 'System.ReadOnlySpan`1'].includes(type.symbol.fullName);
+  return ['identity', 'reference', 'boxing', 'typeParameterBox'].includes(conversion);
 }
