@@ -744,7 +744,14 @@ function indexOfObject(call: NativeCall, receiver: Value, value: Value): number 
  * An object as an element of a generic collection, unboxed into a value-type element, which the collection's
  * non-generic members check against its element type as .NET's do, naming a null by the member's parameter.
  */
-export function elementOfObject(call: NativeCall, value: Value, elementType: Type, nullName = 'value'): Value {
+export function elementOfObject(
+  call: NativeCall,
+  value: Value,
+  elementType: Type,
+  nullName = 'value',
+  /** The parameter that a value of another type is named as, which differs from the null one's for List<T>. */
+  mismatchName = 'value'
+): Value {
   const evaluator = evaluatorOf(call);
   if (value === undefined) {
     if (isValueType(elementType) && !nullableUnderlying(elementType)) failNull(nullName);
@@ -754,7 +761,7 @@ export function elementOfObject(call: NativeCall, value: Value, elementType: Typ
     fail(
       'System.ArgumentException',
       `The value "${textOf(call, value, libraryType(call, 'System.Object'))}" is not of type "${runtimeTypeName(elementType)}" and cannot be used in this generic collection.`,
-      'value'
+      mismatchName
     );
   return isValueType(elementType) ? evaluator.unbox(value, elementType) : value;
 }

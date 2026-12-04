@@ -112,7 +112,7 @@ function dictionaryAsObjects(prefix: string, removeKey: string): Record<string, 
 function storedEntry(call: NativeCall, key: Value, value: Value): Value[] {
   if (key === undefined) failNull('key');
   return [
-    elementOfObject(call, key, typeArgument(call, 0), 'key'),
+    elementOfObject(call, key, typeArgument(call, 0), 'key', 'key'),
     elementOfObject(call, value, typeArgument(call, 1)),
   ];
 }
@@ -147,14 +147,11 @@ function listAsObjects(prefix: string): Record<string, NativeMethod> {
     [`${prefix}.set_Item(int, object?)`]: (call, receiver, [index, value]) =>
       generic('set_Item')(call, receiver, [index as Value, elementOfObject(call, value as Value, typeArgument(call))]),
     [`${prefix}.Add(object?)`]: (call, receiver, [value]) => {
-      generic('Add')(call, receiver, [elementOfObject(call, value as Value, typeArgument(call), 'item')]);
+      generic('Add')(call, receiver, [elementOfObject(call, value as Value, typeArgument(call))]);
       return (generic('get_Count')(call, receiver, []) as number) - 1;
     },
     [`${prefix}.Insert(int, object?)`]: (call, receiver, [index, value]) =>
-      generic('Insert')(call, receiver, [
-        index as Value,
-        elementOfObject(call, value as Value, typeArgument(call), 'item'),
-      ]),
+      generic('Insert')(call, receiver, [index as Value, elementOfObject(call, value as Value, typeArgument(call))]),
     [`${prefix}.Remove(object?)`]: (call, receiver, [value]) => {
       const found = foundElement(call, value as Value);
       if (found !== NOT_FOUND) generic('Remove')(call, receiver, [found]);
