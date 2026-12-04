@@ -1676,6 +1676,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   /** Checks the modifiers of a function and its parameters that kotlinc restricts. */
   protected checkFunctionModifiers(decl: FunctionDecl, symbol: FunctionSymbol, owner: ClassSymbol | undefined): void {
+    if (
+      symbol.isInfix &&
+      (symbol.params.length !== 1 || symbol.params[0].isVararg || (!owner && !symbol.extensionReceiver))
+    ) {
+      this.error(decl.row, 'infix 修飾子は、vararg でない引数が1つのメンバー関数か拡張関数にだけ書けます。');
+    }
     if (decl.modifiers.keywords.has('operator')) {
       const error = operatorParameterError(decl, owner !== undefined);
       if (error) this.error(decl.row, error);
@@ -1738,9 +1744,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!decl.body && isInterface) {
       symbol.isAbstract = true;
       if (keywords.has('private')) this.error(decl.row, `本体のない関数 ${decl.name} は、private にできません。`);
-    }
-    if (symbol.isInfix && (symbol.params.length !== 1 || (!owner && !symbol.extensionReceiver))) {
-      this.error(decl.row, 'infix 修飾子は、引数が1つのメンバー関数か拡張関数にだけ書けます。');
     }
   }
 
