@@ -27,7 +27,7 @@ import {
   UINT,
   VOID,
 } from '../types';
-import { NULL_PTR, Ptr, Store, type Value } from '../values';
+import { type ArrayStore,NULL_PTR,Ptr,Store,type Value } from '../values';
 import { formatFloat, pointerText } from './formatting';
 import type { LibraryClass } from './libraryClass';
 import type { Library } from './registry';
@@ -895,6 +895,22 @@ export class Streams {
     if (type.kind === 'class' && type.cls === this.library.stringClass) {
       return this.extractWith(compiler, left, right, row, (stream, target, frame) => {
         (target.read() as StringValue).replaceBytes(frame, readWord(stream, frame));
+      });
+    }
+    if (type.kind === 'array' && type.of.kind === 'int' && isCharType(type.of) && type.length !== undefined) {
+      const { of: element, length } = type;
+      // C++20 [istream.extractors]p11: a word of at most the array's length less one, with a terminating null.
+      return this.extractWith(compiler, left, right, row, (stream, array, frame) => {
+        const target = new Ptr(array.read() as ArrayStore, 0);
+        const max = (stream.width > 0 ? Math.min(stream.width, length) : length) - 1;
+        stream.width = max;
+        const word = max > 0 ? readWord(stream, frame) : '';
+        if (max <= 0) stream.state |= IO_STATE.failbit;
+        for (let index = 0; index < word.length; index++) {
+          const byte = byteAt(word, index);
+          target.offset(index).write(element.name === 'uchar' ? byte : signedChar(byte));
+        }
+        target.offset(word.length).write(0);
       });
     }
     if (type.kind === 'int' && isCharType(type)) {

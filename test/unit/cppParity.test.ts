@@ -1960,6 +1960,34 @@ test('reads standard input through std::cin and the C functions in turn', () => 
   });
 });
 
+test('reads a word into a character array as clang++ does', () => {
+  const program = `#include <iomanip>
+#include <iostream>
+
+int main() {
+  int n;
+  char name[16];
+  std::cin >> n >> name;
+  std::cout << n << " [" << name << "]" << std::endl;
+  char small[4];
+  std::cin >> small;
+  std::cout << "[" << small << "] " << std::cin.good() << std::endl;
+  char rest[16];
+  std::cin >> rest;
+  std::cout << "[" << rest << "]" << std::endl;
+  unsigned char u[8];
+  std::cin >> std::setw(3) >> u;
+  std::cout << "[" << u << "]" << std::endl;
+  char last[8] = "x";
+  std::cin >> last;
+  std::cout << "[" << last << "] " << std::cin.fail() << std::endl;
+}`;
+  expect(executeProgram('cpp', program, { stdin: '42 alice\nabcdefg wxyz' })).toMatchObject({
+    kind: 'executed',
+    stdout: '42 [alice]\n[abc] 1\n[defg]\n[wx]\n[yz] 0\n',
+  });
+});
+
 test('reads the rest of standard input through std::cin.rdbuf() and std::istreambuf_iterator', () => {
   const program = `#include <iostream>
 #include <iterator>
