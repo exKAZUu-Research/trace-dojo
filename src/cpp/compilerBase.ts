@@ -1144,6 +1144,8 @@ export abstract class CompilerBase {
       case 'reference_declarator':
       case 'abstract_reference_declarator': {
         const isRvalue = hasToken(declarator, '&&');
+        if (declarator.children.some((child) => child.type === declarator.type))
+          return this.error(declarator.row, '参照への参照は作れません。');
         // A reference to a reference that a template argument or an alias names collapses (C++20 [dcl.ref]p6).
         if (base.kind === 'reference')
           return this.applyInner(referenceTo(base.to, base.isRvalue === true && isRvalue), declarator);
