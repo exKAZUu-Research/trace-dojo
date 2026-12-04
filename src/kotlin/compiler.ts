@@ -94,7 +94,7 @@ export interface CompiledProgram {
   main: Pick<FunctionSymbol, 'name' | 'params' | 'invoke' | 'invokeSuspend'>;
   /** Whether `main` takes the command line's arguments. */
   mainTakesArgs: boolean;
-  /** Initializes top-level properties, the library's first, in declaration order. */
+  /** Startup initializers order constants by dependency. Deferred files run their ordinary initializers on first use. */
   initializers: {
     row: number;
     isConstant: boolean;
