@@ -926,6 +926,13 @@ export abstract class CallCompiler extends CompilerCore {
   ): (Compiled | undefined)[] {
     const compiledArgs: (Compiled | undefined)[] = [];
     let viable = attempts;
+    const passesArrayAt = (position: number): boolean =>
+      (args[position].isSpread === true || args[position].name !== undefined) &&
+      viable.length > 0 &&
+      viable.every((attempt) => {
+        const param = parameterOf(attempt, position);
+        return param !== undefined && passesArray(args[position], param);
+      });
     for (const attempt of attempts) this.constrainFromLambdaParameters(scope, attempt, args);
     for (const [index, argument] of args.entries()) {
       if (isPostponedArgument(argument.value)) {
@@ -933,6 +940,7 @@ export abstract class CallCompiler extends CompilerCore {
         continue;
       }
       const siblings = siblingArguments(viable, index);
+      const arrayArgument = passesArrayAt(index);
       const isAnnotationLiteral = context.isAnnotationValue && collectionLiteralOf(argument.value) !== undefined;
       const annotationAttempt = isAnnotationLiteral && viable.length === 1 ? viable[0] : undefined;
       const contextualArray = annotationArrayTypes?.[index];
@@ -941,13 +949,22 @@ export abstract class CallCompiler extends CompilerCore {
         (annotationAttempt && this.mappedArgumentType(annotationAttempt, argument, index)) ??
         expectedArgumentType(
           viable,
-          (other) => this.siblingElementType(args[other], compiledArgs[other]?.type),
+          (other) => this.siblingElementType(passesArrayAt(other), compiledArgs[other]?.type),
           index,
           argument.value,
           isOverloaded && viable.length > 1,
           siblings.length === 0 || isBareCallExpression(argument.value)
         );
-      const sibling = this.siblingArgumentHint(scope, context, argument, expectedType, args, compiledArgs, siblings);
+      const sibling = this.siblingArgumentHint(
+        scope,
+        context,
+        index,
+        expectedType,
+        args,
+        compiledArgs,
+        siblings,
+        passesArrayAt
+      );
       const known = expectedType && !hasOpenVariables(expectedType) ? expectedType : undefined;
       const expected =
         sibling ??
@@ -961,7 +978,7 @@ export abstract class CallCompiler extends CompilerCore {
         contextualArray || annotationAttempt || !expected
           ? expected
           : this.varargArgumentHint(viable, argument, index, expected);
-      const canDiscardHint = isOverloaded || argument.isSpread === true;
+      const canDiscardHint = isOverloaded || arrayArgument;
       const receivesAnnotationContext =
         contextualArray !== undefined ||
         (context.allowsPrimitiveAnnotationArrayLiterals &&
@@ -1077,26 +1094,29 @@ export abstract class CallCompiler extends CompilerCore {
   private siblingArgumentHint(
     scope: Scope,
     context: FunctionContext,
-    argument: ArgumentSyntax,
+    position: number,
     expected: KType | undefined,
     args: ArgumentSyntax[],
     compiledArgs: (Compiled | undefined)[],
-    siblings: number[]
+    siblings: number[],
+    passesArrayAt: (position: number) => boolean
   ): KType | undefined {
+    const argument = args[position];
+    const arrayArgument = passesArrayAt(position);
     if (context.allowOpenCallTypes || siblings.length === 0 || (expected && !hasOpenVariables(expected)))
       return undefined;
-    if (!argument.isSpread && !containsBareCall(argument.value)) return undefined;
+    if (!arrayArgument && !containsBareCall(argument.value)) return undefined;
     const types = siblings.flatMap((index) => {
       const other = args[index];
       if (isLambdaArgument(other.value)) return [];
       const type =
         compiledArgs[index]?.type ??
         this.probeResultType(context, (probe) => this.compileExpression(scope, probe, other.value));
-      const element = this.siblingElementType(other, type);
+      const element = this.siblingElementType(passesArrayAt(index), type);
       return element ? [element] : [];
     });
     const witness = siblingResultType(types, undefined);
-    if (!witness || argument.isSpread || isBareCallExpression(argument.value)) return witness;
+    if (!witness || arrayArgument || isBareCallExpression(argument.value)) return witness;
     const shape = this.probeResultType(context, (probe) => {
       probe.allowOpenCallTypes = true;
       return this.compileExpression(scope, probe, argument.value);
@@ -1104,8 +1124,8 @@ export abstract class CallCompiler extends CompilerCore {
     return shape && hasOpenVariables(shape) ? fillOpenTypeArguments(shape, witness) : undefined;
   }
 
-  private siblingElementType(argument: ArgumentSyntax, type: KType | undefined): KType | undefined {
-    return type && argument.isSpread ? this.arrayElementType(resolved(type)) : type;
+  private siblingElementType(arrayArgument: boolean, type: KType | undefined): KType | undefined {
+    return type && arrayArgument ? this.arrayElementType(resolved(type)) : type;
   }
 
   private constrainFromLambdaParameters(scope: Scope, attempt: Attempt, args: ArgumentSyntax[]): void {
