@@ -326,6 +326,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       case 'throw_statement': {
         return this.error(node.row, 'throw を式の中に書くことは、この採点環境ではできません。');
       }
+      case 'co_await_expression': {
+        // The coroutine compiler lowers every co_await in a position it supports before this compiles it.
+        return this.unsupported(node.row, 'この位置の co_await');
+      }
       default: {
         return this.error(node.row, `${node.text} は式として使えません。`);
       }
