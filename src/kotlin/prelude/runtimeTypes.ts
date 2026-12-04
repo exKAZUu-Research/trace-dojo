@@ -7,6 +7,10 @@ interface AutoCloseable {
     fun close()
 }
 
+inline fun AutoCloseable(crossinline closeAction: () -> Unit): AutoCloseable = object : AutoCloseable {
+    override fun close() = closeAction()
+}
+
 external fun Throwable.addSuppressed(exception: Throwable)
 internal external fun Throwable.suppressedSnapshot(): List<Throwable>
 val Throwable.suppressedExceptions: List<Throwable> get() = suppressedSnapshot()
