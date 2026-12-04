@@ -1089,7 +1089,7 @@ export abstract class CallCompiler extends CompilerCore {
   ): KType | undefined {
     if (context.allowOpenCallTypes || siblings.length === 0 || (expected && !hasOpenVariables(expected)))
       return undefined;
-    if (!containsBareCall(argument.value)) return undefined;
+    if (!argument.isSpread && !containsBareCall(argument.value)) return undefined;
     const types = siblings.flatMap((index) => {
       const other = args[index];
       if (isLambdaArgument(other.value)) return [];
@@ -1100,7 +1100,7 @@ export abstract class CallCompiler extends CompilerCore {
       return element ? [element] : [];
     });
     const witness = siblingResultType(types, undefined);
-    if (!witness || isBareCallExpression(argument.value)) return witness;
+    if (!witness || argument.isSpread || isBareCallExpression(argument.value)) return witness;
     const shape = this.probeResultType(context, (probe) => {
       probe.allowOpenCallTypes = true;
       return this.compileExpression(scope, probe, argument.value);
