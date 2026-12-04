@@ -1304,7 +1304,9 @@ export abstract class CallCompiler extends CompilerCore {
   private functionArgumentSam(compiled: Compiled, target: KType): ReturnType<CallCompiler['samOf']> {
     if (resolved(compiled.type).kind !== 'function') return undefined;
     const sam = this.samOf(target);
-    return sam && this.acceptsArgument(compiled, sam.functionType) ? sam : undefined;
+    if (!sam) return undefined;
+    const signature = isNullable(resolved(target)) ? nullable(sam.functionType) : sam.functionType;
+    return this.acceptsArgument(compiled, signature) ? sam : undefined;
   }
 
   private inferenceCanApply({ candidate, variables, substitution }: Attempt): boolean {
@@ -1661,7 +1663,7 @@ export abstract class CallCompiler extends CompilerCore {
       const to = substitute(bType, bSubstitution);
       if (compiled && resolved(compiled.type).kind === 'function' && resolved(from).kind === 'function') {
         const sam = this.samOf(to);
-        if (sam && isSubtype(from, sam.functionType)) continue;
+        if (sam && isSubtype(from, isNullable(to) ? nullable(sam.functionType) : sam.functionType)) continue;
       }
       if (!isSubtype(from, to)) return false;
     }

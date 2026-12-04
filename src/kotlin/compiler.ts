@@ -437,6 +437,7 @@ export class Compiler extends SuspendCompiler {
       this.unavailable(sam.cls.row, 'suspend 関数や拡張関数を持つ fun interface へのラムダ式の変換');
     const implementation = samImplementation(this.core, sam.cls, sam.method);
     const evaluate = lambda.eval;
+    const preservesNull = resolved(lambda.type).nullable && resolved(type).nullable;
     const defersNull = JAVA_SAM_INTERFACES.has(sam.cls.qualifiedName);
     return {
       type,
@@ -445,6 +446,7 @@ export class Compiler extends SuspendCompiler {
         // A function-valued property read before its initializer ran is null, which a Kotlin fun interface's constructor
         // rejects, while a Java interface's adapter fails only when its method calls the function.
         const fn = evaluate(frame) as KObject | undefined;
+        if (!fn && preservesNull) return;
         if (!fn && !defersNull) return frame.runtime.throwError(frame, 'java.lang.NullPointerException');
         const object = new KObject(implementation, 1);
         object.fields[0] = fn;
