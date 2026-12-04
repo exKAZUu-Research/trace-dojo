@@ -102,13 +102,16 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   if (date) {
     const order = dateOrder(date, culture);
     const yearAt = [1, 2, 3].find((group) => date[group].length === 4);
+    // .NET reads a year at the end as month, day, and year, which it does only for a day that exists.
+    if (yearAt === 3 && order[2] !== 'y') return isExistingDay(Number(date[3]), Number(date[1]), Number(date[2]));
     if (yearAt !== undefined && order[yearAt - 1] !== 'y') return true;
     // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`.
     const time = text.slice(date[0].length).trim();
     return order === 'yMd' && isValidDay(date) && time !== '' && isTimeText(time, culture);
   }
   if (isNumbersAndMarks(trimmed)) return true;
-  const lower = text.toLowerCase();
+  // A number with a mark is no name, though ja-JP's abbreviated day names include `月` and `日`.
+  const lower = text.toLowerCase().replaceAll(/\d+\s*[年月日時分秒]/gu, ' ');
   return [culture, INVARIANT]
     .flatMap((each) => [
       ...each.monthNames,
@@ -133,7 +136,7 @@ function checkedPartialDate(text: string): boolean | undefined {
   const spaced = /^(\d{4})\s+(\d{1,2})\s+(\d{1,2})$/.exec(text);
   if (!spaced) return undefined;
   const [year, month, day] = spaced.slice(1).map(Number);
-  return isMonth(month) && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return isExistingDay(year, month, day);
 }
 
 function isMonth(month: number): boolean {
@@ -167,6 +170,9 @@ function isNumbersAndMarks(text: string): boolean {
   if (!/[:年月日時分秒]/.test(text) && count > 3) return false;
   // A time before a date, which .NET does not read.
   if (/[:時].*[/年]/.test(text)) return false;
+  // A whole date written with `年`, `月`, and `日` is read only for a day that exists.
+  const written = /^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/u.exec(text);
+  if (written && !isExistingDay(Number(written[1]), Number(written[2]), Number(written[3]))) return false;
   const monthDay = /^(\d{1,2})\s*[/.-]\s*(\d{1,2})(?!\d|\s*[/.-]\s*\d)/.exec(text);
   // A month and day without a year, which .NET reads only alone.
   if (monthDay && (text !== monthDay[0] || !isMonth(Number(monthDay[1])) || !isDayNumber(Number(monthDay[2]))))
@@ -197,16 +203,20 @@ function isDayNumber(day: number): boolean {
 
 /** Whether a year-first numeric date names a day that exists. */
 function isValidDay(date: RegExpExecArray): boolean {
-  const [year, month, day] = [1, 2, 3].map((group) => Number(date[group]));
+  return isExistingDay(Number(date[1]), Number(date[2]), Number(date[3]));
+}
+
+function isExistingDay(year: number, month: number, day: number): boolean {
   return isMonth(month) && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
 /** Whether a text after a date is a time .NET reads: numbers and time marks in range, or an AM/PM designator. */
 function isTimeText(text: string, culture: Culture): boolean {
   let bare = text;
+  // .NET reads a designator in any case, as `pm` for `PM`.
   for (const each of [culture, INVARIANT])
     for (const designator of [each.amDesignator, each.pmDesignator])
-      if (designator) bare = bare.replace(designator, '');
+      if (designator) bare = bare.replace(new RegExp(escapeRegExp(designator), 'iu'), '');
   bare = bare.trim();
   if (!/^[\d\s:.時分秒]+$/.test(bare) || !/[:時]/.test(bare)) return false;
   return isInMarkRanges(bare);

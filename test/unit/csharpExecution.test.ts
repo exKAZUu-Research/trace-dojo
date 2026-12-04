@@ -876,6 +876,8 @@ test('DateTime.TryParse returns False only where .NET does', () => {
       '12/31',
       '2024/3/5 12時',
       '2024/3/5 3:00 PM',
+      '2024/3/5 1:30 pm',
+      '12/31/2024',
     ],
     unread: [
       '12',
@@ -894,6 +896,9 @@ test('DateTime.TryParse returns False only where .NET does', () => {
       '3/5 12:00',
       '2024/2/30 12時',
       '1 2 3 4',
+      '31/12/2024',
+      '2024年2月30日',
+      '2024年1月0日',
       'x',
     ],
   };
