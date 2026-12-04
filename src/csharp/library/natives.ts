@@ -38,7 +38,7 @@ import './nativesPointerStrings';
 import './nativesCollections';
 import './nativesArrayList';
 import './nativesNonGeneric';
-import './nativesObjectModel';
+import './nativesReadOnlyDictionary';
 import './nativesDynamic';
 import './nativesArray';
 import './nativesLinq';

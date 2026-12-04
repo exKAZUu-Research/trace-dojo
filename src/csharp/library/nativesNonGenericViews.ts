@@ -1,6 +1,6 @@
 /**
  * The explicit members of the non-generic `IList` and `IDictionary` that .NET's arrays, generic dictionaries, and
- * object-model collections implement, run by their own members once a value is of the type they hold.
+ * ReadOnlyCollection<T> implement, run by their own members once a value is of the type they hold.
  */
 import { definedNative, defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { isValueType, nullableUnderlying, type Type } from '../types';
@@ -17,7 +17,6 @@ defineNatives({
   ...dictionaryAsObjects('System.Collections.Generic.Dictionary`2', 'Remove(TKey)'),
   ...dictionaryAsObjects('System.Collections.Generic.SortedDictionary`2', 'Remove'),
   ...dictionaryAsObjects('System.Collections.Generic.SortedList`2', 'Remove'),
-  ...listAsObjects('System.Collections.ObjectModel.Collection`1'),
   [`System.Collections.ObjectModel.ReadOnlyCollection\`1.get_IsFixedSize`]: () => true,
   ...listLookups('System.Collections.ObjectModel.ReadOnlyCollection`1'),
 });
@@ -131,28 +130,6 @@ function foundKey(call: NativeCall, key: Value): Value | typeof NOT_FOUND {
   const evaluator = evaluatorOf(call);
   if (!evaluator.isInstanceOf(key, keyType)) return NOT_FOUND;
   return isValueType(keyType) ? evaluator.unbox(key, keyType) : key;
-}
-
-/** A writable list's `IList` members, run by its generic ones once a value is of its element type. */
-function listAsObjects(prefix: string): Record<string, NativeMethod> {
-  const generic = (name: string): NativeMethod => definedNative(`${prefix}.${name}`);
-  return {
-    ...listLookups(prefix),
-    [`${prefix}.set_Item(int, object?)`]: (call, receiver, [index, value]) =>
-      generic('set_Item')(call, receiver, [index as Value, elementOfObject(call, value as Value, typeArgument(call))]),
-    [`${prefix}.Add(object?)`]: (call, receiver, [value]) => {
-      generic('Add')(call, receiver, [elementOfObject(call, value as Value, typeArgument(call))]);
-      return (generic('get_Count')(call, receiver, []) as number) - 1;
-    },
-    [`${prefix}.Insert(int, object?)`]: (call, receiver, [index, value]) =>
-      generic('Insert')(call, receiver, [index as Value, elementOfObject(call, value as Value, typeArgument(call))]),
-    [`${prefix}.Remove(object?)`]: (call, receiver, [value]) => {
-      const found = foundElement(call, value as Value);
-      if (found !== NOT_FOUND) generic('Remove')(call, receiver, [found]);
-      return;
-    },
-    [`${prefix}.get_IsFixedSize`]: () => false,
-  };
 }
 
 /** A list's `IList` members that look for a value, which one of another type than its elements' is not. */

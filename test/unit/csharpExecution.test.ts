@@ -1094,36 +1094,6 @@ Console.WriteLine($"{sorted.GetKey(0)} {sorted["pear"]} {stack.Pop()} {queue.Deq
   });
 });
 
-// .NET 10.0.403 prints these: Collection<T>'s public members call the protected virtual ones that a derived class
-// overrides, ObservableCollection<T> raises CollectionChanged after each, and KeyedCollection finds items by key.
-test('ObservableCollection and KeyedCollection call the overrides of their derived classes', () => {
-  const program = String.raw`using System.Collections.ObjectModel;
-using System.Collections.Specialized;
-var names = new Names();
-names.CollectionChanged += (s, e) => Console.WriteLine($"{e.Action} {e.NewItems?[0]} {e.OldItems?[0]} {e.NewStartingIndex}");
-names.Add("Ann");
-names.Add("Bob");
-names.Move(1, 0);
-names[0] = "Cy";
-try { names.Add(""); } catch (ArgumentException e) { Console.WriteLine(e.Message); }
-Console.WriteLine(string.Join(",", names));
-var people = new People { new("a1", "Ann"), new("b2", "Bob") };
-Console.WriteLine($"{people["b2"].Name} {people.Contains("c3")} {people.Remove("a1")} {people.Count}");
-class Names : ObservableCollection<string>
-{
-    protected override void InsertItem(int index, string item)
-    { if (item.Length == 0) throw new ArgumentException("empty name"); base.InsertItem(index, item); }
-}
-record Person(string Id, string Name);
-class People : KeyedCollection<string, Person>
-{ protected override string GetKeyForItem(Person item) => item.Id; }
-`;
-  expect(executeProgram('csharp', program)).toMatchObject({
-    kind: 'executed',
-    stdout: 'Add Ann  0\nAdd Bob  1\nMove Bob Bob 0\nReplace Cy Bob 0\nempty name\nCy,Ann\nBob False True 1\n',
-  });
-});
-
 // .NET 10.0.403 prints these: TimeSpan's parsing and newer members, unsigned conversions, and Math's bit functions.
 test('TimeSpan parses and converts, and unsigned conversions and Math bit functions work, as in .NET', () => {
   const program = String.raw`using System.Globalization;
