@@ -387,7 +387,9 @@ export abstract class LambdaBinder extends MemberBinder {
       if (returnType) context.fn.method.returnType = returnType;
     }
     // A lambda binds once for each delegate type it may convert to, but its attributes once.
-    if (node.attributes && !this.lambdasWithAttributes.has(node)) {
+    // The attributes are bound once, by the binding that reports, so a trial of an overload neither keeps nor drops
+    // their errors.
+    if (node.attributes && report && !this.lambdasWithAttributes.has(node)) {
       this.lambdasWithAttributes.add(node);
       this.collectAttributes(node.attributes, 'method', context.fn.method, outer.fn.typeContext, {
         method: context.fn.method,
