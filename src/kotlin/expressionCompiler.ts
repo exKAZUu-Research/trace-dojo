@@ -1706,7 +1706,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     });
   }
 
-  protected implicitSingletons(scope: Scope): ClassSymbol[] {
+  private implicitSingletons(scope: Scope): ClassSymbol[] {
     const holders = new Set<ClassSymbol>();
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (let cls = current.staticClass; cls; cls = cls.outer) {

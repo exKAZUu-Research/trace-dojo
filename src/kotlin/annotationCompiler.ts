@@ -2,7 +2,6 @@
 import type { AnnotationSite } from './annotationSites';
 import type { Annotation, Argument, Expression, Modifiers } from './ast';
 import { BodyCompiler } from './bodyCompiler';
-import { mapArguments } from './callCompiler';
 import {
   type Compiled,
   type Eval,
@@ -459,36 +458,17 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const functions =
       path.length > 1
         ? this.packages.get(path.slice(0, -1).join('.'))?.functions.get(name)
-        : !this.findVariable(scope, name) && this.localFunctionLevels(scope, name).length === 0
-          ? this.topLevelFunctions(name)[0]
-          : undefined;
-    if (
-      !functions?.length ||
-      !functions.every(
-        (symbol) =>
-          symbol.isLibrary &&
-          symbol.packageName === 'kotlin' &&
-          (symbol.name === 'arrayOf' || symbol.name === 'emptyArray')
-      )
-    )
-      return undefined;
-    if (path.length === 1) {
-      const receivers = [
-        ...this.receiversOf(scope).map((receiver) => receiver.type),
-        ...this.implicitSingletons(scope).map((cls) => cls.type),
-      ];
-      if (
-        receivers.some(
-          (type) =>
-            this.membersOf(type, name, 'function').length > 0 || this.membersOf(type, name, 'property').length > 0
-        )
-      ) {
-        const called = this.compileAnnotationExpression(scope, value, expected, true).calledFunction;
-        if (!called || !functions.includes(called)) return undefined;
-      }
-    }
-    if (!mapArguments(functions[0].params, value.args, false))
-      this.error(value.row, `${name} の引数の渡し方が正しくありません。`);
+        : this.topLevelFunctions(name).flat();
+    const factories = functions?.filter(
+      (symbol) =>
+        symbol.isLibrary &&
+        symbol.packageName === 'kotlin' &&
+        (symbol.name === 'arrayOf' || symbol.name === 'emptyArray')
+    );
+    if (!factories?.length) return undefined;
+    const arrayType = expected ?? classType(this.core.array, [this.anyType]);
+    const called = this.compileAnnotationExpression(scope, value, arrayType, true).calledFunction;
+    if (!called || !factories.includes(called)) return undefined;
     return value.args;
   }
 
