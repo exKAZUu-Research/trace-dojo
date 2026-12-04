@@ -625,7 +625,6 @@ export abstract class CallCompiler extends CompilerCore {
       ({ name, value }) =>
         (context.isAnnotationValue && collectionLiteralOf(value)) ||
         (name !== undefined &&
-          value.kind === 'call' &&
           all.some(({ symbol }) => symbol.params.some((param) => param.name === name && param.isVararg)) &&
           all.some(({ symbol }) => symbol.params.some((param) => param.name === name && !param.isVararg)))
     );
@@ -1075,11 +1074,7 @@ export abstract class CallCompiler extends CompilerCore {
     index: number
   ): KType | undefined {
     const expression = args[index].value;
-    if (
-      this.probingArgumentHint ||
-      expression.kind !== 'call' ||
-      (!expression.trailingLambda && args[index].name === undefined)
-    )
+    if (this.probingArgumentHint || (args[index].name === undefined && !isTrailingLambdaCall(expression)))
       return undefined;
     const witnesses = args
       .flatMap(({ value }, position) => {
