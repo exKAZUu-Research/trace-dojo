@@ -202,12 +202,12 @@ export function ticksFromParts(
   );
 }
 
-/** The milliseconds since 1970-01-01 UTC now, which the virtual time that sleeps and timers skipped moves forward. */
+/** The milliseconds since 1970-01-01 UTC now, which the virtual time that timers skipped moves forward. */
 export function unixMillisecondsNow(call: NativeCall): number {
   return Date.now() + Math.round(call.frame.runtime.scheduler.now);
 }
 
-/** The UTC time now, which the virtual time that sleeps and timers skipped moves forward as they would. */
+/** The UTC time now, which the virtual time that timers skipped moves forward as they would. */
 export function utcNowTicks(call: NativeCall): bigint {
   return BigInt(unixMillisecondsNow(call)) * TICKS_PER_MILLISECOND + UNIX_EPOCH_TICKS;
 }
