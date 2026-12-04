@@ -116,6 +116,7 @@ function matchClass(
   const type = expansion?.kind === 'class' ? expansion : cls?.selfType;
   const actual = expansion ? alias : cls;
   const scope = new Scope(parent, undefined);
+  scope.hidesOuterTypeParameters = parent.staticClass !== undefined && !declaration.modifiers.keywords.has('inner');
   const parameters = expansion ? alias?.typeParameters : cls?.typeParameters;
   if (
     !type ||
