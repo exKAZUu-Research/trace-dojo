@@ -280,8 +280,8 @@ export class Compiler extends SuspendCompiler {
 
   private readonly declaredConstants = new Map<PropertySymbol, CompiledProgram['initializers'][number]>();
 
-  validateConstantDivisors(exceptions: ExceptionFactory): void {
-    if (this.constantDivisors.length === 0) return;
+  validateConstants(exceptions: ExceptionFactory): void {
+    if (this.constantChecks.length === 0) return;
     const runtime = new Runtime(exceptions);
     runtime.globals = [...this.globalDefaults];
     const context = new FunctionContext(undefined, false, '<constant>', true, undefined);
@@ -293,11 +293,16 @@ export class Compiler extends SuspendCompiler {
       for (const dependency of this.entryOfProperty.get(symbol)?.constantDependencies ?? []) initialize(dependency);
       this.declaredConstants.get(symbol)?.run(frame);
     };
-    for (const { row, evaluate, dependencies } of this.constantDivisors) {
+    for (const { kind, row, evaluate, dependencies } of this.constantChecks) {
       try {
         for (const symbol of dependencies) initialize(symbol);
-        const divisor = evaluate(frame);
-        if (divisor !== 0 && divisor !== 0n) continue;
+        const value = evaluate(frame);
+        if (kind === 'suppression') {
+          if (typeof value === 'string' && value.toLowerCase() === 'deprecation_error')
+            this.unavailable(row, '@Suppress でのエラーレベルの非推奨の抑制');
+          continue;
+        }
+        if (value !== 0 && value !== 0n) continue;
       } catch (error) {
         if (!(error instanceof KotlinThrow) || error.value.cls.qualifiedName !== 'java.lang.ArithmeticException')
           throw error;

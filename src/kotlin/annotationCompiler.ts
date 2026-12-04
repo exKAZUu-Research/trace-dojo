@@ -80,6 +80,8 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       const elements = this.annotationElements(targets, annotation.useSiteTarget, site);
       this.checkOptInMarkerTarget(cls, annotation, site, elements);
       this.checkAnnotationArguments(argumentScope, cls, annotation.args ?? [], annotation.row);
+      if (!this.file.isLibrary && cls.qualifiedName === 'kotlin.Suppress')
+        for (const { value } of annotation.args ?? []) this.checkSuppression(argumentScope, value);
       this.checkRepeatedAnnotation(cls, annotation, elements, seen);
     }
     if (site.targets.includes('ANNOTATION_CLASS')) this.checkAnnotationDeclaration(scope, annotations);
@@ -169,8 +171,20 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         site.targets.includes('PROPERTY_SETTER');
       if (accessor) this.unavailable(annotation.row, 'get・set への @Deprecated');
     }
-    if (cls.qualifiedName === 'kotlin.Suppress' && annotation.args?.some(isUnsupportedSuppression))
-      this.unavailable(annotation.row, '@Suppress でのエラーレベルの非推奨の抑制・文字列リテラル以外の引数');
+  }
+
+  private checkSuppression(scope: Scope, value: Expression): void {
+    if (value.kind === 'parenthesized') return this.checkSuppression(scope, value.expression);
+    const elements = this.constantArrayArguments(scope, value);
+    if (elements) {
+      for (const element of elements) this.checkSuppression(scope, element.value);
+      return;
+    }
+    const compiled = this.compileAnnotationExpression(scope, value);
+    const dependencies = new Set<PropertySymbol>();
+    if (!this.isConstantExpression(scope, value, compiled, dependencies))
+      this.unavailable(value.row, '@Suppress の引数');
+    this.constantChecks.push({ kind: 'suppression', row: value.row, evaluate: compiled.eval, dependencies });
   }
 
   private checkOptInMarkerTarget(
@@ -475,7 +489,12 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return true;
   }
 
-  protected readonly constantDivisors: { row: number; evaluate: Eval; dependencies: Set<PropertySymbol> }[] = [];
+  protected readonly constantChecks: {
+    kind: 'divisor' | 'suppression';
+    row: number;
+    evaluate: Eval;
+    dependencies: Set<PropertySymbol>;
+  }[] = [];
 
   protected isConstantExpression(
     scope: Scope,
@@ -599,7 +618,12 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     if (!this.isConstantExpression(scope, expression, divisor, divisorDependencies)) return false;
     for (const property of divisorDependencies) dependencies?.add(property);
     if (operation.repr !== 'Double' && operation.repr !== 'Float')
-      this.constantDivisors.push({ row: expression.row, evaluate: divisor.eval, dependencies: divisorDependencies });
+      this.constantChecks.push({
+        kind: 'divisor',
+        row: expression.row,
+        evaluate: divisor.eval,
+        dependencies: divisorDependencies,
+      });
     return true;
   }
 
@@ -687,13 +711,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   }
 }
 
-function isUnsupportedSuppression({ value, isSpread, name }: Argument): boolean {
-  if (isSpread || name !== undefined || value.kind !== 'string') return true;
-  return (
-    !value.parts.every((part) => typeof part === 'string') || value.parts.join('').toLowerCase() === 'deprecation_error'
-  );
-}
-
 function isArrayFactoryName(name: string): boolean {
   return /^(?:arrayOf|[a-z]+ArrayOf|emptyArray)$/.test(name);
 }
@@ -706,7 +723,6 @@ function qualifiedPath(expression: Expression): string[] | undefined {
   return receiver && [...receiver, expression.name];
 }
 
-/** The conversions of constants that kotlinc folds into constants. */
 const CONSTANT_INFIX_OPERATORS = new Set(['shl', 'shr', 'ushr', 'and', 'or', 'xor']);
 
 const CONSTANT_METHODS = new Set([
