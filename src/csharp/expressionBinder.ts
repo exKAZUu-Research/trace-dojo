@@ -1860,9 +1860,45 @@ export abstract class ExpressionBinder extends LambdaBinder {
       this.collectionElementType(target) === this.objectType &&
       !this.isGenericEnumerable(target);
     return node.elements.map((element) => {
-      if (element.spread || addsAsIs) return { spread: element.spread, value: this.bindValue(element.value, context) };
+      if (element.spread) return { spread: true, value: this.bindSpreadOperand(element.value, context) };
+      if (addsAsIs) return { spread: false, value: this.bindValue(element.value, context) };
       return { spread: false, value: this.bindAs(element.value, elementType, context) };
     });
+  }
+
+  /** Binds what `..` spreads, which must be enumerable as `foreach` enumerates it. */
+  private bindSpreadOperand(node: Expression, context: BindContext): BoundExpression {
+    const value = this.bindValue(node, context);
+    const type = value.type;
+    if (
+      type.kind === 'error' ||
+      type.kind === 'array' ||
+      type === this.dynamicType ||
+      this.hasMethod(type, 'GetEnumerator', context) ||
+      this.hasPatternExtension(type, 'GetEnumerator', node, context)
+    )
+      return value;
+    const display = displayType(type);
+    this.error(
+      node,
+      'CS9212',
+      `'${display}' が 'GetEnumerator' のパブリック インスタンス定義または拡張機能定義を含んでいないため、スプレッド演算子 '..' は型 '${display}' の変数に対して使用できません。`
+    );
+    return { kind: 'default', type: ERROR_TYPE, row: node.row };
+  }
+
+  /** Whether a type has an accessible method of the name, which `foreach`, `..`, and some of their errors look for. */
+  protected hasMethod(type: Type, name: string, context: BindContext): boolean {
+    return this.lookupMember(type, name, context.fn.typeContext).found?.kind === 'methods';
+  }
+
+  /** Whether an extension method of the name in scope applies to a value of a type without other arguments. */
+  protected hasPatternExtension(type: Type, name: string, position: Position, context: BindContext): boolean {
+    const extensions = this.lookupExtensionMethods(name, context.fn.typeContext);
+    return (
+      extensions.length > 0 &&
+      this.quietly(() => this.resolvePatternExtension(type, extensions, 0, position)) !== undefined
+    );
   }
 
   protected collectionElementValues(expression: Unbound): BoundExpression[] {

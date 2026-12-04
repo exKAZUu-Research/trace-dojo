@@ -2531,15 +2531,6 @@ export abstract class StatementBinder extends PatternBinder {
     return type.kind === 'named' && type.symbol.kind === 'enum';
   }
 
-  /** Whether an extension method of the name in scope applies to a value of a type without other arguments. */
-  private hasPatternExtension(type: Type, name: string, position: Position, context: BindContext): boolean {
-    const extensions = this.lookupExtensionMethods(name, context.fn.typeContext);
-    return (
-      extensions.length > 0 &&
-      this.quietly(() => this.resolvePatternExtension(type, extensions, 0, position)) !== undefined
-    );
-  }
-
   /** Whether the enumerator that an expression gives has a `DisposeAsync()` or implements `IAsyncDisposable`. */
   private isAsyncDisposable(getEnumerator: Expression, context: BindContext): boolean {
     const type = this.quietly(() => this.bindTypedValue(getEnumerator, context).type);
@@ -2547,11 +2538,6 @@ export abstract class StatementBinder extends PatternBinder {
     if (this.hasMethod(type, 'DisposeAsync', context)) return true;
     const disposable = this.library.typeNamed('System.IAsyncDisposable').declaredType;
     return this.conversions.implicit(type, disposable) !== undefined;
-  }
-
-  /** Whether a type has an accessible method of the name, which some foreach errors suggest by. */
-  private hasMethod(type: Type, name: string, context: BindContext): boolean {
-    return this.lookupMember(type, name, context.fn.typeContext).found?.kind === 'methods';
   }
 
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
