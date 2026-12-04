@@ -154,7 +154,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled;
 
   /** Makes sure a property without a declared type has its type inferred from its initializer. */
-  protected abstract ensurePropertyType(property: PropertySymbol, row: number): KType;
 
   /**
    * While a class's initializer compiles, the properties whose initializers come later, which kotlinc does not let it

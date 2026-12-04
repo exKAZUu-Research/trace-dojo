@@ -1820,8 +1820,12 @@ export abstract class CallCompiler extends CompilerCore {
     if (!symbol.isLibrary) {
       const signature =
         symbol.kind === 'function'
-          ? [symbol.extensionReceiver, symbol.returnType, ...symbol.params.map((parameter) => parameter.type)]
-          : [symbol.extensionReceiver, symbol.type];
+          ? [
+              symbol.extensionReceiver,
+              this.ensureReturnType(symbol, row),
+              ...symbol.params.map((parameter) => parameter.type),
+            ]
+          : [symbol.extensionReceiver, this.ensurePropertyType(symbol, row)];
       const seen = new Set<KType>();
       for (const type of signature) this.collectTypeOptIns(type, markers, seen);
     }
@@ -2326,6 +2330,8 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   /** Makes sure a function without a declared result type has its result inferred from its body. */
+  protected abstract ensurePropertyType(property: PropertySymbol, row: number): KType;
+
   protected abstract ensureReturnType(func: FunctionSymbol, row: number): KType;
 
   protected abstract reprConvert(eval_: Eval, from: ReturnType<typeof reprOf>, to: ReturnType<typeof reprOf>): Eval;
