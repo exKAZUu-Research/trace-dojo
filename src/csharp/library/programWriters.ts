@@ -8,7 +8,8 @@ import { callImplementation, libraryType, newArray } from './support';
 /**
  * TextWriter's own `Write` and `WriteLine` on a program's subclass, which pass what they write on to the overloads it
  * may override, as .NET's do: `WriteLine(string)` writes the string and then the new line as `Write(string)`, an object
- * or a format writes its text as `WriteLine(string)`, and another value writes itself and then `WriteLine()`, which
+ * or a format writes its text as `WriteLine(string)` (a null object only `WriteLine()`, and `Write` of one nothing), and
+ * another value writes itself and then `WriteLine()`, which
  * writes the new line; other values are written as `Write(string)`, which writes its chars as `Write(char[])`,
  * `Write(char[], int, int)`, and at last `Write(char)`, whose own version writes nothing.
  */
@@ -23,11 +24,15 @@ function writeLine(call: NativeCall, receiver: Value, args: Value[], signature: 
     callWrite(call, receiver, 'char[]', [chars(call, '\n')]);
     return;
   }
+  if (signature === 'object' && args[0] === undefined) {
+    callImplementation(call, textWriterMethod(call, 'WriteLine', ''), receiver, []);
+    return;
+  }
   if (signature === 'object' || signature.startsWith('string, ')) {
     callImplementation(call, textWriterMethod(call, 'WriteLine', 'string'), receiver, [writeText(call, args)]);
     return;
   }
-  callWrite(call, receiver, signature, args);
+  if (signature !== 'string' || args[0] !== undefined) callWrite(call, receiver, signature, args);
   if (signature === 'string') callWrite(call, receiver, 'string', ['\n']);
   else callImplementation(call, textWriterMethod(call, 'WriteLine', ''), receiver, []);
 }
@@ -49,6 +54,10 @@ function write(call: NativeCall, receiver: Value, args: Value[], signature: stri
     }
     case 'string': {
       if (args[0] !== undefined) callWrite(call, receiver, 'char[]', [chars(call, valueText(args[0]))]);
+      return;
+    }
+    case 'object': {
+      if (args[0] !== undefined) callWrite(call, receiver, 'string', [writeText(call, args)]);
       return;
     }
     default: {
