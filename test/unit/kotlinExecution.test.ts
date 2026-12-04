@@ -3831,7 +3831,8 @@ fun main() {
 test('dispatches a Kotlin SAM lambda through both inherited abstract contracts', () => {
   const source = `interface Left<T> { fun value(x: T): Number }
 interface Right { fun value(x: Int): Int }
-fun interface First : Left<Int>, Right
+interface WithDefault { fun value(x: Int = 2): Number }
+fun interface First : Left<Int>, Right, WithDefault
 fun interface Second : Right
 fun left(x: Left<Int>): Number = x.value(4)
 fun right(x: Right): Int = x.value(5)
@@ -3839,7 +3840,7 @@ fun right(x: Right): Int = x.value(5)
 fun main() {
     val first = First { it * 2 }
     val second = Second { it + 1 }
-    println(first.value(2))
+    println(first.value())
     println(left(first))
     println(right(first))
     println(right(second))

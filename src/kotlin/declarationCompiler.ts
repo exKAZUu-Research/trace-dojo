@@ -2487,10 +2487,36 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const inheritedSignature = match.symbol.owner !== symbol && (contracts.length > 1 || match.substitution.size > 0);
     if (!inheritedSignature && match.symbol.params.some((param) => param.hasDefault && !param.defaultOwner))
       this.error(symbol.row, 'fun interface の抽象関数では、引数の初期値を指定できません。');
-    symbol.samMethod = match.symbol;
+    const method = this.samMethodWithDefaults(symbol, match, contracts);
+    symbol.samMethod = method;
     for (const [root, member] of symbol.vtable) {
-      if (abstract.has(member)) symbol.vtable.set(root, match.symbol);
+      if (abstract.has(member)) symbol.vtable.set(root, method);
     }
+  }
+
+  private samMethodWithDefaults(
+    owner: ClassSymbol,
+    { symbol, substitution }: MemberRef<FunctionSymbol>,
+    contracts: MemberRef<FunctionSymbol>[]
+  ): FunctionSymbol {
+    if (
+      contracts.length === 1 ||
+      !contracts.some((contract) => contract.symbol.params.some((param) => param.hasDefault))
+    )
+      return symbol;
+    const method = Object.assign(new FunctionSymbol(symbol.name), symbol, { owner, row: owner.row });
+    method.overridden = contracts.map((contract) => contract.symbol);
+    method.extensionReceiver = symbol.extensionReceiver && substitute(symbol.extensionReceiver, substitution);
+    method.returnType = symbol.returnType && substitute(symbol.returnType, substitution);
+    method.params = symbol.params.map((param) => ({
+      ...param,
+      type: substitute(param.type, substitution),
+      hasDefault: false,
+      defaultOwner: undefined,
+    }));
+    this.inheritDefaults(method, method.overridden);
+    owner.addMember(method);
+    return method;
   }
 
   /** Links a member to the members of the supertypes that it overrides, checking that it may override them. */
