@@ -36,7 +36,8 @@ function isMoreSpecific(left: ReceiverSpecificity, right: ReceiverSpecificity): 
 export function matchExtensionReceiver(
   typeParameters: TypeParameterSymbol[],
   declared: KType,
-  receiverType: KType
+  receiverType: KType,
+  boundsInSource: (param: TypeParameterSymbol) => KType[]
 ): Map<TypeParameterSymbol, KType> | undefined {
   const variables = typeParameters.map((param) => ({
     param,
@@ -58,8 +59,8 @@ export function matchExtensionReceiver(
     if (!variable) return;
     pending.delete(param);
     if (variable.upper.length > 0 && variable.lower.length === 0) {
-      for (const bound of param.bounds) fixDependencies(bound);
-      const bounds = variable.param.bounds.map((type) => substitute(type, substitution));
+      for (const bound of boundsInSource(param)) fixDependencies(bound);
+      const bounds = boundsInSource(variable.param).map((type) => substitute(type, substitution));
       variable.upper.push(...bounds.filter((bound) => !hasOpenVariables(bound)));
     }
     variable.fixed = fixVariable(variable) ?? anyType(true);
@@ -69,7 +70,8 @@ export function matchExtensionReceiver(
   // A receiver must meet the bounds of the type parameter it gives, as `C : Collection<*>` of a collection's ifEmpty.
   for (const variable of constrained) {
     const fixed = variable.fixed as KType;
-    if (variable.param.bounds.some((bound) => !isSubtype(fixed, substitute(bound, substitution)))) return undefined;
+    if (boundsInSource(variable.param).some((bound) => !isSubtype(fixed, substitute(bound, substitution))))
+      return undefined;
   }
   return substitution;
 }

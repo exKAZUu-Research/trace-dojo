@@ -358,6 +358,9 @@ export abstract class CompilerCore {
     return this.file.sourceSet === 'jvm' ? (physicalType(type) as T) : type;
   }
 
+  protected readonly boundsInSource = (parameter: TypeParameterSymbol): KType[] =>
+    parameter.bounds.map((type) => this.typeInSource(type));
+
   protected implementationMemberOf<T extends MemberSymbol>(symbol: T): T {
     return (this.implementationMembers.get(symbol) as T | undefined) ?? symbol;
   }
@@ -767,7 +770,8 @@ export abstract class CompilerCore {
       for (const [index, parameter] of type.cls.typeParameters.entries()) {
         const argument = type.args[index];
         if (!argument || argument.variance === 'star') continue;
-        for (const bound of parameter.bounds) yield { argument: argument.type, bound: substitute(bound, substitution) };
+        for (const bound of this.boundsInSource(parameter))
+          yield { argument: argument.type, bound: substitute(bound, substitution) };
       }
     }
     if (includesChildren) for (const child of childTypes(type)) yield* this.typeBounds(child, true);

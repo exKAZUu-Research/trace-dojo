@@ -832,7 +832,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const operand = openCallArgument(receiverType);
     return properties.flatMap((symbol) => {
       if (!symbol.extensionReceiver) return [];
-      const substitution = matchExtensionReceiver(symbol.typeParameters, symbol.extensionReceiver, operand);
+      const substitution = matchExtensionReceiver(
+        symbol.typeParameters,
+        symbol.extensionReceiver,
+        operand,
+        this.boundsInSource
+      );
       if (!substitution || !isSubtype(operand, substitute(symbol.extensionReceiver, substitution))) return [];
       return [{ symbol, substitution }];
     });
@@ -1836,7 +1841,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private extensionFunctionCandidates(functions: FunctionSymbol[], receiverType: KType): Candidate[] {
     return functions.flatMap((symbol): Candidate[] => {
       const declared = symbol.extensionReceiver;
-      if (!declared || !matchExtensionReceiver(symbol.typeParameters, declared, receiverType)) return [];
+      if (!declared || !matchExtensionReceiver(symbol.typeParameters, declared, receiverType, this.boundsInSource))
+        return [];
       const dispatch = symbol.owner?.isObject ? symbol.owner : undefined;
       return [
         {
@@ -2043,7 +2049,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.memberCandidates(dispatchType, name)
       .filter(({ symbol, substitution }) => {
         const declared = symbol.extensionReceiver && substitute(symbol.extensionReceiver, substitution);
-        return declared !== undefined && matchExtensionReceiver(symbol.typeParameters, declared, receiverType);
+        return (
+          declared !== undefined &&
+          matchExtensionReceiver(symbol.typeParameters, declared, receiverType, this.boundsInSource)
+        );
       })
       .map((candidate): Candidate => ({ ...candidate, kind: 'extension', receiverType, dispatch }));
   }
