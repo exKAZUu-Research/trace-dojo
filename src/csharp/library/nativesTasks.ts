@@ -336,8 +336,12 @@ defineNatives({
     throwIfFailed(call, state);
   },
   [`${TASK}.Wait(int)`]: (call, receiver, [timeout]) => waitWithTimeout(call, stateOf(receiver), timeout as number),
-  [`${TASK}.Wait(TimeSpan)`]: (call, receiver, [timeout]) =>
-    waitWithTimeout(call, stateOf(receiver), Number(((timeout as CsStruct).fields[0] as bigint) / 10_000n)),
+  [`${TASK}.Wait(TimeSpan)`]: (call, receiver, [timeout]) => {
+    const milliseconds = Number(((timeout as CsStruct).fields[0] as bigint) / 10_000n);
+    if (milliseconds < -1 || milliseconds > 2_147_483_647)
+      fail('System.ArgumentOutOfRangeException', 'Specified argument was out of the range of valid values.', 'timeout');
+    return waitWithTimeout(call, stateOf(receiver), milliseconds);
+  },
   [`${TASK}.Dispose`]: () => {},
   [`${TASK}.Delay(int)`]: (call, _receiver, [milliseconds]) => delay(call, milliseconds as number, 'millisecondsDelay'),
   [`${TASK}.Delay(TimeSpan)`]: (call, _receiver, [span]) =>

@@ -150,6 +150,10 @@ export abstract class CallBinder extends OperatorBinder {
       (arg, index) => arg.name !== undefined && args.slice(0, index).some((other) => other.name === arg.name)
     );
     if (repeated) {
+      this.lastInapplicable = {
+        description,
+        parameterCounts: candidates.map((candidate) => candidate.method.parameters.length),
+      };
       this.error(repeated.row, 'CS1740', `'${repeated.name}' という名前付き引数が複数指定されました`);
       return undefined;
     }
@@ -1299,12 +1303,15 @@ export abstract class CallBinder extends OperatorBinder {
 
   private dotnetParameterTakes(parameterText: string, arg: ArgumentInfo): boolean {
     // A `ref` or `out` parameter takes only an argument passed so, and another parameter only one passed by value.
-    const isByReference = parameterText.startsWith('&');
-    if (isByReference !== (arg.refKind === 'ref' || arg.refKind === 'out')) return false;
+    const passing = parameterText.startsWith('&') ? 'ref' : parameterText.startsWith('^') ? 'out' : undefined;
+    if (passing !== (arg.refKind === 'in' ? undefined : arg.refKind)) return false;
     if (arg.isOutVar) return true;
-    const typeText = isByReference ? parameterText.slice(1) : parameterText;
+    const typeText = passing ? parameterText.slice(1) : parameterText;
     const { expression } = arg;
-    if (typeText === '*') return true;
+    // Of the types involving generics, only a delegate type (`@`) takes a lambda or a method group.
+    const isFunction = expression.kind === 'unbound' && (expression.methodGroup || expression.node.kind === 'lambda');
+    if (typeText === '@') return true;
+    if (typeText === '*') return !isFunction;
     // A typeless argument, such as a lambda, a tuple with a null, or a collection expression, takes the parameter it
     // converts to; a method group or a lambda converts to object or Delegate through its natural type.
     if (expression.kind === 'unbound') {
@@ -1497,11 +1504,18 @@ export abstract class CallBinder extends OperatorBinder {
         !candidates[0].method.parameters.some((parameter) => parameter.name === arg.name)
     );
     if (named && candidates.length === 1) {
-      this.error(
-        named.row,
-        'CS1739',
-        `'${description.name}' に最も適しているオーバーロードには '${named.name}' という名前のパラメーターがありません`
-      );
+      if (description.kind === 'delegate')
+        this.error(
+          named.row,
+          'CS1746',
+          `デリゲート '${description.name}' には '${named.name}' という名前のパラメーターがありません`
+        );
+      else
+        this.error(
+          named.row,
+          'CS1739',
+          `'${description.name}' に最も適しているオーバーロードには '${named.name}' という名前のパラメーターがありません`
+        );
       return;
     }
     // The one candidate that takes more arguments than given, the others fewer, is the one Roslyn names.

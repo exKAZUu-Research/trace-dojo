@@ -67,32 +67,41 @@ static string OverloadText(MethodBase method)
     return $"{required}{(takesMore ? "+" : "")}:{types}";
 }
 
-// A parameter's type, with `&` before that of a `ref` or `out` parameter, which takes only an argument passed so; an
-// `in` parameter takes an argument passed by value too.
+// A parameter's type, with `&` before that of a `ref` parameter and `^` before that of an `out` one, which take only an
+// argument passed so; an `in` parameter takes an argument passed by value too.
 static string ParameterText(ParameterInfo parameter)
 {
     var text = TypeText(parameter.ParameterType);
-    return parameter.ParameterType.IsByRef && !parameter.IsIn ? $"&{text}" : text;
+    if (!parameter.ParameterType.IsByRef || parameter.IsIn) return text;
+    return parameter.IsOut ? $"^{text}" : $"&{text}";
 }
 
 // A parameter type by its metadata name, with `*` after a pointer's element and `~` after a span's: `*` alone for one
-// that involves generics, which may take any argument, and `!` for another ref struct or a function pointer.
+// that involves generics, which may take any argument, `@` alone for a delegate type that does, which alone of them
+// takes a lambda or a method group, and `!` for another ref struct or a function pointer.
 static string TypeText(Type type)
 {
     if (type.IsByRef) type = type.GetElementType()!;
     if (type.IsPointer) return ElementText(type.GetElementType()!, "*");
     if (IsSpan(type)) return ElementText(type.GetGenericArguments()[0], "~");
     if (type.IsByRefLike || type.IsFunctionPointer) return "!";
-    if (type.ContainsGenericParameters || type.IsGenericType) return "*";
+    if (type.ContainsGenericParameters || type.IsGenericType)
+        return typeof(Delegate).IsAssignableFrom(type) && !type.IsGenericParameter ? "@" : "*";
     if (type.IsArray) return ElementText(type.GetElementType()!, $"[{new string(',', type.GetArrayRank() - 1)}]");
     return type.FullName!;
 }
 
-// An element's text with a suffix, or `*` or `!` alone for an element that is one.
+// An element's text with a suffix, or `*` or `!` alone for an element that involves generics or is another ref struct.
 static string ElementText(Type element, string suffix)
 {
     var text = TypeText(element);
-    return text is "*" or "!" ? text : $"{text}{suffix}";
+    return text switch
+    {
+        "*" or "!" => text,
+        // An array or span of generic delegates takes no lambda itself.
+        "@" => "*",
+        _ => $"{text}{suffix}",
+    };
 }
 
 static bool IsSpan(Type type) =>

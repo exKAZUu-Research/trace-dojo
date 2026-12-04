@@ -1,4 +1,5 @@
 import { CompileError } from '../interpreter/diagnostics';
+import { LIMITS } from '../interpreter/limits';
 import { misplacedAtomicMessage, type TraceOptions } from '../interpreter/traceAnnotations';
 import type {
   Argument,
@@ -291,6 +292,7 @@ export class Compiler extends AttributeBinder {
     const saved = this.diagnostics.length;
     const savedChecked = this.checkedContext;
     this.lastInconvertibleCall = undefined;
+    this.lastInapplicable = undefined;
     // The runtime binder does not look for extension methods, and binds in the checked context of the site.
     this.isLateBinding = true;
     this.checkedContext = node.isChecked;
@@ -409,6 +411,9 @@ export class Compiler extends AttributeBinder {
         if (failed?.kind === 'delegate')
           return `Delegate '${simpleTypeName(failed.name)}' does not take '${count}' arguments`;
         return `No overload for method '${methodName(code === 'CS7036' ? quoted[1] : failed?.name)}' takes ${count} arguments`;
+      }
+      case 'CS1746': {
+        return `The delegate '${simpleTypeName(quoted[0])}' does not have a parameter named '${quoted[1]}'`;
       }
       case 'CS1739':
       case 'CS1740': {
@@ -1152,6 +1157,9 @@ export class Compiler extends AttributeBinder {
     const length = Number(this.constantValueOf(size));
     if (length <= 0 && this.diagnostics.length === errors)
       this.error(field.row, 'CS1665', '固定サイズ バッファーには、0 よりも大きい値を指定しなければなりません');
+    // A buffer longer than a run's slots holds could never be made, so its element symbols are not built either.
+    if (length > LIMITS.maxSlots)
+      this.unsupported(field.row, `要素数が ${LIMITS.maxSlots} を超える固定サイズ バッファー`);
     buffer.length = Math.max(length, 1);
     const elements = (field.type as NamedType).symbol;
     elements.fields = Array.from({ length: buffer.length }, (_, index) => {

@@ -27,17 +27,16 @@ function enumeratorOf(receiver: unknown): CsObject {
   return fresh;
 }
 
-defineNatives({
-  'System.Linq.Internal.YieldIterator`1.GetEnumerator': (_call, receiver) => enumeratorOf(receiver),
-  'System.Linq.Internal.YieldIterator`1.MoveNext': (call, receiver) =>
-    evaluatorOf(call).moveIterator(stateOf(receiver)),
-  'System.Linq.Internal.YieldIterator`1.get_Current': (_call, receiver) => stateOf(receiver).current,
-  'System.Linq.Internal.YieldIterator`1.Reset': () =>
-    fail('System.NotSupportedException', 'Specified method is not supported.'),
-  'System.Linq.Internal.YieldIterator`1.Dispose': (call, receiver) => {
-    evaluatorOf(call).disposeIterator(stateOf(receiver));
-  },
-});
+defineNatives({ 'System.Linq.Internal.YieldIterator`1.GetEnumerator': (_call, receiver) => enumeratorOf(receiver) });
+for (const name of ['System.Linq.Internal.YieldIterator`1', 'System.Linq.Internal.YieldEnumerator`1'])
+  defineNatives({
+    [`${name}.MoveNext`]: (call, receiver) => evaluatorOf(call).moveIterator(stateOf(receiver)),
+    [`${name}.get_Current`]: (_call, receiver) => stateOf(receiver).current,
+    [`${name}.Reset`]: () => fail('System.NotSupportedException', 'Specified method is not supported.'),
+    [`${name}.Dispose`]: (call, receiver) => {
+      evaluatorOf(call).disposeIterator(stateOf(receiver));
+    },
+  });
 
 function valueTaskOf(call: NativeCall, state: TaskState, resultType?: Type): CsStruct {
   const taskType = resultType

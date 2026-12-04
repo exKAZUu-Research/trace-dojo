@@ -79,8 +79,9 @@ export class AnonymousDelegates {
       );
     const invoke = new MethodSymbol('Invoke', symbol, 'delegateInvoke');
     invoke.access = 'public';
+    // Roslyn names the parameters of the delegate it synthesizes `arg1`, `arg2`, and so on, whatever the lambda's names.
     invoke.parameters = parameters.map((parameter, index) => ({
-      name: parameter.name,
+      name: `arg${index + 1}`,
       type: isGeneric ? genericParameterType(parameter, symbol.typeParameters[index]) : parameter.type,
       refKind: parameter.refKind,
       isRefReadonly: parameter.isRefReadonly,

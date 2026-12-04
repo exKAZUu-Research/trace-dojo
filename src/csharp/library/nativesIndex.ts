@@ -1,6 +1,6 @@
 import { defineNatives, type NativeCall } from '../natives';
 import { type CsArray, CsBox, CsStruct, type Value } from '../values';
-import { failOutOfRange, libraryType, newArray } from './support';
+import { fail, failOutOfRange, libraryType, newArray } from './support';
 
 /** An Index keeps its value as .NET does: the value itself from the start, its complement from the end. */
 function indexOf(call: NativeCall, value: number): CsStruct {
@@ -106,6 +106,7 @@ defineNatives({
     return `${indexText(start)}..${indexText(end)}`;
   },
   'System.Runtime.CompilerServices.RuntimeHelpers.GetSubArray': (call, _receiver, [array, range]) => {
+    if (array === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'array');
     const source = array as CsArray;
     const [offset, length] = offsetAndLength(call, range as Value, source.values.length);
     return newArray(call, call.typeArgs[0], source.values.slice(offset, offset + length));

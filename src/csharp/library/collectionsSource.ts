@@ -715,6 +715,8 @@ namespace System.Linq.Internal {
   public sealed class Enumerator<T> : IEnumerator<T> { public T Current { get; } public bool MoveNext(); public void Reset(); public void Dispose(); }
   /** What an iterator method returns, which runs the method's body as \`MoveNext\` asks for its values. */
   public sealed class YieldIterator<T> : IEnumerable<T>, IEnumerator<T> { public IEnumerator<T> GetEnumerator(); public T Current { get; } public bool MoveNext(); public void Reset(); public void Dispose(); }
+  /** What an iterator method declared to return an enumerator returns, which is no enumerable. */
+  public sealed class YieldEnumerator<T> : IEnumerator<T> { public T Current { get; } public bool MoveNext(); public void Reset(); public void Dispose(); }
   /** What an async iterator method returns, which runs the method's body as \`MoveNextAsync\` asks for its values. */
   public sealed class YieldAsyncIterator<T> : IAsyncEnumerable<T>, IAsyncEnumerator<T> { public IAsyncEnumerator<T> GetAsyncEnumerator(System.Threading.CancellationToken cancellationToken = default); public T Current { get; } public System.Threading.Tasks.ValueTask<bool> MoveNextAsync(); public System.Threading.Tasks.ValueTask DisposeAsync(); }
   /** An async stream of values the library has at hand, which \`MoveNextAsync\` gives at once. */

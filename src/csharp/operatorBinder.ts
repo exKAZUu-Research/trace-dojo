@@ -899,7 +899,6 @@ function isLibraryType(type: Type): boolean {
   return type.kind === 'named' && type.symbol.isLibrary;
 }
 
-/** The parameter types of the operator a binding chose, read from its converted operands. */
 function isValueTypeOf(type: Type): boolean {
   return type.kind === 'named' && type.symbol.isValueType;
 }

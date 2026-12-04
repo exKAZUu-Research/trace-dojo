@@ -138,7 +138,11 @@ function rejectIteratorName(call: NativeCall, receiver: Value): void {
     unsupportedCall(call, '反復子メソッドが返すオブジェクトの ToString と GetType');
 }
 
-const ITERATOR_CLASSES = new Set(['System.Linq.Internal.YieldIterator`1', 'System.Linq.Internal.YieldAsyncIterator`1']);
+const ITERATOR_CLASSES = new Set([
+  'System.Linq.Internal.YieldIterator`1',
+  'System.Linq.Internal.YieldEnumerator`1',
+  'System.Linq.Internal.YieldAsyncIterator`1',
+]);
 
 /** A name of a type that `Type`'s properties return, which .NET makes once for each type and property. */
 function typeString(call: NativeCall, property: string, text: string): CsString {

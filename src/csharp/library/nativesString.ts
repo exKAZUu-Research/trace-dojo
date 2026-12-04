@@ -655,7 +655,7 @@ defineNatives(stringNatives);
 const LINE_ENDING = /\r\n|[\n\r\f\u0085\u2028\u2029]/gu;
 
 function replacedLineEndings(call: NativeCall, text: string, replacement: string): string {
-  const result = text.replaceAll(LINE_ENDING, replacement);
+  const result = text.replaceAll(LINE_ENDING, () => replacement);
   call.frame.runtime.allocateString(result.length);
   return result;
 }
@@ -1303,7 +1303,7 @@ defineNatives({
   [`${STRING_COMPARER}.Equals(object?)`]: (_call, receiver, [other]) => sameComparer(receiver, other as Value),
   // A comparer's own hash code: .NET's mixes the comparison with the culture's name, both of which equal comparers share.
   [`${STRING_COMPARER}.GetHashCode()`]: (_call, receiver) => {
-    const { comparison, culture } = comparerOf(receiver);
+    const { comparison, culture } = comparisonOf(receiver);
     return (primitiveHash(culture?.name ?? '') ?? 0) ^ comparison;
   },
   [`${STRING_COMPARER}.Equals`]: (call, receiver, args) => {
