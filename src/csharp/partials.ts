@@ -106,7 +106,7 @@ export function joinPartialMembers(
       joined.push(member);
     }
   }
-  for (const group of groups.values()) joined[joined.indexOf(group[0])] = joinGroup(owner, group, report);
+  for (const group of groups.values()) joined[joined.indexOf(group[0])] = joinGroup(owner, group, report, parameterKey);
   const duplicates: LaterPartialMember[] = [];
   for (const group of laterGroups.values())
     joined[joined.indexOf(group[0])] = joinLaterGroup(owner, group, duplicates, report);
@@ -240,7 +240,12 @@ function reportOutsidePartialType(owner: TypeDeclaration, member: PartialMember,
 
 /** The one member that the declarations of a partial member join into, reporting what is missing or repeated. */
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
-function joinGroup(owner: TypeDeclaration, group: PartialMember[], report: Report): MemberDeclaration {
+function joinGroup(
+  owner: TypeDeclaration,
+  group: PartialMember[],
+  report: Report,
+  typeKeyOf: ParameterKey
+): MemberDeclaration {
   const [first] = group;
   const display = `${owner.name}.${first.name}${first.kind === 'method' ? `(${parameterText(first.parameters)})` : ''}`;
   const definitions = group.filter((member) => !hasBody(member));
@@ -277,7 +282,7 @@ function joinGroup(owner: TypeDeclaration, group: PartialMember[], report: Repor
     return definition;
   }
   if (!hasAccess) reportNonVoidWithoutAccess(definition, display, report);
-  reportDisagreement(definition, implementation, report);
+  reportDisagreement(definition, implementation, report, typeKeyOf);
   if (definition.kind === 'property' && implementation.kind === 'property')
     reportAccessorDisagreement(owner, definition, implementation, report);
   return implementation;
@@ -287,10 +292,15 @@ function joinGroup(owner: TypeDeclaration, group: PartialMember[], report: Repor
 const VIRTUALITY_MODIFIERS: readonly Modifier[] = ['virtual', 'override', 'sealed', 'new'];
 
 /** Reports where a partial member's implementation does not agree with its definition, as Roslyn does. */
-function reportDisagreement(definition: PartialMember, implementation: PartialMember, report: Report): void {
+function reportDisagreement(
+  definition: PartialMember,
+  implementation: PartialMember,
+  report: Report,
+  typeKeyOf: ParameterKey
+): void {
   const modifiersOf = (member: PartialMember, among: readonly Modifier[]): string =>
     among.filter((modifier) => member.modifiers.set.has(modifier)).join(' ');
-  if (modifiersOf(definition, ACCESS_MODIFIERS) !== modifiersOf(implementation, ACCESS_MODIFIERS))
+  if (accessOf(definition) !== accessOf(implementation))
     report(
       implementation,
       'CS8799',
@@ -310,9 +320,10 @@ function reportDisagreement(definition: PartialMember, implementation: PartialMe
     );
   const definedType = definition.kind === 'method' ? definition.returnType : definition.type;
   const implementedType = implementation.kind === 'method' ? implementation.returnType : implementation.type;
+  // The types compare as resolved in each part, so `List<int>` and `System.Collections.Generic.List<int>` agree.
   if ((definedType.kind === 'refType') !== (implementedType.kind === 'refType'))
     report(implementation, 'CS8818', '部分メンバーの宣言には、一致する ref 戻り値が必要です。');
-  else if (typeNodeKey(definedType) !== typeNodeKey(implementedType))
+  else if (typeKeyOf(definition, valueType(definedType)) !== typeKeyOf(implementation, valueType(implementedType)))
     report(
       implementation,
       definition.kind === 'method' ? 'CS8817' : 'CS9255',
@@ -320,6 +331,16 @@ function reportDisagreement(definition: PartialMember, implementation: PartialMe
         ? '部分メソッドの両方の宣言には、同じ戻り値の型を指定しなければなりません。'
         : '部分的メンバー宣言はどちらも同じ型である必要があります。'
     );
+}
+
+/** The type a member returns or holds, without the `ref` of a ref return. */
+function valueType(node: TypeNode): TypeNode {
+  return node.kind === 'refType' ? node.type : node;
+}
+
+/** The access modifiers a declaration writes, which two parts of a partial member must write alike. */
+function accessOf(declaration: { modifiers: { set: ReadonlySet<Modifier> } }): string {
+  return ACCESS_MODIFIERS.filter((modifier) => declaration.modifiers.set.has(modifier)).join(' ');
 }
 
 function isSetter(kind: Accessor['kind']): boolean {
@@ -346,6 +367,8 @@ function reportAccessorDisagreement(
         'CS9254',
         `プロパティ アクセサー ${name} は、定義パーツと一致するように '${defined.kind}' である必要があります`
       );
+    else if (accessOf(defined) !== accessOf(accessor))
+      report(accessor, 'CS8799', '両方の部分メンバー宣言には、同じアクセシビリティ修飾子を指定する必要があります。');
   }
   for (const defined of definition.accessors)
     if (!implementation.accessors.some((accessor) => isSetter(accessor.kind) === isSetter(defined.kind)))
@@ -396,7 +419,7 @@ function isVoid(type: TypeNode): boolean {
  * How a partial method's parameter type tells parts apart: by default as written; the declaration binder passes its
  * resolved type, so that parts spelling one type differently join and different types of one name do not.
  */
-export type ParameterKey = (member: MethodDeclaration, type: TypeNode | undefined) => string;
+export type ParameterKey = (member: PartialMember, type: TypeNode | undefined) => string;
 
 function memberKey(member: MethodDeclaration | PropertyDeclaration, parameterKey: ParameterKey): string {
   if (member.kind === 'property') return `property ${member.name}`;

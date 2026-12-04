@@ -854,13 +854,19 @@ export class DeclarationBinder extends BinderBase {
    * name, alias, or qualification spells it, and by a method type parameter's position, not its name. A type that does
    * not resolve here is reported where the member is declared, and goes by its spelling.
    */
-  private partialParameterKey(type: DeclaredType, member: MethodDeclaration, node: TypeNode | undefined): string {
+  private partialParameterKey(
+    type: DeclaredType,
+    member: MethodDeclaration | PropertyDeclaration,
+    node: TypeNode | undefined
+  ): string {
     if (!node) return '';
     const method = new MethodSymbol(member.name, type.symbol, 'method');
-    const own = member.typeParameters.map(
+    const own = (member.kind === 'method' ? member.typeParameters : []).map(
       (parameter, index) => new TypeParameterSymbol(parameter.name, method, index, undefined)
     );
-    const context = { ...type.context, methodTypeParameters: [...type.context.methodTypeParameters, ...own] };
+    // Each part resolves the type with its own usings.
+    const { context: partContext } = this.partOf(type, member);
+    const context = { ...partContext, methodTypeParameters: [...partContext.methodTypeParameters, ...own] };
     const count = this.diagnostics.length;
     const resolved = this.quietly(() => {
       const result = this.resolveType(node, context);
