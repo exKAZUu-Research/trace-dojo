@@ -6,11 +6,6 @@ import { CsBox, isString, plainString, type Value } from '../values';
 import { enumMembers, parseEnum, typeObject, typeOf } from './nativesCore';
 import { evaluatorOf, fail, failNull, libraryType, newArray, refOf } from './support';
 
-/**
- * The `Enum` methods that take the enum as a `Type`, which work as their generic forms do on the enum it stands for
- * and return its values boxed.
- */
-
 /** The integral types whose values `GetName` and `ToObject` read as an enum's number. */
 const INTEGRAL_NAMES = new Set(['sbyte', 'byte', 'short', 'ushort', 'int', 'uint', 'long', 'ulong', 'char', 'bool']);
 

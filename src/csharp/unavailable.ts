@@ -54,10 +54,7 @@ export function isDotnetNamespace(name: string): boolean {
   return DOTNET_NAMESPACES.has(name);
 }
 
-/**
- * A .NET overload by its parameters' metadata names: `*` for one involving generics and after a pointer's element, and
- * `~` after a span's element.
- */
+/** A .NET overload as the generated table lists it, in the format `scripts/csharpData/listDotnetMembers.cs` writes. */
 export interface DotnetOverload {
   required: number;
   /** Whether the last parameter is a params array. */
@@ -65,7 +62,7 @@ export interface DotnetOverload {
   types: string[];
 }
 
-/** .NET's overloads of a type's method (or `.ctor`), leaving out those that take a span or a function pointer. */
+/** .NET's overloads of a type's method (or `.ctor`) in the generated table. */
 export function dotnetOverloadsOf(fullName: string, member: string): DotnetOverload[] {
   const entry = DOTNET_OVERLOADS[fullName]?.split(';').find((overloads) => overloads.startsWith(`${member}=`));
   if (!entry) return [];
