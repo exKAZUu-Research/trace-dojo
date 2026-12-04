@@ -2328,7 +2328,6 @@ export abstract class CallCompiler extends CompilerCore {
     return candidate.kind === 'constructor' ? resolved(type) : approximatedReadType(type);
   }
 
-  /** Makes sure a function without a declared result type has its result inferred from its body. */
   protected abstract ensurePropertyType(property: PropertySymbol, row: number): KType;
 
   protected abstract ensureReturnType(func: FunctionSymbol, row: number): KType;

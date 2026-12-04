@@ -153,8 +153,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     use: ExpressionUse
   ): Compiled;
 
-  /** Makes sure a property without a declared type has its type inferred from its initializer. */
-
   /**
    * While a class's initializer compiles, the properties whose initializers come later, which kotlinc does not let it
    * read by their simple names.
