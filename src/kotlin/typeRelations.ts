@@ -416,6 +416,7 @@ const expandingCallableParameters = new Set<TypeParameterSymbol>();
 
 function nonNullCommonSupertype(types: KType[]): KType {
   const [first] = types;
+  if (types.length === 1) return first;
   if (!hasInwardProjection(first) && types.every((type) => isSubtype(type, first))) return first;
   const bounded = types.some((type) => type.kind === 'param') ? commonCallableBound(types) : undefined;
   if (bounded && invocationType(bounded)) return bounded;
