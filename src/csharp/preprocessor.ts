@@ -195,7 +195,9 @@ class Preprocessor {
       else if (this.isActive()) applyFileDirective(body.slice(1), row, this.options, this.symbols);
       return;
     }
-    if (!this.isActive() && !['if', 'elif', 'else', 'endif', 'region', 'endregion'].includes(name)) return;
+    // `#define` and `#undef` report their syntax errors in an inactive region too, where only their effect is skipped.
+    const parsedWhenInactive = ['if', 'elif', 'else', 'endif', 'region', 'endregion', 'define', 'undef'];
+    if (!this.isActive() && !parsedWhenInactive.includes(name)) return;
     switch (name) {
       case 'define':
       case 'undef': {
@@ -239,7 +241,7 @@ class Preprocessor {
   }
 
   private defineOrUndefine(name: 'define' | 'undef', rest: string, row: number): void {
-    if (this.tokenSeen) {
+    if (this.tokenSeen && this.isActive()) {
       this.error(
         row,
         'CS1032',
@@ -247,11 +249,17 @@ class Preprocessor {
       );
       return;
     }
-    const symbol = /^([\p{L}_][\p{L}\p{N}_]*)\s*(\/\/.*)?$/u.exec(rest.trimEnd());
+    const symbol = /^([\p{L}_][\p{L}\p{N}_]*)(.*)$/u.exec(rest.trimEnd());
     if (!symbol || symbol[1] === 'true' || symbol[1] === 'false') {
       this.error(row, 'CS1001', '識別子がありません');
       return;
     }
+    const after = symbol[2].trim();
+    if (after !== '' && !after.startsWith('//')) {
+      this.error(row, 'CS1025', '単一行コメントか行末が必要です');
+      return;
+    }
+    if (!this.isActive()) return;
     if (name === 'define') this.symbols.add(symbol[1]);
     else this.symbols.delete(symbol[1]);
   }
