@@ -75,20 +75,25 @@ function roslynSyntaxErrors(root: Node, all: SourceDiagnostic[]): SourceDiagnost
   if (misplaced) return [misplaced];
   const namespaceModifiers = namespaceModifierErrors(root);
   if (namespaceModifiers.length > 0) return namespaceModifiers;
-  const diagnostics: SourceDiagnostic[] = [];
-  for (const diagnostic of errors) {
-    const missing = /^「(.+)」が足りません。$/.exec(diagnostic.message);
-    if (missing) {
-      const endsDeclaration = missing[1] === ';' && endsDeclarationBeforeMore(root, diagnostic.row);
-      const token = endsDeclaration ? ',' : missing[1];
-      const message = MISSING_TOKENS[token] ?? `CS1003: 構文エラーです。'${token}' が必要です`;
-      diagnostics.push({ row: diagnostic.row, message });
-      if (endsDeclaration) diagnostics.push(...skippedDeclarationErrors(root, diagnostic.row));
-    }
-  }
+  const diagnostics = missingTokenErrors(root, errors);
   for (const error of outermostErrors(root))
     if (!inExtension(error.startPosition.row)) diagnostics.push(...roslynErrorsOf(root, error));
   return diagnostics.toSorted((a, b) => a.row - b.row);
+}
+
+/** Roslyn's errors for the tokens tree-sitter found missing, as `; が必要です`. */
+function missingTokenErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const diagnostics: SourceDiagnostic[] = [];
+  for (const diagnostic of errors) {
+    const missing = /^「(.+)」が足りません。$/.exec(diagnostic.message);
+    if (!missing) continue;
+    const endsDeclaration = missing[1] === ';' && endsDeclarationBeforeMore(root, diagnostic.row);
+    const token = endsDeclaration ? ',' : missing[1];
+    const message = MISSING_TOKENS[token] ?? `CS1003: 構文エラーです。'${token}' が必要です`;
+    diagnostics.push({ row: diagnostic.row, message });
+    if (endsDeclaration) diagnostics.push(...skippedDeclarationErrors(root, diagnostic.row));
+  }
+  return diagnostics;
 }
 
 const TYPE_DECLARATION_KEYWORDS = new Set(['class', 'struct', 'interface', 'enum', 'record']);
