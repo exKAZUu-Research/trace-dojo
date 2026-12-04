@@ -211,7 +211,7 @@ function matchClassContract(
     resolver.bind?.supertype(expectedSupertype, scope);
   }
   if (declaration.primaryConstructor) {
-    if (type.cls.isAnnotation) {
+    if (type.cls.isAnnotation || type.cls.isValue) {
       for (const parameter of declaration.primaryConstructor.params) {
         if (parameter.binding !== 'val')
           throw compileError(parameter.row, 'アノテーションクラスの引数には val を書いてください。');

@@ -345,6 +345,13 @@ export class Converter extends ExpressionConverter {
     const isInlineClass = modifiers.keywords.has('inline');
     if (isInlineClass && classKind !== 'class') throw syntaxError(node, 'inline は通常のクラスにだけ付けられます。');
     const primaryNode = firstOfType(node, 'primary_constructor');
+    const primaryConstructor = primaryNode ? this.convertPrimaryConstructor(primaryNode) : undefined;
+    if (isInlineClass || modifiers.keywords.has('value')) {
+      if (primaryConstructor?.params.length !== 1 || !primaryConstructor.params[0].binding)
+        throw syntaxError(node, 'value class には、プロパティを1つだけ持つコンストラクタが要ります。');
+      if (primaryConstructor.params[0].binding !== 'val')
+        throw syntaxError(primaryNode ?? node, 'value class のプロパティは val にしてください。');
+    }
     const bodyNode = firstOfType(node, 'class_body') ?? firstOfType(node, 'enum_class_body');
     return {
       kind: 'class',
@@ -359,7 +366,7 @@ export class Converter extends ExpressionConverter {
         firstOfType(node, 'type_parameters'),
         firstOfType(node, 'type_constraints')
       ),
-      primaryConstructor: primaryNode ? this.convertPrimaryConstructor(primaryNode) : undefined,
+      primaryConstructor,
       supers: this.convertSupers(firstOfType(node, 'delegation_specifiers')),
       ...this.withLocal(false, () => this.convertClassBody(bodyNode)),
     };

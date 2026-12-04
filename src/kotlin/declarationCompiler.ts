@@ -1390,15 +1390,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return consistent !== undefined;
   }
 
-  /**
-   * A value class stores exactly its constructor's one `val`, as kotlinc requires; `validatePropertyStorage` rejects
-   * body properties with backing fields once their accessors show whether they use `field`.
-   */
   private checkValueClassStorage(entry: ClassEntry): void {
-    const [stored] = entry.parameterProperties;
-    if (!stored || entry.decl.primaryConstructor?.params.length !== 1)
-      this.error(entry.decl.row, 'value class には、プロパティを1つだけ持つコンストラクタが要ります。');
-    if (stored.param.binding === 'var') this.error(stored.param.row, 'value class のプロパティは val にしてください。');
     for (const member of entry.decl.members) {
       if (member.kind === 'property' && member.delegate)
         this.error(member.row, 'value class には、値を保持するプロパティを追加できません。');
