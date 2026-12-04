@@ -521,14 +521,14 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         return (
           ['-', '+', '!'].includes(expression.operator) &&
           check(expression.operand) &&
-          this.isConstantOperator(resolvedValue())
+          this.isConstantOperator(scope, expression.operand, resolvedValue())
         );
       }
       case 'binary': {
         if (['?:', '..', '..<', '===', '!=='].includes(expression.operator) || !check(expression.left)) return false;
         const operation = resolvedValue();
         return (
-          this.isConstantOperator(operation) &&
+          this.isConstantOperator(scope, expression.left, operation) &&
           (expression.operator === '/' || expression.operator === '%'
             ? this.checkConstantDivisor(scope, expression.right, operation, dependencies)
             : check(expression.right))
@@ -539,7 +539,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
           CONSTANT_INFIX_OPERATORS.has(expression.name) &&
           check(expression.left) &&
           check(expression.right) &&
-          this.isConstantOperator(resolvedValue())
+          this.isConstantOperator(scope, expression.left, resolvedValue())
         );
       }
       case 'member':
@@ -555,7 +555,9 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     }
   }
 
-  private isConstantOperator(compiled: Compiled): boolean {
+  private isConstantOperator(scope: Scope, receiver: Expression, compiled: Compiled): boolean {
+    const type = resolved(this.compileAnnotationExpression(scope, receiver).type);
+    if (type.kind === 'class' && this.core.primitives.get(type.cls)?.startsWith('U')) return false;
     const symbol = compiled.calledFunction;
     if (!symbol) return true;
     const { owner, extensionReceiver } = symbol;
@@ -603,7 +605,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     )
       return false;
     const operation = compiled ?? this.compileAnnotationExpression(scope, expression);
-    if (!operation.calledFunction || !this.isConstantOperator(operation)) return false;
+    if (!operation.calledFunction || !this.isConstantOperator(scope, callee.receiver, operation)) return false;
     if (CONSTANT_DIVISOR_METHODS.has(callee.name))
       return args.length === 1 && this.checkConstantDivisor(scope, args[0].value, operation, dependencies);
     return args.every(({ value }) => this.isConstantExpression(scope, value, undefined, dependencies));
