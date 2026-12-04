@@ -1035,7 +1035,7 @@ export class DeclarationBinder extends BinderBase {
         'CS0610',
         `フィールドまたはプロパティに型 '${displayType(field.type)}' を指定することはできません`
       );
-    else if (isRefLikeType(field.type) && (field.isStatic || !field.owner.isRefLike))
+    else if (mayBeRefLike(field.type) && (field.isStatic || !field.owner.isRefLike))
       this.error(
         position,
         'CS8345',
@@ -3295,4 +3295,9 @@ function operatorSignature(owner: string, operator: string, method: MethodSymbol
   return operator === 'implicit' || operator === 'explicit'
     ? `${owner}.${operator} operator ${displayType(method.returnType)}(${parameterList})`
     : `${owner}.operator ${operator}(${parameterList})`;
+}
+
+/** Whether a type is a ref struct or a type parameter that `allows ref struct` (C# 13), which only a ref struct holds. */
+function mayBeRefLike(type: Type): boolean {
+  return isRefLikeType(type) || (type.kind === 'typeParameter' && type.symbol.allowsRefStruct);
 }
