@@ -65,8 +65,23 @@ private class MatchList<T>(override val size: Int, private val read: (Int) -> T)
     }
 }
 
+internal external fun regexInputRevision(input: CharSequence): Int
+
+internal class RegexInputSnapshot(private val input: CharSequence, private val regionEnd: Int = Int.MAX_VALUE) {
+    private var revision = -1
+    private var cached = ""
+    fun text(): String {
+        val current = regexInputRevision(input)
+        if (current < 0 || current != revision) {
+            cached = if (regionEnd != Int.MAX_VALUE && input.length > regionEnd) input.substring(0, regionEnd) else input.toString()
+            revision = current
+        }
+        return cached
+    }
+}
+
 /** A match, from the group boundaries \`data\` holds in pairs, the whole match's first, with -1 for a group that took no part. */
-internal class MatcherMatchResult(private val regex: Regex, private val input: CharSequence, private val data: IntArray) : MatchResult {
+internal class MatcherMatchResult(private val regex: Regex, private val input: CharSequence, private val data: IntArray, private val snapshot: RegexInputSnapshot) : MatchResult {
     override val range: IntRange get() = data[0] until data[1]
     override val value: String get() = input.substring(data[0], data[1])
     private var cachedValues: List<String>? = null
@@ -83,7 +98,7 @@ internal class MatcherMatchResult(private val regex: Regex, private val input: C
         }, regex).also { cachedGroups = it }
     override fun next(): MatchResult? {
         val nextIndex = data[1] + if (data[0] == data[1]) 1 else 0
-        return if (nextIndex <= input.length) regex.find(input, nextIndex) else null
+        return if (nextIndex <= input.length) regex.findFrom(input, nextIndex, snapshot) else null
     }
 }
 
@@ -98,7 +113,6 @@ external class Regex {
             return RegexOption.entries.filter { it.name in names }.toSet()
         }
     internal external fun optionNames(): String
-    private external fun inputRevision(input: CharSequence): Int
     internal external fun matchData(input: String, startIndex: Int, isWhole: Boolean): IntArray?
     internal external fun groupIndex(name: String): Int
     // A CharSequence reaches the native code as its String, as find's does.
@@ -110,8 +124,12 @@ external class Regex {
     fun find(input: CharSequence, startIndex: Int = 0): MatchResult? {
         // Kotlin/JVM's find leaves the check to java.util.regex.Matcher.find, whose message this is.
         if (startIndex < 0 || startIndex > input.length) throw IndexOutOfBoundsException("Illegal start index")
-        val data = matchData(input.toString(), startIndex, false) ?: return null
-        return MatcherMatchResult(this, input, data)
+        return findFrom(input, startIndex, RegexInputSnapshot(input))
+    }
+
+    internal fun findFrom(input: CharSequence, startIndex: Int, snapshot: RegexInputSnapshot): MatchResult? {
+        val data = matchData(snapshot.text(), startIndex, false) ?: return null
+        return MatcherMatchResult(this, input, data, snapshot)
     }
 
     fun findAll(input: CharSequence, startIndex: Int = 0): Sequence<MatchResult> {
@@ -119,18 +137,20 @@ external class Regex {
             throw IndexOutOfBoundsException("Start index out of bounds: $startIndex, input length: \${input.length}")
         return sequence {
             if (startIndex > input.length) throw IndexOutOfBoundsException("Illegal start index")
+            val snapshot = RegexInputSnapshot(input)
             var position = startIndex
             while (position <= input.length) {
-                val data = matchData(input.toString(), position, false) ?: break
-                yield(MatcherMatchResult(this@Regex, input, data))
+                val data = matchData(snapshot.text(), position, false) ?: break
+                yield(MatcherMatchResult(this@Regex, input, data, snapshot))
                 position = data[1] + if (data[0] == data[1]) 1 else 0
             }
         }
     }
 
     fun matchEntire(input: CharSequence): MatchResult? {
-        val data = matchData(input.toString(), 0, true) ?: return null
-        return MatcherMatchResult(this, input, data)
+        val snapshot = RegexInputSnapshot(input)
+        val data = matchData(snapshot.text(), 0, true) ?: return null
+        return MatcherMatchResult(this, input, data, snapshot)
     }
 
     infix fun matches(input: CharSequence): Boolean = matchData(input.toString(), 0, true) != null
@@ -175,17 +195,12 @@ external class Regex {
         require(limit >= 0) { "Limit must be non-negative, but was \$limit" }
         return sequence {
             val regionEnd = input.length
-            var revision = -1
-            var text = ""
+            val snapshot = RegexInputSnapshot(input, regionEnd)
             var lastStart = 0
             var position = 0
             var count = 0
             while (limit != 1 && position <= regionEnd && (limit == 0 || count < limit - 1)) {
-                val current = inputRevision(input)
-                if (current < 0 || current != revision) {
-                    text = if (input.length > regionEnd) input.substring(0, regionEnd) else input.toString()
-                    revision = current
-                }
+                val text = snapshot.text()
                 val match = if (position <= text.length) matchData(text, position, false) else null
                 if (match == null) {
                     if (text.length < regionEnd) throw StringIndexOutOfBoundsException(
