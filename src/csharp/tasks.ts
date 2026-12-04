@@ -186,6 +186,8 @@ export class TaskScheduler {
   private readonly timers: Timer[] = [];
   private timerCount = 0;
   private taskCount = 0;
+  /** How many queued items or timer continuations are running, nested in the blocking waits that run them. */
+  private runningDepth = 0;
 
   constructor(private readonly spend: () => void) {}
 
@@ -211,21 +213,16 @@ export class TaskScheduler {
   }
 
   /**
-   * Blocks for a time on the virtual clock, as `Thread.Sleep` does: the queued work and the timers due by then run,
-   * as other threads would meanwhile, and the clock then stands at the end of the sleep without waiting for it.
-   */
-  sleep(milliseconds: number): void {
-    let isOver = false;
-    this.delay(milliseconds, () => (isOver = true));
-    this.runUntil(() => isOver);
-  }
-
-  /**
    * The clock that Stopwatch, Environment.TickCount, and DateTime.Now read, in milliseconds: the real time plus the
-   * virtual time that sleeps and timers skipped, so that it advances at least as far as a program waited.
+   * virtual time that timers skipped, so that it advances at least as far as a program waited.
    */
   clock(): number {
     return performance.now() + this.now;
+  }
+
+  /** Whether queued work or a timer's continuation is running, as a task's body does, rather than the Main body. */
+  get isRunningQueuedWork(): boolean {
+    return this.runningDepth > 0;
   }
 
   /** Runs queued work and timers until `isDone` holds, as a thread blocked on a task waits for the others. */
@@ -234,7 +231,7 @@ export class TaskScheduler {
       this.spend();
       const next = this.ready.shift();
       if (next) {
-        next();
+        this.running(next);
         continue;
       }
       if (this.timers.length === 0) throw new DeadlockError();
@@ -245,7 +242,16 @@ export class TaskScheduler {
       }
       const [timer] = this.timers.splice(earliest, 1);
       this.now = Math.max(this.now, timer.due);
-      timer.run();
+      this.running(timer.run);
+    }
+  }
+
+  private running(run: () => void): void {
+    this.runningDepth++;
+    try {
+      run();
+    } finally {
+      this.runningDepth--;
     }
   }
 }

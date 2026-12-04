@@ -467,11 +467,6 @@ export abstract class AsyncExecutor extends IteratorExecutor {
       this.runtime.popFrame();
     }
   }
-
-  /** Blocks the running code until a task is done, as `Wait()` and `Result` do, running the other work meanwhile. */
-  waitFor(state: TaskState): void {
-    this.runtime.scheduler.runUntil(() => state.isDone);
-  }
 }
 
 /** Where an async body is when its continuation is invoked: suspended at an `await`, running, or at its end. */

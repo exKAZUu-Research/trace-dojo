@@ -17,7 +17,16 @@ import { CsBox, CsObject, CsStruct, isString, stringText, type Value } from '../
 import { iterate } from './iteration';
 import { isCanceled, tokenSource, unregister, whenCanceled } from './nativesCancellation';
 import { ListState } from './nativesCollections';
-import { callImplementation, evaluatorOf, fail, failOutOfRange, libraryType, newArray, typeArgument } from './support';
+import {
+  callImplementation,
+  evaluatorOf,
+  fail,
+  failOutOfRange,
+  libraryType,
+  newArray,
+  typeArgument,
+  unsupportedCall,
+} from './support';
 
 const TASK = 'System.Threading.Tasks.Task';
 const TASK_OF = 'System.Threading.Tasks.Task`1';
@@ -47,7 +56,20 @@ function completedTask(call: NativeCall, result: Value, resultType?: Type): CsOb
 
 /** A blocking wait, as `Wait()` and `Result` make: the other work runs until the task is done. */
 function waitFor(call: NativeCall, state: TaskState): void {
-  evaluatorOf(call).waitFor(state);
+  block(call, () => state.isDone);
+}
+
+/**
+ * Blocks until a condition holds, running the other work meanwhile, as a thread blocked on tasks waits for them. Only
+ * the Main body may block: the single scheduler would run other work nested on a queued task's blocked stack, where a
+ * wait can end in a deadlock .NET's thread pool does not have, so blocking there is unavailable.
+ */
+function block(call: NativeCall, isDone: () => boolean): void {
+  if (isDone()) return;
+  const runtime = call.frame.runtime;
+  if (runtime.scheduler.isRunningQueuedWork && call.frame.method !== evaluatorOf(call).program.entry)
+    unsupportedCall(call, 'タスクの中でのブロッキング待機（Wait、Result、GetResult、WaitAll、WaitAny）');
+  runtime.scheduler.runUntil(isDone);
 }
 
 /**
@@ -385,7 +407,7 @@ defineNatives({
     whenAny(call, tasks as Value, libraryType(call, TASK, [typeArgument(call)])),
   [`${TASK}.WaitAll`]: (call, _receiver, [tasks]) => {
     const states = taskStates(call, tasks as Value);
-    call.frame.runtime.scheduler.runUntil(() => states.every((state) => state.isDone));
+    block(call, () => states.every((state) => state.isDone));
     const exceptions = states.flatMap((state) => blockingFailures(call.frame.runtime, state));
     if (exceptions.length > 0)
       throw new CsThrow(
@@ -399,7 +421,7 @@ defineNatives({
     const states = taskStates(call, tasks as Value);
     // .NET returns -1 for no tasks at once, rather than waiting for one of none.
     if (states.length === 0) return -1;
-    call.frame.runtime.scheduler.runUntil(() => states.some((state) => state.isDone));
+    block(call, () => states.some((state) => state.isDone));
     return states.findIndex((state) => state.isDone);
   },
   [`${TASK}.Yield`]: (call) => new CsStruct(libraryType(call, 'System.Runtime.CompilerServices.YieldAwaitable'), []),
@@ -425,7 +447,7 @@ function waitWithTimeout(call: NativeCall, state: TaskState, milliseconds: numbe
   if (!state.isDone && milliseconds !== 0) {
     let expired = false;
     if (milliseconds > 0) call.frame.runtime.scheduler.delay(milliseconds, () => (expired = true));
-    call.frame.runtime.scheduler.runUntil(() => state.isDone || expired);
+    block(call, () => state.isDone || expired);
   }
   throwIfFailed(call, state);
   return state.isDone;

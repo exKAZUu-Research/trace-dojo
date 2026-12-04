@@ -2,12 +2,12 @@ import { INVARIANT } from '../cultures';
 import { defineNatives, type NativeCall } from '../natives';
 import { CsObject, CsStruct, type Value } from '../values';
 import { formatTimeSpan } from './nativesTime';
-import { failOutOfRange, libraryType } from './support';
+import { libraryType } from './support';
 
 /**
- * The clocks that programs read to time their code: Stopwatch, `Environment.TickCount`, and `Thread.Sleep`. They read
- * the scheduler's clock, the real time plus the virtual time that sleeps and timers skipped, so a sleep of 50 ms
- * returns at once but a Stopwatch around it shows at least 50 ms, as on .NET.
+ * The clocks that programs read to time their code: Stopwatch and `Environment.TickCount`. They read the scheduler's
+ * clock, the real time plus the virtual time that timers skipped, so an awaited `Task.Delay(50)` returns at once but a
+ * Stopwatch around it shows at least 50 ms, as on .NET.
  */
 
 const STOPWATCH = 'System.Diagnostics.Stopwatch';
@@ -42,20 +42,6 @@ function timeSpan(call: NativeCall, nanoseconds: bigint): CsStruct {
 
 function newStopwatch(): StopwatchState {
   return { startedAt: undefined, elapsed: 0n };
-}
-
-/** `Thread.Sleep`: the scheduler's sleep, which runs the queued work and due timers and moves the clock forward. */
-function sleep(call: NativeCall, milliseconds: number, paramName: string): void {
-  if (milliseconds < -1)
-    failOutOfRange(
-      call,
-      paramName,
-      `${paramName} ('${milliseconds}') must be greater than or equal to '-1'.`,
-      String(milliseconds)
-    );
-  const scheduler = call.frame.runtime.scheduler;
-  if (milliseconds === -1) scheduler.runUntil(() => false);
-  else if (milliseconds > 0) scheduler.sleep(milliseconds);
 }
 
 defineNatives({
@@ -101,11 +87,4 @@ defineNatives({
     return ticks >= 2 ** 31 ? ticks - 2 ** 32 : ticks;
   },
   'System.Environment.get_TickCount64': (call) => BigInt(Math.floor(call.frame.runtime.scheduler.clock())),
-
-  'System.Threading.Thread.Sleep(int)': (call, _receiver, [milliseconds]) => {
-    sleep(call, milliseconds as number, 'millisecondsTimeout');
-  },
-  'System.Threading.Thread.Sleep(TimeSpan)': (call, _receiver, [span]) => {
-    sleep(call, Number(((span as CsStruct).fields[0] as bigint) / 10_000n), 'timeout');
-  },
 });
