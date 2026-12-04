@@ -2,7 +2,7 @@ import { CompileError } from '../interpreter/diagnostics';
 import type { DeductionGuide } from './classTemplateDeduction';
 import type { Compiler } from './compiler';
 import { functionTypeOf, singleFunction } from './conversions';
-import { InstantiationError, UnsupportedFeatureError } from './errors';
+import { UnsupportedFeatureError } from './errors';
 import { constantExpr, type Expr } from './expr';
 import type { LibraryTemplate } from './library/registry';
 import { typeKey } from './library/templates';
@@ -684,9 +684,5 @@ export interface ClassTemplateInfo extends ProgramTemplate {
 }
 
 export function isSubstitutionFailure(error: unknown): boolean {
-  return (
-    error instanceof CompileError &&
-    !(error instanceof UnsupportedFeatureError) &&
-    !(error instanceof InstantiationError)
-  );
+  return error instanceof CompileError && !(error instanceof UnsupportedFeatureError);
 }

@@ -1,7 +1,5 @@
-import type { CompileError } from '../interpreter/diagnostics';
 import type { Compiler } from './compiler';
 import { bestOf, compareSequences, implicitConversion } from './conversions';
-import { InstantiationError } from './errors';
 import type { Expr } from './expr';
 import {
   type ClassTemplateInfo,
@@ -29,7 +27,11 @@ interface Candidate {
   /** The template whose instance the candidate's parameter types are written in, with the candidate's parameters. */
   readonly template?: ProgramTemplate;
   readonly isGuide?: boolean;
-  readonly result: (bindings: Deduction) => Type | undefined;
+  /**
+   * The deduced class, given as a function that instantiates it: only the chosen candidate's class is instantiated,
+   * since overload resolution forms a losing candidate's class without instantiating it (C++20 [over.match.class.deduct]).
+   */
+  readonly result: (bindings: Deduction) => (() => Type) | undefined;
 }
 
 /**
@@ -53,7 +55,7 @@ export function deduceProgramClass(
   if (isList && args.length > 0) {
     for (const candidate of constructors) {
       const deduced = tryListCandidate(compiler, candidate, args);
-      if (deduced) return deduced;
+      if (deduced) return deduced();
     }
   }
   const viable = [...guideCandidates(compiler, info), ...constructors].flatMap((candidate) => {
@@ -68,7 +70,7 @@ export function deduceProgramClass(
     return converts ? [{ ...deduced, candidate, params }] : [];
   });
   const best = bestOf(viable, (a, b) => compareViable(compiler, args, a, b));
-  if (best) return best.type;
+  if (best) return best.resolve();
   if (viable.length > 1)
     return compiler.error(
       row,
@@ -76,7 +78,7 @@ export function deduceProgramClass(
     );
   const aggregate = constructors.length === 0 ? aggregateCandidate(compiler, info) : undefined;
   const deduced = aggregate && tryCandidate(compiler, aggregate, args);
-  if (deduced) return deduced.type;
+  if (deduced) return deduced.resolve();
   return compiler.error(
     row,
     `クラステンプレート ${info.name} のテンプレート引数を、初期値（${args.map((arg) => (arg.braced ? '{...}' : typeName(arg.type))).join(', ')}）から推論できません。`
@@ -84,7 +86,7 @@ export function deduceProgramClass(
 }
 
 interface Viable {
-  readonly type: Type;
+  readonly resolve: () => Type;
   readonly candidate: Candidate;
   readonly params: readonly Type[] | undefined;
 }
@@ -136,7 +138,7 @@ function tryCandidate(
   compiler: Compiler,
   candidate: Candidate,
   args: readonly Expr[]
-): { type: Type; deduction: Deduction } | undefined {
+): { resolve: () => Type; deduction: Deduction } | undefined {
   const deduction = new Deduction(compiler, candidate.parameters);
   try {
     let index = 0;
@@ -155,8 +157,8 @@ function tryCandidate(
       if (!deduction.matchArgument(pattern, arg)) return undefined;
     }
     if (index < args.length) return undefined;
-    const type = candidate.result(deduction);
-    return type && { type, deduction };
+    const resolve = candidate.result(deduction);
+    return resolve && { resolve, deduction };
   } catch (error) {
     if (isSubstitutionFailure(error)) return undefined;
     throw error;
@@ -167,7 +169,7 @@ function tryCandidate(
  * The class an initializer-list constructor (`V(std::initializer_list<T>)`, its other parameters defaulted) deduces
  * from all of a braced list's elements, or undefined when the candidate is no such constructor or deduces none.
  */
-function tryListCandidate(compiler: Compiler, candidate: Candidate, args: readonly Expr[]): Type | undefined {
+function tryListCandidate(compiler: Compiler, candidate: Candidate, args: readonly Expr[]): (() => Type) | undefined {
   const [first, ...rest] = candidate.declarations;
   if (!first || rest.some((declaration) => declaration.type !== 'optional_parameter_declaration')) return undefined;
   const deduction = new Deduction(compiler, candidate.parameters);
@@ -194,7 +196,8 @@ function guideCandidates(compiler: Compiler, info: ClassTemplateInfo): Candidate
       result: (deduction) => {
         const bindings = compiler.completeTemplateBindings({ ...info, parameters: guide.parameters }, deduction);
         if (!bindings || !resultNode) return;
-        return compiler.typeInTemplate({ ...info, enclosing: guide.enclosing }, bindings, resultNode);
+        const type = compiler.typeInTemplate({ ...info, enclosing: guide.enclosing }, bindings, resultNode);
+        return () => type;
       },
     };
   });
@@ -265,13 +268,8 @@ function aggregateCandidate(compiler: Compiler, info: ClassTemplateInfo): Candid
   };
 }
 
-function instanceOf(compiler: Compiler, info: ClassTemplateInfo, deduction: Deduction): Type | undefined {
+function instanceOf(compiler: Compiler, info: ClassTemplateInfo, deduction: Deduction): (() => Type) | undefined {
   const bindings = compiler.completeTemplateBindings(info, deduction);
   if (!bindings) return undefined;
-  try {
-    return compiler.instantiateClassTemplate(info, bindings.args as TemplateArgument[], info.node?.row ?? 0);
-  } catch (error) {
-    if (isSubstitutionFailure(error)) throw new InstantiationError((error as CompileError).diagnostics);
-    throw error;
-  }
+  return () => compiler.instantiateClassTemplate(info, bindings.args as TemplateArgument[], info.node?.row ?? 0);
 }

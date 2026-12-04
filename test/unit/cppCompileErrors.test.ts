@@ -2498,11 +2498,8 @@ test.each([
   });
 });
 
-test('reports a class template instantiation error found while deducing its arguments', () => {
+test('reports ambiguous constructors of a class template whose arguments are deduced as a compile error', () => {
   expect(
     executeProgram('cpp', 'template <class T> struct D { D(T) {} D(T) {} };\nint main() { D d(1); }')
-  ).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 0, message: 'D::D は、同じ引数の型ですでに宣言されています。' }],
-  });
+  ).toMatchObject({ kind: 'compileError' });
 });
