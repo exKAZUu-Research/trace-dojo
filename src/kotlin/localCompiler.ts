@@ -565,7 +565,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private referenceFunctions(scope: Scope, target: ReferenceTarget, name: string, row: number): Candidate[] {
     if (target.kind === 'free') return this.freeFunctions(scope, name, row);
     const receiverType = target.kind === 'unbound' ? target.type : target.receiver.type;
-    return this.receiverFunctions(scope, receiverType, name);
+    return this.receiverFunctions(scope, receiverType, name, row);
   }
 
   /** What a reference names without an expected function type: one function, or a property. */
@@ -615,15 +615,17 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   /** The type a constructor creates, which a reference to a generic class's constructor cannot infer. */
-  private constructedType({ symbol, commonContract }: Candidate, row: number): KType {
+  private constructedType({ symbol, commonContract, substitution }: Candidate, row: number): KType {
     const cls = symbol.owner as ClassSymbol;
     if (cls.typeParameters.length > 0)
       this.error(row, `型引数を持つクラス ${cls.name} のコンストラクタの参照には、型を書いてください。`);
-    return this.typeInSource({ ...cls.type, commonContract });
+    return this.typeInSource(substitute({ ...cls.selfType, commonContract }, substitution));
   }
 
-  private receiverFunctions(scope: Scope, receiverType: KType, name: string): Candidate[] {
+  private receiverFunctions(scope: Scope, receiverType: KType, name: string, row: number): Candidate[] {
     const members = this.memberCandidates(receiverType, name);
+    const inner = this.innerClassOf(receiverType, name);
+    if (inner) members.push(...this.innerConstructors(inner.cls, receiverType, row, inner.contract));
     if (members.length > 0) return uniqueRoots(members);
     return (
       [

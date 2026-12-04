@@ -1503,7 +1503,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** An inner class that a receiver's class declares, which `receiver.Inner()` constructs. */
-  private innerClassOf(type: KType, name: string): ClassQualifier | undefined {
+  protected innerClassOf(type: KType, name: string): ClassQualifier | undefined {
     const actual = resolved(type);
     if (actual.kind !== 'class') return undefined;
     for (let current: ClassType | undefined = actual; current;) {
@@ -1517,13 +1517,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return undefined;
   }
 
-  private innerConstructors(
+  protected innerConstructors(
     cls: ClassSymbol,
-    outer: Compiled,
+    outerType: KType,
     row: number,
     contract?: CommonClassContract
   ): Candidate[] {
-    const owner = cls.outer && this.supertypeAs(outer.type, cls.outer);
+    const owner = cls.outer && this.supertypeAs(outerType, cls.outer);
     const substitution = owner ? memberSubstitutionOf(owner) : new Map<TypeParameterSymbol, KType>();
     return this.constructorCandidates(cls, row, contract).map((candidate) => ({ ...candidate, substitution }));
   }
@@ -1595,7 +1595,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (!binding) return undefined;
     const { cls, contract } = binding;
     const constructors = outer
-      ? this.innerConstructors(cls, outer, row, contract).map((candidate) => ({ ...candidate, innerReceiver: outer }))
+      ? this.innerConstructors(cls, outer.type, row, contract).map((candidate) => ({
+          ...candidate,
+          innerReceiver: outer,
+        }))
       : cls.isInner
         ? []
         : this.callableConstructors(scope, cls, hasNoOtherLevel, row, contract);
@@ -1942,7 +1945,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     // of its class, so it comes from the extensions in scope, not from the receiver's members.
     const members = this.memberCandidates(memberType, name).filter(({ symbol }) => !symbol.extensionReceiver);
     const inner = explicit ? this.innerClassOf(memberType, name) : undefined;
-    if (inner) members.push(...this.innerConstructors(inner.cls, receiver, row, inner.contract));
+    if (inner) members.push(...this.innerConstructors(inner.cls, receiver.type, row, inner.contract));
     const memberProperty = this.membersOf<PropertySymbol>(memberType, name, 'property').find(
       ({ symbol }) => !this.isHidden(symbol)
     );
