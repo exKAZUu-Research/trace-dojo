@@ -117,7 +117,7 @@ export function argumentTypeHints(
   });
 }
 
-function hintSubstitution(substitution: Substitution, joinLowerBounds: boolean): Substitution {
+export function hintSubstitution(substitution: Substitution, joinLowerBounds: boolean): Substitution {
   const inferred = new Map(substitution);
   for (const [param, type] of inferred) {
     const actual = resolved(type);

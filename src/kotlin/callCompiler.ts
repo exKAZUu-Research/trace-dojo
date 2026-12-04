@@ -6,6 +6,7 @@ import {
   argumentTypeHints,
   expectedArgumentType,
   firstAttempts,
+  hintSubstitution,
   siblingArguments,
 } from './argumentTypes';
 import type { Expression, LambdaExpression, ReferenceCall } from './ast';
@@ -164,6 +165,7 @@ interface Attempt {
   mapping: number[][];
   referenceArguments?: ArgumentSyntax[];
   hasProjectedVararg?: boolean;
+  samArguments?: Set<number>;
   /** Whether a lambda argument declares a parameter type that the candidate's function type cannot pass. */
   hasMismatchedLambda?: boolean;
 }
@@ -1586,6 +1588,23 @@ export abstract class CallCompiler extends CompilerCore {
     row: number,
     name: string
   ): Attempt {
+    for (const attempt of attempts) {
+      attempt.samArguments = new Set();
+      for (const [index, arg] of args.entries()) {
+        const param = parameterOf(attempt, index);
+        if (!param) continue;
+        const type = this.specificityParameterType(param, attempt.referenceArguments?.[index] ?? arg);
+        if (!this.samOf(type)) continue;
+        const compiled = compiledArgs[index];
+        const needsAdapter =
+          !compiled ||
+          withTemporaryInference(attempt.variables, () => {
+            const target = substitute(type, hintSubstitution(attempt.substitution, true));
+            return Boolean(this.functionArgumentSam(compiled, target));
+          });
+        if (needsAdapter) attempt.samArguments.add(index);
+      }
+    }
     let best = this.mostApplicable(attempts, compiledArgs, args);
     if (best.length === 1) return best[0];
     let contenders = best.length > 0 ? best : attempts;
@@ -1601,19 +1620,7 @@ export abstract class CallCompiler extends CompilerCore {
       best = best.filter((attempt) => omittedDefaults(attempt) === fewest);
     }
     if (best.length > 1) {
-      const direct = best.filter(
-        (attempt) =>
-          !args.some((arg, index) => {
-            const parameter = parameterOf(attempt, index);
-            return (
-              parameter &&
-              this.adaptedSamType(
-                substitute(this.specificityParameterType(parameter, arg), attempt.substitution),
-                compiledArgs[index]
-              )
-            );
-          })
-      );
+      const direct = best.filter((attempt) => !attempt.samArguments?.size);
       if (direct.length > 0) best = direct;
     }
     const declared = best.filter(({ candidate }) => !candidate.isSamConstructor);
@@ -1680,7 +1687,7 @@ export abstract class CallCompiler extends CompilerCore {
       const comparesReference =
         expression?.kind === 'reference' && (this.isReflectionCallable(aType) || this.isReflectionCallable(bType));
       const comparesAdaptation =
-        expression && isPostponedArgument(expression) && Boolean(this.samOf(aType)) !== Boolean(this.samOf(bType));
+        expression && isPostponedArgument(expression) && (a.samArguments?.has(index) || b.samArguments?.has(index));
       if (!comparesSam && !comparesReference && !comparesAdaptation && !compiled && !hasTypedParameters(expression))
         continue;
       // An integer literal is an Int unless only another integer type fits, as `1..4` calls `rangeTo(Int)`; a type
@@ -1695,7 +1702,9 @@ export abstract class CallCompiler extends CompilerCore {
       }
       const from = substitute(aType, aSubstitution);
       const to = substitute(bType, bSubstitution);
-      if (!this.asSpecificArgument(from, to, compiled)) return false;
+      const source = a.samArguments?.has(index) ? this.adaptedSamType(from) : from;
+      const target = b.samArguments?.has(index) ? this.adaptedSamType(to) : to;
+      if (!isSubtype(source, target)) return false;
     }
     const aReceiver = a.candidate.symbol.extensionReceiver;
     const bReceiver = b.candidate.symbol.extensionReceiver;
@@ -1708,22 +1717,10 @@ export abstract class CallCompiler extends CompilerCore {
     return this.specificityBoundsHold(variables);
   }
 
-  private asSpecificArgument(from: KType, to: KType, compiled: Compiled | undefined): boolean {
-    const source = this.adaptedSamType(from, compiled);
-    const target = this.adaptedSamType(to, compiled);
-    return isSubtype(source ?? from, target ?? to);
-  }
-
-  private adaptedSamType(type: KType, compiled: Compiled | undefined): KType | undefined {
-    const actual = resolved(type);
-    if (actual.kind !== 'class' || !actual.cls.samMethod) return undefined;
-    if (compiled) {
-      const value = resolved(compiled.type);
-      if (value.kind !== 'function' && !isSubtype(value, nullable(this.core.function.type))) return undefined;
-      if (isSubtype(value, actual)) return undefined;
-    }
-    const sam = this.samOf(actual);
-    return sam && (isNullable(type) ? nullable(sam.functionType) : sam.functionType);
+  private adaptedSamType(type: KType): KType {
+    const sam = this.samOf(type);
+    if (!sam) return type;
+    return isNullable(type) ? nullable(sam.functionType) : sam.functionType;
   }
 
   private specificityParameterType(param: ParameterSymbol, argument: ArgumentSyntax | undefined): KType {
