@@ -479,7 +479,6 @@ export abstract class CallCompiler extends CompilerCore {
    * as Kotlin's resolution goes from inner scopes to outer ones.
    */
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
-  // code-gauge-allow functionCognitiveComplexity -- Resolution validates the selected call and its receivers together.
   protected resolveCall(
     scope: Scope,
     context: FunctionContext,
@@ -1649,6 +1648,7 @@ export abstract class CallCompiler extends CompilerCore {
    * infers.
    */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
+  // code-gauge-allow functionNcss -- The receiver and parameter comparisons must share the same fresh inference variables.
   private isAsSpecific(
     a: Attempt,
     b: Attempt,
@@ -1998,6 +1998,7 @@ export abstract class CallCompiler extends CompilerCore {
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
   // code-gauge-allow functionCognitiveComplexity -- Inference, bound arguments, and result metadata share the selected overload.
+  // code-gauge-allow functionNcss -- The selected overload supplies the argument, dispatch and result metadata for one resolved call.
   private completeCall(
     scope: Scope,
     context: FunctionContext,

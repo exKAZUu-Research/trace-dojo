@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Program assembly and constant validation share the initialization order and global slots.
 import { annotationSite } from './annotationSites';
 import { arrayComponentOf } from './arrayTypes';
 import type { Declaration, KotlinFile } from './ast';

@@ -2229,7 +2229,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
-  // code-gauge-allow functionCognitiveComplexity -- Package functions, values, and classifiers share overload precedence.
   private compilePackageCall(
     scope: Scope,
     context: FunctionContext,
@@ -2250,18 +2249,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const declared = expanded?.kind === 'class' ? expanded.cls : qualified.scope?.classes.get(name);
     const cls = declared && (expanded?.kind === 'class' || this.canName(declared)) ? declared : undefined;
     const contract = cls && this.commonContractOf(alias ?? cls);
-    // A class a program cannot construct, as java.io.BufferedReader, which only the library makes, adds no level, so
-    // that its name reports as the library's that is unavailable.
-    const constructors =
-      cls && !cls.isFunInterface && !(cls.isAbstract && functions.some((symbol) => !symbol.extensionReceiver))
-        ? this.constructorCandidates(cls, row, contract)
-        : [];
     const invokes = this.singletonInvokeLevels(scope, cls, row, contract);
-    const callable =
-      cls && (cls.isFunInterface || invokes.length > 0)
-        ? this.callableConstructors(scope, cls, packageLevels.length === 0, row, contract)
-        : constructors;
-    const candidates = this.aliasConstructors(alias, callable, row);
+    const constructors = cls ? this.callableConstructors(scope, cls, packageLevels.length === 0, row, contract) : [];
+    const candidates = this.aliasConstructors(alias, constructors, row);
     const { visible, inaccessible } = this.partitionCandidates(candidates, (candidate) =>
       this.isVisible(scope, candidate.symbol, undefined)
     );

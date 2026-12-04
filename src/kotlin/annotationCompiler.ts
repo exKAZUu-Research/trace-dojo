@@ -526,12 +526,12 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       }
       case 'binary': {
         if (['?:', '..', '..<', '===', '!=='].includes(expression.operator) || !check(expression.left)) return false;
-        if (expression.operator !== '/' && expression.operator !== '%')
-          return check(expression.right) && this.isConstantOperator(resolvedValue());
         const operation = resolvedValue();
         return (
           this.isConstantOperator(operation) &&
-          this.checkConstantDivisor(scope, expression.right, operation, dependencies)
+          (expression.operator === '/' || expression.operator === '%'
+            ? this.checkConstantDivisor(scope, expression.right, operation, dependencies)
+            : check(expression.right))
         );
       }
       case 'infix': {
