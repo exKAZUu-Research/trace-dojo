@@ -188,16 +188,10 @@ function exactDate(call: NativeCall, text: string, fields: ExactDateFields): Zon
 /**
  * The one grammar of `DateTime.Parse` and `TryParse`: a date `2024/3/5`, `2024-03-05`, ja-JP's `2024年3月5日`, or the
  * invariant culture's `3/5/2024`; then optionally a time `H:m[:s[.fffffff]]` (or `10時20分[30秒]`) after a space or
- * `T`; then optionally `Z` or a UTC offset (`+09`, `+0900`, `+09:00`), with or without a space before it, converted to
- * local time. A string outside it throws the FormatException .NET throws for a string it cannot read, though .NET
- * reads some such strings, such as ja-JP's `5/6/2024`, a time alone, and English month names.
+ * `T`; then optionally `Z` or a UTC offset (`+09`, `+0900`, `+09:00`), with or without a space before it, the time it
+ * shows and its offset kept apart. A string outside it throws the FormatException .NET throws for a string it cannot
+ * read, or, for one .NET reads, as a time alone or English month names, is unavailable (isUnreadDateForm).
  */
-export function parseDate(text: string, culture: Culture): bigint | undefined {
-  const date = parseZonedDate(text, culture);
-  return date === undefined ? undefined : localTicks(date);
-}
-
-/** Reads a string as `parseDate` does, keeping the time it shows and its offset apart. */
 function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined {
   if (culture !== JA_JP) {
     // The invariant culture reads the year-first ISO forms, with `T`, fractions, and zones, and its own `MM/dd/yyyy`
