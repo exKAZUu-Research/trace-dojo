@@ -14148,6 +14148,21 @@ fun main() { println(ANSWER) }`;
   expect(executeProgram('kotlin', cyclic)).toMatchObject({ kind: 'compileError' });
 });
 
+test('closes learner-defined resources on successful and failing use blocks', () => {
+  const source = `class Resource(val name: String) : AutoCloseable {
+    override fun close() { println("close $name") }
+}
+fun main() {
+    Resource("one").use { println("body") }
+    try { Resource("two").use { throw IllegalStateException("failure") } }
+    catch (e: IllegalStateException) { println(e.message) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'body\nclose one\nclose two\nfailure\n',
+  });
+});
+
 test('reads constants before ordinary initializers without initializing their object', () => {
   const source = `val answer = Settings.FINISH
 object Settings {

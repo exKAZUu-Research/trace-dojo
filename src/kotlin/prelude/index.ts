@@ -11,6 +11,7 @@ import { RANGES_SOURCE } from './ranges';
 import { REGEX_SOURCE } from './regex';
 import { RESULT_SOURCE, SYSTEM_EXIT_SOURCE } from './result';
 import {
+  AUTO_CLOSEABLE_SOURCE,
   exceptionSources,
   FUNCTIONS_SOURCE,
   IO_SOURCE,
@@ -29,6 +30,7 @@ import { TIME_SOURCE } from './time';
 /** The prelude of the standard library, in the order its files are compiled together. */
 export const PRELUDE_SOURCES = [
   CORE_SOURCE,
+  AUTO_CLOSEABLE_SOURCE,
   ...ANNOTATION_SOURCES,
   FUNCTIONS_SOURCE,
   ...exceptionSources(),

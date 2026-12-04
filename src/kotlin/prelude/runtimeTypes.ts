@@ -1,5 +1,31 @@
 import { kotlin } from './source';
 
+export const AUTO_CLOSEABLE_SOURCE = kotlin`
+package kotlin
+
+interface AutoCloseable {
+    fun close()
+}
+
+internal inline fun <T : AutoCloseable?, R> useResource(resource: T, block: (T) -> R): R {
+    var closed = false
+    try {
+        return block(resource)
+    } catch (e: Throwable) {
+        closed = true
+        try {
+            resource?.close()
+        } catch (_: Throwable) {
+        }
+        throw e
+    } finally {
+        if (!closed) resource?.close()
+    }
+}
+
+inline fun <T : AutoCloseable?, R> T.use(block: (T) -> R): R = useResource(this, block)
+`;
+
 /** Small packages of the prelude: output, reflection's property references, and trace-dojo's Turtle. */
 export const IO_SOURCE = kotlin`
 package kotlin.io
@@ -69,21 +95,7 @@ val File.extension: String
 val File.nameWithoutExtension: String
     get() = name.substringBeforeLast(".")
 
-inline fun <T : Closeable?, R> T.use(block: (T) -> R): R {
-    var closed = false
-    try {
-        return block(this)
-    } catch (e: Throwable) {
-        closed = true
-        try {
-            this?.close()
-        } catch (_: Throwable) {
-        }
-        throw e
-    } finally {
-        if (!closed) this?.close()
-    }
-}
+inline fun <T : Closeable?, R> T.use(block: (T) -> R): R = kotlin.useResource(this, block)
 
 // The overloads that kotlin.io declares on the JVM, so that resolving a call chooses among them as kotlinc does.
 fun println(message: Boolean) = println(message as Any?)
@@ -110,9 +122,7 @@ fun print(message: CharArray) = print(message.concatToString())
 export const JAVA_IO_SOURCE = kotlin`
 package java.io
 
-interface Closeable {
-    fun close()
-}
+interface Closeable : AutoCloseable
 
 external class File {
     external constructor(pathname: String)
