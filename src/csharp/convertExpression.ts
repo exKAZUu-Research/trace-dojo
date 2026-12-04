@@ -227,7 +227,7 @@ export class ExpressionConverter {
           name: identifierText(nameNode),
           modifier: undefined,
           value,
-          text: valueNode.text,
+          text: expressionText(valueNode),
           ...positionOf(arg),
         });
     }
@@ -358,7 +358,7 @@ export class ExpressionConverter {
           kind: 'invocation',
           target: this.convertOperand(callee),
           args: this.convertArguments(requiredField(node, 'arguments')),
-          ...(receiver ? { receiverText: receiver.text } : {}),
+          ...(receiver ? { receiverText: expressionText(receiver) } : {}),
           ...position,
         };
       }
@@ -708,7 +708,7 @@ export class ExpressionConverter {
       name: identifierText(nameNode),
       modifier,
       value: this.convertExpression(valueNode),
-      text: valueNode.text,
+      text: expressionText(valueNode),
       ...positionOf(node),
     };
   }
@@ -1416,4 +1416,11 @@ function unboundArityOf(node: Node): { unboundArity?: number } {
   const [, argsNode] = namedChildren(node);
   if (namedChildren(argsNode).length > 0) return {};
   return { unboundArity: childrenOf(argsNode).filter((child) => child.type === ',').length + 1 };
+}
+
+/** An expression's source text as `[CallerArgumentExpression]` gives it, without the parentheses around it. */
+function expressionText(node: Node): string {
+  let inner = node;
+  while (inner.type === 'parenthesized_expression') inner = namedChildren(inner)[0];
+  return inner.text;
 }
