@@ -106,19 +106,21 @@ interface MutableMap<K, V> : Map<K, V> {
 
     @JavaDefaultMethod
     @PositionalArgumentsOnly
-    fun replace(key: K, value: V): V? = if (containsKey(key)) put(key, value) else null
+    fun replace(key: K, value: V): V? = if (get(key) != null || containsKey(key)) put(key, value) else null
 
     @JavaDefaultMethod
     @PositionalArgumentsOnly
     fun replace(key: K, oldValue: V, newValue: V): Boolean {
-        if (!containsKey(key) || get(key) != oldValue) return false
+        val current = get(key)
+        if (current != oldValue || (current == null && !containsKey(key))) return false
         put(key, newValue)
         return true
     }
 
     @JavaDefaultMethod
     fun remove(key: K, value: V): Boolean {
-        if (!containsKey(key) || get(key) != value) return false
+        val current = get(key)
+        if (current != value || (current == null && !containsKey(key))) return false
         remove(key)
         return true
     }
