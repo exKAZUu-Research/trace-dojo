@@ -210,6 +210,7 @@ fun CharSequence.replace(regex: Regex, replacement: String): String = regex.repl
 fun CharSequence.replace(regex: Regex, transform: (MatchResult) -> CharSequence): String = regex.replace(this, transform)
 fun CharSequence.replaceFirst(regex: Regex, replacement: String): String = regex.replaceFirst(this, replacement)
 fun CharSequence.split(regex: Regex, limit: Int = 0): List<String> = regex.split(this, limit)
+fun CharSequence.splitToSequence(regex: Regex, limit: Int = 0): Sequence<String> = regex.splitToSequence(this, limit)
 infix fun CharSequence.matches(regex: Regex): Boolean = regex.matches(this)
 operator fun CharSequence.contains(regex: Regex): Boolean = regex.containsMatchIn(this)
 `;
