@@ -883,6 +883,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   /** Reads a property on a compiled receiver, with smart casts for stable ones. */
   protected readProperty(scope: Scope, member: MemberRef<PropertySymbol>, receiver: Compiled, row: number): Compiled {
     const { symbol, substitution } = member;
+    if (isLateinitQuery(symbol)) this.error(row, 'isInitialized は、プロパティの参照リテラルからだけ使えます。');
     const declaredType = this.ensurePropertyType(symbol, row);
     this.checkAccessible(scope, symbol, row, receiver.type);
     this.checkPrivateVarianceReceiver(symbol, receiver, row);
@@ -941,8 +942,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     consume: (member: Compiled) => Compiled = (member) => member
   ): Compiled {
     const { name, row, isSafe } = expression;
-    if (name === 'isInitialized' && expression.receiver.kind === 'reference')
-      return consume(this.compileIsInitialized(scope, context, expression.receiver));
     const qualified = isSafe ? undefined : this.compileQualifier(scope, expression.receiver);
     if (qualified?.kind === 'class') return consume(this.compileClassMember(scope, context, qualified, name, row));
     if (qualified) return consume(this.compilePackageMember(context, qualified, name, row));
@@ -959,6 +958,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
         }
         this.reportMissingMember(target.type, name, row, true);
       }
+      if (expression.receiver.kind === 'reference' && isLateinitQuery(property.symbol))
+        return consume(this.compileIsInitialized(scope, context, expression.receiver));
       this.requirePropertyReceiver(target, property.symbol, row);
       if (this.isCurrentClassInstance(receiver, context)) this.checkInitialized(context, property.symbol, name, row);
       return consume(this.readProperty(scope, property, target, row));
@@ -3156,4 +3157,8 @@ function staticHolders(cls: ClassSymbol): ClassSymbol[] {
 // oxlint-disable-next-line require-yield -- a step that never suspends is still a coroutine's step.
 function* invokedAsStep(caller: Frame, fn: KObject, values: Value[]): Generator<Value, Value, undefined> {
   return invokeFunctionValue(caller, fn, values);
+}
+
+function isLateinitQuery(symbol: PropertySymbol): boolean {
+  return symbol.isLibrary && !symbol.owner && symbol.packageName === 'kotlin' && symbol.name === 'isInitialized';
 }
