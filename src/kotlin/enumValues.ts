@@ -17,7 +17,13 @@ export function enumValuesArray(frame: Frame, cls: ClassSymbol, arrayClass: Clas
 export function enumEntryNamed(frame: Frame, cls: ClassSymbol, entryName: Value): Value {
   const state = cls.readEnumEntries?.(frame);
   if (entryName === undefined) return frame.runtime.throwError(frame, 'java.lang.NullPointerException');
-  const found = state?.values.find((entry) => (entry.native as { name: string }).name === entryName);
+  if (!state?.entries)
+    return frame.runtime.throwError(
+      frame,
+      'java.lang.IllegalArgumentException',
+      `${cls.qualifiedName} is not an enum class`
+    );
+  const found = state.values.find((entry) => (entry.native as { name: string }).name === entryName);
   return (
     found ??
     frame.runtime.throwError(
