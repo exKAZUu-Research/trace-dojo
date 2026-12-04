@@ -1668,7 +1668,10 @@ export abstract class CallCompiler extends CompilerCore {
       const expression = argument?.value;
       const comparesReference =
         expression?.kind === 'reference' && (this.isReflectionCallable(aType) || this.isReflectionCallable(bType));
-      if (!comparesSam && !comparesReference && !compiled && !hasTypedParameters(expression)) continue;
+      const comparesAdaptation =
+        expression && isPostponedArgument(expression) && Boolean(this.samOf(aType)) !== Boolean(this.samOf(bType));
+      if (!comparesSam && !comparesReference && !comparesAdaptation && !compiled && !hasTypedParameters(expression))
+        continue;
       // An integer literal is an Int unless only another integer type fits, as `1..4` calls `rangeTo(Int)`; a type
       // parameter fits any, so `maxOf(Long, Long)` is as specific as `maxOf(T, T)` for `maxOf(1, 2L)`.
       if (compiled?.integerLiteral && aType.kind !== 'param' && bType.kind !== 'param') {
@@ -1695,9 +1698,11 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   private asSpecificArgument(from: KType, to: KType, compiled: Compiled | undefined): boolean {
-    const actual = compiled && resolved(compiled.type);
-    if (actual?.kind === 'function' || (actual?.kind === 'class' && actual.cls.isSubclassOf(this.core.function))) {
-      const sam = this.samOf(to);
+    const actual = resolved(to);
+    if (actual.kind === 'class' && actual.cls.samMethod) {
+      const direct =
+        compiled && isSubtype(compiled.type, { ...actual, args: actual.args.map(() => ({ variance: 'star' })) });
+      const sam = !direct && this.samOf(actual);
       if (sam && isSubtype(from, isNullable(to) ? nullable(sam.functionType) : sam.functionType)) return true;
     }
     return isSubtype(from, to);
@@ -2210,7 +2215,7 @@ export abstract class CallCompiler extends CompilerCore {
     }
     if (sam) return this.samWrap(compiled, sam, resolved(elementType));
     // A lambda for a type variable, as each of `listOf({ 1 }, { 2 })`, gives the variable its type.
-    if (!lambdaType) isSubtype(compiled.type, elementType);
+    if (!lambdaType || resolved(elementType).kind === 'variable') isSubtype(compiled.type, elementType);
     return compiled;
   }
 
@@ -2345,7 +2350,11 @@ export abstract class CallCompiler extends CompilerCore {
 
   /** The function type a lambda argument is checked against, fixing the variables its parameters need. */
   private lambdaTypeFor(type: KType, attempt: Attempt): FunctionType | undefined {
-    const actual = determinedType(resolved(type));
+    const target = resolved(type);
+    const declaredBounds = target.kind === 'variable' ? target.variable.param.bounds : [];
+    const actual =
+      determinedType(target) ??
+      declaredBounds.map((bound) => substitute(bound, attempt.substitution)).find((bound) => bound.kind === 'function');
     if (actual?.kind !== 'function') return undefined;
     const inputs = actual.receiver ? [actual.receiver, ...actual.params] : actual.params;
     this.fixCallableInputs(inputs, actual.returnType, attempt);
