@@ -346,6 +346,7 @@ export class Runtime implements TracedRuntime<Frame> {
   /** Removes the turtles that the program can no longer reach. */
   // code-gauge-allow functionNcss -- Heap marking and reclamation use the same root selection and accounting.
   collectGarbage(): void {
+    if (!this.world.hasTurtles) return;
     const reached = new Set<unknown>();
     const turtles = new Set<unknown>();
     const stack: unknown[] = [
