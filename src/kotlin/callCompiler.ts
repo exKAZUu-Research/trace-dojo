@@ -1978,7 +1978,7 @@ export abstract class CallCompiler extends CompilerCore {
     this.requireOptIn([...markers], symbol.name, row);
   }
 
-  private collectTypeOptIns(type: KType | undefined, markers: Set<ClassSymbol>, seen: Set<KType>): void {
+  protected collectTypeOptIns(type: KType | undefined, markers: Set<ClassSymbol>, seen: Set<KType>): void {
     if (!type || seen.has(type)) return;
     seen.add(type);
     const actual = resolved(type);

@@ -660,7 +660,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.validateAnnotations(scope, decl.modifiers, annotationSite(['TYPEALIAS']));
         symbol.deprecation = this.deprecationLevel(scope, decl.modifiers);
         symbol.optInMarkers = this.optInMarkersOf(scope, decl.modifiers.annotations);
-        const expansion = this.withOptIns(this.optInsOf(scope, decl.modifiers.annotations), () =>
+        const optIns = [...this.classOptIns(outer?.symbol), ...this.optInsOf(scope, decl.modifiers.annotations)];
+        const expansion = this.withOptInScope(optIns, () =>
           this.resolveTypeAliasExpansion(scope, decl.type, typeParameters)
         );
         if (!file.isLibrary) {
@@ -1012,6 +1013,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.rejectReifiedClassParameters(entry.decl.typeParameters);
       entry.symbol.typeParameters = this.registerTypeParameters(entry.scope, entry.decl.typeParameters);
     }
+    for (const { file, symbol, scope, decl } of entries) {
+      this.file = file;
+      symbol.optInMarkers = this.optInMarkersOf(scope, decl.modifiers.annotations);
+      symbol.optIns = this.optInsOf(scope, decl.modifiers.annotations);
+    }
     for (const entry of entries) {
       this.file = entry.file;
       this.resolveParameterBounds(entry.scope, entry.decl.typeParameters, entry.symbol.typeParameters);
@@ -1127,8 +1133,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private declareSupertypes(entry: ClassEntry): void {
     const { symbol } = entry;
     if (!entry.file.isLibrary) this.checkValueClassAnnotation(entry);
-    symbol.optInMarkers = this.optInMarkersOf(entry.scope, entry.decl.modifiers.annotations);
-    symbol.optIns = this.optInsOf(entry.scope, entry.decl.modifiers.annotations);
     this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry));
   }
 

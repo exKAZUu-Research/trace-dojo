@@ -305,8 +305,15 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled {
-    const compile = (value: Expression): Compiled =>
-      this.recordExpressionExit(this.compileExpressionKind(scope, context, value, expected, use));
+    const compile = (value: Expression): Compiled => {
+      const compiled = this.compileExpressionKind(scope, context, value, expected, use);
+      if (!this.file.isLibrary && (value.kind === 'call' || value.kind === 'member' || value.kind === 'name')) {
+        const markers = new Set<ClassSymbol>();
+        this.collectTypeOptIns(compiled.type, markers, new Set());
+        if (markers.size > 0) this.requireOptIn([...markers], typeToString(compiled.type), value.row);
+      }
+      return this.recordExpressionExit(compiled);
+    };
     if (!expression.annotations?.length) return compile(expression);
     return this.withExpressionAnnotations(
       scope,

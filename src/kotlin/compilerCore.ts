@@ -822,7 +822,7 @@ export abstract class CompilerCore {
     row: number
   ): KType {
     if (!this.canNameTypeAlias(scope, alias)) this.error(row, `型の別名 ${alias.name} はここから使えません。`);
-    const expansion = this.checkTypeAliasUse(alias, row);
+    const expansion = this.typeAliasExpansion(alias, row);
     if (refs.length !== alias.typeParameters.length) this.error(row, `型の別名 ${alias.name} の型引数の数が違います。`);
     const argumentsByParameter = new Map<TypeParameterSymbol, KType>();
     for (const [index, projection] of refs.entries()) {
@@ -831,19 +831,20 @@ export abstract class CompilerCore {
     }
     const type = substitute(expansion, argumentsByParameter);
     if (!this.file.isLibrary) this.queueTypeBounds(type, row, true);
-    const visible = this.typeInSource(type.kind === 'class' ? this.withCommonContract(type, alias) : type);
+    const visible = this.checkTypeAliasUse(alias, row, type);
     return isNullable ? nullable(visible) : visible;
   }
 
-  protected checkTypeAliasUse(alias: TypeAliasSymbol, row: number): KType {
-    const expansion = this.typeAliasExpansion(alias, row);
+  protected checkTypeAliasUse(alias: TypeAliasSymbol, row: number, type = this.typeAliasExpansion(alias, row)): KType {
     const contract = this.commonContractOf(alias);
     if (contract) this.checkCommonClassifierAnnotations(alias, row, contract);
     else {
       this.checkDeprecated(alias, row);
       this.requireOptIn(alias.optInMarkers, alias.name, row);
     }
-    return expansion;
+    const visible = this.typeInSource(type.kind === 'class' ? this.withCommonContract(type, alias) : type);
+    if (visible.kind === 'class') this.requireClassifierOptIn(visible.cls, row, visible.commonContract);
+    return visible;
   }
 
   protected resolveTypeAliasExpansion(scope: Scope, ref: TypeRef, parameters: TypeParameterSymbol[]): KType {

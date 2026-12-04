@@ -3261,6 +3261,27 @@ test('enforces Kotlin type alias deprecation and opt-in at use sites', () => {
   });
 });
 
+test('checks Kotlin experimental alias types in their declaring and consuming files', () => {
+  const file = `@file:OptIn(Experimental::class)
+@RequiresOptIn annotation class Experimental
+@Experimental class Item
+typealias Entry = Item
+typealias Entries = List<Item>`;
+  const input = { kotlinSources: { common: [], jvm: [file] } };
+  const main = 'fun main() { val entry: Entry? = null; println(entry) }';
+  expect(executeProgram('kotlin', main, input)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', `@OptIn(Experimental::class) ${main}`, input)).toMatchObject({
+    kind: 'executed',
+    stdout: 'null\n',
+  });
+  expect(executeProgram('kotlin', 'fun main() { val entries: Entries? = null }', input)).toMatchObject({
+    kind: 'executed',
+  });
+  expect(
+    executeProgram('kotlin', 'fun main() { val entries: Entries = emptyList(); println(entries.size) }', input)
+  ).toMatchObject({ kind: 'compileError' });
+});
+
 test.each([
   'package other\nactual fun platform(): Int = 2',
   'package sample\nactual fun platform(): String = "wrong"',
