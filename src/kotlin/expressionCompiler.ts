@@ -2494,10 +2494,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       row,
       'invoke'
     );
-    const compiled = this.finishCall(call, receiver, row);
-    if (!compiled.isCall) return compiled;
-    const capture = this.memberReceiverEval(receiver, call.symbol);
-    return { ...compiled, functionInvocation: { capture, invoke: call.call } };
+    return this.finishCall(call, receiver, row);
   }
 
   private functionValueInvoker(
