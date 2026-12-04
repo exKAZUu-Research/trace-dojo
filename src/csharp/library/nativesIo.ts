@@ -119,13 +119,15 @@ export class FileWriter implements WriterState {
       this.chars += taken;
       rest = rest.slice(taken.length);
     }
-    if (this.autoFlush) this.flush(call);
+    // AutoFlush flushes the stream but not the encoder, which keeps a high surrogate for the low one that follows.
+    if (this.autoFlush) this.flush(call, false);
   }
 
-  flush(call: NativeCall): void {
+  flush(call: NativeCall, flushesEncoder = true): void {
     this.encodeChars(call);
     // A high surrogate that no low one followed cannot be encoded, which .NET reports with an exception this grader lacks.
-    if (this.chars !== '') unsupportedCall(call, 'StreamWriter での対になっていないサロゲートの書き込み');
+    if (flushesEncoder && this.chars !== '')
+      unsupportedCall(call, 'StreamWriter での対になっていないサロゲートの書き込み');
     this.writePreamble(call);
     this.sink.flush?.(call);
   }
@@ -421,7 +423,7 @@ defineNatives({
   'System.IO.StreamWriter.set_AutoFlush': (call, receiver, [value]) => {
     const writer = writerOf(call, receiver) as FileWriter;
     writer.autoFlush = value as boolean;
-    if (writer.autoFlush) writer.flush(call);
+    if (writer.autoFlush) writer.flush(call, false);
   },
   'System.IO.StringWriter..ctor': (_call, receiver) => {
     (receiver as CsObject).native = new StringWriterState();
