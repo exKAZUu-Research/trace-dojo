@@ -1233,7 +1233,13 @@ export class DeclarationBinder extends BinderBase {
       ? this.explicitInterfaceOf(type, member, member.explicitInterface, () => member.name)
       : undefined;
     if (explicitInterface) field.access = 'private';
-    if (!member.add || !member.remove)
+    if (member.modifiers.set.has('abstract'))
+      this.error(
+        member,
+        'CS8712',
+        `'${displayTypeSymbol(symbol)}.${member.name}': 抽象イベントはイベント アクセサーの構文を使用できません`
+      );
+    else if (!member.add || !member.remove)
       this.error(
         member,
         'CS0065',

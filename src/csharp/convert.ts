@@ -627,7 +627,9 @@ export class Converter extends ExpressionConverter {
       seen.add(name);
     }
     const bodiless = accessors.filter((accessor) => !field(accessor, 'body'));
-    if (bodiless.length > 0)
+    // An abstract event's accessors are an error of their own (CS8712), which the declaration reports.
+    const isAbstract = this.convertModifiers(node).set.has('abstract');
+    if (bodiless.length > 0 && !isAbstract)
       throw new CompileError(
         bodiless.map((accessor) => ({
           row: accessor.startPosition.row,
