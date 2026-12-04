@@ -23,7 +23,8 @@ export function exposedSignatureType(symbol: ClassSymbol | MemberSymbol): ClassS
     }
   } else {
     if (symbol.isLocal || symbol.isAnonymous) return undefined;
-    types.push(...symbol.supertypes);
+    if (symbol.kind === 'interface') types.push(...symbol.interfaces);
+    else if (symbol.superclass) types.push(symbol.superclass);
   }
   for (const type of types) {
     const exposed = exposedType(type, access);
