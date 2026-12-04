@@ -1,6 +1,6 @@
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import type { NativeState } from '../runtime';
-import type { MethodSymbol, Type } from '../types';
+import type { MethodSymbol, Type, TypeSymbol } from '../types';
 import { CsArray, CsDelegate, CsObject, CsStruct, type Value } from '../values';
 import { type EnumerableState, LibraryEnumerator } from './iteration';
 import { readOnlyArrayList, readOnlyCopy } from './nativesArrayList';
@@ -88,10 +88,16 @@ function wrappingCollection(call: NativeCall, list: Value, elementType: Type): C
   if (list === undefined) failNull('list');
   if (list instanceof CsArray) return new CollectionState(new ListState(list.values, elementType), list, true);
   if (list instanceof CsObject && list.native instanceof ListState) {
-    const isList = list.type.symbol.fullName === 'System.Collections.Generic.List`1';
-    return new CollectionState(list.native, list, !isList);
+    return new CollectionState(list.native, list, !isListOrDerived(list.type.symbol));
   }
   return unsupportedCall(call, 'List<T> と配列以外を包む Collection<T>');
+}
+
+/** Whether a type is `List<T>` or a program's class derived from it, whose list a collection changes in place. */
+function isListOrDerived(type: TypeSymbol): boolean {
+  for (let current: TypeSymbol | undefined = type; current; current = current.baseType?.symbol)
+    if (current.fullName === 'System.Collections.Generic.List`1') return true;
+  return false;
 }
 
 /** A protected virtual method of a library collection, called as its override in the program's class. */
