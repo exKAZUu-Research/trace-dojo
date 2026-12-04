@@ -2500,6 +2500,14 @@ test.each([
 
 test('reports ambiguous constructors of a class template whose arguments are deduced as a compile error', () => {
   expect(
-    executeProgram('cpp', 'template <class T> struct D { D(T) {} D(T) {} };\nint main() { D d(1); }')
-  ).toMatchObject({ kind: 'compileError' });
+    executeProgram('cpp', 'template <class T> struct D { D(T, int) {} D(int, T) {} };\nint main() { D d(1, 1); }')
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      {
+        row: 1,
+        message: 'クラステンプレート D のテンプレート引数を推論できる候補が複数あり、どれを使うのか決まりません。',
+      },
+    ],
+  });
 });
