@@ -167,7 +167,6 @@ function matchesClassKind(declaration: ClassDecl, symbol: ClassSymbol): boolean 
 
 // code-gauge-allow functionCognitiveComplexity -- Methods, nested members, and supertypes share the matched classifier and alias substitution.
 // code-gauge-allow functionNcss -- Methods, nested members, and supertypes share the matched classifier and alias substitution.
-// code-gauge-allow duplicateLines -- Function and property matching use separate typed signatures and bindings.
 function matchClassContract(
   declaration: ClassDecl,
   type: ClassType,

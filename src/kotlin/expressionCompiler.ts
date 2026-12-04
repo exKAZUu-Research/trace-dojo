@@ -519,7 +519,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   // Literals.
 
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   protected compileInteger(
     expression: Extract<Expression, { kind: 'integer' }>,
     expected: KType | undefined
