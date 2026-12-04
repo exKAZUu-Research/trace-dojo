@@ -32,6 +32,7 @@ import { type FunctionScope, LocalScope, ScopeWeakMap } from './scopes';
 import {
   allInterfacesOf,
   arrayType,
+  displayMethod,
   displayType,
   ERROR_TYPE,
   FieldSymbol,
@@ -824,6 +825,16 @@ export abstract class ExpressionBinder extends LambdaBinder {
     );
     if (combine?.kind !== 'call') return undefined;
     const type = combine.type;
+    // The operator must return the type of its parameters, which its result is tested and combined as (CS0217).
+    const { method } = combine;
+    if (method.parameters.some((parameter) => !sameType(parameter.type, method.returnType))) {
+      this.error(
+        row,
+        'CS0217',
+        `short circuit 演算子として適用するためには、ユーザー定義の論理演算子 ('${displayMethod(method)}') が同じ戻り値の型とパラメーター型を持つ必要があります`
+      );
+      return { kind: 'default', type: ERROR_TYPE, row };
+    }
     const operand: BoundExpression = { kind: 'compoundOperand', type, row };
     const test = this.userOperator(operator === '&&' ? 'op_False' : 'op_True', [operand], row);
     if (test?.kind !== 'call') {
