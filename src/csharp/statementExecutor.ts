@@ -14,7 +14,8 @@ import { NULL_REFERENCE, Reference } from './evaluatorBase';
 import type { Steps } from './iterators';
 import { PendingException } from './numeric';
 import { PatternMatcher } from './patternMatcher';
-import { CsThrow, type ExceptionState, type Frame, ProgramExit, type Slot } from './runtime';
+import { CsThrow, type ExceptionState, type Frame, type Slot } from './runtime';
+import { endsProcess } from './tasks';
 import type { LocalSymbol, MethodSymbol, Type } from './types';
 import { Cell, copyValue, type CsArray, CsObject, type CsString, stringText, UNASSIGNED, type Value } from './values';
 
@@ -212,7 +213,7 @@ export abstract class StatementExecutor extends PatternMatcher {
       return this.execute(statement.body, frame);
     } catch (error) {
       // `Environment.Exit` ends the process without disposing, as it skips finally blocks.
-      isExiting = error instanceof ProgramExit;
+      isExiting = endsProcess(error);
       throw error;
     } finally {
       if (!isExiting) this.disposeResource(statement, frame);
@@ -511,7 +512,7 @@ export abstract class StatementExecutor extends PatternMatcher {
       }
     } catch (error) {
       // `Environment.Exit` ends the process without running finally blocks.
-      isExiting = error instanceof ProgramExit;
+      isExiting = endsProcess(error);
       throw error;
     } finally {
       if (statement.finally && !isExiting) {

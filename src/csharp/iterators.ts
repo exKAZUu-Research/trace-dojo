@@ -2,7 +2,7 @@ import type { BoundBlock, BoundExpression, BoundStatement, BoundSwitchSection, L
 import { NULL_REFERENCE } from './evaluatorBase';
 import { PendingException } from './numeric';
 import { variableOperands } from './operands';
-import { CsThrow, type Frame, ProgramExit } from './runtime';
+import { CsThrow, type Frame } from './runtime';
 import {
   BREAK,
   type Completion,
@@ -16,6 +16,7 @@ import {
   withoutStep,
 } from './statementExecutor';
 import type { TaskState } from './tasks';
+import { endsProcess } from './tasks';
 import type { LocalSymbol, MethodSymbol, Type } from './types';
 import { Cell, copyValue, type CsObject, CsStruct, UNASSIGNED, type Value } from './values';
 
@@ -368,7 +369,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
       completion = yield* this.caughtSteps(statement, frame, catchesAll);
     } catch (error) {
       // `Environment.Exit` ends the process without running finally blocks.
-      isExiting = error instanceof ProgramExit;
+      isExiting = endsProcess(error);
       // The catch-all of a finally that awaits throws the exception again once the finally has run, as a throw of its
       // own, whose catch clause the handlers outside choose then.
       if (catchesAll && error instanceof CsThrow) throw new CsThrow(error.exception);
@@ -497,7 +498,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
     try {
       return yield* this.executeSteps(statement.body, frame);
     } catch (error) {
-      isExiting = error instanceof ProgramExit;
+      isExiting = endsProcess(error);
       throw error;
     } finally {
       const result = isExiting ? undefined : this.disposeResource(statement, frame);
