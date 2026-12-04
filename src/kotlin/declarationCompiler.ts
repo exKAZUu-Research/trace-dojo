@@ -1939,7 +1939,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): void {
     symbol.deprecation = this.deprecationLevel(scope, modifiers);
     this.recordDeclaration(symbol, modifiers);
-    if (symbol.kind !== 'property' || !inheritsPropertyVisibility(symbol, modifiers))
+    if (symbol instanceof ClassSymbol || !symbol.isOverride || writtenVisibility(modifiers.keywords) !== undefined)
       symbol.isPublishedApi = this.publishedApi(scope, modifiers, symbol.visibility);
   }
 
@@ -2307,6 +2307,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   /** Links a member to the members of the supertypes that it overrides, checking that it may override them. */
+  // code-gauge-allow functionNcss -- Linking keeps override validation and inherited modifiers together.
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private linkMember(entry: ClassEntry, member: MemberSymbol): void {
     const { symbol } = entry;
@@ -2322,8 +2323,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!member.isOverride && !symbol.isLibrary && !this.isGenerated(member)) {
       this.error(member.row, `${member.name} は親の ${member.name} を上書きするので、override を付けてください。`);
     }
-    for (const base of overridden) this.checkOverridable(member, base);
     if (member.kind === 'property') this.inheritPropertyVisibility(entry, member, overridden);
+    else this.inheritFunctionVisibility(entry, member, overridden);
+    for (const base of overridden) this.checkOverridable(member, base);
     this.checkOverrideOptIns(symbol, member, direct);
     member.overridden = overridden;
     member.root = overridden[0].root;
@@ -2345,15 +2347,27 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const modifiers =
       decl?.modifiers ?? entry.parameterProperties.find(({ symbol }) => symbol === property)?.param.modifiers;
     if (!modifiers || !inheritsPropertyVisibility(property, modifiers)) return;
+    const visibility = this.inheritedVisibility(overridden);
+    property.visibility = visibility;
+    property.setterVisibility = this.propertySetterVisibility(decl?.setter, visibility);
+    this.checkGetterVisibility(decl?.getter, visibility);
+    property.isPublishedApi = this.publishedApi(entry.scope, modifiers, visibility);
+  }
+
+  private inheritFunctionVisibility(entry: ClassEntry, member: FunctionSymbol, overridden: MemberSymbol[]): void {
+    const modifiers = this.entryOfFunction.get(member)?.decl.modifiers;
+    if (!modifiers || !member.isOverride || writtenVisibility(modifiers.keywords) !== undefined) return;
+    member.visibility = this.inheritedVisibility(overridden);
+    member.isPublishedApi = this.publishedApi(entry.scope, modifiers, member.visibility);
+  }
+
+  private inheritedVisibility(overridden: MemberSymbol[]): Visibility {
     let visibility: Visibility = 'private';
     for (const base of overridden) {
       if (!coversVisibility(visibility, base.visibility))
         visibility = coversVisibility(base.visibility, visibility) ? base.visibility : 'public';
     }
-    property.visibility = visibility;
-    property.setterVisibility = this.propertySetterVisibility(decl?.setter, visibility);
-    this.checkGetterVisibility(decl?.getter, visibility);
-    property.isPublishedApi = this.publishedApi(entry.scope, modifiers, visibility);
+    return visibility;
   }
 
   private checkOverrideOptIns(owner: ClassSymbol, member: MemberSymbol, overridden: MemberSymbol[]): void {
