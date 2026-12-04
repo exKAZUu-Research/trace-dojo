@@ -26,7 +26,10 @@ export function runProgram(evaluator: Evaluator, onMainExit?: (frame: Frame) => 
   const { runtime, program } = evaluator;
   let finalTurtles: ProgramRun['finalTurtles'] = [];
   runtime.onExit = (frame) => {
-    if (frame.method !== program.entry || runtime.frames.length > 0 || frame.isSuspended) return;
+    // Main ends when no outer call of it is running: an await's continuation may resume it above other frames.
+    const isOutermostMain =
+      frame.method === program.entry && !runtime.frames.some((outer) => outer.method === program.entry);
+    if (!isOutermostMain || frame.isSuspended) return;
     onMainExit?.(frame);
     runtime.frames.push(frame);
     try {
