@@ -7,6 +7,10 @@ interface AutoCloseable {
     fun close()
 }
 
+external fun Throwable.addSuppressed(exception: Throwable)
+internal external fun Throwable.suppressedSnapshot(): List<Throwable>
+val Throwable.suppressedExceptions: List<Throwable> get() = suppressedSnapshot()
+
 internal inline fun <T : AutoCloseable?, R> useResource(resource: T, block: (T) -> R): R {
     var closed = false
     try {
@@ -15,7 +19,8 @@ internal inline fun <T : AutoCloseable?, R> useResource(resource: T, block: (T) 
         closed = true
         try {
             resource?.close()
-        } catch (_: Throwable) {
+        } catch (closeFailure: Throwable) {
+            e.addSuppressed(closeFailure)
         }
         throw e
     } finally {

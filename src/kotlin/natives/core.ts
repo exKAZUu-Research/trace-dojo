@@ -18,11 +18,10 @@ import {
   UNSIGNED_NUMBER_KINDS,
   widen,
 } from '../operators';
-import { EXCEPTIONS } from '../prelude/runtimeTypes';
 import type { Frame } from '../runtime';
 import type { StringBuilderStorage } from '../stringBuilderStorage';
-import type { PropertySymbol } from '../symbols';
 import { Boxed, KObject, type PrimitiveKind, UNIT, type Value } from '../values';
+import './throwables';
 import { defineNative, defineNativeProperty, libraryClass, newItems, throwError } from './registry';
 
 /** Converts a number of one kind to another, as `toInt()`, `toLong()`, and their kin do. */
@@ -463,63 +462,6 @@ export function arrayIterator(_frame: Frame, source: KObject, kind?: PrimitiveKi
   return iterator;
 }
 
-function defineThrowables(): void {
-  const declarations = [
-    ['kotlin', 'Throwable', undefined] as const,
-    ...EXCEPTIONS.map((exception) => [exception[0], exception[1], exception[4]] as const),
-  ];
-  for (const [packageName, name, constructors] of declarations) {
-    const key = `${packageName}.${name}.<init>`;
-    if (constructors === 'inputLength') {
-      defineNative(`${key}(Int)`, (_frame, instance, [length]) =>
-        setThrowable(instance, `Input length = ${length as number}`, undefined)
-      );
-      continue;
-    }
-    defineNative(`${key}()`, (_frame, instance) => setThrowable(instance, undefined, undefined));
-    if (constructors === 'empty') continue;
-    defineNative(`${key}(String?)`, (_frame, instance, [message]) => setThrowable(instance, message, undefined));
-    defineNative(`${key}(String?, Throwable?)`, (_frame, instance, [message, cause]) =>
-      setThrowable(instance, message, cause)
-    );
-    defineNative(`${key}(Throwable?)`, (frame, instance, [cause]) =>
-      setThrowable(instance, cause === undefined ? undefined : stringOf(frame, cause), cause)
-    );
-  }
-  defineNativeProperty('kotlin.Throwable.message', (_frame, receiver) => throwableState(receiver).message);
-  defineNativeProperty('kotlin.Throwable.cause', (_frame, receiver) => throwableState(receiver).cause);
-  defineNative('kotlin.Throwable.toString()', (frame, receiver) => describeThrowable(frame, receiver));
-  defineNative('kotlin.Throwable.printStackTrace()', (frame, receiver) => {
-    frame.runtime.io.stderr.write(`${describeThrowable(frame, receiver)}\n`);
-    return UNIT;
-  });
-}
-
-function setThrowable(instance: Value, message: Value, cause: Value): Value {
-  (instance as KObject).native = { message, cause };
-  return UNIT;
-}
-
-function throwableState(value: Value): { message: Value; cause: Value } {
-  return ((value as KObject).native ?? { message: undefined, cause: undefined }) as { message: Value; cause: Value };
-}
-
-/** `Throwable.toString()`: the class's binary name and the message, which may come from an overriding property. */
-export function describeThrowable(frame: Frame, value: Value): string {
-  const name = runtimeClassOf(value).qualifiedName;
-  const messageProperty = libraryClass('kotlin.Throwable').members.get('message')?.[0];
-  const message =
-    messageProperty?.kind === 'property' ? readProperty(frame, messageProperty, value) : throwableState(value).message;
-  const text = message === undefined ? name : `${name}: ${stringOf(frame, message)}`;
-  frame.runtime.allocateString(frame, text.length);
-  return text;
-}
-
-function readProperty(frame: Frame, property: PropertySymbol, receiver: Value): Value {
-  const target = runtimeClassOf(receiver).dispatch(property);
-  return (target.get as NonNullable<typeof target.get>)(frame, receiver);
-}
-
 function defineOutput(): void {
   defineNative('kotlin.io.println(Any?)', (frame, _receiver, [message]) => {
     frame.runtime.io.stdout.write(`${stringOf(frame, message)}\n`);
@@ -614,7 +556,6 @@ function defineTurtle(): void {
 definePrimitives();
 defineOperatorMembers();
 defineAnyAndString();
-defineThrowables();
 defineOutput();
 defineTurtle();
 
