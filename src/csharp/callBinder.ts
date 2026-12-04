@@ -998,30 +998,8 @@ export abstract class CallBinder extends OperatorBinder {
       );
       return false;
     }
-    if (
-      parameter.hasConstructorConstraint &&
-      arg.kind === 'named' &&
-      (arg.symbol.isAbstract ||
-        (arg.symbol.kind === 'class' &&
-          !arg.symbol.constructors.some(
-            (constructor) => constructor.parameters.length === 0 && constructor.access === 'public'
-          )))
-    ) {
-      this.error(
-        row,
-        'CS0310',
-        `'${displayType(arg)}' は、ジェネリック型またはメソッド '${owner}' 内でパラメーター '${parameter.name}' として使用するために、パブリック パラメーターなしのコンストラクターを持つ非抽象型でなければなりません`
-      );
+    if (parameter.hasConstructorConstraint && arg.kind === 'named' && !this.satisfiesNew(arg, parameter, row, owner))
       return false;
-    }
-    if (parameter.hasConstructorConstraint && arg.kind === 'named' && leavesRequiredMembers(arg)) {
-      this.error(
-        row,
-        'CS9040',
-        `'${displayType(arg)}'に必要なメンバーがあるため、'${displayType(arg)}' は、ジェネリック型またはメソッド '${owner}'のパラメーター '${parameter.name}' の 'new()' 制約を満たすことができません。`
-      );
-      return false;
-    }
     for (const constraint of parameter.constraintTypes) {
       const target = substitute(constraint, substitution);
       if (
@@ -1046,6 +1024,33 @@ export abstract class CallBinder extends OperatorBinder {
         );
         return false;
       }
+    }
+    return true;
+  }
+
+  /** Checks a type argument against a `new()` constraint, which needs `new T()` to create it with nothing unset. */
+  private satisfiesNew(arg: NamedType, parameter: TypeParameterSymbol, row: number, owner: string): boolean {
+    if (
+      arg.symbol.isAbstract ||
+      (arg.symbol.kind === 'class' &&
+        !arg.symbol.constructors.some(
+          (constructor) => constructor.parameters.length === 0 && constructor.access === 'public'
+        ))
+    ) {
+      this.error(
+        row,
+        'CS0310',
+        `'${displayType(arg)}' は、ジェネリック型またはメソッド '${owner}' 内でパラメーター '${parameter.name}' として使用するために、パブリック パラメーターなしのコンストラクターを持つ非抽象型でなければなりません`
+      );
+      return false;
+    }
+    if (leavesRequiredMembers(arg)) {
+      this.error(
+        row,
+        'CS9040',
+        `'${displayType(arg)}'に必要なメンバーがあるため、'${displayType(arg)}' は、ジェネリック型またはメソッド '${owner}'のパラメーター '${parameter.name}' の 'new()' 制約を満たすことができません。`
+      );
+      return false;
     }
     return true;
   }
