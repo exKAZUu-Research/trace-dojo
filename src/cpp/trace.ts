@@ -51,7 +51,6 @@ const WRAPPED_MEMBERS = new Map([
   ['weak_ptr', '__ptr'],
   ['reference_wrapper', '__pointer'],
   ['forward_list', '__items'],
-  ['directory_entry', '__path'],
 ]);
 
 /** Reads the program's variables as learners see them, leaving out values the program never wrote. */
