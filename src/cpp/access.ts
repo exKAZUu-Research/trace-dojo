@@ -70,7 +70,7 @@ export function accessAsMemberOf(access: Access, owner: ClassInfo, cls: ClassInf
     if (!inherited || inherited === 'private') continue;
     const through = path.access === 'public' ? inherited : path.access;
     if (through === 'public') return through;
-    found ??= through;
+    if (found !== 'protected') found = through;
   }
   return found;
 }
