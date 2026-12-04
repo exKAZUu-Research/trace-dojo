@@ -1472,9 +1472,16 @@ export abstract class CallCompiler extends CompilerCore {
   ): void {
     const active = suspendContextOf(context)?.restrictedScope;
     if (!active || receivers.includes(active.receiver)) return;
-    const argument = receiverArgumentType && resolved(receiverArgumentType);
-    if (argument?.kind === 'class' && argument.cls.isSubclassOf(active.cls)) return;
+    if (receiverArgumentType && this.isRestrictedReceiver(receiverArgumentType, active.cls)) return;
     this.error(row, `sequence や iterator の中では、実行中の ${active.cls.name} に対する suspend 関数だけを呼べます。`);
+  }
+
+  protected isRestrictedReceiver(receiver: KType, scopeClass: ClassSymbol): boolean {
+    const type = resolved(receiver);
+    return (
+      (type.kind === 'class' || type.kind === 'param') &&
+      isSubtype(type, { ...scopeClass.type, args: [{ variance: 'star' }], nullable: true })
+    );
   }
 
   /** The type a `vararg` parameter has inside its function: an array of its elements. */

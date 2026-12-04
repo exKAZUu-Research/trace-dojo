@@ -39,7 +39,7 @@ import {
 } from './runtime';
 import { assignedForm, forAsWhile, hiddenName, propertyStatement, safeCallAsIf, whenAsIf } from './suspendRewrites';
 import type { ClassSymbol, FunctionSymbol, VariableSymbol } from './symbols';
-import { acceptsInferredUnit, commonSupertype, isSubtype, lambdaResultHint } from './typeRelations';
+import { acceptsInferredUnit, commonSupertype, lambdaResultHint } from './typeRelations';
 import { type FunctionType, hasOpenVariables, isNonNullClass, isNothing, type KType, NOTHING, resolved } from './types';
 import { KObject, UNIT, type Value } from './values';
 
@@ -362,11 +362,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
   /** The class of a sequence builder's scope that a suspend context's receiver is, which restricts its suspend calls. */
   private restrictedScopeOf(receiver: ReceiverSymbol | undefined): FunctionContext['restrictedScope'] {
     if (!receiver) return undefined;
-    const type = resolved(receiver.type);
     const scopeClass = this.findQualifiedClass(['kotlin', 'sequences', 'SequenceScope']);
-    return scopeClass &&
-      (type.kind === 'class' || type.kind === 'param') &&
-      isSubtype(type, { ...scopeClass.type, args: [{ variance: 'star' }], nullable: true })
+    return scopeClass && this.isRestrictedReceiver(receiver.type, scopeClass)
       ? { cls: scopeClass, receiver }
       : undefined;
   }
