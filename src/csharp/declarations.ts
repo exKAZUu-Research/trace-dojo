@@ -2788,7 +2788,15 @@ export class DeclarationBinder extends BinderBase {
       const candidate = owner.symbol.methods.find((method) => !method.explicitInterface && matches(method, owner));
       if (candidate) return candidate.access === 'public' || owner.symbol.isLibrary ? candidate : undefined;
     }
-    // An interface the type implements may give the member a default body, as `string I.M() => ...` in `J : I`.
+    return this.inheritedDefaultMethod(type, face, matches) ?? (member.isAbstract ? undefined : member);
+  }
+
+  /** The default body that an interface a type implements gives a member, as `string I.M() => ...` in `J : I`. */
+  private inheritedDefaultMethod(
+    type: NamedType,
+    face: NamedType,
+    matches: (method: MethodSymbol, owner: NamedType) => boolean
+  ): MethodSymbol | undefined {
     for (const owner of this.allInterfaces(type)) {
       const inherited = owner.symbol.methods.find(
         (method) =>
@@ -2799,7 +2807,7 @@ export class DeclarationBinder extends BinderBase {
       );
       if (inherited) return inherited;
     }
-    return member.isAbstract ? undefined : member;
+    return undefined;
   }
 
   /**
