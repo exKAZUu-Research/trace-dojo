@@ -10,6 +10,7 @@ import {
   hasNullsafeReceiver,
   hasReferenceItem,
   invalidRead,
+  isConstantFetch,
   isWritableFetchBase,
   onlyCalls,
 } from './astAnalysis';
@@ -39,6 +40,7 @@ import { exportExpr, UnexportableSyntax } from './export';
 import { decodeLiteral, decodeSingleQuoted, parseIntegerLiteral } from './literals';
 import { builtinLiteralKey, compileConstant, nativeParameters } from './native';
 import { compiledOperandRow, operandAstRow, recordOperandRows } from './opcodeRows';
+import { suspends } from './suspension';
 import type { Param } from './values';
 
 export type { CompileNotice } from './converterBase';
@@ -55,7 +57,26 @@ const CALL_EXPRESSIONS = new Set([
 ]);
 const VARIABLE_OPCODE_RESULTS = new Set<Expr['k']>(['mcall', 'scall', 'new', 'newAnon', 'assignRef']);
 
+/** The declarations PHP binds at compile time at the top level, so no tick follows them there. */
+const DECLARATIONS = new Set([
+  'function_definition',
+  'class_declaration',
+  'interface_declaration',
+  'trait_declaration',
+  'enum_declaration',
+]);
+
+/** The statements after which PHP runs no tick under `declare(ticks=N)`. */
+const UNTICKED_STATEMENTS = new Set([
+  'empty_statement',
+  'compound_statement',
+  'named_label_statement',
+  'comment',
+  'declare_statement',
+]);
+
 export class Converter extends DeclarationConverter {
+  private readonly liftedYieldLogic = new WeakSet<Expr>();
   private declaredSymbols = new Map<string, Map<string, string>>();
   private readonly declaredFunctions = new Map<string, readonly Param[]>();
   private readonly staticNames = new WeakMap<object, Set<string>>();
@@ -67,7 +88,8 @@ export class Converter extends DeclarationConverter {
     atomicRows: ReadonlySet<number>,
     private readonly ignoredPrefix: number,
     protected override readonly preserveSyntax = false,
-    budget?: ExecutionBudget
+    budget?: ExecutionBudget,
+    private readonly discarded: ReadonlyMap<number, number> = new Map()
   ) {
     super(source, atomicRows, budget);
   }
@@ -105,7 +127,7 @@ export class Converter extends DeclarationConverter {
       for (const child of semanticChildren(node)) this.appendTopLevel(child, fileScope);
       return;
     }
-    this.body.push(...this.statement(node, true));
+    appendFoldingTicks(this.body, this.statement(node, true), true);
     if (
       fileScope &&
       this.namespaceStyle === 'bracketed' &&
@@ -137,12 +159,7 @@ export class Converter extends DeclarationConverter {
   protected block(node: Node | null | undefined): Stmt[] {
     if (!node) return [];
     if (node.type === 'compound_statement' || node.type === 'colon_block') {
-      const statements: Stmt[] = [];
-      for (const child of node.namedChildren) {
-        if (child.type === 'comment') continue;
-        statements.push(...this.statement(child, false));
-      }
-      return statements;
+      return this.statementList(node.namedChildren);
     }
     return this.statement(node, false);
   }
@@ -151,18 +168,80 @@ export class Converter extends DeclarationConverter {
     const statements: Stmt[] = [];
     for (const node of nodes) {
       if (node.type === 'comment') continue;
-      statements.push(...this.block(node));
+      appendFoldingTicks(statements, this.block(node), false);
     }
     return statements;
   }
 
+  private statementList(nodes: Node[]): Stmt[] {
+    const statements: Stmt[] = [];
+    for (const node of nodes) {
+      if (node.type === 'comment') continue;
+      appendFoldingTicks(statements, this.statement(node, false), false);
+    }
+    return statements;
+  }
+
+  /** The `ticks` value of the `declare` in effect, 0 when none is. */
+  private ticks = 0;
+
+  /**
+   * Converts a statement, followed by the ticks PHP runs after it under `declare(ticks=N)`: one after each statement
+   * (an `echo`, `global`, `static` or `unset` list counts each item), but none after blocks, empty statements, labels,
+   * and declarations at the top level, which PHP binds at compile time. Callers fold a tick that follows another.
+   */
   private statement(node: Node, topLevel: boolean): Stmt[] {
+    const statements = this.untickedStatement(node, topLevel);
+    if (this.ticks === 0 || UNTICKED_STATEMENTS.has(node.type) || (topLevel && DECLARATIONS.has(node.type)))
+      return statements;
+    const every = this.ticks;
+    return statements.flatMap((statement): Stmt[] => {
+      const tick = (count: number): Stmt => ({ k: 'tick', every, count, row: statement.row });
+      switch (statement.k) {
+        case 'echo': {
+          const last = statement.args.length - 1;
+          // An echo containing a yield runs whole, as without ticks, so its ticks all follow it.
+          if (last === 0 || statement.args.some(suspends)) return [statement, tick(statement.args.length)];
+          return statement.args.flatMap((arg, index): Stmt[] => [
+            { k: 'echo', args: [arg], row: statement.row, part: echoPart(index, last) },
+            tick(1),
+          ]);
+        }
+        case 'global': {
+          return [statement, tick(statement.names.length)];
+        }
+        case 'static': {
+          return [statement, tick(statement.vars.length)];
+        }
+        case 'unset': {
+          return [statement, tick(statement.targets.length)];
+        }
+        case 'nop':
+        case 'block':
+        case 'label': {
+          return [statement];
+        }
+        default: {
+          return [statement, tick(1)];
+        }
+      }
+    });
+  }
+
+  /** The tick after a `declare` statement, under the `ticks` value in effect after it. */
+  private declareTick(row: number): Stmt[] {
+    return this.ticks > 0 ? [{ k: 'tick', every: this.ticks, count: 1, row }] : [];
+  }
+
+  private untickedStatement(node: Node, topLevel: boolean): Stmt[] {
     const row = node.startPosition.row;
     switch (node.type) {
       case 'expression_statement': {
         const expression = node.namedChildren.find((child) => child.type !== 'comment');
         if (!expression) return [{ k: 'nop', row }];
-        const e = this.expr(expression);
+        const value = this.expr(expression);
+        const discardRow = this.discarded.get(node.startIndex);
+        const e = discardRow === undefined ? value : this.discard(value, discardRow);
         return [{ k: 'expr', e, onlyCalls: onlyCalls(e), row }];
       }
       case 'echo_statement': {
@@ -197,7 +276,7 @@ export class Converter extends DeclarationConverter {
       case 'for_statement': {
         const part = (field: string): Expr[] => {
           const child = node.childForFieldName(field);
-          return child ? this.sequence(child) : [];
+          return child ? this.sequence(child, false, true) : [];
         };
         const init = part('initialize');
         const cond = part('condition');
@@ -281,43 +360,41 @@ export class Converter extends DeclarationConverter {
           }
           this.declaredFunctions.set(key, decl.params);
         }
-        return [{ k: 'func', decl, row }];
+        return [{ k: 'func', decl, row: decl.row }];
       }
       case 'class_declaration':
       case 'interface_declaration':
-      case 'trait_declaration': {
-        this.declareSymbol(node, 'class', this.nameText(node.childForFieldName('name') as Node));
-        return [{ k: 'class', decl: this.classDecl(node, false, topLevel), row }];
-      }
+      case 'trait_declaration':
       case 'enum_declaration': {
-        this.checkUnscopedModifiers(node);
-        if (this.currentClass !== undefined) this.error(node, 'Class declarations may not be nested');
-        this.unsupported(node, '列挙型（enum）');
-        break;
+        this.declareSymbol(node, 'class', this.nameText(node.childForFieldName('name') as Node));
+        const decl = this.classDecl(node, false, topLevel);
+        return [{ k: 'class', decl, row: decl.row }];
       }
       case 'const_declaration': {
         this.checkUnscopedModifiers(node);
         if (!topLevel || isPlainBlockChild(node)) this.error(node, 'syntax error, unexpected token "const"');
         let declarationRow: number | undefined;
         let opcodeRow: number | undefined;
-        const items = node.namedChildren
-          .filter((child) => child.type === 'const_element')
-          .map((child) => {
-            const [nameNode, valueNode] = child.namedChildren.filter((part) => part.type !== 'comment');
-            const name = this.declaredIdentifier(nameNode);
-            const word = lower(name);
-            if (['null', 'true', 'false'].includes(word)) this.error(nameNode, `Cannot redeclare constant '${name}'`);
-            if (
-              MAGIC_RUNTIME.has(word.toUpperCase()) ||
-              ['__line__', '__file__', '__dir__', '__namespace__', '__property__'].includes(word)
-            )
-              this.error(nameNode, `syntax error, unexpected token "${name}", expecting identifier`);
-            this.declareSymbol(nameNode, 'const', name);
-            declarationRow ??= nameNode.startPosition.row;
-            const value = this.constantExpr(valueNode, true);
-            opcodeRow = this.constantCompileRow(value, opcodeRow ?? declarationRow);
-            return { name: this.qualify(name), value, opcodeRow };
-          });
+        const elements = node.namedChildren.filter((child) => child.type === 'const_element');
+        const attributes = this.attributeList(node, { targets: ['constant'] });
+        if (attributes && elements.length > 1)
+          this.error(elements[0], 'Cannot apply attributes to multiple constants at once');
+        const items = elements.map((child) => {
+          const [nameNode, valueNode] = child.namedChildren.filter((part) => part.type !== 'comment');
+          const name = this.declaredIdentifier(nameNode);
+          const word = lower(name);
+          if (['null', 'true', 'false'].includes(word)) this.error(nameNode, `Cannot redeclare constant '${name}'`);
+          if (
+            MAGIC_RUNTIME.has(word.toUpperCase()) ||
+            ['__line__', '__file__', '__dir__', '__namespace__', '__property__'].includes(word)
+          )
+            this.error(nameNode, `syntax error, unexpected token "${name}", expecting identifier`);
+          this.declareSymbol(nameNode, 'const', name);
+          declarationRow ??= nameNode.startPosition.row;
+          const value = this.constantExpr(valueNode, true);
+          opcodeRow = this.constantCompileRow(value, opcodeRow ?? declarationRow);
+          return { name: this.qualify(name), value, opcodeRow, attributes };
+        });
         return [{ k: 'const', items, row: declarationRow ?? row }];
       }
       case 'named_label_statement': {
@@ -486,7 +563,7 @@ export class Converter extends DeclarationConverter {
             const statements = child.namedChildren.filter((part) => part.id !== value?.id && part.type !== 'comment');
             return {
               test: value ? this.expr(value) : undefined,
-              body: statements.flatMap((statement) => this.statement(statement, false)),
+              body: this.statementList(statements),
               row: child.startPosition.row,
             };
           }),
@@ -540,7 +617,7 @@ export class Converter extends DeclarationConverter {
   private returnStatement(node: Node): Stmt {
     const argument = node.namedChildren.find((child) => child.type !== 'comment');
     const row = node.startPosition.row;
-    const type = this.fn.returnType;
+    const type = this.fn.isGenerator ? undefined : this.fn.returnType;
     if (type?.k === 'named' && !type.nullable) {
       if (argument) this.checkVoidReturn(argument);
       if (type.name === 'never') {
@@ -593,6 +670,7 @@ export class Converter extends DeclarationConverter {
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps the ordered PHP cases together; splitting them would only move the same dispatch into helpers.
   private declareStatement(node: Node, topLevel: boolean): Stmt[] {
+    let ticks: number | undefined;
     for (const directive of node.namedChildren.filter((child) => child.type === 'declare_directive')) {
       const name = (directive.childForFieldName('name') as Node).text;
       const key = lower(name);
@@ -646,7 +724,9 @@ export class Converter extends DeclarationConverter {
           message: 'declare(encoding=...) ignored because Zend multibyte feature is turned off by settings',
           row: node.startPosition.row,
         });
-      } else if (key !== 'ticks') {
+      } else if (key === 'ticks') {
+        ticks = this.ticksValue(valueNode, value);
+      } else {
         this.notices.push({
           level: 'Warning',
           message: `Unsupported declare '${name}'`,
@@ -654,8 +734,37 @@ export class Converter extends DeclarationConverter {
         });
       }
     }
+    return this.declareBody(node, ticks);
+  }
+
+  private ticksValue(valueNode: Node, value: Expr): number {
+    if (value.k !== 'lit' || typeof value.v !== 'bigint') this.unsupported(valueNode, '整数以外の declare(ticks)');
+    return Number(value.v);
+  }
+
+  /**
+   * Converts the statements a `declare` applies to: the rest of the file for `declare(...);`, else its body. A `ticks`
+   * value applies to them; `declare(ticks=N);` ticks once after itself under the value then in effect, while a block
+   * form adds no tick after its body.
+   */
+  private declareBody(node: Node, ticks: number | undefined): Stmt[] {
     const body = node.namedChildren.filter((child) => child.type !== 'declare_directive' && child.type !== 'comment');
-    return this.blockOf(body);
+    const row = node.startPosition.row;
+    if (ticks === undefined) return [...this.blockOf(body), ...this.declareTick(row)];
+    const closing = node.children.findIndex((child) => child.type === ')');
+    if (node.children[closing + 1]?.type === ';') {
+      this.ticks = ticks;
+      return this.declareTick(row);
+    }
+    const outer = this.ticks;
+    this.ticks = ticks;
+    let statements: Stmt[];
+    try {
+      statements = this.blockOf(body);
+    } finally {
+      this.ticks = outer;
+    }
+    return statements;
   }
 
   private selectNamespaceStyle(node: Node, root: Node, body: Node | null): void {
@@ -788,13 +897,20 @@ export class Converter extends DeclarationConverter {
     symbols.set(key, full);
   }
 
-  private sequence(node: Node, opcodeOperands = false): Expr[] {
+  private sequence(node: Node, opcodeOperands = false, allowDiscard = false): Expr[] {
     if (node.type === 'sequence_expression') {
       return node.namedChildren
         .filter((child) => child.type !== 'comment')
-        .flatMap((child) => this.sequence(child, opcodeOperands));
+        .flatMap((child) => this.sequence(child, opcodeOperands, allowDiscard));
     }
-    return [opcodeOperands ? this.opcodeOperand(node) : this.expr(node)];
+    const value = opcodeOperands ? this.opcodeOperand(node) : this.expr(node);
+    const row = allowDiscard ? this.discarded.get(node.startIndex) : undefined;
+    return [row === undefined ? value : this.discard(value, row)];
+  }
+
+  private discard(value: Expr, row: number): Expr {
+    if (value.k === 'var' && value.name !== 'this') return { k: 'lit', v: null, row };
+    return { k: 'cast', type: 'void', e: value, row };
   }
 
   private opcodeOperand(node: Node): Expr {
@@ -838,7 +954,7 @@ export class Converter extends DeclarationConverter {
         return;
       }
       case 'prop': {
-        this.checkWriteBase(e.obj, node);
+        this.checkWriteBase(e.obj, node, true);
         return;
       }
       case 'varvar':
@@ -858,14 +974,14 @@ export class Converter extends DeclarationConverter {
     }
   }
 
-  private checkWriteBase(base: Expr, node: Node): void {
+  private checkWriteBase(base: Expr, node: Node, property = false): void {
     if (base.k === 'idx' || base.k === 'prop') {
       this.checkWritable(base, node);
       return;
     }
     if (base.k === 'clone' || (base.k === 'call' && this.builtinWriteResult(base)))
       this.error(node, 'Cannot use result of built-in function in write context');
-    if (isWritableFetchBase(base)) return;
+    if (isWritableFetchBase(base) || (property && isConstantFetch(base))) return;
     this.error(node, 'この式には代入できません（Cannot use temporary expression in write context）。');
   }
 
@@ -1051,6 +1167,11 @@ export class Converter extends DeclarationConverter {
               '参照で分割代入できるのは変数だけです（Cannot assign reference to non referenceable value）。'
             );
         }
+        if (right.type !== 'parenthesized_expression' && this.liftedYieldLogic.has(value)) {
+          const lifted = mapLogicalLeft(value, (left) => ({ k: 'assign', target, value: left, row }));
+          this.liftedYieldLogic.add(lifted);
+          return lifted;
+        }
         return { k: 'assign', target, value, row };
       }
       case 'reference_assignment_expression': {
@@ -1065,13 +1186,15 @@ export class Converter extends DeclarationConverter {
       case 'augmented_assignment_expression': {
         const target = this.writable(node.childForFieldName('left') as Node);
         const operator = (node.childForFieldName('operator') as Node).type;
-        return {
-          k: 'assignOp',
-          op: operator.slice(0, -1),
-          target,
-          value: this.expr(node.childForFieldName('right') as Node),
-          row,
-        };
+        const right = node.childForFieldName('right') as Node;
+        const value = this.expr(right);
+        const assign = (value: Expr): Expr => ({ k: 'assignOp', op: operator.slice(0, -1), target, value, row });
+        if (right.type !== 'parenthesized_expression' && this.liftedYieldLogic.has(value)) {
+          const lifted = mapLogicalLeft(value, assign);
+          this.liftedYieldLogic.add(lifted);
+          return lifted;
+        }
+        return assign(value);
       }
       case 'binary_expression': {
         return this.binary(node);
@@ -1167,8 +1290,7 @@ export class Converter extends DeclarationConverter {
         break;
       }
       case 'yield_expression': {
-        this.unsupported(node, 'ジェネレータ（yield）');
-        break;
+        return this.yieldExpression(node);
       }
       case 'include_expression':
       case 'include_once_expression':
@@ -1189,6 +1311,36 @@ export class Converter extends DeclarationConverter {
         this.error(node, '書き方に誤りがあります。');
       }
     }
+  }
+
+  private yieldExpression(node: Node): Expr {
+    const row = node.startPosition.row;
+    if (this.constantInitializer) this.error(node, 'Constant expression contains invalid operations');
+    if (!this.fn.isFunction) this.error(node, 'The "yield" expression can only be used inside a function');
+    const operand = semanticChildren(node)[0] as Node | undefined;
+    if (node.children.some((child) => child.type === 'yield from'))
+      return this.yieldLogical(operand as Node, (value) => ({ k: 'yieldFrom', e: this.expr(value), row }));
+    if (!operand) return { k: 'yield', byRef: false, row };
+    const parts = operand.namedChildren.filter((child) => child.type !== 'comment');
+    const key = parts.length === 2 ? this.expr(parts[0]) : undefined;
+    const valueNode = parts.at(-1) as Node;
+    return this.yieldLogical(valueNode, (valueNode) => {
+      const value =
+        this.fn.byRefReturn && REFERENCEABLE_NODES.has(valueNode.type)
+          ? this.writable(valueNode)
+          : this.expr(valueNode);
+      return { k: 'yield', key, value, byRef: this.fn.byRefReturn === true, row };
+    });
+  }
+
+  private yieldLogical(node: Node, makeYield: (operand: Node) => Expr): Expr {
+    const op = node.type === 'binary_expression' ? lower(node.childForFieldName('operator')?.type ?? '') : '';
+    if (!['and', 'or', 'xor'].includes(op)) return makeYield(node);
+    const l = this.yieldLogical(node.childForFieldName('left') as Node, makeYield);
+    const r = this.opcodeOperand(node.childForFieldName('right') as Node);
+    const result: Expr = { k: 'bin', op, l, r, row: node.startPosition.row };
+    this.liftedYieldLogic.add(result);
+    return result;
   }
 
   private compileRuntimeCall(node: Node): Expr {
@@ -1560,7 +1712,7 @@ export class Converter extends DeclarationConverter {
 
   private renderAssertionExpression(node: Node): string {
     // Use separate converter state so skipped operands cannot add notices or declarations to the program.
-    const syntax = new Converter(this.source, new Set(), this.ignoredPrefix, true, this.compileBudget);
+    const syntax = new Converter(this.source, new Set(), this.ignoredPrefix, true, this.compileBudget, this.discarded);
     try {
       return exportExpr(syntax.expr(node));
     } catch (error) {
@@ -2250,6 +2402,11 @@ function isArrayFoldNotice({ message }: CompileNotice): boolean {
   return message === NAN_STRING_WARNING || message === NAN_BOOL_WARNING;
 }
 
+function mapLogicalLeft(expression: Expr, transform: (left: Expr) => Expr): Expr {
+  if (expression.k !== 'bin' || !['and', 'or', 'xor'].includes(expression.op)) return transform(expression);
+  return { ...expression, l: mapLogicalLeft(expression.l, transform) };
+}
+
 function isPlainBlockChild(node: Node): boolean {
   return node.parent?.type === 'compound_statement' && node.parent.parent?.type !== 'namespace_definition';
 }
@@ -2407,4 +2564,81 @@ function parserScalar(expression: Expr): string | bigint | number | undefined {
   const right = parserScalar(expression.r);
   if (left === undefined || right === undefined) return undefined;
   return `${typeof left === 'number' ? formatFloat(left) : left}${typeof right === 'number' ? formatFloat(right) : right}`;
+}
+
+/** The syntax a by-reference generator yields a reference to; it yields other values by value, with a notice. */
+const REFERENCEABLE_NODES = new Set([
+  'variable_name',
+  'dynamic_variable_name',
+  'subscript_expression',
+  'member_access_expression',
+  'scoped_property_access_expression',
+]);
+
+/**
+ * Appends statements to a list, dropping a tick that would directly follow another: PHP compiles no tick opcode right
+ * after one, which matters after compound statements whose last opcode is a tick and after `declare(ticks=N);`.
+ */
+function appendFoldingTicks(target: Stmt[], statements: Stmt[], topLevel: boolean): void {
+  let afterTick = listEndsWithTick(target, topLevel) ?? false;
+  for (const statement of statements) {
+    if (statement.k === 'tick' && afterTick) continue;
+    target.push(statement);
+    afterTick = endsWithTick(statement, topLevel) ?? afterTick;
+  }
+}
+
+/** Whether the last opcode PHP compiles for the statements is a tick, or undefined when they compile to none. */
+function listEndsWithTick(statements: Stmt[], topLevel: boolean): boolean | undefined {
+  for (let index = statements.length - 1; index >= 0; index--) {
+    const ends = endsWithTick(statements[index] as Stmt, topLevel);
+    if (ends !== undefined) return ends;
+  }
+  return undefined;
+}
+
+function endsWithTick(statement: Stmt, topLevel: boolean): boolean | undefined {
+  switch (statement.k) {
+    case 'tick': {
+      return true;
+    }
+    case 'nop':
+    case 'label': {
+      return undefined;
+    }
+    case 'func':
+    case 'class': {
+      return topLevel ? undefined : false;
+    }
+    case 'block': {
+      return listEndsWithTick(statement.body, topLevel);
+    }
+    // An empty branch leaves the condition's jump last.
+    case 'if': {
+      return listEndsWithTick(statement.alternate ?? statement.consequent, false) ?? false;
+    }
+    // PHP compiles the case bodies one after another, after the jumps to them, and frees a temporary subject last.
+    case 'switch': {
+      if (statement.subject.k !== 'var' && statement.subject.k !== 'lit') return false;
+      return (
+        listEndsWithTick(
+          statement.cases.flatMap((switchCase) => switchCase.body),
+          false
+        ) ?? false
+      );
+    }
+    // A finally ends with its return opcode, and an empty catch with the catch opcode.
+    case 'try': {
+      if (statement.fin) return false;
+      return listEndsWithTick(statement.catches.at(-1)?.body ?? [], false) ?? false;
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
+function echoPart(index: number, last: number): 'first' | 'middle' | 'last' {
+  if (index === 0) return 'first';
+  return index === last ? 'last' : 'middle';
 }

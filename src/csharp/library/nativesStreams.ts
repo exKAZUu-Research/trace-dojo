@@ -111,7 +111,7 @@ class FileStreamState implements StreamState {
   }
 
   storedBytes(): Uint8Array {
-    const text = this.handle.text;
+    const text = this.handle.content;
     if (this.encoded?.text !== text) this.encoded = { text, bytes: encoder.encode(text) };
     return this.encoded.bytes;
   }
@@ -247,7 +247,7 @@ function openStream(call: NativeCall, path: Value, mode: number, access: number,
   if (mode !== FILE_MODE.CreateNew) checkLock(call, target, lock);
   const files = call.frame.runtime.io.files;
   const handle = withFiles(call, () => files.open(target, openModeOf(mode)));
-  const appendStart = mode === FILE_MODE.Append ? encoder.encode(handle.text).length : undefined;
+  const appendStart = mode === FILE_MODE.Append ? encoder.encode(handle.content).length : undefined;
   return new FileStreamState(fullPathOf(target), handle, canRead, canWrite, appendStart, holdLock(handle.file, lock));
 }
 
@@ -474,7 +474,7 @@ export function openFileWriter(call: NativeCall, path: string, append: boolean, 
   checkLock(call, path, 'shared');
   const files = call.frame.runtime.io.files;
   const handle = withFiles(call, () => files.open(path, { create: 'always', truncate: !append, append }));
-  const appendStart = append ? encoder.encode(handle.text).length : undefined;
+  const appendStart = append ? encoder.encode(handle.content).length : undefined;
   const state = new FileStreamState(
     fullPathOf(path),
     handle,

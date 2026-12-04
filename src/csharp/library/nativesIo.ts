@@ -451,7 +451,7 @@ function writeFile(call: NativeCall, path: string, text: string, append: boolean
   const files = call.frame.runtime.io.files;
   checkLock(call, path, 'shared');
   const handle = withFiles(call, () => files.open(path, { create: 'always', truncate: !append, append }));
-  handle.write(encoding !== undefined && handle.text === '' ? `${BYTE_ORDER_MARK}${text}` : text);
+  handle.write(encoding !== undefined && handle.content === '' ? `${BYTE_ORDER_MARK}${text}` : text);
 }
 
 /**
