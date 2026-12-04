@@ -349,6 +349,7 @@ export class VariableSymbol {
    * reads, which the variable's tests narrow as `when (v) { is String -> ... }` narrows `v`.
    */
   subjectKey: string | undefined;
+  thisOf: ReceiverSymbol | undefined;
 
   constructor(
     readonly name: string,

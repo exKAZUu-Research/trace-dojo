@@ -415,6 +415,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   /** A reference bound to a receiver, which is evaluated once, when the reference is created. */
   private boundTarget(scope: Scope, context: FunctionContext, compiled: Compiled, row: number): ReferenceTarget {
     const variable = this.newVariable(scope, context, BOUND_RECEIVER, compiled.type, false, row, false);
+    variable.thisOf = compiled.thisOf;
     this.flow.assigned.add(variable);
     const { write } = this.variableAccess(context, variable);
     // The variable holds the receiver as its type holds values, as an Int's raw number, which reads of it expect.

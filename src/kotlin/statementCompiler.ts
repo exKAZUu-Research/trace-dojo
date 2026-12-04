@@ -704,6 +704,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
             type: receiver.type,
             repr: reprOf(this.core, receiver.type),
             eval: this.receiverAccess(context, receiver),
+            thisOf: receiver,
           },
           row,
           scope,
@@ -904,6 +905,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (!symbol.isVar && !initializes) this.error(row, `val で宣言した ${symbol.name} には、再び代入できません。`);
     const receiverType = member.isSuper ? undefined : receiver?.type;
     this.checkAccessible(scope, symbol, row, receiverType);
+    this.checkPrivateVarianceReceiver(symbol, receiver, row);
     if (symbol.isVar && !this.isVisible(scope, symbol, receiverType, symbol.setterVisibility)) {
       this.error(row, `${symbol.name} の set は ${symbol.setterVisibility} なので、ここからは代入できません。`);
     }

@@ -33,6 +33,7 @@ import {
   typeMismatchMessage,
 } from './compilerBase';
 import { type ClassBinding, DEFAULT_IMPORTS, type MemberRef } from './compilerCore';
+import { findVarianceConflict } from './declarationVariance';
 import { getPropertyValue, propertyRepr, receiverRepr } from './dispatch';
 import {
   extensionPropertySpecificity,
@@ -646,6 +647,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         repr: reprOf(this.core, receiver.type),
         eval: this.receiverAccess(context, receiver),
         stableKey: keyOf(receiver),
+        thisOf: receiver,
       };
       return this.readProperty(scope, property, receiverCompiled, row);
     }
@@ -801,6 +803,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       // A local stored as a primitive always holds its type; only a reference can hold something else.
       eval: narrowed && repr === 'ref' ? checkedRead(this.core, access.read, narrowed) : access.read,
       stableKey: variable.subjectKey ?? (refinement ? key : undefined),
+      thisOf: variable.thisOf,
       unnarrowedType: narrowed && variable.type,
     };
   }
@@ -833,6 +836,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const { symbol, substitution } = member;
     const declaredType = this.ensurePropertyType(symbol, row);
     this.checkAccessible(scope, symbol, row, receiver.type);
+    this.checkPrivateVarianceReceiver(symbol, receiver, row);
     const type = approximatedReadType(substitute(declaredType, substitution));
     const receiverEval = this.memberReceiverEval(receiver, symbol);
     const isStable = receiver.stableKey !== undefined && this.isStableProperty(symbol, receiver.type);
@@ -849,6 +853,20 @@ export abstract class ExpressionCompiler extends CallCompiler {
       readProperty: symbol,
       stableKey: key,
     };
+  }
+
+  protected checkPrivateVarianceReceiver(symbol: PropertySymbol, receiver: Compiled | undefined, row: number): void {
+    const owner = symbol.owner;
+    if (!owner || symbol.visibility !== 'private' || !symbol.type || !receiver) return;
+    const parameters = new Set<TypeParameterSymbol>();
+    for (let current: ClassSymbol | undefined = owner; current; current = current.isInner ? current.outer : undefined) {
+      for (const parameter of current.typeParameters) if (parameter.variance !== 'inv') parameters.add(parameter);
+    }
+    const conflict =
+      findVarianceConflict(symbol.type, symbol.isVar ? 'inv' : 'out', parameters) ??
+      (symbol.extensionReceiver && findVarianceConflict(symbol.extensionReceiver, 'in', parameters));
+    if (conflict && receiver.thisOf?.cls !== owner)
+      this.error(row, `${symbol.name} は、このインスタンスからだけ使えます。`);
   }
 
   /** Whether a property always reads the value last stored, so that a smart cast of it holds. */
