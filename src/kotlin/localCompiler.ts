@@ -884,6 +884,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     reference: Extract<Expression, { kind: 'reference' }>
   ): Compiled {
     const { receiver, name, row } = reference;
+    let declaration = context;
+    while (declaration.isProbeRoot && declaration.parent) declaration = declaration.parent;
+    if (declaration.inlineDeclaration) this.error(row, 'inline 関数の本体では isInitialized を使えません。');
     let property: PropertySymbol | undefined;
     let receiverEval: Eval | undefined;
     if (!receiver) {
