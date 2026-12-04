@@ -2,7 +2,7 @@ import type { PackageScope } from './compilerBase';
 import type { MemberRef } from './compilerCore';
 import type { FunctionSymbol, MemberSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
 import { anyType, fixVariable, isSubtype } from './typeRelations';
-import { hasOpenVariables, type KType, resolved, substitute } from './types';
+import { childTypes, hasOpenVariables, type KType, resolved, substitute } from './types';
 
 export interface ReceiverSpecificity {
   type: KType;
@@ -48,23 +48,24 @@ export function matchExtensionReceiver(
   for (const variable of variables) substitution.set(variable.param, { kind: 'variable', variable, nullable: false });
   if (!isSubtype(receiverType, substitute(declared, substitution))) return undefined;
   const constrained = variables.filter((variable) => variable.lower.length > 0 || variable.upper.length > 0);
-  const pending = [...variables];
-  while (pending.length > 0) {
-    const ready = pending.findIndex(
-      ({ param, lower, upper }) =>
-        lower.length > 0 ||
-        upper.length === 0 ||
-        param.bounds.every((bound) => !hasOpenVariables(substitute(bound, substitution)))
-    );
-    // A recursive bound cannot be closed first. Seed its cycle from receiver constraints.
-    const [variable] = pending.splice(Math.max(ready, 0), 1);
+  const pending = new Map(variables.map((variable) => [variable.param, variable]));
+  const fixDependencies = (type: KType): void => {
+    if (type.kind === 'param') fix(type.param);
+    else for (const child of childTypes(type)) fixDependencies(child);
+  };
+  const fix = (param: TypeParameterSymbol): void => {
+    const variable = pending.get(param);
+    if (!variable) return;
+    pending.delete(param);
     if (variable.upper.length > 0 && variable.lower.length === 0) {
+      for (const bound of param.bounds) fixDependencies(bound);
       const bounds = variable.param.bounds.map((type) => substitute(type, substitution));
       variable.upper.push(...bounds.filter((bound) => !hasOpenVariables(bound)));
     }
     variable.fixed = fixVariable(variable) ?? anyType(true);
     substitution.set(variable.param, variable.fixed);
-  }
+  };
+  for (const param of typeParameters) fix(param);
   // A receiver must meet the bounds of the type parameter it gives, as `C : Collection<*>` of a collection's ifEmpty.
   for (const variable of constrained) {
     const fixed = variable.fixed as KType;
