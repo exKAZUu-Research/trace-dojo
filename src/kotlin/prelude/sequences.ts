@@ -4,6 +4,8 @@ import { forwardingSelectorExtrema, kotlin } from './source';
 export const SEQUENCES_SOURCE = kotlin`
 package kotlin.sequences
 
+import java.util.SortedSet
+import java.util.TreeSet
 
 interface Sequence<out T> {
     operator fun iterator(): Iterator<T>
@@ -586,6 +588,10 @@ fun <T> Sequence<T>.toSet(): Set<T> {
 }
 
 fun <T> Sequence<T>.toMutableSet(): MutableSet<T> = toCollection(LinkedHashSet<T>())
+
+fun <T : Comparable<T>> Sequence<T>.toSortedSet(): SortedSet<T> = toCollection(TreeSet<T>())
+
+fun <T> Sequence<T>.toSortedSet(comparator: Comparator<in T>): SortedSet<T> = toCollection(TreeSet<T>(comparator))
 
 fun <T> Sequence<T>.toHashSet(): HashSet<T> = toCollection(HashSet<T>())
 
