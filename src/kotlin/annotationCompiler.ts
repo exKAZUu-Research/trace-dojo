@@ -60,12 +60,11 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const argumentScope = this.annotationArgumentScope(scope, site);
     for (const annotation of annotations) {
       const cls = this.annotationClass(scope, annotation);
-      if (cls) this.checkKotlinAnnotationSupport(cls, annotation, site);
+      this.checkKotlinAnnotationSupport(cls, annotation, site);
       if (annotation.useSiteTarget && site.unavailableUseSites?.has(annotation.useSiteTarget))
         this.unavailable(annotation.row, `このプロパティへの @${annotation.useSiteTarget}: `);
       if (annotation.useSiteTarget && !site.useSites.has(annotation.useSiteTarget))
         this.error(annotation.row, `@${annotation.useSiteTarget}: は、ここでは使えません。`);
-      if (!cls) continue;
       const targets = this.annotationTargets(cls);
       this.checkAnnotationTarget(targets, annotation, site);
       const elements = this.annotationElements(targets, annotation.useSiteTarget, site);
@@ -176,7 +175,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.error(annotation.row, `オプトインを要求するアノテーションは ${label} には付けられません。`);
   }
 
-  private annotationClass(scope: Scope, annotation: Annotation): ClassSymbol | undefined {
+  private annotationClass(scope: Scope, annotation: Annotation): ClassSymbol {
     const { path, name, row } = annotation;
     const cls = this.resolvedAnnotationClass(scope, annotation);
     if (cls) {
@@ -188,10 +187,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       path.length > 1
         ? path.join('.')
         : (this.importedAnnotationName(name) ?? knownLibraryDeclaration(name, this.visiblePackageLevels()));
-    if (libraryName && isKnownLibraryAnnotation(libraryName)) {
-      if (libraryName.startsWith('kotlin.coroutines.')) this.unavailable(row, `@${libraryName}`);
-      return undefined;
-    }
+    if (libraryName && isKnownLibraryAnnotation(libraryName)) return this.unavailable(row, `@${libraryName}`);
     return this.error(row, `${path.join('.')} 型が見つかりません。`);
   }
 
