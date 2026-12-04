@@ -448,12 +448,18 @@ export abstract class CompilerBase {
       const inner = ns.member(this.plainName(scopeNode));
       const rest = fieldOf(nameNode, 'name') as Syntax;
       if (inner?.kind === 'namespace' && inner.ns) return this.lookupInProgramNamespace(inner.ns, rest, row);
+      const instance =
+        inner?.kind === 'template' && scopeNode.type === 'template_type'
+          ? this.instantiateTemplate(inner.template, fieldOf(scopeNode, 'arguments') as Syntax, row)
+          : undefined;
       const cls =
         inner?.kind === 'class'
           ? inner.cls
           : inner?.kind === 'type' && inner.type.kind === 'class'
             ? inner.type.cls
-            : undefined;
+            : instance?.kind === 'class'
+              ? instance.cls
+              : undefined;
       if (cls) return this.lookupInClass(cls, rest, row);
       if (inner?.kind === 'type' && inner.type.kind === 'int' && inner.type.enumeration) {
         const info = inner.type.enumeration;
