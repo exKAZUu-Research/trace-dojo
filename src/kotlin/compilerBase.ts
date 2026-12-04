@@ -72,6 +72,7 @@ export interface Compiled {
   /** The value of an expression made only of literals, which never changes. */
   constant?: Value;
   isEnumEntry?: true;
+  isObjectQualifier?: true;
   isClassLiteral?: true;
   /** The key of the variable or property the expression reads, which smart casts narrow. */
   stableKey?: string;

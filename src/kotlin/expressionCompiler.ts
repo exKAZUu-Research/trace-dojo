@@ -714,7 +714,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   protected singletonValue(type: ClassType): Compiled {
-    return { type, repr: 'ref', eval: this.objectInstance(type.cls), stableKey: keyOf(type.cls) };
+    return {
+      type,
+      repr: 'ref',
+      eval: this.objectInstance(type.cls),
+      stableKey: keyOf(type.cls),
+      isObjectQualifier: true,
+    };
   }
 
   protected readEnumEntry(
@@ -846,10 +852,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
       type: narrowed ?? type,
       unnarrowedType: narrowed && type,
       repr: propertyRepr(symbol),
-      eval: (frame) =>
-        symbol.constantSlot === undefined
-          ? getPropertyValue(symbol, frame, receiverEval(frame))
-          : frame.runtime.globals[symbol.constantSlot],
+      eval: (frame) => {
+        if (symbol.constantSlot === undefined) return getPropertyValue(symbol, frame, receiverEval(frame));
+        if (!receiver.isObjectQualifier) receiverEval(frame);
+        return frame.runtime.globals[symbol.constantSlot];
+      },
       readProperty: symbol,
       stableKey: key,
     };
