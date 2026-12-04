@@ -192,14 +192,14 @@ external class PrintWriter : Writer() {
     private external fun writeChars(text: String)
     external fun print(value: Any?)
     fun print(value: String?) = print(value as Any?)
-    fun print(value: CharArray?) = print(renderChars(value))
+    fun print(value: CharArray?) = writeChars(renderChars(value))
     override fun append(value: CharSequence?): PrintWriter { print(value.toString()); return this }
     override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): PrintWriter =
         append((value ?: "null").subSequence(startIndex, endIndex))
     override fun append(value: Char): PrintWriter = append(value.toString())
     external fun println(value: Any?)
     fun println(value: String?) = println(value as Any?)
-    fun println(value: CharArray?) = println(renderChars(value))
+    fun println(value: CharArray?) { print(value); println() }
     external fun println()
     external override fun flush()
     external override fun close()
