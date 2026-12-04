@@ -46,13 +46,14 @@ interface MatchResult {
     }
 }
 
-internal class MatchGroups(private val list: List<MatchGroup?>, private val names: Map<String, Int>) :
+internal class MatchGroups(private val list: List<MatchGroup?>, private val regex: Regex) :
     MatchNamedGroupCollection, Collection<MatchGroup?> by list {
     // Shown as a list, as Kotlin/JVM's groups are an AbstractCollection.
     override fun toString(): String = list.toString()
     override fun get(index: Int): MatchGroup? = list[index]
     override fun get(name: String): MatchGroup? {
-        val index = names[name] ?: throw IllegalArgumentException("No group with name <\$name>")
+        val index = regex.groupIndex(name)
+        if (index < 0) throw IllegalArgumentException("No group with name <\$name>")
         return list[index]
     }
 }
@@ -79,7 +80,7 @@ internal class MatcherMatchResult(private val regex: Regex, private val input: C
             val start = data[2 * index]
             val end = data[2 * index + 1]
             if (start < 0) null else MatchGroup(input.substring(start, end), start until end)
-        }, regex.groupNames()).also { cachedGroups = it }
+        }, regex).also { cachedGroups = it }
     override fun next(): MatchResult? {
         val nextIndex = data[1] + if (data[0] == data[1]) 1 else 0
         return if (nextIndex <= input.length) regex.find(input, nextIndex) else null
@@ -98,9 +99,7 @@ external class Regex {
         }
     internal external fun optionNames(): String
     internal external fun matchData(input: String, startIndex: Int, isWhole: Boolean): IntArray?
-    internal external fun groupNameArray(): Array<String>
-    internal fun groupNames(): Map<String, Int> =
-        groupNameArray().withIndex().filter { it.value != "" }.associate { it.value to it.index }
+    internal external fun groupIndex(name: String): Int
     // A CharSequence reaches the native code as its String, as find's does.
     fun replace(input: CharSequence, replacement: String): String = replaceText(input.toString(), replacement, true)
     fun replaceFirst(input: CharSequence, replacement: String): String =

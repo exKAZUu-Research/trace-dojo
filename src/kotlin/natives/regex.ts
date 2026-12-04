@@ -10,7 +10,7 @@ import { javaReplacer, ReplacementError } from '../../java/javaReplacement';
 import { unavailableMessage } from '../convertSupport';
 import type { Frame } from '../runtime';
 import { indexedItems, KObject, NULL, type Value } from '../values';
-import { defineNative, defineNativeProperty, libraryClass, newItems, newObjectArray, throwError } from './registry';
+import { defineNative, defineNativeProperty, newItems, throwError } from './registry';
 
 interface CompiledRegex {
   pattern: string;
@@ -135,12 +135,10 @@ defineNative('kotlin.text.Regex.matchData(String, Int, Boolean)', (frame, receiv
   );
 });
 
-defineNative('kotlin.text.Regex.groupNameArray()', (frame, receiver) => {
-  const { names, groupCount } = regexOf(receiver).search;
-  const result = Array.from({ length: groupCount + 1 }, () => '');
-  for (const [name, indexes] of names) for (const index of indexes) result[index] = name;
-  return newObjectArray(frame, result, libraryClass('kotlin.String'));
-});
+defineNative(
+  'kotlin.text.Regex.groupIndex(String)',
+  (_frame, receiver, [name]) => regexOf(receiver).search.names.get(name as string)?.[0] ?? -1
+);
 
 defineNative(
   'kotlin.text.Regex.replaceText(String, String, Boolean)',
