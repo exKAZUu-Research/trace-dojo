@@ -242,13 +242,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
         };
       }
     }
-    return (
-      this.checkedCallResult(compiled, target) ?? convertRepr(compiled.eval, compiled.repr, reprOf(this.core, target))
-    );
+    return this.checkedResult(compiled, target) ?? convertRepr(compiled.eval, compiled.repr, reprOf(this.core, target));
   }
 
-  private checkedCallResult(compiled: Compiled, target: KType): Eval | undefined {
-    const declared = compiled.calledFunction?.returnType;
+  private checkedResult(compiled: Compiled, target: KType): Eval | undefined {
+    const declared = compiled.calledFunction?.returnType ?? compiled.readProperty?.type;
     if (!declared || compiled.repr !== 'ref') return undefined;
     if (resolved(declared).kind === 'param') return convertErasedResult(this.core, compiled.eval, target);
     if (this.isClass(target, this.core.array) && !isSameType(declared, target))
@@ -1164,6 +1162,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   protected memberReceiverEval(receiver: Compiled, symbol: FunctionSymbol | PropertySymbol): Eval {
+    if (receiver.readProperty && symbol.owner !== this.core.array) {
+      const target = symbol.extensionReceiver ?? symbol.owner?.type;
+      const checked = target && this.checkedResult(receiver, target);
+      if (checked && target) return convertRepr(checked, reprOf(this.core, target), receiverRepr(symbol));
+    }
     return convertRepr(this.checkedMemberReceiver(receiver, symbol), receiver.repr, receiverRepr(symbol));
   }
 
