@@ -2604,9 +2604,25 @@ export class DeclarationBinder extends BinderBase {
         );
       }
       method.overridden = candidate;
+      this.rejectNativeWriterOverride(method, candidate);
       return;
     }
     report('CS0115', `'${shown}': オーバーライドする適切なメソッドが見つかりませんでした`);
+  }
+
+  /**
+   * Rejects a program's override of `Write` or `WriteLine` in a subclass of a library writer that writes to its own
+   * state (StringWriter, StreamWriter): .NET's members there call some of the overloads a program may override and
+   * not others, which this grader does not follow.
+   */
+  private rejectNativeWriterOverride(method: MethodSymbol, overridden: MethodSymbol): void {
+    if (method.name !== 'Write' && method.name !== 'WriteLine') return;
+    if (!overridden.owner.isLibrary) return;
+    for (let type = method.owner.baseType; type; type = type.symbol.baseType) {
+      const name = type.symbol.fullName;
+      if (name === 'System.IO.StringWriter' || name === 'System.IO.StreamWriter')
+        this.unsupported(method.row, `${type.symbol.name} の ${method.name} の上書き`);
+    }
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
