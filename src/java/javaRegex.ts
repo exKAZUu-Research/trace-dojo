@@ -927,6 +927,10 @@ class Translator {
       if (!isEscapedEndpoint) this.skipIgnoredComments();
       this.fail('Illegal character range', this.index - 1);
     }
+    if (end < 128 && foldsUnicodeCase(this.current())) {
+      this.searchCodePoints = true;
+      return this.exactClassSet(`[${asciiFoldedRange(start, end)}]`);
+    }
     return { source: this.classRange(start, end, true) };
   }
 
@@ -1009,6 +1013,28 @@ function classUnionAtom(items: ClassSet[]): string {
   if (ordinary.length > 0) atoms.push(`[${ordinary.join('')}]`);
   if (atoms.length === 1) return atoms[0] as string;
   return String.raw`(?:(?=${atoms.join('|')})[\s\S])`;
+}
+
+function asciiFoldedRange(start: number, end: number): string {
+  const ranges = [rangeText(start, end)];
+  for (const [first, delta] of [
+    [0x41, 32],
+    [0x61, -32],
+  ] as const) {
+    const low = Math.max(start, first);
+    const high = Math.min(end, first + 25);
+    if (low <= high) ranges.push(rangeText(low + delta, high + delta));
+  }
+  // JVM ranges test the input, its uppercase, and its lowercased uppercase in that order.
+  for (const [point, upper, lower] of [
+    [0x1_30, 0x1_30, 0x69],
+    [0x1_31, 0x49, 0x69],
+    [0x1_7f, 0x53, 0x73],
+    [0x21_2a, 0x21_2a, 0x6b],
+  ] as const) {
+    if ((upper >= start && upper <= end) || (lower >= start && lower <= end)) ranges.push(literal(point));
+  }
+  return ranges.join('');
 }
 
 function classICaseVariants(start: number, end: number, isRange: boolean): string {
