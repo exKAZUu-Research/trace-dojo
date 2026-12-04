@@ -692,32 +692,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
   }
 
-  /** Resolves a file's imports, which name classes, top-level functions and properties, and members of objects. */
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   protected resolveImports(file: KotlinFile, context: FileContext, allowsAliasOwners = true): void {
     for (const declaration of file.imports) {
-      const { path, row } = declaration;
       if (declaration.isWildcard) {
-        const name = path.join('.');
-        const owner = this.packages.has(name)
-          ? undefined
-          : this.findQualifiedClassifier(path, allowsAliasOwners, 'wildcard');
-        if (owner) {
-          if (owner.cls.isObject) this.error(row, `object ${owner.cls.name} からは、* で import できません。`);
-          if (!owner.throughOrdinaryAlias) this.importNestedClassifiers(context, owner.cls, owner.contract);
-          for (const { name: entry } of owner.cls.enumEntries) {
-            if (!owner.contract || owner.contract.enumEntries.has(entry))
-              this.importEnumEntry(context, entry, { owner: owner.cls, entry, contract: owner.contract }, 'wildcard');
-          }
-          continue;
-        }
-        if (!this.packages.has(name) && !isKnownLibraryPackage(name)) {
-          if (allowsAliasOwners) this.rejectImport(row, name);
-          continue;
-        }
-        if (!context.starPackages.includes(name)) context.starPackages.push(name);
+        this.importWildcard(context, declaration, allowsAliasOwners);
         continue;
       }
+      const { path } = declaration;
       const name = declaration.alias ?? (path.at(-1) as string);
       const qualified = path.join('.');
       const packageScope = this.packages.get(path.slice(0, -1).join('.'));
@@ -729,6 +710,23 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (packageScope) this.importFromPackage(context, packageScope, name, declaration);
       else this.importFromClass(context, name, declaration, allowsAliasOwners);
     }
+  }
+
+  private importWildcard(context: FileContext, { path, row }: Import, allowsAliasOwners: boolean): void {
+    const name = path.join('.');
+    const isPackage = this.packages.has(name);
+    const owner = isPackage ? undefined : this.findQualifiedClassifier(path, allowsAliasOwners, 'wildcard');
+    if (owner) {
+      const { cls, contract } = owner;
+      if (cls.isObject) this.error(row, `object ${cls.name} からは、* で import できません。`);
+      if (!owner.throughOrdinaryAlias) this.importNestedClassifiers(context, cls, contract);
+      for (const { name: entry } of cls.enumEntries) {
+        if (!contract || contract.enumEntries.has(entry))
+          this.importEnumEntry(context, entry, { owner: cls, entry, contract }, 'wildcard');
+      }
+    } else if (isPackage || isKnownLibraryPackage(name)) {
+      if (!context.starPackages.includes(name)) context.starPackages.push(name);
+    } else if (allowsAliasOwners) this.rejectImport(row, name);
   }
 
   private importNestedClassifiers(
