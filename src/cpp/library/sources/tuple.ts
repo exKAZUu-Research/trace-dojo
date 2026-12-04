@@ -234,6 +234,8 @@ template <class... T>
 struct tuple_size<tuple<T...>> : integral_constant<unsigned long, sizeof...(T)> {};
 template <class A, class B>
 struct tuple_size<std::pair<A, B>> : integral_constant<unsigned long, 2> {};
+template <class T, unsigned long N>
+struct tuple_size<std::array<T, N>> : integral_constant<unsigned long, N> {};
 template <class T>
 inline constexpr unsigned long tuple_size_v = tuple_size<T>::value;
 
@@ -256,6 +258,10 @@ struct tuple_element<0, std::pair<A, B>> {
 template <class A, class B>
 struct tuple_element<1, std::pair<A, B>> {
   using type = B;
+};
+template <unsigned long I, class T, unsigned long N>
+struct tuple_element<I, std::array<T, N>> {
+  using type = T;
 };
 template <unsigned long I, class T>
 using tuple_element_t = typename tuple_element<I, T>::type;
@@ -315,6 +321,21 @@ template <unsigned long I, class A, class B>
   requires(I < 2)
 constexpr tuple_element_t<I, std::pair<A, B>>&& get(std::pair<A, B>&& p) noexcept {
   return static_cast<tuple_element_t<I, std::pair<A, B>>&&>(std::get<I>(p));
+}
+template <unsigned long I, class T, unsigned long N>
+  requires(I < N)
+constexpr T& get(std::array<T, N>& a) noexcept {
+  return a[I];
+}
+template <unsigned long I, class T, unsigned long N>
+  requires(I < N)
+constexpr const T& get(const std::array<T, N>& a) noexcept {
+  return a[I];
+}
+template <unsigned long I, class T, unsigned long N>
+  requires(I < N)
+constexpr T&& get(std::array<T, N>&& a) noexcept {
+  return static_cast<T&&>(a[I]);
 }
 template <class T, class A, class B>
   requires(is_same_v<T, A> != is_same_v<T, B>)
