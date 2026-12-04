@@ -190,13 +190,20 @@ std::ostream& operator<<(std::ostream& os, const bitset<N>& b) {
 }
 template <unsigned long N>
 std::istream& operator>>(std::istream& is, bitset<N>& b) {
+  // The sentry fails on a stream that is not good or has only whitespace left, leaving the bitset as it was.
+  if (!is.good()) {
+    is.setstate(std::ios_base::failbit);
+    return is;
+  }
+  for (int c = is.peek(); c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\v' || c == '\f'; c = is.peek())
+    is.get();
+  if (is.peek() == -1) {
+    is.setstate(std::ios_base::failbit);
+    return is;
+  }
   std::string read;
   while (read.size() < N) {
     int c = is.peek();
-    if (read.empty() && (c == ' ' || c == '\n' || c == '\t')) {
-      is.get();
-      continue;
-    }
     if (c != '0' && c != '1') break;
     read += static_cast<char>(is.get());
   }
