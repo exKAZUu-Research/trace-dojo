@@ -16,7 +16,7 @@ type Atom =
    * The lists of a type whose length is from `min` to `max` (Infinity for a slice), whose first elements match
    * `start` and whose last ones `end`, by position.
    */
-  | { kind: 'list'; type: Type; min: number; max: number; start: Space[]; end: Space[] };
+  | { kind: 'list'; type: Type; element: Type; min: number; max: number; start: Space[]; end: Space[] };
 
 /** The values of one type: all of them, or some numbers, constants, and NaN. */
 type ValueSet =
@@ -182,7 +182,8 @@ export class PatternSpaces {
     const holds = (constraints: Space[], fromEnd: boolean): boolean =>
       constraints.every((constraint, index) => {
         const element = listElementAt(narrower, fromEnd, index);
-        return element ? element.every((part) => this.covers(constraint, part)) : isAnything(constraint);
+        // A position the narrower lists leave free holds any element, which the constraint must hold every one of.
+        return (element ?? everything(narrower.element)).every((part) => this.covers(constraint, part));
       });
     return holds(wider.start, false) && holds(wider.end, true);
   }
@@ -222,6 +223,7 @@ function listAtom(pattern: Extract<BoundPattern, { kind: 'list' }>, spaceOf: (su
   return {
     kind: 'list',
     type: underlyingOf(pattern.inputType),
+    element: pattern.element.type,
     min: fixed,
     max: pattern.hasSlice ? Infinity : fixed,
     start: pattern.before.map(spaceOf),
@@ -240,11 +242,6 @@ function listElementAt(atom: Extract<Atom, { kind: 'list' }>, fromEnd: boolean, 
   const otherIndex = atom.min - 1 - index;
   const other = fromEnd ? atom.start : atom.end;
   return otherIndex >= 0 && otherIndex < other.length ? other[otherIndex] : undefined;
-}
-
-/** Whether a space holds any value, as a discard's does, whatever its type. */
-function isAnything(space: Space): boolean {
-  return space.some((atom) => atom.kind === 'type' && atom.values === 'all');
 }
 
 /**
