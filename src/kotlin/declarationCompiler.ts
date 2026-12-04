@@ -2717,7 +2717,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (symbol.isLibrary) continue;
       const inherited = this.inheritedJvmSignatures(symbol);
       for (const [signature, bases] of inherited) {
-        if (bases.some((base) => !base.isLibrary && bases.some((other) => !compatibleJvmInheritance(base, other))))
+        if (
+          bases.some((base) => !base.isLibrary && bases.some((other) => !compatibleJvmInheritance(symbol, base, other)))
+        )
           this.error(symbol.row, `JVM では継承した ${signature} が重複しています。`);
       }
       this.checkJvmSignatures([...declaredJvmMembers(symbol)], inherited);
@@ -2983,8 +2985,13 @@ function sameTypeParameterBounds(
   });
 }
 
-function compatibleJvmInheritance(a: MemberSymbol, b: MemberSymbol): boolean {
-  return a === b || overriddenMembers(a).has(b) || overriddenMembers(b).has(a) || sameSourceDeclaration(a, b);
+function compatibleJvmInheritance(cls: ClassSymbol, a: MemberSymbol, b: MemberSymbol): boolean {
+  return (
+    cls.dispatch(a) === cls.dispatch(b) ||
+    overriddenMembers(a).has(b) ||
+    overriddenMembers(b).has(a) ||
+    sameSourceDeclaration(a, b)
+  );
 }
 
 function declaredJvmMembers(symbol: ClassSymbol): Set<MemberSymbol> {
