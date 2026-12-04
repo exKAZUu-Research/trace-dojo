@@ -280,18 +280,8 @@ export class DeclarationBinder extends BinderBase {
     symbol.isLibrary = this.isLibraryUnit;
     symbol.isRecord = declaration.isRecord;
     symbol.row = declaration.row;
-    const modifiers = declaration.modifiers.set;
-    symbol.isStatic = modifiers.has('static');
-    symbol.isAbstract = modifiers.has('abstract') || declaration.typeKind === 'interface';
-    symbol.isSealed =
-      modifiers.has('sealed') ||
-      modifiers.has('static') ||
-      declaration.typeKind === 'struct' ||
-      declaration.typeKind === 'enum' ||
-      declaration.typeKind === 'delegate';
-    symbol.isReadonly = modifiers.has('readonly');
+    applyTypeModifiers(symbol, declaration, containing);
     symbol.isRefLike = declaration.isRefStruct;
-    symbol.access = accessibilityOf(declaration.modifiers, containing ? 'private' : 'internal');
     symbol.typeParameters = declaration.typeParameters.map(
       (parameter, index) => new TypeParameterSymbol(parameter.name, symbol, index, parameter.variance)
     );
@@ -378,7 +368,10 @@ export class DeclarationBinder extends BinderBase {
       );
       return true;
     }
+    this.checkTypeModifiers(declaration, containing);
     joinPartialType(first.declaration, declaration, (position, code, message) => this.error(position, code, message));
+    // The modifiers any part writes apply to the whole type (C# spec §15.2.2).
+    applyTypeModifiers(first.symbol, first.declaration, containing);
     const context = this.partContext(first, declaration, usingChain);
     this.collectAttributes(declaration.attributes, typeTarget(declaration), first.symbol, context, {
       type: first.symbol,
@@ -3095,6 +3088,25 @@ function displayAccessorIn(property: PropertySymbol, accessor: MethodSymbol, own
 /** The kind of declaration of a type, which its attributes' `[AttributeUsage]` must allow. */
 function typeTarget(declaration: TypeDeclaration): AttributeTarget {
   return declaration.typeKind;
+}
+
+/** A type's static, abstract, sealed, readonly, and access, from the modifiers its declaration (all its parts) writes. */
+function applyTypeModifiers(
+  symbol: TypeSymbol,
+  declaration: TypeDeclaration,
+  containing: TypeSymbol | undefined
+): void {
+  const modifiers = declaration.modifiers.set;
+  symbol.isStatic = modifiers.has('static');
+  symbol.isAbstract = modifiers.has('abstract') || declaration.typeKind === 'interface';
+  symbol.isSealed =
+    modifiers.has('sealed') ||
+    modifiers.has('static') ||
+    declaration.typeKind === 'struct' ||
+    declaration.typeKind === 'enum' ||
+    declaration.typeKind === 'delegate';
+  symbol.isReadonly = modifiers.has('readonly');
+  symbol.access = accessibilityOf(declaration.modifiers, containing ? 'private' : 'internal');
 }
 
 /** Whether a type has a class among its bases, which the declarations know before the binders can tell. */
