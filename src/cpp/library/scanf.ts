@@ -161,10 +161,14 @@ class Scanner {
     while (this.position - start < max && !this.atEnd() && accept(input[this.position])) this.position++;
     if (this.position === start) return this.assigned;
     if (suppress) return undefined;
+    const destination = this.args[this.argument]?.type;
+    const isUnsigned =
+      destination?.kind === 'pointer' && destination.to.kind === 'int' && destination.to.name === 'uchar';
     const target = this.nextPointer({ kind: 'int', name: 'char' });
     const bytes = [...input.subarray(start, this.position)];
     if (conversion !== 'c') bytes.push(0);
-    for (const [offset, value] of bytes.entries()) target.offset(offset).write(value >= 128 ? value - 256 : value);
+    for (const [offset, value] of bytes.entries())
+      target.offset(offset).write(value >= 128 && !isUnsigned ? value - 256 : value);
     this.assigned++;
     return undefined;
   }
