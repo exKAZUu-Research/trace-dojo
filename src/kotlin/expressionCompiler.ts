@@ -652,7 +652,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (let cls = current.staticClass; cls; cls = cls.outer) {
         const holder = this.singletonType(cls);
-        const property = holder && this.findProperty(holder, name, row);
+        const property = holder && this.findProperty(holder, name, row, scope);
         if (holder && property) return { holder, property };
       }
     }
@@ -674,7 +674,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         if (cls.kind === 'enum' && this.canNameEnumEntry(cls, name)) return this.readEnumEntry(cls, name, row);
         if (cls.kind === 'enum' && name === 'entries') return this.compileEnumEntries(cls);
         const holder = this.singletonType(cls);
-        const property = holder && this.findProperty(holder, name, row);
+        const property = holder && this.findProperty(holder, name, row, scope);
         if (holder && property) return this.readProperty(scope, property, this.singletonValue(holder), row);
       }
     }
@@ -803,13 +803,19 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
   }
 
-  protected findProperty(receiverType: KType, name: string, row: number): MemberRef<PropertySymbol> | undefined {
+  protected findProperty(
+    receiverType: KType,
+    name: string,
+    row: number,
+    scope?: Scope
+  ): MemberRef<PropertySymbol> | undefined {
+    const visible = (symbol: PropertySymbol): boolean => !scope || this.isVisible(scope, symbol, receiverType);
     const member = this.membersOf<PropertySymbol>(receiverType, name, 'property').find(
-      ({ symbol }) => !this.isHidden(symbol)
+      ({ symbol }) => !this.isHidden(symbol) && visible(symbol)
     );
     if (member && !isNullable(resolved(receiverType))) return member;
     for (const level of this.topLevelProperties(name)) {
-      const matches = this.extensionPropertyCandidates(level, receiverType);
+      const matches = this.extensionPropertyCandidates(level.filter(visible), receiverType);
       if (matches.length === 0) continue;
       const best = mostSpecificReceivers(matches, extensionPropertySpecificity);
       if (best.length > 1) this.error(row, `${name} が、どの拡張プロパティか決められません。`);

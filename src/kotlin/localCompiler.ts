@@ -844,9 +844,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     row: number
   ): (MemberRef<PropertySymbol> & { receiver?: ReceiverSymbol; singleton?: ClassSymbol }) | undefined {
     for (const receiver of this.receiversOf(scope)) {
-      const type = this.receiverTypeOf(receiver);
-      const member = this.findProperty(type, name, row);
-      if (member && this.isVisible(scope, member.symbol, type)) return { ...member, receiver };
+      const member = this.findProperty(this.receiverTypeOf(receiver), name, row, scope);
+      if (member) return { ...member, receiver };
     }
     const companion = this.findCompanionProperty(scope, name, row);
     if (companion) return { ...companion.property, singleton: companion.holder.cls };
