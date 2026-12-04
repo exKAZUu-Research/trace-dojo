@@ -289,9 +289,14 @@ const ARRAY_RECEIVERS: [receiver: string, kind: PrimitiveKind | 'Boolean' | unde
   ...PRIMITIVE_ARRAYS,
 ];
 
-export function arrayContentString(frame: Frame, array: Value, kind?: PrimitiveKind | 'Boolean'): string {
+export function arrayContentString(
+  frame: Frame,
+  array: Value,
+  kind?: PrimitiveKind | 'Boolean',
+  render = stringOf
+): string {
   if (array === NULL) return 'null';
-  return joinRendered(frame, boxedItems(array, kind), '[', ']', (value) => stringOf(frame, value));
+  return joinRendered(frame, boxedItems(array, kind), '[', ']', (value) => render(frame, value));
 }
 
 export function arrayContentEquals(

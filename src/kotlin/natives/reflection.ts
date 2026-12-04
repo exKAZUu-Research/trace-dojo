@@ -1,6 +1,6 @@
 import type { ArrayComponent } from '../arrayTypes';
 import { stringHash } from '../format';
-import { jvmClassName } from '../jvmSignatures';
+import { jvmClassName, jvmPrimitiveName } from '../jvmSignatures';
 import type { ClassSymbol } from '../symbols';
 import { KObject, NULL, type Value } from '../values';
 import { defineNative, defineNativeProperty, libraryClass } from './registry';
@@ -68,6 +68,15 @@ export function classReference(reference: ArrayComponent): KObject {
   const alias = typeof reference !== 'string' && reference.isLibrary && COLLECTION_CLASS_ALIASES[reference.kotlinName];
   value.native = { reference: alias ? libraryClass(alias) : reference };
   return value;
+}
+
+export function annotationClassString(value: Value): string | undefined {
+  if (!(value instanceof KObject) || value.cls !== libraryClass('kotlin.reflect.KClass')) return undefined;
+  const array = arrayClassOf(value);
+  if (array) return `class ${componentClassName(array)}`;
+  const cls = referenceOf(value);
+  if (typeof cls === 'string') return `${cls === 'java.lang.Void' ? 'class' : 'interface'} ${cls}`;
+  return jvmPrimitiveName(cls) ?? `${cls.isInterface || cls.isAnnotation ? 'interface' : 'class'} ${jvmClassName(cls)}`;
 }
 
 function componentClassName(component: ArrayComponent): string {

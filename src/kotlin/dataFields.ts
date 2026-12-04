@@ -1,5 +1,6 @@
 import { stringOf } from './format';
 import { arrayContentString, dataArrayKind } from './natives/arrays';
+import { annotationClassString } from './natives/reflection';
 import type { Frame } from './runtime';
 import { type KType, resolved } from './types';
 import type { PrimitiveKind, Value } from './values';
@@ -38,6 +39,16 @@ export function dataArrayField(type: KType | undefined): DataArrayField | undefi
   }
 }
 
-export function dataFieldString(frame: Frame, value: Value, array: DataArrayField | undefined): string {
-  return array && !array.wrapper ? arrayContentString(frame, value, array.storage) : stringOf(frame, value);
+export function dataFieldString(
+  frame: Frame,
+  value: Value,
+  array: DataArrayField | undefined,
+  annotation: boolean
+): string {
+  const render = annotation ? annotationElementString : stringOf;
+  return array && !array.wrapper ? arrayContentString(frame, value, array.storage, render) : render(frame, value);
+}
+
+function annotationElementString(frame: Frame, value: Value): string {
+  return annotationClassString(value) ?? stringOf(frame, value);
 }

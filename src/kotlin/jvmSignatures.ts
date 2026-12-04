@@ -253,6 +253,10 @@ function classDescriptor(core: Core, type: ClassType, boxed: boolean): string {
   return `L${name.replaceAll('.', '/')};`;
 }
 
+export function jvmPrimitiveName(cls: ClassSymbol): string | undefined {
+  return cls.isLibrary && Object.hasOwn(PRIMITIVES, cls.name) ? cls.name.toLowerCase() : undefined;
+}
+
 export function jvmClassName(cls: ClassSymbol): string {
   return JVM_ALIASES[cls.kotlinName] ?? cls.qualifiedName;
 }

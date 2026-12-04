@@ -2106,7 +2106,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const name = symbol.isAnnotation ? `@${symbol.kotlinName}` : symbol.name;
     let length = name.length;
     const fields = properties.map((property, index) => {
-      const field = `${property.name}=${dataFieldString(frame, this.boxedField(receiver, property), arrays[index])}`;
+      const field = `${property.name}=${dataFieldString(frame, this.boxedField(receiver, property), arrays[index], symbol.isAnnotation)}`;
       length += field.length + 2;
       frame.runtime.checkStringLength(frame, length);
       return field;
