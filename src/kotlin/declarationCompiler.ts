@@ -650,6 +650,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private declareTypeAlias(decl: TypeAliasDecl, file: FileContext, outer: ClassEntry | undefined): TypeAliasSymbol {
+    if (!outer && decl.modifiers.keywords.has('protected'))
+      this.error(decl.row, 'トップレベルの型の別名に protected は付けられません。');
     const symbol = new TypeAliasSymbol(decl.name, decl.row, () => {
       const saved = this.file;
       this.file = file;
@@ -660,6 +662,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         for (const param of decl.typeParameters) {
           if (param.bounds.length > 0) this.error(param.row, '型の別名の型引数には、上限を書けません。');
           if (param.variance) this.error(param.row, '型の別名の型引数には、in・out を書けません。');
+          if (param.isReified) this.error(param.row, '型の別名の型引数には、reified を付けられません。');
         }
         this.validateAnnotations(scope, decl.modifiers, annotationSite(['TYPEALIAS']));
         symbol.deprecation = this.deprecationLevel(scope, decl.modifiers);
