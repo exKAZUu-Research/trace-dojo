@@ -460,12 +460,15 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     if (
       !functions?.length ||
       !functions.every(
-        (symbol) => symbol.isLibrary && symbol.packageName === 'kotlin.collections' && symbol.name === 'arrayOf'
+        (symbol) =>
+          symbol.isLibrary &&
+          symbol.packageName === 'kotlin.collections' &&
+          (symbol.name === 'arrayOf' || symbol.name === 'emptyArray')
       )
     )
       return undefined;
     if (!mapArguments(functions[0].params, value.args, false))
-      this.error(value.row, 'arrayOf の引数の渡し方が正しくありません。');
+      this.error(value.row, `${name} の引数の渡し方が正しくありません。`);
     return value.args;
   }
 
