@@ -133,6 +133,7 @@
     "supertokens-web-js": "0.16.0",
     "timezonecomplete": "5.15.1",
     "tzdata": "1.0.53",
+    "unicode-block": "1.1.0",
     "unicode-property-value-aliases-ecmascript": "3.0.0",
     "use-context-selector": "2.0.0",
     "use-immer": "0.11.0",

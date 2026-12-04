@@ -1,5 +1,8 @@
 // code-gauge-allow-file fileNcss -- Pattern translation shares one scanner, flag state, and source position map.
+import propertyAliases from 'unicode-property-value-aliases-ecmascript';
+
 import { JVM_I_CASE_VARIANTS } from '../interpreter/jvmRegexCase';
+import { javaRegexBlock } from './regexUnicodeBlocks';
 
 /** A Java regular expression rewritten for JavaScript's `RegExp`. */
 export interface TranslatedRegex {
@@ -48,6 +51,14 @@ interface ClassSet {
 
 /** The `java.lang.Character` classes, such as `\p{javaLowerCase}`, as the Unicode properties that decide them. */
 const JAVA_CLASSES: Record<string, string> = {
+  L1: String.raw`[\x00-\xFF]`,
+  all: String.raw`\p{Any}`,
+  javaDefined: String.raw`\p{Assigned}`,
+  javaMirrored: String.raw`\p{Bidi_Mirrored}`,
+  javaISOControl: String.raw`\p{Cc}`,
+  javaIdeographic: String.raw`\p{Ideographic}`,
+  javaTitleCase: String.raw`\p{Lt}`,
+  javaIdentifierIgnorable: String.raw`[\x00-\x08\x0E-\x1B\x7F-\x9F\p{Cf}]`,
   javaLowerCase: String.raw`\p{Lowercase}`,
   javaUpperCase: String.raw`\p{Uppercase}`,
   javaAlphabetic: String.raw`\p{Alphabetic}`,
@@ -57,6 +68,12 @@ const JAVA_CLASSES: Record<string, string> = {
   javaWhitespace: String.raw`[\t-\r\x1C-\x20  -  -    　]`,
   javaSpaceChar: String.raw`\p{Z}`,
 };
+
+const scriptNames = new Map<string, string>();
+for (const [alias, canonical] of propertyAliases.get('Script') ?? []) {
+  scriptNames.set(alias.toUpperCase(), canonical);
+  scriptNames.set(canonical.toUpperCase(), canonical);
+}
 
 /** The binary properties Java names with `Is`, as in `\p{IsAlphabetic}`. */
 const BINARY_PROPERTIES: Record<string, string> = {
@@ -792,7 +809,7 @@ class Translator {
     const { isCaseInsensitive } = this.current();
     const foldsAscii = isCaseInsensitive && (name === 'Lower' || name === 'Upper');
     const javaClass =
-      isCaseInsensitive && (name === 'javaLowerCase' || name === 'javaUpperCase')
+      isCaseInsensitive && (name === 'javaLowerCase' || name === 'javaUpperCase' || name === 'javaTitleCase')
         ? CASED_CHARACTERS
         : JAVA_CLASSES[name];
     const set = foldsAscii ? '[a-zA-Z]' : (posix ?? javaClass ?? this.unicodeClass(name));
@@ -822,6 +839,12 @@ class Translator {
   }
 
   private unicodeClass(name: string): string {
+    const block = /^(?:In|(?:block|blk)=)(.+)$/.exec(name)?.[1];
+    if (block !== undefined) {
+      return javaRegexBlock(block) ?? this.fail(`Unknown character property name {${name}}`, this.index - 1);
+    }
+    if (/^java(?:Java|Unicode)Identifier(?:Start|Part)$/.test(name))
+      throw new UnsupportedRegexError(`Unsupported character property ${name}`, this.index - 1);
     if (name.startsWith('Is')) {
       const alias = name.slice(2).toLowerCase();
       if (this.current().isCaseInsensitive && /^(?:lower(?:case)?|upper(?:case)?|titlecase)$/.test(alias))
@@ -848,7 +871,8 @@ class Translator {
     const binary = name.startsWith('Is') ? BINARY_PROPERTIES[bare.toLowerCase()] : undefined;
     if (binary !== undefined) return binary;
     const script = /^(?:Is|script=|sc=)(\w+)$/.exec(name)?.[1];
-    if (script !== undefined) return `Script=${script}`;
+    const canonical = script && scriptNames.get(script.toUpperCase());
+    if (canonical) return `Script=${canonical}`;
     return this.fail(`Unknown character property name {${name}}`, this.index - 1);
   }
 
