@@ -939,14 +939,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private compileClassMember(
     scope: Scope,
     context: FunctionContext,
-    { cls, contract }: ClassQualifier,
+    { cls, contract, throughOrdinaryAlias }: ClassQualifier,
     name: string,
     row: number
   ): Compiled {
     if (cls.kind === 'enum' && this.canNameEnumEntry(cls, name, contract))
       return this.readEnumEntry(cls, name, row, contract);
     const nestedContract = contract?.nested.get(name);
-    const nested = !contract || nestedContract ? cls.nested.get(name) : undefined;
+    const nested = !throughOrdinaryAlias && (!contract || nestedContract) ? cls.nested.get(name) : undefined;
     if (nested) this.checkNestedAccessible(scope, nested, row);
     const nestedValue = nested && this.classAsValue(nested, row, nestedContract);
     if (nestedValue) return nestedValue;
@@ -1041,6 +1041,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const outer = this.compileQualifier(scope, expression.receiver);
     if (!outer) return undefined;
     if (outer.kind === 'class') {
+      if (outer.throughOrdinaryAlias) return undefined;
       const contract = outer.contract?.nested.get(expression.name);
       const nested = (!outer.contract || contract) && outer.cls.nested.get(expression.name);
       return nested ? this.classQualifier(scope, { cls: nested, contract }, expression.row) : undefined;
@@ -1057,7 +1058,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         : undefined;
     const cls = expansion?.kind === 'class' ? expansion.cls : outer.scope?.classes.get(expression.name);
     if (cls && (expansion || this.canName(cls)))
-      return this.classQualifier(scope, { cls, contract: this.commonContractOf(alias ?? cls) }, expression.row);
+      return this.classQualifier(scope, { cls, contract: this.commonContractOf(alias ?? cls) }, expression.row, alias);
     this.rejectUnavailableLibraryReference(path, expression.row);
     return undefined;
   }
@@ -1067,10 +1068,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (this.qualifierHasValue(scope, name, row)) return undefined;
     const binding = this.findClassBinding(scope, name);
     if (binding) {
-      const qualifier = this.classQualifier(scope, binding, row);
       const alias = this.findTypeAlias(scope, name);
       if (alias) this.checkTypeAliasUse(alias, row);
-      return qualifier;
+      return this.classQualifier(scope, binding, row, alias);
     }
     const packageScope = this.packages.get(name);
     if (packageScope || this.packagePrefixes.has(name) || name === 'java' || name === 'javax' || name === 'kotlinx')
@@ -1090,11 +1090,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     );
   }
 
-  private classQualifier(scope: Scope, binding: ClassBinding, row: number): ClassQualifier {
+  private classQualifier(scope: Scope, binding: ClassBinding, row: number, alias?: TypeAliasSymbol): ClassQualifier {
     const { cls, contract } = binding;
     this.checkNestedAccessible(scope, cls, row, contract);
     if (!contract) this.requireOptIn(cls.optInMarkers, cls.name, row);
-    return { kind: 'class', ...binding };
+    return { kind: 'class', ...binding, throughOrdinaryAlias: !!alias && !this.commonContractOf(alias) };
   }
 
   /** The place of `a?.b`, which binds to nothing when `a` is null. */
@@ -1533,7 +1533,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const outerClass = cls.outer as ClassSymbol;
     for (const receiver of this.receiversOf(scope)) {
       const type = resolved(this.receiverTypeOf(receiver));
-      if (type.kind !== 'class' || !type.cls.isSubclassOf(outerClass)) continue;
+      if (!this.supertypeAs(type, outerClass)) continue;
       return { type, repr: 'ref', eval: this.receiverAccess(context, receiver), thisOf: receiver };
     }
     return undefined;
@@ -1542,6 +1542,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
   /** An inner class that a receiver's class declares, which `receiver.Inner()` constructs. */
   protected innerClassOf(type: KType, name: string): ClassQualifier | undefined {
     const actual = resolved(type);
+    if (actual.kind === 'param') {
+      for (const bound of this.boundsInSource(actual.param)) {
+        const nested = this.innerClassOf(bound, name);
+        if (nested) return nested;
+      }
+      return undefined;
+    }
     if (actual.kind !== 'class') return undefined;
     for (let current: ClassType | undefined = actual; current;) {
       const { cls, commonContract } = current;
@@ -1948,7 +1955,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     // A member extension takes the call's receiver as its extension receiver, and an implicit receiver as the instance
     // of its class, so it comes from the extensions in scope, not from the receiver's members.
     const members = this.memberCandidates(memberType, name).filter(({ symbol }) => !symbol.extensionReceiver);
-    const inner = explicit ? this.innerClassOf(memberType, name) : undefined;
+    const inner = this.innerClassOf(memberType, name);
     if (inner) members.push(...this.innerConstructors(inner.cls, receiver.type, row, inner.contract));
     const memberProperty = this.membersOf<PropertySymbol>(memberType, name, 'property').find(
       ({ symbol }) => !this.isHidden(symbol)
@@ -2163,13 +2170,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   private withNestedCallables(
     scope: Scope,
-    { cls, contract }: ClassQualifier,
+    { cls, contract, throughOrdinaryAlias }: ClassQualifier,
     name: string,
     levels: CallLevel[],
     row: number
   ): CallLevel[] {
     const nestedContract = contract?.nested.get(name);
-    if (contract && !nestedContract) return levels;
+    if (throughOrdinaryAlias || (contract && !nestedContract)) return levels;
     const candidateAlias = cls.typeAliases.get(name);
     const alias = candidateAlias && this.canNameTypeAlias(scope, candidateAlias) ? candidateAlias : undefined;
     const expanded = alias && resolved(this.typeAliasExpansion(alias, row));
@@ -3115,6 +3122,7 @@ interface PackageQualifier {
 }
 
 interface ClassQualifier extends ClassBinding {
+  throughOrdinaryAlias?: boolean;
   kind: 'class';
 }
 type Qualifier = ClassQualifier | PackageQualifier;

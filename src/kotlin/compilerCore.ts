@@ -1224,12 +1224,11 @@ export abstract class CompilerCore {
     return cls.selfType;
   }
 
-  /** The supertype `asSuper` finds, or the type itself for a type that is not a class type. */
   protected supertypeAs(type: KType, cls: ClassSymbol): ClassType | undefined {
     const actual = resolved(type);
     if (actual.kind === 'class') return asSuper(actual, cls);
     if (actual.kind === 'param') {
-      for (const bound of actual.param.bounds) {
+      for (const bound of this.boundsInSource(actual.param)) {
         const found = this.supertypeAs(bound, cls);
         if (found) return found;
       }
