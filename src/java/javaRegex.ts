@@ -115,7 +115,7 @@ const UNICODE_POSIX_CLASSES: Record<string, string> = {
   xdigit: String.raw`[\p{Nd}\p{Hex_Digit}]`,
 };
 
-const GENERAL_CATEGORY = /^(?:L[ultmo]?|M[nce]?|N[dlo]?|P[cdseifo]?|S[mcko]?|Z[slp]?|C[cfsno]?)$/;
+const GENERAL_CATEGORY = /^(?:L[Cultmo]?|M[nce]?|N[dlo]?|P[cdseifo]?|S[mcko]?|Z[slp]?|C[cfsno]?)$/;
 const CASED_LETTER_CATEGORIES = new Set(['Lu', 'Ll', 'Lt']);
 const CASED_LETTERS = String.raw`\p{LC}`;
 const CASED_CHARACTERS = String.raw`[\p{Lowercase}\p{Uppercase}\p{Lt}]`;
@@ -839,7 +839,8 @@ class Translator {
   }
 
   private unicodeClass(name: string): string {
-    const block = /^(?:In|(?:block|blk)=)(.+)$/.exec(name)?.[1];
+    const propertyName = name.replace(/^[a-z_]+=/i, (key) => key.toLowerCase());
+    const block = /^(?:In|(?:block|blk)=)(.+)$/.exec(propertyName)?.[1];
     if (block !== undefined) {
       return javaRegexBlock(block) ?? this.fail(`Unknown character property name {${name}}`, this.index - 1);
     }
@@ -854,7 +855,7 @@ class Translator {
       const posix = UNICODE_POSIX_CLASSES[alias];
       if (posix) return posix;
     }
-    const property = this.unicodeProperty(name);
+    const property = this.unicodeProperty(propertyName, name);
     return this.current().isCaseInsensitive && CASED_LETTER_CATEGORIES.has(property)
       ? CASED_LETTERS
       : `\\p{${property}}`;
@@ -865,7 +866,7 @@ class Translator {
   }
 
   /** The name JavaScript gives a Unicode property that Java names, as `IsLatin` for the script `Latin`. */
-  private unicodeProperty(name: string): string {
+  private unicodeProperty(name: string, original: string): string {
     const bare = name.replace(/^(?:Is|gc=|general_category=)/, '');
     if (GENERAL_CATEGORY.test(bare)) return bare;
     const binary = name.startsWith('Is') ? BINARY_PROPERTIES[bare.toLowerCase()] : undefined;
@@ -873,7 +874,7 @@ class Translator {
     const script = /^(?:Is|script=|sc=)(\w+)$/.exec(name)?.[1];
     const canonical = script && scriptNames.get(script.toUpperCase());
     if (canonical) return `Script=${canonical}`;
-    return this.fail(`Unknown character property name {${name}}`, this.index - 1);
+    return this.fail(`Unknown character property name {${original}}`, this.index - 1);
   }
 
   /**
