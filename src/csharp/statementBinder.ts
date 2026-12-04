@@ -1720,7 +1720,18 @@ export abstract class StatementBinder extends PatternBinder {
       return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
     }
     if (isReadonly || this.reportsReadonlyReference(bound, operand, use)) return bound as BoundLValue;
+    if (use === 'return' && this.reportsReadonlyFieldReturn(bound, operand)) return bound as BoundLValue;
     return this.checkAssignable(bound, operand, context, 'ref');
+  }
+
+  /** Reports a readonly field returned by writable reference (CS8160, CS8161), telling whether it did. */
+  private reportsReadonlyFieldReturn(bound: BoundExpression, operand: Position): boolean {
+    const field = bound.kind === 'field' || bound.kind === 'staticField' ? bound.field : undefined;
+    if (!field?.isReadonly) return false;
+    if (field.isStatic)
+      this.error(operand, 'CS8161', '静的な読み取り専用フィールドを書き込み可能な参照渡しで返すことはできません');
+    else this.error(operand, 'CS8160', '読み取り専用フィールドを書き込み可能な参照渡しで返すことはできません');
+    return true;
   }
 
   /**
