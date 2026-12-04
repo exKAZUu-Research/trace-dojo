@@ -35,6 +35,7 @@ import {
   required,
   rowOf,
   syntaxError,
+  unavailable,
 } from './convertSupport';
 
 const NO_MODIFIERS = new Set<string>();
@@ -376,6 +377,8 @@ export class Converter extends ExpressionConverter {
   // code-gauge-allow duplicateLines -- Named and anonymous function syntax produce the same declaration fields from different grammar nodes.
   protected convertAnonymousFunction(node: Node): FunctionDecl {
     const parts = named(node);
+    const context = firstOfType(node, 'context_parameters');
+    if (context) throw unavailable(context, 'コンテキスト引数の宣言');
     const parametersNode = required(firstOfType(node, 'function_value_parameters'));
     const bodyNode = firstOfType(node, 'function_body');
     const typeNodes = parts.filter((part) => isTypeNode(part));
@@ -387,7 +390,7 @@ export class Converter extends ExpressionConverter {
       headerEndRow: rowOf(bodyNode ?? node),
       name: '',
       modifiers: { keywords: NO_MODIFIERS, annotations: [] },
-      typeParameters: [],
+      typeParameters: this.convertTypeParameters(undefined, firstOfType(node, 'type_constraints')),
       receiver: receiverNode ? this.convertType(receiverNode) : undefined,
       params: this.convertParameters(parametersNode),
       returnType: returnNode ? this.convertType(returnNode) : undefined,
