@@ -1,6 +1,7 @@
 import { defineNatives, type NativeMethod } from '../natives';
 import type { NamedType } from '../types';
 import { CsStruct } from '../values';
+import { fusedMultiplyAdd, scaleB } from './exactFloat';
 import { mathMax, mathMin, roundEven } from './nativesCore';
 import { fail, unsupportedCall } from './support';
 
@@ -128,7 +129,7 @@ defineNatives({
   [`${MATH}.ILogB`]: (_call, _receiver, [x]) => doubleILogB(x as number),
   [`${MATH}.MaxMagnitude`]: (_call, _receiver, [x, y]) => magnitude(x as number, y as number, true),
   [`${MATH}.MinMagnitude`]: (_call, _receiver, [x, y]) => magnitude(x as number, y as number, false),
-  [`${MATH}.ScaleB`]: (_call, _receiver, [x, n]) => (x as number) * 2 ** (n as number),
+  [`${MATH}.ScaleB`]: (_call, _receiver, [x, n]) => scaleB(x as number, n as number),
   [`${MATH}.SinCos`]: (call, _receiver, [x]) =>
     new CsStruct(call.method.returnType as NamedType, [Math.sin(x as number), Math.cos(x as number)]),
   // The estimates come from the processor's own instructions, whose precision differs between processors.
@@ -154,7 +155,8 @@ defineNatives({
   [`${MATHF}.Cosh`]: unary(Math.cosh),
   [`${MATHF}.Exp`]: unary(Math.exp),
   [`${MATHF}.Floor`]: unary(Math.floor),
-  [`${MATHF}.FusedMultiplyAdd`]: (_call, _receiver, [x, y, z]) => float((x as number) * (y as number) + (z as number)),
+  [`${MATHF}.FusedMultiplyAdd`]: (_call, _receiver, [x, y, z]) =>
+    fusedMultiplyAdd(x as number, y as number, z as number, true),
   [`${MATHF}.IEEERemainder`]: binary((x, y) => x - y * roundEven(x / y)),
   [`${MATHF}.ILogB`]: (_call, _receiver, [x]) => iLogB(x as number),
   [`${MATHF}.Log(float)`]: unary(Math.log),

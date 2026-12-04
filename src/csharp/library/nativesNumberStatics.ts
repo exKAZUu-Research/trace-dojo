@@ -3,6 +3,7 @@ import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { convertNumeric, integerRange, isBigIntKind, type NumericValue } from '../numeric';
 import { specialOf, type SpecialType } from '../types';
 import type { Value } from '../values';
+import { fusedMultiplyAdd } from './exactFloat';
 import { roundDouble } from './nativesCore';
 import { fail, primitive, unsupportedCall } from './support';
 
@@ -187,7 +188,7 @@ for (const [name, kind] of [
     [`${prefix}.DegreesToRadians`]: unary((degrees) => (degrees * Math.PI) / 180),
     [`${prefix}.RadiansToDegrees`]: unary((radians) => (radians * 180) / Math.PI),
     [`${prefix}.FusedMultiplyAdd`]: (_call, _receiver, [a, b, c]) =>
-      narrowed((a as number) * (b as number) + (c as number)),
+      fusedMultiplyAdd(a as number, b as number, c as number, kind === 'float'),
   });
 }
 

@@ -949,7 +949,8 @@ defineNatives({
   'System.Math.Atanh': (_call, _receiver, [value]) => Math.atanh(value as number),
   'System.Math.CopySign': (_call, _receiver, [x, y]) =>
     Math.abs(x as number) * (Object.is(y, -0) || (y as number) < 0 ? -1 : 1),
-  'System.Math.FusedMultiplyAdd': (_call, _receiver, [x, y, z]) => (x as number) * (y as number) + (z as number),
+  'System.Math.FusedMultiplyAdd': (_call, _receiver, [x, y, z]) =>
+    fusedMultiplyAdd(x as number, y as number, z as number),
   'System.Math.IEEERemainder': (_call, _receiver, [x, y]) =>
     (x as number) - (y as number) * roundEven((x as number) / (y as number)),
   'System.Math.BigMul(int, int)': (_call, _receiver, [a, b]) => BigInt(a as number) * BigInt(b as number),
@@ -1330,6 +1331,7 @@ import {
   integerText,
   parseCompositeFormat as parseFormat,
 } from '../format';
+import { fusedMultiplyAdd } from './exactFloat';
 
 /** An integer's `ToString()` or `ToString(provider)`, with the culture's negative sign. */
 function cultureIntegerString(call: NativeCall, receiver: Value, provider: Value): string | CsString {
