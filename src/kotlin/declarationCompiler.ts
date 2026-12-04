@@ -1182,6 +1182,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private declareMembers(entry: ClassEntry): void {
+    if (!entry.file.isLibrary && entry.symbol.isSubclassOf(this.core.throwable)) {
+      for (let cls: ClassSymbol | undefined = entry.symbol; cls; cls = cls.isInner ? cls.outer : undefined) {
+        if (cls.typeParameters.length > 0)
+          this.error(
+            entry.decl.row,
+            'Throwable を継承するクラスと、その inner クラスを囲むクラスには、型引数を宣言できません。'
+          );
+      }
+    }
     this.withOptIns(this.classOptIns(entry.symbol), () => this.declareMembersOpted(entry));
   }
 

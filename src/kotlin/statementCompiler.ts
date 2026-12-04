@@ -1962,7 +1962,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const catchScope = new Scope(scope, context);
     if (clause.annotations?.length)
       this.checkAnnotationAfterHeaders(scope, clause.annotations, annotationSite(['VALUE_PARAMETER']));
-    const type = this.resolveType(scope, clause.type);
+    const type = resolved(this.resolveType(scope, clause.type));
+    if (type.kind === 'param' && !type.param.isReified)
+      this.error(clause.row, 'catch の型に使う型引数には reified を付けてください。');
     if (!isSubtype(type, this.core.throwable.type))
       this.error(clause.row, typeMismatchMessage(this.core.throwable.type, type));
     const variable = this.newVariable(catchScope, context, clause.name, type, false, clause.row);
