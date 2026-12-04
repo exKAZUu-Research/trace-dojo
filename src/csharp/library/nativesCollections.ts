@@ -1795,33 +1795,3 @@ export function reverseRange(values: Value[], index: number, count: number): voi
   for (let low = index, high = index + count - 1; low < high; low++, high--)
     [values[low], values[high]] = [values[high], values[low]];
 }
-
-const ENTRY = 'System.Collections.DictionaryEntry';
-
-defineNatives({
-  [`${ENTRY}..ctor`]: (_call, receiver, [key, value]) => {
-    (receiver as CsStruct).fields[0] = key as Value;
-    (receiver as CsStruct).fields[1] = value as Value;
-    return;
-  },
-  [`${ENTRY}.get_Key`]: (_call, receiver) => (receiver as CsStruct).fields[0],
-  [`${ENTRY}.set_Key`]: (_call, receiver, [key]) => {
-    (receiver as CsStruct).fields[0] = key as Value;
-    return;
-  },
-  [`${ENTRY}.get_Value`]: (_call, receiver) => (receiver as CsStruct).fields[1],
-  [`${ENTRY}.set_Value`]: (_call, receiver, [value]) => {
-    (receiver as CsStruct).fields[1] = value as Value;
-    return;
-  },
-  [`${ENTRY}.Deconstruct`]: (_call, receiver, [key, value]) => {
-    refOf(key).set((receiver as CsStruct).fields[0]);
-    refOf(value).set((receiver as CsStruct).fields[1]);
-    return;
-  },
-  [`${ENTRY}.ToString`]: (call, receiver) => {
-    const [key, value] = (receiver as CsStruct).fields;
-    const object = libraryType(call, 'System.Object');
-    return `[${textOf(call, key, object)}, ${textOf(call, value, object)}]`;
-  },
-});

@@ -11,12 +11,10 @@ import {
   displayType,
   ERROR_TYPE,
   isDynamicType,
-  isNonGenericView,
   isReferenceType,
   isValueType,
   type MethodSymbol,
   type NamedType,
-  nonGenericViewName,
   nullableUnderlying,
   sameType,
   specialOf,
@@ -401,12 +399,8 @@ export abstract class ConversionBinder extends LookupBinder {
     };
   }
 
-  /**
-   * Reports a `void` value, which converts to nothing (CS0029), and rejects the non-generic view of a generic
-   * collection or an array (isNonGenericView); tells whether the value is `void`.
-   */
+  /** Reports a `void` value, which converts to nothing (CS0029); tells whether the value is `void`. */
   private isUnconvertible(expression: BoundExpression, target: Type, row: number): boolean {
-    if (isNonGenericView(expression.type, target)) this.unsupported(row, nonGenericViewName(target));
     if (expression.type.kind !== 'void') return false;
     this.error(row, 'CS0029', `型 'void' を '${displayType(target, true)}' に暗黙的に変換できません`);
     return true;

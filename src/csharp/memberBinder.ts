@@ -1891,6 +1891,8 @@ export abstract class MemberBinder extends CallBinder {
     }
     const indexers = this.lookupIndexers(target.type, context.fn.typeContext);
     if (indexers.length === 0) {
+      // .NET names an indexer `Item`, as its library type may have one this grader's lacks.
+      this.rejectUnknownLibraryMember(target.type, 'Item', node);
       this.error(
         node,
         'CS0021',

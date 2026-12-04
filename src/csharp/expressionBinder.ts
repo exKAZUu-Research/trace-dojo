@@ -37,7 +37,6 @@ import {
   ERROR_TYPE,
   FieldSymbol,
   isDynamicType,
-  isNonGenericView,
   isPointerType,
   isReferenceType,
   isRefLikeType,
@@ -48,7 +47,6 @@ import {
   MethodSymbol,
   type NamedType,
   namedType,
-  nonGenericViewName,
   NULL_TYPE,
   nullableUnderlying,
   outlives,
@@ -1233,7 +1231,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
     if (type.kind === 'error' || operand.type.kind === 'error') return { kind: 'default', type, row: node.row };
-    if (isNonGenericView(operand.type, type)) this.unsupported(node, nonGenericViewName(type));
     if (isValueType(type) && !nullableUnderlying(type)) {
       this.error(
         node,

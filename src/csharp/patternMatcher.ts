@@ -112,7 +112,6 @@ export abstract class PatternMatcher extends EvaluatorBase {
   private matchesType(pattern: Extract<BoundPattern, { kind: 'type' }>, value: Value, frame: Frame): boolean {
     if (value === undefined) return false;
     const type = frame.resolve(pattern.testType);
-    this.checkNonGenericView(value, type, pattern.row);
     if (!this.isOfType(value, frame.resolve(pattern.inputType), type)) return false;
     if (pattern.local)
       this.storeLocal(frame, pattern.local, this.designated(value, frame.resolve(pattern.inputType), type));
@@ -162,7 +161,6 @@ export abstract class PatternMatcher extends EvaluatorBase {
 
   private matchesRecursive(pattern: Extract<BoundPattern, { kind: 'recursive' }>, value: Value, frame: Frame): boolean {
     if (value === undefined) return false;
-    if (pattern.testType) this.checkNonGenericView(value, frame.resolve(pattern.testType), pattern.row);
     if (pattern.testType && !this.isOfType(value, frame.resolve(pattern.inputType), frame.resolve(pattern.testType)))
       return false;
     const target = value instanceof CsBox ? value.value : value;

@@ -9,10 +9,8 @@ import {
   displayType,
   ERROR_TYPE,
   isDynamicType,
-  isNonGenericView,
   LocalSymbol,
   type NamedType,
-  nonGenericViewName,
   nullableUnderlying,
   sameType,
   specialOf,
@@ -248,7 +246,6 @@ export abstract class PatternBinder extends ExpressionBinder {
   }
 
   private checkPatternType(type: Type, inputType: Type, position: Position): void {
-    if (isNonGenericView(inputType, type)) this.unsupported(position, nonGenericViewName(type));
     if (type.kind === 'error' || inputType.kind === 'error' || this.isTypeTestOperator) return;
     if (type.kind === 'named' && type.symbol.special === 'nullable') {
       this.error(

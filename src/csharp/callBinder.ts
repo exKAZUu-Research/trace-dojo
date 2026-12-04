@@ -17,13 +17,11 @@ import {
   ERROR_TYPE,
   hasDynamicArgument,
   isDynamicType,
-  isNonGenericView,
   isReferenceType,
   isRefLikeType,
   type MethodSymbol,
   type NamedType,
   namedType,
-  nonGenericViewName,
   nullableUnderlying,
   type ParameterSymbol,
   runtimeBinderTypeName,
@@ -1033,7 +1031,6 @@ export abstract class CallBinder extends OperatorBinder {
       return false;
     for (const constraint of parameter.constraintTypes) {
       const target = substitute(constraint, substitution);
-      if (isNonGenericView(arg, target)) this.unsupported(row, nonGenericViewName(target));
       if (
         !this.conversions.implicit(arg, target) &&
         !this.refStructImplements(arg, target) &&

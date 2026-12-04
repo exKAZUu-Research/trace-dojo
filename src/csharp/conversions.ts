@@ -2,7 +2,6 @@ import {
   allInterfacesOf,
   baseTypeOf,
   isDynamicType,
-  isNonGenericView,
   isPointerType,
   isReferenceType,
   isRefLikeType,
@@ -131,9 +130,6 @@ export class Conversions {
   implicit(from: Type, to: Type): ConversionKind | undefined {
     if (to.kind === 'error' || from.kind === 'error' || sameType(from, to)) return 'identity';
     if (from.kind === 'null') return acceptsNullType(to) ? 'nullLiteral' : undefined;
-    // A collection's non-generic view converts as it does in .NET, so that every choice of a conversion or a type
-    // agrees with .NET's; applying it then ends with the unavailable diagnostic (isNonGenericView).
-    if (isNonGenericView(from, to)) return 'reference';
     // `dynamic` converts as `object` does to it, and implicitly to any type, checked at run time.
     if (isDynamicType(to)) return this.implicit(from, this.types.object);
     if (isDynamicType(from))

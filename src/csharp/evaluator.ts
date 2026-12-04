@@ -870,7 +870,6 @@ export class Evaluator extends PointerEvaluator {
   private evaluateStandardConversion(expression: Extract<BoundExpression, { kind: 'convert' }>, frame: Frame): Value {
     const operand = this.evaluate(expression.operand, frame);
     const target = frame.resolve(expression.type);
-    this.checkNonGenericView(operand, target, expression.row);
     return this.convertValue(
       operand,
       expression.conversion,
@@ -884,7 +883,6 @@ export class Evaluator extends PointerEvaluator {
     const value = this.evaluate(expression.operand, frame);
     const target = frame.resolve(expression.targetType);
     if (value === undefined) return undefined;
-    this.checkNonGenericView(value, target, expression.row);
     const underlying = nullableUnderlying(target);
     if (underlying) return value instanceof CsBox && this.isInstanceOf(value, underlying) ? value.value : undefined;
     return this.isInstanceOf(value, target) ? value : undefined;
