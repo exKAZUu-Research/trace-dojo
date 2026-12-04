@@ -1400,9 +1400,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       (frame.thisValue as KObject).fields[slot] = evaluate(frame);
     };
     if (compiled.constant !== undefined) property.constantInitializer = compiled.constant;
-    // An object's property initialized with a constant records no step, as a Java static field's does: the trace
-    // shows the constant from the start.
-    const isQuiet = entry.symbol.isObject && compiled.constant !== undefined;
+    const isQuiet = entry.symbol.isObject && (property.isConst || compiled.constant !== undefined);
     return isQuiet ? store : this.withStep(member.row, store, compiled.isCreation === true);
   }
 

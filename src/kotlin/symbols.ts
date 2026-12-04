@@ -314,6 +314,10 @@ export class PropertySymbol implements MemberBase {
   constructor(readonly name: string) {}
 }
 
+export function isTraceConstant(property: PropertySymbol): boolean {
+  return property.isConst || (!property.isVar && property.constantInitializer !== undefined);
+}
+
 export type MemberSymbol = FunctionSymbol | PropertySymbol;
 
 /** A local variable or parameter. */

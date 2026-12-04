@@ -12,7 +12,7 @@ import { compileKotlinSource, getLibrary, libraryExceptions } from './library';
 import { traceShapeOf } from './natives/registry';
 import { UNSIGNED_ARRAYS } from './prelude/arrays';
 import { currentUserFrame, type Frame, Runtime, UNASSIGNED } from './runtime';
-import type { ClassSymbol, PropertySymbol } from './symbols';
+import { type ClassSymbol, isTraceConstant, type PropertySymbol } from './symbols';
 import { type KType, resolved } from './types';
 import { Boxed, Cell, indexedItems, KObject, type PrimitiveKind, type Value } from './values';
 
@@ -119,7 +119,7 @@ class Snapshotter {
     const instance = this.runtime.objects.get(object);
     const owner = object.kind === 'companion' && object.outer ? object.outer.name : object.name;
     for (const property of object.ownFields) {
-      if (!property.isVar && property.constantInitializer !== undefined) continue;
+      if (isTraceConstant(property)) continue;
       const value = instance ? instance.fields[property.slot as number] : property.constantInitializer;
       addVariable(variables, `${owner}.${property.name}`, value, property.type as KType);
     }

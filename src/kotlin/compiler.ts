@@ -26,6 +26,7 @@ import { SuspendCompiler } from './suspendCompiler';
 import {
   ClassSymbol,
   FunctionSymbol,
+  isTraceConstant,
   type MemberSymbol,
   PropertySymbol,
   type TypeParameterSymbol,
@@ -370,7 +371,7 @@ export class Compiler extends SuspendCompiler {
         name: entry.symbol.name,
         slot: entry.symbol.slot as number,
         type: entry.symbol.type as KType,
-        isConstant: !entry.symbol.isVar && entry.symbol.constantInitializer !== undefined,
+        isConstant: isTraceConstant(entry.symbol),
       }));
     const objects = this.classEntries
       .filter((entry) => entry.file === context && entry.symbol.isObject)
