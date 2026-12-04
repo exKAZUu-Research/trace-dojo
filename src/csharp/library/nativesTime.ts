@@ -681,10 +681,17 @@ export function shifted(call: NativeCall, receiver: Value, delta: bigint, paramN
   return dateTime(call, ticksOf(receiver) + delta, kindOf(receiver), paramName);
 }
 
+/**
+ * `DateTime.Add*` of a double number of a unit: .NET adds nothing for NaN, which it does not compare as too large, and
+ * rejects an infinity as out of range.
+ */
 const addUnit =
   (unit: bigint): NativeMethod =>
-  (call, receiver, [value]) =>
-    shifted(call, receiver, ticksFromDouble(value as number, unit, 'parts'));
+  (call, receiver, [value]) => {
+    if (Number.isNaN(value)) return shifted(call, receiver, 0n);
+    if (!Number.isFinite(value)) failOutOfRange(call, 'value', 'Value to add was out of range.');
+    return shifted(call, receiver, ticksFromDouble(value as number, unit, 'parts'));
+  };
 
 export function setDate(receiver: Value, ticks: bigint, kind = UNSPECIFIED): Value {
   const fields = (receiver as CsStruct).fields;
