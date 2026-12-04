@@ -233,25 +233,19 @@ export function allowsSuspendCalls(context: FunctionContext): boolean {
   return suspendContextOf(context) !== undefined;
 }
 
-/**
- * A call of a function, or of a suspend function as the coroutine running the caller performs it, dispatching on
- * `dispatcher`: the receiver, or for a member extension, the value of its class that the call passes. A call without a
- * dispatcher, as `super.f()` makes, calls the function itself.
- */
 function callOrSuspend(
   symbol: FunctionSymbol,
   frame: Frame,
   receiver: Value,
   values: Value[],
   callRow: number | undefined,
-  dispatcher: Value | undefined
+  virtual: boolean
 ): Value {
   if (symbol.isSuspend)
     return new SuspendCall((caller) =>
-      callSuspendFunction(symbol, caller, receiver, values, callRow, dispatcher)
+      callSuspendFunction(symbol, caller, receiver, values, callRow, virtual)
     ) as unknown as Value;
-  if (dispatcher === undefined)
-    return (symbol.invoke as NonNullable<FunctionSymbol['invoke']>)(frame, receiver, values, callRow);
+  if (!virtual) return (symbol.invoke as NonNullable<FunctionSymbol['invoke']>)(frame, receiver, values, callRow);
   return callFunction(symbol, frame, receiver, values, callRow);
 }
 
@@ -2090,14 +2084,7 @@ export abstract class CallCompiler extends CompilerCore {
           if (symbol.passesTypeArguments)
             values.push(reifiedTypes.map((type) => runtimeType(resolved(type), frame)) as unknown as Value);
           for (const value of values) temporaries.push(value);
-          return callOrSuspend(
-            suspendVersion ?? symbol,
-            frame,
-            receiver,
-            values,
-            callRow,
-            virtual ? dispatchReceiver : undefined
-          );
+          return callOrSuspend(suspendVersion ?? symbol, frame, receiver, values, callRow, virtual);
         } finally {
           temporaries.length = mark;
         }

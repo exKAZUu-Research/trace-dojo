@@ -2676,13 +2676,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (member.kind === 'function') {
       const forward = new FunctionSymbol(member.name);
       Object.assign(forward, member, { owner, isAbstract: false, root: member.root });
-      const forwarded = (receiver: Value, args: Value[]): { receiver: Value; args: Value[]; dispatcher: Value } => {
+      const forwarded = (receiver: Value, args: Value[]): { receiver: Value; args: Value[] } => {
         const dispatcher = delegate(instanceOf(member, receiver, args));
         const index = member.dispatchReceiverIndex;
-        if (index === undefined) return { receiver: dispatcher, args, dispatcher };
+        if (index === undefined) return { receiver: dispatcher, args };
         const forwardedArgs = [...args];
         forwardedArgs[index] = dispatcher;
-        return { receiver, args: forwardedArgs, dispatcher };
+        return { receiver, args: forwardedArgs };
       };
       forward.invoke = (frame, receiver, args, callRow) => {
         const target = forwarded(receiver, args);
@@ -2691,7 +2691,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (member.isSuspend)
         forward.invokeSuspend = (frame, receiver, args, callRow) => {
           const target = forwarded(receiver, args);
-          return callSuspendFunction(member, frame, target.receiver, target.args, callRow, target.dispatcher);
+          return callSuspendFunction(member, frame, target.receiver, target.args, callRow);
         };
       return forward;
     }

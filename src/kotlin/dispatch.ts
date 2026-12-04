@@ -133,11 +133,10 @@ export function callFunction(
   args: Value[],
   callRow: number | undefined
 ): Value {
-  requireMemberReceiver(symbol, frame, receiver);
+  const target = dispatchTarget(symbol, frame, receiver, args, true);
   // A lambda is an instance of every function interface of its arity, whose `invoke` calls the lambda.
   if (receiver instanceof KObject && receiver.function && symbol.name === 'invoke' && isFunctionInterface(symbol.owner))
     return receiver.function.call(frame, args);
-  const target = isVirtual(symbol) ? runtimeClassOf(instanceOf(symbol, receiver, args)).dispatch(symbol) : symbol;
   if (!needsDefaults(symbol, target, args)) return invokeTarget(symbol, target, frame, receiver, args, callRow);
   const { temporaries } = frame;
   const mark = temporaries.length;
@@ -154,9 +153,9 @@ export function callSuspendFunction(
   receiver: Value,
   args: Value[],
   callRow: number | undefined,
-  dispatcher: Value
+  virtual = true
 ): Suspension {
-  const target = dispatcher !== undefined && isVirtual(symbol) ? runtimeClassOf(dispatcher).dispatch(symbol) : symbol;
+  const target = dispatchTarget(symbol, caller, receiver, args, virtual);
   if (!needsDefaults(symbol, target, args)) return invokeSuspendTarget(symbol, target, caller, receiver, args, callRow);
   const mark = caller.temporaries.length;
   try {
@@ -164,6 +163,19 @@ export function callSuspendFunction(
   } finally {
     caller.temporaries.length = mark;
   }
+}
+
+function dispatchTarget(
+  symbol: FunctionSymbol,
+  frame: Frame,
+  receiver: Value,
+  args: Value[],
+  virtual: boolean
+): FunctionSymbol {
+  const instance = instanceOf(symbol, receiver, args);
+  if (!symbol.extensionReceiver || symbol.dispatchReceiverIndex !== undefined)
+    requireMemberReceiver(symbol, frame, instance);
+  return virtual && isVirtual(symbol) ? runtimeClassOf(instance).dispatch(symbol) : symbol;
 }
 
 function invokeSuspendTarget(
@@ -244,7 +256,7 @@ function evaluateDefault(symbol: FunctionSymbol, frame: Frame, receiver: Value, 
 }
 
 export function getPropertyValue(symbol: PropertySymbol, frame: Frame, receiver: Value, virtual = true): Value {
-  requireMemberReceiver(symbol, frame, receiver);
+  if (!symbol.extensionReceiver) requireMemberReceiver(symbol, frame, receiver);
   const target = virtual && isVirtual(symbol) ? runtimeClassOf(receiver).dispatch(symbol) : symbol;
   const { get } = target;
   if (!get && !virtual) return frame.runtime.throwError(frame, 'java.lang.AbstractMethodError', symbol.name);
@@ -261,7 +273,7 @@ export function setPropertyValue(
   value: Value,
   virtual = true
 ): void {
-  requireMemberReceiver(symbol, frame, receiver);
+  if (!symbol.extensionReceiver) requireMemberReceiver(symbol, frame, receiver);
   const target = virtual && isVirtual(symbol) ? runtimeClassOf(receiver).dispatch(symbol) : symbol;
   const { set } = target;
   if (!set) throw new Error(`The property ${symbol.name} has no setter`);
@@ -280,7 +292,7 @@ export type { Eval };
  */
 function requireMemberReceiver(symbol: FunctionSymbol | PropertySymbol, frame: Frame, receiver: Value): void {
   const isStatic = symbol.kind === 'function' && symbol.isConstructor;
-  if (receiver === NULL && symbol.owner && !symbol.extensionReceiver && !isStatic && !symbol.owner.isObject) {
+  if (receiver === NULL && symbol.owner && !isStatic && !symbol.owner.isObject) {
     frame.runtime.throwError(frame, 'java.lang.NullPointerException');
   }
 }
