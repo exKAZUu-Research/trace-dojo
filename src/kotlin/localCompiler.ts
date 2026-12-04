@@ -423,8 +423,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const { receiver, name } = expression;
     if (!receiver) {
       // A name the class's code calls through its companion object, as `parse` of `xs.map(::parse)`, is bound to it.
+      const property = this.freeProperty(scope, name, expression.row);
       const free =
-        this.freeFunctions(scope, name, expression.row).length > 0 || this.freeProperty(scope, name, expression.row);
+        (property && this.isVisible(scope, property.symbol, undefined)) ||
+        this.freeFunctions(scope, name, expression.row).some(({ symbol, receiverType }) =>
+          this.isVisible(scope, symbol, receiverType)
+        );
       const companion = free
         ? undefined
         : this.receiversOf(scope)
