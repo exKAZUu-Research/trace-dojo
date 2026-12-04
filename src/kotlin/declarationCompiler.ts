@@ -920,11 +920,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private validateParameterBounds(param: TypeParameterSymbol, decl: TypeParameterDecl): void {
+    const seen = new Set<ClassSymbol | TypeParameterSymbol | string>();
     let hasClass = false;
     for (const [index, bound] of param.bounds.entries()) {
       const { row } = decl.bounds[index];
-      if (param.bounds.slice(0, index).some((other) => isSameType(bound, other)))
-        this.error(row, `型引数 ${param.name} に同じ上限が2回書かれています。`);
+      const classifier = boundClassifier(bound);
+      if (seen.has(classifier)) this.error(row, `型引数 ${param.name} に同じ上限が2回書かれています。`);
+      seen.add(classifier);
       if (!this.file.isLibrary && bound.kind === 'param' && param.bounds.length > 1)
         this.error(row, '別の型引数を上限にするときは、他の上限を指定できません。');
       if (bound.kind === 'class' && !bound.cls.isInterface) {
@@ -2866,6 +2868,16 @@ function cyclicTypeBoundIndex(params: readonly TypeParameterSymbol[]): number {
     }
   }
   return [...nodes.values()].findIndex(({ remaining }) => remaining > 0);
+}
+
+function boundClassifier(bound: KType): ClassSymbol | TypeParameterSymbol | string {
+  if (bound.kind === 'class') return bound.cls;
+  if (bound.kind === 'param') return bound.param;
+  if (bound.kind === 'function') {
+    const arity = bound.params.length + Number(bound.receiver !== undefined);
+    return functionInterfaceOf(bound)?.cls ?? `${bound.isSuspend ? 'SuspendFunction' : 'Function'}${arity}`;
+  }
+  return bound.kind;
 }
 
 function sameTypeParameterBounds(
