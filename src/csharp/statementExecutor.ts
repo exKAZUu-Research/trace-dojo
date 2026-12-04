@@ -126,6 +126,7 @@ export abstract class StatementExecutor extends PatternMatcher {
   execute(statement: BoundStatement, frame: Frame): Completion {
     this.runtime.spend();
     frame.statementRow = statement.row;
+    this.runtime.statementRow = statement.row;
     switch (statement.kind) {
       case 'block': {
         return this.executeBlockStatement(statement, frame);

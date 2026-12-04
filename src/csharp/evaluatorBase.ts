@@ -1,3 +1,4 @@
+import { CompileError } from '../interpreter/diagnostics';
 import { LIMITS } from '../interpreter/limits';
 import { BinderBase } from './binderBase';
 import type { CompiledProgram } from './compiler';
@@ -381,12 +382,12 @@ export abstract class EvaluatorBase {
     // A default is not made of a struct type larger than MAX_STRUCT_SLOTS, far beyond any a learner writes, so one
     // default cannot build a layout without bound; every struct made otherwise (copies, tuples) costs its fields as
     // work (Runtime.meterStructFields), which bounds the struct values that locals and closures keep, and storage that
-    // keeps structs charges their layouts besides.
+    // keeps structs charges their layouts besides. The compiler rejects the layouts a program writes; one that only a
+    // generic instantiation makes is rejected here, where the statement making it runs.
     if (this.defaultSlotCount(type) > MAX_STRUCT_SLOTS)
-      throw new PendingException(
-        'System.OutOfMemoryException',
-        "Exception of type 'System.OutOfMemoryException' was thrown."
-      );
+      throw new CompileError([
+        { row: this.runtime.statementRow, message: `${OVERSIZED_STRUCT}は、この採点環境では使えません。` },
+      ]);
     const fields: Value[] = Array.from<Value>({ length: type.symbol.instanceFieldCount });
     const substitution = substitutionOf(type);
     for (const field of type.symbol.fields) {
@@ -437,3 +438,5 @@ function enumUnderlyingOf(type: Type): Type {
 
 /** The most slots a struct's layout may hold, its nested structs' included. */
 export const MAX_STRUCT_SLOTS = 4096;
+
+export const OVERSIZED_STRUCT = `値の数が ${MAX_STRUCT_SLOTS} を超える構造体`;

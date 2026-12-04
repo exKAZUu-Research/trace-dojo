@@ -14,7 +14,7 @@ import { type Library, markOverflowChecks, type TypeContext } from './binderBase
 import type { BoundBlock, BoundExpression, BoundStatement } from './bound';
 import { type BindContext, lateOperandName } from './convertBinder';
 import { type DeclaredType, displayMethodIn } from './declarations';
-import { MAX_STRUCT_SLOTS } from './evaluatorBase';
+import { MAX_STRUCT_SLOTS, OVERSIZED_STRUCT } from './evaluatorBase';
 import { FlowAnalyzer } from './flow';
 import { discardResult, typeIdentityKey } from './lambdaBinder';
 import { COLLECTIONS_SOURCE } from './library/collectionsSource';
@@ -1159,7 +1159,7 @@ export class Compiler extends AttributeBinder {
   }
 
   private rejectOversized(row: number): never {
-    this.unsupported(row, `値の数が ${MAX_STRUCT_SLOTS} を超える構造体`);
+    this.unsupported(row, OVERSIZED_STRUCT);
   }
 
   /** The slots of a struct type's layout, as the evaluator counts them to make its default, up to past the limit. */
