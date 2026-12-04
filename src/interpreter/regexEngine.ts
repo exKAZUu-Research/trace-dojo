@@ -271,7 +271,7 @@ class Compiler {
       op: 'loopEnd',
       count,
       start: count + 1,
-      min: element.min,
+      min: context.javaPattern && hasVariablePaths(element.element) ? 0 : element.min,
       decide: decideAt,
       emptyExit: context.javaPattern ? this.program.length + 1 : -1,
     });
@@ -348,6 +348,14 @@ class Compiler {
     }
     return test;
   }
+}
+
+// OpenJDK's Loop and LazyLoop exit on an empty iteration even below their minimum.
+// Pattern uses these for groups with alternatives or variable repetition counts.
+function hasVariablePaths(element: AST.Element): boolean {
+  if (element.type === 'Quantifier') return element.min !== element.max || hasVariablePaths(element.element);
+  if (element.type !== 'Group' && element.type !== 'CapturingGroup') return false;
+  return element.alternatives.length > 1 || element.alternatives[0].elements.some(hasVariablePaths);
 }
 
 function alternativesWidth(alternatives: readonly AST.Alternative[]): MatchWidth {
