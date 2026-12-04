@@ -41,6 +41,13 @@ export function copySyntax(node: Node, field?: string, origin?: { row: number; i
   };
 }
 
+export function unparenthesized(node: Syntax): Syntax {
+  let current = node;
+  while (current.type === 'parenthesized_expression' && current.children.length === 1)
+    current = current.children[0] as Syntax;
+  return current;
+}
+
 export function fieldOf(node: Syntax, name: string): Syntax | undefined {
   return node.all.find((child) => child.field === name);
 }

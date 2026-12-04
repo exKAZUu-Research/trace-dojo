@@ -70,7 +70,7 @@ import { erasePointee, IncompatiblePointer, recoverPointee } from './pointerCast
 import type { ClassTemplateInfo } from './programTemplates';
 import { type Eval, type Frame, holdAll } from './runtime';
 import type { Entity } from './scopes';
-import { fieldOf, type Syntax, tokenOf } from './syntax';
+import { fieldOf, type Syntax, tokenOf, unparenthesized } from './syntax';
 import {
   alignOf,
   type ArithmeticType,
@@ -3004,6 +3004,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const args = argNodes.map((arg) => this.argument(arg));
       const deduced = this.withDeducedClass(functionNode, args, () => this.resolveTypeSpecifier(functionNode));
       if (deduced.kind === 'class') return this.constructObject(deduced.cls, args, node.row, false);
+    }
+    // The grammar reads a cast to a type named in parentheses, before a parenthesized operand (`(Color)(x)`), as a call.
+    if (functionNode.type === 'parenthesized_expression' && argNodes.length === 1) {
+      const castTarget = this.callTypeTarget(unparenthesized(functionNode));
+      if (castTarget) return this.explicitConversion(this.compileExpression(argNodes[0]), castTarget, node.row, 'C');
     }
     const typeTarget = this.callTypeTarget(functionNode);
     if (typeTarget) {

@@ -8,7 +8,7 @@ import { parseStatementAt } from './parse';
 import { BREAK, type CompiledFunction, type Eval, type Exec, type Frame, RETURN } from './runtime';
 import { Scope } from './scopes';
 import { endScope, runHandler, StatementCompiler, type StatementMode } from './statementCompiler';
-import { fieldOf, findReturnStatement, hasToken, OTHER_BODIES, type Syntax } from './syntax';
+import { fieldOf, findReturnStatement, hasToken, OTHER_BODIES, type Syntax, unparenthesized } from './syntax';
 import { type ClassInfo, type FunctionInfo, nonReference, referenceTo, type Type, unqualified } from './types';
 import { Box, endLifetime, Ptr, type Store, UNINIT, type Value } from './values';
 
@@ -1052,13 +1052,6 @@ function evaluatesFirstOperandFirst(node: Syntax): boolean {
   if (node.type === 'conditional_expression' || node.type === 'comma_expression') return true;
   const operator = node.type === 'binary_expression' && node.all.find((child) => child.field === 'operator')?.type;
   return operator !== undefined && operator !== false && SHORT_CIRCUIT_OPERATORS.has(operator);
-}
-
-function unparenthesized(node: Syntax): Syntax {
-  let current = node;
-  while (current.type === 'parenthesized_expression' && current.children.length === 1)
-    current = current.children[0] as Syntax;
-  return current;
 }
 
 function replaceHidden(node: Syntax, text: string, replacement: Syntax): Syntax {
