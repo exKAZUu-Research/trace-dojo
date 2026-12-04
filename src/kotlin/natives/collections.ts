@@ -944,7 +944,7 @@ function findHashedEntry(frame: Frame, store: KStore, key: Value, hash: number):
 }
 
 /** `HashMap.hash` keeps the hashes as Java's `hashCode` returns them; the store spreads them into buckets. */
-export function putEntry(frame: Frame, store: KStore, key: Value, value: Value): Value {
+export function putEntry(frame: Frame, store: KStore, key: Value, value: Value, onlyIfAbsent = false): Value {
   if (store instanceof BuilderStore) {
     const { entry } = store.addKey(frame, key);
     const old = entry.value;
@@ -960,7 +960,7 @@ export function putEntry(frame: Frame, store: KStore, key: Value, value: Value):
     : findHashedEntry(frame, store, key, hash);
   if (existing) {
     const old = existing.value;
-    existing.value = value;
+    if (!onlyIfAbsent || old === undefined) existing.value = value;
     return old;
   }
   frame.runtime.allocate(frame, 2);
@@ -1022,6 +1022,7 @@ function defineMapConstructors(): void {
 }
 
 function defineMaps(): void {
+  defineHashMapUpdates();
   defineNative('kotlin.collections.HashMap.computeValue(K, (K, V?) -> V?)', (frame, map, [key, remap]) =>
     computeHashValue(frame, map as KObject, key, remap as KObject, 'always')
   );
@@ -1079,6 +1080,32 @@ function defineMaps(): void {
   }
 }
 
+function defineHashMapUpdates(): void {
+  const hashMap = 'kotlin.collections.HashMap';
+  defineNative(`${hashMap}.putIfAbsent(K, V)`, (frame, map, [key, value]) =>
+    putMapEntry(frame, map as KObject, key, value, true)
+  );
+  defineNative(`${hashMap}.replace(K, V)`, (frame, map, [key, value]) => {
+    const entry = findEntry(frame, storeOf(map), key);
+    if (!entry) return;
+    const previous = entry.value;
+    entry.value = value;
+    return previous;
+  });
+  defineNative(`${hashMap}.replace(K, V, V)`, (frame, map, [key, oldValue, value]) => {
+    const entry = findEntry(frame, storeOf(map), key);
+    if (!entry || !objectsEqual(frame, entry.value, oldValue)) return false;
+    entry.value = value;
+    return true;
+  });
+  defineNative(`${hashMap}.remove(K, V)`, (frame, map, [key, value]) => {
+    const entry = findEntry(frame, storeOf(map), key, true);
+    if (!entry || !objectsEqual(frame, value, entry.value)) return false;
+    removeStoreEntry(frame, map as KObject, entry);
+    return true;
+  });
+}
+
 function computeHashValue(
   frame: Frame,
   map: KObject,
@@ -1110,10 +1137,10 @@ function computeHashValue(
   return value;
 }
 
-function putMapEntry(frame: Frame, map: KObject, key: Value, value: Value): Value {
+function putMapEntry(frame: Frame, map: KObject, key: Value, value: Value, onlyIfAbsent = false): Value {
   const store = storeOf(map);
   const sizeBefore = store.entries.length;
-  const previous = putEntry(frame, store, key, value);
+  const previous = putEntry(frame, store, key, value, onlyIfAbsent);
   if (!(store instanceof BuilderStore) && store.entries.length !== sizeBefore) touch(map);
   return previous;
 }

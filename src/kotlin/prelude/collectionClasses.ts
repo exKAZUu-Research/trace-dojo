@@ -117,6 +117,13 @@ abstract external class NativeMap<K, V> : MutableMap<K, V> {
 }
 
 open external class HashMap<K, V> : NativeMap<K, V> {
+    @PositionalArgumentsOnly
+    external override fun putIfAbsent(key: K, value: V): V?
+    @PositionalArgumentsOnly
+    external override fun replace(key: K, value: V): V?
+    @PositionalArgumentsOnly
+    external override fun replace(key: K, oldValue: V, newValue: V): Boolean
+    external override fun remove(key: K, value: V): Boolean
     internal external fun computeValue(key: K, remap: (K, V?) -> V?): V?
     internal external fun computeAbsentValue(key: K, remap: (K) -> V): V
     internal external fun computePresentValue(key: K, remap: (K, V & Any) -> V?): V?
