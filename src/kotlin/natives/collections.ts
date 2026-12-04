@@ -944,7 +944,7 @@ function findHashedEntry(frame: Frame, store: KStore, key: Value, hash: number):
 }
 
 /** `HashMap.hash` keeps the hashes as Java's `hashCode` returns them; the store spreads them into buckets. */
-export function putEntry(frame: Frame, store: KStore, key: Value, value: Value, atBucketHead = false): Value {
+export function putEntry(frame: Frame, store: KStore, key: Value, value: Value): Value {
   if (store instanceof BuilderStore) {
     const { entry } = store.addKey(frame, key);
     const old = entry.value;
@@ -966,7 +966,6 @@ export function putEntry(frame: Frame, store: KStore, key: Value, value: Value, 
   frame.runtime.allocate(frame, 2);
   const entry: HashEntry = { key, value, hash };
   if (position) store.insertAt(position.index, entry);
-  else if (atBucketHead) store.addAtBucketHead(entry);
   else store.add(entry);
   return undefined;
 }
@@ -1023,13 +1022,14 @@ function defineMapConstructors(): void {
 }
 
 function defineMaps(): void {
-  defineNative('kotlin.collections.HashMap.getForRemapping(K)', (frame, map, [key]) => {
-    const store = storeOf(map);
-    store.growBeforeCompute();
-    return findEntry(frame, store, key)?.value;
-  });
-  defineNative('kotlin.collections.HashMap.putRemapped(K, V)', (frame, map, [key, value]) =>
-    putMapEntry(frame, map as KObject, key, value, true)
+  defineNative('kotlin.collections.HashMap.computeValue(K, (K, V?) -> V?)', (frame, map, [key, remap]) =>
+    computeHashValue(frame, map as KObject, key, remap as KObject, 'always')
+  );
+  defineNative('kotlin.collections.HashMap.computeAbsentValue(K, (K) -> V)', (frame, map, [key, remap]) =>
+    computeHashValue(frame, map as KObject, key, remap as KObject, 'absent')
+  );
+  defineNative('kotlin.collections.HashMap.computePresentValue(K, (K, V) -> V?)', (frame, map, [key, remap]) =>
+    computeHashValue(frame, map as KObject, key, remap as KObject, 'present')
   );
   defineNative('kotlin.collections.hashMapModCount(Map<*, *>)', (_frame, _receiver, [map]) => {
     if (!(map instanceof KObject) || !map.store || map.store instanceof BuilderStore || map.modCount === undefined)
@@ -1079,10 +1079,41 @@ function defineMaps(): void {
   }
 }
 
-function putMapEntry(frame: Frame, map: KObject, key: Value, value: Value, atBucketHead = false): Value {
+function computeHashValue(
+  frame: Frame,
+  map: KObject,
+  key: Value,
+  remap: KObject,
+  when: 'always' | 'absent' | 'present'
+): Value {
+  const store = storeOf(map);
+  if (when !== 'present') store.growBeforeCompute();
+  const hash = when === 'present' ? undefined : hashOf(frame, key);
+  const entry = hash === undefined ? findEntry(frame, store, key) : findHashedEntry(frame, store, key, hash);
+  const old = entry?.value;
+  if ((when === 'present' && old === undefined) || (when === 'absent' && old !== undefined)) return old;
+  const version = map.modCount;
+  const value = invokeFunctionValue(frame, remap, when === 'absent' ? [key] : [key, old]);
+  if (map.modCount !== version) return throwError(frame, 'java.util.ConcurrentModificationException');
+  if (value === undefined) {
+    if (entry && when !== 'absent') {
+      const removed = findHashedEntry(frame, store, key, hash ?? hashOf(frame, key));
+      if (removed) removeStoreEntry(frame, map, removed);
+    }
+  } else if (entry) {
+    entry.value = value;
+  } else if (hash !== undefined) {
+    frame.runtime.allocate(frame, 2);
+    store.addAtBucketHead({ key, value, hash });
+    touch(map);
+  }
+  return value;
+}
+
+function putMapEntry(frame: Frame, map: KObject, key: Value, value: Value): Value {
   const store = storeOf(map);
   const sizeBefore = store.entries.length;
-  const previous = putEntry(frame, store, key, value, atBucketHead);
+  const previous = putEntry(frame, store, key, value);
   if (!(store instanceof BuilderStore) && store.entries.length !== sizeBefore) touch(map);
   return previous;
 }

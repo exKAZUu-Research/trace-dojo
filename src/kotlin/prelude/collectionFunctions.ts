@@ -1620,43 +1620,41 @@ fun <K, V> MutableMap<K, V>.merge(
     value: V & Any,
     remappingFunction: (V & Any, V & Any) -> V?
 ): V? {
-    val old = readBeforeRemapping(key)
+    if (this is HashMap<K, V>) return computeValue(key) { _, old -> if (old == null) value else remappingFunction(old, value) }
+    val old = get(key)
     val new = if (old == null) value else checkRemapping { remappingFunction(old, value) }
-    if (new == null) remove(key) else writeRemapped(key, new)
+    if (new == null) remove(key) else put(key, new)
     return new
 }
 
 fun <K, V> MutableMap<K, V>.compute(key: K, remappingFunction: (K, V?) -> V?): V? {
-    val old = readBeforeRemapping(key)
+    if (this is HashMap<K, V>) return computeValue(key, remappingFunction)
+    val old = get(key)
     val new = checkRemapping { remappingFunction(key, old) }
     if (new == null) {
         if (old != null || containsKey(key)) remove(key)
         return null
     }
-    writeRemapped(key, new)
+    put(key, new)
     return new
 }
 
 fun <K, V> MutableMap<K, V>.computeIfAbsent(key: K, mappingFunction: (K) -> V): V {
-    val current = readBeforeRemapping(key)
+    if (this is HashMap<K, V>) return computeAbsentValue(key, mappingFunction)
+    val current = get(key)
     if (current != null) return current
     val new = checkRemapping { mappingFunction(key) }
-    if (new != null) writeRemapped(key, new)
+    if (new != null) put(key, new)
     return new
 }
 
 fun <K, V> MutableMap<K, V>.computeIfPresent(key: K, remappingFunction: (K, V & Any) -> V?): V? {
+    if (this is HashMap<K, V>) return computePresentValue(key, remappingFunction)
     val old = get(key) ?: return null
     val new = checkRemapping { remappingFunction(key, old) }
     if (new == null) remove(key) else put(key, new)
     return new
 }
-
-private fun <K, V> MutableMap<K, V>.readBeforeRemapping(key: K): V? =
-    if (this is HashMap<K, V>) getForRemapping(key) else get(key)
-
-private fun <K, V> MutableMap<K, V>.writeRemapped(key: K, value: V): V? =
-    if (this is HashMap<K, V>) putRemapped(key, value) else put(key, value)
 
 private inline fun <R> MutableMap<*, *>.checkRemapping(remap: () -> R): R {
     val before = remappingVersion()
