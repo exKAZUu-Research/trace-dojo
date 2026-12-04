@@ -1046,25 +1046,14 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     scope: Scope,
     context: FunctionContext,
     expression: Extract<Expression, { kind: 'anonymousFunction' }>,
-    expected: KType | undefined
+    expectedType: KType | undefined
   ): Compiled {
-    return this.compileFunctionValue(scope, context, expression.decl, this.expectedFunctionType(expected));
-  }
-
-  /**
-   * Compiles an anonymous function, or a local function's body, as a function value that captures the variables it
-   * reads, as a lambda does, but whose `return` leaves the function itself.
-   */
-  protected compileFunctionValue(
-    scope: Scope,
-    context: FunctionContext,
-    decl: FunctionDecl,
-    expected: FunctionType | undefined
-  ): Compiled {
+    const { decl } = expression;
+    const expected = this.expectedFunctionType(expectedType);
     const { functionContext, functionScope, receiverType, params } = this.functionValueHeader(
       scope,
       context,
-      decl,
+      expression,
       expected
     );
     const declared = decl.returnType ? this.resolveType(functionScope, decl.returnType) : undefined;
@@ -1120,7 +1109,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private functionValueHeader(
     scope: Scope,
     context: FunctionContext,
-    decl: FunctionDecl,
+    expression: Extract<Expression, { kind: 'anonymousFunction' }>,
     expected: FunctionType | undefined
   ): {
     functionContext: FunctionContext;
@@ -1128,6 +1117,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     receiverType: KType | undefined;
     params: { name: string; type: KType; row: number }[];
   } {
+    const { decl, label } = expression;
     const functionContext = new FunctionContext(
       context,
       false,
@@ -1136,11 +1126,11 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       undefined
     );
     Object.defineProperty(functionContext, 'returnTarget', { value: functionContext });
-    functionContext.label = decl.name || undefined;
+    functionContext.label = label ?? (decl.name || undefined);
     const functionScope = new Scope(scope, functionContext);
     const receiverType = decl.receiver ? this.resolveType(functionScope, decl.receiver) : undefined;
     if (receiverType)
-      functionScope.receiver = new ReceiverSymbol(receiverType, functionContext, undefined, decl.name || undefined);
+      functionScope.receiver = new ReceiverSymbol(receiverType, functionContext, undefined, functionContext.label);
     let expectedParams = expected?.params;
     if (expected && receiverType && !expected.receiver) expectedParams = expected.params.slice(1);
     if (expected?.receiver && !receiverType) expectedParams = [expected.receiver, ...expected.params];

@@ -411,6 +411,7 @@ type ExpressionKind =
 /** `fun(x: Int): Int { ... }`, a function value whose `return` leaves the function itself. */
 export interface AnonymousFunctionExpression {
   kind: 'anonymousFunction';
+  label?: string;
   row: number;
   endRow: number;
   decl: FunctionDecl;
