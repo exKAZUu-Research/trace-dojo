@@ -655,9 +655,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       }
       for (const each of entries) this.declareSupertypes(each);
     });
+    const order = this.classLinkOrder(entries);
     for (const each of entries) this.declareMembers(each);
     for (const each of entries) this.validateClassAnnotations(each);
-    this.linkClasses(entries);
+    this.linkClasses(order);
     return entries;
   }
 
@@ -936,7 +937,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return this.classLinkOrder();
   }
 
-  private classLinkOrder(): ClassEntry[] {
+  private classLinkOrder(entries = this.classEntries): ClassEntry[] {
+    const included = new Set(entries);
     const ordered: ClassEntry[] = [];
     const done = new Set<ClassEntry>();
     const active = new Set<ClassEntry>();
@@ -949,13 +951,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       active.add(entry);
       for (const { cls } of entry.symbol.supertypes) {
         const parent = this.entryOfClass.get(cls);
-        if (parent) visit(parent);
+        if (parent && included.has(parent)) visit(parent);
       }
       active.delete(entry);
       done.add(entry);
       ordered.push(entry);
     };
-    for (const entry of this.classEntries) visit(entry);
+    for (const entry of entries) visit(entry);
     return ordered;
   }
 
