@@ -1126,6 +1126,28 @@ export class DeclarationBinder extends BinderBase {
       );
   }
 
+  /** Reports an accessor of an explicit property implementation that the interface's property lacks (CS0550). */
+  private checkExplicitAccessors(symbol: TypeSymbol, property: PropertySymbol): void {
+    const face = property.explicitInterface;
+    if (!face) return;
+    const implemented = face.symbol.properties.find((member) =>
+      isSameProperty(property, substitutionOf(symbol.declaredType), member, substitutionOf(face))
+    );
+    if (!implemented) return;
+    const memberName = propertyNameIn(displayTypeSymbol(face.symbol, face.args), implemented, substitutionOf(face));
+    const accessors = [
+      [property.getter, implemented.getter, 'get'],
+      [property.setter, implemented.setter, property.isInitOnly ? 'init' : 'set'],
+    ] as const;
+    for (const [accessor, wanted, keyword] of accessors)
+      if (accessor && !wanted)
+        this.error(
+          accessor.row,
+          'CS0550',
+          `'${propertyNameIn(`${displayTypeSymbol(symbol)}.${displayType(face)}`, property, substitutionOf(symbol.declaredType))}.${keyword}' はインターフェイス メンバー '${memberName}' にないアクセサーを追加します`
+        );
+  }
+
   /**
    * Resolves the interface of an explicit implementation, reporting a type that is no interface (CS0538), one the
    * containing type does not implement (CS0540), and the access modifiers explicit implementations may not have (CS0106).
@@ -2405,6 +2427,7 @@ export class DeclarationBinder extends BinderBase {
     for (const method of symbol.methods) this.resolveOverride(method, symbol);
     for (const property of symbol.properties) this.resolvePropertyOverride(property, symbol);
     for (const method of symbol.methods) this.checkExplicitImplementation(symbol, method);
+    for (const property of symbol.properties) this.checkExplicitAccessors(symbol, property);
     if (symbol.kind === 'class' && !symbol.isAbstract) this.reportAbstractMembers(symbol);
     // The library's classes implement their interfaces in .NET, which their declarations here do not all spell out.
     const libraryBase = this.libraryBaseOf(symbol);
@@ -2860,6 +2883,13 @@ export function accessibilityOf(modifiers: Modifiers, fallback: Accessibility): 
  * Whether two properties have the same name and parameter types, each under its substitution, as an indexer overrides
  * or implements the one of the same parameter types among the overloads.
  */
+/** A property's name after its owner's, as `I.P` or `I.this[int]`, which Roslyn's diagnostics show. */
+function propertyNameIn(owner: string, property: PropertySymbol, substitution: Substitution): string {
+  if (!property.isIndexer) return `${owner}.${property.name}`;
+  const parameters = property.parameters.map((parameter) => displayType(substitute(parameter.type, substitution)));
+  return `${owner}.this[${parameters.join(', ')}]`;
+}
+
 function isSameProperty(
   property: PropertySymbol,
   substitution: Substitution,
