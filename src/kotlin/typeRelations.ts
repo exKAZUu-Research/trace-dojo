@@ -399,7 +399,7 @@ function nonNullCommonSupertype(types: KType[]): KType {
   const bounded = types.some((type) => type.kind === 'param') ? commonCallableBound(types) : undefined;
   if (bounded && invocationType(bounded)) return bounded;
   const callable = commonFunctionType(types);
-  if (callable) return callable;
+  if (callable && types.every((type) => isSubtype(type, callable))) return callable;
   // The first type itself merges its arguments first, as `Pair<Int, String>` and `Pair<Int, Nothing?>` make a
   // `Pair<Int, String?>`.
   for (const candidate of [first, ...supertypesInOrder(first)]) {
