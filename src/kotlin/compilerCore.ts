@@ -84,7 +84,6 @@ export const DEFAULT_IMPORTS = [
   'java.lang',
   'kotlin.jvm',
   // Where the prelude declares Function0 to Function22, which kotlinc names without an import as kotlin's built-ins.
-  'kotlin.jvm.functions',
 ];
 
 export type Classifier = ClassSymbol | TypeAliasSymbol;

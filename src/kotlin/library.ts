@@ -122,6 +122,8 @@ function compileLibrary(
         if (cls) cls.qualifiedName = jvmName;
       }
       core = buildCore(classes);
+      const kotlin = packages.get('kotlin') as PackageScope;
+      for (const cls of core.functionInterfaces) kotlin.classes.set(cls.name, cls);
       compiler.setCore(core);
       setCoreClasses({ any: core.any, function: core.function, functionInterfaces: core.functionInterfaces });
       setDispatchCore(core);
