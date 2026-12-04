@@ -255,9 +255,7 @@ function matchClassContract(
           .members(type, member.name, 'function')
           .filter(
             (candidate): candidate is MemberRef<FunctionSymbol> =>
-              candidate.symbol.kind === 'function' &&
-              candidate.symbol.owner !== type.cls &&
-              !candidate.symbol.isAbstract
+              candidate.symbol.kind === 'function' && candidate.symbol.owner !== type.cls
           );
         matchFunction(member, functions, scope, substitution, matched, resolver, markerRequired, inherited);
         break;
@@ -270,9 +268,7 @@ function matchClassContract(
           .members(type, member.name, 'property')
           .filter(
             (candidate): candidate is MemberRef<PropertySymbol> =>
-              candidate.symbol.kind === 'property' &&
-              candidate.symbol.owner !== type.cls &&
-              !candidate.symbol.isAbstract
+              candidate.symbol.kind === 'property' && candidate.symbol.owner !== type.cls
           );
         matchProperty(member, properties, scope, substitution, matched, resolver, markerRequired, inherited);
         break;
@@ -318,7 +314,7 @@ function matchFunction(
     const substitution = candidate.substitution;
     if (
       (markerRequired && !candidate.inherited && !resolver.isActual(symbol)) ||
-      !matchesMemberModifiers(declaration.modifiers, symbol, candidate.inherited)
+      !matchesMemberModifiers(declaration.modifiers, symbol, parent.staticClass?.isInterface)
     )
       continue;
     const scope = new Scope(parent, undefined);
@@ -384,7 +380,7 @@ function matchProperty(
     const substitution = candidate.substitution;
     if (
       (markerRequired && !candidate.inherited && !resolver.isActual(symbol)) ||
-      !matchesMemberModifiers(declaration.modifiers, symbol, candidate.inherited)
+      !matchesMemberModifiers(declaration.modifiers, symbol, parent.staticClass?.isInterface)
     )
       continue;
     const scope = new Scope(parent, undefined);
@@ -441,12 +437,12 @@ function matchConstructor(
 function matchesMemberModifiers(
   modifiers: Modifiers,
   symbol: FunctionSymbol | PropertySymbol,
-  inherited = false
+  expectedInterfaceMember = false
 ): boolean {
   const expected = visibilityOfKeywords(modifiers.keywords);
   return (
     matchesVisibility(expected, symbol.visibility) &&
-    matchesModality(modifiers, symbol, !inherited && symbol.owner?.isInterface === true && expected !== 'private')
+    matchesModality(modifiers, symbol, expectedInterfaceMember && expected !== 'private')
   );
 }
 
