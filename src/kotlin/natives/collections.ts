@@ -2,6 +2,7 @@
 import { callFunction, runtimeClassOf } from '../dispatch';
 import { hashOf, identityHash, stringOf, valueEquals } from '../format';
 import { jvmErasureBound } from '../jvmSignatures';
+import { invokeFunctionValue } from '../lambdaValue';
 import { toInt32 } from '../operators';
 import type { Frame } from '../runtime';
 import type { FunctionSymbol, TypeParameterSymbol } from '../symbols';
@@ -545,10 +546,9 @@ defineNative('kotlin.collections.ArrayList.replaceAll((E) -> E)', (frame, receiv
   const values = listStorage(list);
   const size = indexedSize(list);
   const version = list.modCount;
-  const transform = (operator as KObject).function!;
   return frame.runtime.withNativeRoots([values], () => {
     for (let index = 0; index < size && list.modCount === version; index++) {
-      values[index] = transform.call(frame, [values[index]]);
+      values[index] = invokeFunctionValue(frame, operator as KObject, [values[index]]);
     }
     if (list.modCount !== version) throwError(frame, 'java.util.ConcurrentModificationException');
     touch(list);
@@ -693,11 +693,9 @@ function removeIfArrayList(frame: Frame, list: KObject, predicate: KObject): boo
   const from = view?.from ?? 0;
   const size = view?.size ?? indexedSize(source);
   const removed = new Uint8Array(size);
-  const test = predicate.function;
-  if (!test) throw new Error('Missing collection predicate');
   frame.runtime.withNativeRoots([values], () => {
     for (let index = 0; index < size; index++) {
-      if (test.call(frame, [values[from + index]]) === true) removed[index] = 1;
+      if (invokeFunctionValue(frame, predicate, [values[from + index]]) === true) removed[index] = 1;
     }
   });
   if (source.modCount !== modCount) throwError(frame, 'java.util.ConcurrentModificationException');
