@@ -1,7 +1,7 @@
 import type { PackageScope } from './compilerBase';
 import type { MemberRef } from './compilerCore';
 import type { FunctionSymbol, MemberSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
-import { anyType, commonSupertype, isSubtype } from './typeRelations';
+import { anyType, fixVariable, isSubtype } from './typeRelations';
 import { type KType, resolved, substitute } from './types';
 
 export interface ReceiverSpecificity {
@@ -48,8 +48,7 @@ export function matchExtensionReceiver(
   for (const variable of variables) substitution.set(variable.param, { kind: 'variable', variable, nullable: false });
   if (!isSubtype(receiverType, substitute(declared, substitution))) return undefined;
   for (const variable of variables) {
-    const lower = variable.lower.map(resolved);
-    variable.fixed = lower.length > 0 ? commonSupertype(lower) : (variable.upper[0] ?? anyType(true));
+    variable.fixed = fixVariable(variable) ?? anyType(true);
     substitution.set(variable.param, variable.fixed);
   }
   // A receiver must meet the bounds of the type parameter it gives, as `C : Collection<*>` of a collection's ifEmpty.
