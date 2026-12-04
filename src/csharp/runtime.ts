@@ -373,12 +373,7 @@ export class Runtime {
     return namedType(symbol);
   }
 
-  createException(
-    fullName: string,
-    message: string | undefined,
-    inner: CsObject | undefined = undefined,
-    paramName?: string
-  ): CsObject {
+  createException(fullName: string, message: string | undefined, inner?: CsObject, paramName?: string): CsObject {
     const type = this.exceptionType(fullName);
     const exception = new CsObject(type, Array.from({ length: type.symbol.instanceFieldCount }));
     const state: ExceptionState = {
