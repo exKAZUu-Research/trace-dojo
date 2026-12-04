@@ -48,8 +48,8 @@ export function forEachWithPendingWrites(
   statements: Statement[],
   compile: (statement: Statement, index: number) => void
 ): void {
-  const writes = scope.context?.info.isLibrary ? undefined : remainingWrites(statements);
   const prior = scope.pendingWrites;
+  const writes = scope.context?.info.isLibrary ? undefined : remainingWrites(statements, prior);
   scope.pendingWrites = writes?.pending;
   try {
     for (const [index, statement] of statements.entries()) {
@@ -61,11 +61,14 @@ export function forEachWithPendingWrites(
   }
 }
 
-function remainingWrites(statements: Statement[]): {
+function remainingWrites(
+  statements: Statement[],
+  outer: ReadonlyMap<string, number> | undefined
+): {
   pending: Map<string, number>;
   advance: (index: number) => void;
 } {
-  const pending = new Map<string, number>();
+  const pending = new Map(outer);
   const writes = statements.map((statement) => assignedNames(statement));
   for (const names of writes) {
     for (const name of names) pending.set(name, (pending.get(name) ?? 0) + 1);
