@@ -205,13 +205,14 @@ Console.WriteLine($"{n} {xs.Sum()} {Console.ReadLine() == null}");
 Console.Error.WriteLine("warning");
 File.WriteAllLines("out/a.txt", xs.Select(x => $"{x * x}"));
 `;
-  expect(executeProgram('csharp', reading, { stdin: '3\n1 2 3\n' })).toMatchObject({
+  const read = executeProgram('csharp', reading, { stdin: '3\n1 2 3\n' });
+  expect(read).toMatchObject({
     kind: 'executed',
     stdout: '3 6 True\n',
     stderr:
       "warning\nUnhandled exception. System.IO.DirectoryNotFoundException: Could not find a part of the path '/out/a.txt'.\n",
-    finalFiles: {},
   });
+  expect(read.kind === 'executed' && read.finalFiles).toEqual({});
   const files = String.raw`Directory.CreateDirectory("out");
 File.WriteAllLines("out/a.txt", new[] { "1", "4" });
 File.AppendAllText("out/a.txt", "9");
