@@ -26,6 +26,7 @@ import {
   type ParameterSymbol,
   runtimeBinderTypeName,
   sameType,
+  sameUpToDynamic,
   specialOf,
   substitute,
   substitutionOf,
@@ -752,9 +753,10 @@ export abstract class CallBinder extends OperatorBinder {
         bounds.upper.every((upper) => this.typeConverts(first, upper));
       return fits ? first : undefined;
     }
-    const candidates = [...bounds.lower, ...bounds.upper].filter(
-      (type, index, list) => list.findIndex((other) => sameType(other, type)) === index
-    );
+    // dynamic and object are one candidate, identity-convertible (C# spec §10.2.2), which fixes to dynamic.
+    const candidates = [...bounds.lower, ...bounds.upper]
+      .toSorted((a, b) => Number(isDynamicType(b)) - Number(isDynamicType(a)))
+      .filter((type, index, list) => list.findIndex((other) => sameUpToDynamic(other, type)) === index);
     const viable = candidates.filter(
       (candidate) =>
         bounds.lower.every((lower) => this.typeConverts(lower, candidate)) &&
