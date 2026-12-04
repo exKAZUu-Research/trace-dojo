@@ -292,11 +292,9 @@ class ExactDateParser {
     return count === 3 ? this.culture.abbreviatedMonthNames : this.culture.monthNames;
   }
 
-  /** The one-based month of the name the text has next, in its own form or the form that goes with a day. */
+  /** The one-based month of the name the text has next. */
   private monthName(count: number): number | undefined {
-    const genitive = count === 3 ? this.culture.abbreviatedMonthGenitiveNames : this.culture.monthGenitiveNames;
-    const index = this.name([...this.monthNames(count), ...genitive]);
-    return index === undefined ? undefined : ((index - 1) % 12) + 1;
+    return this.name(this.monthNames(count));
   }
 
   /** The one-based index of the longest of the names that the text has next, ignoring case, which it moves past. */

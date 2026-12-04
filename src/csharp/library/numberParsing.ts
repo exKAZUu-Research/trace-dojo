@@ -1,4 +1,4 @@
-import { type Culture, parsingCulture } from '../cultures';
+import { type Culture, providerCulture } from '../cultures';
 import { CsDecimal } from '../decimal';
 import type { NativeCall, NativeMethod } from '../natives';
 import type { Value } from '../values';
@@ -92,7 +92,7 @@ function parseArguments<T extends Value>(
   return {
     text: argument('s') as string | undefined,
     styles,
-    culture: parsingCulture(call.frame.runtime, argument('provider'), 'number', call.row),
+    culture: providerCulture(call.frame.runtime, argument('provider'), 'number'),
   };
 }
 

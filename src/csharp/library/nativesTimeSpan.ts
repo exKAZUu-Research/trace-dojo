@@ -1,4 +1,4 @@
-import { type Culture, parsingCulture } from '../cultures';
+import { type Culture, providerCulture } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import type { CsStruct, Value } from '../values';
 import { WHITESPACE } from './nativesString';
@@ -137,7 +137,7 @@ function parsed(call: NativeCall, args: readonly unknown[]): { text: Value; resu
   const argument = (name: string): Value =>
     args[call.method.parameters.findIndex((parameter) => parameter.name === name)] as Value;
   const text = argument('input') ?? argument('s');
-  const culture = parsingCulture(call.frame.runtime, argument('formatProvider'), 'dateTime', call.row);
+  const culture = providerCulture(call.frame.runtime, argument('formatProvider'), 'dateTime');
   return { text, result: text === undefined ? undefined : parseTimeSpan(text as string, culture) };
 }
 

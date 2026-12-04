@@ -10,7 +10,7 @@ export type CultureDatePattern = 'd' | 'D' | 'f' | 'F' | 'g' | 'G' | 'm' | 'M' |
 export interface NumberSymbols {
   decimalSeparator: string;
   groupSeparator: string;
-  /** The sizes of the digit groups from the decimal point leftward, the last repeating, such as `[3, 2]` for hi-IN. */
+  /** The sizes of the digit groups from the decimal point leftward, the last repeating, such as `[3]` for every group of three, as both cultures here haveN. */
   groupSizes: readonly number[];
   negativeSign: string;
   positiveSign: string;
@@ -181,9 +181,8 @@ export const INVARIANT: Culture = {
 };
 
 /**
- * The culture of a `CultureInfo` name, compared ignoring case as .NET does: ja-JP, the invariant culture, or one that
- * the host's `Intl` has. It is `'invalid'` for a name that .NET rejects as no culture identifier, and undefined for
- * one this grader cannot build.
+ * The culture of a `CultureInfo` name, compared ignoring case as .NET does: ja-JP or the invariant culture. It is
+ * `'invalid'` for a name that .NET rejects as no culture identifier, and undefined for any other culture.
  */
 export function cultureNamed(name: string): Culture | 'invalid' | undefined {
   if (name === '') return INVARIANT;
@@ -261,18 +260,6 @@ export class FormatInfoState {
     readonly isReadOnly: boolean,
     readonly kind: FormatKind
   ) {}
-}
-
-/**
- * The culture a `Parse`-family call reads text in: the invariant culture or ja-JP; reading in any other culture, given
- * or current, is unavailable, while formatting keeps every culture.
- */
-export function parsingCulture(runtime: Runtime, provider: Value, kind: FormatKind, row = 0): Culture {
-  const culture = providerCulture(runtime, provider, kind);
-  if (culture.isInvariant || culture === JA_JP) return culture;
-  throw new CompileError([
-    { row, message: `カルチャ ${culture.name} での文字列の解析は、この採点環境では使えません。` },
-  ]);
 }
 
 export function isCultureInfo(value: Value): value is CsObject & { native: CultureInfoState } {

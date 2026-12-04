@@ -1,4 +1,4 @@
-import { type Culture, type CultureInfoState, FormatInfoState } from '../cultures';
+import { type CultureInfoState, FormatInfoState } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { CsObject, type Value } from '../values';
 import { caseMapped, caseMappedText, type Casing, casingOf, charOfString, numericValueOf } from './nativesString';
@@ -146,14 +146,6 @@ function restOfWord(text: string, start: number, startsLower: boolean, casing: C
 
 // ---- TextInfo ----
 
-/** The scripts written from right to left, whose cultures' `IsRightToLeft` is true; `Aran` is Urdu's Nastaliq Arabic. */
-const RIGHT_TO_LEFT_SCRIPTS = new Set(['Adlm', 'Arab', 'Aran', 'Hebr', 'Mand', 'Nkoo', 'Rohg', 'Samr', 'Syrc', 'Thaa']);
-
-function isRightToLeft(culture: Culture): boolean {
-  if (culture.isInvariant) return false;
-  return RIGHT_TO_LEFT_SCRIPTS.has(new Intl.Locale(culture.name).maximize().script ?? '');
-}
-
 /** The state of a TextInfo: its culture, whether it is read-only, and a list separator the program set. */
 class TextInfoState extends FormatInfoState {
   listSeparator: string | undefined;
@@ -189,17 +181,9 @@ defineNatives({
   'System.Globalization.CultureInfo.get_TextInfo': (call, receiver) => textInfoOf(call, receiver),
   [`${TEXT_INFO}.get_CultureName`]: (_call, receiver) => stateOf(receiver).culture.name,
   [`${TEXT_INFO}.get_IsReadOnly`]: (_call, receiver) => stateOf(receiver).isReadOnly,
-  [`${TEXT_INFO}.get_IsRightToLeft`]: (_call, receiver) => isRightToLeft(stateOf(receiver).culture),
-  // .NET keeps each culture's list separator in a data table of its own, which `Intl` has no counterpart of; the
-  // invariant culture and Japanese use a comma.
-  [`${TEXT_INFO}.get_ListSeparator`]: (call, receiver) => {
-    const state = stateOf(receiver);
-    if (state.listSeparator !== undefined) return state.listSeparator;
-    const { culture } = state;
-    if (!culture.isInvariant && culture.twoLetterIsoLanguageName !== 'ja')
-      unsupportedCall(call, `カルチャ ${culture.name} の ListSeparator`);
-    return ',';
-  },
+  // The invariant culture and ja-JP are written from left to right and separate lists with a comma.
+  [`${TEXT_INFO}.get_IsRightToLeft`]: () => false,
+  [`${TEXT_INFO}.get_ListSeparator`]: (_call, receiver) => stateOf(receiver).listSeparator ?? ',',
   [`${TEXT_INFO}.set_ListSeparator`]: (_call, receiver, [value]) => {
     const state = stateOf(receiver);
     if (state.isReadOnly) fail('System.InvalidOperationException', 'Instance is read-only.');

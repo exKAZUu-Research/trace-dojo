@@ -1,4 +1,4 @@
-import { type Culture, JA_JP, parsingCulture } from '../cultures';
+import { type Culture, JA_JP, providerCulture } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { CsArray, type CsStruct, plainString, type Value } from '../values';
 import { cultureDateText, dateParseArguments, dateTimeParseError, isUnreadDateForm } from './cultureDates';
@@ -124,7 +124,7 @@ function exactParseArguments(
         : formats === undefined
           ? undefined
           : [formats as string],
-    culture: parsingCulture(call.frame.runtime, provider, 'dateTime', call.row),
+    culture: providerCulture(call.frame.runtime, provider, 'dateTime'),
     styles: { leading: (styles & 1) !== 0, trailing: (styles & 2) !== 0, inner: (styles & 4) !== 0 },
   };
 }

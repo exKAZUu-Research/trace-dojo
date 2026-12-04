@@ -1,16 +1,12 @@
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
 /**
- * The string comparison and search of .NET's cultures, which .NET runs on ICU: the ja-JP culture's collation, the root
- * collation for the invariant culture, and each other culture's own tailoring (`ch` after `h` in cs-CZ, `ä` after `z`
- * in sv-SE). The server's ICU, through `Intl.Collator`, gives the same order on every server.
+ * The string comparison and search of .NET's cultures, which .NET runs on ICU: the ja-JP culture's collation, and the
+ * root collation for the invariant culture. The host's ICU, through `Intl.Collator`, gives the same order on every host.
  */
 
 /** Which collation a comparison uses, and whether it ignores case. */
 export interface CultureComparison {
-  /**
-   * The `Intl` locale whose collation the comparison uses: {@link JAPANESE} (the default), {@link ROOT} for the
-   * invariant culture, or another culture's name, which `Intl.Collator` tailors as .NET's ICU does.
-   */
+  /** The `Intl` locale whose collation the comparison uses: {@link JAPANESE} (the default), or {@link ROOT} for the invariant culture. */
   locale?: string;
   ignoreCase?: boolean;
   /** Charges the run's budget for work proportional to the lengths compared, which a long text makes slow. */

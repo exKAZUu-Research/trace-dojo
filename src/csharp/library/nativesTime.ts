@@ -375,7 +375,7 @@ function fieldAt(
   culture: Culture
 ): string | undefined {
   const char = pattern[index];
-  if (char === 'M' && count >= 3) return monthName(parts.month, pattern, index, count, culture);
+  if (char === 'M' && count >= 3) return monthName(parts.month, count, culture);
   return dateField(parts, char, count, culture);
 }
 
