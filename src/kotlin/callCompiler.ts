@@ -1799,8 +1799,7 @@ export abstract class CallCompiler extends CompilerCore {
       }
       const source = a.samArguments?.has(index) ? this.adaptedSamType(from) : from;
       const target = b.samArguments?.has(index) ? this.adaptedSamType(to) : to;
-      if (compiled?.integerLiteral && this.isMoreSpecificInteger(source, target)) continue;
-      if (!isSubtype(source, target)) return false;
+      if (!this.isMoreSpecificInteger(source, target) && !isSubtype(source, target)) return false;
     }
     const aReceiver = a.candidate.symbol.extensionReceiver;
     const bReceiver = b.candidate.symbol.extensionReceiver;
