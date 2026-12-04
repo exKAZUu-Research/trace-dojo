@@ -418,9 +418,18 @@ export class FlowAnalyzer {
 
   /** The state a return leaves with, after the finally blocks around it, as the method's out parameters see it. */
   private throughFinallyBlocks(state: State): State {
+    const blocks = this.enclosingFinally;
     let current = state;
-    for (const block of this.enclosingFinally.toReversed())
-      if (current !== 'unreachable') current = this.silently(() => this.statement(block, current));
+    try {
+      // A finally block runs with only the blocks outside it around it, as a return inside it (CS0157) would see them.
+      for (let index = blocks.length - 1; index >= 0 && current !== 'unreachable'; index--) {
+        this.enclosingFinally = blocks.slice(0, index);
+        const entry = current;
+        current = this.silently(() => this.statement(blocks[index], entry));
+      }
+    } finally {
+      this.enclosingFinally = blocks;
+    }
     return current;
   }
 
