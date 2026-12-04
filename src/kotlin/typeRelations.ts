@@ -242,7 +242,7 @@ function isArgumentSubtype(receiver: ClassType, sup: TypeArgument, index: number
   const parameter = receiver.cls.typeParameters[index];
   if (!sub) return false;
   const variance = sup.variance === 'inv' ? (parameter?.variance ?? 'inv') : sup.variance;
-  if (variance === 'inv' && parameter && sub.variance !== 'inv' && sup.type.kind === 'variable') {
+  if (variance === 'inv' && parameter && sub.variance !== 'inv') {
     const capture = memberSubstitutionOf(receiver).get(parameter);
     return capture !== undefined && isSameType(capture, sup.type);
   }
