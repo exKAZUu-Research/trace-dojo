@@ -97,6 +97,7 @@ interface ImportClassBinding extends ClassBinding {
 }
 
 export interface ClassBinding {
+  alias?: TypeAliasSymbol;
   cls: ClassSymbol;
   contract?: CommonClassContract;
 }
@@ -870,7 +871,7 @@ export abstract class CompilerCore {
     if (asQualifier && !this.commonContractOf(symbol)) return undefined;
     const expansion = this.typeInSource(resolved(this.typeAliasExpansion(symbol, symbol.row)));
     return expansion.kind === 'class'
-      ? { cls: expansion.cls, contract: contract ?? expansion.commonContract }
+      ? { cls: expansion.cls, contract: contract ?? expansion.commonContract, alias: symbol }
       : undefined;
   }
 
@@ -969,38 +970,34 @@ export abstract class CompilerCore {
   }
 
   protected findScopedClass(scope: Scope | undefined, path: string[]): ClassSymbol | undefined {
+    return this.findScopedClassBinding(scope, path)?.cls;
+  }
+
+  protected findScopedClassBinding(scope: Scope | undefined, path: string[]): ClassBinding | undefined {
     const [first, ...nested] = path;
-    if (nested.length === 0) return this.findClass(scope, first);
-    let inaccessible: ClassSymbol | undefined;
+    if (nested.length === 0) return this.findClassBinding(scope, first);
+    let inaccessible: ClassBinding | undefined;
     for (const match of this.scopedClassMatches(scope, first, nested)) {
-      if (!this.inaccessibleNestedClass(scope, match)) return match;
+      if (!this.inaccessibleNestedClass(scope, match.cls)) return match;
       inaccessible ??= match;
     }
-    const qualified = this.findQualifiedClass(path);
-    return qualified && !this.inaccessibleNestedClass(scope, qualified) ? qualified : (inaccessible ?? qualified);
+    const qualified = this.findQualifiedClassifier(path, true, 'annotation');
+    return qualified && !this.inaccessibleNestedClass(scope, qualified.cls) ? qualified : (inaccessible ?? qualified);
   }
 
-  private *scopedClassMatches(scope: Scope | undefined, first: string, nested: string[]): Iterable<ClassSymbol> {
-    for (let current = scope; current; current = current.parent) {
-      const match = this.classUnder(this.findClassBinding(current, first, true)?.cls, nested);
-      if (match) yield match;
+  private *scopedClassMatches(scope: Scope | undefined, first: string, nested: string[]): Iterable<ClassBinding> {
+    for (let current: Scope | undefined = scope; ; current = current.parent) {
+      const root = this.findClassBinding(current, first, true);
+      const match = root && this.classBindingUnder(root, nested, new Set(), scope);
+      if (match && this.canName(match.cls)) yield match;
+      if (!current) break;
     }
-    const visible = this.classUnder(this.findClassBinding(undefined, first, true)?.cls, nested);
-    if (visible) yield visible;
     for (const packageName of this.visiblePackageLevels().flat()) {
-      const root = this.packages.get(packageName)?.classes.get(first);
-      const match = this.classUnder(root && this.canName(root) ? root : undefined, nested);
-      if (match) yield match;
+      const cls = this.packages.get(packageName)?.classes.get(first);
+      if (!cls || !this.canName(cls)) continue;
+      const match = this.classBindingUnder({ cls, contract: this.commonContractOf(cls) }, nested, new Set(), scope);
+      if (match && this.canName(match.cls)) yield match;
     }
-  }
-
-  private classUnder(root: ClassSymbol | undefined, path: string[]): ClassSymbol | undefined {
-    let current = root;
-    for (const name of path) {
-      current = current?.nested.get(name);
-      if (!current || !this.canName(current)) return undefined;
-    }
-    return current;
   }
 
   /** The class a fully qualified name such as `kotlin.collections.List` stands for. */
@@ -1011,10 +1008,13 @@ export abstract class CompilerCore {
   protected findQualifiedClassifier(
     path: string[],
     allowsAliases = false,
-    lookup: 'classifier' | 'qualifier' | 'wildcard' = 'classifier',
+    lookup: 'classifier' | 'qualifier' | 'wildcard' | 'annotation' = 'classifier',
     visited?: Set<TypeAliasSymbol>
   ): ImportClassBinding | undefined {
-    const terminalAliases = allowsAliases && lookup === 'wildcard' ? (visited ?? new Set<TypeAliasSymbol>()) : visited;
+    const terminalAliases =
+      allowsAliases && (lookup === 'wildcard' || lookup === 'annotation')
+        ? (visited ?? new Set<TypeAliasSymbol>())
+        : visited;
     // A split of 0 looks the path up in the default package, as `Config.Companion` names a class there.
     for (let split = path.length - 1; split >= 0; split--) {
       const scope = this.packages.get(path.slice(0, split).join('.'));
@@ -1035,6 +1035,7 @@ export abstract class CompilerCore {
       if (!target) continue;
       const view = contract ?? (this.file.sourceSet === 'common' ? target.contract : undefined);
       if (!contract && lookup === 'wildcard') return { cls: target.cls, contract: view, throughOrdinaryAlias: true };
+      if (lookup === 'annotation' && split === path.length - 1) return { cls: target.cls, contract: view, alias };
       if (!view && !visited) continue;
       return this.classBindingUnder({ cls: target.cls, contract: view }, path.slice(split + 1), terminalAliases);
     }
@@ -1057,7 +1058,7 @@ export abstract class CompilerCore {
         const target = this.aliasImportBinding(alias, terminalAliases);
         const projected = contract?.nested.get(name) ?? this.commonContractOf(alias);
         const view = projected ?? (this.file.sourceSet === 'common' ? target?.contract : undefined);
-        return target && { cls: target.cls, contract: view, throughOrdinaryAlias: !projected };
+        return target && { cls: target.cls, contract: view, alias, throughOrdinaryAlias: !projected };
       }
       if (!nested || !this.isDeclarationInFileScope(nested)) return undefined;
       cls = nested;

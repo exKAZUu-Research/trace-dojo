@@ -204,12 +204,10 @@ export abstract class AnnotationCompiler extends BodyCompiler {
 
   private annotationClass(scope: Scope, annotation: Annotation): ClassBinding {
     const { path, name, row } = annotation;
-    const [first, ...nested] = path;
-    const root = this.findClassBinding(scope, first, nested.length > 0);
-    const binding = (root && this.classBindingUnder(root, nested)) ?? this.findQualifiedClassifier(path, true);
-    const cls = this.resolvedAnnotationClass(scope, annotation) ?? binding?.cls;
-    if (cls) {
-      const contract = (binding?.cls === cls ? binding.contract : undefined) ?? this.commonContractOf(cls);
+    const binding = this.findScopedClassBinding(scope, path);
+    if (binding) {
+      const { cls, contract, alias } = binding;
+      if (alias) this.checkTypeAliasUse(alias, row);
       this.checkNestedAccessible(scope, cls, row, contract, true);
       if (!cls.isAnnotation) this.error(row, `${path.join('.')} はアノテーションクラスではありません。`);
       return { cls, contract };
