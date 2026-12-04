@@ -138,6 +138,7 @@ export abstract class ExpressionConverter {
           kind: 'reference',
           row,
           receiver: typeNode ? { kind: 'type', type: this.convertUserType(typeNode, false) } : undefined,
+          isClassLiteral: !nameNode || nameNode.text === 'class',
           name: nameNode ? identifierName(nameNode) : 'class',
         };
       }
@@ -384,6 +385,7 @@ export abstract class ExpressionConverter {
         kind: 'reference',
         row: rowOf(node),
         receiver: { kind: 'expression', expression: this.convertExpression(receiverNode) },
+        isClassLiteral: !nameNode || nameNode.text === 'class',
         name: nameNode ? identifierName(nameNode) : 'class',
       };
     }

@@ -398,7 +398,7 @@ type ExpressionKind =
        * `A.B` does, or a value as `p` does; `undefined` for `::f`.
        */
       receiver: { kind: 'type'; type: NamedTypeRef } | { kind: 'expression'; expression: Expression } | undefined;
-      /** The referenced member, or `class` for `X::class`. */
+      isClassLiteral: boolean;
       name: string;
     }
   /** `[a, b]`, which only an annotation's argument may be. */

@@ -283,7 +283,7 @@ function isAnnotationConstructor({ symbol }: Candidate): boolean {
  * reference, whose overloads that type selects, does too.
  */
 function isPostponedArgument(expression: Expression): boolean {
-  return isLambdaArgument(expression) || (expression.kind === 'reference' && expression.name !== 'class');
+  return isLambdaArgument(expression) || (expression.kind === 'reference' && !expression.isClassLiteral);
 }
 
 function projectedLambdaInput(type: KType): KType {

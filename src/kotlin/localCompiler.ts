@@ -82,7 +82,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     expression: Extract<Expression, { kind: 'reference' }>,
     expected: KType | undefined
   ): Compiled {
-    if (expression.name === 'class') return this.compileClassReference(scope, context, expression);
+    if (expression.isClassLiteral) return this.compileClassReference(scope, context, expression);
     const referenceScope = new Scope(scope, context);
     const target = this.referenceTarget(referenceScope, context, expression, expected);
     return this.compileReferenceTarget(referenceScope, context, target, expression, expected);

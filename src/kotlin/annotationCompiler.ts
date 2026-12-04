@@ -370,7 +370,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       return value.args.flatMap(({ value: argument }) => this.optInMarkersInValue(scope, argument));
     if (value.kind === 'collectionLiteral')
       return value.elements.flatMap((element) => this.optInMarkersInValue(scope, element));
-    const receiver = value.kind === 'reference' && value.name === 'class' ? value.receiver : undefined;
+    const receiver = value.kind === 'reference' && value.isClassLiteral ? value.receiver : undefined;
     const path = receiver?.kind === 'expression' ? qualifiedPath(receiver.expression) : undefined;
     const marker = path && this.findScopedClass(scope, path);
     return marker ? [marker] : [];
@@ -398,7 +398,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     ) {
       return;
     }
-    const marker = value.kind === 'reference' && value.name === 'class' && this.libraryMarkerClass(scope, value);
+    const marker = value.kind === 'reference' && value.isClassLiteral && this.libraryMarkerClass(scope, value);
     if (marker) {
       const kClass = this.findQualifiedClass(['kotlin', 'reflect', 'KClass']);
       if (kClass) {

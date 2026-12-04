@@ -1321,7 +1321,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     if (
       qualifier &&
       (qualifier.kind !== 'class' ||
-        reference.name === 'class' ||
+        reference.isClassLiteral ||
         !this.referenceObjectQualifier(this.starredClassType(qualifier.cls, qualifier.contract), reference.name))
     )
       return reference;
