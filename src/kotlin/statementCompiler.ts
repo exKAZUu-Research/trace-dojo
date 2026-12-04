@@ -278,8 +278,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
     statement: PropertyDecl | DestructuringDecl,
     compile: () => T
   ): T {
-    if (statement.kind === 'property' && statement.isSynthetic) return compile();
     const { annotations } = statement.modifiers;
+    if (annotations.length === 0) return compile();
     return this.withOptIns(this.optInsOf(scope, annotations), compile);
   }
 
@@ -1561,11 +1561,14 @@ export abstract class StatementCompiler extends OperatorCompiler {
     expression: Extract<Expression, { kind: 'when' }>
   ): Compiled {
     const declaration = expression.subjectVariable;
-    if (declaration?.annotations?.length)
-      this.checkAnnotationAfterHeaders(scope, declaration.annotations, annotationSite(['LOCAL_VARIABLE']));
-    const declared = declaration?.type ? this.resolveType(scope, declaration.type) : undefined;
-    const initializer = this.compileExpression(scope, context, expression.subject as Expression, declared);
-    if (!declaration) return initializer;
+    const subject = expression.subject as Expression;
+    if (!declaration) return this.compileExpression(scope, context, subject);
+    const annotations = declaration.annotations ?? [];
+    const { declared, initializer } = this.withOptIns(this.optInsOf(scope, annotations), () => {
+      this.checkAnnotationAfterHeaders(scope, annotations, annotationSite(['LOCAL_VARIABLE']));
+      const declared = declaration.type && this.resolveType(scope, declaration.type);
+      return { declared, initializer: this.compileExpression(scope, context, subject, declared) };
+    });
     const type = declared ?? this.inferredVariableType(initializer);
     const value = this.expectType(initializer, type, declaration.row);
     const variable = this.newVariable(scope, context, declaration.name, type, false, declaration.row);

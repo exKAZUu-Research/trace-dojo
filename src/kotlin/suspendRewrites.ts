@@ -1,4 +1,4 @@
-import type { Block, Expression, ForStatement, Statement, WhileStatement } from './ast';
+import type { Block, Expression, ForStatement, PropertyDecl, Statement, WhileStatement } from './ast';
 
 /*
  * The rewrites that let suspend code run as a coroutine's steps: Kotlin constructs whose parts may suspend, written as
@@ -18,7 +18,7 @@ export function isHiddenSubject(name: string): boolean {
   return name.startsWith(`\0${SUBJECT}`);
 }
 
-export function propertyStatement(row: number, name: string, initializer: Expression): Statement {
+export function propertyStatement(row: number, name: string, initializer: Expression): PropertyDecl {
   return {
     kind: 'property',
     isSynthetic: true,
@@ -146,8 +146,12 @@ function subjectStatement(
   subject: Expression
 ): Statement {
   const statement = propertyStatement(expression.row, name, subject);
-  const declared = expression.subjectVariable?.type;
-  return declared ? ({ ...statement, type: declared } as Statement) : statement;
+  const declaration = expression.subjectVariable;
+  if (declaration) {
+    statement.type = declaration.type;
+    statement.modifiers.annotations = declaration.annotations ?? [];
+  }
+  return statement;
 }
 
 const nameOf = (row: number, name: string): Expression => ({ kind: 'name', row, name });
