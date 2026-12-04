@@ -661,7 +661,11 @@ export abstract class StatementBinder extends PatternBinder {
         const duplicate = [...scope.chain()].some((outer) => outer.owner === scope.owner && outer.labels.has(label));
         if (duplicate && scope.labels.has(label)) this.error(labeled, 'CS0140', `ラベル '${label}' が重複しています`);
         else if (duplicate)
-          this.error(labeled, 'CS0158', `ラベル '${label}' は、同じ名前を持つ外側のラベルをシャドウします`);
+          this.error(
+            labeled,
+            'CS0158',
+            `スコープ内に、ラベル '${label}' と同じ名前のラベルが存在しますが、無視されます`
+          );
         else scope.labels.set(label, new LabelSymbol(label, labeled.row));
       }
     }
@@ -1380,7 +1384,7 @@ export abstract class StatementBinder extends PatternBinder {
       pending.gotos.push({ statement: bound, value: undefined, row, text: 'default:' });
       return bound;
     }
-    const value = this.bindAs(target.value, pending.governingType, context);
+    const value = this.gotoCaseValue(target.value, pending.governingType, context);
     if (value.kind !== 'constant') {
       if (value.type.kind !== 'error') this.error(target.value, 'CS0150', '定数値が必要です');
       return { kind: 'empty', row, step: 'none' };
@@ -1394,16 +1398,19 @@ export abstract class StatementBinder extends PatternBinder {
     return bound;
   }
 
-  private bindLock(statement: Extract<Statement, { kind: 'lock' }>, context: BindContext): BoundStatement {
-    context.fn.lockDepth++;
-    try {
-      return this.bindLockStatement(statement, context);
-    } finally {
-      context.fn.lockDepth--;
-    }
+  /**
+   * The value of `goto case`, converted to the switch's governing type, or, where that type has no constants (as
+   * `object` in a pattern switch), in its own type, which the case labels' constants match by value.
+   */
+  private gotoCaseValue(value: Expression, governingType: Type, context: BindContext): BoundExpression {
+    const underlying = nullableUnderlying(governingType) ?? governingType;
+    const special = specialOf(underlying);
+    if ((special && LITERAL_TYPES.has(special)) || (underlying.kind === 'named' && underlying.symbol.kind === 'enum'))
+      return this.bindAs(value, governingType, context);
+    return this.bindTypedValue(value, context);
   }
 
-  private bindLockStatement(statement: Extract<Statement, { kind: 'lock' }>, context: BindContext): BoundStatement {
+  private bindLock(statement: Extract<Statement, { kind: 'lock' }>, context: BindContext): BoundStatement {
     const value = this.bindTypedValue(statement.value, context);
     if (value.type.kind === 'named' && value.type.symbol.fullName === 'System.Threading.Lock')
       return this.bindLockScope(statement, value, value.type, context);
@@ -1413,7 +1420,7 @@ export abstract class StatementBinder extends PatternBinder {
         'CS0185',
         `'${displayType(value.type)}' は lock ステートメントによって要求された参照型ではありません`
       );
-    const body = this.bindEmbedded(statement.body, context);
+    const body = this.bindLockBody(statement.body, context);
     return { kind: 'lock', value, body, row: statement.row, step: 'none' };
   }
 
@@ -1447,7 +1454,7 @@ export abstract class StatementBinder extends PatternBinder {
       type: enterScope.returnType,
       row: statement.row,
     };
-    const body = this.bindEmbedded(statement.body, { scope, fn: context.fn });
+    const body = this.bindLockBody(statement.body, { scope, fn: context.fn });
     const declaration: BoundStatement = {
       kind: 'localDeclaration',
       local,
@@ -1463,6 +1470,15 @@ export abstract class StatementBinder extends PatternBinder {
       row: statement.row,
       step: 'none',
     };
+  }
+  /** Binds a lock's body, the locked region, in which an `await` is CS1996. */
+  private bindLockBody(body: Statement, context: BindContext): BoundStatement {
+    context.fn.lockDepth++;
+    try {
+      return this.bindEmbedded(body, context);
+    } finally {
+      context.fn.lockDepth--;
+    }
   }
 
   private bindExpressionStatement(
