@@ -46,6 +46,7 @@ const UNAVAILABLE_FUNCTION_PACKAGES: Readonly<Record<string, string>> = {
 export function unavailableFunction(path: string): string | undefined {
   const split = path.lastIndexOf('.');
   const name = path.slice(split + 1);
+  if (path.startsWith('kotlinx.coroutines.')) return `${describeUnavailableImport(path)}（${name}）`;
   const owner = Object.hasOwn(UNAVAILABLE_FUNCTION_PACKAGES, name) ? UNAVAILABLE_FUNCTION_PACKAGES[name] : undefined;
   if (split !== -1 && path.slice(0, split) !== owner) return undefined;
   return owner && `${describeUnavailableImport(`${owner}.${name}`)}（${name}）`;

@@ -1305,7 +1305,7 @@ export abstract class CallCompiler extends CompilerCore {
       if (!this.acceptsCallArgument(compiled, param.isVararg ? this.varargElementType(paramType) : paramType))
         return false;
     }
-    return this.inferenceCanApply(attempt);
+    return this.inferenceCanApply(attempt, receiver);
   }
 
   private acceptsCallArgument(compiled: Compiled, target: KType): boolean {
@@ -1320,7 +1320,7 @@ export abstract class CallCompiler extends CompilerCore {
     return this.acceptsArgument(compiled, signature) ? sam : undefined;
   }
 
-  private inferenceCanApply({ candidate, variables, substitution }: Attempt): boolean {
+  private inferenceCanApply({ candidate, variables, substitution }: Attempt, receiver?: Compiled): boolean {
     if (variables.length === 0)
       return (
         this.inferredTypeParameters(candidate).every((param) =>
@@ -1338,6 +1338,11 @@ export abstract class CallCompiler extends CompilerCore {
       fixVariable(copy);
       if (!fitsInferenceBounds(copy)) return false;
       if (copy.fixed) inferred.set(copy.param, copy.fixed);
+    }
+    const extension = candidate.symbol.extensionReceiver;
+    if (receiver && extension) {
+      const target = substitute(extension, inferred);
+      if (!hasOpenVariables(target) && !isSubtype(receiver.type, target)) return false;
     }
     return (
       variables.every(({ param }) => this.fitsClosedBounds(param, inferred.get(param) as KType, inferred)) &&
