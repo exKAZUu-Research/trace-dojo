@@ -1,6 +1,6 @@
 import type { BuildOptions, LineMap } from './preprocessor';
 
-/** The syntax tree of a C# program, converted from tree-sitter's tree with stage C and D syntax already rejected. */
+/** The syntax tree of a C# program, converted from tree-sitter's tree. */
 
 /** Where a node starts, by 0-based row and column, which diagnostics and steps refer to. */
 export interface Position {

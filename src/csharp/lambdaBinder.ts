@@ -49,7 +49,6 @@ export abstract class LambdaBinder extends MemberBinder {
    */
   protected trialLambdaDepth = 0;
 
-  /** The expression of the expression statement, or of a void lambda's body, being bound, whose value nothing uses. */
   /** The expression being bound whose value nothing uses, as a postfix instance `++` needs; see bindUnusedValue. */
   protected unusedValue: Expression | undefined;
 

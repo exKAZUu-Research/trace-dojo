@@ -7,7 +7,6 @@ import { type LocalSymbol, type MethodSymbol, type NamedType, type Type } from '
  * and captures that scopes gain, which the binding's result does not keep.
  */
 let undoLog: (() => void)[] | undefined;
-// The bound syntax that binders cache (a conditional's parts, a lambda's bindings) goes too, since its locals do.
 
 /** Runs a binding whose declarations are dropped afterwards, as a probe of an expression's type must leave none. */
 export function speculatively<T>(run: () => T): T {

@@ -2958,10 +2958,6 @@ export function accessibilityOf(modifiers: Modifiers, fallback: Accessibility): 
   return fallback;
 }
 
-/**
- * Whether two properties have the same name and parameter types, each under its substitution, as an indexer overrides
- * or implements the one of the same parameter types among the overloads.
- */
 /** A property's name after its owner's, as `I.P` or `I.this[int]`, which Roslyn's diagnostics show. */
 function propertyNameIn(owner: string, property: PropertySymbol, substitution: Substitution): string {
   if (!property.isIndexer) return `${owner}.${property.name}`;
@@ -2969,6 +2965,10 @@ function propertyNameIn(owner: string, property: PropertySymbol, substitution: S
   return `${owner}.this[${parameters.join(', ')}]`;
 }
 
+/**
+ * Whether two properties have the same name and parameter types, each under its substitution, as an indexer overrides
+ * or implements the one of the same parameter types among the overloads.
+ */
 function isSameProperty(
   property: PropertySymbol,
   substitution: Substitution,

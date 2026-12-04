@@ -44,8 +44,8 @@ export function anyStatement(statement: Statement, test: (statement: Statement) 
   }
 }
 
-/** Whether an expression's syntax may stand as a statement: a call, `new`, an increment, or an assignment. */
+/** Whether an expression's syntax may stand as a statement: a call, `new`, an increment, an assignment, or `await`. */
 export function isStatementSyntax(node: Expression): boolean {
   if (node.kind === 'conditionalAccess') return isStatementSyntax(node.access);
-  return ['invocation', 'new', 'implicitNew', 'increment', 'assign', 'throw', 'await'].includes(node.kind);
+  return ['invocation', 'new', 'implicitNew', 'increment', 'assign', 'await'].includes(node.kind);
 }
