@@ -16,6 +16,7 @@ import {
   displayType,
   displayTypeSymbol,
   ERROR_TYPE,
+  isDynamicType,
   isReferenceType,
   isRefLikeType,
   type MethodSymbol,
@@ -748,7 +749,7 @@ export abstract class CallBinder extends OperatorBinder {
       const fits =
         bounds.exact.every((type) => sameType(type, first)) &&
         bounds.lower.every((lower) => this.conversions.implicit(lower, first) !== undefined) &&
-        bounds.upper.every((upper) => this.conversions.implicit(first, upper) !== undefined);
+        bounds.upper.every((upper) => this.typeConverts(first, upper));
       return fits ? first : undefined;
     }
     const candidates = [...bounds.lower, ...bounds.upper].filter(
@@ -756,14 +757,23 @@ export abstract class CallBinder extends OperatorBinder {
     );
     const viable = candidates.filter(
       (candidate) =>
-        bounds.lower.every((lower) => this.conversions.implicit(lower, candidate) !== undefined) &&
-        bounds.upper.every((upper) => this.conversions.implicit(candidate, upper) !== undefined)
+        bounds.lower.every((lower) => this.typeConverts(lower, candidate)) &&
+        bounds.upper.every((upper) => this.typeConverts(candidate, upper))
     );
     if (viable.length === 1) return viable[0];
     const best = viable.filter((candidate) =>
-      viable.every((other) => other === candidate || this.conversions.implicit(other, candidate) !== undefined)
+      viable.every((other) => other === candidate || this.typeConverts(other, candidate))
     );
     return best.length === 1 ? best[0] : undefined;
+  }
+
+  /**
+   * Whether a type converts implicitly to another as fixing counts it: a conversion between types, which the implicit
+   * dynamic conversion is not, being one from an expression (C# spec §10.2.10), so `{dynamic, int}` fixes to dynamic.
+   */
+  private typeConverts(from: Type, to: Type): boolean {
+    if (isDynamicType(from) && specialOf(to) !== 'object' && !isDynamicType(to)) return false;
+    return this.conversions.implicit(from, to) !== undefined;
   }
 
   private bestOf(applicable: Applicable[], args: ArgumentInfo[]): Applicable | undefined {
