@@ -48,7 +48,7 @@ export interface Modifiers {
   annotations: Annotation[];
 }
 
-export type TypeRef = NamedTypeRef | FunctionTypeRef;
+export type TypeRef = (NamedTypeRef | FunctionTypeRef) & { isExtensionReceiver?: boolean };
 
 export interface NamedTypeRef {
   kind: 'named';

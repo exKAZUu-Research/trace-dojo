@@ -23,6 +23,7 @@ import type {
   SuperSpec,
   TypeAliasDecl,
   TypeParameterDecl,
+  TypeRef,
 } from './ast';
 import { ExpressionConverter } from './convertExpression';
 import {
@@ -233,11 +234,15 @@ export class Converter extends ExpressionConverter {
         firstOfType(node, 'type_parameters'),
         firstOfType(node, 'type_constraints')
       ),
-      receiver: receiverNode ? this.convertType(receiverNode) : undefined,
+      receiver: this.convertExtensionReceiver(receiverNode),
       params: this.convertParameters(parametersNode),
       returnType: returnNode ? this.convertType(returnNode) : undefined,
       body: bodyNode ? this.convertFunctionBody(bodyNode) : undefined,
     };
+  }
+
+  private convertExtensionReceiver(node: Node | undefined): TypeRef | undefined {
+    return node && { ...this.convertType(node), isExtensionReceiver: true };
   }
 
   private convertFunctionBody(node: Node): FunctionBody {
@@ -288,7 +293,7 @@ export class Converter extends ExpressionConverter {
       isVar,
       name: declared.name,
       type: declared.type,
-      receiver: receiverNode ? this.convertType(receiverNode) : undefined,
+      receiver: this.convertExtensionReceiver(receiverNode),
       typeParameters: this.convertTypeParameters(
         firstOfType(node, 'type_parameters'),
         firstOfType(node, 'type_constraints')
@@ -396,7 +401,7 @@ export class Converter extends ExpressionConverter {
       name: '',
       modifiers: { keywords: NO_MODIFIERS, annotations: [] },
       typeParameters: this.convertTypeParameters(undefined, firstOfType(node, 'type_constraints')),
-      receiver: receiverNode ? this.convertType(receiverNode) : undefined,
+      receiver: this.convertExtensionReceiver(receiverNode),
       params: this.convertParameters(parametersNode),
       returnType: returnNode ? this.convertType(returnNode) : undefined,
       body: bodyNode ? this.withLocal(true, () => this.convertFunctionBody(bodyNode)) : undefined,

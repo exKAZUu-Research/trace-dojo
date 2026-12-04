@@ -554,7 +554,12 @@ export abstract class CompilerCore {
   /** @param allowsBareClass Whether a generic class may be written without arguments, as `is List` may. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   resolveType(scope: Scope, ref: TypeRef, allowsBareClass = false): KType {
-    if (ref.annotations?.length) this.checkAnnotationAfterHeaders(scope, ref.annotations, annotationSite(['TYPE']));
+    if (ref.annotations?.length)
+      this.checkAnnotationAfterHeaders(
+        scope,
+        ref.annotations,
+        annotationSite(['TYPE'], ref.isExtensionReceiver ? ['receiver'] : [])
+      );
     if (ref.kind === 'function') {
       return {
         kind: 'function',

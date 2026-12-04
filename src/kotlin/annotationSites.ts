@@ -14,7 +14,7 @@ export interface AnnotationSite {
 
 export function functionAnnotationSite(decl: FunctionDecl, interfaceMember = false): AnnotationSite {
   return {
-    ...annotationSite(['FUNCTION'], decl.receiver ? ['receiver'] : []),
+    ...annotationSite(['FUNCTION']),
     synchronizedRestriction: synchronizedRestriction(decl.modifiers, interfaceMember),
   };
 }
@@ -40,7 +40,6 @@ export function propertyAnnotationSite(decl: PropertyDecl, hasBackingField: bool
     ...(hasBackingField ? ['field'] : []),
     ...(decl.isVar ? ['set', 'setparam'] : []),
     ...(decl.delegate ? ['delegate'] : []),
-    ...(decl.receiver ? ['receiver'] : []),
   ]);
   if (!hasBackingField) site.unavailableUseSites = new Set(['field']);
   site.mutableProperty = decl.isVar;

@@ -506,15 +506,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           scope,
           declaration.modifiers,
           {
-            ...annotationSite(
-              ['PROPERTY'],
-              [
-                'property',
-                'get',
-                ...(declaration.isVar ? ['set', 'setparam'] : []),
-                ...(declaration.receiver ? ['receiver'] : []),
-              ]
-            ),
+            ...annotationSite(['PROPERTY'], ['property', 'get', ...(declaration.isVar ? ['set', 'setparam'] : [])]),
             synchronizedRestriction: synchronizedRestriction(declaration.modifiers, symbol.owner?.isInterface),
           },
           annotationKeys
