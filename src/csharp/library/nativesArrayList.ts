@@ -1,4 +1,3 @@
-import { CompileError } from '../../interpreter/diagnostics';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { runtimeTypeName, valuesEqual } from '../objects';
 import type { MethodSymbol, Type } from '../types';
@@ -35,6 +34,7 @@ import {
   newArrayOf,
   stateOf,
   storeInArray,
+  unsupportedCall,
 } from './support';
 
 // ---- ArrayList ----
@@ -67,17 +67,16 @@ function wrapperOf(receiver: Value): 'ReadOnlyArrayList' | 'FixedSizeArrayList' 
 }
 
 /** Rejects a change to the elements of a read-only list, or with `resizes` to the count of a fixed-size one. */
-function checkWritable(receiver: Value, resizes: boolean): void {
-  if (rangeOrigins.has(stateOf<ListState>(receiver)))
-    throw new CompileError([{ row: 0, message: 'ArrayList.GetRange の範囲の変更は、この採点環境では使えません。' }]);
+function checkWritable(call: NativeCall, receiver: Value, resizes: boolean): void {
+  if (rangeOrigins.has(stateOf<ListState>(receiver))) unsupportedCall(call, 'ArrayList.GetRange の範囲の変更');
   const wrapper = wrapperOf(receiver);
   if (wrapper === 'ReadOnlyArrayList') fail('System.NotSupportedException', READ_ONLY_MESSAGE);
   if (wrapper === 'FixedSizeArrayList' && resizes) fail('System.NotSupportedException', FIXED_SIZE_MESSAGE);
 }
 
 /** A list that can change, whose version changes with it so that an enumeration in progress fails. */
-function writableList(receiver: Value, resizes: boolean): ListState {
-  checkWritable(receiver, resizes);
+function writableList(call: NativeCall, receiver: Value, resizes: boolean): ListState {
+  checkWritable(call, receiver, resizes);
   const list = arrayListOf(receiver);
   list.version++;
   return list;
@@ -126,16 +125,16 @@ function checkInsertIndex(call: NativeCall, index: number, size: number): void {
 }
 
 function sortList(call: NativeCall, receiver: Value, index: number, count: number, comparer: Value): void {
-  checkWritable(receiver, false);
+  checkWritable(call, receiver, false);
   checkRange(call, index, count, arrayListOf(receiver).items.length);
-  const list = writableList(receiver, false);
+  const list = writableList(call, receiver, false);
   const compare = guardedComparison(call, objectComparison(call, comparer));
   sortChecked(call, comparerNameOf(call, comparer), () => introSort(list.items, index, count, compare));
 }
 
 function insertElements(call: NativeCall, receiver: Value, index: number, collection: Value): void {
   if (collection === undefined) failNull('c');
-  checkWritable(receiver, true);
+  checkWritable(call, receiver, true);
   const list = arrayListOf(receiver);
   checkInsertIndex(call, index, list.items.length);
   const added = collectionElements(call, collection, 'c');
@@ -170,7 +169,7 @@ const arrayListNatives: Record<string, NativeMethod> = {
   },
   [`${ARRAY_LIST}.get_Capacity`]: (_call, receiver) => arrayListOf(receiver).capacity,
   [`${ARRAY_LIST}.set_Capacity`]: (call, receiver, [capacity]) => {
-    checkWritable(receiver, true);
+    checkWritable(call, receiver, true);
     const list = arrayListOf(receiver);
     if ((capacity as number) < list.items.length)
       failOutOfRange(call, 'value', 'capacity was less than the current size.');
@@ -186,7 +185,7 @@ const arrayListNatives: Record<string, NativeMethod> = {
     return list.items[index as number];
   },
   [`${ARRAY_LIST}.set_Item`]: (call, receiver, [index, value]) => {
-    checkWritable(receiver, false);
+    checkWritable(call, receiver, false);
     const list = arrayListOf(receiver);
     checkItemIndex(call, index as number, list.items.length);
     call.frame.runtime.chargeStore(list.items[index as number], value as Value);
@@ -205,7 +204,7 @@ const arrayListNatives: Record<string, NativeMethod> = {
     );
   },
   [`${ARRAY_LIST}.Add`]: (call, receiver, [value]) => {
-    checkWritable(receiver, true);
+    checkWritable(call, receiver, true);
     const list = arrayListOf(receiver);
     call.frame.runtime.retainSlots(1, [value as Value]);
     list.ensureCapacity(list.items.length + 1);
@@ -240,8 +239,8 @@ const arrayListNatives: Record<string, NativeMethod> = {
     );
     return found >= 0 ? found + (index as number) : ~(~found + (index as number));
   },
-  [`${ARRAY_LIST}.Clear`]: (_call, receiver) => {
-    writableList(receiver, true).items = [];
+  [`${ARRAY_LIST}.Clear`]: (call, receiver) => {
+    writableList(call, receiver, true).items = [];
     return;
   },
   [`${ARRAY_LIST}.Clone`]: (call, receiver) => {
@@ -294,7 +293,7 @@ const arrayListNatives: Record<string, NativeMethod> = {
     return indexOfValue(call, items, value as Value, start as number, false, (start as number) + (count as number));
   },
   [`${ARRAY_LIST}.Insert`]: (call, receiver, [index, value]) => {
-    checkWritable(receiver, true);
+    checkWritable(call, receiver, true);
     const list = arrayListOf(receiver);
     checkInsertIndex(call, index as number, list.items.length);
     call.frame.runtime.retainSlots(1, [value as Value]);
@@ -324,35 +323,35 @@ const arrayListNatives: Record<string, NativeMethod> = {
   [`${ARRAY_LIST}.LastIndexOf(object?, int, int)`]: (call, receiver, [value, start, count]) =>
     lastIndexOf(call, arrayListOf(receiver).items, value as Value, start as number, count as number),
   [`${ARRAY_LIST}.Remove`]: (call, receiver, [value]) => {
-    checkWritable(receiver, true);
+    checkWritable(call, receiver, true);
     const index = indexOfValue(call, arrayListOf(receiver).items, value as Value);
-    if (index >= 0) writableList(receiver, true).items.splice(index, 1);
+    if (index >= 0) writableList(call, receiver, true).items.splice(index, 1);
     return;
   },
   [`${ARRAY_LIST}.RemoveAt`]: (call, receiver, [index]) => {
-    checkWritable(receiver, true);
+    checkWritable(call, receiver, true);
     checkItemIndex(call, index as number, arrayListOf(receiver).items.length);
-    writableList(receiver, true).items.splice(index as number, 1);
+    writableList(call, receiver, true).items.splice(index as number, 1);
     return;
   },
   [`${ARRAY_LIST}.RemoveRange`]: (call, receiver, [index, count]) => {
-    checkWritable(receiver, true);
+    checkWritable(call, receiver, true);
     checkRange(call, index as number, count as number, arrayListOf(receiver).items.length);
-    writableList(receiver, true).items.splice(index as number, count as number);
+    writableList(call, receiver, true).items.splice(index as number, count as number);
     return;
   },
-  [`${ARRAY_LIST}.Reverse()`]: (_call, receiver) => {
-    writableList(receiver, false).items.reverse();
+  [`${ARRAY_LIST}.Reverse()`]: (call, receiver) => {
+    writableList(call, receiver, false).items.reverse();
     return;
   },
   [`${ARRAY_LIST}.Reverse(int, int)`]: (call, receiver, [index, count]) => {
-    checkWritable(receiver, false);
+    checkWritable(call, receiver, false);
     checkRange(call, index as number, count as number, arrayListOf(receiver).items.length);
-    reverseRange(writableList(receiver, false).items, index as number, count as number);
+    reverseRange(writableList(call, receiver, false).items, index as number, count as number);
     return;
   },
   [`${ARRAY_LIST}.SetRange`]: (call, receiver, [index, collection]) => {
-    checkWritable(receiver, false);
+    checkWritable(call, receiver, false);
     const items = collectionElements(call, collection as Value, 'c');
     const list = arrayListOf(receiver);
     if ((index as number) < 0 || (index as number) > list.items.length - items.length)
@@ -395,8 +394,8 @@ const arrayListNatives: Record<string, NativeMethod> = {
     storeInArray(call, array, 0, items);
     return array;
   },
-  [`${ARRAY_LIST}.TrimToSize`]: (_call, receiver) => {
-    checkWritable(receiver, true);
+  [`${ARRAY_LIST}.TrimToSize`]: (call, receiver) => {
+    checkWritable(call, receiver, true);
     const list = arrayListOf(receiver);
     list.capacity = list.items.length;
     return;
