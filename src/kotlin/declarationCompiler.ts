@@ -1134,11 +1134,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       packageScope.addFunction(symbol);
     } else if (declaration.kind === 'property') {
       const { symbol } = this.declareProperty(declaration, fileScope, undefined, context);
-      const isDuplicate =
-        !symbol.extensionReceiver &&
-        packageScope.properties
-          .get(symbol.name)
-          ?.some((other) => !other.extensionReceiver && this.conflictsAcrossFiles(symbol, other)) === true;
+      const isDuplicate = packageScope.properties
+        .get(symbol.name)
+        ?.some(
+          (other) =>
+            this.conflictsAcrossFiles(symbol, other) && matchingReceiverSubstitution(other, symbol) !== undefined
+        );
       if (checks && isDuplicate) this.error(declaration.row, `プロパティ ${declaration.name} が2回宣言されています。`);
       packageScope.addProperty(symbol);
     } else if (declaration.kind === 'destructuring') {
@@ -1650,31 +1651,16 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   /** Rejects two functions with the same parameter types, which Kotlin reports as a conflicting overload. */
   protected checkDuplicateFunction(existing: FunctionSymbol[], symbol: FunctionSymbol, row: number): void {
     for (const other of existing) {
-      if (
-        other === symbol ||
-        other.params.length !== symbol.params.length ||
-        other.typeParameters.length !== symbol.typeParameters.length
-      )
-        continue;
-      const substitution = new Map<TypeParameterSymbol, KType>(
-        other.typeParameters.map((parameter, index) => [
-          parameter,
-          { kind: 'param', param: symbol.typeParameters[index], nullable: false },
-        ])
-      );
-      if (!sameTypeParameterBounds(other.typeParameters, substitution, symbol.typeParameters)) continue;
-      const sameReceiver =
-        (other.extensionReceiver === undefined) === (symbol.extensionReceiver === undefined) &&
-        (!other.extensionReceiver ||
-          !symbol.extensionReceiver ||
-          isSameType(substitute(other.extensionReceiver, substitution), symbol.extensionReceiver));
+      if (other === symbol || other.params.length !== symbol.params.length) continue;
+      const substitution = matchingReceiverSubstitution(other, symbol);
+      if (!substitution) continue;
       const sameParameters = other.params.every((param, index) => {
         const parameter = symbol.params[index];
         return (
           param.isVararg === parameter.isVararg && isSameType(substitute(param.type, substitution), parameter.type)
         );
       });
-      if (sameReceiver && sameParameters) {
+      if (sameParameters) {
         this.error(row, `同じ引数の型の関数 ${symbol.name} が2回宣言されています。`);
       }
     }
@@ -2994,6 +2980,22 @@ function boundClassifier(bound: KType): ClassSymbol | TypeParameterSymbol | stri
     return functionInterfaceOf(bound)?.cls ?? `${bound.isSuspend ? 'SuspendFunction' : 'Function'}${arity}`;
   }
   return bound.kind;
+}
+
+function matchingReceiverSubstitution(first: MemberSymbol, second: MemberSymbol): Substitution | undefined {
+  if (first.typeParameters.length !== second.typeParameters.length) return undefined;
+  const substitution = new Map<TypeParameterSymbol, KType>(
+    first.typeParameters.map((parameter, index) => [
+      parameter,
+      { kind: 'param', param: second.typeParameters[index], nullable: false },
+    ])
+  );
+  if (!sameTypeParameterBounds(first.typeParameters, substitution, second.typeParameters)) return undefined;
+  const left = first.extensionReceiver;
+  const right = second.extensionReceiver;
+  return (left && right ? isSameType(substitute(left, substitution), right) : left === right)
+    ? substitution
+    : undefined;
 }
 
 function sameTypeParameterBounds(
