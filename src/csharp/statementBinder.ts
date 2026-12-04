@@ -1724,8 +1724,24 @@ export abstract class StatementBinder extends PatternBinder {
     return this.checkAssignable(bound, operand, context, 'ref');
   }
 
-  /** Reports a readonly field returned by writable reference (CS8160, CS8161), telling whether it did. */
+  /**
+   * Reports a readonly field returned by writable reference (CS8160, CS8161), and a ref conditional with one on a side
+   * besides as an expression that cannot be returned (CS8156), telling whether it did.
+   */
   private reportsReadonlyFieldReturn(bound: BoundExpression, operand: Position): boolean {
+    if (bound.kind === 'refConditional') {
+      const side = (target: BoundLValue): boolean =>
+        this.reportsReadonlyFieldReturn(target as BoundExpression, { row: target.row, column: operand.column });
+      const whenTrue = side(bound.whenTrue);
+      const whenFalse = side(bound.whenFalse);
+      if (!whenTrue && !whenFalse) return false;
+      this.refSafetyError(
+        operand,
+        'CS8156',
+        '参照渡しによって渡したり返したりすることができないため、このコンテキストで使用できない式があります'
+      );
+      return true;
+    }
     const field = bound.kind === 'field' || bound.kind === 'staticField' ? bound.field : undefined;
     if (!field?.isReadonly) return false;
     if (field.isStatic)
