@@ -1594,27 +1594,6 @@ fun <K, V> Map<K, V>.withDefault(defaultValue: (key: K) -> V): Map<K, V> =
 fun <K, V> MutableMap<K, V>.withDefault(defaultValue: (key: K) -> V): MutableMap<K, V> =
     if (this is MutableMapWithDefaultImpl<K, V>) map.withDefault(defaultValue) else MutableMapWithDefaultImpl(this, defaultValue)
 
-// The default methods of Java's Map, which Kotlin's MutableMap has on the JVM, with Java's rules for null values.
-fun <K, V> MutableMap<K, V>.putIfAbsent(key: K, value: V): V? {
-    val current = get(key)
-    return current ?: put(key, value)
-}
-
-// java.util.Map's replace and two-argument remove, which act only on a key the map holds.
-fun <K, V> MutableMap<K, V>.replace(key: K, value: V): V? = if (containsKey(key)) put(key, value) else null
-
-fun <K, V> MutableMap<K, V>.replace(key: K, oldValue: V, newValue: V): Boolean {
-    if (!containsKey(key) || get(key) != oldValue) return false
-    put(key, newValue)
-    return true
-}
-
-fun <K, V> MutableMap<K, V>.remove(key: K, value: V): Boolean {
-    if (!containsKey(key) || get(key) != value) return false
-    remove(key)
-    return true
-}
-
 fun <K, V> MutableMap<K, V>.merge(
     key: K,
     value: V & Any,

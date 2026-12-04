@@ -95,6 +95,24 @@ interface Map<K, out V> {
 interface MutableMap<K, V> : Map<K, V> {
     fun put(key: K, value: V): V?
     fun remove(key: K): V?
+    fun putIfAbsent(key: K, value: V): V? {
+        val current = get(key)
+        return current ?: put(key, value)
+    }
+
+    fun replace(key: K, value: V): V? = if (containsKey(key)) put(key, value) else null
+
+    fun replace(key: K, oldValue: V, newValue: V): Boolean {
+        if (!containsKey(key) || get(key) != oldValue) return false
+        put(key, newValue)
+        return true
+    }
+
+    fun remove(key: K, value: V): Boolean {
+        if (!containsKey(key) || get(key) != value) return false
+        remove(key)
+        return true
+    }
     fun putAll(from: Map<out K, V>)
     fun clear()
     override val keys: MutableSet<K>
