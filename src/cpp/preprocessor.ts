@@ -535,6 +535,9 @@ interface LineState {
   rawDelimiter?: string;
 }
 
+/** A backslash that ends a line, which compilers splice even when spaces follow it (with a warning). */
+const LINE_SPLICE = /\\[ \t]*$/;
+
 function logicalLines(source: string): LogicalLine[] {
   const physical = source.split(/\r?\n/);
   const lines: LogicalLine[] = [];
@@ -543,8 +546,8 @@ function logicalLines(source: string): LogicalLine[] {
     const startsInComment = state.inComment;
     let text = physical[row];
     let rows = 1;
-    while (text.endsWith('\\') && row + rows < physical.length) {
-      text = `${text.slice(0, -1)}${physical[row + rows]}`;
+    for (let splice = LINE_SPLICE.exec(text); splice && row + rows < physical.length; splice = LINE_SPLICE.exec(text)) {
+      text = `${text.slice(0, splice.index)}${physical[row + rows]}`;
       rows++;
     }
     const stripped = stripComments(text, state);
