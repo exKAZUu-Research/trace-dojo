@@ -502,7 +502,7 @@ export interface TypeResolver {
   resolveType(scope: Scope, ref: TypeRef): KType;
 }
 
-export function findNestedInClassHierarchy(cls: ClassSymbol, name: string): ClassSymbol | undefined {
+export function* nestedClassesInHierarchy(cls: ClassSymbol, name: string): Iterable<ClassSymbol> {
   const visited = new Set<ClassSymbol>();
   for (
     let current: ClassSymbol | undefined = cls;
@@ -510,10 +510,9 @@ export function findNestedInClassHierarchy(cls: ClassSymbol, name: string): Clas
     current = current.superclass?.cls
   ) {
     const nested = current.nested.get(name);
-    if (nested) return nested;
+    if (nested) yield nested;
     visited.add(current);
   }
-  return undefined;
 }
 
 export { ClassSymbol };

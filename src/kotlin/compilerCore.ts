@@ -15,9 +15,9 @@ import {
   compileError,
   type Core,
   type Eval,
-  findNestedInClassHierarchy,
   Flow,
   FunctionContext,
+  nestedClassesInHierarchy,
   PackageScope,
   readSlot,
   ReceiverSymbol,
@@ -917,18 +917,25 @@ export abstract class CompilerCore {
     const fromDefaults = this.findClassInPackages(name, DEFAULT_IMPORTS);
     if (fromDefaults && (!javaImport || isJavaTypeAlias(javaImport, fromDefaults.kotlinName)))
       return { symbol: fromDefaults };
-    return undefined;
+    const inaccessible = this.findScopedClassifier(scope, name, true);
+    return inaccessible && { symbol: inaccessible };
   }
 
-  private findScopedClassifier(scope: Scope | undefined, name: string): Classifier | undefined {
+  private findScopedClassifier(
+    scope: Scope | undefined,
+    name: string,
+    allowInaccessible = false
+  ): Classifier | undefined {
     for (let current = scope; current; current = current.parent) {
       const local = current.classes.get(name);
       if (local && !this.isHidden(local)) return local;
       for (let cls = current.staticClass; cls; cls = cls.outer) {
         const alias = cls.typeAliases.get(name);
         if (alias && this.canNameTypeAlias(scope, alias)) return alias;
-        const nested = findNestedInClassHierarchy(cls, name);
-        if (nested && !this.isHidden(nested)) return nested;
+        for (const nested of nestedClassesInHierarchy(cls, name)) {
+          if (!this.isHidden(nested) && (allowInaccessible || !this.inaccessibleNestedClass(scope, nested)))
+            return nested;
+        }
       }
     }
     return undefined;
