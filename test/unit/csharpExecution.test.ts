@@ -901,6 +901,21 @@ foreach (var name in new[] { "en-US", "sv-SE", "es-ES", "cs-CZ", "tr-TR" })
   });
 });
 
+// .NET 10.0.403 prints these: an error the runtime raises in a try body that awaits, before or after the await, goes to
+// the try's catch clause, as a thrown exception does.
+test('runtime exceptions in a try body that awaits are caught as in .NET', () => {
+  const program = String.raw`int z = 0;
+try { Console.WriteLine(1 / z); await Task.Delay(1); } catch (DivideByZeroException) { Console.WriteLine("dz"); }
+try { await Task.Delay(1); int.Parse("x"); } catch (FormatException e) { Console.WriteLine(e.Message); }
+Console.WriteLine(await F());
+static async Task<string> F() { try { await Task.Yield(); var a = new int[1]; return a[2].ToString(); } catch (Exception e) { return e.GetType().Name; } }
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: "dz\nThe input string 'x' was not in a correct format.\nIndexOutOfRangeException\n",
+  });
+});
+
 // .NET 10.0.403 prints these: a report runs its handler and then the ProgressChanged handlers as queued work, which
 // a derived class's OnReport can intercept, and an exception from them ends the process.
 test('Progress<T> reports through queued work as in .NET', () => {
