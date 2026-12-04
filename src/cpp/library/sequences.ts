@@ -974,7 +974,7 @@ function listTransferMethods(
     if (!other || !compare || args.length !== 2) return;
     return native(
       'merge',
-      [listRef, ...callableParams([comparator])],
+      [other.isLvalue && !other.isXvalue ? listRef : { ...listRef, isRvalue: true }, ...callableParams([comparator])],
       VOID,
       ([source], { self, frame }) => {
         const list = self as SequenceValue;
