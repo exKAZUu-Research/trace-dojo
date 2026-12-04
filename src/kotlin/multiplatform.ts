@@ -29,7 +29,7 @@ export interface ExpectedDeclarationBindings {
   classifier: (declaration: ClassDecl, symbol: ClassSymbol | TypeAliasSymbol, type: ClassType, scope: Scope) => void;
   supertype: (type: ClassType, scope: Scope) => void;
   function: (declaration: FunctionDecl, symbol: FunctionSymbol, scope: Scope) => void;
-  property: (declaration: PropertyDecl, symbol: PropertySymbol, scope: Scope) => void;
+  property: (declaration: PropertyDecl, symbol: PropertySymbol, scope: Scope, expectedType?: KType) => void;
   constructor: (
     declaration: { params: ParameterDecl[]; modifiers: Modifiers },
     symbol: FunctionSymbol,
@@ -40,6 +40,7 @@ export interface ExpectedDeclarationBindings {
 interface ContractResolver {
   isActual: (declaration: ActualDeclaration) => boolean;
   resolveType: (scope: Scope, type: TypeRef) => KType;
+  varargType: (element: KType) => KType;
   expandAlias: (alias: TypeAliasSymbol, row: number) => KType;
   unit: KType;
   beforeLinking: boolean;
@@ -190,7 +191,10 @@ function matchClassContract(
             kind: 'property',
             name: parameter.name,
             row: parameter.row,
-            modifiers: parameter.modifiers,
+            modifiers: {
+              ...parameter.modifiers,
+              keywords: new Set([...parameter.modifiers.keywords].filter((keyword) => keyword !== 'vararg')),
+            },
             isVar: false,
             type: parameter.type,
             receiver: undefined,
@@ -205,7 +209,11 @@ function matchClassContract(
           substitution,
           matched,
           resolver,
-          markerRequired
+          markerRequired,
+          [],
+          parameter.type && parameter.modifiers.keywords.has('vararg')
+            ? resolver.varargType(resolver.resolveType(scope, parameter.type))
+            : undefined
         );
       }
     } else if (declaration.primaryConstructor.params.some((parameter) => parameter.binding))
@@ -343,7 +351,8 @@ function matchProperty(
   matched: Set<ActualDeclaration>,
   resolver: ContractResolver,
   markerRequired = true,
-  inherited: MemberRef<PropertySymbol>[] = []
+  inherited: MemberRef<PropertySymbol>[] = [],
+  expectedType?: KType
 ): void {
   if (
     !declaration.type ||
@@ -374,10 +383,12 @@ function matchProperty(
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
       ((!symbol.type && resolver.beforeLinking) ||
-        matchesType(declaration.type, symbol.type, scope, substitution, resolver))
+        (expectedType && symbol.type
+          ? samePhysicalType(expectedType, substitute(symbol.type, substitution))
+          : matchesType(declaration.type, symbol.type, scope, substitution, resolver)))
     ) {
       if (markerRequired && !candidate.inherited) markMatched(declaration, symbol, matched);
-      resolver.bind?.property(declaration, symbol, scope);
+      resolver.bind?.property(declaration, symbol, scope, expectedType);
       return;
     }
   }

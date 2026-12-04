@@ -391,6 +391,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       matchExpectedDeclarations(expected, this.packageScope(context.packageName), matched, {
         isActual: (declaration) => this.actualDeclarations.has(declaration),
         resolveType: (scope, type) => this.resolveType(scope, type),
+        varargType: (element) => this.varargType(element),
         expandAlias: (alias, row) => this.typeAliasExpansion(alias, row),
         unit: this.core.unit.type,
         beforeLinking,
@@ -468,7 +469,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           contract
         );
       },
-      property: (declaration, symbol, scope) => {
+      property: (declaration, symbol, scope, expectedType) => {
         const { keywords } = declaration.modifiers;
         const visibility = visibilityOfKeywords(keywords);
         const annotationKeys = new Set<string>();
@@ -493,7 +494,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           {
             ...this.expectedMemberAnnotationEffects(scope, propertyModifiers(declaration.modifiers)),
             setterOptInMarkers: this.setterOptInMarkers(scope, declaration),
-            type: receiverType(scope, declaration.type),
+            type: expectedType ? scopeType(scope, expectedType) : receiverType(scope, declaration.type),
             extensionReceiver: receiverType(scope, declaration.receiver),
             visibility,
             setterVisibility:
