@@ -111,6 +111,7 @@ function matchClass(
     !matchesModality(declaration.modifiers, type.cls, declaration.classKind === 'interface') ||
     (declaration.isFunInterface && !type.cls.isFunInterface) ||
     !parameters ||
+    (expansion && !forwardsAliasParameters(type, parameters)) ||
     !matchTypeParameters(
       declaration.typeParameters,
       type.cls.typeParameters,
@@ -127,6 +128,20 @@ function matchClass(
   if (!implicitlyActual) markMatched(declaration, actual, matched);
   resolver.bind?.classifier(declaration, actual, type, scope);
   matchClassContract(declaration, type, scope, matched, resolver, !expansion && !implicitlyActual);
+}
+
+function forwardsAliasParameters(type: ClassType, parameters: TypeParameterSymbol[]): boolean {
+  return (
+    !type.nullable &&
+    type.args.length === parameters.length &&
+    type.args.every(
+      (argument, index) =>
+        argument.variance === 'inv' &&
+        argument.type.kind === 'param' &&
+        !argument.type.nullable &&
+        argument.type.param === parameters[index]
+    )
+  );
 }
 
 function matchesClassKind(declaration: ClassDecl, symbol: ClassSymbol): boolean {
