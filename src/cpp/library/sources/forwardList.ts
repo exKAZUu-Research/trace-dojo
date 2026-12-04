@@ -155,6 +155,10 @@ public:
   void merge(forward_list& other, C comp) {
     __items.merge(other.__items, comp);
   }
+  template <class C>
+  void merge(forward_list&& other, C comp) {
+    __items.merge(other.__items, comp);
+  }
   void sort() { __items.sort(); }
   template <class C>
   void sort(C comp) {
