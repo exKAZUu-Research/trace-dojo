@@ -395,7 +395,9 @@ function nonNullCommonSupertype(types: KType[]): KType {
 function commonFunctionType(types: KType[]): FunctionType | undefined {
   const [first] = types;
   if (first.kind !== 'function') return undefined;
-  const functions = types.filter((type): type is FunctionType => type.kind === 'function');
+  const functions = types.filter(
+    (type): type is FunctionType => type.kind === 'function' && (type.isSuspend ?? false) === (first.isSuspend ?? false)
+  );
   if (functions.length < types.length) return undefined;
   // A receiver is the first parameter of the invocation, as `String.() -> Int` is a `(String) -> Int`.
   const invocations = functions.map((type) => (type.receiver ? [type.receiver, ...type.params] : type.params));
@@ -405,6 +407,7 @@ function commonFunctionType(types: KType[]): FunctionType | undefined {
   const keepsReceiver = functions.every((type) => type.receiver);
   return {
     kind: 'function',
+    isSuspend: first.isSuspend,
     receiver: keepsReceiver ? params[0] : undefined,
     params: (keepsReceiver ? params.slice(1) : params) as KType[],
     returnType: commonSupertype(functions.map((type) => type.returnType)),
