@@ -479,7 +479,6 @@ namespace System {
     public static float Lerp(float value1, float value2, float amount);
     public static float DegreesToRadians(float degrees);
     public static float RadiansToDegrees(float radians);
-    public static float FusedMultiplyAdd(float left, float right, float addend);
     ${CREATE_FROM_NUMBER('float')}
   }
   public struct Double : IComparable, IComparable<double>, IEquatable<double>, IFormattable {
@@ -559,7 +558,6 @@ namespace System {
     public static double Lerp(double value1, double value2, double amount);
     public static double DegreesToRadians(double degrees);
     public static double RadiansToDegrees(double radians);
-    public static double FusedMultiplyAdd(double left, double right, double addend);
     ${CREATE_FROM_NUMBER('double')}
   }
   public struct Decimal : IComparable, IComparable<decimal>, IEquatable<decimal>, IFormattable {
@@ -848,7 +846,6 @@ namespace System {
     public static int ILogB(double x);
     public static double MaxMagnitude(double x, double y);
     public static double MinMagnitude(double x, double y);
-    public static double ScaleB(double x, int n);
     public static (double Sin, double Cos) SinCos(double x);
     public static double ReciprocalEstimate(double d);
     public static double ReciprocalSqrtEstimate(double d);
@@ -886,55 +883,6 @@ namespace System {
     public static float Int32BitsToSingle(int value);
     public static uint SingleToUInt32Bits(float value);
     public static float UInt32BitsToSingle(uint value);
-  }
-  public static class MathF {
-    public const float E = 2.71828183f;
-    public const float PI = 3.14159265f;
-    public const float Tau = 6.28318531f;
-    public static float Abs(float x);
-    public static float Acos(float x);
-    public static float Acosh(float x);
-    public static float Asin(float x);
-    public static float Asinh(float x);
-    public static float Atan(float x);
-    public static float Atan2(float y, float x);
-    public static float Atanh(float x);
-    public static float BitDecrement(float x);
-    public static float BitIncrement(float x);
-    public static float Cbrt(float x);
-    public static float Ceiling(float x);
-    public static float CopySign(float x, float y);
-    public static float Cos(float x);
-    public static float Cosh(float x);
-    public static float Exp(float x);
-    public static float Floor(float x);
-    public static float FusedMultiplyAdd(float x, float y, float z);
-    public static float IEEERemainder(float x, float y);
-    public static int ILogB(float x);
-    public static float Log(float x);
-    public static float Log(float x, float y);
-    public static float Log10(float x);
-    public static float Log2(float x);
-    public static float Max(float x, float y);
-    public static float MaxMagnitude(float x, float y);
-    public static float Min(float x, float y);
-    public static float MinMagnitude(float x, float y);
-    public static float Pow(float x, float y);
-    public static float ReciprocalEstimate(float x);
-    public static float ReciprocalSqrtEstimate(float x);
-    public static float Round(float x);
-    public static float Round(float x, int digits);
-    public static float Round(float x, int digits, MidpointRounding mode);
-    public static float Round(float x, MidpointRounding mode);
-    public static float ScaleB(float x, int n);
-    public static int Sign(float x);
-    public static float Sin(float x);
-    public static (float Sin, float Cos) SinCos(float x);
-    public static float Sinh(float x);
-    public static float Sqrt(float x);
-    public static float Tan(float x);
-    public static float Tanh(float x);
-    public static float Truncate(float x);
   }
 
   public static class Console {

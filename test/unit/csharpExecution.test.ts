@@ -1058,12 +1058,13 @@ struct P(int x) {
   });
 });
 
-// .NET 10.0.403 prints these: eight-item tuples, MathF, BitConverter, title case, categories, and a failed assertion.
-test('Tuple, MathF, BitConverter, TextInfo, and Debug behave as in .NET', () => {
+// .NET 10.0.403 prints these: eight-item tuples, BitConverter, title case, categories, and a failed assertion. MathF,
+// which this grader lacks, is unavailable.
+test('Tuple, BitConverter, TextInfo, and Debug behave as in .NET', () => {
   const program = String.raw`using System.Diagnostics;
 using System.Globalization;
 var t = Tuple.Create(1, 2, 3, 4, 5, 6, 7, 8);
-Console.WriteLine($"{t} {t.Rest} {t.GetHashCode()} {MathF.Sqrt(2)} {MathF.Round(2.345f, 2)}");
+Console.WriteLine($"{t} {t.Rest} {t.GetHashCode()}");
 Console.WriteLine($"{BitConverter.ToString(BitConverter.GetBytes(0x01020304))} {BitConverter.ToInt16(new byte[] { 1, 2 }, 0)} {BitConverter.DoubleToInt64Bits(1.0)}");
 var en = CultureInfo.GetCultureInfo("en-US").TextInfo;
 Console.WriteLine($"{en.ToTitleCase("the NASA o'neil report")} {char.GetUnicodeCategory('A')} {CharUnicodeInfo.GetUnicodeCategory("a!", 1)}");
@@ -1074,12 +1075,16 @@ Console.WriteLine("not reached");
 `;
   expect(executeProgram('csharp', program)).toMatchObject({
     stdout: [
-      '(1, 2, 3, 4, 5, 6, 7, 8) (8) 46216 1.4142135 2.34',
+      '(1, 2, 3, 4, 5, 6, 7, 8) (8) 46216',
       '04-03-02-01 513 4607182418800017408',
       "The NASA O'neil Report UppercaseLetter OtherPunctuation",
       '',
     ].join('\n'),
     stderr: 'Process terminated.\nAssertion failed.\nn > 5\n',
+  });
+  expect(executeProgram('csharp', 'Console.WriteLine(MathF.Sqrt(2));')).toEqual({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: 'System.MathFは、この採点環境では使えません。' }],
   });
 });
 

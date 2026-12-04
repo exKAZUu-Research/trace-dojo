@@ -11,7 +11,7 @@ import './nativesFormatInfo';
 import './nativesTextInfo';
 import './nativesFormattable';
 import './nativesIndex';
-import './nativesMathF';
+import './nativesMathExtra';
 import './nativesBitConverter';
 import './nativesDebug';
 import './nativesIterators';
