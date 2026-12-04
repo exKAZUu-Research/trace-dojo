@@ -10,6 +10,7 @@ import {
   type NamedType,
   nullableUnderlying,
   sameType,
+  sameUpToDynamic,
   specialOf,
   type SpecialType,
   type Type,
@@ -259,7 +260,8 @@ export class Conversions {
     return from.symbol.typeParameters.every((parameter, index) => {
       const a = from.args[index];
       const b = to.args[index];
-      if (sameType(a, b)) return true;
+      // object and dynamic are one type argument, identity-convertible (C# spec §10.2.2).
+      if (sameUpToDynamic(a, b)) return true;
       if (parameter.variance === 'out') return isReferenceType(a) && this.isReferenceConvertible(a, b);
       if (parameter.variance === 'in') return isReferenceType(b) && this.isReferenceConvertible(b, a);
       return false;
