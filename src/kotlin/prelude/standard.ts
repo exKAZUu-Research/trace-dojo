@@ -108,7 +108,6 @@ fun <T> lazy(initializer: () -> T): Lazy<T> = SynchronizedLazyImpl(initializer)
 
 operator fun <T> Lazy<T>.getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): T = value
 
-// A property delegated to another property's reference, as \`var alias by ::total\`, reads and writes that property.
 val kotlin.reflect.KProperty0<*>.isInitialized: Boolean
     get() = error("isInitialized requires a property literal")
 
