@@ -285,9 +285,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         expression.kind === 'parenthesized'
           ? this.compileExpression(scope, context, expression.expression, expected, inlineUse)
           : this.readVariable(scope, context, parameter, expression.row, inlineUse);
-      return expression.annotations?.length
-        ? this.withExpressionAnnotations(scope, expression.annotations, read)
-        : read();
+      return expression.annotations?.length ? this.withExpressionAnnotations(scope, expression, read) : read();
     }
     return this.compileAny(scope, context, expression, expected, false);
   }
@@ -305,8 +303,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     use: ExpressionUse
   ): Compiled {
     if (expression.annotations?.length) {
-      return this.withExpressionAnnotations(scope, expression.annotations, () =>
-        this.compileAny(scope, context, { ...expression, annotations: undefined }, expected, use)
+      return this.withExpressionAnnotations(
+        scope,
+        expression,
+        () => this.compileAny(scope, context, { ...expression, annotations: undefined }, expected, use),
+        expected
       );
     }
     return this.recordExpressionExit(this.compileExpressionKind(scope, context, expression, expected, use));
@@ -2776,17 +2777,21 @@ export abstract class ExpressionCompiler extends CallCompiler {
     receiverOrigin?: ReceiverSymbol
   ): Compiled {
     if (lambda.annotations?.length) {
-      return this.withExpressionAnnotations(scope, lambda.annotations, () =>
-        this.compileLambda(
-          scope,
-          context,
-          { ...lambda, annotations: undefined },
-          expected,
-          isInline,
-          invokesExactlyOnce,
-          isSynthetic,
-          receiverOrigin
-        )
+      return this.withExpressionAnnotations(
+        scope,
+        lambda,
+        () =>
+          this.compileLambda(
+            scope,
+            context,
+            { ...lambda, annotations: undefined },
+            expected,
+            isInline,
+            invokesExactlyOnce,
+            isSynthetic,
+            receiverOrigin
+          ),
+        expected
       );
     }
     if (expected?.isSuspend)

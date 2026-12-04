@@ -227,9 +227,18 @@ export abstract class CompilerCore {
   protected currentOptIns: ReadonlySet<ClassSymbol> = new Set();
   protected optInChecksDeferred = false;
 
-  protected withExpressionAnnotations<T>(scope: Scope, annotations: Annotation[], run: () => T): T {
+  protected withExpressionAnnotations<T>(
+    scope: Scope,
+    target: { kind: string; annotations?: Annotation[] },
+    run: () => T,
+    expected?: KType
+  ): T {
+    const annotations = target.annotations ?? [];
     const optIns = this.optInsOf(scope, annotations);
-    const site = annotationSite(['EXPRESSION']);
+    const isFunction = target.kind === 'lambda' || target.kind === 'anonymousFunction';
+    const site = annotationSite(isFunction ? ['FUNCTION', 'EXPRESSION'] : ['EXPRESSION']);
+    const type = expected && resolved(expected);
+    if (isFunction && type?.kind === 'function' && type.isSuspend) site.synchronizedRestriction = 'suspend 関数';
     return this.withOptIns(optIns, () => {
       if (!this.file.isLibrary) this.checkAnnotations(scope, annotations, site);
       return run();

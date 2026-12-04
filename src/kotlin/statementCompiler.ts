@@ -207,7 +207,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       (statement.kind === 'for' || statement.kind === 'while' || statement.kind === 'doWhile') &&
       statement.annotations?.length
     ) {
-      return this.withExpressionAnnotations(scope, statement.annotations, compile);
+      return this.withExpressionAnnotations(scope, statement, compile);
     }
     return compile();
   }
