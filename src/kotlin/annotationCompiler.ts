@@ -3,7 +3,15 @@ import type { AnnotationSite } from './annotationSites';
 import type { Annotation, Argument, Expression, Modifiers } from './ast';
 import { BodyCompiler } from './bodyCompiler';
 import { mapArguments } from './callCompiler';
-import { type Compiled, Flow, FunctionContext, ReceiverSymbol, Scope, typeMismatchMessage } from './compilerBase';
+import {
+  type Compiled,
+  type Eval,
+  Flow,
+  FunctionContext,
+  ReceiverSymbol,
+  Scope,
+  typeMismatchMessage,
+} from './compilerBase';
 import { isKnownLibraryAnnotation, knownLibraryDeclaration } from './libraryApi';
 import type { ClassSymbol, DeprecationLevel, ParameterSymbol, PropertySymbol } from './symbols';
 import { isSubtype } from './typeRelations';
@@ -467,6 +475,8 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return true;
   }
 
+  protected readonly constantDivisors: { row: number; evaluate: Eval; dependencies: Set<PropertySymbol> }[] = [];
+
   protected isConstantExpression(
     scope: Scope,
     expression: Expression,
@@ -496,12 +506,22 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         );
       }
       case 'binary': {
-        return (
-          !['?:', '..', '..<', '===', '!=='].includes(expression.operator) &&
-          check(expression.left) &&
-          check(expression.right) &&
-          this.isConstantOperator(resolvedValue())
-        );
+        if (['?:', '..', '..<', '===', '!=='].includes(expression.operator) || !check(expression.left)) return false;
+        if (expression.operator !== '/' && expression.operator !== '%')
+          return check(expression.right) && this.isConstantOperator(resolvedValue());
+        const divisorDependencies = new Set<PropertySymbol>();
+        const divisor = this.compileAnnotationExpression(scope, expression.right);
+        if (!this.isConstantExpression(scope, expression.right, divisor, divisorDependencies)) return false;
+        for (const property of divisorDependencies) dependencies?.add(property);
+        const operation = resolvedValue();
+        if (!this.isConstantOperator(operation)) return false;
+        if (operation.repr !== 'Double' && operation.repr !== 'Float')
+          this.constantDivisors.push({
+            row: expression.row,
+            evaluate: divisor.eval,
+            dependencies: divisorDependencies,
+          });
+        return true;
       }
       case 'infix': {
         return (

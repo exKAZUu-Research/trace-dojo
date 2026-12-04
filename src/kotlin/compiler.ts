@@ -9,7 +9,7 @@ import {
   type Core,
   type EnumFunctionName,
   type Eval,
-  type FunctionContext,
+  FunctionContext,
   type PackageScope,
   reprOf,
   Scope,
@@ -21,7 +21,7 @@ import { libraryClass } from './natives/registry';
 import type { NativeFunction, NativeProperty } from './nativeTypes';
 import { hasNonNullReceiver, nonNullParameterIndexes, rejectNullArguments } from './nullArguments';
 import { runtimeType } from './reified';
-import { Frame, type FunctionInfo, MISSING } from './runtime';
+import { type ExceptionFactory, Frame, type FunctionInfo, KotlinThrow, MISSING, Runtime } from './runtime';
 import { SuspendCompiler } from './suspendCompiler';
 import {
   ClassSymbol,
@@ -207,7 +207,7 @@ export class Compiler extends SuspendCompiler {
   private compileTopLevelInitializers(): CompiledProgram['initializers'] {
     const initializers: (CompiledProgram['initializers'][number] | PropertySymbol)[] = [];
     const deferredFileConstants: PropertySymbol[] = [];
-    const constantInitializers = new Map<PropertySymbol, CompiledProgram['initializers'][number]>();
+    const constantInitializers = this.declaredConstants;
     const add = (
       file: FileContext,
       initializer: CompiledProgram['initializers'][number],
@@ -276,6 +276,34 @@ export class Compiler extends SuspendCompiler {
       );
     }
     return this.orderFileConstants([...deferredFileConstants, ...initializers], constantInitializers);
+  }
+
+  private readonly declaredConstants = new Map<PropertySymbol, CompiledProgram['initializers'][number]>();
+
+  validateConstantDivisors(exceptions: ExceptionFactory): void {
+    if (this.constantDivisors.length === 0) return;
+    const runtime = new Runtime(exceptions);
+    runtime.globals = [...this.globalDefaults];
+    const context = new FunctionContext(undefined, false, '<constant>', true, undefined);
+    const frame = new Frame(runtime, context.info, [], undefined, undefined);
+    const initialized = new Set<PropertySymbol>();
+    const initialize = (symbol: PropertySymbol): void => {
+      if (initialized.has(symbol)) return;
+      initialized.add(symbol);
+      for (const dependency of this.entryOfProperty.get(symbol)?.constantDependencies ?? []) initialize(dependency);
+      this.declaredConstants.get(symbol)?.run(frame);
+    };
+    for (const { row, evaluate, dependencies } of this.constantDivisors) {
+      try {
+        for (const symbol of dependencies) initialize(symbol);
+        const divisor = evaluate(frame);
+        if (divisor !== 0 && divisor !== 0n) continue;
+      } catch (error) {
+        if (!(error instanceof KotlinThrow) || error.value.cls.qualifiedName !== 'java.lang.ArithmeticException')
+          throw error;
+      }
+      this.error(row, '定数式では、整数を 0 で割ることはできません。');
+    }
   }
 
   private orderFileConstants(

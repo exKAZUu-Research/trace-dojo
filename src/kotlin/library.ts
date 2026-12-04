@@ -268,6 +268,7 @@ export function compileKotlin(
     () => {},
     options
   );
+  compiler.validateConstantDivisors(library.exceptions);
   const [context] = contexts;
   const main = compiler.findMain(context);
   if (!main) throw compileError(0, 'main 関数がありません。fun main() { ... } を書いてください。');
