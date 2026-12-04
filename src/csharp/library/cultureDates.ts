@@ -89,15 +89,12 @@ function dateOrder(date: RegExpExecArray, culture: Culture): string {
 /**
  * Whether a string that `DateTime.Parse` did not read is a date in a form that .NET reads but this parser does not:
  * a month or day name or an AM/PM designator of the culture or the invariant culture, a month and day without a year, a
- * year and month without a day, a time alone, or a numeric date whose four-digit year is not where the culture's order
- * puts it.
+ * year and month without a day, a year alone with `年`, a date separated by spaces, a time alone, or a numeric date whose
+ * four-digit year is not where the culture's order puts it.
  */
 export function isUnreadDateForm(text: string, culture: Culture): boolean {
-  if (/^\s*\d{1,2}\s*[/.-]\s*\d{1,2}\s*$/.test(text)) return true;
-  // A year and month without a day, which .NET reads as the first day of the month.
-  if (/^\s*\d{4}\s*[/.-]\s*(?:0?[1-9]|1[0-2])\s*$/.test(text)) return true;
-  // A time alone, which .NET reads as a time of today.
-  if (/^\s*\d{1,2}(?::\d{1,2}){1,2}(?:\.\d+)?\s*$|^\s*\d{1,2}時\d{1,2}分(?:\d{1,2}秒)?\s*$/.test(text)) return true;
+  const trimmed = text.trim();
+  if (/^\d{1,2}\s*[/.-]\s*\d{1,2}$/.test(trimmed) || isPartialDate(trimmed) || isTimeAlone(trimmed)) return true;
   const date = numericDate(text, culture);
   if (date) {
     const order = dateOrder(date, culture);
@@ -117,8 +114,43 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     .some((name) => name !== '' && containsName(lower, name.toLowerCase()));
 }
 
+/**
+ * Whether a text is a year and a month (in either order, or with `年` and `月`), a year with `年`, or a year, month,
+ * and day separated by spaces, each in range, as .NET reads it.
+ */
+function isPartialDate(text: string): boolean {
+  const yearFirst = /^(\d{4})\s*(?:[/.-]|\s|年)\s*(\d{1,2})月?$/.exec(text);
+  if (yearFirst) return isMonth(Number(yearFirst[2]));
+  const monthFirst = /^(\d{1,2})\s*(?:[/.-]|\s)\s*\d{4}$/.exec(text);
+  if (monthFirst) return isMonth(Number(monthFirst[1]));
+  if (/^\d{4}年$/.test(text)) return true;
+  const spaced = /^(\d{4})\s+(\d{1,2})\s+(\d{1,2})$/.exec(text);
+  if (!spaced) return false;
+  const [year, month, day] = spaced.slice(1).map(Number);
+  return isMonth(month) && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function isMonth(month: number): boolean {
+  return month >= 1 && month <= 12;
+}
+
+/** Whether a text is a time of day alone, in range, which .NET reads as that time today. */
+function isTimeAlone(text: string): boolean {
+  const time =
+    /^(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.\d+)?)?$/.exec(text) ??
+    /^(\d{1,2})時(?:(\d{1,2})分(?:(\d{1,2})秒)?)?$/.exec(text);
+  if (!time) return false;
+  const [hour, minute = 0, second = 0] = time
+    .slice(1)
+    .filter((part) => part !== undefined)
+    .map(Number);
+  return hour < 24 && minute < 60 && second < 60;
+}
+
 /** Whether a text has a name, as a whole word when the name is written in Latin letters. */
 function containsName(text: string, name: string): boolean {
+  // A name that starts with a digit, as ja-JP's `3月`, is not the end of a longer number, as in `13月`.
+  if (/^\d/.test(name)) return new RegExp(`(?<!\\d)${escapeRegExp(name)}`).test(text);
   if (!/^[a-z]+\.?$/.test(name)) return text.includes(name);
   return new RegExp(`(?<![a-z])${escapeRegExp(name)}(?![a-z])`).test(text);
 }
