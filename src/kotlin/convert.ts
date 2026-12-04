@@ -416,7 +416,11 @@ export class Converter extends ExpressionConverter {
     const params = (parametersNode ? namedOfType(parametersNode, 'class_parameter') : []).map(
       (parameter): ClassParameterDecl => {
         const parts = named(parameter);
-        const parameterModifiers = this.convertModifiers(firstOfType(parameter, 'modifiers'), 'classParameter');
+        const binding = hasToken(parameter, 'val') ? 'val' : hasToken(parameter, 'var') ? 'var' : undefined;
+        const parameterModifiers = this.convertModifiers(
+          firstOfType(parameter, 'modifiers'),
+          binding ? 'classParameter' : 'parameter'
+        );
         const nameNode = required(parts.find((part) => part.type === 'identifier'));
         const typeNode = parts.find((part) => isTypeNode(part));
         const defaultNode = parts.find((part) => part !== nameNode && part !== typeNode && part.type !== 'modifiers');
@@ -426,7 +430,7 @@ export class Converter extends ExpressionConverter {
           type: typeNode ? this.convertType(typeNode) : undefined,
           defaultValue: defaultNode ? this.convertExpression(defaultNode) : undefined,
           modifiers: parameterModifiers,
-          binding: hasToken(parameter, 'val') ? 'val' : hasToken(parameter, 'var') ? 'var' : undefined,
+          binding,
         };
       }
     );
