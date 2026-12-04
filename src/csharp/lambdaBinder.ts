@@ -183,7 +183,7 @@ export abstract class LambdaBinder extends MemberBinder {
     }
     const node = expression.node;
     if (node.kind !== 'lambda') return undefined;
-    const lambda = node.omitsParameters ? withParameters(node, parameterTypes.length, []) : node;
+    const lambda = node.omitsParameters ? this.withParameters(node, parameterTypes.length, []) : node;
     if (lambda.parameters.length !== parameterTypes.length) return undefined;
     return this.bindLambda(lambda, expression.context as BindContext, undefined, parameterTypes, undefined, false)
       .returnType;
@@ -306,7 +306,7 @@ export abstract class LambdaBinder extends MemberBinder {
     count: number,
     refKinds: ('ref' | 'out' | 'in' | undefined)[]
   ): LambdaExpression {
-    const shaped = withParameters(node, count, refKinds);
+    const shaped = this.withParameters(node, count, refKinds);
     const shapes = this.anonymousMethodShapes.get(node) ?? new ScopeMap<number, LambdaExpression>();
     shapes.set(count, shaped);
     this.anonymousMethodShapes.set(node, shapes);
@@ -528,6 +528,18 @@ export abstract class LambdaBinder extends MemberBinder {
     return context;
   }
 
+  /** An anonymous method given its delegate's parameters, in the `checked` context the method is written in. */
+  private withParameters(
+    node: LambdaExpression,
+    count: number,
+    refKinds: ('ref' | 'out' | 'in' | undefined)[]
+  ): LambdaExpression {
+    const shaped = withParameters(node, count, refKinds);
+    const isChecked = this.lambdaCheckedContexts.get(node);
+    if (isChecked !== undefined) this.lambdaCheckedContexts.set(shaped, isChecked);
+    return shaped;
+  }
+
   /** Binds a lambda's body, counted in `trialLambdaDepth` unless `report`, restoring `allowsThrowExpression` after. */
   private bindLambdaBodyGuarded(
     node: LambdaExpression,
@@ -538,7 +550,9 @@ export abstract class LambdaBinder extends MemberBinder {
     const savedThrow = this.allowsThrowExpression;
     if (!report) this.trialLambdaDepth++;
     try {
-      return this.bindLambdaBody(node, context, returnType, report);
+      const isChecked = this.lambdaCheckedContexts.get(node);
+      if (isChecked === undefined) return this.bindLambdaBody(node, context, returnType, report);
+      return this.inCheckedContext(isChecked, () => this.bindLambdaBody(node, context, returnType, report));
     } finally {
       this.allowsThrowExpression = savedThrow;
       if (!report) this.trialLambdaDepth--;

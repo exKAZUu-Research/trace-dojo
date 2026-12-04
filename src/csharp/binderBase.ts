@@ -318,6 +318,12 @@ export class BinderBase {
   checkedContext: boolean | undefined;
 
   /**
+   * The `checked` or `unchecked` context each lambda is written in, which its body, bound later when the lambda
+   * converts to a delegate, is in too.
+   */
+  protected readonly lambdaCheckedContexts = new WeakMap<object, boolean>();
+
+  /**
    * Binds in a `checked` or `unchecked` context, marking the integral operations and conversions that the binding made
    * and that no inner context marked, which is lexical, as C# spec §12.8.20 says: lambdas written inside it are in it.
    */

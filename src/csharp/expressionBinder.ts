@@ -340,6 +340,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
       case 'implicitNew':
       case 'collection':
       case 'lambda': {
+        if (node.kind === 'lambda' && this.checkedContext !== undefined)
+          this.lambdaCheckedContexts.set(node, this.checkedContext);
         return { kind: 'unbound', node, context, type: ERROR_TYPE, row };
       }
       case 'default': {

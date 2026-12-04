@@ -1562,7 +1562,9 @@ export abstract class CallBinder extends OperatorBinder {
       this.inferTypeArguments(candidate, args, mapping.parameterOf, !this.mapArguments(method, args, false))
     )
       return false;
-    if (this.inferenceMetDynamic) this.unsupported(row, 'dynamic からの型引数の推論');
+    // A dynamic argument that gave no bound is bound at run time by .NET, which this grader does not infer from.
+    if (this.inferenceMetDynamic || args.some((arg) => isDynamicType(arg.expression.type)))
+      this.unsupported(row, 'dynamic からの型引数の推論');
     if (candidate.staticReceiver && method.extensionProperty) {
       // An extension property takes no type arguments, so Roslyn finds none that the type can access.
       const receiver = displayType(candidate.staticReceiver);
