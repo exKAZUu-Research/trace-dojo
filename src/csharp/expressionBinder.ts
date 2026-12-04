@@ -925,6 +925,52 @@ export abstract class ExpressionBinder extends LambdaBinder {
     };
   }
 
+  /**
+   * The typeless elements of a tuple equality, as `c ? null : default`, which run in their place in the source: the
+   * assignment of each to its hidden local, whose type the other operand's element gives it (typeDeferredElement).
+   */
+  private readonly deferredElements = new ScopeWeakMap<
+    BoundExpression,
+    { local: LocalSymbol; temporary: BoundExpression; assignment: BoundExpression }
+  >();
+
+  /** A typeless element that may have effects, evaluated in order into a hidden local whose type comes later. */
+  private deferredElement(
+    value: BoundExpression,
+    row: number,
+    context: BindContext,
+    locals: LocalSymbol[],
+    sideEffects: BoundExpression[]
+  ): BoundExpression {
+    const local = new LocalSymbol('\0tuple', ERROR_TYPE, row, 0);
+    local.isHidden = true;
+    context.fn.addLocal(local);
+    locals.push(local);
+    const temporary: BoundExpression = { kind: 'local', local, type: ERROR_TYPE, row };
+    const assignment: BoundExpression = {
+      kind: 'assign',
+      target: temporary as BoundLValue,
+      value,
+      type: ERROR_TYPE,
+      row,
+    };
+    sideEffects.push(assignment);
+    this.deferredElements.set(value, { local, temporary, assignment });
+    return value;
+  }
+
+  /** A typeless element converted to the other element's type, read from its hidden local when it was deferred. */
+  private typeDeferredElement(element: BoundExpression, type: Type, row: number): BoundExpression {
+    const converted = this.convert(element, type, row);
+    const deferred = this.deferredElements.get(element);
+    if (!deferred) return converted;
+    const { local, temporary, assignment } = deferred;
+    local.type = converted.type;
+    Object.assign(temporary, { type: converted.type });
+    Object.assign(assignment, { value: converted, type: converted.type });
+    return temporary;
+  }
+
   /** Compares one pair of elements of two tuple equality operands. */
   private compareTupleElements(
     operator: '==' | '!=',
@@ -940,9 +986,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const b = isTupleEqualityOperand(other) ? (other.literal as BoundExpression) : other;
     // An element without a type, as `null` in `t == (1, null)`, takes the other element's type, as an operand does.
     if (a.kind === 'unbound' && b.kind !== 'unbound')
-      return this.bindBinary(operator, this.convert(a, b.type, row), b, row);
+      return this.bindBinary(operator, this.typeDeferredElement(a, b.type, row), b, row);
     if (b.kind === 'unbound' && a.kind !== 'unbound')
-      return this.bindBinary(operator, a, this.convert(b, a.type, row), row);
+      return this.bindBinary(operator, a, this.typeDeferredElement(b, a.type, row), row);
     return this.bindBinary(operator, a, b, row);
   }
 
@@ -983,6 +1029,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
           sideEffects.push(...nested.sideEffects);
           return { elements: nested.elements, locals: [], sideEffects: [], literal: value };
         }
+        if (value.kind === 'unbound' && (value.node.kind === 'conditional' || value.node.kind === 'switch'))
+          return this.deferredElement(value, row, context, locals, sideEffects);
         return value.kind === 'unbound' || value.kind === 'constant' ? value : temporaryOf(value);
       });
       return { elements, locals, sideEffects };
@@ -1856,7 +1904,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return node.elements.flatMap((element) => {
       const value = this.quietly(() => this.bindValue(element.value, context));
       if (!value || !element.spread) return value ? [value] : [];
-      const iterated = this.collectionElementType(value.type);
+      // A spread gives the elements that enumerating its source gives, whatever the source's type.
+      const iterated = this.collectionElementType(value.type) ?? this.enumeratedElementType(value.type);
       return iterated ? [{ kind: 'default' as const, type: iterated, row: value.row }] : [];
     });
   }
