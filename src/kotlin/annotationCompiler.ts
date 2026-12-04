@@ -508,7 +508,11 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         return true;
       }
       case 'string': {
-        return expression.parts.every((part) => typeof part === 'string' || check(part));
+        return expression.parts.every((part) => {
+          if (typeof part === 'string') return true;
+          while (part.kind === 'parenthesized') part = part.expression;
+          return part.kind === 'null' || check(part);
+        });
       }
       case 'parenthesized': {
         return this.isConstantExpression(scope, expression.expression, compiled, dependencies);
