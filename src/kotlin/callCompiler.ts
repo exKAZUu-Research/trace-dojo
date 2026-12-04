@@ -1661,11 +1661,7 @@ export abstract class CallCompiler extends CompilerCore {
       }
       const from = substitute(aType, aSubstitution);
       const to = substitute(bType, bSubstitution);
-      if (compiled && resolved(compiled.type).kind === 'function' && resolved(from).kind === 'function') {
-        const sam = this.samOf(to);
-        if (sam && isSubtype(from, isNullable(to) ? nullable(sam.functionType) : sam.functionType)) continue;
-      }
-      if (!isSubtype(from, to)) return false;
+      if (!this.asSpecificArgument(from, to, compiled)) return false;
     }
     const aReceiver = a.candidate.symbol.extensionReceiver;
     const bReceiver = b.candidate.symbol.extensionReceiver;
@@ -1676,6 +1672,14 @@ export abstract class CallCompiler extends CompilerCore {
     )
       return false;
     return this.specificityBoundsHold(variables);
+  }
+
+  private asSpecificArgument(from: KType, to: KType, compiled: Compiled | undefined): boolean {
+    if (compiled && resolved(compiled.type).kind === 'function' && resolved(from).kind === 'function') {
+      const sam = this.samOf(to);
+      if (sam && isSubtype(from, isNullable(to) ? nullable(sam.functionType) : sam.functionType)) return true;
+    }
+    return isSubtype(from, to);
   }
 
   private specificityParameterType(param: ParameterSymbol, argument: ArgumentSyntax | undefined): KType {

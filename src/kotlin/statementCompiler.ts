@@ -1159,7 +1159,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
     };
   }
 
-  // code-gauge-allow functionNcss -- the loop shares its locals and condition between analysis and execution.
   protected compileFor(
     scope: Scope,
     context: FunctionContext,
