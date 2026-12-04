@@ -173,12 +173,19 @@ external class Regex {
     fun splitToSequence(input: CharSequence, limit: Int = 0): Sequence<String> {
         require(limit >= 0) { "Limit must be non-negative, but was \$limit" }
         return sequence {
-            val text = input.toString()
+            val regionEnd = input.length
             var lastStart = 0
             var position = 0
             var count = 0
-            while (limit != 1 && position <= text.length && (limit == 0 || count < limit - 1)) {
-                val match = matchData(text, position, false) ?: break
+            while (limit != 1 && position <= regionEnd && (limit == 0 || count < limit - 1)) {
+                val text = if (input.length > regionEnd) input.substring(0, regionEnd) else input.toString()
+                val match = if (position <= text.length) matchData(text, position, false) else null
+                if (match == null) {
+                    if (text.length < regionEnd) throw StringIndexOutOfBoundsException(
+                        "Index \${maxOf(position, text.length)} out of bounds for length \${text.length}"
+                    )
+                    break
+                }
                 yield(input.substring(lastStart, match[0]))
                 count++
                 lastStart = match[1]
