@@ -61,18 +61,11 @@ function restrictions(visibility: Visibility, owner: ClassSymbol | undefined): R
 }
 
 function covers(type: Restriction, declaration: Restriction): boolean {
-  if (declaration.visibility === 'public') return false;
-  if (declaration.visibility === 'private' && !declaration.owner) return true;
-  if (type.visibility === 'internal') return declaration.visibility !== 'protected';
-  if (type.visibility === 'private' && !type.owner) return declaration.visibility === 'private';
-  if (!type.owner || !declaration.owner) return false;
-  if (
-    declaration.visibility !== 'private' &&
-    !(declaration.visibility === 'protected' && type.visibility === 'protected')
-  )
-    return false;
-  for (let cls: ClassSymbol | undefined = declaration.owner; cls; cls = cls.outer) {
-    if (cls === type.owner || (type.visibility === 'protected' && cls.isSubclassOf(type.owner))) return true;
+  if (declaration.visibility === 'private') return true;
+  if (type.visibility === 'internal') return declaration.visibility === 'internal';
+  if (type.visibility !== 'protected' || declaration.visibility !== 'protected' || !type.owner) return false;
+  for (let cls = declaration.owner; cls; cls = cls.outer) {
+    if (cls.isSubclassOf(type.owner)) return true;
   }
   return false;
 }
