@@ -14148,6 +14148,17 @@ fun main() { println(ANSWER) }`;
   expect(executeProgram('kotlin', cyclic)).toMatchObject({ kind: 'compileError' });
 });
 
+test('splits regex matches when a sequence is consumed', () => {
+  const source = `fun main() {
+    val input = StringBuilder("a,,b")
+    val parts = Regex(",+").splitToSequence(input)
+    input.append(",c")
+    println(parts.toList())
+    println(Regex("").splitToSequence("ab", 2).toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[a, b, c]\n[, ab]\n' });
+});
+
 test('closes learner-defined resources on successful and failing use blocks', () => {
   const source = `class Resource(val name: String) : AutoCloseable {
     override fun close() { println("close $name") }

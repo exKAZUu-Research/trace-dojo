@@ -171,6 +171,24 @@ external class Regex {
         return result
     }
 
+    fun splitToSequence(input: CharSequence, limit: Int = 0): Sequence<String> {
+        require(limit >= 0) { "Limit must be non-negative, but was \$limit" }
+        return sequence {
+            val text = input.toString()
+            var lastStart = 0
+            var position = 0
+            var count = 0
+            while (limit != 1 && position <= text.length && (limit == 0 || count < limit - 1)) {
+                val match = matchData(text, position, false) ?: break
+                yield(input.substring(lastStart, match[0]))
+                count++
+                lastStart = match[1]
+                position = lastStart + if (match[0] == lastStart) 1 else 0
+            }
+            yield(input.substring(lastStart, input.length))
+        }
+    }
+
     override fun toString(): String = pattern
 
     companion object {
