@@ -188,6 +188,29 @@ export class PatternSpaces {
     return holds(wider.start, false) && holds(wider.end, true);
   }
 
+  /**
+   * Whether the list atoms of a space hold every list of an atom, each holding it for the lengths it allows, so that
+   * `[]` and `[_, ..]` together hold the lists of every length.
+   */
+  private coversLengths(space: Space, atom: Extract<Atom, { kind: 'list' }>): boolean {
+    const covered: [number, number][] = [];
+    for (const other of space) {
+      if (other.kind !== 'list') continue;
+      const min = Math.max(other.min, atom.min);
+      const max = Math.min(other.max, atom.max);
+      if (min <= max && this.coversList(other, { ...atom, min, max })) covered.push([min, max]);
+    }
+    covered.sort((a, b) => a[0] - b[0]);
+    let next = atom.min;
+    for (const [min, max] of covered) {
+      if (min > next) return false;
+      // A slice's lengths reach Infinity, which covers the rest at once.
+      if (max >= atom.max) return true;
+      next = Math.max(next, max + 1);
+    }
+    return false;
+  }
+
   /** Whether a space holds every value of an atom. */
   private covers(space: Space, atom: Atom): boolean {
     if (atom.kind === 'null') return space.some((other) => other.kind === 'null');
@@ -196,7 +219,25 @@ export class PatternSpaces {
         other.kind === 'type' && other.values === 'all' && this.isSubtype(atom.type, other.type)
     );
     if (wholeTypes.length > 0) return true;
-    if (atom.kind === 'list') return space.some((other) => other.kind === 'list' && this.coversList(other, atom));
+    if (atom.kind === 'list') return this.coversLengths(space, atom);
+    // Every list of a type is a list of any length, which list patterns may cover length by length.
+    if (atom.kind === 'type' && atom.values === 'all') {
+      const list = space.find(
+        (other): other is Extract<Atom, { kind: 'list' }> => other.kind === 'list' && sameType(other.type, atom.type)
+      );
+      if (list) {
+        const whole = {
+          kind: 'list',
+          type: atom.type,
+          element: list.element,
+          min: 0,
+          max: Infinity,
+          start: [],
+          end: [],
+        };
+        return this.coversLengths(space, whole as Extract<Atom, { kind: 'list' }>);
+      }
+    }
     if (atom.kind === 'tuple') {
       return space.some(
         (other) =>
