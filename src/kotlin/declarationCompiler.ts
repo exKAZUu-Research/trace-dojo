@@ -914,15 +914,24 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       }
       const cycle = cyclicTypeBoundIndex(params);
       if (cycle !== -1) this.error(decls[cycle].row, '型引数の上限に循環があります。');
-      for (const [index, param] of params.entries()) {
-        const duplicate = param.bounds.findIndex((bound, i) =>
-          param.bounds.slice(0, i).some((other) => isSameType(bound, other))
-        );
-        if (duplicate !== -1)
-          this.error(decls[index].bounds[duplicate].row, `型引数 ${param.name} に同じ上限が2回書かれています。`);
-      }
+      for (const [index, param] of params.entries()) this.validateParameterBounds(param, decls[index]);
     });
     return params;
+  }
+
+  private validateParameterBounds(param: TypeParameterSymbol, decl: TypeParameterDecl): void {
+    let hasClass = false;
+    for (const [index, bound] of param.bounds.entries()) {
+      const { row } = decl.bounds[index];
+      if (param.bounds.slice(0, index).some((other) => isSameType(bound, other)))
+        this.error(row, `型引数 ${param.name} に同じ上限が2回書かれています。`);
+      if (!this.file.isLibrary && bound.kind === 'param' && param.bounds.length > 1)
+        this.error(row, '別の型引数を上限にするときは、他の上限を指定できません。');
+      if (bound.kind === 'class' && !bound.cls.isInterface) {
+        if (hasClass) this.error(row, '型引数の上限に指定できるクラスは1つだけです。');
+        hasClass = true;
+      }
+    }
   }
 
   /** Resolves the supertypes and members' signatures of every class, and declares the top-level functions and properties. */
