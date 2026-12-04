@@ -646,6 +646,9 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   ): void {
     // A closure's members are its captures and call operator, which a program does not name by member lookup.
     if (owner.isLambda || isMemberAccessible(access, owner, naming, this.accessClass, objectClass, name)) return;
+    // A nested class has the access of the members of the classes it is in (C++20 [class.access]p2).
+    for (let outer = this.accessClass?.outer; outer; outer = outer.outer)
+      if (isMemberAccessible(access, owner, naming, outer, objectClass, name)) return;
     const asMember = accessAsMemberOf(access, owner, naming, name);
     if (this.isFriendOf(owner) || (asMember !== undefined && this.isFriendOf(naming))) return;
     const word = asMember === 'protected' ? 'protected' : 'private';
