@@ -9,6 +9,12 @@ import { preprocess } from './preprocessor';
 
 const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
 
+/** The errors of extension members, which stand for the file's syntax errors when no error lies outside the blocks. */
+interface ExtensionErrors {
+  errors: SourceDiagnostic[];
+  contains: (row: number) => boolean;
+}
+
 /** Parses a C# source file, throwing a `CompileError` for invalid or unsupported syntax. */
 export function parseCSharp(source: string, isLibrary = false): CompilationUnit {
   const { text, options, lineMap, diagnostics } = isLibrary
@@ -16,6 +22,7 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
     : preprocess(source);
   let unit: CompilationUnit | undefined;
   let syntaxErrors: SourceDiagnostic[] = [];
+  let extension: ExtensionErrors | undefined;
   try {
     unit = parseSource(
       parser,
@@ -26,11 +33,23 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
         options,
         lineMap,
       }),
-      { locateErrors: (root: Node, errors: SourceDiagnostic[]) => roslynSyntaxErrors(root, errors) }
+      {
+        locateErrors: (root: Node, errors: SourceDiagnostic[]) => {
+          const located = roslynSyntaxErrors(root, errors);
+          if (Array.isArray(located)) return located;
+          // Only the converter tells whether the rest of the file has an error, which Roslyn reports in their place.
+          extension = located;
+          return [];
+        },
+      }
     );
   } catch (error) {
     if (!(error instanceof CompileError)) throw error;
     syntaxErrors = error.diagnostics;
+  }
+  if (extension && (unit || syntaxErrors.every((diagnostic) => extension?.contains(diagnostic.row)))) {
+    unit = undefined;
+    syntaxErrors = extension.errors;
   }
   if (!unit || diagnostics.length > 0) {
     const merged =
@@ -60,22 +79,32 @@ const MISSING_TOKENS: Record<string, string> = {
  * shows as a missing node or as an error spanning the next line, an unclosed parenthesis or brace, and an operator
  * without its operand.
  */
-function roslynSyntaxErrors(root: Node, all: SourceDiagnostic[]): SourceDiagnostic[] {
+function roslynSyntaxErrors(root: Node, all: SourceDiagnostic[]): SourceDiagnostic[] | ExtensionErrors {
   // An extension block's invalid member is also a syntax error to tree-sitter, which Roslyn reports as the member's
   // own error only when the file has no other syntax error.
   const extension = extensionMemberErrors(root);
   const bodies = root.descendantsOfType('extension_body').filter((body): body is Node => body !== null);
   const inExtension = (row: number): boolean =>
     extension.length > 0 && bodies.some((body) => row >= body.startPosition.row && row <= body.endPosition.row);
-  const errors = all.filter((diagnostic) => !inExtension(diagnostic.row));
-  if (extension.length > 0 && errors.length === 0) return extension;
-  const strayElse = strayElseErrors(root);
-  if (strayElse) return strayElse;
+  const others = syntaxErrorsOutside(root, all, inExtension);
+  return extension.length > 0 && others.length === 0 ? { errors: extension, contains: inExtension } : others;
+}
+
+/** The syntax errors of a file outside its extension blocks, the first kind found of those Roslyn words first. */
+function syntaxErrorsOutside(
+  root: Node,
+  all: SourceDiagnostic[],
+  inExtension: (row: number) => boolean
+): SourceDiagnostic[] {
+  const outside = (diagnostics: SourceDiagnostic[]): SourceDiagnostic[] =>
+    diagnostics.filter((diagnostic) => !inExtension(diagnostic.row));
+  const strayElse = outside(strayElseErrors(root) ?? []);
+  if (strayElse.length > 0) return strayElse;
   const misplaced = misplacedKeywordError(root);
-  if (misplaced) return [misplaced];
-  const namespaceModifiers = namespaceModifierErrors(root);
+  if (misplaced && !inExtension(misplaced.row)) return [misplaced];
+  const namespaceModifiers = outside(namespaceModifierErrors(root));
   if (namespaceModifiers.length > 0) return namespaceModifiers;
-  const diagnostics = missingTokenErrors(root, errors);
+  const diagnostics = missingTokenErrors(root, outside(all));
   for (const error of outermostErrors(root))
     if (!inExtension(error.startPosition.row)) diagnostics.push(...roslynErrorsOf(root, error));
   return diagnostics.toSorted((a, b) => a.row - b.row);
