@@ -1169,9 +1169,12 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   // code-gauge-allow functionNcss -- the loop shares its locals and condition between analysis and execution.
-  private compileFor(scope: Scope, context: FunctionContext, statement: ForStatement): Exec {
-    // The iterable runs once, before any iteration's writes.
-    const iterable = this.compileExpression(scope, context, statement.iterable);
+  protected compileFor(
+    scope: Scope,
+    context: FunctionContext,
+    statement: ForStatement,
+    iterable = this.compileExpression(scope, context, statement.iterable)
+  ): Exec {
     this.forgetAssignedIn(scope, [...statement.body.statements]);
     const loopScope = new Scope(scope, context);
     const loop = this.newLoop(scope, statement.label);

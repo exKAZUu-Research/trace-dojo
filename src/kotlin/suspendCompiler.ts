@@ -504,6 +504,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
   }
 
   private compileSuspendFor(scope: Scope, context: FunctionContext, statement: ForStatement): Gen {
+    if (!this.mayYield(scope, statement.body)) {
+      const iterable = this.compileSuspendValue(scope, context, statement.iterable, undefined);
+      return this.applySuspendValue(iterable, (value) => this.compileFor(scope, context, statement, value));
+    }
     const firstSlot = context.info.slotCount;
     const iteratorScope = new Scope(scope, context);
     const { initializer, loop, element } = forAsWhile(statement);
