@@ -585,10 +585,10 @@ function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undef
   return { ...candidate, args, nullable: false, outer };
 }
 
-export function conflictingBoundClassifier(bounds: KType[]): ClassSymbol | undefined {
+export function conflictingSupertypeClassifier(types: KType[]): ClassSymbol | undefined {
   const seen = new Map<ClassSymbol, TypeArgument[]>();
-  for (const bound of bounds) {
-    for (const type of [bound, ...supertypesInOrder(bound)]) {
+  for (const root of types) {
+    for (const type of [root, ...supertypesInOrder(root)]) {
       if (type.kind !== 'class' || type.args.length === 0) continue;
       const previous = seen.get(type.cls);
       if (

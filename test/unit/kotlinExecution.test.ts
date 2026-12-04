@@ -582,6 +582,19 @@ fun main() {
   });
 });
 
+test('checks the inherited type arguments of a Kotlin interface reached through two parents', () => {
+  const program = `interface Shelf<T>
+interface CountShelf : Shelf<Int>
+interface OtherShelf<T> : Shelf<T>
+class Library : CountShelf, OtherShelf<String>
+fun main() { println("ready") }`;
+  expect(executeProgram('kotlin', program)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', program.replace('OtherShelf<String>', 'OtherShelf<Int>'))).toMatchObject({
+    kind: 'executed',
+    stdout: 'ready\n',
+  });
+});
+
 test('uses contextual upper bounds when passing star-projected Kotlin values', () => {
   const source = `class Box<T : Number>(val n: T)
 class Covariant<out T : Number>(val n: T)

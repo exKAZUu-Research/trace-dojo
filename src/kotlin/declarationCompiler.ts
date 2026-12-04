@@ -90,7 +90,7 @@ import {
 } from './symbols';
 import {
   anyType,
-  conflictingBoundClassifier,
+  conflictingSupertypeClassifier,
   functionInterfaceOf,
   isSameType,
   isSubtype,
@@ -940,7 +940,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     if (param.bounds.length > 1)
       this.checkWhenBoundsAreKnown(() => {
-        const conflict = conflictingBoundClassifier(param.bounds);
+        const conflict = conflictingSupertypeClassifier(param.bounds);
         if (conflict) this.error(decl.row, `型引数 ${param.name} の上限で、${conflict.name} の型引数が一致しません。`);
       });
   }
@@ -2364,6 +2364,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   protected linkClasses(entries: ClassEntry[]): void {
     for (const entry of entries) {
       this.file = entry.file;
+      const parents = entry.symbol.supertypes;
+      if (!entry.file.isLibrary && parents.length > 1) {
+        const conflict = conflictingSupertypeClassifier(parents);
+        if (conflict) this.error(entry.decl.row, `親から継承する ${conflict.name} の型引数が一致しません。`);
+      }
       this.linkOverrides(entry);
     }
   }
