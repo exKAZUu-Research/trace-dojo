@@ -1,6 +1,6 @@
 import { Reference } from '../evaluatorBase';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
-import { environmentOf } from '../objects';
+import { environmentOf, valuesEqual } from '../objects';
 import { displayType, type MethodSymbol, type NamedType, type Type } from '../types';
 import { CsDelegate, CsObject, CsStruct, type Value, type VariableReference } from '../values';
 import { collectionModified, type EnumerableState, LibraryEnumerator } from './iteration';
@@ -172,17 +172,17 @@ defineNatives({
   [`${EXPANDO}.Add(${PAIR})`]: (call, receiver, [pair]) =>
     addMember(call, receiver, (pair as CsStruct).fields[0], (pair as CsStruct).fields[1]),
   [`${EXPANDO}.ContainsKey`]: (_call, receiver, [key]) => expandoOf(receiver).find(checkedKey(key as Value)).isFound,
-  [`${EXPANDO}.Contains(${PAIR})`]: (_call, receiver, [pair]) => {
+  [`${EXPANDO}.Contains(${PAIR})`]: (call, receiver, [pair]) => {
     const [key, wanted] = (pair as CsStruct).fields;
     const { isFound, value } = expandoOf(receiver).find(checkedKey(key));
-    return isFound && value === wanted;
+    return isFound && valuesEqual(evaluatorOf(call), wanted, value, call.frame);
   },
   [`${EXPANDO}.Remove(string)`]: (_call, receiver, [key]) => expandoOf(receiver).remove(checkedKey(key as Value)),
-  [`${EXPANDO}.Remove(${PAIR})`]: (_call, receiver, [pair]) => {
+  [`${EXPANDO}.Remove(${PAIR})`]: (call, receiver, [pair]) => {
     const [key, wanted] = (pair as CsStruct).fields;
     const state = expandoOf(receiver);
     const { isFound, value } = state.find(checkedKey(key));
-    return isFound && value === wanted && state.remove(key as string);
+    return isFound && valuesEqual(evaluatorOf(call), wanted, value, call.frame) && state.remove(key as string);
   },
   [`${EXPANDO}.TryGetValue`]: (_call, receiver, [key, result]) => {
     const { isFound, value } = expandoOf(receiver).find(checkedKey(key as Value));
