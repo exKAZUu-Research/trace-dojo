@@ -44,7 +44,7 @@ import { type CallableReference, KObject, UNIT, type Value } from './values';
 
 /** What is written before `::`, as the compiler reads it. */
 type ReferenceTarget =
-  | { kind: 'free' }
+  | { kind: 'free'; staticName?: string }
   | { kind: 'unbound'; type: KType; inferReceiverArguments: boolean }
   | { kind: 'bound'; receiver: Compiled; slot: number };
 
@@ -206,7 +206,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   ): boolean {
     const { name, row } = expression;
     if (options.functions.length === 0) return false;
-    if (target.kind === 'free' && this.localFunctionLevels(scope, name).length > 0) return false;
+    if (target.kind === 'free' && (target.staticName || this.localFunctionLevels(scope, name).length > 0)) return false;
     const property =
       target.kind === 'free'
         ? this.competingFreeProperty(scope, context, expression, options)
@@ -474,12 +474,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     expression: Extract<Expression, { kind: 'reference' }>,
     expected: KType | undefined
   ): ReferenceTarget {
-    const { receiver, name } = expression;
+    const { receiver } = expression;
     if (!receiver) return this.freeReferenceTarget(scope, context, expression, expected);
     if (receiver.kind === 'type') {
       const type = resolved(this.resolveType(scope, receiver.type, true));
       const inferArguments = receiver.type.kind === 'named' && receiver.type.parts.at(-1)?.args.length === 0;
-      return this.typeReferenceTarget(scope, context, type, name, expression.row, inferArguments);
+      return this.typeReferenceTarget(scope, context, type, expression, expected, inferArguments);
     }
     const prepared =
       this.referenceInference?.expression === expression && this.referenceInference.boundReferenceReceiver;
@@ -487,7 +487,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const qualifier = this.compileQualifier(scope, receiver.expression);
     if (qualifier?.kind === 'class') {
       const type = this.starredClassType(qualifier.cls, qualifier.contract);
-      return this.typeReferenceTarget(scope, context, type, name, expression.row, true);
+      return this.typeReferenceTarget(scope, context, type, expression, expected, true);
     }
     return this.boundTarget(
       scope,
@@ -555,14 +555,42 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return { kind: 'free' };
   }
 
+  protected abstract enumFunction(cls: ClassSymbol, name: 'values' | 'valueOf'): FunctionSymbol;
+
   private typeReferenceTarget(
     scope: Scope,
     context: FunctionContext,
     type: KType,
-    name: string,
-    row: number,
+    expression: Extract<Expression, { kind: 'reference' }>,
+    expected: KType | undefined,
     inferReceiverArguments: boolean
   ): ReferenceTarget {
+    const { name, row } = expression;
+    if (type.kind === 'class' && type.cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
+      const staticName = `${type.cls.kotlinName}.${name}`;
+      scope.functions.set(staticName, [this.enumFunction(type.cls, name)]);
+      const target: ReferenceTarget = { kind: 'free', staticName };
+      const companion = this.singletonType(type.cls, type.commonContract);
+      const hasCompetingMember =
+        this.hasMember(type, name) ||
+        this.receiverFunctions(scope, type, name, row).length > 0 ||
+        (companion && this.hasMember(companion, name));
+      if (!hasCompetingMember) return target;
+      if (!expected) this.error(row, `${name} は多重定義されているので、参照の型を書いてください。`);
+      const fits = (candidate: ReferenceTarget): boolean =>
+        !this.probeApplicability(context, (probe) => {
+          this.expectType(
+            this.compileReferenceTarget(new Scope(scope, probe), probe, candidate, expression, expected),
+            expected,
+            row
+          );
+        });
+      if (fits(target)) return target;
+      if (companion && this.hasMember(companion, name)) {
+        const bound = this.boundTarget(scope, context, this.singletonValue(companion), row);
+        if (fits(bound)) return bound;
+      }
+    }
     const singleton = type.kind === 'class' && this.referenceObjectQualifier(type, name);
     return singleton
       ? this.boundTarget(scope, context, this.singletonValue(singleton), row)
@@ -740,7 +768,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   private referenceFunctions(scope: Scope, target: ReferenceTarget, name: string, row: number): Candidate[] {
-    if (target.kind === 'free') return this.freeFunctions(scope, name, row);
+    if (target.kind === 'free') return this.freeFunctions(scope, target.staticName ?? name, row);
     const receiverType = target.kind === 'unbound' ? target.type : target.receiver.type;
     return this.receiverFunctions(scope, receiverType, name, row);
   }
@@ -1559,6 +1587,7 @@ function referenceSpread(symbol: FunctionSymbol): ReferenceSpread | undefined {
 }
 
 function referenceAccess(target: ReferenceTarget, name: string | undefined, row: number): Expression {
+  if (target.kind === 'free' && target.staticName) return { kind: 'name', name: target.staticName, row };
   const receiver = target.kind === 'unbound' ? parameterName(0) : target.kind === 'bound' ? BOUND_RECEIVER : undefined;
   return receiver && name !== undefined
     ? { kind: 'member', row, receiver: { kind: 'name', row, name: receiver }, name, isSafe: false }

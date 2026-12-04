@@ -606,7 +606,7 @@ export class Compiler extends SuspendCompiler {
     );
   }
 
-  private enumFunction(cls: ClassSymbol, name: EnumFunctionName): FunctionSymbol {
+  protected enumFunction(cls: ClassSymbol, name: EnumFunctionName): FunctionSymbol {
     let functions = this.enumFunctions.get(cls);
     if (!functions) {
       functions = new Map();
