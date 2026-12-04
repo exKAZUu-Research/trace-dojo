@@ -104,7 +104,8 @@ const SPACED_SPLICE = /\\[ \t]+\r?$/m;
 /**
  * Runs the C++ preprocessor (C++20 [cpp]) on a program, keeping every line on its row: directives and the lines that
  * conditional inclusion leaves out become empty, and the lines that use macros take their expansion. A program
- * without directives besides `#include` or a line spliced after spaces stays as written. `#include` lines stay for the compiler to read.
+ * without directives besides `#include` and without a line spliced after spaces stays as written. `#include` lines
+ * stay for the compiler to read.
  */
 export function preprocessCpp(source: string): string {
   if (!DIRECTIVE.test(source) && !PREDEFINED.test(source) && !SPACED_SPLICE.test(source)) return source;
