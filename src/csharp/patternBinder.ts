@@ -1,5 +1,5 @@
 import type { Designation, Expression, Pattern, Position, Subpattern } from './ast';
-import type { BoundDeconstruct, BoundExpression, BoundPattern, OperandKind } from './bound';
+import type { BoundDeconstruct, BoundExpression, BoundPattern, OperandKind, PatternMember } from './bound';
 import { isEnum, isNumeric } from './conversions';
 import type { BindContext } from './convertBinder';
 import { ExpressionBinder } from './expressionBinder';
@@ -8,12 +8,10 @@ import { LocalScope } from './scopes';
 import {
   displayType,
   ERROR_TYPE,
-  type FieldSymbol,
   isDynamicType,
   LocalSymbol,
   type NamedType,
   nullableUnderlying,
-  type PropertySymbol,
   sameType,
   specialOf,
   substitute,
@@ -424,11 +422,20 @@ export abstract class PatternBinder extends ExpressionBinder {
     type: Type,
     context: BindContext
   ): BoundPattern extends never ? never : Extract<BoundPattern, { kind: 'recursive' }>['properties'][number] {
-    const members: (FieldSymbol | PropertySymbol)[] = [];
+    const members: PatternMember[] = [];
     const owners: NamedType[] = [];
     let current = type;
     for (const name of sub.names ?? []) {
       const { found, inaccessible } = this.lookupMember(current, name, context.fn.typeContext);
+      // A C# 14 extension property is read as member access reads it, through its extension block's getter.
+      if (!found && this.lookupExtensionProperties(name, context.fn.typeContext).length > 0) {
+        const value: BoundExpression = { kind: 'compoundOperand', type: current, row: sub.row };
+        const read = this.toValue(this.bindInstanceMember(value, name, undefined, sub, context), sub);
+        members.push({ read });
+        owners.push(current as NamedType);
+        current = read.type;
+        continue;
+      }
       if (!found || (found.kind !== 'field' && found.kind !== 'property')) {
         if (inaccessible) this.reportInaccessible(inaccessible, sub);
         else this.error(sub, 'CS0117', `'${displayType(current)}' に '${name}' の定義がありません`);

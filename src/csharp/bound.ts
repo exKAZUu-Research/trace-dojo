@@ -407,9 +407,15 @@ export type BoundPattern =
       /** Whether the positional subpatterns read the elements of an `object` through `ITuple`, if it is a tuple. */
       isITuple?: boolean;
       positional: BoundPattern[];
-      properties: { members: (FieldSymbol | PropertySymbol)[]; owners: NamedType[]; pattern: BoundPattern }[];
+      properties: { members: PatternMember[]; owners: NamedType[]; pattern: BoundPattern }[];
       local: LocalSymbol | undefined;
     };
+
+/**
+ * A member a property pattern reads: a field or property of the value, or a C# 14 extension property, read by an
+ * expression whose `compoundOperand` stands for the value.
+ */
+export type PatternMember = FieldSymbol | PropertySymbol | { read: BoundExpression };
 
 /** A label that `goto` statements jump to. */
 export class LabelSymbol {

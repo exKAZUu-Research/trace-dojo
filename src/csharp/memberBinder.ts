@@ -1043,7 +1043,9 @@ export abstract class MemberBinder extends CallBinder {
         ? dynamicObjectMember(this, receiver, name, position, isCallee)
         : undefined;
       if (dynamicMember) return dynamicMember;
-      const getters = isCallee ? [] : this.lookupExtensionProperties(name, context.fn.typeContext);
+      // An invoked name calls the delegate an extension property gives when no extension method has the name.
+      const getters =
+        isCallee && extensions.length > 0 ? [] : this.lookupExtensionProperties(name, context.fn.typeContext);
       if (getters.length > 0) {
         const group = this.extensionGroup(`get_${name}`, receiver, getters, position);
         return this.extensionPropertyAccess(this.invokeMethodGroup(group, [], position));
@@ -2208,12 +2210,14 @@ export abstract class MemberBinder extends CallBinder {
     let access: BoundExpression;
     if (member.kind === 'memberAssign') {
       const { found, inaccessible } = this.lookupMember(type, member.name, context.fn.typeContext);
-      if (!found || found.kind === 'methods' || found.kind === 'type') {
+      // A C# 14 extension property is set as member access sets it, through its extension block's setter.
+      if (!found && this.lookupExtensionProperties(member.name, context.fn.typeContext).length > 0)
+        access = this.toValue(this.bindInstanceMember(placeholder, member.name, undefined, member, context), member);
+      else if (!found || found.kind === 'methods' || found.kind === 'type') {
         if (inaccessible) this.reportInaccessible(inaccessible, member);
         else this.error(member, 'CS0117', `'${displayType(type)}' に '${member.name}' の定義がありません`);
         return { kind: 'discard', type: ERROR_TYPE, row: member.row };
-      }
-      access = this.memberAccessOn(placeholder, found, member, context);
+      } else access = this.memberAccessOn(placeholder, found, member, context);
     } else {
       access = this.bindIndexInitializerTarget(placeholder, member, context);
     }

@@ -1,4 +1,11 @@
-import type { BoundDeconstruct, BoundDeconstructTarget, BoundExpression, BoundLValue, BoundPattern } from './bound';
+import type {
+  BoundDeconstruct,
+  BoundDeconstructTarget,
+  BoundExpression,
+  BoundLValue,
+  BoundPattern,
+  PatternMember,
+} from './bound';
 import { CsDecimal } from './decimal';
 import type { Evaluator } from './evaluator';
 import { EvaluatorBase, NULL_REFERENCE, type Place, Reference } from './evaluatorBase';
@@ -6,14 +13,12 @@ import { compareNumeric, type NumericValue } from './numeric';
 import { valuesEqual } from './objects';
 import type { Frame } from './runtime';
 import {
-  type FieldSymbol,
   isReferenceType,
   isValueType,
   type LocalSymbol,
   type MethodSymbol,
   type NamedType,
   nullableUnderlying,
-  type PropertySymbol,
   sameType,
   type Type,
   type TypeParameterSymbol,
@@ -210,7 +215,8 @@ export abstract class PatternMatcher extends EvaluatorBase {
     return true;
   }
 
-  private readMember(receiver: Value, member: FieldSymbol | PropertySymbol, owner: NamedType, frame: Frame): Value {
+  private readMember(receiver: Value, member: PatternMember, owner: NamedType, frame: Frame): Value {
+    if ('read' in member) return this.withOperand(frame, receiver, () => this.evaluate(member.read, frame));
     if ('getter' in member) {
       const getter = this.getterOf(member) as MethodSymbol;
       const implementation = this.runtime.dispatch(getter, receiver);
