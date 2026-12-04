@@ -20,8 +20,8 @@ const ACCESS_MODIFIERS: readonly Modifier[] = ['public', 'private', 'protected',
 
 /**
  * Adds a later part of a partial type to the first part, as C# spec §15.2.7 joins them: the members and the base types
- * of every part, and the modifiers and constraints that any part writes. The first part's names resolve the members of
- * every part, which differs from Roslyn only when the parts sit in namespace blocks with different usings.
+ * of every part, and the modifiers and constraints that any part writes. Each part's members and bases keep the usings
+ * of the namespace block it sits in, which the declarations record per part.
  */
 export function joinPartialType(first: TypeDeclaration, part: TypeDeclaration, report: Report): void {
   const display = first.name;
@@ -56,6 +56,11 @@ export function joinPartialType(first: TypeDeclaration, part: TypeDeclaration, r
           'CS0265',
           `'${generic}' の partial 宣言には、型パラメーター '${name}' に対して矛盾する制約が含まれています`
         );
+  addPart(first, part, report);
+}
+
+/** Adds what a later part declares to the first: its modifiers, bases, constraints, parameter list, and members. */
+function addPart(first: TypeDeclaration, part: TypeDeclaration, report: Report): void {
   const set = new Set(first.modifiers.set);
   const positions = new Map(first.modifiers.positions);
   for (const modifier of part.modifiers.set) {
