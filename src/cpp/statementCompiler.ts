@@ -428,7 +428,15 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       written.type === 'function_declarator' ? (this.asDirectInitialization(written, written) ?? written) : written;
     const value =
       declarator.type === 'init_declarator' ? (fieldOf(declarator, 'value') ?? declarator.children[1]) : undefined;
-    if (!value) return this.specifiedType(node, true);
+    if (!value) {
+      // `D a;` deduces from the default constructor, which leaves every parameter its default argument.
+      const program = this.namedClassTemplate(typeNode)?.program;
+      const allDefaulted =
+        program?.kind === 'class' && program.parameters.every((parameter) => parameter.defaultValue !== undefined);
+      return declarator.type === 'identifier' && allDefaulted
+        ? this.withDeducedClass(typeNode, [], () => this.specifiedType(node, true), false)
+        : this.specifiedType(node, true);
+    }
     const nodes =
       value.type === 'argument_list' || value.type === 'initializer_list' ? expandPacks(this, value.children) : [value];
     const args = nodes.map((arg) => this.argument(arg));
