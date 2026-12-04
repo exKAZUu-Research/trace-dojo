@@ -1297,7 +1297,12 @@ export abstract class CallBinder extends OperatorBinder {
     });
   }
 
-  private dotnetParameterTakes(typeText: string, arg: ArgumentInfo): boolean {
+  private dotnetParameterTakes(parameterText: string, arg: ArgumentInfo): boolean {
+    // A `ref` or `out` parameter takes only an argument passed so, and another parameter only one passed by value.
+    const isByReference = parameterText.startsWith('&');
+    if (isByReference !== (arg.refKind === 'ref' || arg.refKind === 'out')) return false;
+    if (arg.isOutVar) return true;
+    const typeText = isByReference ? parameterText.slice(1) : parameterText;
     const { expression } = arg;
     if (typeText === '*') return true;
     if (expression.kind === 'unbound') {

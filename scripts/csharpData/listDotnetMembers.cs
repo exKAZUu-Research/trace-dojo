@@ -63,8 +63,16 @@ static string OverloadText(MethodBase method)
     var parameters = method.GetParameters();
     var required = parameters.Count((parameter) => !parameter.IsOptional && !parameter.IsDefined(typeof(ParamArrayAttribute)));
     var takesMore = parameters.Length > 0 && parameters[^1].IsDefined(typeof(ParamArrayAttribute));
-    var types = string.Join("|", parameters.Select((parameter) => TypeText(parameter.ParameterType)));
+    var types = string.Join("|", parameters.Select(ParameterText));
     return $"{required}{(takesMore ? "+" : "")}:{types}";
+}
+
+// A parameter's type, with `&` before that of a `ref` or `out` parameter, which takes only an argument passed so; an
+// `in` parameter takes an argument passed by value too.
+static string ParameterText(ParameterInfo parameter)
+{
+    var text = TypeText(parameter.ParameterType);
+    return parameter.ParameterType.IsByRef && !parameter.IsIn ? $"&{text}" : text;
 }
 
 // A parameter type by its metadata name, with `*` after a pointer's element and `~` after a span's: `*` alone for one
