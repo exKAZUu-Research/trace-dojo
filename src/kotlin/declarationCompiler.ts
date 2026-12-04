@@ -2349,7 +2349,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!modifiers || !inheritsPropertyVisibility(property, modifiers)) return;
     const visibility = this.inheritedVisibility(overridden);
     property.visibility = visibility;
-    property.setterVisibility = this.propertySetterVisibility(decl?.setter, visibility);
+    const inheritedSetters = overridden.filter(
+      (base): base is PropertySymbol => base.kind === 'property' && base.isVar
+    );
+    property.setterVisibility =
+      property.isVar &&
+      inheritedSetters.length > 0 &&
+      (!decl?.setter || !writtenVisibility(decl.setter.modifiers.keywords))
+        ? this.combineVisibility(inheritedSetters.map((base) => base.setterVisibility))
+        : this.propertySetterVisibility(decl?.setter, visibility);
     this.checkGetterVisibility(decl?.getter, visibility);
     property.isPublishedApi = this.publishedApi(entry.scope, modifiers, visibility);
   }
@@ -2362,10 +2370,14 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private inheritedVisibility(overridden: MemberSymbol[]): Visibility {
+    return this.combineVisibility(overridden.map((member) => member.visibility));
+  }
+
+  private combineVisibility(visibilities: Visibility[]): Visibility {
     let visibility: Visibility = 'private';
-    for (const base of overridden) {
-      if (!coversVisibility(visibility, base.visibility))
-        visibility = coversVisibility(base.visibility, visibility) ? base.visibility : 'public';
+    for (const inherited of visibilities) {
+      if (!coversVisibility(visibility, inherited))
+        visibility = coversVisibility(inherited, visibility) ? inherited : 'public';
     }
     return visibility;
   }
