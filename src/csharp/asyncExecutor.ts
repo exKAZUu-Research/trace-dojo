@@ -283,8 +283,14 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     } catch (error) {
       const thrown = this.asThrow(error);
       if (!thrown) throw error;
-      // An exception that leaves an `async void` method reaches no caller, so the process ends with it.
-      if (shape.kind === 'void') throw new UnhandledAsyncException(thrown);
+      // An exception that leaves an `async void` method reaches no caller: .NET throws it on the thread pool, which
+      // ends the process once the caller, which goes on meanwhile, next waits.
+      if (shape.kind === 'void') {
+        this.runtime.scheduler.queue(() => {
+          throw new UnhandledAsyncException(thrown);
+        });
+        return;
+      }
       // An OperationCanceledException cancels the method's task, whose `await` rethrows it.
       if (isCancellationException(thrown.exception)) state.cancel(cancellationTokenOf(thrown.exception), thrown);
       else state.fault([thrown]);
