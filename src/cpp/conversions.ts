@@ -511,7 +511,8 @@ function classConversion(
     if (distance > 0)
       return sequence(Rank.Conversion, (e) => host.copyObject(e, cls, true), { baseDistance: distance });
   }
-  if (!allowUser) return undefined;
+  // A converting constructor cannot make an object of an abstract class, so it gives no conversion.
+  if (!allowUser || cls.isAbstract) return undefined;
   const viable: {
     candidate: FunctionInfo;
     constructor: FunctionInfo;
