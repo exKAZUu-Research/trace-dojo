@@ -410,7 +410,8 @@ function commonCallableBound(types: KType[]): KType | undefined {
     if (expanded.some((param) => expandingCallableParameters.has(param))) return anyType();
     for (const param of expanded) expandingCallableParameters.add(param);
     try {
-      return nonNullCommonSupertype(operands);
+      const common = nonNullCommonSupertype(operands);
+      return common.kind === 'class' && common.cls === coreClasses().any ? undefined : common;
     } finally {
       for (const param of expanded) expandingCallableParameters.delete(param);
     }
