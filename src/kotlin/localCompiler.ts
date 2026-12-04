@@ -570,13 +570,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       const staticName = `${type.cls.kotlinName}.${name}`;
       scope.functions.set(staticName, [this.enumFunction(type.cls, name)]);
       const target: ReferenceTarget = { kind: 'free', staticName };
-      const companion = this.singletonType(type.cls, type.commonContract);
-      const hasCompetingMember =
-        this.hasMember(type, name) ||
-        this.receiverFunctions(scope, type, name, row).length > 0 ||
-        (companion && this.hasMember(companion, name));
-      if (!hasCompetingMember) return target;
-      if (!expected) this.error(row, `${name} は多重定義されているので、参照の型を書いてください。`);
+      if (!expected) return target;
       const fits = (candidate: ReferenceTarget): boolean =>
         !this.probeApplicability(context, (probe) => {
           this.expectType(
@@ -586,10 +580,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
           );
         });
       if (fits(target)) return target;
-      if (companion && this.hasMember(companion, name)) {
-        const bound = this.boundTarget(scope, context, this.singletonValue(companion), row);
-        if (fits(bound)) return bound;
-      }
+      const unbound: ReferenceTarget = { kind: 'unbound', type, inferReceiverArguments };
+      if (fits(unbound)) return unbound;
+      const companion = this.singletonType(type.cls, type.commonContract);
+      return companion && this.hasMember(companion, name)
+        ? this.boundTarget(scope, context, this.singletonValue(companion), row)
+        : unbound;
     }
     const singleton = type.kind === 'class' && this.referenceObjectQualifier(type, name);
     return singleton
