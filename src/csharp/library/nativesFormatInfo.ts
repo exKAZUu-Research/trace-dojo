@@ -6,6 +6,7 @@ import {
   type FormatKind,
   requireCurrency,
   requireGregorian,
+  requireMonthAbbreviations,
 } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import type { MethodSymbol, Type } from '../types';
@@ -207,19 +208,27 @@ defineNatives({
     AMDesignator: cultureValue((culture) => culture.amDesignator),
     PMDesignator: cultureValue((culture) => culture.pmDesignator),
     MonthNames: (call, receiver) => names(call, cultureOf(receiver).monthNames, 13),
-    AbbreviatedMonthNames: (call, receiver) => names(call, cultureOf(receiver).abbreviatedMonthNames, 13),
+    AbbreviatedMonthNames: (call, receiver) => names(call, abbreviatedMonths(receiver), 13),
     MonthGenitiveNames: (call, receiver) => names(call, cultureOf(receiver).monthGenitiveNames, 13),
-    AbbreviatedMonthGenitiveNames: (call, receiver) =>
-      names(call, cultureOf(receiver).abbreviatedMonthGenitiveNames, 13),
+    AbbreviatedMonthGenitiveNames: (call, receiver) => {
+      abbreviatedMonths(receiver);
+      return names(call, cultureOf(receiver).abbreviatedMonthGenitiveNames, 13);
+    },
     DayNames: (call, receiver) => names(call, cultureOf(receiver).dayNames, 7),
     AbbreviatedDayNames: (call, receiver) => names(call, cultureOf(receiver).abbreviatedDayNames, 7),
   }),
   [`${DATE_TIME_FORMAT}.GetMonthName`]: (call, receiver, [month]) =>
     cultureOf(receiver).monthNames[monthIndex(call, month as Value)] ?? '',
   [`${DATE_TIME_FORMAT}.GetAbbreviatedMonthName`]: (call, receiver, [month]) =>
-    cultureOf(receiver).abbreviatedMonthNames[monthIndex(call, month as Value)] ?? '',
+    abbreviatedMonths(receiver)[monthIndex(call, month as Value)] ?? '',
   [`${DATE_TIME_FORMAT}.GetDayName`]: (call, receiver, [day]) =>
     cultureOf(receiver).dayNames[dayIndex(call, day as Value)],
   [`${DATE_TIME_FORMAT}.GetAbbreviatedDayName`]: (call, receiver, [day]) =>
     cultureOf(receiver).abbreviatedDayNames[dayIndex(call, day as Value)],
 });
+
+function abbreviatedMonths(receiver: Value): readonly string[] {
+  const culture = cultureOf(receiver);
+  requireMonthAbbreviations(culture);
+  return culture.abbreviatedMonthNames;
+}

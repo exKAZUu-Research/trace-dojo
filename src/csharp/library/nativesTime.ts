@@ -449,7 +449,7 @@ function dateLiteral(
   if (char === ':') return { text: culture.timeSeparator, length: 1 };
   if (char === "'" || char === '"') {
     const end = pattern.indexOf(char, index + 1);
-    if (end === -1) throw badFormat();
+    if (end === -1) throw unmatchedQuote(char);
     return { text: pattern.slice(index + 1, end), length: end - index + 1 };
   }
   if (char === '\\') {
@@ -536,7 +536,7 @@ function customTimeSpan(span: TimeSpanParts, format: string, result: MeteredText
       // `%` marks the next character as a custom specifier, as in `%d`.
     } else if (char === "'") {
       const end = format.indexOf("'", index + 1);
-      if (end === -1) throw badFormat();
+      if (end === -1) throw unmatchedQuote("'");
       result.read(end - index);
       result.append(format.slice(index + 1, end));
       index = end;
@@ -863,6 +863,13 @@ function addedMonths(ticks: bigint, months: number, paramName: string): bigint {
     );
   const day = Math.min(parts.day, daysInMonth(year, month));
   return BigInt(daysFromCivil(year, month, day)) * TICKS_PER_DAY + (ticks % TICKS_PER_DAY);
+}
+
+function unmatchedQuote(quote: string): PendingException {
+  return new PendingException(
+    'System.FormatException',
+    `Cannot find a matching quote character for the character '${quote}'.`
+  );
 }
 
 function badFormat(): PendingException {

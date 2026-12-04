@@ -75,6 +75,8 @@ export interface Culture {
   /** The months' names as a day's number goes with them, which some languages (ru-RU) inflect. */
   monthGenitiveNames: readonly string[];
   abbreviatedMonthGenitiveNames: readonly string[];
+  /** Whether the abbreviated month names are unknown, so that a use of them is unavailable (requireMonthAbbreviations). */
+  areAbbreviatedMonthsUnknown?: boolean;
   amDesignator: string;
   pmDesignator: string;
   era: string;
@@ -218,6 +220,14 @@ export function requireGregorian(culture: Culture, row = 0): void {
 export function requireCurrency(culture: Culture): void {
   if (!culture.isCurrencyUnknown) return;
   throw new CompileError([{ row: 0, message: `カルチャ ${culture.name} の通貨は、この採点環境では使えません。` }]);
+}
+
+/** Rejects a use of the abbreviated month names of a culture whose names are unknown, at the program's start. */
+export function requireMonthAbbreviations(culture: Culture): void {
+  if (!culture.areAbbreviatedMonthsUnknown) return;
+  throw new CompileError([
+    { row: 0, message: `カルチャ ${culture.name} の月の省略名は、この採点環境では使えません。` },
+  ]);
 }
 
 /** The cultures a run formats and compares by: `CultureInfo.CurrentCulture` and `CurrentUICulture`. */

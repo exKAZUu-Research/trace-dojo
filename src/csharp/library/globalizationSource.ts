@@ -1,6 +1,6 @@
 /**
- * The declarations of `System.Globalization`, in C#: the two cultures this grader has (see `cultures.ts`) and the
- * styles that parsing takes. Members without bodies are implemented natively (see `nativesGlobalization.ts`).
+ * The declarations of `System.Globalization`, in C#: CultureInfo and its format data (see `cultures.ts`) and the styles
+ * that parsing takes. Members without bodies are implemented natively (see `nativesGlobalization.ts`).
  */
 export const GLOBALIZATION_SOURCE = String.raw`
 namespace System.Globalization {

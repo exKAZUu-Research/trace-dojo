@@ -104,7 +104,17 @@ function displayName(name: string, locale: Intl.Locale, inLanguage: string): str
   if (locale.region === undefined) return text;
   const regionLong = new Intl.DisplayNames([inLanguage], { type: 'region' }).of(locale.region);
   const regionShort = new Intl.DisplayNames([inLanguage], { type: 'region', style: 'short' }).of(locale.region);
-  if (regionLong === undefined || regionShort === undefined || text.includes(regionLong)) return text;
+  if (regionLong === undefined || regionShort === undefined) return text;
+  // A language whose own name has a qualifier (nb's `ノルウェー語（ブークモール）`) takes the region in parentheses of
+  // its own, as .NET writes it, where Intl adds it to the qualifier's.
+  const language = new Intl.DisplayNames([inLanguage], { type: 'language', languageDisplay: 'standard' }).of(
+    locale.language
+  );
+  if (locale.script === undefined && language !== undefined && /[)）]$/u.test(language)) {
+    const ownName = inLanguage === 'ja' ? language.replace(/^(.+) \((.+)\)$/u, '$1（$2）') : language;
+    return inLanguage === 'ja' ? `${ownName}（${regionLong}）` : `${ownName} (${regionLong})`;
+  }
+  if (text.includes(regionLong)) return text;
   // The region's name comes last, after the language's, which may contain it (한국어 has 한국).
   const at = text.lastIndexOf(regionShort);
   return at === -1 ? text : text.slice(0, at) + regionLong + text.slice(at + regionShort.length);
@@ -229,6 +239,7 @@ type DateData = Pick<
   | 'abbreviatedMonthNames'
   | 'monthGenitiveNames'
   | 'abbreviatedMonthGenitiveNames'
+  | 'areAbbreviatedMonthsUnknown'
   | 'amDesignator'
   | 'pmDesignator'
   | 'era'
@@ -250,8 +261,11 @@ function dateData(locale: string): DateData {
     Array.from({ length: 7 }, (_day, index) => format({ weekday }).format(SUNDAY + index * DAY));
   const months = (month: 'long' | 'short', withDay: boolean): string[] =>
     Array.from({ length: 12 }, (_month, index) => {
-      const parts = format(withDay ? { month, day: 'numeric' } : { month }).formatToParts(Date.UTC(2024, index, 15));
-      return parts.find((part) => part.type === 'month')?.value ?? '';
+      const formatter = format(withDay ? { month, day: 'numeric' } : { month });
+      const date = Date.UTC(2024, index, 15);
+      const part = formatter.formatToParts(date).find((each) => each.type === 'month')?.value ?? '';
+      // A language that writes the month alone as its number with a mark (ja's `3月`) names it by the whole text.
+      return !withDay && /^\d+$/.test(part) ? formatter.format(date) : part;
     });
   const monthNames = months('long', false);
   const abbreviatedMonthNames = months('short', false);
@@ -309,6 +323,8 @@ function dateData(locale: string): DateData {
     abbreviatedMonthNames,
     monthGenitiveNames,
     abbreviatedMonthGenitiveNames,
+    // Intl has no abbreviated names of a language that writes the short month as a bare number (bg's `01`).
+    areAbbreviatedMonthsUnknown: abbreviatedMonthNames.some((name) => /^\d+$/.test(name)),
     amDesignator: dayPeriod(9),
     pmDesignator: dayPeriod(21),
     era:

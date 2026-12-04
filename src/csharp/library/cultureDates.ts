@@ -1,8 +1,8 @@
-import { type Culture, INVARIANT, parsingCulture } from '../cultures';
+import { type Culture, INVARIANT, parsingCulture, requireMonthAbbreviations } from '../cultures';
 import type { NativeCall } from '../natives';
 import type { Value } from '../values';
 import { WHITE_SPACE_STYLES } from './nativesTime';
-import { unsupportedCall } from './support';
+import { escapeRegExp, unsupportedCall } from './support';
 
 /**
  * What reading and writing a culture's dates needs beyond the patterns that `nativesTime.ts` formats and parses by:
@@ -16,6 +16,7 @@ import { unsupportedCall } from './support';
  */
 export function monthName(month: number, pattern: string, index: number, count: number, culture: Culture): string {
   const isAbbreviated = count === 3;
+  if (isAbbreviated) requireMonthAbbreviations(culture);
   const names = isAbbreviated ? culture.abbreviatedMonthNames : culture.monthNames;
   const genitive = isAbbreviated ? culture.abbreviatedMonthGenitiveNames : culture.monthGenitiveNames;
   const inflects =
@@ -231,10 +232,6 @@ function timeOfDay(text: string, culture: Culture): string | undefined {
   if (isPm === true && hour < 12) hour += 12;
   if (isPm === false && hour === 12) hour = 0;
   return ` ${hour}:${match[2]}${match[3] === undefined ? '' : `:${match[3]}`}`;
-}
-
-function escapeRegExp(text: string): string {
-  return text.replaceAll(/[\\^$.*+?()[\]{}|/-]/g, String.raw`\$&`);
 }
 
 /** A time without the culture's AM or PM designator before or after it, and which one it had. */
