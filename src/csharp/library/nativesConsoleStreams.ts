@@ -44,14 +44,21 @@ class ConsoleStreamState implements StreamState {
     fail('System.NotSupportedException', NOT_SEEKABLE);
   }
 
+  /**
+   * Reads up to `count` bytes of the input as UTF-8, taking from the console's reader only the characters it returns,
+   * so that `Console.ReadLine` and `Read` go on after them; the rest of a character cut short waits for the next read.
+   */
   read(_call: NativeCall, count: number): Uint8Array {
     const input = this.input as TextReader;
-    if (this.unread.length === 0 && !input.isAtEnd) {
-      this.unread = new TextEncoder().encode(input.text.slice(input.position));
-      input.position = input.text.length;
+    const bytes = [...this.unread];
+    const encoder = new TextEncoder();
+    while (bytes.length < count && !input.isAtEnd) {
+      const char = String.fromCodePoint(input.text.codePointAt(input.position) as number);
+      input.position += char.length;
+      bytes.push(...encoder.encode(char));
     }
-    const read = this.unread.subarray(0, count);
-    this.unread = this.unread.subarray(read.length);
+    const read = Uint8Array.from(bytes.slice(0, count));
+    this.unread = Uint8Array.from(bytes.slice(read.length));
     return read;
   }
 
