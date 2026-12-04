@@ -340,7 +340,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
         ) {
           this.error(node, 'CS8628', 'オブジェクト作成では Null 許容参照型を使用できません。');
         }
-        return this.bindCreation(type, node.args, node.initializer, node, context);
+        return this.bindCreation(type, node.args, node.initializer, node, context, node.type);
       }
       case 'implicitNew':
       case 'collection':

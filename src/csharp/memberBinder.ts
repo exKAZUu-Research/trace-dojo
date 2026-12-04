@@ -1438,17 +1438,10 @@ export abstract class MemberBinder extends CallBinder {
         column: node.target.column,
       };
     }
-    const offset = receiver ? 1 : 0;
     const syntax: Expression = {
       kind: 'invocation',
       target: callee,
-      args: args.map((arg, index) => ({
-        name: arg.name,
-        modifier: arg.refKind === 'in' ? undefined : arg.refKind,
-        value: this.lateOperand(index + offset, { row: arg.row, column: 0 }),
-        row: arg.row,
-        column: 0,
-      })),
+      args: this.lateArgumentSyntax(args, receiver ? 1 : 0),
       row: node.row,
       column: node.column,
     };
@@ -1457,6 +1450,17 @@ export abstract class MemberBinder extends CallBinder {
       ...args.map((arg, index) => this.lateArgument(arg, node.args[index])),
     ];
     return this.late(syntax, operands, context, { receiver: receiver ? 0 : undefined, isStatement: true });
+  }
+
+  /** The arguments of a late-bound call's syntax, each the hidden local of its operand after the receiver's. */
+  private lateArgumentSyntax(args: ArgumentInfo[], offset: number): Argument[] {
+    return args.map((arg, index) => ({
+      name: arg.name,
+      modifier: arg.refKind === 'in' ? undefined : arg.refKind,
+      value: this.lateOperand(index + offset, { row: arg.row, column: 0 }),
+      row: arg.row,
+      column: 0,
+    }));
   }
 
   /**
@@ -1942,7 +1946,9 @@ export abstract class MemberBinder extends CallBinder {
     argNodes: Argument[] | undefined,
     initializer: Initializer | undefined,
     node: Position,
-    context: BindContext
+    context: BindContext,
+    /** The type as written, which a constructor chosen by a `dynamic` argument's runtime type binds again. */
+    typeNode?: TypeNode
   ): BoundExpression {
     const args = this.bindArguments(argNodes ?? [], context);
     if (type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
@@ -2024,6 +2030,8 @@ export abstract class MemberBinder extends CallBinder {
     const inaccessible = all.filter((candidate) => !isAccessible(candidate));
     if (this.reportInaccessibleConstructor(type, candidates, inaccessible, args, node, description))
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    if (typeNode && candidates.length > 1 && args.some((arg) => isDynamicType(arg.expression.type)))
+      return this.lateCreation(type, typeNode, args, argNodes ?? [], initializer, node, context);
     const resolved = this.resolveCall(candidates, args, undefined, node.row, description);
     // A creation whose arguments fit no constructor still has its type, which later errors then use, as in Roslyn.
     if (!resolved)
@@ -2050,6 +2058,37 @@ export abstract class MemberBinder extends CallBinder {
       type,
       row: node.row,
     };
+  }
+
+  /**
+   * A creation whose constructor a `dynamic` argument's runtime type chooses, as .NET's runtime binder does. An object
+   * initializer, whose expressions the runtime binder could not see, and a type parameter, whose type argument it
+   * could not tell, make it unavailable.
+   */
+  private lateCreation(
+    type: NamedType,
+    typeNode: TypeNode,
+    args: ArgumentInfo[],
+    argNodes: Argument[],
+    initializer: Initializer | undefined,
+    node: Position,
+    context: BindContext
+  ): BoundExpression {
+    if (initializer || mentionsTypeParameter(type))
+      this.unsupported(
+        node,
+        'dynamic の引数でコンストラクターを選ぶ new（初期化子付き、または型パラメーターを含む型）'
+      );
+    const syntax: Expression = {
+      kind: 'new',
+      type: typeNode,
+      args: this.lateArgumentSyntax(args, 0),
+      initializer: undefined,
+      row: node.row,
+      column: node.column,
+    };
+    const operands = args.map((arg, index) => this.lateArgument(arg, argNodes[index]));
+    return this.late(syntax, operands, context, { target: { type, isExplicit: false }, isStatement: true });
   }
 
   /**
@@ -2276,4 +2315,11 @@ export function propertyDisplay(target: Extract<BoundExpression, { kind: 'proper
     ? `this[${property.parameters.map((parameter) => displayType(substitute(parameter.type, substitutionOf(owner)))).join(', ')}]`
     : property.name;
   return `${displayTypeSymbol(owner.symbol, owner.args)}.${name}`;
+}
+
+/** Whether a type is or contains a type parameter, which only the generic code it is written in can bind. */
+function mentionsTypeParameter(type: Type): boolean {
+  if (type.kind === 'typeParameter') return true;
+  if (type.kind === 'array') return mentionsTypeParameter(type.element);
+  return type.kind === 'named' && type.args.some((arg) => mentionsTypeParameter(arg));
 }
