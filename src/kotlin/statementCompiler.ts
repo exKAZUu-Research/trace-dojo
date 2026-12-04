@@ -742,7 +742,12 @@ export abstract class StatementCompiler extends OperatorCompiler {
       return this.topLevelPlace(scope, context, this.memberInSource(property), row, isCompound);
     }
     const receiver = this.compileExpression(scope, context, target.receiver);
-    const property = this.findProperty(target.isSafe ? nonNull(receiver.type) : receiver.type, target.name, row);
+    const property = this.findQualifiedProperty(
+      target.isSafe ? nonNull(receiver.type) : receiver.type,
+      target.name,
+      row,
+      scope
+    );
     if (!target.isSafe) this.requirePropertyReceiver(receiver, property?.symbol, row);
     if (!property)
       return this.error(row, `${typeToString(resolved(receiver.type))} には ${target.name} がありません。`);
@@ -761,7 +766,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     isCompound: boolean
   ): Place {
     const holder = this.singletonType(cls, contract);
-    const property = holder && this.findProperty(holder, name, row);
+    const property = holder && this.findQualifiedProperty(holder, name, row, scope);
     if (!property || !holder) this.error(row, `${cls.name}.${name} が見つかりません。`);
     // A compound write reads the property first, which the object's own initializer may not do before it is set.
     if (isCompound) this.checkInitialized(context, property.symbol, name, row);

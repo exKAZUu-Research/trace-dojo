@@ -733,7 +733,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     row: number
   ): MemberRef<PropertySymbol> | undefined {
     if (target.kind === 'free') return this.freeProperty(scope, name, row);
-    return this.findProperty(target.kind === 'unbound' ? target.type : target.receiver.type, name, row);
+    return this.findProperty(target.kind === 'unbound' ? target.type : target.receiver.type, name, row, scope);
   }
 
   /** What a reference names without an expected function type: one function, or a property. */
@@ -773,7 +773,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       };
     }
     const freeProperty = receiverType ? undefined : this.freeProperty(scope, name, row);
-    const property = receiverType ? this.findProperty(receiverType, name, row) : freeProperty;
+    const property = receiverType ? this.findQualifiedProperty(receiverType, name, row, scope) : freeProperty;
     if (!property) {
       if (!receiverType && this.findVariable(scope, name)) this.error(row, 'ローカル変数は :: で参照できません。');
       // A name of what this environment does not run is unavailable, as its call and its value are.
@@ -875,7 +875,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (!property && this.findVariable(scope, name)) this.error(row, 'ローカル変数は :: で参照できません。');
     } else if (receiver.kind === 'expression') {
       const compiled = this.compileExpression(scope, context, receiver.expression);
-      property = this.findProperty(compiled.type, name, row)?.symbol;
+      property = this.findQualifiedProperty(compiled.type, name, row, scope)?.symbol;
       if (property) this.requirePropertyReceiver(compiled, property, row);
       receiverEval = coerce(compiled, 'ref');
     }

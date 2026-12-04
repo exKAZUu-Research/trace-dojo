@@ -828,13 +828,28 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
   }
 
+  protected findQualifiedProperty(
+    receiverType: KType,
+    name: string,
+    row: number,
+    scope: Scope
+  ): MemberRef<PropertySymbol> | undefined {
+    const property = this.findProperty(receiverType, name, row, scope);
+    if (property) return property;
+    const inaccessible = this.membersOf<PropertySymbol>(receiverType, name, 'property').find(
+      ({ symbol }) => !this.isHidden(symbol)
+    );
+    if (inaccessible) this.checkAccessible(scope, inaccessible.symbol, row, receiverType);
+    return undefined;
+  }
+
   protected findProperty(
     receiverType: KType,
     name: string,
     row: number,
-    scope?: Scope
+    scope: Scope
   ): MemberRef<PropertySymbol> | undefined {
-    const visible = (symbol: PropertySymbol): boolean => !scope || this.isVisible(scope, symbol, receiverType);
+    const visible = (symbol: PropertySymbol): boolean => this.isVisible(scope, symbol, receiverType);
     const member = this.membersOf<PropertySymbol>(receiverType, name, 'property').find(
       ({ symbol }) => !this.isHidden(symbol) && visible(symbol)
     );
@@ -936,7 +951,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     const receiver = this.compileExpression(scope, context, expression.receiver);
     return this.withSafeReceiver(receiver, isSafe, row, (target) => {
-      const property = this.findProperty(target.type, name, row);
+      const property = this.findQualifiedProperty(target.type, name, row, scope);
       if (!property) {
         if (this.membersOf(target.type, name, 'function').length > 0) {
           this.error(row, `${name} は関数なので、${name}() のように呼び出してください。`);
@@ -974,7 +989,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const nestedValue = nested && this.classAsValue(nested, row, nestedContract);
     if (nestedValue) return nestedValue;
     const holderType = this.singletonType(cls, contract);
-    const property = holderType && this.findProperty(holderType, name, row);
+    const property = holderType && this.findQualifiedProperty(holderType, name, row, scope);
     if (holderType && property) {
       // Inside the object's own initializer, `O.y` reads a later property as soon as `y` would.
       this.checkInitialized(context, property.symbol, name, row);
