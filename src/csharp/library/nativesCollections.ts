@@ -33,6 +33,7 @@ import {
   nullReference,
   readOnlyCollection,
   refOf,
+  setNative,
   stepMeter,
   storeInArray,
   textOf,
@@ -723,11 +724,6 @@ export function binarySearch(items: Value[], value: Value, compare: Comparison):
     else high = middle - 1;
   }
   return ~low;
-}
-
-function setNative(receiver: Value, state: unknown): Value {
-  (receiver as CsObject).native = state;
-  return undefined;
 }
 
 // ---- Dictionary and HashSet ----
