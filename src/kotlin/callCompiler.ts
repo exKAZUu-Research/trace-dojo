@@ -962,6 +962,10 @@ export abstract class CallCompiler extends CompilerCore {
         (containsBareCall(argument.value) || isTrailingLambdaCall(argument.value)
           ? this.checkArgumentHints(scope, context, argument.value, argumentTypeHints(viable, index))
           : undefined);
+      const argumentHint =
+        contextualArray || annotationAttempt || !expected
+          ? expected
+          : this.varargArgumentHint(viable, argument, index, expected);
       const receivesAnnotationContext =
         contextualArray !== undefined ||
         (context.allowsPrimitiveAnnotationArrayLiterals &&
@@ -974,16 +978,34 @@ export abstract class CallCompiler extends CompilerCore {
               scope,
               context,
               argument.value,
-              this.ordinaryAnnotationArrayType(expected),
+              this.ordinaryAnnotationArrayType(argumentHint),
               isOverloaded
             )
           )
-        : this.compileArgument(scope, context, argument.value, expected, isOverloaded);
+        : this.compileArgument(scope, context, argument.value, argumentHint, isOverloaded);
       compiledArgs.push(compiled);
       if (!argument.isSpread && !compiled.integerLiteral)
         viable = viable.filter((attempt) => this.constrainArgumentHint(attempt, index, compiled, argument));
     }
     return compiledArgs;
+  }
+
+  private varargArgumentHint(
+    attempts: Attempt[],
+    argument: ArgumentSyntax,
+    index: number,
+    element: KType
+  ): KType | undefined {
+    if (!argument.isSpread && argument.name === undefined) return element;
+    let agreed: KType | undefined;
+    for (const attempt of attempts) {
+      const param = parameterOf(attempt, index);
+      if (!param) return undefined;
+      const type = passesArray(argument, param) ? this.varargArrayOf(param, element) : element;
+      if (agreed && !isSameType(agreed, type)) return undefined;
+      agreed = type;
+    }
+    return agreed;
   }
 
   private ordinaryAnnotationArrayType(expected: KType | undefined): KType | undefined {
