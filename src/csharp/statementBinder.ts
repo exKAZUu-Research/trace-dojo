@@ -947,7 +947,7 @@ export abstract class StatementBinder extends PatternBinder {
         if (statement.isAwait) {
           this.checkAsyncContext(statement, context.fn);
           this.reportUnsafeAwait(statement);
-          return this.bindAwaitForeach(statement, context);
+          return this.inLoopScope(context, row, (inner) => this.bindAwaitForeach(statement, inner));
         }
         // The collection expression's declarations belong to the loop, as the iteration variable does.
         return this.inLoopScope(context, row, (inner) => this.bindForeach(statement, inner));
@@ -1115,9 +1115,14 @@ export abstract class StatementBinder extends PatternBinder {
       row: statement.row,
       step: 'none',
     };
+    // A collection that cannot be enumerated still has its loop's body bound, which reports its own errors.
+    const withoutCollection = (): BoundStatement => {
+      this.bindForeach(statement, context, { kind: 'default', type: ERROR_TYPE, row: statement.row });
+      return empty;
+    };
     if (collectionType?.kind === 'null') {
       this.reportNullCollection(statement.collection);
-      return empty;
+      return withoutCollection();
     }
     if (
       collectionType &&
@@ -1139,7 +1144,7 @@ export abstract class StatementBinder extends PatternBinder {
           'CS8411',
           `'${display}' は 'GetAsyncEnumerator' の適切なパブリック インスタンスまたは拡張機能の定義を含んでいないため、型 '${display}' の変数に対して非同期 foreach ステートメントを使用することはできません`
         );
-      return empty;
+      return withoutCollection();
     }
     // Each loop's enumerator has a name of its own, which nested loops may not hide.
     const enumeratorName = `\0asyncEnumerator${this.asyncLoopCount++}`;
@@ -2402,8 +2407,13 @@ export abstract class StatementBinder extends PatternBinder {
   }
 
   // code-gauge-allow functionNcss -- How foreach binds its variable: by value, by deconstruction, or as a discard.
-  private bindForeach(statement: Extract<Statement, { kind: 'foreach' }>, context: BindContext): BoundStatement {
-    let collection = this.bindTypedValue(statement.collection, context);
+  /** Binds a foreach loop, over its collection or, for a collection already reported, over an error-typed one. */
+  private bindForeach(
+    statement: Extract<Statement, { kind: 'foreach' }>,
+    context: BindContext,
+    reported?: BoundExpression
+  ): BoundStatement {
+    let collection = reported ?? this.bindTypedValue(statement.collection, context);
     if (collection.type.kind === 'null') {
       this.reportNullCollection(statement.collection);
       collection = { kind: 'default', type: ERROR_TYPE, row: collection.row };
