@@ -2,7 +2,7 @@ import { convertRepr, type Core, type Eval, type Repr, reprOf } from './compiler
 import { erasedArgumentType, jvmParameterDescriptor } from './jvmSignatures';
 import { type Frame, MISSING, type Suspension } from './runtime';
 import type { ClassSymbol, FunctionSymbol, ParameterSymbol, PropertySymbol } from './symbols';
-import { hasJvmFunctionArity, instanceTest, throwCastFailure } from './typeChecks';
+import { convertErasedResult, hasJvmFunctionArity, instanceTest, throwCastFailure } from './typeChecks';
 import { classType, isNullable, type KType } from './types';
 import { Boxed, KObject, NULL, UNIT, type Value } from './values';
 
@@ -132,7 +132,8 @@ function bridgeArgumentCheck(
   to: Repr
 ): InvocationBridge['receiver'] | undefined {
   const classes = coreClasses();
-  if (!base || from !== 'ref' || to !== 'ref') return;
+  if (!base || from !== 'ref') return;
+  if (to !== 'ref') return (frame, value) => convertErasedResult(classes, () => value, param.type)(frame);
   if (jvmParameterDescriptor(classes, base) === jvmParameterDescriptor(classes, param)) return;
   const target = param.isVararg ? classType(classes.array, [param.type]) : erasedArgumentType(param.type);
   return (frame: Frame, value: Value) => {
