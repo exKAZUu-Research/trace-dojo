@@ -311,6 +311,7 @@ export class Scope {
   readonly functions = new Map<string, FunctionSymbol[]>();
   receiver: ReceiverSymbol | undefined;
   isConstructorHeader = false;
+  hidesOuterTypeParameters = false;
   /** A class whose companion object's members and nested classes the scope's names reach. */
   staticClass: ClassSymbol | undefined;
 

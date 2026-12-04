@@ -644,6 +644,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.file = file;
       try {
         const scope = new Scope(outer?.scope, undefined);
+        scope.hidesOuterTypeParameters = true;
         const typeParameters = this.declareTypeParameters(scope, decl.typeParameters);
         for (const param of decl.typeParameters) {
           if (param.bounds.length > 0) this.error(param.row, '型の別名の型引数には、上限を書けません。');
@@ -897,6 +898,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     decls: TypeParameterDecl[],
     assign?: (params: TypeParameterSymbol[]) => void
   ): TypeParameterSymbol[] {
+    this.rejectDuplicateNames(decls);
     const params = decls.map((decl) => {
       const param = new TypeParameterSymbol(decl.name, decl.variance ?? 'inv', decl.isReified, decl.onlyInputTypes);
       scope.typeParameters.set(decl.name, param);
@@ -912,6 +914,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       }
       const cycle = cyclicTypeBoundIndex(params);
       if (cycle !== -1) this.error(decls[cycle].row, '型引数の上限に循環があります。');
+      for (const [index, param] of params.entries()) {
+        const duplicate = param.bounds.findIndex((bound, i) =>
+          param.bounds.slice(0, i).some((other) => isSameType(bound, other))
+        );
+        if (duplicate !== -1)
+          this.error(decls[index].bounds[duplicate].row, `型引数 ${param.name} に同じ上限が2回書かれています。`);
+      }
     });
     return params;
   }

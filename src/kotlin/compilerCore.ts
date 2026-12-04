@@ -808,6 +808,7 @@ export abstract class CompilerCore {
     for (let current = scope; current; current = current.parent) {
       const found = current.typeParameters.get(name);
       if (found) return found;
+      if (current.hidesOuterTypeParameters) break;
     }
     return undefined;
   }
