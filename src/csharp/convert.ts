@@ -188,6 +188,7 @@ export class Converter extends ExpressionConverter {
           break;
         }
         case 'global_attribute': {
+          checkGlobalAttributePlacement(unit, child);
           const target = childrenOf(child).find((part) => part.type === 'assembly' || part.type === 'module')?.text;
           for (const attribute of namedChildren(child).filter((part) => part.type === 'attribute'))
             (unit.attributes ??= []).push(this.convertAttribute(attribute, target));
@@ -427,7 +428,15 @@ export class Converter extends ExpressionConverter {
   }
 
   private convertMember(node: Node, owner: TypeDeclaration): MemberDeclaration[] {
-    if (node.type === 'extension_declaration') return this.convertExtensionBlock(node, owner);
+    if (node.type === 'extension_declaration') {
+      // An extension block takes no attributes; its members do.
+      const attribute = namedChildren(node).find((child) => child.type === 'attribute_list');
+      if (attribute)
+        throw new CompileError([
+          { row: attribute.startPosition.row, message: 'CS7014: 属性は、このコンテキストでは無効です。' },
+        ]);
+      return this.convertExtensionBlock(node, owner);
+    }
     const attributes = this.attributed(node);
     return this.convertMemberWithoutAttributes(node, owner).map((member) => ({ ...member, ...attributes }));
   }
@@ -609,11 +618,18 @@ export class Converter extends ExpressionConverter {
       const accessor = accessors.find((candidate) => requiredField(candidate, 'name').text === kind);
       return accessor ? this.convertBody(field(accessor, 'body')) : undefined;
     };
+    const seen = new Set<string>();
     for (const accessor of accessors) {
-      if (!['add', 'remove'].includes(requiredField(accessor, 'name').text))
+      const name = requiredField(accessor, 'name').text;
+      if (!['add', 'remove'].includes(name))
         throw new CompileError([
           { row: accessor.startPosition.row, message: 'CS1055: add または remove アクセサーが必要です' },
         ]);
+      if (seen.has(name))
+        throw new CompileError([
+          { row: accessor.startPosition.row, message: 'CS1007: プロパティ アクセサーは既に定義されています' },
+        ]);
+      seen.add(name);
     }
     return {
       kind: 'eventAccessors',
@@ -1480,4 +1496,16 @@ function passingOf(modifiers: readonly string[]): { modifier: Parameter['modifie
 /** Marks a statement that awaits in an unsafe context, where no `await` may be (CS4004). */
 function awaitsUnsafely(node: Node): { awaitsUnsafely?: true } {
   return hasToken(node, 'await') && inUnsafeContext(node) ? { awaitsUnsafely: true } : {};
+}
+
+/** Reports an assembly or module attribute after a type, namespace, or statement of the file (CS1730). */
+function checkGlobalAttributePlacement(unit: CompilationUnit, attribute: Node): void {
+  if (unit.members.length === 0 && unit.statements.length === 0) return;
+  throw new CompileError([
+    {
+      row: attribute.startPosition.row,
+      message:
+        'CS1730: アセンブリ属性とモジュール属性は、句および extern エイリアス宣言を使用する場合を除き、ファイルで定義された他のすべての要素の前に指定しなければなりません',
+    },
+  ]);
 }
