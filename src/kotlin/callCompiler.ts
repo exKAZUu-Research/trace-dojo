@@ -1317,9 +1317,8 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   private functionArgumentSam(compiled: Compiled, target: KType): ReturnType<CallCompiler['samOf']> {
-    if (resolved(compiled.type).kind !== 'function') return undefined;
     const sam = this.samOf(target);
-    if (!sam) return undefined;
+    if (!sam || this.acceptsArgument(compiled, target)) return undefined;
     const signature = isNullable(resolved(target)) ? nullable(sam.functionType) : sam.functionType;
     return this.acceptsArgument(compiled, signature) ? sam : undefined;
   }
