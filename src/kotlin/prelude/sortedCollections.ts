@@ -443,6 +443,7 @@ fun <T> Iterable<T>.toSortedSet(comparator: Comparator<in T>): SortedSet<T> {
 }
 
 fun <T : Comparable<T>> Array<out T>.toSortedSet(): SortedSet<T> = asList().toSortedSet()
+fun <T> Array<out T>.toSortedSet(comparator: Comparator<in T>): SortedSet<T> = asList().toSortedSet(comparator)
 fun ByteArray.toSortedSet(): SortedSet<Byte> = asList().toSortedSet()
 fun ShortArray.toSortedSet(): SortedSet<Short> = asList().toSortedSet()
 fun IntArray.toSortedSet(): SortedSet<Int> = asList().toSortedSet()
