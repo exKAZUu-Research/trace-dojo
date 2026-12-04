@@ -897,6 +897,8 @@ export function isNonGenericView(source: Type, target: Type): boolean {
   if (target.kind !== 'named' || !target.symbol.isLibrary || !NON_GENERIC_VIEWS.has(target.symbol.fullName))
     return false;
   if (source.kind === 'array') return true;
+  if (source.kind === 'typeParameter')
+    return source.symbol.constraintTypes.some((constraint) => isNonGenericView(constraint, target));
   if (source.kind !== 'named') return false;
   // A program's class that derives from a collection converts only when it implements the interface itself.
   if (allInterfacesOf(source, () => []).some((face) => face.symbol === target.symbol)) return false;
