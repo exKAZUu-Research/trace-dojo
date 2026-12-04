@@ -395,7 +395,7 @@ function nonNullCommonSupertype(types: KType[]): KType {
     if (candidate.kind === 'class' && candidate.cls === coreClasses().any) continue;
     if (types.every((type) => isSubtype(type, candidate))) return candidate;
     // Type arguments that differ between the types become their common supertype, as for `List<Int>` and `List<String>`.
-    if (candidate.kind === 'class' && candidate.args.length > 0) {
+    if (candidate.kind === 'class' && (candidate.args.length > 0 || candidate.outer)) {
       const merged = mergeArguments(candidate, types);
       if (merged && types.every((type) => isSubtype(type, merged))) return merged;
     }
