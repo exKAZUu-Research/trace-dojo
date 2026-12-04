@@ -270,13 +270,7 @@ export class Converter extends ExpressionConverter {
         return unsupported(node, '`extern alias`');
       }
       case 'global_attribute': {
-        throw new CompileError([
-          {
-            row: node.startPosition.row,
-            message:
-              'CS1730: アセンブリおよびモジュールの属性は、すべての using 句の後に指定し、ファイルで定義されているすべての型の前に指定する必要があります',
-          },
-        ]);
+        throw globalAttributeMisplaced(node);
       }
       case 'file_scoped_namespace_declaration': {
         throw new CompileError([
@@ -748,7 +742,7 @@ export class Converter extends ExpressionConverter {
     const modifierNodes = namedChildren(node).filter((child) => child.type === 'modifier');
     const modifiers = modifierNodes.map((child) => child.text);
     const readonlyNode = modifierNodes.find((child) => child.text === 'readonly');
-    if (readonlyNode && !modifiers.includes('ref'))
+    if (readonlyNode && modifiers[modifiers.indexOf('readonly') - 1] !== 'ref')
       throw new CompileError([
         {
           row: readonlyNode.startPosition.row,
@@ -1500,8 +1494,11 @@ function awaitsUnsafely(node: Node): { awaitsUnsafely?: true } {
 
 /** Reports an assembly or module attribute after a type, namespace, or statement of the file (CS1730). */
 function checkGlobalAttributePlacement(unit: CompilationUnit, attribute: Node): void {
-  if (unit.members.length === 0 && unit.statements.length === 0) return;
-  throw new CompileError([
+  if (unit.members.length > 0 || unit.statements.length > 0) throw globalAttributeMisplaced(attribute);
+}
+
+function globalAttributeMisplaced(attribute: Node): CompileError {
+  return new CompileError([
     {
       row: attribute.startPosition.row,
       message:

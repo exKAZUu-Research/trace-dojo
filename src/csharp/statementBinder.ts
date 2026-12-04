@@ -314,7 +314,11 @@ export abstract class StatementBinder extends PatternBinder {
     if (local.refKind === 'in' && use !== 'initializer') {
       if (local.isRefLocal) this.reportNotAssignable(position, use);
       else if (use === 'ref' || use === 'out')
-        this.error(position, 'CS1510', 'ref または out 値は、割り当て可能な変数でなければなりません');
+        this.error(
+          position,
+          'CS8329',
+          `変数 '${local.name}' は、読み取り専用の変数であるため、ref 値または out 値として使用することはできません`
+        );
       else
         this.error(
           position,
