@@ -913,7 +913,9 @@ export function hashOfState(value: Value): HashState {
 }
 
 /** The state of a dictionary or a hash set, charged, metered, and shown as every one is. */
-export function newHashState(call: NativeCall, comparer: Value, keyType: Type, valueType: Type | undefined): HashState {
+export function newHashState(call: NativeCall, given: Value, keyType: Type, valueType: Type | undefined): HashState {
+  // .NET keeps no comparer when given the default one, so a set given it explicitly copies as one given none.
+  const comparer = given !== undefined && given === defaultEqualityComparer(call, keyType) ? undefined : given;
   const state = new HashState(equalityOf(call, comparer, keyType), keyType, valueType, comparer);
   state.retain = (baseSlots, values) => call.frame.runtime.retainSlots(baseSlots, values);
   state.store = (previous, next) => call.frame.runtime.chargeStore(previous, next);

@@ -3,7 +3,7 @@ import type { BoundExpression } from './bound';
 import type { ArgumentInfo } from './callBinder';
 import type { BindContext } from './convertBinder';
 import { isNonValue, type MemberBinder, type NonValue } from './memberBinder';
-import type { MethodSymbol, NamedType, PropertySymbol, Type } from './types';
+import { arrayType, type MethodSymbol, type NamedType, type PropertySymbol, type Type } from './types';
 
 /**
  * A member that the runtime binder binds on a DynamicObject lacking it: the object's internal indexer, which reads or
@@ -69,7 +69,27 @@ export function dynamicObjectCall(
     isBaseAccess: false,
     row: node.row,
   };
-  return binder.invokeMethodGroup(group, [nameArg, ...binder.bindArguments(node.args, context)], node, context);
+  // The arguments go as one object[] that the call builds, so that neither an array nor a null argument is taken for
+  // the params array itself.
+  const elements = binder
+    .bindArguments(node.args, context)
+    .map((arg) => binder.convert(arg.expression, binder.objectType, arg.row));
+  const array = arrayType(binder.objectType);
+  const argsArg: ArgumentInfo = {
+    expression: {
+      kind: 'newArray',
+      arrayType: array,
+      sizes: [binder.constant(elements.length, binder.intType, node.row)],
+      elements,
+      type: array,
+      row: node.row,
+    },
+    name: undefined,
+    refKind: undefined,
+    row: node.row,
+    target: undefined,
+  };
+  return binder.invokeMethodGroup(group, [nameArg, argsArg], node, context);
 }
 
 /** DynamicObject, when a class derives from it, which binds the members the class lacks at run time. */
