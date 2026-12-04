@@ -426,43 +426,53 @@ export abstract class PatternBinder extends ExpressionBinder {
     const owners: NamedType[] = [];
     let current = type;
     for (const name of sub.names ?? []) {
-      const { found, inaccessible } = this.lookupMember(current, name, context.fn.typeContext);
-      const read = found ? undefined : this.extensionPropertyRead(current, name, sub, context);
-      if (read) {
-        members.push({ read });
-        owners.push(current as NamedType);
-        current = read.type;
-        continue;
-      }
-      if (!found || (found.kind !== 'field' && found.kind !== 'property')) {
-        if (inaccessible) this.reportInaccessible(inaccessible, sub);
-        else this.error(sub, 'CS0117', `'${displayType(current)}' に '${name}' の定義がありません`);
-        return { members: [], owners: [], pattern: this.bindPattern(sub.pattern, ERROR_TYPE, context) };
-      }
-      const member = found.kind === 'field' ? found.field : found.property;
-      const memberType = substitute(member.type, substitutionOf(found.owner));
-      // A pattern reads a property as any expression does, through its get accessor.
-      if (found.kind === 'property') {
-        const receiver: BoundExpression = { kind: 'default', type: current, row: sub.row };
-        this.checkReadable(
-          {
-            kind: 'property',
-            receiver,
-            property: found.property,
-            args: [],
-            owner: found.owner,
-            type: memberType,
-            row: sub.row,
-          },
-          sub,
-          context
-        );
-      }
-      members.push(member);
-      owners.push(found.owner);
-      current = memberType;
+      const read = this.subpatternMember(current, name, sub, context);
+      if (!read) return { members: [], owners: [], pattern: this.bindPattern(sub.pattern, ERROR_TYPE, context) };
+      members.push(read.member);
+      owners.push(read.owner);
+      current = read.type;
     }
     return { members, owners, pattern: this.bindPattern(sub.pattern, current, context) };
+  }
+
+  /**
+   * A member that a property pattern reads of a value of a type, with its owner and type, or undefined after reporting
+   * a name that names none.
+   */
+  private subpatternMember(
+    current: Type,
+    name: string,
+    sub: Subpattern,
+    context: BindContext
+  ): { member: PatternMember; owner: NamedType; type: Type } | undefined {
+    const { found, inaccessible } = this.lookupMember(current, name, context.fn.typeContext);
+    const read = found ? undefined : this.extensionPropertyRead(current, name, sub, context);
+    if (read) return { member: { read }, owner: current as NamedType, type: read.type };
+    if (!found || (found.kind !== 'field' && found.kind !== 'property')) {
+      if (inaccessible) this.reportInaccessible(inaccessible, sub);
+      else this.error(sub, 'CS0117', `'${displayType(current)}' に '${name}' の定義がありません`);
+      return undefined;
+    }
+    const member = found.kind === 'field' ? found.field : found.property;
+    const memberType = substitute(member.type, substitutionOf(found.owner));
+    // A pattern reads a property as any expression does, through its get accessor.
+    if (found.kind === 'property') {
+      const receiver: BoundExpression = { kind: 'default', type: current, row: sub.row };
+      this.checkReadable(
+        {
+          kind: 'property',
+          receiver,
+          property: found.property,
+          args: [],
+          owner: found.owner,
+          type: memberType,
+          row: sub.row,
+        },
+        sub,
+        context
+      );
+    }
+    return { member, owner: found.owner, type: memberType };
   }
 
   /**
