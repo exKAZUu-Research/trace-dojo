@@ -729,9 +729,16 @@ export class Converter extends ExpressionConverter {
   }
 
   private convertParameter(node: Node): Parameter {
-    const modifiers = namedChildren(node)
-      .filter((child) => child.type === 'modifier')
-      .map((child) => child.text);
+    const modifierNodes = namedChildren(node).filter((child) => child.type === 'modifier');
+    const modifiers = modifierNodes.map((child) => child.text);
+    const readonlyNode = modifierNodes.find((child) => child.text === 'readonly');
+    if (readonlyNode && !modifiers.includes('ref'))
+      throw new CompileError([
+        {
+          row: readonlyNode.startPosition.row,
+          message: "CS9190: 'readonly' 修飾子は 'ref' の後に指定する必要があります。",
+        },
+      ]);
     const { modifier, isRefReadonly } = passingOf(modifiers);
     const typeNode = field(node, 'type');
     // The grammar lets a parameter omit its type for lambdas, whose parameters convertLambda takes instead; Roslyn
@@ -1174,6 +1181,15 @@ export class Converter extends ExpressionConverter {
         const nameNode = field(declarator, 'name');
         if (!nameNode)
           throw new CompileError([{ row: declarator.startPosition.row, message: 'CS1001: 識別子がありません' }]);
+        // In a property accessor `field` is the keyword (C# 14), which a local may not be named without `@`.
+        if (nameNode.text === 'field' && this.fieldKeywordUses !== undefined)
+          throw new CompileError([
+            {
+              row: nameNode.startPosition.row,
+              message:
+                "CS9273: 言語バージョン 14.0では、'field' はプロパティ アクセサー内のキーワードです。変数の名前を変更するか、代わりに識別子 '@field' を使用してください。",
+            },
+          ]);
         const parts = namedChildren(declarator).filter((part) => !sameNode(part, nameNode));
         const bracketed = parts.find((part) => part.type === 'bracketed_argument_list');
         if (isFixedBuffer) return this.convertFixedBuffer(nameNode, bracketed);
