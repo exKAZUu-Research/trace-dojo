@@ -1439,7 +1439,7 @@ ${longDelegateDeclarations()}
     public static ValueTuple<T1, T2, T3, T4, T5, T6, T7> Create<T1, T2, T3, T4, T5, T6, T7>(T1 item1, T2 item2, T3 item3, T4 item4, T5 item5, T6 item6, T7 item7);
   }
 ${tupleClassDeclarations()}
-  public abstract class Array : ICloneable {
+  public abstract class Array : ICloneable, System.Collections.IEnumerable {
     public int Length { get; }
     public long LongLength { get; }
     public int Rank { get; }
