@@ -23,7 +23,6 @@ import {
   type MethodSymbol,
   type NamedType,
   namedType,
-  nonGenericViewName,
   nullableUnderlying,
   type ParameterSymbol,
   runtimeBinderTypeName,
@@ -139,22 +138,6 @@ export abstract class CallBinder extends OperatorBinder {
     return candidates.some((candidate) => this.applicability(candidate, args, typeArgs) !== undefined);
   }
 
-  /**
-   * Rejects a call one of whose candidates takes an argument as the non-generic view of its collection or array
-   * (isNonGenericView), which .NET could choose and the grader cannot convert to.
-   */
-  private rejectNonGenericViewArguments(candidates: MethodCandidate[], args: ArgumentInfo[]): void {
-    for (const { method, owner } of candidates)
-      for (const [index, arg] of args.entries()) {
-        const parameter = arg.name
-          ? method.parameters.find((candidate) => candidate.name === arg.name)
-          : method.parameters[index];
-        if (!parameter || arg.expression.kind === 'unbound') continue;
-        const type = substitute(parameter.type, substitutionOf(owner));
-        if (isNonGenericView(arg.expression.type, type)) this.unsupported(arg.row, nonGenericViewName(type));
-      }
-  }
-
   /** Resolves a call among candidates, reporting Roslyn's error when none applies or several tie. */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   resolveCall(
@@ -171,7 +154,6 @@ export abstract class CallBinder extends OperatorBinder {
       this.error(repeated.row, 'CS1740', `'${repeated.name}' という名前付き引数が複数指定されました`);
       return undefined;
     }
-    this.rejectNonGenericViewArguments(candidates, args);
     const applicable: Applicable[] = [];
     for (const candidate of candidates) {
       const result = this.applicability(candidate, args, explicitTypeArgs);
@@ -515,6 +497,9 @@ export abstract class CallBinder extends OperatorBinder {
     if (refKind === 'ref' || refKind === 'out')
       return arg.refKind === refKind && (arg.isOutVar || isVariableOfType(arg, type));
     if (arg.refKind === 'ref' || arg.refKind === 'out') return false;
+    // A collection's non-generic view takes the argument as .NET's would, so that the overload .NET chooses is
+    // chosen, whose conversion of it is then unavailable.
+    if (isNonGenericView(arg.expression.type, type)) return true;
     const conversion = this.implicitConversionOf(arg.expression, type);
     return arg.isReceiver ? conversion !== undefined && receiverConverts(conversion, type) : conversion !== undefined;
   }
@@ -1678,7 +1663,6 @@ export abstract class CallBinder extends OperatorBinder {
     row: number,
     description: CallDescription
   ): void {
-    if (isNonGenericView(arg.expression.type, type)) this.unsupported(arg.row, nonGenericViewName(type));
     if (arg.expression.kind === 'unbound' && arg.expression.methodGroup) {
       // A method of the delegate's parameters but another return type is CS0407, as when assigning the group.
       const expression = arg.expression;
