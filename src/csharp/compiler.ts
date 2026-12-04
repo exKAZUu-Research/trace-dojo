@@ -393,7 +393,12 @@ export class Compiler extends AttributeBinder {
       }
       return quoted;
     };
-    return this.runtimeBinderText(text, node).replaceAll(/'([^']*)'/g, (_, quoted: string) => `'${requalify(quoted)}'`);
+    const message = this.runtimeBinderText(text, node);
+    // An indexer, or a parameter type in a signature, would need the bound symbol to be named as .NET names it, which
+    // rewriting the compiler's text cannot give, so such a failure ends the run as unavailable instead.
+    if ([...message.matchAll(/'([^']*)'/g)].some(([, quoted]) => /\bthis\[|\([^)]*</.test(quoted)))
+      this.unmappedBinderError(/^(CS\d+): /.exec(text)?.[1], node.row);
+    return message.replaceAll(/'([^']*)'/g, (_, quoted: string) => `'${requalify(quoted)}'`);
   }
 
   /** The runtime binder's message for an error of binding a call's arguments, or undefined for another error. */
