@@ -11,13 +11,6 @@ export function hiddenName(what: string): string {
   return `\0${what}${hiddenNames++}`;
 }
 
-const SUBJECT = 'subject';
-
-/** Whether a name is that of the variable `whenAsIf` holds a `when` subject in. */
-export function isHiddenSubject(name: string): boolean {
-  return name.startsWith(`\0${SUBJECT}`);
-}
-
 export function propertyStatement(row: number, name: string, initializer: Expression): PropertyDecl {
   return {
     kind: 'property',
@@ -74,7 +67,7 @@ export function forAsWhile(statement: ForStatement): {
 export function whenAsIf(expression: Extract<Expression, { kind: 'when' }>, exhaustive: boolean): Statement[] {
   const { row } = expression;
   // `when (val x = ...)` reads its subject through its own variable, which its branches see.
-  const subjectName = expression.subjectVariable?.name ?? hiddenName(SUBJECT);
+  const subjectName = expression.subjectVariable?.name ?? hiddenName('subject');
   const subject: Expression = { kind: 'name', row, name: subjectName };
   const test = (
     condition: Extract<Expression, { kind: 'when' }>['entries'][number]['conditions'][number]
@@ -146,6 +139,7 @@ function subjectStatement(
   subject: Expression
 ): Statement {
   const statement = propertyStatement(expression.row, name, subject);
+  statement.isWhenSubject = true;
   const declaration = expression.subjectVariable;
   if (declaration) {
     statement.type = declaration.type;

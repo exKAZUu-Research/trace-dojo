@@ -441,12 +441,12 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
   /** A flow that has the narrowing of a condition applied, without changing `flow`. */
   protected withNarrowing(flow: Flow, narrowing: Map<string, KType>): Flow {
     const copy = flow.copy();
-    for (const [key, type] of narrowing) copy.narrowed.set(key, type);
+    for (const [key, type] of narrowing) copy.narrow(key, type);
     return copy;
   }
 
   protected applyNarrowing(narrowing: Map<string, KType>): void {
-    for (const [key, type] of narrowing) this.flow.narrowed.set(key, type);
+    for (const [key, type] of narrowing) this.flow.narrow(key, type);
   }
 
   /** Compiles a condition, with the smart casts that hold when it is true and when it is false. */

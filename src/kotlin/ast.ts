@@ -200,6 +200,7 @@ export interface Accessor {
 
 export interface PropertyDecl {
   kind: 'property';
+  isWhenSubject?: true;
   isSynthetic?: true;
   row: number;
   modifiers: Modifiers;

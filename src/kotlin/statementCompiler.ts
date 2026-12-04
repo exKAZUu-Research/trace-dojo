@@ -46,7 +46,6 @@ import { NUMBER_OPERATOR_NAMES } from './operators';
 import { framedInstanceTest } from './reified';
 import { needsSiblingHint, siblingResultType } from './resultInference';
 import { type Frame, LoopSignal, UNASSIGNED } from './runtime';
-import { isHiddenSubject } from './suspendRewrites';
 import { type ClassSymbol, type PropertySymbol, type TypeParameterSymbol, VariableSymbol } from './symbols';
 import { commonSupertype, isSubtype } from './typeRelations';
 import {
@@ -338,8 +337,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
     this.flow.maybeAssigned.add(variable);
     if (unnarrowed) this.flow.narrowed.set(keyOf(variable), initializer.type);
     if (!declared) this.narrowToCase(keyOf(variable), initializer);
-    // A suspend function's `when (v)` tests a variable holding `v`, whose tests smart-cast `v` as kotlinc's do.
-    if (isHiddenSubject(name)) variable.subjectKey = initializer.stableKey;
+    if (statement.isWhenSubject && !declared && initializer.stableKey)
+      this.flow.bindSubject(keyOf(variable), initializer.stableKey);
     const write = this.variableAccess(context, variable).write;
     return (frame) => write(frame, value(frame));
   }
@@ -1598,7 +1597,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const variable = this.newVariable(scope, context, declaration.name, type, false, declaration.row);
     this.flow.assigned.add(variable);
     this.flow.maybeAssigned.add(variable);
-    if (!declared) this.narrowToCase(keyOf(variable), initializer);
+    if (!declared) {
+      if (initializer.stableKey) this.flow.bindSubject(keyOf(variable), initializer.stableKey);
+      this.narrowToCase(keyOf(variable), initializer);
+    }
     const { write } = this.variableAccess(context, variable);
     const read = this.readVariable(scope, context, variable, declaration.row);
     const readEval = read.eval;

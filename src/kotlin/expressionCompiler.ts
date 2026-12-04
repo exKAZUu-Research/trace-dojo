@@ -823,7 +823,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       repr,
       // A local stored as a primitive always holds its type; only a reference can hold something else.
       eval: narrowed && repr === 'ref' ? checkedRead(this.core, read, narrowed) : read,
-      stableKey: variable.subjectKey ?? (refinement ? key : undefined),
+      stableKey: refinement ? key : undefined,
       thisOf: variable.thisOf,
       unnarrowedType: narrowed && variable.type,
     };

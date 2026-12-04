@@ -339,21 +339,45 @@ export class Flow {
     /** The `val`s that may be assigned at this point, which cannot be assigned again. */
     readonly maybeAssigned = new Set<VariableSymbol | PropertySymbol>(),
     /** Whether the point cannot be reached, after a `return`, `throw`, `break`, or `continue`. */
-    public isDead = false
+    public isDead = false,
+    private readonly boundSubjects = new Map<string, string>()
   ) {}
+
+  bindSubject(subject: string, source: string): void {
+    this.boundSubjects.set(subject, this.boundSubjects.get(source) ?? source);
+  }
+
+  narrow(key: string, type: KType): void {
+    this.narrowed.set(key, type);
+    for (const [subject, source] of this.boundSubjects) {
+      if (isKeyOf(key, subject)) {
+        key = source + key.slice(subject.length);
+        this.narrowed.set(key, type);
+        break;
+      }
+    }
+    for (const [subject, source] of this.boundSubjects) {
+      if (isKeyOf(key, source)) this.narrowed.set(subject + key.slice(source.length), type);
+    }
+  }
 
   /** Forgets the smart casts of a stable value, with the cases it was known not to be and those of its properties. */
   forget(key: string): void {
+    for (const [subject, source] of this.boundSubjects) {
+      if (isKeyOf(source, key) || isKeyOf(subject, key)) this.boundSubjects.delete(subject);
+    }
     for (const narrowedKey of this.narrowed.keys()) if (isKeyOf(narrowedKey, key)) this.narrowed.delete(narrowedKey);
   }
 
   /** Records what a non-null result of the expression shows: it and the receivers of its safe calls are not null. */
   assumeNonNull(compiled: Compiled): void {
-    for (const [key, type] of nonNullFacts(compiled)) this.narrowed.set(key, type);
+    for (const [key, type] of nonNullFacts(compiled)) this.narrow(key, type);
   }
 
   /** Takes the smart casts of another flow in place of this one's, keeping what this one knows is assigned. */
   replaceNarrowing(other: Flow): void {
+    this.boundSubjects.clear();
+    for (const [subject, source] of other.boundSubjects) this.boundSubjects.set(subject, source);
     this.narrowed.clear();
     for (const [key, type] of other.narrowed) this.narrowed.set(key, type);
   }
@@ -365,7 +389,13 @@ export class Flow {
   }
 
   copy(): Flow {
-    return new Flow(new Map(this.narrowed), new Set(this.assigned), new Set(this.maybeAssigned), this.isDead);
+    return new Flow(
+      new Map(this.narrowed),
+      new Set(this.assigned),
+      new Set(this.maybeAssigned),
+      this.isDead,
+      new Map(this.boundSubjects)
+    );
   }
 
   /** The state where two branches meet. */
@@ -384,7 +414,11 @@ export class Flow {
       [...first.assigned].filter((variable) => rest.every((flow) => flow.assigned.has(variable)))
     );
     const maybeAssigned = new Set(live.flatMap((flow) => [...flow.maybeAssigned]));
-    return new Flow(narrowed, assigned, maybeAssigned, false);
+    const bindings = new Map(first.boundSubjects);
+    for (const [key, source] of bindings) {
+      if (!rest.every((flow) => flow.boundSubjects.get(key) === source)) bindings.delete(key);
+    }
+    return new Flow(narrowed, assigned, maybeAssigned, false, bindings);
   }
 }
 
