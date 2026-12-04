@@ -135,6 +135,8 @@ export class FileWriter implements WriterState {
 
   flush(call: NativeCall): void {
     this.encodeChars(call);
+    // A high surrogate that no low one followed cannot be encoded, which .NET reports with an exception this grader lacks.
+    if (this.chars !== '') unsupportedCall(call, 'StreamWriter での対になっていないサロゲートの書き込み');
     this.writePreamble(call);
     this.sink.flush?.(call);
   }
@@ -145,6 +147,7 @@ export class FileWriter implements WriterState {
     // The encoder keeps a high surrogate at the end for the low one that follows.
     const keepsSurrogate = /[\uD800-\uDBFF]$/u.test(chunk);
     if (keepsSurrogate) chunk = chunk.slice(0, -1);
+    if (!chunk.isWellFormed()) unsupportedCall(call, 'StreamWriter での対になっていないサロゲートの書き込み');
     this.chars = keepsSurrogate ? this.chars.slice(-1) : '';
     this.writePreamble(call);
     this.sink.write(chunk, call);
@@ -253,11 +256,15 @@ const close: NativeMethod = (call, receiver) => {
   const state = (receiver as CsObject).native as WriterState | ReaderState | undefined;
   // A program's own TextWriter or TextReader holds nothing that the base class closes.
   if (!state || state.isClosed) return;
-  if ('flush' in state) state.flush(call);
   // The console's writers and reader stay open, as .NET's do.
-  if (state instanceof ConsoleWriter || state.name === 'TextReader') return;
-  state.isClosed = true;
-  state.onClose?.(call);
+  const staysOpen = state instanceof ConsoleWriter || state.name === 'TextReader';
+  // .NET marks a writer closed even when its last flush fails, so later writes fail and closing again does nothing.
+  try {
+    if ('flush' in state) state.flush(call);
+  } finally {
+    if (!staysOpen) state.isClosed = true;
+  }
+  if (!staysOpen) state.onClose?.(call);
 };
 
 /** `Close()` and `Dispose()`, which call the virtual `Dispose(true)` that a program's subclass may override. */
@@ -538,7 +545,6 @@ export function copyFile(call: NativeCall, from: Value, to: Value, overwrite: bo
   const target = pathArgument(to, 'destFileName');
   checkLock(call, source, 'shared');
   const text = withFiles(call, () => files.readFile(source));
-  checkLock(call, target, 'exclusive');
   const existing = files.kindOf(target);
   if (existing === 'directory')
     throwException(
@@ -547,6 +553,14 @@ export function copyFile(call: NativeCall, from: Value, to: Value, overwrite: bo
       `The target file '${resolvePath(target)}' is a directory, not a file.`
     );
   if (existing === 'file' && !overwrite) failFileSystem(call, new FileSystemError('EEXIST', target));
+  // .NET keeps the source open while it opens the target, so copying a file onto itself is a sharing violation.
+  const sourceFile = files.fileOf(source);
+  const release = sourceFile ? holdLock(sourceFile, 'shared') : undefined;
+  try {
+    checkLock(call, target, 'exclusive');
+  } finally {
+    release?.();
+  }
   writeFile(call, target, text, false);
 }
 
@@ -554,8 +568,8 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
   const files = call.frame.runtime.io.files;
   const source = pathArgument(from, 'sourceFileName');
   const target = pathArgument(to, 'destFileName');
-  const kind = files.kindOf(source);
-  if (kind !== 'file') failFileSystem(call, new FileSystemError(kind === 'directory' ? 'EISDIR' : 'ENOENT', source));
+  // .NET reports a directory as the source as a file it cannot find.
+  if (files.kindOf(source) !== 'file') failFileSystem(call, new FileSystemError('ENOENT', source));
   const existing = files.kindOf(target);
   if (existing === 'directory' || (existing === 'file' && !overwrite))
     failFileSystem(call, new FileSystemError('EEXIST', target));
@@ -637,8 +651,8 @@ export const ALL = Symbol('all entries');
 
 /**
  * Whether a name matches a search pattern by the Win32 wildcard rules .NET applies on every system
- * (`FileSystemName.MatchesWin32Expression`): `*` matches any run of characters; `?` matches one character, or none
- * before a `.` or at the end; a `.` before `?` or `*` matches a `.` or the end; and `*.` at the end matches the names
+ * (`FileSystemName.MatchesWin32Expression`): `*` matches any run of characters; `?` matches one character other than a
+ * `.` that is not the last, or none before a `.` or at the end; a `.` before `?` or `*` matches a `.` or the end; and `*.` at the end matches the names
  * without an extension, as well as those ending in `.`.
  */
 function matchesPattern(name: string, pattern: string): boolean {
@@ -648,7 +662,7 @@ function matchesPattern(name: string, pattern: string): boolean {
     const next = pattern[index + 1];
     if (char === '*')
       expression += index === pattern.length - 2 && next === '.' ? String.raw`(?:[^]*\.|[^.]*)` : '[^]*';
-    else if (char === '?') expression += String.raw`(?:[^]|(?=\.|$))`;
+    else if (char === '?') expression += String.raw`(?:[^.]|\.$|(?=\.|$))`;
     else if (char === '.' && index === pattern.length - 1 && pattern[index - 1] === '*') continue;
     else if (char === '.' && (next === '?' || next === '*')) expression += String.raw`(?:\.|$)`;
     else expression += escapeRegExp(char);
