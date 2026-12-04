@@ -279,11 +279,13 @@ export class Converter extends ExpressionConverter {
     if (getterNode && setterNode) checkAccessorsSeparated(node, getterNode, setterNode);
     if (!isTopLevel && this.isLocal && (getterNode || setterNode))
       throw syntaxError(node, 'ローカル変数には get・set を書けません。');
+    const isVar = hasToken(node, 'var');
+    if (!isVar && setterNode) throw syntaxError(setterNode, 'val には set を書けません。');
     return {
       kind: 'property',
       row: rowOf(node),
       modifiers,
-      isVar: hasToken(node, 'var'),
+      isVar,
       name: declared.name,
       type: declared.type,
       receiver: receiverNode ? this.convertType(receiverNode) : undefined,

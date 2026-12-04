@@ -2051,7 +2051,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     ) {
       this.error(decl.row, `プロパティ ${decl.name} の型を書くか、初期値を書いてください。`);
     }
-    if (!decl.isVar && decl.setter) this.error(decl.row, 'val には set を書けません。');
     if (decl.receiver && decl.initializer) {
       this.error(decl.row, '拡張プロパティには初期値を書けません。get() を書いてください。');
     }
