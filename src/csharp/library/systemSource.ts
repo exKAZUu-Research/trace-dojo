@@ -272,7 +272,7 @@ namespace System {
   public struct Boolean : IComparable, IComparable<bool>, IEquatable<bool> {
     public static readonly string FalseString = "False";
     public static readonly string TrueString = "True";
-    int IComparable.CompareTo(object? obj);
+    public int CompareTo(object? obj);
     public int CompareTo(bool value);
     public override bool Equals(object? obj);
     public bool Equals(bool obj);
