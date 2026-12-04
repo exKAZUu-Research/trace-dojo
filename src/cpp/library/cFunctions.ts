@@ -503,11 +503,13 @@ const FOPEN_MODES: Record<string, number> = {
 function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, streamType: Type): void {
   add(
     native('fopen', [CONST_CHAR_PTR, CONST_CHAR_PTR], streamType, ([path, mode], { frame }) => {
-      const modeText = textOf(mode, frame).replaceAll('b', '');
+      // Both reference libcs read `b` and `t` (text) as flags that change nothing on their platforms.
+      const modeText = textOf(mode, frame).replaceAll(/[bt]/g, '');
       if (modeText.includes('+'))
         throw new CppRuntimeError('custom', unsupportedMessage(`読み書き両用の fopen（"${modeText}"）`));
       const flags = FOPEN_MODES[modeText];
-      if (flags === undefined) return NULL_PTR;
+      if (flags === undefined)
+        throw new CppRuntimeError('custom', unsupportedMessage(`fopen のモード（"${textOf(mode, frame)}"）`));
       const stream = new StreamValue('fstream', 'file', flags);
       stream.openFile(frame, textOf(path, frame), flags);
       if (!stream.isOpen) return NULL_PTR;
