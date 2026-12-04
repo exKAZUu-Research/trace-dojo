@@ -1711,8 +1711,8 @@ export abstract class CallCompiler extends CompilerCore {
           continue;
         }
       }
-      const from = substitute(aType, aSubstitution);
-      const to = substitute(bType, bSubstitution);
+      const from = projectedWriteType(substitute(aType, aSubstitution));
+      const to = projectedWriteType(substitute(bType, bSubstitution));
       const source = a.samArguments?.has(index) ? this.adaptedSamType(from) : from;
       const target = b.samArguments?.has(index) ? this.adaptedSamType(to) : to;
       if (!isSubtype(source, target)) return false;
@@ -2376,7 +2376,7 @@ export abstract class CallCompiler extends CompilerCore {
 
   /** The function type a lambda argument is checked against, fixing the variables its parameters need. */
   private lambdaTypeFor(type: KType, attempt: Attempt): FunctionType | undefined {
-    const target = resolved(type);
+    const target = projectedWriteType(type);
     const declaredBounds = target.kind === 'variable' ? target.variable.param.bounds : [];
     const actual =
       determinedType(target) ??
