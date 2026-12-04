@@ -185,9 +185,33 @@ export abstract class ConversionBinder extends LookupBinder {
   ): UserConversion | { ambiguous: UserConversion[] } | undefined {
     const source = expression.type;
     if (source.kind === 'error' || target.kind === 'error' || source.kind === 'void') return undefined;
-    const lifted = this.liftedUserConversion(expression, target, isExplicit);
-    if (lifted !== 'none') return lifted;
-    const candidates = this.conversionCandidates(expression, target, isExplicit);
+    const chosen = this.mostSpecificConversion(
+      this.conversionCandidates(expression, target, isExplicit),
+      expression,
+      target
+    );
+    if (chosen && !('ambiguous' in chosen)) return chosen;
+    // Roslyn, unlike §10.5.5, then tries an explicit conversion of a nullable value to a type that holds no null as
+    // one of the value it holds, as `(T)s.Value` would be, so `(int)s` takes `operator int(S)` over `operator int?(S?)`.
+    const underlying = nullableUnderlying(source);
+    if (!isExplicit || !underlying || this.canBeNull(target)) return chosen;
+    const unwrapped = this.userConversion(
+      { kind: 'compoundOperand', type: underlying, row: expression.row },
+      target,
+      true
+    );
+    return unwrapped && !('ambiguous' in unwrapped) ? unwrapped : (chosen ?? unwrapped);
+  }
+
+  /**
+   * The most specific of the applicable operators (C# spec §10.5.5): the one from the most specific source to the most
+   * specific target, which may be the unlifted or the lifted form of an operator, the unlifted one preferred.
+   */
+  private mostSpecificConversion(
+    candidates: UserConversion[],
+    expression: BoundExpression,
+    target: Type
+  ): UserConversion | { ambiguous: UserConversion[] } | undefined {
     if (candidates.length === 0) return undefined;
     const preferred = preferCheckedForms(candidates);
     const sourceType = this.mostSpecificSource(
@@ -198,45 +222,24 @@ export abstract class ConversionBinder extends LookupBinder {
       preferred.map((candidate) => candidate.to),
       target
     );
-    if (!sourceType || !targetType) return { ambiguous: preferred };
     const chosen = preferred.filter(
-      (candidate) => sameType(candidate.from, sourceType) && sameType(candidate.to, targetType)
+      (candidate) =>
+        sourceType && targetType && sameType(candidate.from, sourceType) && sameType(candidate.to, targetType)
     );
-    if (chosen.length !== 1) {
-      const unlifted = chosen.filter((candidate) => !candidate.isLifted);
-      return unlifted.length === 1 ? unlifted[0] : { ambiguous: chosen };
-    }
-    return chosen[0];
+    if (chosen.length === 1) return chosen[0];
+    const unlifted = chosen.filter((candidate) => !candidate.isLifted);
+    if (unlifted.length === 1) return unlifted[0];
+    if (chosen.length > 1) return { ambiguous: chosen };
+    // As Roslyn does, an ambiguity without a single best pair names an operator from the best source and one to the
+    // best target, or the first two when either is missing.
+    const fromBest = preferred.find((candidate) => sourceType && sameType(candidate.from, sourceType));
+    const toBest = preferred.find((candidate) => targetType && sameType(candidate.to, targetType));
+    return { ambiguous: fromBest && toBest ? [fromBest, toBest] : preferred.slice(0, 2) };
   }
 
-  /**
-   * The user-defined conversion of a nullable value (§10.6.2): the operator chosen between the underlying types,
-   * lifted to the nullable target, or, for an explicit conversion to a non-nullable type, after unwrapping the value;
-   * 'none' for a value of another type.
-   */
-  private liftedUserConversion(
-    expression: BoundExpression,
-    target: Type,
-    isExplicit: boolean
-  ): UserConversion | { ambiguous: UserConversion[] } | undefined | 'none' {
-    const underlying = nullableUnderlying(expression.type);
-    if (!underlying) return 'none';
-    // An operator that takes the nullable value as it is, as `operator S(int? v)`, converts it without lifting.
-    const takesNullable = (candidate: UserConversion): boolean =>
-      !candidate.isLifted && this.standardImplicitOf(expression, candidate.from) !== undefined;
-    if (this.conversionCandidates(expression, target, isExplicit).some(takesNullable)) return 'none';
-    const targetUnderlying = nullableUnderlying(target);
-    const chosen = this.userConversion(
-      { kind: 'compoundOperand', type: underlying, row: expression.row },
-      targetUnderlying ?? target,
-      isExplicit
-    );
-    if (!chosen || 'ambiguous' in chosen) return chosen;
-    const { from, to } = chosen;
-    if (targetUnderlying && isPlainValueType(from) && isPlainValueType(to))
-      return { ...chosen, from: this.nullableOf(from), to: this.nullableOf(to), isLifted: true };
-    // An explicit conversion to a type that holds no null unwraps the value first, as `(T)s.Value` would.
-    return isExplicit && !targetUnderlying ? chosen : undefined;
+  /** Whether a type holds null: a reference type or a nullable value type. */
+  private canBeNull(type: Type): boolean {
+    return nullableUnderlying(type) !== undefined || this.isReference(type);
   }
 
   /**
@@ -269,15 +272,15 @@ export abstract class ConversionBinder extends LookupBinder {
       const from = substitute(method.parameters[0]?.type ?? ERROR_TYPE, substitution);
       const to = substitute(method.returnType, substitution);
       if (candidates.some((candidate) => candidate.method === method)) continue;
-      if (fromFits(from) && toFits(to)) candidates.push({ method, owner, from, to, isLifted: false });
-      else if (
-        isPlainValueType(from) &&
-        isPlainValueType(to) &&
-        nullableUnderlying(source) &&
-        fromFits(this.nullableOf(from)) &&
-        toFits(this.nullableOf(to))
-      )
-        candidates.push({ method, owner, from: this.nullableOf(from), to: this.nullableOf(to), isLifted: true });
+      // Roslyn lifts an operator from a value type when a nullable value goes to a type that holds null, giving a
+      // result that is already nullable as it is; an implicit conversion tries the unlifted form first, while an
+      // explicit one tries only the lifted form, which keeps a null from reaching the operator.
+      const liftable = nullableUnderlying(source) !== undefined && isPlainValueType(from) && this.canBeNull(target);
+      const liftedTo = isPlainValueType(to) ? this.nullableOf(to) : to;
+      if (!(isExplicit && liftable) && fromFits(from) && toFits(to))
+        candidates.push({ method, owner, from, to, isLifted: false });
+      else if (liftable && fromFits(this.nullableOf(from)) && toFits(liftedTo))
+        candidates.push({ method, owner, from: this.nullableOf(from), to: liftedTo, isLifted: true });
     }
     return candidates;
   }
@@ -338,7 +341,7 @@ export abstract class ConversionBinder extends LookupBinder {
       typeArgs: [],
       owner,
       isVirtual: false,
-      type: isLifted ? (nullableUnderlying(to) as Type) : to,
+      type: substitute(method.returnType, substitutionOf(owner)),
       row,
     };
     const converted: BoundExpression = {
