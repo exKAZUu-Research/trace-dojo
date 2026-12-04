@@ -26,7 +26,6 @@ export interface FlowDiagnostics {
   lambdaNotAllPathsReturn(delegateType: Type, row: number): void;
   fallsThrough(label: string, isLast: boolean, row: number): void;
   outNotAssigned(local: LocalSymbol, row: number): void;
-  /** A use of a ref local or a ref struct local that an `await` or a `yield return` would have to keep. */
 }
 
 const SILENT: FlowDiagnostics = {
