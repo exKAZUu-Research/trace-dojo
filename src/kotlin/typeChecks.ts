@@ -40,6 +40,8 @@ function nonNullClassTest(core: Core, type: ClassType): (value: Value) => boolea
     return (value) =>
       value instanceof KObject &&
       (value.function !== undefined || value.suspendFunction !== undefined || value.cls.isSubclassOf(target));
+  const arity = core.functionInterfaces.indexOf(target);
+  if (arity !== -1) return (value) => matchesJvmArity(value, arity);
   const checksMutability = isMutableCollectionType(target);
   return (value) => {
     if (checksMutability && value instanceof KObject && value.readOnlyCollection) return false;
@@ -57,8 +59,11 @@ export function hasFunctionArity(value: Value, type: FunctionType, iface: ClassS
 }
 
 export function hasJvmFunctionArity(value: Value, type: FunctionType): boolean {
+  return matchesJvmArity(value, jvmFunctionArity(type));
+}
+
+function matchesJvmArity(value: Value, arity: number): boolean {
   if (!(value instanceof KObject)) return false;
-  const arity = jvmFunctionArity(type);
   if (value.function?.arity === arity || value.suspendFunction?.arity === arity - 1) return true;
   const iface = functionInterfaceForArity(arity);
   return iface !== undefined && value.cls.isSubclassOf(iface);
