@@ -9,7 +9,7 @@ import type {
   TypeParameterDecl,
   TypeRef,
 } from './ast';
-import { visibilityOfKeywords, writtenVisibility } from './ast';
+import { memberOwnerModifierError, visibilityOfKeywords, writtenVisibility } from './ast';
 import { compileError, type PackageScope, Scope } from './compilerBase';
 import type { MemberRef } from './compilerCore';
 import { unavailableMessage } from './convertSupport';
@@ -88,9 +88,13 @@ export function matchExpectedDeclarations(
   }
 }
 
-function validateExpectedModifiers(declaration: Declaration | MemberDecl): void {
+function validateExpectedModifiers(declaration: Declaration | MemberDecl, owner?: ClassDecl): void {
   if (!('modifiers' in declaration)) return;
   const { keywords } = declaration.modifiers;
+  if (declaration.kind === 'function' || declaration.kind === 'property') {
+    const error = memberOwnerModifierError(keywords, owner && owner.classKind === 'interface');
+    if (error) throw compileError(declaration.row, error);
+  }
   if (declaration.kind !== 'constructor' && keywords.has('private'))
     throw compileError(declaration.row, 'expect 宣言には private を付けられません。');
   if (declaration.kind === 'class' && keywords.has('expect') && keywords.has('data'))
@@ -230,7 +234,7 @@ function matchClassContract(
     matchConstructor(declaration.primaryConstructor, type, scope, substitution, matched, resolver, markerRequired);
   }
   for (const member of declaration.members) {
-    validateExpectedModifiers(member);
+    validateExpectedModifiers(member, declaration);
     if ('modifiers' in member && member.modifiers.keywords.has('expect'))
       throw compileError(member.row, 'expect 修飾子はトップレベルにだけ書けます。');
     switch (member.kind) {

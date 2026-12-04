@@ -122,6 +122,18 @@ export interface FunctionDecl {
 
 export type ClassKind = 'class' | 'interface' | 'object' | 'companion' | 'enum';
 
+export function memberOwnerModifierError(
+  keywords: ReadonlySet<string>,
+  ownerIsInterface: boolean | undefined
+): string | undefined {
+  if (ownerIsInterface && keywords.has('final')) return 'インターフェースのメンバーには final を付けられません。';
+  if (ownerIsInterface === undefined) {
+    const memberOnly = ['open', 'abstract', 'final', 'override', 'protected'].find((keyword) => keywords.has(keyword));
+    if (memberOnly) return `${memberOnly} 修飾子は、クラスのメンバーにだけ書けます。`;
+  }
+  return undefined;
+}
+
 export interface ClassParameterDecl extends ParameterDecl {
   /** Whether the parameter also declares a property. */
   binding: 'val' | 'var' | undefined;

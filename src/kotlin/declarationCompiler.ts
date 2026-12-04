@@ -8,7 +8,7 @@ import {
   parameterAnnotationSite,
   synchronizedRestriction,
 } from './annotationSites';
-import { visibilityOfKeywords, writtenVisibility } from './ast';
+import { memberOwnerModifierError, visibilityOfKeywords, writtenVisibility } from './ast';
 import type {
   Accessor,
   Annotation,
@@ -1654,12 +1654,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     // An object that is no companion has no subclasses, so its members cannot be protected, as kotlinc says.
     if (keywords.has('protected') && owner?.isObject && owner.outer?.companion !== owner && !owner.isAnonymous)
       this.error(symbol.row, 'object のメンバーには protected を付けられません。');
-    if (owner?.isInterface && keywords.has('final'))
-      this.error(symbol.row, 'インターフェースのメンバーには final を付けられません。');
-    const memberOnly = ['open', 'abstract', 'final', 'override', 'protected'].find((keyword) => keywords.has(keyword));
-    if (!owner && memberOnly) {
-      this.error(symbol.row, `${memberOnly} 修飾子は、クラスのメンバーにだけ書けます。`);
-    }
+    const ownerError = memberOwnerModifierError(keywords, owner?.isInterface);
+    if (ownerError) this.error(symbol.row, ownerError);
     const inheritable = ['open', 'abstract', 'override'].find((keyword) => keywords.has(keyword));
     if (owner && keywords.has('private') && inheritable) {
       this.error(symbol.row, `private と ${inheritable} は、いっしょには書けません。`);
