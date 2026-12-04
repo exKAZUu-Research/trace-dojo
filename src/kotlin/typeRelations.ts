@@ -58,10 +58,17 @@ const callArgumentProjections = new WeakSet<TypeArgument[]>();
 
 export function openCallArgument(operand: KType): KType {
   const type = resolved(operand);
-  if (type.kind !== 'class' || type.args.every((argument) => argument.variance === 'inv')) return operand;
+  return type.kind === 'class' ? openClassArgument(type) : operand;
+}
+
+function openClassArgument(type: ClassType): ClassType {
+  const outer = type.outer && openClassArgument(type.outer);
+  if (type.args.every((argument) => argument.variance === 'inv')) {
+    return outer === type.outer ? type : { ...type, outer };
+  }
   const args = [...type.args];
   callArgumentProjections.add(args);
-  return { ...type, args };
+  return { ...type, outer, args };
 }
 
 export function memberSubstitutionOf(type: ClassType): Map<TypeParameterSymbol, KType> {
