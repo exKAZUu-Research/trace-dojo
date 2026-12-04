@@ -115,6 +115,7 @@ export interface Candidate {
 }
 
 export interface DeclaredCallLevel {
+  inaccessible?: true;
   candidates: Candidate[];
   receiver: Compiled | undefined;
 }

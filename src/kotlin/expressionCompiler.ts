@@ -1455,9 +1455,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     );
     const levels = [
       ...localLevels,
-      ...receiverLevels,
+      ...receiverLevels.filter((level) => !('inaccessible' in level)),
       ...topLevels,
       ...this.singletonInvokeLevels(scope, cls, row, binding?.contract),
+      ...receiverLevels.filter((level) => 'inaccessible' in level),
     ];
     if (levels.length === 0) {
       if (local) throw local;
@@ -1980,7 +1981,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const levels = isNullable(resolved(receiver.type))
       ? [...extensionLevels, ...memberLevels]
       : [...memberLevels, ...extensionLevels];
-    if (inaccessible.length > 0) levels.push({ candidates: inaccessible, receiver });
+    if (inaccessible.length > 0) levels.push({ candidates: inaccessible, receiver, inaccessible: true });
     return levels;
   }
 

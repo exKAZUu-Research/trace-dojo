@@ -729,9 +729,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const local = this.localFunctionLevels(scope, name)[0] ?? [];
     if (local.length > 0)
       return local.map((symbol) => ({ symbol, kind: 'function', substitution: new Map(), receiverType: undefined }));
+    let inaccessible: Candidate[] | undefined;
     for (const receiver of this.receiversOf(scope)) {
-      const members = this.memberCandidates(this.receiverTypeOf(receiver), name);
-      if (members.length > 0) return uniqueRoots(members);
+      const type = this.receiverTypeOf(receiver);
+      const members = this.memberCandidates(type, name);
+      const visible = members.filter(({ symbol }) => this.isVisible(scope, symbol, type));
+      if (visible.length > 0) return uniqueRoots(visible);
+      if (members.length > 0) inaccessible ??= members;
     }
     const level = this.topLevelFunctions(name).find((functions) =>
       functions.some((symbol) => !symbol.extensionReceiver)
@@ -742,7 +746,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         .map((symbol) => ({ symbol, kind: 'function', substitution: new Map(), receiverType: undefined }));
     }
     const cls = this.findClass(scope, name);
-    if (!cls) return [];
+    if (!cls) return inaccessible ?? [];
     const alias = this.findTypeAlias(scope, name);
     return this.aliasConstructors(
       alias,
