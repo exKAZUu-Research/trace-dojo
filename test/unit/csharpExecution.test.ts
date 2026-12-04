@@ -799,12 +799,12 @@ test('syntax and library members beyond the grader are rejected as unavailable',
     kind: 'compileError',
     diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません。') }],
   });
-  // Intl cannot tell a region's currency.
+  // The grader has the invariant culture and ja-JP only.
   expect(
     executeProgram('csharp', 'Console.WriteLine(1.5.ToString("C", new System.Globalization.CultureInfo("en-US")));\n')
   ).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 0, message: 'カルチャ en-US の通貨は、この採点環境では使えません。' }],
+    diagnostics: [{ row: 0, message: 'カルチャ（en-US）は、この採点環境では使えません。' }],
   });
 });
 
@@ -824,31 +824,29 @@ try { "a\uD800".Normalize(); } catch (ArgumentException e) { Console.WriteLine(e
   expect(executeProgram('csharp', invariant)).toMatchObject({ kind: 'executed', stdout: '2\n' });
 });
 
-// .NET 10.0.403 prints these: cultures other than ja-JP format and parse by their own symbols, patterns, and names,
-// which the host's Intl data give, and a malformed name throws CultureNotFoundException. Display names in Japanese use
-// `（…）` as .NET's do, also where the host's older ICU writes `(…)`.
-test('cultures from the host Intl data format as in .NET, and parsing in another culture is unavailable', () => {
+// .NET 10.0.403 prints these: the invariant culture and ja-JP format by their own symbols, patterns, and names, a
+// malformed name throws CultureNotFoundException, and any other culture is one this grader does not have.
+test('the invariant culture and ja-JP format as in .NET, and another culture is unavailable', () => {
   const program = String.raw`using System.Globalization;
-var us = new CultureInfo("en-US");
-var de = CultureInfo.GetCultureInfo("de-DE");
+var ja = new CultureInfo("ja-JP");
+var inv = CultureInfo.InvariantCulture;
 var d = new DateTime(2024, 3, 5);
-Console.WriteLine($"{1234.5.ToString("N1", us)} {(-1234.5).ToString("C", new CultureInfo("de"))} {1234567.891.ToString("N2", de)} {0.125.ToString("P1", new CultureInfo("fr-FR"))}");
-Console.WriteLine($"{d.ToString("D", de)} {d.ToString("d MMMM", new CultureInfo("ru-RU"))} {d.ToString("MMMM", new CultureInfo("ru-RU"))} {de.EnglishName} {de.DisplayName}");
-CultureInfo.CurrentCulture = de;
+Console.WriteLine($"{1234.5.ToString("N1", inv)} {(-1234.5).ToString("C", ja)} {(-1234.5).ToString("C", inv)} {0.125.ToString("P1", inv)}");
+Console.WriteLine($"{d.ToString("D", ja)} {d.ToString("D", inv)} {ja.EnglishName} {ja.DisplayName}");
+CultureInfo.CurrentCulture = inv;
 Console.WriteLine($"{2.5} {-3.25m} {d:d}");
 try { new CultureInfo("en-"); } catch (CultureNotFoundException e) { Console.WriteLine(e.Message); }
 `;
-  const parsing = `${program}Console.WriteLine(double.Parse("1.234,5", de));`;
-  expect(executeProgram('csharp', parsing)).toEqual({
+  expect(executeProgram('csharp', `${program}new CultureInfo("de-DE");`)).toEqual({
     kind: 'compileError',
-    diagnostics: [{ row: 9, message: 'カルチャ de-DE での文字列の解析は、この採点環境では使えません。' }],
+    diagnostics: [{ row: 9, message: 'カルチャ（de-DE）は、この採点環境では使えません。' }],
   });
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
     stdout: [
-      '1,234.5 -1.234,50 ¤ 1.234.567,89 12,5 %',
-      'Dienstag, 5. März 2024 5 марта март German (Germany) ドイツ語（ドイツ）',
-      '2,5 -3,25 05.03.2024',
+      '1,234.5 -¥1,234 (¤1,234.50) 12.5 %',
+      '2024年3月5日 火曜日 Tuesday, 05 March 2024 Japanese (Japan) 日本語（日本）',
+      '2.5 -3.25 03/05/2024',
       "Culture is not supported. (Parameter 'name')",
       'en- is an invalid culture identifier.',
       '',
@@ -856,25 +854,22 @@ try { new CultureInfo("en-"); } catch (CultureNotFoundException e) { Console.Wri
   });
 });
 
-// .NET 10.0.403 prints these: each culture sorts by its own tailoring, and Turkish pairs i with İ and ı with I.
-test('cultures compare and change case by their own rules', () => {
+// .NET 10.0.403 prints these: each culture sorts by its own collation, and the invariant culture keeps ı and İ.
+test('the invariant culture and ja-JP compare and change case by their own rules', () => {
   const program = String.raw`using System.Globalization;
-var words = new List<string> { "zebra", "äpple", "ña", "nz", "ch", "cz", "ıslak", "İstanbul", "iyi" };
-foreach (var name in new[] { "en-US", "sv-SE", "es-ES", "cs-CZ", "tr-TR" })
+var words = new List<string> { "zebra", "äpple", "Apple", "あい", "アイ", "ｱｲ", "ıslak", "iyi", "Éclair" };
+foreach (var c in new[] { CultureInfo.InvariantCulture, new CultureInfo("ja-JP") })
 {
-    CultureInfo.CurrentCulture = new CultureInfo(name);
+    CultureInfo.CurrentCulture = c;
     words.Sort();
-    Console.WriteLine($"{name}: {string.Join(" ", words)} {"istanbul".ToUpper()} {"ILIK".ToLower()} {char.ToUpper('i')}");
+    Console.WriteLine($"[{c.Name}] {string.Join(" ", words)} {"ı".ToUpper()} {"İ".ToLower()} {char.ToUpper('i')}");
 }
 `;
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
     stdout: [
-      'en-US: äpple ch cz İstanbul iyi ıslak ña nz zebra ISTANBUL ilik I',
-      'sv-SE: ch cz İstanbul iyi ıslak ña nz zebra äpple ISTANBUL ilik I',
-      'es-ES: äpple ch cz İstanbul iyi ıslak nz ña zebra ISTANBUL ilik I',
-      'cs-CZ: äpple cz ch İstanbul iyi ıslak ña nz zebra ISTANBUL ilik I',
-      'tr-TR: äpple ch cz ıslak İstanbul iyi ña nz zebra İSTANBUL ılık İ',
+      '[] Apple äpple Éclair iyi ıslak zebra あい アイ ｱｲ ı İ I',
+      '[ja-JP] Apple äpple Éclair iyi ıslak zebra あい アイ ｱｲ I i I',
       '',
     ].join('\n'),
   });
@@ -938,20 +933,20 @@ class Custom : Progress<int> { protected override void OnReport(int v) { Console
 // .NET 10.0.403 prints these: a culture's format objects read its data, and a read-only one rejects a change.
 test('NumberFormatInfo and DateTimeFormatInfo read a culture as in .NET', () => {
   const program = String.raw`using System.Globalization;
-var de = CultureInfo.GetCultureInfo("de-DE");
-var n = de.NumberFormat;
-var f = de.DateTimeFormat;
-Console.WriteLine($"{n.NumberDecimalSeparator} {n.NumberGroupSeparator} {n.NumberDecimalDigits} {NumberFormatInfo.InvariantInfo.NumberDecimalSeparator} {1234.5.ToString("N2", n)}");
+var ja = CultureInfo.GetCultureInfo("ja-JP");
+var n = ja.NumberFormat;
+var f = ja.DateTimeFormat;
+Console.WriteLine($"{n.NumberDecimalSeparator} {n.NumberGroupSeparator} {n.NumberDecimalDigits} {NumberFormatInfo.InvariantInfo.NumberDecimalSeparator} {1234.5.ToString("N2", n)} {n.CurrencySymbol}");
 Console.WriteLine($"{f.ShortDatePattern} | {f.LongDatePattern} | {f.GetMonthName(3)} {f.GetDayName(DayOfWeek.Monday)} {f.MonthNames.Length}");
-Console.WriteLine($"{CultureInfo.GetCultureInfo("es-ES").DateTimeFormat.LongDatePattern} | {DateTimeFormatInfo.CurrentInfo.ShortDatePattern} {de.GetFormat(typeof(NumberFormatInfo)) == n}");
+Console.WriteLine($"{CultureInfo.InvariantCulture.DateTimeFormat.LongDatePattern} | {DateTimeFormatInfo.CurrentInfo.ShortDatePattern} {ja.GetFormat(typeof(NumberFormatInfo)) == n}");
 try { n.NumberDecimalSeparator = "."; } catch (InvalidOperationException e) { Console.WriteLine(e.Message); }
 `;
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
     stdout: [
-      ', . 3 . 1.234,50',
-      'dd.MM.yyyy | dddd, d. MMMM yyyy | März Montag 13',
-      "dddd, d 'de' MMMM 'de' yyyy | yyyy/MM/dd True",
+      '. , 3 . 1,234.50 ¥',
+      'yyyy/MM/dd | yyyy年M月d日 dddd | 3月 月曜日 13',
+      'dddd, dd MMMM yyyy | yyyy/MM/dd True',
       'Instance is read-only.',
       '',
     ].join('\n'),
@@ -1013,8 +1008,8 @@ using System.Globalization;
 var t = Tuple.Create(1, 2, 3, 4, 5, 6, 7, 8);
 Console.WriteLine($"{t} {t.Rest} {t.GetHashCode()}");
 Console.WriteLine($"{BitConverter.ToString(BitConverter.GetBytes(0x01020304))} {BitConverter.ToInt16(new byte[] { 1, 2 }, 0)} {BitConverter.DoubleToInt64Bits(1.0)}");
-var en = CultureInfo.GetCultureInfo("en-US").TextInfo;
-Console.WriteLine($"{en.ToTitleCase("the NASA o'neil report")} {char.GetUnicodeCategory('A')} {CharUnicodeInfo.GetUnicodeCategory("a!", 1)}");
+var invariant = CultureInfo.InvariantCulture.TextInfo;
+Console.WriteLine($"{invariant.ToTitleCase("the NASA o'neil report")} {char.GetUnicodeCategory('A')} {CharUnicodeInfo.GetUnicodeCategory("a!", 1)}");
 Debug.WriteLine("not shown");
 int n = 3;
 Debug.Assert(n > 5);
@@ -1076,9 +1071,9 @@ var builder = writer.GetStringBuilder();
 writer.Write("x=");
 builder.Append(1);
 Console.WriteLine(writer);
-var comparer = StringComparer.Create(new CultureInfo("sv-SE"), true);
-Console.WriteLine($"{comparer.Compare("Ä", "z")} {StringComparer.FromComparison(StringComparison.OrdinalIgnoreCase).Equals("A", "a")}");
-Console.WriteLine($"{DateTimeFormatInfo.GetInstance(null).SortableDateTimePattern} {NumberFormatInfo.GetInstance(new CultureInfo("de-DE")).NumberDecimalSeparator}");
+var comparer = StringComparer.Create(new CultureInfo("ja-JP"), true);
+Console.WriteLine($"{comparer.Compare("Ä", "z")} {comparer.Compare("あ", "ア")} {StringComparer.FromComparison(StringComparison.OrdinalIgnoreCase).Equals("A", "a")}");
+Console.WriteLine($"{DateTimeFormatInfo.GetInstance(null).SortableDateTimePattern} {NumberFormatInfo.GetInstance(new CultureInfo("ja-JP")).NumberDecimalSeparator}");
 `;
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
@@ -1088,8 +1083,8 @@ Console.WriteLine($"{DateTimeFormatInfo.GetInstance(null).SortableDateTimePatter
       'True False new True',
       '5 2 fg',
       'x=1',
-      '1 True',
-      "yyyy'-'MM'-'dd'T'HH':'mm':'ss ,",
+      '-1 -1 True',
+      "yyyy'-'MM'-'dd'T'HH':'mm':'ss .",
       '',
     ].join('\n'),
   });

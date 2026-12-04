@@ -1102,8 +1102,6 @@ defineNatives({
 export function caseMapped(code: number, upper: boolean, casing: Casing = 'cultural'): number {
   // The invariant culture keeps the dotless i and the dotted capital I, whose case pairs belong to Turkish.
   if (casing === 'invariant' && code === (upper ? DOTLESS_I : DOTTED_CAPITAL_I)) return code;
-  // Turkish and Azerbaijani pair i with İ and ı with I.
-  if (casing === 'turkish' && code === (upper ? SMALL_I : CAPITAL_I)) return upper ? DOTTED_CAPITAL_I : DOTLESS_I;
   const char = String.fromCharCode(code);
   const mapped = upper ? char.toUpperCase() : char.toLowerCase();
   if (mapped.length === 1) return mapped.charCodeAt(0);
@@ -1118,8 +1116,8 @@ export function caseMappedText(text: string, upper: boolean, casing: Casing = 'c
   return result;
 }
 
-/** The case rules of a culture: the invariant culture's, Turkish ones, or the ones every other culture shares. */
-export type Casing = 'invariant' | 'turkish' | 'cultural';
+/** The case rules of a culture: the invariant culture's, or ja-JP's, which follow Unicode's. */
+export type Casing = 'invariant' | 'cultural';
 
 /**
  * The casing of a `ToUpper` or `ToLower` call: its CultureInfo's, or the current culture's when it takes none or, for
@@ -1132,13 +1130,9 @@ function casingArgument(call: NativeCall, culture: Value): Casing {
 }
 
 export function casingOf(culture: Culture): Casing {
-  if (culture.isInvariant) return 'invariant';
-  return TURKISH_CASING.has(culture.twoLetterIsoLanguageName) ? 'turkish' : 'cultural';
+  return culture.isInvariant ? 'invariant' : 'cultural';
 }
 
-const TURKISH_CASING = new Set(['tr', 'az']);
-const SMALL_I = 0x69;
-const CAPITAL_I = 0x49;
 const DOTLESS_I = 0x1_31;
 const DOTTED_CAPITAL_I = 0x1_30;
 const LONG_S = 0x1_7f;

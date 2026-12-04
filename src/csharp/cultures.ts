@@ -1,6 +1,5 @@
 import { CompileError } from '../interpreter/diagnostics';
 import { JAPANESE, ROOT } from './culture';
-import { intlCulture } from './intlCultures';
 import type { Runtime } from './runtime';
 import { CsObject, type Value } from './values';
 
@@ -36,8 +35,7 @@ export interface NumberPatterns {
 
 /**
  * What formatting, parsing, and comparing need of a culture: ja-JP, the reference machine's culture (with ICU's
- * data), and the invariant culture are written out here, and any other culture is built from the host's `Intl` data
- * (see `intlCultures.ts`).
+ * data), and the invariant culture, the two this grader has, are written out here.
  */
 export interface Culture {
   /** `CultureInfo.Name`, which is empty for the invariant culture. */
@@ -54,16 +52,6 @@ export interface Culture {
   currencySymbol: string;
   symbols: NumberSymbols;
   patterns: NumberPatterns;
-  /**
-   * The calendar of a culture whose dates are not Gregorian, such as ar-SA's `islamic-umalqura`, whose dates this
-   * grader cannot write or read.
-   */
-  otherCalendar?: string;
-  /**
-   * Whether the culture names a region, whose currency `Intl` cannot tell and this grader keeps no table of, so that
-   * its currency format is unavailable.
-   */
-  isCurrencyUnknown?: boolean;
   datePatterns: Record<CultureDatePattern, string>;
   /** What the custom date format's `/` and `:` write. */
   dateSeparator: string;
@@ -75,8 +63,6 @@ export interface Culture {
   /** The months' names as a day's number goes with them, which some languages (ru-RU) inflect. */
   monthGenitiveNames: readonly string[];
   abbreviatedMonthGenitiveNames: readonly string[];
-  /** Whether the abbreviated month names are unknown, so that a use of them is unavailable (requireMonthAbbreviations). */
-  areAbbreviatedMonthsUnknown?: boolean;
   amDesignator: string;
   pmDesignator: string;
   era: string;
@@ -202,32 +188,13 @@ export const INVARIANT: Culture = {
 export function cultureNamed(name: string): Culture | 'invalid' | undefined {
   if (name === '') return INVARIANT;
   if (name.toLowerCase() === 'ja-jp') return JA_JP;
-  return intlCulture(name);
+  // A name .NET reads is another culture, which this grader does not have; any other name is malformed.
+  return isCultureIdentifier(name) ? undefined : 'invalid';
 }
 
-/**
- * Rejects the dates of a culture whose calendar is not Gregorian, which this grader has no calendar for, as an
- * unavailable feature at a row, or at the program's start when the caller does not know the row.
- */
-export function requireGregorian(culture: Culture, row = 0): void {
-  if (culture.otherCalendar === undefined) return;
-  throw new CompileError([
-    { row, message: `カルチャ ${culture.name} の日付（${culture.otherCalendar} 暦）は、この採点環境では使えません。` },
-  ]);
-}
-
-/** Rejects the currency format of a culture whose currency is unknown as an unavailable feature at the program's start. */
-export function requireCurrency(culture: Culture): void {
-  if (!culture.isCurrencyUnknown) return;
-  throw new CompileError([{ row: 0, message: `カルチャ ${culture.name} の通貨は、この採点環境では使えません。` }]);
-}
-
-/** Rejects a use of the abbreviated month names of a culture whose names are unknown, at the program's start. */
-export function requireMonthAbbreviations(culture: Culture): void {
-  if (!culture.areAbbreviatedMonthsUnknown) return;
-  throw new CompileError([
-    { row: 0, message: `カルチャ ${culture.name} の月の省略名は、この採点環境では使えません。` },
-  ]);
+/** The names .NET accepts: letters, digits, and single hyphens or underscores between them, of two or more characters. */
+function isCultureIdentifier(name: string): boolean {
+  return name.length > 1 && /^[A-Za-z\d]+(?:[-_][A-Za-z\d]+)*$/.test(name);
 }
 
 /** The cultures a run formats and compares by: `CultureInfo.CurrentCulture` and `CurrentUICulture`. */
@@ -267,8 +234,7 @@ export function currentCulture(runtime: Runtime): Culture {
 
 /** The `Intl` locale whose collation a culture's string comparisons use. */
 export function collationLocale(culture: Culture): string {
-  if (culture.isInvariant) return ROOT;
-  return culture.twoLetterIsoLanguageName === 'ja' ? JAPANESE : culture.name;
+  return culture.isInvariant ? ROOT : JAPANESE;
 }
 
 /** The state of a `CultureInfo` object. */

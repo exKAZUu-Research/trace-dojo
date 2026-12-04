@@ -1,4 +1,4 @@
-import { type Culture, INVARIANT, parsingCulture, requireMonthAbbreviations } from '../cultures';
+import { type Culture, INVARIANT, parsingCulture } from '../cultures';
 import type { NativeCall } from '../natives';
 import type { Value } from '../values';
 import { WHITE_SPACE_STYLES } from './nativesTime';
@@ -16,7 +16,6 @@ import { escapeRegExp, unsupportedCall } from './support';
  */
 export function monthName(month: number, pattern: string, index: number, count: number, culture: Culture): string {
   const isAbbreviated = count === 3;
-  if (isAbbreviated) requireMonthAbbreviations(culture);
   const names = isAbbreviated ? culture.abbreviatedMonthNames : culture.monthNames;
   const genitive = isAbbreviated ? culture.abbreviatedMonthGenitiveNames : culture.monthGenitiveNames;
   const inflects =

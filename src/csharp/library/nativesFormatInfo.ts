@@ -4,9 +4,6 @@ import {
   type CultureInfoState,
   FormatInfoState,
   type FormatKind,
-  requireCurrency,
-  requireGregorian,
-  requireMonthAbbreviations,
 } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import type { MethodSymbol, Type } from '../types';
@@ -27,7 +24,6 @@ function formatObject(call: NativeCall, cultureInfo: Value, kind: FormatKind): C
   const state = (cultureInfo as CsObject).native as CultureInfoState;
   let object = state.formats[kind];
   if (!object) {
-    if (kind === 'dateTime') requireGregorian(state.culture, call.row);
     object = new CsObject(libraryType(call, kind === 'number' ? NUMBER_FORMAT : DATE_TIME_FORMAT), []);
     object.native = new FormatInfoState(state.culture, state.isReadOnly, kind);
     state.formats[kind] = object;
@@ -110,10 +106,8 @@ const cultureValue =
     read(cultureOf(receiver));
 const currency =
   (read: (culture: Culture) => string | number): NativeMethod =>
-  (_call, receiver) => {
-    requireCurrency(cultureOf(receiver));
-    return read(cultureOf(receiver));
-  };
+  (_call, receiver) =>
+    read(cultureOf(receiver));
 const groupSizes: NativeMethod = (call, receiver) =>
   newArray(call, libraryType(call, 'System.Int32'), [...cultureOf(receiver).symbols.groupSizes]);
 
@@ -208,27 +202,19 @@ defineNatives({
     AMDesignator: cultureValue((culture) => culture.amDesignator),
     PMDesignator: cultureValue((culture) => culture.pmDesignator),
     MonthNames: (call, receiver) => names(call, cultureOf(receiver).monthNames, 13),
-    AbbreviatedMonthNames: (call, receiver) => names(call, abbreviatedMonths(receiver), 13),
+    AbbreviatedMonthNames: (call, receiver) => names(call, cultureOf(receiver).abbreviatedMonthNames, 13),
     MonthGenitiveNames: (call, receiver) => names(call, cultureOf(receiver).monthGenitiveNames, 13),
-    AbbreviatedMonthGenitiveNames: (call, receiver) => {
-      abbreviatedMonths(receiver);
-      return names(call, cultureOf(receiver).abbreviatedMonthGenitiveNames, 13);
-    },
+    AbbreviatedMonthGenitiveNames: (call, receiver) =>
+      names(call, cultureOf(receiver).abbreviatedMonthGenitiveNames, 13),
     DayNames: (call, receiver) => names(call, cultureOf(receiver).dayNames, 7),
     AbbreviatedDayNames: (call, receiver) => names(call, cultureOf(receiver).abbreviatedDayNames, 7),
   }),
   [`${DATE_TIME_FORMAT}.GetMonthName`]: (call, receiver, [month]) =>
     cultureOf(receiver).monthNames[monthIndex(call, month as Value)] ?? '',
   [`${DATE_TIME_FORMAT}.GetAbbreviatedMonthName`]: (call, receiver, [month]) =>
-    abbreviatedMonths(receiver)[monthIndex(call, month as Value)] ?? '',
+    cultureOf(receiver).abbreviatedMonthNames[monthIndex(call, month as Value)] ?? '',
   [`${DATE_TIME_FORMAT}.GetDayName`]: (call, receiver, [day]) =>
     cultureOf(receiver).dayNames[dayIndex(call, day as Value)],
   [`${DATE_TIME_FORMAT}.GetAbbreviatedDayName`]: (call, receiver, [day]) =>
     cultureOf(receiver).abbreviatedDayNames[dayIndex(call, day as Value)],
 });
-
-function abbreviatedMonths(receiver: Value): readonly string[] {
-  const culture = cultureOf(receiver);
-  requireMonthAbbreviations(culture);
-  return culture.abbreviatedMonthNames;
-}

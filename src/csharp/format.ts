@@ -2,7 +2,7 @@
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
 import { exactDecimal } from '../interpreter/floatFormat';
 import { LIMITS } from '../interpreter/limits';
-import { type Culture, type NumberSymbols, requireCurrency } from './cultures';
+import type { Culture, NumberSymbols } from './cultures';
 import { CsDecimal } from './decimal';
 import { PendingException } from './numeric';
 
@@ -332,7 +332,6 @@ function formatStandard(
       return percentText(value, kind, precision ?? culture.percentDecimalDigits, mode, culture);
     }
     case 'C': {
-      requireCurrency(culture);
       return currencyText(value, kind, precision ?? culture.currencyDecimalDigits, mode, culture);
     }
     case 'E': {

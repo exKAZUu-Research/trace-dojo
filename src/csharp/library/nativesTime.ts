@@ -1,5 +1,5 @@
 import { CompileError } from '../../interpreter/diagnostics';
-import { type Culture, INVARIANT, providerCulture, requireGregorian } from '../cultures';
+import { type Culture, INVARIANT, providerCulture } from '../cultures';
 import { MeteredText, type TextBudget } from '../meteredText';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { PendingException } from '../numeric';
@@ -296,7 +296,6 @@ function formatDate(
   format: string | undefined,
   culture: Culture
 ): string {
-  requireGregorian(culture);
   const patterns: Record<string, string | undefined> = { ...INVARIANT_DATE_FORMATS, ...culture.datePatterns };
   if (format === 'U') {
     // "U" writes the full date and time pattern of the value converted from local time to UTC, which stops at
@@ -844,7 +843,6 @@ defineNatives({
 /** A DateTime's text in a format, with the culture of a format provider, the current culture's for null. */
 function dateText(call: NativeCall, receiver: Value, format: Value, provider?: Value): string {
   const culture = providerCulture(call.frame.runtime, provider, 'dateTime');
-  requireGregorian(culture, call.row);
   return formatDateTime(call.frame.runtime, receiver as CsStruct, (format as string | undefined) ?? undefined, culture);
 }
 

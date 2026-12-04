@@ -1,4 +1,4 @@
-import { type Culture, requireMonthAbbreviations } from '../cultures';
+import type { Culture } from '../cultures';
 
 /** The fields that a `DateTime.ParseExact` format read, undefined for those it does not have. */
 export interface ExactDateFields {
@@ -289,7 +289,6 @@ class ExactDateParser {
   }
 
   private monthNames(count: number): readonly string[] {
-    if (count === 3) requireMonthAbbreviations(this.culture);
     return count === 3 ? this.culture.abbreviatedMonthNames : this.culture.monthNames;
   }
 
