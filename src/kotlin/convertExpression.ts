@@ -161,6 +161,7 @@ export abstract class ExpressionConverter {
       }
       case 'labeled_expression': {
         const [labelNode, inner] = named(node);
+        if (inner?.type === 'labeled_expression') throw syntaxError(inner, '同じ式に複数のラベルは付けられません。');
         const label = labelNode.text.slice(0, -1).replaceAll(/^`|`$/g, '');
         const expression = this.convertExpression(required(inner));
         // A label names a lambda, which `return@label` leaves; on other expressions it changes nothing.
