@@ -510,6 +510,11 @@ export abstract class CompilerCore {
     return undefined;
   }
 
+  protected publishedInlineCaller(context: FunctionContext | undefined): FunctionContext['inlineDeclaration'] {
+    const caller = this.enclosingInlineDeclaration(context);
+    return caller && caller.visibility !== 'private' && isPublishedDeclaration(caller.symbol) ? caller : undefined;
+  }
+
   protected checkInlineVisibility(
     context: FunctionContext | undefined,
     symbol: ClassSymbol | FunctionSymbol | PropertySymbol,
@@ -517,8 +522,8 @@ export abstract class CompilerCore {
     visibility = symbol.visibility
   ): void {
     if (this.file.isLibrary) return;
-    const caller = this.enclosingInlineDeclaration(context);
-    if (!caller || caller.visibility === 'private' || !isPublishedDeclaration(caller.symbol)) return;
+    const caller = this.publishedInlineCaller(context);
+    if (!caller) return;
     if (
       !isPublishedDeclaration(symbol, visibility) ||
       (caller.visibility !== 'protected' && visibility === 'protected')

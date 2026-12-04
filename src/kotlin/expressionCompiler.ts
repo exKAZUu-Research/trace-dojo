@@ -1294,6 +1294,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (!receiver?.cls)
       this.error(row, label === undefined ? 'ここでは super を使えません。' : `super@${label} が見つかりません。`);
     const { cls } = receiver;
+    for (let owner = this.publishedInlineCaller(context)?.symbol.owner; owner; owner = owner.outer) {
+      if (owner === cls) this.error(row, '公開されたインライン関数から super のメンバーにはアクセスできません。');
+    }
     let supertypes = cls.supertypes.length > 0 ? cls.supertypes : [anyType()];
     if (qualifier?.type) {
       const explicitArguments =
