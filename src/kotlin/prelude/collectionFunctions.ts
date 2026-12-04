@@ -1640,12 +1640,6 @@ fun <K, V> MutableMap<K, V>.replaceAll(function: (K, V) -> V) {
     for (entry in entries) checkRemapping { entry.setValue(function(entry.key, entry.value)) }
 }
 
-/** Java's List.replaceAll, which Kotlin's MutableList has on the JVM. */
-fun <E> MutableList<E>.replaceAll(operator: (E) -> E) {
-    val iterator = listIterator()
-    while (iterator.hasNext()) iterator.set(operator(iterator.next()))
-}
-
 inline fun <K, V> Map<out K, V>.forEach(action: (Map.Entry<K, V>) -> Unit) {
     for (element in this) action(element)
 }

@@ -540,6 +540,22 @@ function acceptsComparisonArgument(value: Value, target: KType): boolean {
   return target.kind !== 'nothing';
 }
 
+defineNative('kotlin.collections.ArrayList.replaceAll((E) -> E)', (frame, receiver, [operator]) => {
+  const list = receiver as KObject;
+  const values = listStorage(list);
+  const size = indexedSize(list);
+  const version = list.modCount;
+  const transform = (operator as KObject).function!;
+  return frame.runtime.withNativeRoots([values], () => {
+    for (let index = 0; index < size && list.modCount === version; index++) {
+      values[index] = transform.call(frame, [values[index]]);
+    }
+    if (list.modCount !== version) throwError(frame, 'java.util.ConcurrentModificationException');
+    touch(list);
+    return UNIT;
+  });
+});
+
 defineNative('java.util.ArrayList<T>.insertOrdered(Int, T)', (frame, receiver, [index, value]) => {
   const list = receiver as KObject;
   replaceListItems(frame, list, insertionIndex(frame, list, index as number), 0, [value], true);

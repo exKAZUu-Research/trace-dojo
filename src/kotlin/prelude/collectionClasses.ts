@@ -39,6 +39,7 @@ abstract external class NativeList<E> : MutableList<E> {
 abstract external class RandomAccessList<E> : NativeList<E>, RandomAccess
 
 open external class ArrayList<E> : RandomAccessList<E> {
+    external override fun replaceAll(operator: (E) -> E)
     external constructor()
     external constructor(initialCapacity: Int)
     external constructor(elements: Collection<E>)

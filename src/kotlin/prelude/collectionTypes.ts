@@ -61,6 +61,10 @@ interface List<out E> : Collection<E> {
 
 interface MutableList<E> : List<E>, MutableCollection<E> {
     fun add(index: Int, element: E)
+    fun replaceAll(operator: (E) -> E) {
+        val iterator = listIterator()
+        while (iterator.hasNext()) iterator.set(operator(iterator.next()))
+    }
     fun removeAt(index: Int): E
     operator fun set(index: Int, element: E): E
     fun addAll(index: Int, elements: Collection<E>): Boolean
