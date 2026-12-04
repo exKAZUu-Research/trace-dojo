@@ -98,6 +98,8 @@ function validateExpectedModifiers(declaration: Declaration | MemberDecl, owner?
   }
   if (declaration.kind !== 'constructor' && keywords.has('private'))
     throw compileError(declaration.row, 'expect 宣言には private を付けられません。');
+  if (declaration.kind === 'property' && keywords.has('lateinit'))
+    throw compileError(declaration.row, 'expect プロパティには lateinit を付けられません。');
   if (declaration.kind === 'class' && keywords.has('expect') && keywords.has('data'))
     throw compileError(declaration.row, 'expect と data は一緒に使えません。');
 }
