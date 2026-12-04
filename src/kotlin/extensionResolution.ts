@@ -48,7 +48,16 @@ export function matchExtensionReceiver(
   for (const variable of variables) substitution.set(variable.param, { kind: 'variable', variable, nullable: false });
   if (!isSubtype(receiverType, substitute(declared, substitution))) return undefined;
   const constrained = variables.filter((variable) => variable.lower.length > 0 || variable.upper.length > 0);
-  for (const variable of variables) {
+  const pending = [...variables];
+  while (pending.length > 0) {
+    const ready = pending.findIndex(
+      ({ param, lower, upper }) =>
+        lower.length > 0 ||
+        upper.length === 0 ||
+        param.bounds.every((bound) => !hasOpenVariables(substitute(bound, substitution)))
+    );
+    // A recursive bound cannot be closed first. Seed its cycle from receiver constraints.
+    const [variable] = pending.splice(Math.max(ready, 0), 1);
     if (variable.upper.length > 0 && variable.lower.length === 0) {
       const bounds = variable.param.bounds.map((type) => substitute(type, substitution));
       variable.upper.push(...bounds.filter((bound) => !hasOpenVariables(bound)));
