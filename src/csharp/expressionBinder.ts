@@ -1794,10 +1794,27 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private bindSpreadOperand(node: Expression, context: BindContext): BoundExpression {
     const value = this.bindValue(node, context);
     const type = value.type;
+    // A `dynamic` spread enumerates through the non-generic IEnumerable that it converts to when it runs, by objects,
+    // which Enumerable.Cast<object> gives as the IEnumerable<object> that the spread's lowering takes.
+    if (isDynamicType(type)) {
+      const enumerable = this.convert(value, namedType(this.library.typeNamed('System.Collections.IEnumerable')), node);
+      const linq = this.library.typeNamed('System.Linq.Enumerable');
+      const cast = linq.methods.find((method) => method.name === 'Cast') as MethodSymbol;
+      return {
+        kind: 'call',
+        method: cast,
+        receiver: undefined,
+        args: [enumerable],
+        typeArgs: [this.objectType],
+        owner: linq.declaredType,
+        isVirtual: false,
+        type: namedType(this.library.typeNamed('System.Collections.Generic.IEnumerable', 1), [this.objectType]),
+        row: node.row,
+      };
+    }
     if (
       type.kind === 'error' ||
       type.kind === 'array' ||
-      type === this.dynamicType ||
       this.hasMethod(type, 'GetEnumerator', context) ||
       this.hasPatternExtension(type, 'GetEnumerator', node, context)
     )
@@ -1844,7 +1861,12 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const faces = [...(type.symbol.kind === 'interface' ? [] : [type]), ...allInterfacesOf(type, () => [])].filter(
       (face) => face.symbol.fullName === 'System.Collections.Generic.IEnumerable`1'
     );
-    return faces.length === 1 ? faces[0].args[0] : undefined;
+    if (faces.length === 1) return faces[0].args[0];
+    // An enumerable of the non-generic IEnumerable alone enumerates objects.
+    const isNonGeneric =
+      type.symbol.fullName === 'System.Collections.IEnumerable' ||
+      allInterfacesOf(type, () => []).some((face) => face.symbol.fullName === 'System.Collections.IEnumerable');
+    return faces.length === 0 && isNonGeneric ? this.objectType : undefined;
   }
 
   /** The element type of a collection expression's target: an array's, or a generic collection's type argument. */
