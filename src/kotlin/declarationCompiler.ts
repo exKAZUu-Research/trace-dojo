@@ -2507,9 +2507,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (isFinalClassMember(base)) {
       this.error(member.row, `${base.owner?.name ?? ''}.${member.name} は open ではないので、上書きできません。`);
     }
-    if (base.kind === 'property' && member.kind === 'property' && base.isVar && !member.isVar) {
-      this.error(member.row, `var の ${member.name} を val で上書きすることはできません。`);
-    }
+    if (base.kind !== 'property' || member.kind !== 'property' || !base.isVar) return;
+    if (!member.isVar) this.error(member.row, `var の ${member.name} を val で上書きすることはできません。`);
+    if (!coversVisibility(member.setterVisibility, base.setterVisibility))
+      this.error(member.row, `${member.name} の set は、上書きするプロパティの set より公開範囲を狭くできません。`);
   }
 
   /** Rejects a class that is not abstract but leaves an abstract member without an implementation. */
