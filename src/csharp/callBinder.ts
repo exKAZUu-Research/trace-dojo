@@ -1708,18 +1708,24 @@ function withSourceOrder(args: BoundArgument[], parameterOf: number[]): BoundArg
  * Whether a type is unmanaged (C# spec §8.8): a non-nullable value type whose fields, at every level, are value types,
  * as the `unmanaged` constraint requires.
  */
-export function isUnmanagedType(type: Type, seen = new Set<TypeSymbol>()): boolean {
+/**
+ * Whether a type is unmanaged: a value type whose fields, at every level, are. A nullable value type is unmanaged as a
+ * field or a tuple's element, though not as a type argument itself, which the constraint's `struct` part excludes.
+ */
+export function isUnmanagedType(type: Type, seen = new Set<TypeSymbol>(), isNested = false): boolean {
   if (type.kind === 'typeParameter') return type.symbol.hasUnmanagedConstraint;
-  if (type.kind !== 'named' || !type.symbol.isValueType || nullableUnderlying(type)) return false;
+  if (type.kind !== 'named' || !type.symbol.isValueType) return false;
+  const underlying = nullableUnderlying(type);
+  if (underlying) return isNested && isUnmanagedType(underlying, seen, true);
   // A tuple's elements are its fields, which must be unmanaged as a struct's are.
-  if (type.symbol.special === 'valueTuple') return type.args.every((arg) => isUnmanagedType(arg, seen));
-  if (type.symbol.kind === 'enum' || type.symbol.special !== undefined) return type.symbol.special !== 'nullable';
+  if (type.symbol.special === 'valueTuple') return type.args.every((arg) => isUnmanagedType(arg, seen, true));
+  if (type.symbol.kind === 'enum' || type.symbol.special !== undefined) return true;
   if (seen.has(type.symbol)) return true;
   seen.add(type.symbol);
   const substitution = substitutionOf(type);
   return type.symbol.fields
     .filter((field) => !field.isStatic && !field.isConst)
-    .every((field) => isUnmanagedType(substitute(field.type, substitution), seen));
+    .every((field) => isUnmanagedType(substitute(field.type, substitution), seen, true));
 }
 
 /** The name of the generic method or extension block whose type parameter a type argument breaks a constraint of. */
