@@ -4,6 +4,7 @@ import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import { stripAttributes } from './attributes';
+import { unsupportedMessage } from './errors';
 import { preprocessCpp } from './preprocessor';
 import { rejectUnsupportedSyntax } from './stages';
 import { copySyntax, type Syntax } from './syntax';
@@ -187,6 +188,8 @@ export function parseInitializerArguments(parameters: Syntax): Syntax | undefine
 }
 
 function locateErrors(root: Node, errors: SourceDiagnostic[], source: string): SourceDiagnostic[] {
+  const thrown = throwOperand(root);
+  if (thrown) return thrown;
   if (errors.length === 0) return afterStringLiteral(root, source) ?? errors;
   const strayElse = root
     .descendantsOfType('compound_literal_expression')
@@ -209,6 +212,20 @@ function locateErrors(root: Node, errors: SourceDiagnostic[], source: string): S
     if (repaired) return repaired;
   }
   return errors;
+}
+
+/**
+ * A `throw` written as an operand (`x ? x : throw e`), which the grammar reads only as a statement: it parses as a name
+ * or an error, so it is reported as the left-out feature it is instead of the syntax error the grammar makes of it.
+ */
+function throwOperand(root: Node): SourceDiagnostic[] | undefined {
+  const name = root
+    .descendantsOfType(['identifier', 'namespace_identifier', 'type_identifier'])
+    .find((node) => node?.text === 'throw');
+  if (name)
+    return [
+      { row: name.startPosition.row, message: unsupportedMessage('式の中の throw（条件演算子の後ろなどの throw）') },
+    ];
 }
 
 function afterStringLiteral(root: Node, source: string): SourceDiagnostic[] | undefined {
