@@ -102,9 +102,9 @@ function dictionaryAsObjects(prefix: string, removeKey: string): Record<string, 
       return;
     },
     [`${prefix}.get_IsFixedSize`]: () => false,
-    [`${prefix}.get_Keys`]: unavailableAs('Keys'),
-    [`${prefix}.get_Values`]: unavailableAs('Values'),
-    [`${prefix}.GetEnumerator()`]: unavailableAs('GetEnumerator'),
+    [`${prefix}.get_Keys()`]: unlessIDictionary(`${prefix}.get_Keys`, 'Keys'),
+    [`${prefix}.get_Values()`]: unlessIDictionary(`${prefix}.get_Values`, 'Values'),
+    [`${prefix}.GetEnumerator()`]: unlessIDictionary(`${prefix}.GetEnumerator`, 'GetEnumerator'),
   };
 }
 
@@ -117,8 +117,15 @@ function storedEntry(call: NativeCall, key: Value, value: Value): Value[] {
   ];
 }
 
-function unavailableAs(what: string): NativeMethod {
-  return (call) => unsupportedCall(call, `IDictionary としての ${what}`);
+/**
+ * A dictionary's own member, registered under its name alone, or its explicit `IDictionary` member of the same name and
+ * parameters, which the signature key finds first for both: the explicit one is unavailable.
+ */
+function unlessIDictionary(ownKey: string, what: string): NativeMethod {
+  return (call, receiver, args) =>
+    call.method.explicitInterface
+      ? unsupportedCall(call, `IDictionary としての ${what}`)
+      : definedNative(ownKey)(call, receiver, args);
 }
 
 const NOT_FOUND = Symbol('not found');

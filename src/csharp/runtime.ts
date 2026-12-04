@@ -447,9 +447,12 @@ export class Runtime {
       ? this.findExactImplementation(type, method, face ?? method.owner.declaredType)
       : undefined;
     if (exact) return exact;
+    // An explicit implementation (`R I.M()`) implements only its own interface's member, which the search above found.
     const implementsMethod = (candidate: MethodSymbol): boolean =>
       candidate.name === method.name &&
-      (isInterface ? this.implementsByName(candidate, method) : this.overrides(candidate, method));
+      (isInterface
+        ? !candidate.explicitInterface && this.implementsByName(candidate, method)
+        : this.overrides(candidate, method));
     // An interface's members map to those of the most derived class that lists the interface, searching up from it
     // (C# spec §19.6.5), so a `new` member of a class below does not implement it; virtual ones then dispatch.
     const start = isInterface ? (this.declaringClass(type, method.owner) ?? type) : type;
@@ -527,6 +530,7 @@ export class Runtime {
           candidate !== undefined &&
           candidate.name === method.name &&
           !candidate.isStatic &&
+          !candidate.explicitInterface &&
           candidate.typeParameters.length === method.typeParameters.length &&
           candidate.parameters.length === wanted.length &&
           candidate.parameters.every((parameter, index) =>
