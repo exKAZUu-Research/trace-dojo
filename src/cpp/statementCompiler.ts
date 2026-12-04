@@ -2022,7 +2022,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     return (frame) => (namedReturns.has(local) ? share(frame) : copy(frame));
   }
 
-  private namedAutomaticObject(
+  protected namedAutomaticObject(
     node: Syntax,
     expr: Expr,
     scopeLimit: 'function' | 'try' = 'function'

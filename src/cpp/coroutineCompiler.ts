@@ -670,7 +670,12 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       case 'co_return_statement': {
         const valueNode = node.children[0];
         const lowered = valueNode && this.resultInPlace(pieces, this.lowerExpression(pieces, valueNode));
-        const compiled = lowered && lowered.type !== 'initializer_list' ? this.compileExpression(lowered) : undefined;
+        const written = lowered && lowered.type !== 'initializer_list' ? this.compileExpression(lowered) : undefined;
+        // A local named by `co_return` is moved from, as by `return` (C++20 [class.copy.elision]p3).
+        const compiled =
+          written && valueNode && this.namedAutomaticObject(valueNode, written)
+            ? { ...written, isXvalue: true }
+            : written;
         const value = compiled ? this.compiledSyntax(compiled) : lowered;
         // A `co_return` of a void expression evaluates it and returns nothing (C++20 [stmt.return.coroutine]p2).
         const returnsValue = value !== undefined && compiled?.type.kind !== 'void';
