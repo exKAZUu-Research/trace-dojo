@@ -44,6 +44,7 @@ interface ContractResolver {
   varargType: (element: KType) => KType;
   expandAlias: (alias: TypeAliasSymbol, row: number) => KType;
   unit: KType;
+  defaultBound: KType;
   beforeLinking: boolean;
   members: (type: ClassType, name: string, kind: 'function' | 'property') => MemberRef[];
   bind?: ExpectedDeclarationBindings;
@@ -512,12 +513,17 @@ function matchTypeParameters(
   for (const [index, parameter] of expected.entries()) scope.typeParameters.set(parameter.name, bindings[index]);
   return expected.every((parameter, index) => {
     const found = actual[index];
+    const expectedBounds =
+      parameter.bounds.length > 0
+        ? parameter.bounds.map((bound) => resolver.resolveType(scope, bound))
+        : [resolver.defaultBound];
+    const actualBounds = found.bounds.length > 0 ? found.bounds : [resolver.defaultBound];
     return (
       (classParameters !== undefined || parameter.name === found.name) &&
       (parameter.variance ?? 'inv') === found.variance &&
       parameter.isReified === found.isReified &&
-      parameter.bounds.length === found.bounds.length &&
-      parameter.bounds.every((bound, index) => matchesType(bound, found.bounds[index], scope, substitution, resolver))
+      expectedBounds.length === actualBounds.length &&
+      expectedBounds.every((bound, index) => samePhysicalType(bound, substitute(actualBounds[index], substitution)))
     );
   });
 }

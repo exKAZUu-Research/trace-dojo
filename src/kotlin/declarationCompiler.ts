@@ -397,6 +397,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         varargType: (element) => this.varargType(element),
         expandAlias: (alias, row) => this.typeAliasExpansion(alias, row),
         unit: this.core.unit.type,
+        defaultBound: { ...this.core.any.type, nullable: true },
         beforeLinking,
         members: (type, name, kind) => this.membersOf(type, name, kind),
         bind,
