@@ -1696,7 +1696,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       return this.addAll(collection, items, elementType, node);
     // Each element goes to the collection's Add as a `foreach` with `Add` passes it, converted as the call converts it:
     // `(c, x) => c.Add(x)`, typed by the collection and the spread's own element type.
-    const source = this.collectionElementType(items.type) ?? elementType;
+    const source = this.enumeratedElementType(items.type) ?? elementType;
     const position = { row: node.row, column: node.column };
     const name = (text: string): Expression => ({ kind: 'name', name: text, typeArgs: undefined, ...position });
     const lambda: Expression = {
@@ -1844,6 +1844,16 @@ export abstract class ExpressionBinder extends LambdaBinder {
       const iterated = this.collectionElementType(value.type);
       return iterated ? [{ kind: 'default' as const, type: iterated, row: value.row }] : [];
     });
+  }
+
+  /** The element type that enumerating a value of a type gives: an array's, or the `T` of its `IEnumerable<T>`. */
+  private enumeratedElementType(type: Type): Type | undefined {
+    if (type.kind === 'array') return type.element;
+    if (type.kind !== 'named') return undefined;
+    const faces = [type, ...allInterfacesOf(type, () => [])].filter(
+      (face) => face.symbol.fullName === 'System.Collections.Generic.IEnumerable`1'
+    );
+    return faces.length === 1 ? faces[0].args[0] : undefined;
   }
 
   /** The element type of a collection expression's target: an array's, or a generic collection's type argument. */
