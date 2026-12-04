@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The callBinder module keeps one stage of the C# interpreter together.
 import type { BoundArgument, BoundArguments, BoundExpression, BoundLValue } from './bound';
 import type { ConversionKind } from './conversions';
-import { displayExtensionBlock, displayExtensionMember, displayMethodIn } from './declarations';
+import { displayExtensionBlock, displayExtensionMember, displayMethodIn, isDelegateType } from './declarations';
 import { liftedCandidates, liftKindOf } from './liftedOperators';
 import type { MethodCandidate } from './lookup';
 import { OperatorBinder } from './operatorBinder';
@@ -1299,7 +1299,16 @@ export abstract class CallBinder extends OperatorBinder {
 
   private dotnetParameterTakes(typeText: string, arg: ArgumentInfo): boolean {
     const { expression } = arg;
-    if (typeText === '*' || expression.kind === 'unbound' || expression.type.kind === 'error') return true;
+    if (typeText === '*') return true;
+    if (expression.kind === 'unbound') {
+      // A method group or a lambda converts only to a delegate type, or through its natural type to object or Delegate.
+      if (!expression.methodGroup && expression.node.kind !== 'lambda') return true;
+      if (['System.Object', 'System.Delegate', 'System.MulticastDelegate'].includes(typeText))
+        return this.naturalTypeOf(expression) !== undefined;
+      const type = this.dotnetType(typeText);
+      return type !== undefined && isDelegateType(type);
+    }
+    if (expression.type.kind === 'error') return true;
     // A span takes an array of its elements, and a span of chars a string, as they convert to one.
     const spanElement = typeText.endsWith('~') ? typeText.slice(0, -1) : undefined;
     if (spanElement === 'System.Char' && this.implicitConversionOf(expression, this.stringType) !== undefined)
