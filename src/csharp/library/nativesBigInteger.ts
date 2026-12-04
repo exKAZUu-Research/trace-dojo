@@ -221,15 +221,20 @@ function mathLog(a: number, newBase: number): number {
 
 /**
  * `value >>> shift`, which .NET computes on the value's two's complement in the fewest 32-bit words that hold it with
- * its sign, so that a negative value shifted less than that width turns positive.
+ * its sign: whole words shifted out drop from the top too, the rest of the shift fills the top word with zeros, and
+ * the words left are read as a two's complement again, so a shift by a multiple of 32 keeps the sign.
  */
 function unsignedShiftRight(value: bigint, shift: number): bigint {
   if (shift <= 0) return shiftLeft(value, -shift);
   if (value >= 0n) return value >> BigInt(shift);
-  let width = BigInt(Math.max(1, wordsOf(value))) * 32n;
-  if (value < -(1n << (width - 1n))) width += 32n;
-  if (BigInt(shift) >= width) return -1n;
-  return ((1n << width) + value) >> BigInt(shift);
+  let words = BigInt(Math.max(1, wordsOf(value)));
+  if (value < -(1n << (words * 32n - 1n))) words += 1n;
+  const dropped = BigInt(Math.floor(shift / 32));
+  if (dropped >= words) return -1n;
+  const width = (words - dropped) * 32n;
+  const bits = ((1n << (words * 32n)) + value) >> (dropped * 32n);
+  const shifted = bits >> BigInt(shift % 32);
+  return shifted >= 1n << (width - 1n) ? shifted - (1n << width) : shifted;
 }
 
 function shiftLeft(value: bigint, shift: number): bigint {
