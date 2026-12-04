@@ -626,6 +626,14 @@ export class Converter extends ExpressionConverter {
         ]);
       seen.add(name);
     }
+    const bodiless = accessors.filter((accessor) => !field(accessor, 'body'));
+    if (bodiless.length > 0)
+      throw new CompileError(
+        bodiless.map((accessor) => ({
+          row: accessor.startPosition.row,
+          message: 'CS0073: add または remove アクセサーには本体が必要です',
+        }))
+      );
     return {
       kind: 'eventAccessors',
       modifiers: this.convertModifiers(node),
