@@ -534,7 +534,9 @@ export abstract class ConversionBinder extends LookupBinder {
       INTEGRAL_RANGES[specialOf(target) as SpecialType] &&
       isNumeric(expression.type) &&
       this.conversions.explicit(expression.type, target) &&
-      ['int', 'long'].includes(specialOf(expression.type) as string) &&
+      // Only an int constant, or a long one to ulong, has an implicit conversion that its value can miss.
+      (specialOf(expression.type) === 'int' ||
+        (specialOf(expression.type) === 'long' && specialOf(target) === 'ulong')) &&
       specialOf(target) !== 'char'
     ) {
       this.error(row, 'CS0031', `定数値 '${constantText(expression.value)}' を '${to}' に変換できません`);

@@ -119,7 +119,9 @@ export abstract class StatementBinder extends PatternBinder {
 
   protected constantField(field: FieldSymbol, type: Type, position: Position): BoundExpression {
     const value = this.constantValueOf(field);
-    return { kind: 'constant', value, type, row: position.row };
+    // In an enum's member initializers, its other members have its underlying type (C# spec §19.4).
+    const shown = field.owner === this.enumMemberOwner ? (field.owner.enumUnderlying ?? type) : type;
+    return { kind: 'constant', value, type: shown, row: position.row };
   }
 
   protected rejectUnavailableName(name: string, position: Position, context?: TypeContext): void {
@@ -2808,13 +2810,17 @@ export abstract class StatementBinder extends PatternBinder {
 
   /** A `using` declaration directly in a switch section has no block to end its scope (CS8647). */
   private reportSectionUsings(statements: Statement[]): void {
-    for (const statement of statements)
+    for (const statement of statements) {
       if (statement.kind === 'localDeclaration' && statement.using)
         this.error(
           statement,
           'CS8647',
           'using 変数を switch セクションで直接使用することはできません (波かっこの使用をご検討ください)。'
         );
+      // Roslyn accepts a labeled one there but never disposes it, which this grader does not follow.
+      else if (statement.kind === 'labeled' && usingDeclarationIn(statement))
+        this.unsupported(statement, 'switch セクションでのラベル付きの using 宣言');
+    }
   }
 
   /** Points each `goto case` and `goto default` of a switch at the section with that label. */

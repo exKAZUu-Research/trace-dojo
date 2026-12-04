@@ -1201,25 +1201,22 @@ export class Compiler extends AttributeBinder {
     const underlying = owner.enumUnderlying as NamedType;
     const isBig = underlying.symbol.special === 'long' || underlying.symbol.special === 'ulong';
     if (field.initializer) {
-      // The member's value may combine other members of its enum, as `All = Read | Write`, which is a constant of it.
+      // The member's value may combine other members of its enum, as `All = Read | Write`, which are constants of
+      // its underlying type there; a member evaluated meanwhile restores the enum it was bound for.
+      const outer = this.enumMemberOwner;
       this.enumMemberOwner = owner;
+      let value: BoundExpression;
       try {
-        const saved = this.diagnostics.length;
-        let hadErrors = false;
-        const asEnum = this.quietly(() => {
-          const bound = this.bindValue(field.initializer as Expression, context);
-          hadErrors = this.diagnostics.length > saved;
-          return bound;
-        });
-        if (asEnum?.kind === 'constant' && asEnum.type.kind === 'named' && asEnum.type.symbol === owner) {
-          // A fold that did not fit, as `B = A + 1000` of a short enum, reports its error by binding again.
-          if (hadErrors) this.bindValue(field.initializer as Expression, context);
-          return asEnum.value;
-        }
+        const bound = this.bindValue(field.initializer as Expression, context);
+        // A constant of another enum converts as one of that enum's underlying type, as Roslyn takes it.
+        const asUnderlying =
+          bound.kind === 'constant' && bound.type.kind === 'named' && bound.type.symbol.enumUnderlying
+            ? { ...bound, type: bound.type.symbol.enumUnderlying }
+            : bound;
+        value = this.convert(asUnderlying, underlying, field.row);
       } finally {
-        this.enumMemberOwner = undefined;
+        this.enumMemberOwner = outer;
       }
-      const value = this.bindAs(field.initializer as Expression, underlying, context);
       if (value.kind !== 'constant') {
         if (value.type.kind !== 'error')
           this.error(
