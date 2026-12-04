@@ -1578,7 +1578,10 @@ export abstract class CallCompiler extends CompilerCore {
     if (actual.kind === 'variable' || actual.kind === 'param') return true;
     if (actual.kind === 'class') return actual.cls === this.core.function || actual.cls === this.core.any;
     if (actual.kind !== 'function') return false;
-    if (lambda.params === undefined) return actual.params.length <= 1;
+    if (lambda.params === undefined) {
+      const implicitArity = resolved(type).kind === 'param' ? 0 : 1;
+      return actual.params.length <= implicitArity;
+    }
     return lambda.params.length === actual.params.length;
   }
 
@@ -2225,7 +2228,6 @@ export abstract class CallCompiler extends CompilerCore {
     const paramType = substitute(param.type, attempt.substitution);
     const elementType = param.isVararg ? this.varargElementType(paramType) : paramType;
     const sam = this.samOf(elementType);
-    const lambdaType = this.lambdaTypeFor(sam ? sam.functionType : elementType, attempt);
     if (argument.value.kind === 'reference') {
       const {
         reference,
@@ -2235,10 +2237,16 @@ export abstract class CallCompiler extends CompilerCore {
       if (!fits) this.error(argument.row, typeMismatchMessage(elementType, reference.type));
       return referenceSam ? this.samWrap(reference, referenceSam, resolved(elementType)) : reference;
     }
+    const lambda = argument.value as LambdaExpression;
+    const writable = projectedWriteType(elementType);
+    const knowsInputs =
+      writable.kind === 'function' &&
+      (writable.params.length === 0 || lambda.params?.every((parameter) => parameter.type !== undefined));
+    const lambdaType = this.lambdaTypeFor(sam?.functionType ?? (knowsInputs ? writable : elementType), attempt);
     const compiled = this.compileLambda(
       scope,
       context,
-      argument.value as LambdaExpression,
+      lambda,
       lambdaType,
       symbol.isInline && !param.blocksNonlocalControl && !sam,
       param.invokesExactlyOnce,
