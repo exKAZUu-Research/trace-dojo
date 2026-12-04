@@ -65,6 +65,7 @@ function runEntry(evaluator: Evaluator): string | undefined {
       const failure = awaitedFailure(runtime, state);
       if (failure) throw failure;
     }
+    runtime.scheduler.runReady();
     return undefined;
   } catch (error) {
     if (error instanceof ProgramExit) return undefined;

@@ -1,4 +1,4 @@
-import { CsThrow, type ExceptionState, type Runtime } from './runtime';
+import { CsThrow, type ExceptionState, ProgramExit, type Runtime } from './runtime';
 import type { NamedType } from './types';
 import { CsObject, type Value } from './values';
 
@@ -11,6 +11,11 @@ export class UnhandledAsyncException extends Error {
   ) {
     super('An exception left an async void method');
   }
+}
+
+/** Whether an error ends the process, skipping the finally blocks it passes, as `Environment.Exit` does. */
+export function endsProcess(error: unknown): boolean {
+  return error instanceof ProgramExit || error instanceof UnhandledAsyncException;
 }
 
 /** The Task object of a task's state, which the state remembers for `WhenAny`. */
@@ -248,6 +253,14 @@ export class TaskScheduler {
       const [timer] = this.timers.splice(earliest, 1);
       this.now = Math.max(this.now, timer.due);
       this.running(timer.run);
+    }
+  }
+
+  /** Runs the queued work, and the work it queues, as the end of `Main` does, leaving the timers that have not fired. */
+  runReady(): void {
+    for (let next = this.ready.shift(); next; next = this.ready.shift()) {
+      this.spend();
+      this.running(next);
     }
   }
 
