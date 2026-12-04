@@ -841,7 +841,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       return;
     }
     if (!owner.isLibrary && !this.membersDeclared) return;
-    const members = (contract?.members ?? owner.members).get(original);
+    const scope = new Scope(undefined, undefined);
+    this.checkNestedAccessible(scope, owner, row, contract);
+    const members = (contract?.members ?? owner.members)
+      .get(original)
+      ?.filter((member) => this.isVisible(scope, member, undefined));
     if (!members?.length || !owner.isObject) this.rejectImport(row, path.join('.'));
     this.importObjectMembers(context, name, members);
   }
