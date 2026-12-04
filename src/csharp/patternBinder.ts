@@ -9,6 +9,7 @@ import {
   displayType,
   ERROR_TYPE,
   type FieldSymbol,
+  isDynamicType,
   LocalSymbol,
   type NamedType,
   nullableUnderlying,
@@ -297,10 +298,11 @@ export abstract class PatternBinder extends ExpressionBinder {
       return { kind: 'constant', value, inputType, type: ERROR_TYPE };
     }
     const target = nullableUnderlying(inputType) ?? inputType;
-    // Against `object`, an interface, or a type parameter, a constant tests the input's type and keeps its own,
-    // so `(object)1 is 1` holds while `(object)1L is 1` does not.
+    // Against `object`, `dynamic`, an interface, or a type parameter, a constant tests the input's type and keeps its
+    // own, so `(object)1 is 1` holds while `(object)1L is 1` does not.
     if (
       specialOf(target) === 'object' ||
+      isDynamicType(target) ||
       target.kind === 'typeParameter' ||
       (target.kind === 'named' && target.symbol.kind === 'interface')
     ) {
