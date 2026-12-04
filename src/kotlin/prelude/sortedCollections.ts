@@ -42,6 +42,7 @@ internal fun <T> compareInOrder(comparator: Comparator<in T>?, a: T, b: T): Int 
 internal external fun checkNaturalComparison(a: Any?, b: Any?)
 internal external fun <T> ArrayList<T>.insertOrdered(index: Int, value: T)
 internal external fun <T> ArrayList<T>.removeOrdered(index: Int): T
+internal external fun <K, V> ArrayList<TreeMapEntry<K, V>>.searchOrdered(key: K, order: Comparator<in K>?): Int
 
 internal class TreeMap<K, V>(private val order: Comparator<in K>?) : AbstractMap<K, V>(), SortedMap<K, V> {
     constructor() : this(null)
@@ -59,16 +60,7 @@ internal class TreeMap<K, V>(private val order: Comparator<in K>?) : AbstractMap
     override fun comparator(): Comparator<in K>? = order
 
     /** The index of the key, or the negative insertion point minus one. */
-    internal fun search(key: K): Int {
-        var low = 0
-        var high = nodes.size - 1
-        while (low <= high) {
-            val middle = (low + high) ushr 1
-            val comparison = compareInOrder(order, key, nodes[middle].key)
-            if (comparison > 0) low = middle + 1 else if (comparison < 0) high = middle - 1 else return middle
-        }
-        return -(low + 1)
-    }
+    internal fun search(key: K): Int = nodes.searchOrdered(key, order)
 
     private fun insertion(found: Int): Int = if (found >= 0) found else -(found + 1)
 

@@ -1,10 +1,10 @@
 // code-gauge-allow-file fileNcss -- the natives of the collections, which share the helpers of their items.
-import { runtimeClassOf } from '../dispatch';
+import { callFunction, runtimeClassOf } from '../dispatch';
 import { hashOf, identityHash, stringOf, valueEquals } from '../format';
 import { jvmErasureBound } from '../jvmSignatures';
 import { toInt32 } from '../operators';
 import type { Frame } from '../runtime';
-import type { TypeParameterSymbol } from '../symbols';
+import type { FunctionSymbol, TypeParameterSymbol } from '../symbols';
 import { hasJvmFunctionArity } from '../typeChecks';
 import { isNullable, type KType, resolved } from '../types';
 import {
@@ -471,13 +471,17 @@ function replaceListItems(
   if (bulk) frame.runtime.budget.checkClock();
 }
 
-// Sorted collections account for comparisons in Kotlin; their indexed moves run as bounded native copies.
 defineNative('java.util.checkNaturalComparison(Any?, Any?)', (frame, _receiver, [left, right]) => {
+  checkNaturalComparison(frame, left, right);
+  return UNIT;
+});
+
+function checkNaturalComparison(frame: Frame, left: Value, right: Value): void {
   if (left === undefined) throwError(frame, 'java.lang.NullPointerException');
   const comparable = libraryClass('kotlin.Comparable');
   const receiver = runtimeClassOf(left);
   const compareTo = comparable.members.get('compareTo')?.[0];
-  if (compareTo?.kind !== 'function' || !receiver.isSubclassOf(comparable)) return UNIT;
+  if (compareTo?.kind !== 'function' || !receiver.isSubclassOf(comparable)) return;
   const parameter = receiver.dispatch(compareTo).params[0].type;
   const erasedType = comparisonArgumentErasure(parameter);
   if (right === undefined) {
@@ -485,8 +489,38 @@ defineNative('java.util.checkNaturalComparison(Any?, Any?)', (frame, _receiver, 
   } else if (!acceptsComparisonArgument(right, erasedType)) {
     throwError(frame, 'java.lang.ClassCastException');
   }
-  return UNIT;
-});
+}
+
+defineNative(
+  'java.util.ArrayList<TreeMapEntry<K, V>>.searchOrdered(K, Comparator<in K>?)',
+  (frame, receiver, [key, order]) => {
+    const list = receiver as KObject;
+    const method = (
+      order === undefined
+        ? libraryClass('kotlin.Comparable').members.get('compareTo')
+        : libraryClass('kotlin.Comparator').members.get('compare')
+    )?.[0] as FunctionSymbol;
+    let low = 0;
+    let high = indexedSize(list) - 1;
+    while (low <= high) {
+      frame.runtime.spend();
+      const middle = (low + high) >>> 1;
+      const stored = fieldValue(indexedItem(list, middle) as KObject, 'key');
+      if (order === undefined) checkNaturalComparison(frame, key, stored);
+      const comparison = callFunction(
+        method,
+        frame,
+        order ?? key,
+        order === undefined ? [stored] : [key, stored],
+        undefined
+      ) as number;
+      if (comparison > 0) low = middle + 1;
+      else if (comparison < 0) high = middle - 1;
+      else return middle;
+    }
+    return -(low + 1);
+  }
+);
 
 function comparisonArgumentErasure(type: KType): KType {
   const seen = new Set<TypeParameterSymbol>();
