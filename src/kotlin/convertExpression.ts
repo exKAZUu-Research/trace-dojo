@@ -166,7 +166,7 @@ export abstract class ExpressionConverter {
         const label = labelNode.text.slice(0, -1).replaceAll(/^`|`$/g, '');
         const expression = this.convertExpression(required(inner));
         // A label names a lambda, which `return@label` leaves; on other expressions it changes nothing.
-        if (expression.kind === 'lambda') return { ...expression, label };
+        if (expression.kind === 'lambda' && !expression.label) return { ...expression, label };
         return expression;
       }
       case 'parenthesized_expression': {
