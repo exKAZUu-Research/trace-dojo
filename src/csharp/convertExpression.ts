@@ -276,6 +276,11 @@ export class ExpressionConverter {
           this.fieldKeywordUses++;
           return { kind: 'name', name: node.text, typeArgs: undefined, isFieldKeyword: true, ...position };
         }
+        // `await` with no operand, which the grammar reads as a name, is a missing operand in an async body.
+        if (node.text === 'await' && isInAsyncBody(node))
+          throw new CompileError([
+            { row: node.startPosition.row, message: `CS1525: '${node.nextSibling?.text ?? ';'}' は無効です` },
+          ]);
         return { kind: 'name', name: identifierText(node), typeArgs: undefined, ...position };
       }
       case 'generic_name': {
@@ -1460,4 +1465,26 @@ function expressionText(node: Node): string {
   let inner = node;
   while (inner.type === 'parenthesized_expression') inner = namedChildren(inner)[0];
   return inner.text;
+}
+
+const FUNCTION_NODES = new Set([
+  'method_declaration',
+  'local_function_statement',
+  'lambda_expression',
+  'anonymous_method_expression',
+  'constructor_declaration',
+  'destructor_declaration',
+  'operator_declaration',
+  'conversion_operator_declaration',
+  'accessor_declaration',
+]);
+
+/** Whether a node is in the body of an async method, local function, or lambda, or in top-level statements. */
+function isInAsyncBody(node: Node): boolean {
+  for (let current = node.parent; current; current = current.parent) {
+    if (current.type === 'global_statement') return true;
+    if (!FUNCTION_NODES.has(current.type)) continue;
+    return current.children.some((child) => child?.text === 'async');
+  }
+  return false;
 }
