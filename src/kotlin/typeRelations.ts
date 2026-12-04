@@ -56,7 +56,9 @@ const capturesOfReceiver = new WeakMap<
 
 const callArgumentProjections = new WeakSet<TypeArgument[]>();
 
-export function openCallArgument(type: ClassType): ClassType {
+export function openCallArgument(operand: KType): KType {
+  const type = resolved(operand);
+  if (type.kind !== 'class' || type.args.every((argument) => argument.variance === 'inv')) return operand;
   const args = [...type.args];
   callArgumentProjections.add(args);
   return { ...type, args };

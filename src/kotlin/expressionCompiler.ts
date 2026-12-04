@@ -70,6 +70,7 @@ import {
   isSubtype,
   lambdaResultHint,
   memberSubstitutionOf,
+  openCallArgument,
 } from './typeRelations';
 import {
   type ClassType,
@@ -828,10 +829,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   private extensionPropertyCandidates(properties: PropertySymbol[], receiverType: KType): MemberRef<PropertySymbol>[] {
+    const operand = openCallArgument(receiverType);
     return properties.flatMap((symbol) => {
       if (!symbol.extensionReceiver) return [];
-      const substitution = matchExtensionReceiver(symbol.typeParameters, symbol.extensionReceiver, receiverType);
-      return substitution ? [{ symbol, substitution }] : [];
+      const substitution = matchExtensionReceiver(symbol.typeParameters, symbol.extensionReceiver, operand);
+      if (!substitution || !isSubtype(operand, substitute(symbol.extensionReceiver, substitution))) return [];
+      return [{ symbol, substitution }];
     });
   }
 

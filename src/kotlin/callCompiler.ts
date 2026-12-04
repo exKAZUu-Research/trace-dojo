@@ -899,9 +899,8 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   private openArgument(compiled: Compiled): Compiled {
-    const type = resolved(compiled.type);
-    if (type.kind !== 'class' || type.args.every((argument) => argument.variance === 'inv')) return compiled;
-    return { ...compiled, type: openCallArgument(type) };
+    const type = openCallArgument(compiled.type);
+    return type === compiled.type ? compiled : { ...compiled, type };
   }
 
   /** The arguments other than lambdas, which compile against the parameter types the attempts agree on. */
