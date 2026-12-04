@@ -1472,8 +1472,14 @@ export abstract class ExpressionBinder extends LambdaBinder {
   ): BoundExpression | undefined {
     const node = expression.node;
     const context = expression.context as BindContext;
-    // A method group or a lambda converts to `object` or `Delegate` through its natural type (C# 10).
-    if ((expression.methodGroup || node.kind === 'lambda') && !isDelegateType(target) && target.kind !== 'error') {
+    // A method group or a lambda converts to `object` or `Delegate` through its natural type (C# 10), though not to
+    // `dynamic`, whose conversion from object Roslyn does not apply to a natural type.
+    if (
+      (expression.methodGroup || node.kind === 'lambda') &&
+      !isDelegateType(target) &&
+      !isDynamicType(target) &&
+      target.kind !== 'error'
+    ) {
       const natural = this.naturalTypeOf(expression);
       if (natural && this.conversions.implicit(natural, target) === 'reference') {
         const bound = this.bindUnbound(expression, natural, mode, report);

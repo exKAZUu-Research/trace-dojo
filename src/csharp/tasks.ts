@@ -70,7 +70,8 @@ export class TaskState {
   runContinuation: ((run: () => void) => void) | undefined;
   private continuations: (() => void)[] = [];
 
-  constructor(readonly id: number) {}
+  /** The number that `Id` gives, which .NET assigns on its first read. */
+  id: number | undefined;
 
   /** The exception that `await` and `GetResult` throw: the first one. */
   get firstThrown(): CsThrow {
@@ -211,9 +212,14 @@ export class TaskScheduler {
 
   constructor(private readonly spend: () => void) {}
 
-  /** A new task's state, numbered as .NET numbers tasks from 1. */
   newTask(): TaskState {
-    return new TaskState(++this.taskCount);
+    return new TaskState();
+  }
+
+  /** A task's `Id`: .NET numbers tasks from 1 as a program first reads each one's. */
+  idOf(task: TaskState): number {
+    task.id ??= ++this.taskCount;
+    return task.id;
   }
 
   queue(run: () => void): void {

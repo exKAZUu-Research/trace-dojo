@@ -1704,10 +1704,6 @@ function withSourceOrder(args: BoundArgument[], parameterOf: number[]): BoundArg
 }
 
 /**
- * Whether a type is unmanaged (C# spec §8.8): a non-nullable value type whose fields, at every level, are value types,
- * as the `unmanaged` constraint requires.
- */
-/**
  * Whether a type is unmanaged: a value type whose fields, at every level, are. A nullable value type is unmanaged as a
  * field or a tuple's element, though not as a type argument itself, which the constraint's `struct` part excludes.
  */

@@ -15,7 +15,7 @@ import type { BoundBlock, BoundExpression, BoundStatement } from './bound';
 import { type BindContext, lateOperandName } from './convertBinder';
 import { type DeclaredType, displayMethodIn } from './declarations';
 import { FlowAnalyzer } from './flow';
-import { discardResult } from './lambdaBinder';
+import { discardResult, typeIdentityKey } from './lambdaBinder';
 import { COLLECTIONS_SOURCE } from './library/collectionsSource';
 import { DYNAMIC_SOURCE } from './library/dynamicSource';
 import { GLOBALIZATION_SOURCE } from './library/globalizationSource';
@@ -277,7 +277,7 @@ export class Compiler extends AttributeBinder {
       this.lateBindings.set(node, bySite);
     }
     // A site's checked state is part of the key, so checked and unchecked evaluation never share a binding.
-    const key = `${node.isChecked}|${[...types, ...(target ? [target] : [])].map((type) => displayType(type, true)).join('|')}`;
+    const key = `${node.isChecked}|${[...types, ...(target ? [target] : [])].map(typeIdentityKey).join('|')}`;
     let binding = bySite.get(key);
     if (!binding) {
       binding = this.bindLateOnce(node, types, target);
