@@ -2,6 +2,7 @@ import type {
   ClassDecl,
   Declaration,
   FunctionDecl,
+  MemberDecl,
   Modifiers,
   ParameterDecl,
   PropertyDecl,
@@ -56,8 +57,7 @@ export function matchExpectedDeclarations(
 ): void {
   const scope = new Scope(undefined, undefined);
   for (const declaration of expected) {
-    if ('modifiers' in declaration && declaration.modifiers.keywords.has('private'))
-      throw compileError(declaration.row, 'トップレベルの expect 宣言には private を付けられません。');
+    validateExpectedModifiers(declaration);
     switch (declaration.kind) {
       case 'function': {
         const functions = declarations.functions.get(declaration.name) ?? [];
@@ -85,6 +85,15 @@ export function matchExpectedDeclarations(
       }
     }
   }
+}
+
+function validateExpectedModifiers(declaration: Declaration | MemberDecl): void {
+  if (!('modifiers' in declaration)) return;
+  const { keywords } = declaration.modifiers;
+  if (declaration.kind !== 'constructor' && keywords.has('private'))
+    throw compileError(declaration.row, 'expect 宣言には private を付けられません。');
+  if (declaration.kind === 'class' && keywords.has('expect') && keywords.has('data'))
+    throw compileError(declaration.row, 'expect と data は一緒に使えません。');
 }
 
 // code-gauge-allow functionParameterCount -- Matching needs the expected syntax, actual classifier, and the two scopes and their binding state.
@@ -221,6 +230,7 @@ function matchClassContract(
     matchConstructor(declaration.primaryConstructor, type, scope, substitution, matched, resolver, markerRequired);
   }
   for (const member of declaration.members) {
+    validateExpectedModifiers(member);
     if ('modifiers' in member && member.modifiers.keywords.has('expect'))
       throw compileError(member.row, 'expect 修飾子はトップレベルにだけ書けます。');
     switch (member.kind) {
