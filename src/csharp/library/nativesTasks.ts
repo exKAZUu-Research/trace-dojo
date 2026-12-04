@@ -481,17 +481,16 @@ function continuationRuns(options: number, antecedent: TaskState): boolean {
 }
 
 /**
- * `ContinueWith`: a task of the continuation, which runs with the antecedent when it ends, queued as .NET runs it on
- * the thread pool, or at once with `ExecuteSynchronously`. Options that exclude how the antecedent ended, or the
- * continuation's token canceled first, cancel it instead.
+ * `ContinueWith`: a task of the continuation, which runs with the antecedent, and the state if given, when it ends,
+ * queued as .NET runs it on the thread pool, or at once with `ExecuteSynchronously`. Options that exclude how the
+ * antecedent ended, or the continuation's token canceled first, cancel it instead.
  */
 function continueWith(
   call: NativeCall,
   receiver: Value,
   continuation: Value,
   resultType: Type | undefined,
-  token?: Value,
-  options = 0
+  { token, options = 0, state: given }: { token?: Value; options?: number; state?: { value: Value } } = {}
 ): CsObject {
   if (continuation === undefined)
     fail(
@@ -503,6 +502,8 @@ function continueWith(
   const { state, object } = newTask(call, resultType);
   const source = token === undefined ? undefined : tokenSource(token);
   state.token = source;
+  state.asyncState = given?.value;
+  const args = given ? [receiver, given.value] : [receiver];
   const id = whenCanceled(source, () => state.cancel(source));
   const evaluator = evaluatorOf(call);
   const frame = call.frame;
@@ -515,7 +516,7 @@ function continueWith(
     }
     const start = (): void => {
       unregister(source, id);
-      runWork(evaluator, state, () => evaluator.invokeDelegate(frame, continuation, [receiver], undefined), false);
+      runWork(evaluator, state, () => evaluator.invokeDelegate(frame, continuation, args, undefined), false);
     };
     if ((options & CONTINUATION.executeSynchronously) === 0) frame.runtime.scheduler.queue(start);
     else start();
@@ -523,22 +524,31 @@ function continueWith(
   return object;
 }
 
-/** The overloads of `ContinueWith` of a task type, with a token or options after the continuation. */
-function continueWithNatives(prefix: string, action: string, func: string): Record<string, NativeMethod> {
+/**
+ * The overloads of `ContinueWith` of a task type, with a token, options, or a state after the continuation, which
+ * takes the antecedent and gives a result of the named type parameter.
+ */
+function continueWithNatives(prefix: string, antecedent: string, result: string): Record<string, NativeMethod> {
   const resultOf = typeArgument;
+  const action = `Action<${antecedent}>`;
+  const func = `Func<${antecedent}, ${result}>`;
   return {
     [`${prefix}.ContinueWith(${action})`]: (call, receiver, [work]) =>
       continueWith(call, receiver, work as Value, undefined),
     [`${prefix}.ContinueWith(${action}, CancellationToken)`]: (call, receiver, [work, token]) =>
-      continueWith(call, receiver, work as Value, undefined, token as Value),
+      continueWith(call, receiver, work as Value, undefined, { token: token as Value }),
     [`${prefix}.ContinueWith(${action}, TaskContinuationOptions)`]: (call, receiver, [work, options]) =>
-      continueWith(call, receiver, work as Value, undefined, undefined, options as number),
+      continueWith(call, receiver, work as Value, undefined, { options: options as number }),
+    [`${prefix}.ContinueWith(Action<${antecedent}, object?>, object?)`]: (call, receiver, [work, state]) =>
+      continueWith(call, receiver, work as Value, undefined, { state: { value: state as Value } }),
     [`${prefix}.ContinueWith(${func})`]: (call, receiver, [work]) =>
       continueWith(call, receiver, work as Value, resultOf(call)),
     [`${prefix}.ContinueWith(${func}, CancellationToken)`]: (call, receiver, [work, token]) =>
-      continueWith(call, receiver, work as Value, resultOf(call), token as Value),
+      continueWith(call, receiver, work as Value, resultOf(call), { token: token as Value }),
     [`${prefix}.ContinueWith(${func}, TaskContinuationOptions)`]: (call, receiver, [work, options]) =>
-      continueWith(call, receiver, work as Value, resultOf(call), undefined, options as number),
+      continueWith(call, receiver, work as Value, resultOf(call), { options: options as number }),
+    [`${prefix}.ContinueWith(Func<${antecedent}, object?, ${result}>, object?)`]: (call, receiver, [work, state]) =>
+      continueWith(call, receiver, work as Value, resultOf(call), { state: { value: state as Value } }),
   };
 }
 
@@ -640,8 +650,8 @@ function unwrap(call: NativeCall, receiver: Value, resultType: Type | undefined)
 }
 
 defineNatives({
-  ...continueWithNatives(TASK, 'Action<Task>', 'Func<Task, TResult>'),
-  ...continueWithNatives(TASK_OF, 'Action<Task<TResult>>', 'Func<Task<TResult>, TNewResult>'),
+  ...continueWithNatives(TASK, 'Task', 'TResult'),
+  ...continueWithNatives(TASK_OF, 'Task<TResult>', 'TNewResult'),
   ...startNewNatives(),
   [`${TASK}.get_Factory`]: (call) => {
     const factory = new CsObject(libraryType(call, 'System.Threading.Tasks.TaskFactory'), []);

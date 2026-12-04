@@ -254,6 +254,8 @@ defineNatives({
     registerDelegate(call, receiver, callback as Value, []),
   [`${TOKEN}.Register(Action<object?>, object?)`]: (call, receiver, [callback, state]) =>
     registerDelegate(call, receiver, callback as Value, [state as Value]),
+  [`${TOKEN}.Register(Action<object?, CancellationToken>, object?)`]: (call, receiver, [callback, state]) =>
+    registerDelegate(call, receiver, callback as Value, [state as Value, receiver]),
   [`${TOKEN}.Equals(CancellationToken)`]: (_call, receiver, [other]) =>
     tokenSource(receiver) === tokenSource(other as Value),
   [`${TOKEN}.Equals(object?)`]: (call, receiver, [other]) =>

@@ -97,6 +97,7 @@ namespace System.Threading {
     public CancellationTokenRegistration Register(Action callback);
     public CancellationTokenRegistration Register(Action callback, bool useSynchronizationContext);
     public CancellationTokenRegistration Register(Action<object?> callback, object? state);
+    public CancellationTokenRegistration Register(Action<object?, CancellationToken> callback, object? state);
     public bool Equals(CancellationToken other);
     public override bool Equals(object? other);
     public override int GetHashCode();
@@ -196,9 +197,11 @@ namespace System.Threading.Tasks {
     public Task ContinueWith(Action<Task> continuationAction);
     public Task ContinueWith(Action<Task> continuationAction, System.Threading.CancellationToken cancellationToken);
     public Task ContinueWith(Action<Task> continuationAction, TaskContinuationOptions continuationOptions);
+    public Task ContinueWith(Action<Task, object?> continuationAction, object? state);
     public Task<TResult> ContinueWith<TResult>(Func<Task, TResult> continuationFunction);
     public Task<TResult> ContinueWith<TResult>(Func<Task, TResult> continuationFunction, System.Threading.CancellationToken cancellationToken);
     public Task<TResult> ContinueWith<TResult>(Func<Task, TResult> continuationFunction, TaskContinuationOptions continuationOptions);
+    public Task<TResult> ContinueWith<TResult>(Func<Task, object?, TResult> continuationFunction, object? state);
     public static Task FromCanceled(System.Threading.CancellationToken cancellationToken);
     public static Task<TResult> FromCanceled<TResult>(System.Threading.CancellationToken cancellationToken);
     public static Task<TResult> FromResult<TResult>(TResult result);
@@ -224,9 +227,11 @@ namespace System.Threading.Tasks {
     public Task ContinueWith(Action<Task<TResult>> continuationAction);
     public Task ContinueWith(Action<Task<TResult>> continuationAction, System.Threading.CancellationToken cancellationToken);
     public Task ContinueWith(Action<Task<TResult>> continuationAction, TaskContinuationOptions continuationOptions);
+    public Task ContinueWith(Action<Task<TResult>, object?> continuationAction, object? state);
     public Task<TNewResult> ContinueWith<TNewResult>(Func<Task<TResult>, TNewResult> continuationFunction);
     public Task<TNewResult> ContinueWith<TNewResult>(Func<Task<TResult>, TNewResult> continuationFunction, System.Threading.CancellationToken cancellationToken);
     public Task<TNewResult> ContinueWith<TNewResult>(Func<Task<TResult>, TNewResult> continuationFunction, TaskContinuationOptions continuationOptions);
+    public Task<TNewResult> ContinueWith<TNewResult>(Func<Task<TResult>, object?, TNewResult> continuationFunction, object? state);
     public new System.Runtime.CompilerServices.TaskAwaiter<TResult> GetAwaiter();
     public new System.Runtime.CompilerServices.ConfiguredTaskAwaitable<TResult> ConfigureAwait(bool continueOnCapturedContext);
   }
