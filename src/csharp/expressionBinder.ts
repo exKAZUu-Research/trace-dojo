@@ -1852,24 +1852,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private bindSpreadOperand(node: Expression, context: BindContext): BoundExpression {
     const value = this.bindValue(node, context);
     const type = value.type;
-    // A `dynamic` spread enumerates through the non-generic IEnumerable that it converts to when it runs, by objects,
-    // which Enumerable.Cast<object> gives as the IEnumerable<object> that the spread's lowering takes.
-    if (isDynamicType(type)) {
-      const enumerable = this.convert(value, namedType(this.library.typeNamed('System.Collections.IEnumerable')), node);
-      const linq = this.library.typeNamed('System.Linq.Enumerable');
-      const cast = linq.methods.find((method) => method.name === 'Cast') as MethodSymbol;
-      return {
-        kind: 'call',
-        method: cast,
-        receiver: undefined,
-        args: [enumerable],
-        typeArgs: [this.objectType],
-        owner: linq.declaredType,
-        isVirtual: false,
-        type: namedType(this.library.typeNamed('System.Collections.Generic.IEnumerable', 1), [this.objectType]),
-        row: node.row,
-      };
-    }
+    if (isDynamicType(type)) this.unsupported(node, 'dynamic の値のスプレッド');
     if (
       type.kind === 'error' ||
       type.kind === 'array' ||

@@ -2420,18 +2420,10 @@ export abstract class StatementBinder extends PatternBinder {
       this.reportNullCollection(statement.collection);
       collection = { kind: 'default', type: ERROR_TYPE, row: collection.row };
     }
-    // A `dynamic` collection is enumerated as an `IEnumerable`, whose elements are `dynamic` (C# spec §13.9.5).
-    const isDynamicCollection = isDynamicType(collection.type);
-    if (isDynamicCollection)
-      collection = this.convert(
-        collection,
-        namedType(this.library.typeNamed('System.Collections.IEnumerable')),
-        statement.collection,
-        'explicit'
-      );
+    if (isDynamicType(collection.type)) this.unsupported(statement.collection, 'dynamic の値に対する foreach');
     const scope = new LocalScope(context.scope, context.fn);
     const inner: BindContext = { scope, fn: context.fn };
-    const { iteration, elementType } = this.foreachIteration(statement, collection, isDynamicCollection, inner);
+    const { iteration, elementType } = this.foreachIteration(statement, collection, inner);
     if (statement.type.kind === 'refType')
       return this.bindRefForeach(statement, statement.type, { collection, iteration, elementType }, inner);
     const isVar = statement.type.kind === 'varType';
@@ -2496,7 +2488,6 @@ export abstract class StatementBinder extends PatternBinder {
   private foreachIteration(
     statement: Extract<Statement, { kind: 'foreach' }>,
     collection: BoundExpression,
-    isDynamicCollection: boolean,
     inner: BindContext
   ): { iteration: ForeachKind; elementType: Type } {
     const type = collection.type;
@@ -2504,8 +2495,7 @@ export abstract class StatementBinder extends PatternBinder {
     if (type.kind === 'array') return { iteration: { kind: 'array', rank: type.rank }, elementType: type.element };
     if (specialOf(type) === 'string') return { iteration: { kind: 'string' }, elementType: this.specialType('char') };
     const found = this.enumeratorPattern(type, statement.collection, inner);
-    if (found)
-      return { iteration: found.iteration, elementType: isDynamicCollection ? this.dynamicType : found.elementType };
+    if (found) return { iteration: found.iteration, elementType: found.elementType };
     const display = collection.kind === 'unbound' ? 'ラムダ式' : displayType(type);
     // A type that `await foreach` would iterate gets the hint to use that instead.
     if (this.hasMethod(type, 'GetAsyncEnumerator', inner))
