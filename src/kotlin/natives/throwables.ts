@@ -49,17 +49,22 @@ function defineThrowables(): void {
 
 function printStackTrace(frame: Frame, receiver: Value): Value {
   const seen = new Set<Value>();
-  const pending: { value: Value; depth: number }[] = [{ value: receiver, depth: 0 }];
+  const causeProperty = libraryClass('kotlin.Throwable').members.get('cause')?.[0];
+  const pending: { value: Value; depth: number; label: string }[] = [{ value: receiver, depth: 0, label: '' }];
   while (pending.length > 0) {
-    const { value, depth } = pending.pop()!;
-    const text = describeThrowable(frame, value);
+    const { value, depth, label } = pending.pop()!;
+    const text = stringOf(frame, value);
     const circular = seen.has(value);
-    const prefix = depth ? '\t'.repeat(depth) + 'Suppressed: ' : '';
+    const prefix = '\t'.repeat(depth) + label;
     frame.runtime.io.stderr.write(`${prefix}${circular ? `[CIRCULAR REFERENCE: ${text}]` : text}\n`);
     if (circular) continue;
     seen.add(value);
-    const suppressed = throwableState(value).suppressed ?? [];
-    for (let i = suppressed.length - 1; i >= 0; i--) pending.push({ value: suppressed[i], depth: depth + 1 });
+    const state = throwableState(value);
+    const cause = causeProperty?.kind === 'property' ? readProperty(frame, causeProperty, value) : state.cause;
+    if (cause !== undefined) pending.push({ value: cause, depth, label: 'Caused by: ' });
+    const suppressed = state.suppressed ?? [];
+    for (let i = suppressed.length - 1; i >= 0; i--)
+      pending.push({ value: suppressed[i], depth: depth + 1, label: 'Suppressed: ' });
   }
   return UNIT;
 }
