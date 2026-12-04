@@ -133,7 +133,7 @@ function usingPath(node: TypeNode): string[] | undefined {
 }
 
 /** The operations whose overflow a `checked` context makes throw. */
-const OVERFLOW_CHECKED_KINDS = new Set(['binary', 'unary', 'convert']);
+const OVERFLOW_CHECKED_KINDS = new Set(['binary', 'unary', 'convert', 'late']);
 
 /** Marks the operations of a bound tree that no inner context marked, descending into the lambdas it contains. */
 export function markOverflowChecks(node: unknown, isChecked: boolean, seen = new Set<object>()): void {

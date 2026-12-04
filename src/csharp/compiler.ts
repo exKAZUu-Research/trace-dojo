@@ -10,7 +10,7 @@ import type {
   Statement,
 } from './ast';
 import { AttributeBinder } from './attributeBinder';
-import type { Library, TypeContext } from './binderBase';
+import { type Library, markOverflowChecks, type TypeContext } from './binderBase';
 import type { BoundBlock, BoundExpression, BoundStatement } from './bound';
 import { type BindContext, lateOperandName } from './convertBinder';
 import { type DeclaredType, displayMethodIn } from './declarations';
@@ -280,7 +280,8 @@ export class Compiler extends AttributeBinder {
       bySite = new Map();
       this.lateBindings.set(node, bySite);
     }
-    const key = [...types, ...(target ? [target] : [])].map((type) => displayType(type, true)).join('|');
+    // A site's checked state is part of the key, so checked and unchecked evaluation never share a binding.
+    const key = `${node.isChecked}|${[...types, ...(target ? [target] : [])].map((type) => displayType(type, true)).join('|')}`;
     let binding = bySite.get(key);
     if (!binding) {
       binding = this.bindLateOnce(node, types, target);
@@ -292,9 +293,11 @@ export class Compiler extends AttributeBinder {
   private bindLateOnce(node: LateNode, types: Type[], target: Type | undefined): LateBinding {
     const { method, context } = this.lateContext(node);
     const saved = this.diagnostics.length;
+    const savedChecked = this.checkedContext;
     this.lastInconvertibleCall = undefined;
-    // The runtime binder does not look for extension methods.
+    // The runtime binder does not look for extension methods, and binds in the checked context of the site.
     this.isLateBinding = true;
+    this.checkedContext = node.isChecked;
     try {
       for (const [index, type] of types.entries()) this.declareLateOperand(node, index, type, context);
       let bound = this.bindLateSyntax(node, context);
@@ -306,6 +309,7 @@ export class Compiler extends AttributeBinder {
         bound = this.convert(bound, this.dynamicType, node.syntax);
       const diagnostic = this.diagnostics[saved];
       if (diagnostic) return { message: this.runtimeBinderMessage(diagnostic.message, types, target, node) };
+      if (node.isChecked !== undefined) markOverflowChecks(bound, node.isChecked);
       return { bound, method };
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
@@ -313,6 +317,7 @@ export class Compiler extends AttributeBinder {
     } finally {
       this.diagnostics.length = saved;
       this.isLateBinding = false;
+      this.checkedContext = savedChecked;
     }
   }
 

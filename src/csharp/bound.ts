@@ -254,6 +254,8 @@ export type BoundExpression =
       isDiscarded?: boolean;
       /** The operator the runtime binder's message names, as `+=` for a compound assignment's `+`. */
       shownOperator?: string;
+      /** The `checked` or `unchecked` context the site is written in, if any, which the operation binds in. */
+      isChecked?: boolean;
     } & Base)
   /** A UTF-8 string literal, a `ReadOnlySpan<byte>` over its bytes, which every evaluation shares. */
   | ({ kind: 'utf8'; bytes: readonly number[] } & Base)
