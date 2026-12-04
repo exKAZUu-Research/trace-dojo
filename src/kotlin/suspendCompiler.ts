@@ -39,7 +39,7 @@ import {
 } from './runtime';
 import { assignedForm, forAsWhile, hiddenName, propertyStatement, safeCallAsIf, whenAsIf } from './suspendRewrites';
 import type { ClassSymbol, FunctionSymbol, VariableSymbol } from './symbols';
-import { acceptsInferredUnit, commonSupertype, lambdaResultHint } from './typeRelations';
+import { acceptsInferredUnit, callableParameterType, commonSupertype, lambdaResultHint } from './typeRelations';
 import { type FunctionType, hasOpenVariables, isNonNullClass, isNothing, type KType, NOTHING, resolved } from './types';
 import { KObject, UNIT, type Value } from './values';
 
@@ -1552,12 +1552,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const variable = this.findVariable(scope, name);
     if (callee.kind === 'member' && !variable) return false;
     if (variable?.suspendInvocable) return true;
-    if (variable) {
-      const type = resolved(variable.type);
-      if (type.kind === 'function') return type.isSuspend === true;
-      // A value of a class is called through its `invoke` operator, as `c(41)` calls `c.invoke(41)`.
-      return type.kind === 'class' && this.suspendFunctionNames.has('invoke');
-    }
+    if (variable) return this.isPossiblySuspendInvocable(variable.type);
     // A name that no variable in scope has may still be a lambda's parameter, which is typed only when the lambda is
     // compiled: with a suspend `invoke` declared, calling it may suspend, and running it as a step is always correct.
     if (callee.kind === 'name' && this.suspendFunctionNames.has('invoke')) return true;
@@ -1567,8 +1562,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
   private isSuspendFunctionValue(scope: Scope, expression: Expression): boolean | undefined {
     if (!scope.context) return undefined;
     const inferred = this.probeResultType(scope.context, (probe) => this.compileExpression(scope, probe, expression));
-    if (!inferred) return undefined;
-    const type = resolved(inferred);
+    return inferred && this.isPossiblySuspendInvocable(inferred);
+  }
+
+  private isPossiblySuspendInvocable(value: KType): boolean {
+    const type = callableParameterType(resolved(value));
     if (type.kind === 'function') return type.isSuspend === true;
     return type.kind === 'class' && this.suspendFunctionNames.has('invoke');
   }
