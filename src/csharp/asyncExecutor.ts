@@ -25,6 +25,7 @@ import {
   UNASSIGNED,
   type Value,
 } from './values';
+import { isVariable } from './variables';
 
 /**
  * Runs async functions (C# spec §15.14): a call runs the body until its first `await` of an unfinished task, then
@@ -210,7 +211,9 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     try {
       for (const operand of operands) {
         const value = yield* this.evaluateSteps(operand, frame);
-        (frame.memo ??= new Map()).set(operand, value);
+        // A struct value is read when its operand runs, as a spilled temporary copies it, so a later operand's await
+        // cannot change it; a variable receiver stays the variable, which a call on it changes.
+        (frame.memo ??= new Map()).set(operand, isVariableReceiver(expression, operand) ? value : copyValue(value));
       }
       return this.evaluate(expression, frame);
     } finally {
@@ -497,4 +500,10 @@ function awaitedTask(awaiter: Value): TaskState | 'yield' {
   const inner = awaiter instanceof CsStruct ? awaiter.fields[0] : undefined;
   if (inner instanceof CsObject) return inner.native as TaskState;
   return 'yield';
+}
+
+/** Whether an operand is the variable receiver of a call or property, which the member reads and writes in place. */
+function isVariableReceiver(expression: BoundExpression, operand: BoundExpression): boolean {
+  if (expression.kind !== 'call' && expression.kind !== 'property') return false;
+  return expression.receiver === operand && isVariable(operand, false);
 }
