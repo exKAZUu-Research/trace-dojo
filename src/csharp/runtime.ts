@@ -18,6 +18,7 @@ import {
   namedType,
   sameType,
   substitute,
+  type Substitution,
   substitutionOf,
   type Type,
   typeKey,
@@ -475,11 +476,16 @@ export class Runtime {
     method: MethodSymbol,
     face?: NamedType
   ): MethodSymbol | undefined {
-    const isFor = (candidate: MethodSymbol): boolean =>
+    const isFor = (candidate: MethodSymbol, holder: NamedType): boolean =>
       candidate.explicitInterface?.symbol === method.owner &&
       candidate.name === method.name &&
       candidate.isStatic === method.isStatic &&
-      candidate.parameters.length === method.parameters.length;
+      takesParametersOf(
+        candidate,
+        substitutionOf(holder),
+        method,
+        substitute(candidate.explicitInterface, substitutionOf(holder)) as NamedType
+      );
     // With the interface type a call goes through, an explicit implementation must be for those type arguments, as
     // `IConv<string>.Go` does not implement `IConv<int>.Go`.
     const isForFace = (candidate: MethodSymbol, owner: NamedType): boolean =>
@@ -489,7 +495,7 @@ export class Runtime {
       const accessors = current.symbol.properties.flatMap((property) => [property.getter, property.setter]);
       const found = [...current.symbol.methods, ...accessors].find(
         (candidate): candidate is MethodSymbol =>
-          candidate !== undefined && isFor(candidate) && isForFace(candidate, owner)
+          candidate !== undefined && isFor(candidate, owner) && isForFace(candidate, owner)
       );
       if (found) return found;
     }
@@ -499,7 +505,8 @@ export class Runtime {
     for (const face of allInterfacesOf(type)) {
       const accessors = face.symbol.properties.flatMap((property) => [property.getter, property.setter]);
       const found = [...face.symbol.methods, ...accessors].find(
-        (candidate): candidate is MethodSymbol => candidate !== undefined && isFor(candidate) && !candidate.isAbstract
+        (candidate): candidate is MethodSymbol =>
+          candidate !== undefined && isFor(candidate, face) && !candidate.isAbstract
       );
       if (found) bodies.push(found);
     }
@@ -510,7 +517,9 @@ export class Runtime {
   staticImplementation(type: NamedType, method: MethodSymbol): MethodSymbol {
     const explicit = this.findExplicitImplementation(type, method);
     if (explicit) return explicit;
+    const face = allInterfacesOf(type).find((candidate) => candidate.symbol === method.owner);
     for (let current: NamedType | undefined = type; current; current = baseTypeOf(current)) {
+      const holder = current;
       const accessors = current.symbol.properties.flatMap((property) => [property.getter, property.setter]);
       const found = [...current.symbol.methods, ...accessors].find(
         (candidate): candidate is MethodSymbol =>
@@ -518,7 +527,9 @@ export class Runtime {
           candidate.isStatic &&
           candidate.name === method.name &&
           candidate.access === 'public' &&
-          candidate.parameters.length === method.parameters.length
+          (face
+            ? takesParametersOf(candidate, substitutionOf(holder), method, face)
+            : candidate.parameters.length === method.parameters.length)
       );
       if (found) return found;
     }
@@ -697,5 +708,23 @@ function isMoreSpecificBody(derived: MethodSymbol, base: MethodSymbol): boolean 
   return (
     derived.owner !== base.owner &&
     allInterfacesOf(derived.owner.declaredType).some((other) => other.symbol === base.owner)
+  );
+}
+
+/**
+ * Whether a method takes the parameters of an interface's method, for the interface's type arguments: the same
+ * types, which tell overloads of one arity apart; a generic method's, whose type parameters are its own, by count.
+ */
+function takesParametersOf(
+  candidate: MethodSymbol,
+  substitution: Substitution,
+  method: MethodSymbol,
+  face: NamedType
+): boolean {
+  if (candidate.parameters.length !== method.parameters.length) return false;
+  if (method.typeParameters.length > 0) return candidate.typeParameters.length === method.typeParameters.length;
+  const faceSubstitution = substitutionOf(face);
+  return candidate.parameters.every((parameter, index) =>
+    sameType(substitute(parameter.type, substitution), substitute(method.parameters[index].type, faceSubstitution))
   );
 }
