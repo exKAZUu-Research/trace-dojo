@@ -2866,7 +2866,10 @@ export class DeclarationBinder extends BinderBase {
           sameType(property.explicitInterface, face) &&
           isSameProperty(property, substitution, member, substitutionOf(face))
       );
-      if (explicit) return;
+      if (explicit) {
+        this.checkExplicitProperty(symbol, member, explicit, substitution, face);
+        return;
+      }
       const candidate = current.symbol.properties.find(
         (property) =>
           property.isStatic === member.isStatic &&
@@ -2888,6 +2891,49 @@ export class DeclarationBinder extends BinderBase {
       return;
     }
     if (!this.hasInheritedDefaultProperty(symbol, member, face)) missing(memberName);
+  }
+
+  /**
+   * Reports an explicit property or indexer implementation of another type than the interface's (CS9333) or without
+   * one of its accessors (CS0551), each of which also leaves the interface member unimplemented (CS0535).
+   */
+  private checkExplicitProperty(
+    symbol: TypeSymbol,
+    member: PropertySymbol,
+    explicit: PropertySymbol,
+    substitution: Substitution,
+    face: NamedType
+  ): void {
+    const memberName = propertyNameIn(displayTypeSymbol(face.symbol, face.args), member, substitutionOf(face));
+    const unimplemented = (name: string): void =>
+      this.error(
+        symbol.row,
+        'CS0535',
+        `'${displayTypeSymbol(symbol)}' はインターフェイス メンバー '${name}' を実装しません`
+      );
+    const expected = substitute(member.type, substitutionOf(face));
+    if (!sameType(substitute(explicit.type, substitution), expected)) {
+      const shown = propertyNameIn(displayTypeSymbol(symbol), explicit, substitution);
+      this.error(
+        symbol.row,
+        'CS9333',
+        `'${shown}': 実装されたメンバー '${memberName}' と一致させるには、型を '${displayType(expected)}' にする必要があります`
+      );
+      unimplemented(memberName);
+      return;
+    }
+    for (const [accessor, has, suffix] of [
+      [member.getter, explicit.getter, 'get'],
+      [member.setter, explicit.setter, 'set'],
+    ] as const) {
+      if (!accessor || has) continue;
+      unimplemented(`${memberName}.${suffix}`);
+      this.error(
+        symbol.row,
+        'CS0551',
+        `明示的なインターフェイスの実装 '${displayTypeSymbol(symbol)}.${memberName}' にアクセサー '${memberName}.${suffix}' はありません`
+      );
+    }
   }
 
   /** Whether an interface a class implements gives a property a default body, as `int I.P => 1;` in `J : I`. */
