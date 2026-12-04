@@ -376,3 +376,8 @@ export function checkComparedType(other: Value, special: SpecialType, name: stri
     other instanceof CsBox ? specialOf(other.type) === special : typeof other !== 'object' && typeof other !== 'string';
   if (!isSameType) fail('System.ArgumentException', `Object must be of type ${name}.`);
 }
+
+/** A text as a regular expression that matches it literally. */
+export function escapeRegExp(text: string): string {
+  return text.replaceAll(/[\\^$.*+?()[\]{}|/-]/g, String.raw`\$&`);
+}

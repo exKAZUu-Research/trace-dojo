@@ -27,6 +27,7 @@ namespace System.IO {
     public virtual System.Threading.Tasks.Task FlushAsync();
     public virtual void Close();
     public void Dispose();
+    protected virtual void Dispose(bool disposing);
     public virtual System.Threading.Tasks.ValueTask DisposeAsync();
     public virtual System.Threading.Tasks.Task WriteAsync(char value);
     public System.Threading.Tasks.Task WriteAsync(char[]? buffer);
@@ -131,6 +132,7 @@ namespace System.IO {
     public virtual System.Threading.Tasks.Task<int> ReadBlockAsync(char[] buffer, int index, int count);
     public virtual void Close();
     public void Dispose();
+    protected virtual void Dispose(bool disposing);
   }
   public class StreamReader : TextReader {
     public StreamReader(string path);

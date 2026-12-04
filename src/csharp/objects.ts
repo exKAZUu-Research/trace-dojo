@@ -292,6 +292,11 @@ export function defaultMessage(type: NamedType): string {
       'Object synchronization method was called from an unsynchronized block of code.',
     'System.MissingMemberException': 'Attempted to access a missing member.',
     'System.Reflection.TargetInvocationException': 'Exception has been thrown by the target of an invocation.',
+    'System.UnauthorizedAccessException': 'Attempted to perform an unauthorized operation.',
+    'System.IO.IOException': 'I/O error occurred.',
+    'System.IO.FileNotFoundException': 'Unable to find the specified file.',
+    'System.IO.DirectoryNotFoundException': 'Attempted to access a path that is not on the disk.',
+    'System.IO.EndOfStreamException': 'Attempted to read past the end of the stream.',
   };
   return messages[name] ?? `Exception of type '${name}' was thrown.`;
 }

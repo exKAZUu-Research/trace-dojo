@@ -2,6 +2,7 @@ import { FileSystemError, type OutputChannel, resolvePath, type TextReader } fro
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { exceptionText } from '../objects';
 import { CsThrow, type ExceptionState, type NativeState } from '../runtime';
+import type { MethodSymbol } from '../types';
 import { CsObject, isString, type Value } from '../values';
 import { type ConsoleRedirection, forwardTo, redirectionOf } from './consoleRedirection';
 import { checkLock, holdLock } from './fileLocks';
@@ -15,7 +16,16 @@ import { openFileWriter } from './nativesStreams';
 import { appendToBuilder, builderText, newStringBuilder } from './nativesString';
 import { readThroughOverrides } from './programReaders';
 import { writeThroughOverrides } from './programWriters';
-import { evaluatorOf, fail, failNull, libraryType, newArray, unsupportedCall } from './support';
+import {
+  callImplementation,
+  escapeRegExp,
+  evaluatorOf,
+  fail,
+  failNull,
+  libraryType,
+  newArray,
+  unsupportedCall,
+} from './support';
 
 /** Where a TextWriter's text goes: the console, a file, a stream, or a string. */
 interface WriterState {
@@ -250,6 +260,21 @@ const close: NativeMethod = (call, receiver) => {
   state.onClose?.(call);
 };
 
+/** `Close()` and `Dispose()`, which call the virtual `Dispose(true)` that a program's subclass may override. */
+function disposeVirtually(typeName: string): NativeMethod {
+  return (call, receiver) => {
+    const method = call.frame.runtime.library
+      .typeNamed(typeName)
+      .methods.find((candidate) => candidate.name === 'Dispose' && candidate.parameters.length === 1) as MethodSymbol;
+    callImplementation(call, method, receiver, [true]);
+  };
+}
+
+/** `Dispose(bool)`, which closes the writer or reader when called from `Dispose()` or `Close()`. */
+const disposing: NativeMethod = (call, receiver, [isDisposing]) => {
+  if (isDisposing) close(call, receiver, []);
+};
+
 const writing =
   (newline: boolean): NativeMethod =>
   (call, receiver, args) => {
@@ -395,8 +420,9 @@ defineNatives({
   'System.IO.TextWriter.get_Encoding': (call) => utf8Encoding(call),
   'System.IO.StreamWriter.get_Encoding': (call) => utf8Encoding(call),
   'System.IO.StringWriter.get_Encoding': (call) => unsupportedCall(call, 'StringWriter.Encoding'),
-  'System.IO.TextWriter.Close': close,
-  'System.IO.TextWriter.Dispose': close,
+  'System.IO.TextWriter.Close': disposeVirtually('System.IO.TextWriter'),
+  'System.IO.TextWriter.Dispose()': disposeVirtually('System.IO.TextWriter'),
+  'System.IO.TextWriter.Dispose(bool)': disposing,
   'System.IO.StreamWriter..ctor(string)': (call, receiver, [path]) => {
     (receiver as CsObject).native = openFileWriter(call, pathArgument(path as Value), false);
   },
@@ -433,8 +459,9 @@ defineNatives({
     for (let offset = 0; offset < text.length; offset++) buffer.values[index + offset] = text.charCodeAt(offset);
     return text.length;
   }),
-  'System.IO.TextReader.Close': close,
-  'System.IO.TextReader.Dispose': close,
+  'System.IO.TextReader.Close': disposeVirtually('System.IO.TextReader'),
+  'System.IO.TextReader.Dispose()': disposeVirtually('System.IO.TextReader'),
+  'System.IO.TextReader.Dispose(bool)': disposing,
   'System.IO.StreamReader..ctor(string)': (call, receiver, [path]) => {
     (receiver as CsObject).native = openFileReader(call, pathArgument(path as Value));
   },
@@ -608,13 +635,24 @@ defineNatives({
 /** The pattern of the overloads without one, which list every entry. */
 export const ALL = Symbol('all entries');
 
-/** Whether a name matches a search pattern of `*` and `?` wildcards, where `*.*` matches every name, as in .NET. */
+/**
+ * Whether a name matches a search pattern by the Win32 wildcard rules .NET applies on every system
+ * (`FileSystemName.MatchesWin32Expression`): `*` matches any run of characters; `?` matches one character, or none
+ * before a `.` or at the end; a `.` before `?` or `*` matches a `.` or the end; and `*.` at the end matches the names
+ * without an extension, as well as those ending in `.`.
+ */
 function matchesPattern(name: string, pattern: string): boolean {
   if (pattern === '*' || pattern === '*.*') return true;
-  const expression = pattern
-    .replaceAll(/[.+^${}()|[\]\\]/gu, String.raw`\$&`)
-    .replaceAll('*', '.*')
-    .replaceAll('?', '.');
+  let expression = '';
+  for (const [index, char] of [...pattern].entries()) {
+    const next = pattern[index + 1];
+    if (char === '*')
+      expression += index === pattern.length - 2 && next === '.' ? String.raw`(?:[^]*\.|[^.]*)` : '[^]*';
+    else if (char === '?') expression += String.raw`(?:[^]|(?=\.|$))`;
+    else if (char === '.' && index === pattern.length - 1 && pattern[index - 1] === '*') continue;
+    else if (char === '.' && (next === '?' || next === '*')) expression += String.raw`(?:\.|$)`;
+    else expression += escapeRegExp(char);
+  }
   return new RegExp(`^${expression}$`, 'u').test(name);
 }
 
