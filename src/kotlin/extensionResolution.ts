@@ -48,6 +48,21 @@ export function matchExtensionReceiver(
   const substitution = new Map<TypeParameterSymbol, KType>();
   for (const variable of variables) substitution.set(variable.param, { kind: 'variable', variable, nullable: false });
   if (!isSubtype(receiverType, substitute(declared, substitution))) return undefined;
+  const propagated = new Set<TypeParameterSymbol>();
+  for (;;) {
+    const next = variables.find(
+      ({ param, lower }) => !propagated.has(param) && lower.some((type) => !hasOpenVariables(type))
+    );
+    if (!next) break;
+    propagated.add(next.param);
+    const concrete = next.lower.filter((type) => !hasOpenVariables(type));
+    for (const bound of boundsInSource(next.param)) {
+      const target = substitute(bound, substitution);
+      if (hasOpenVariables(target)) {
+        for (const lower of concrete) isSubtype(lower, target);
+      }
+    }
+  }
   const constrained = variables.filter((variable) => variable.lower.length > 0 || variable.upper.length > 0);
   const pending = new Map(variables.map((variable) => [variable.param, variable]));
   const fixDependencies = (type: KType): void => {
