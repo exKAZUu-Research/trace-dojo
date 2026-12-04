@@ -1023,9 +1023,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           findingParent.add(entry);
           try {
             this.file = entry.file;
-            const parent = entry.symbol.superclass?.cls ?? this.superclassClassifier(entry);
+            const parent = entry.symbol.superclassSymbol ?? this.superclassClassifier(entry);
             if (parent) {
-              this.pendingParents.set(entry.symbol, parent);
+              entry.symbol.pendingSuperclass = parent;
               resolveHierarchy(this.entryOfClass.get(parent));
             }
           } finally {
@@ -1041,7 +1041,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.declareSupertypes(entry);
       } finally {
         resolving.delete(entry);
-        this.pendingParents.delete(entry.symbol);
+        entry.symbol.pendingSuperclass = undefined;
       }
       const parent = entry.symbol.superclass?.cls;
       if (parent) resolveHierarchy(this.entryOfClass.get(parent));

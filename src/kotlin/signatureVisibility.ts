@@ -1,5 +1,4 @@
 import type { ClassSymbol, MemberSymbol, Visibility } from './symbols';
-import { asSuper } from './typeRelations';
 import { childTypes, type KType, resolved } from './types';
 
 interface Restriction {
@@ -63,6 +62,7 @@ function restrictions(visibility: Visibility, owner: ClassSymbol | undefined): R
 
 function covers(type: Restriction, declaration: Restriction): boolean {
   if (declaration.visibility === 'public') return false;
+  if (declaration.visibility === 'private' && !declaration.owner) return true;
   if (type.visibility === 'internal') return declaration.visibility !== 'protected';
   if (type.visibility === 'private' && !type.owner) return declaration.visibility === 'private';
   if (!type.owner || !declaration.owner) return false;
@@ -72,7 +72,7 @@ function covers(type: Restriction, declaration: Restriction): boolean {
   )
     return false;
   for (let cls: ClassSymbol | undefined = declaration.owner; cls; cls = cls.outer) {
-    if (cls === type.owner || (type.visibility === 'protected' && asSuper(cls.type, type.owner))) return true;
+    if (cls === type.owner || (type.visibility === 'protected' && cls.isSubclassOf(type.owner))) return true;
   }
   return false;
 }

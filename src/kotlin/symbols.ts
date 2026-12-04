@@ -57,6 +57,7 @@ export class ClassSymbol {
   localEnv: VariableSymbol | undefined;
   typeParameters: TypeParameterSymbol[] = [];
   superclass: ClassType | undefined;
+  pendingSuperclass: ClassSymbol | undefined;
   interfaces: ClassType[] = [];
   readonly members = new Map<string, MemberSymbol[]>();
   readonly constructors: FunctionSymbol[] = [];
@@ -137,6 +138,10 @@ export class ClassSymbol {
     };
   }
 
+  get superclassSymbol(): ClassSymbol | undefined {
+    return this.superclass?.cls ?? this.pendingSuperclass;
+  }
+
   get supertypes(): ClassType[] {
     return this.superclass ? [this.superclass, ...this.interfaces] : this.interfaces;
   }
@@ -163,7 +168,17 @@ export class ClassSymbol {
   /** Whether the class is `other` or inherits from it. */
   isSubclassOf(other: ClassSymbol): boolean {
     if (this === other) return true;
-    return this.supertypes.some((type) => type.cls.isSubclassOf(other));
+    const visited = new Set<ClassSymbol>();
+    const pending: ClassSymbol[] = [this];
+    while (pending.length > 0) {
+      const cls = pending.pop()!;
+      if (cls === other) return true;
+      if (visited.has(cls)) continue;
+      visited.add(cls);
+      if (cls.superclassSymbol) pending.push(cls.superclassSymbol);
+      for (const type of cls.interfaces) pending.push(type.cls);
+    }
+    return false;
   }
 
   /** The member that runs for `member` on instances of this class. */

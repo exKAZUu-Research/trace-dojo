@@ -3155,7 +3155,7 @@ typealias Item = Film
 class Shelf<T : Catalog.Entry>
 class Catalog : CollectionBase<Catalog.Entry>() { typealias Entry = Item }
 open class CollectionBase<T> : Library()
-open class Library { typealias Item = Book }
+open class Library { protected typealias Item = Book }
 fun main() { println(Catalog.Entry().title) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'inherited\n' });
 });

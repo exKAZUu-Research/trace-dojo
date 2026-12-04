@@ -502,16 +502,12 @@ export interface TypeResolver {
   resolveType(scope: Scope, ref: TypeRef): KType;
 }
 
-export function* nestedClassifiersInHierarchy(
-  cls: ClassSymbol,
-  name: string,
-  pendingParents: ReadonlyMap<ClassSymbol, ClassSymbol>
-): Iterable<ClassSymbol | TypeAliasSymbol> {
+export function* nestedClassifiersInHierarchy(cls: ClassSymbol, name: string): Iterable<ClassSymbol | TypeAliasSymbol> {
   const visited = new Set<ClassSymbol>();
   for (
     let current: ClassSymbol | undefined = cls;
     current && !visited.has(current);
-    current = current.superclass?.cls ?? pendingParents.get(current)
+    current = current.superclassSymbol
   ) {
     const nested = current.nested.get(name) ?? current.typeAliases.get(name);
     if (nested) yield nested;
