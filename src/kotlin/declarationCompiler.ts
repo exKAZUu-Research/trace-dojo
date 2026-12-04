@@ -372,6 +372,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       members: new Map(),
       constructors: [],
       enumEntries: new Map(declaration.enumEntries.map(({ name }) => [name, undefined])),
+      isFunInterface: declaration.isFunInterface,
       isInheritable:
         declaration.classKind === 'interface' ||
         keywords.has('open') ||

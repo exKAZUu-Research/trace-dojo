@@ -1509,7 +1509,7 @@ export abstract class CallCompiler extends CompilerCore {
     type: KType
   ): { functionType: FunctionType; method: FunctionSymbol; cls: ClassSymbol; acceptsNull: boolean } | undefined {
     const actual = projectedWriteType(type);
-    if (actual.kind !== 'class') return undefined;
+    if (actual.kind !== 'class' || (actual.commonContract && !actual.commonContract.isFunInterface)) return undefined;
     const method = actual.cls.samMethod;
     if (!method) return undefined;
     const constructed: ClassType = {
@@ -1518,20 +1518,23 @@ export abstract class CallCompiler extends CompilerCore {
         argument.variance === 'star' ? argument : { variance: 'inv', type: argument.type }
       ),
     };
-    const { substitution } = this.membersOf<FunctionSymbol>(constructed, method.name, 'function').find(
-      (candidate) => candidate.symbol === method
-    ) ?? { substitution: new Map() };
+    const candidates = this.membersOf<FunctionSymbol>(constructed, method.name, 'function');
+    const member =
+      candidates.find(({ symbol }) => this.implementationMemberOf(symbol) === method) ??
+      candidates.find(({ symbol }) => actual.cls.dispatch(this.implementationMemberOf(symbol)) === method);
+    if (!member) return undefined;
+    const { symbol: signature, substitution } = member;
     return {
       functionType: {
         kind: 'function',
-        receiver: method.extensionReceiver && substitute(method.extensionReceiver, substitution),
-        params: method.params.map((param) => {
+        receiver: signature.extensionReceiver && substitute(signature.extensionReceiver, substitution),
+        params: signature.params.map((param) => {
           const type = substitute(param.type, substitution);
           return param.isVararg ? this.varargArrayOf(param, type) : type;
         }),
-        returnType: substitute(method.returnType ?? this.core.unit.type, substitution),
+        returnType: substitute(signature.returnType ?? this.core.unit.type, substitution),
         nullable: false,
-        isSuspend: method.isSuspend || undefined,
+        isSuspend: signature.isSuspend || undefined,
       },
       method,
       cls: actual.cls,

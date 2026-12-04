@@ -1640,7 +1640,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     row: number,
     contract = this.commonContractOf(cls)
   ): Candidate[] {
-    const sam = this.samOf(cls.selfType);
+    const sam = this.samOf({ ...cls.selfType, commonContract: contract });
     if (sam) {
       const symbol = new FunctionSymbol(cls.name);
       symbol.owner = cls;

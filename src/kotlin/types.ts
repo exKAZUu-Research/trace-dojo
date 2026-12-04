@@ -28,6 +28,7 @@ export interface CommonClassContract {
   constructors: FunctionSymbol[];
   nested: Map<string, CommonClassContract>;
   enumEntries: Map<string, DeclarationAnnotationEffects | undefined>;
+  isFunInterface: boolean;
   isInheritable: boolean;
 }
 
