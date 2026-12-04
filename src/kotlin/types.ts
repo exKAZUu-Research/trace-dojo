@@ -4,6 +4,7 @@ import type {
   FunctionSymbol,
   MemberSymbol,
   TypeParameterSymbol,
+  Visibility,
 } from './symbols';
 
 /** A Kotlin type as the compiler checks it. JVM array component classes survive erasure. */
@@ -21,6 +22,7 @@ export interface ClassType {
 
 export interface CommonClassContract {
   name: string;
+  visibility: Visibility;
   annotations?: DeclarationAnnotationEffects;
   annotationOrigin?: ClassSymbol['annotationOrigin'];
   supertypes: ClassType[] | undefined;

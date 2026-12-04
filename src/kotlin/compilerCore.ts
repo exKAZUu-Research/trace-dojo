@@ -349,6 +349,9 @@ export abstract class CompilerCore {
     return this.file.sourceSet === 'common' ? this.contractsByClassifier.get(symbol) : undefined;
   }
 
+  protected readonly classifierVisibility = (cls: ClassSymbol): Visibility =>
+    this.commonContractOf(cls)?.visibility ?? cls.visibility;
+
   protected bindNestedContract(symbol: Classifier, contract: CommonClassContract): void {
     this.contractsByClassifier.set(symbol, contract);
   }
@@ -1495,21 +1498,27 @@ export abstract class CompilerCore {
         if (checksOptIn) this.requireOptIn(owner.optInMarkers, owner.name, row);
       }
     }
-    this.checkInlineVisibility(scope?.context, nested, row);
-    const inaccessible = this.inaccessibleNestedClass(scope, nested);
+    this.checkInlineVisibility(scope?.context, nested, row, contract?.visibility ?? nested.visibility);
+    const inaccessible = this.inaccessibleNestedClass(scope, nested, contract);
     if (inaccessible)
       this.error(
         row,
-        `${inaccessible.name} は ${inaccessible.visibility} なので、${inaccessible.outer?.name} の外からは使えません。`
+        `${inaccessible.name} は ${inaccessible.visibility} なので、${inaccessible.outer.name} の外からは使えません。`
       );
   }
 
-  protected inaccessibleNestedClass(scope: Scope | undefined, nested: ClassSymbol): ClassSymbol | undefined {
-    for (let current = nested; current.outer; current = current.outer) {
-      const { outer, visibility } = current;
+  protected inaccessibleNestedClass(
+    scope: Scope | undefined,
+    nested: ClassSymbol,
+    contract = this.commonContractOf(nested)
+  ): { name: string; visibility: Visibility; outer: ClassSymbol } | undefined {
+    for (const { owner: current, common } of this.classifierOwnersWithContracts(nested, contract)) {
+      const { outer } = current;
+      if (!outer) continue;
+      const visibility = common?.visibility ?? current.visibility;
       if (visibility !== 'private' && visibility !== 'protected') continue;
       if (this.canSeeNestedClass(scope, outer, visibility)) continue;
-      return current;
+      return { name: current.name, visibility, outer };
     }
     return undefined;
   }

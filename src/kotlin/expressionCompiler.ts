@@ -987,7 +987,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return this.readEnumEntry(cls, name, row, contract);
     const nestedContract = contract?.nested.get(name);
     const nested = !throughOrdinaryAlias && (!contract || nestedContract) ? cls.nested.get(name) : undefined;
-    if (nested) this.checkNestedAccessible(scope, nested, row);
+    if (nested) this.checkNestedAccessible(scope, nested, row, nestedContract);
     const nestedValue = nested && this.classAsValue(nested, row, nestedContract);
     if (nestedValue) return nestedValue;
     const holderType = this.singletonType(cls, contract);
@@ -2189,8 +2189,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (throughOrdinaryAlias || (contract && !nestedContract)) return levels;
     const nested = cls.nested.get(name);
     if (!nested) return levels;
-    const visible = !this.inaccessibleNestedClass(scope, nested);
-    if (visible || levels.length === 0) this.checkNestedAccessible(scope, nested, row);
+    const visible = !this.inaccessibleNestedClass(scope, nested, nestedContract);
+    if (visible || levels.length === 0) this.checkNestedAccessible(scope, nested, row, nestedContract);
     if (nested.isInner) {
       if (levels.length === 0)
         this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);

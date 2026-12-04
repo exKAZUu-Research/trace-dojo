@@ -356,6 +356,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const { keywords } = declaration.modifiers;
     return {
       name: declaration.name,
+      visibility: visibilityOf(declaration.modifiers),
       annotationOrigin: keywords.has('annotation')
         ? { annotations: declaration.modifiers.annotations, file, scope: new Scope(undefined, undefined) }
         : undefined,
@@ -660,7 +661,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         if (!file.isLibrary) {
           if (resolved(expansion).kind === 'param')
             this.error(decl.row, '型引数そのものには型の別名を付けられません。');
-          const exposed = exposedAliasType(expansion, symbol.visibility);
+          const exposed = exposedAliasType(expansion, symbol.visibility, this.classifierVisibility);
           if (exposed)
             this.error(decl.row, `${symbol.name} の宣言には、公開範囲が狭い型 ${exposed.name} を使えません。`);
         }

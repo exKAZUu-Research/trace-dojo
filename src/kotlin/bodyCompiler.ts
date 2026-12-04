@@ -107,7 +107,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
           ? [symbol]
           : [symbol, ...symbol.constructors, ...symbol.ownFields];
       for (const declaration of signatures) {
-        const exposed = exposedSignatureType(declaration);
+        const exposed = exposedSignatureType(declaration, this.classifierVisibility);
         if (exposed)
           this.error(
             declaration.row,

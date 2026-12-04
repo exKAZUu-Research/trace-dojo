@@ -1,15 +1,20 @@
 import type { ClassSymbol, MemberSymbol, Visibility } from './symbols';
 import { childTypes, type KType, resolved } from './types';
 
+type ClassVisibility = (cls: ClassSymbol) => Visibility;
+
 interface Restriction {
   visibility: Visibility;
   owner?: ClassSymbol;
 }
 
-export function exposedSignatureType(symbol: ClassSymbol | MemberSymbol): ClassSymbol | undefined {
+export function exposedSignatureType(
+  symbol: ClassSymbol | MemberSymbol,
+  visibilityOf: ClassVisibility
+): ClassSymbol | undefined {
   const member = symbol.kind === 'function' || symbol.kind === 'property';
   const owner = member ? symbol.owner : symbol.outer;
-  const access = restrictions(symbol.visibility, owner);
+  const access = restrictions(member ? symbol.visibility : visibilityOf(symbol), owner, visibilityOf);
   if (access.some(({ owner: cls }) => cls?.isLocal || cls?.isAnonymous)) return undefined;
   const types = symbol.typeParameters.flatMap((parameter) => parameter.bounds);
   if (member) {
@@ -26,33 +31,45 @@ export function exposedSignatureType(symbol: ClassSymbol | MemberSymbol): ClassS
     else if (symbol.superclass) types.push(symbol.superclass);
   }
   for (const type of types) {
-    const exposed = exposedType(type, access);
+    const exposed = exposedType(type, access, visibilityOf);
     if (exposed) return exposed;
   }
   return undefined;
 }
 
-export function exposedAliasType(expansion: KType, visibility: Visibility): ClassSymbol | undefined {
-  return exposedType(expansion, [{ visibility }]);
+export function exposedAliasType(
+  expansion: KType,
+  visibility: Visibility,
+  visibilityOf: ClassVisibility
+): ClassSymbol | undefined {
+  return exposedType(expansion, [{ visibility }], visibilityOf);
 }
 
-function exposedType(type: KType, access: Restriction[]): ClassSymbol | undefined {
+function exposedType(type: KType, access: Restriction[], visibilityOf: ClassVisibility): ClassSymbol | undefined {
   const actual = resolved(type);
   if (actual.kind === 'class') {
-    for (const restriction of restrictions(actual.cls.visibility, actual.cls.outer)) {
+    for (const restriction of restrictions(
+      actual.commonContract?.visibility ?? visibilityOf(actual.cls),
+      actual.cls.outer,
+      visibilityOf
+    )) {
       if (restriction.visibility !== 'public' && !access.some((limit) => covers(restriction, limit))) return actual.cls;
     }
   }
   for (const child of childTypes(actual)) {
-    const exposed = exposedType(child, access);
+    const exposed = exposedType(child, access, visibilityOf);
     if (exposed) return exposed;
   }
   return undefined;
 }
 
-function restrictions(visibility: Visibility, owner: ClassSymbol | undefined): Restriction[] {
+function restrictions(
+  visibility: Visibility,
+  owner: ClassSymbol | undefined,
+  visibilityOf: ClassVisibility
+): Restriction[] {
   const result: Restriction[] = [{ visibility, owner }];
-  for (let cls = owner; cls; cls = cls.outer) result.push({ visibility: cls.visibility, owner: cls.outer });
+  for (let cls = owner; cls; cls = cls.outer) result.push({ visibility: visibilityOf(cls), owner: cls.outer });
   return result;
 }
 
