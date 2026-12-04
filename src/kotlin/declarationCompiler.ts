@@ -1014,11 +1014,35 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       symbol.optIns = this.optInsOf(scope, decl.modifiers.annotations);
     }
     const pending = new Set(entries);
+    const resolving = new Set<ClassEntry>();
+    const findingParent = new Set<ClassEntry>();
     const resolveHierarchy = (entry: ClassEntry | undefined): void => {
-      if (!entry || !pending.delete(entry)) return;
+      if (!entry) return;
+      if (!pending.delete(entry)) {
+        if (resolving.has(entry) && !findingParent.has(entry)) {
+          findingParent.add(entry);
+          try {
+            this.file = entry.file;
+            const parent = entry.symbol.superclass?.cls ?? this.superclassClassifier(entry);
+            if (parent) {
+              this.pendingParents.set(entry.symbol, parent);
+              resolveHierarchy(this.entryOfClass.get(parent));
+            }
+          } finally {
+            findingParent.delete(entry);
+          }
+        }
+        return;
+      }
+      resolving.add(entry);
       resolveHierarchy(entry.outer);
       this.file = entry.file;
-      this.declareSupertypes(entry);
+      try {
+        this.declareSupertypes(entry);
+      } finally {
+        resolving.delete(entry);
+        this.pendingParents.delete(entry.symbol);
+      }
       const parent = entry.symbol.superclass?.cls;
       if (parent) resolveHierarchy(this.entryOfClass.get(parent));
     };
@@ -1044,6 +1068,18 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     } finally {
       this.prepareAliasOwnerHierarchy = previous;
     }
+  }
+
+  private superclassClassifier(entry: ClassEntry): ClassSymbol | undefined {
+    for (const { kind, type } of entry.decl.supers) {
+      if (kind === 'delegated' || type.kind !== 'named') continue;
+      const cls = this.findScopedClass(
+        entry.scope,
+        type.parts.map(({ name }) => name)
+      );
+      if (cls && !cls.isInterface) return cls;
+    }
+    return undefined;
   }
 
   private classLinkOrder(entries = this.classEntries): ClassEntry[] {

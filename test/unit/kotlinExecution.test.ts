@@ -3148,6 +3148,18 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '16\n25\n8\n6\n' });
 });
 
+test('uses the inherited Kotlin type alias when a superclass argument references its own subclass', () => {
+  const source = `class Book { val title = "inherited" }
+class Film { val title = "package" }
+typealias Item = Film
+class Shelf<T : Catalog.Entry>
+class Catalog : CollectionBase<Catalog.Entry>() { typealias Entry = Item }
+open class CollectionBase<T> : Library()
+open class Library { typealias Item = Book }
+fun main() { println(Catalog.Entry().title) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'inherited\n' });
+});
+
 test('keeps a private Kotlin nested type alias inside its declaring class', () => {
   const declaration = `class Owner {
     private typealias Hidden = String
