@@ -699,10 +699,16 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       const { path, row } = declaration;
       if (declaration.isWildcard) {
         const name = path.join('.');
-        const owner = this.packages.has(name) ? undefined : this.findQualifiedClassifier(path, allowsAliasOwners, true);
+        const owner = this.packages.has(name)
+          ? undefined
+          : this.findQualifiedClassifier(path, allowsAliasOwners, 'wildcard');
         if (owner) {
           if (owner.cls.isObject) this.error(row, `object ${owner.cls.name} からは、* で import できません。`);
-          this.importClassMembers(context, owner.cls, owner.contract);
+          if (!owner.throughOrdinaryAlias) this.importNestedClassifiers(context, owner.cls, owner.contract);
+          for (const { name: entry } of owner.cls.enumEntries) {
+            if (!owner.contract || owner.contract.enumEntries.has(entry))
+              this.importEnumEntry(context, entry, { owner: owner.cls, entry, contract: owner.contract }, 'wildcard');
+          }
           continue;
         }
         if (!this.packages.has(name) && !isKnownLibraryPackage(name)) {
@@ -725,7 +731,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
   }
 
-  private importClassMembers(
+  private importNestedClassifiers(
     context: FileContext,
     owner: ClassSymbol,
     contract: CommonClassContract | undefined
@@ -737,10 +743,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (!candidates) context.starClassifiers.set(name, (candidates = []));
       if (!candidates.some((candidate) => candidate.symbol === symbol && candidate.contract === projected))
         candidates.push({ symbol, contract: projected });
-    }
-    for (const { name } of owner.enumEntries) {
-      if (!contract || contract.enumEntries.has(name))
-        this.importEnumEntry(context, name, { owner, entry: name, contract }, 'wildcard');
     }
   }
 
@@ -774,7 +776,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   // code-gauge-allow functionCognitiveComplexity -- Classifier, enum entry, and object member imports share the resolved owner and its common contract.
   private importFromClass(context: FileContext, name: string, source: Import, allowsAliasOwners: boolean): void {
     const { path, row } = source;
-    const resolved = this.findQualifiedClassifier(path.slice(0, -1), allowsAliasOwners, true);
+    const resolved = this.findQualifiedClassifier(path.slice(0, -1), allowsAliasOwners, 'qualifier');
     const original = path.at(-1) as string;
     if (!resolved) {
       const target = this.findQualifiedClassifier(path, allowsAliasOwners);

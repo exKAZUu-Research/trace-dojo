@@ -1007,9 +1007,9 @@ export abstract class CompilerCore {
   protected findQualifiedClassifier(
     path: string[],
     allowsAliases = false,
-    asQualifier = false,
+    lookup: 'classifier' | 'qualifier' | 'wildcard' = 'classifier',
     visited?: Set<TypeAliasSymbol>
-  ): ClassBinding | undefined {
+  ): (ClassBinding & { throughOrdinaryAlias?: boolean }) | undefined {
     // A split of 0 looks the path up in the default package, as `Config.Companion` names a class there.
     for (let split = path.length - 1; split >= 0; split--) {
       const scope = this.packages.get(path.slice(0, split).join('.'));
@@ -1021,10 +1021,11 @@ export abstract class CompilerCore {
       const alias = allowsAliases ? scope?.typeAliases.get(name) : undefined;
       if (!alias || !this.canNameTypeAlias(undefined, alias)) continue;
       const contract = this.commonContractOf(alias);
-      if (!contract && (asQualifier || split < path.length - 1)) continue;
+      if (!contract && (lookup === 'qualifier' || split < path.length - 1)) continue;
       const target = this.aliasImportBinding(alias, visited ?? new Set());
       if (!target) continue;
       const view = contract ?? (this.file.sourceSet === 'common' ? target.contract : undefined);
+      if (!contract && lookup === 'wildcard') return { cls: target.cls, contract: view, throughOrdinaryAlias: true };
       if (!view && !visited) continue;
       return this.classBindingUnder({ cls: target.cls, contract: view }, path.slice(split + 1));
     }
@@ -1063,7 +1064,7 @@ export abstract class CompilerCore {
     try {
       const [first, ...nested] = target.path;
       const local = this.findClassifier(target.scope, first);
-      if (!local) return this.findQualifiedClassifier(target.path, true, false, visited);
+      if (!local) return this.findQualifiedClassifier(target.path, true, 'classifier', visited);
       if (nested.length > 0 && local.symbol instanceof TypeAliasSymbol && !this.commonContractOf(local.symbol))
         return undefined;
       const root =
