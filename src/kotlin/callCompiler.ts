@@ -92,6 +92,7 @@ export interface ArgumentSyntax {
   /** Whether the argument is `*array`, which passes the array's elements to a `vararg` parameter. */
   isSpread?: boolean;
   preparedSpread?: true;
+  boundReferenceReceiver?: Compiled;
   referenceCall?: ReferenceCall;
 }
 
@@ -943,6 +944,8 @@ export abstract class CallCompiler extends CompilerCore {
     for (const attempt of attempts) this.constrainFromLambdaParameters(scope, attempt, args);
     for (const [index, argument] of args.entries()) {
       if (isPostponedArgument(argument.value)) {
+        if (argument.value.kind === 'reference')
+          argument.boundReferenceReceiver = this.compileBoundReferenceReceiver(scope, context, argument.value);
         compiledArgs.push(undefined);
         continue;
       }
@@ -1561,7 +1564,7 @@ export abstract class CallCompiler extends CompilerCore {
         return withTemporaryInference(attempt.variables, () => {
           let fits = false;
           const error = this.probeApplicability(context, (probe) => {
-            fits = this.compileReferenceArgument(scope, probe, args[index].value, elementType, attempt).fits;
+            fits = this.compileReferenceArgument(scope, probe, args[index], elementType, attempt).fits;
           });
           return !error && fits;
         });
@@ -1578,10 +1581,11 @@ export abstract class CallCompiler extends CompilerCore {
   private compileReferenceArgument(
     scope: Scope,
     context: FunctionContext,
-    value: Expression,
+    argument: ArgumentSyntax,
     elementType: KType,
     attempt: Attempt
   ): { reference: Compiled; sam: ReturnType<CallCompiler['samOf']>; fits: boolean } {
+    const { value, boundReferenceReceiver } = argument;
     const reflective = this.reflectiveFunctionSignature(elementType);
     if (reflective) {
       const inputs = reflective.args
@@ -1593,7 +1597,7 @@ export abstract class CallCompiler extends CompilerCore {
     const sam = this.samOf(elementType);
     const lambdaType = this.lambdaTypeFor(sam ? sam.functionType : projectedWriteType(elementType), attempt);
     const saved = this.referenceInference;
-    this.referenceInference = { expression: value, attempt };
+    this.referenceInference = { expression: value, attempt, boundReferenceReceiver };
     let reference: Compiled;
     try {
       reference = this.compileExpression(scope, context, value, lambdaType ?? elementType);
@@ -1604,7 +1608,15 @@ export abstract class CallCompiler extends CompilerCore {
     return { reference, sam, fits };
   }
 
-  private referenceInference: { expression: Expression; attempt: Attempt } | undefined;
+  protected abstract compileBoundReferenceReceiver(
+    scope: Scope,
+    context: FunctionContext,
+    reference: Extract<Expression, { kind: 'reference' }>
+  ): Compiled | undefined;
+
+  protected referenceInference:
+    | { expression: Expression; attempt: Attempt; boundReferenceReceiver?: Compiled }
+    | undefined;
 
   protected referenceSignatureFits(expression: Expression, signature: FunctionType, expected: FunctionType): boolean {
     const caller = this.referenceCallerOf(expression);
@@ -2322,7 +2334,7 @@ export abstract class CallCompiler extends CompilerCore {
         reference,
         sam: referenceSam,
         fits,
-      } = this.compileReferenceArgument(scope, context, argument.value, elementType, attempt);
+      } = this.compileReferenceArgument(scope, context, argument, elementType, attempt);
       if (!fits) this.error(argument.row, typeMismatchMessage(elementType, reference.type));
       return referenceSam ? this.samWrap(reference, referenceSam, resolved(elementType)) : reference;
     }

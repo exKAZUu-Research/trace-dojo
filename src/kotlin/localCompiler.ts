@@ -481,6 +481,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       const inferArguments = receiver.type.kind === 'named' && receiver.type.parts.at(-1)?.args.length === 0;
       return this.typeReferenceTarget(scope, context, type, name, expression.row, inferArguments);
     }
+    const prepared =
+      this.referenceInference?.expression === expression && this.referenceInference.boundReferenceReceiver;
+    if (prepared) return this.boundTarget(scope, context, prepared, expression.row);
     const qualifier = this.compileQualifier(scope, receiver.expression);
     if (qualifier?.kind === 'class') {
       const type = this.starredClassType(qualifier.cls, qualifier.contract);
@@ -492,6 +495,17 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       this.compileExpression(scope, context, receiver.expression),
       expression.row
     );
+  }
+
+  protected compileBoundReferenceReceiver(
+    scope: Scope,
+    context: FunctionContext,
+    reference: Extract<Expression, { kind: 'reference' }>
+  ): Compiled | undefined {
+    const { receiver } = reference;
+    if (receiver?.kind !== 'expression' || this.compileQualifier(scope, receiver.expression)?.kind === 'class')
+      return undefined;
+    return this.compileExpression(scope, context, receiver.expression);
   }
 
   private freeReferenceTarget(
