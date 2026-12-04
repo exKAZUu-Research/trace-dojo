@@ -202,6 +202,7 @@ export class FunctionContext {
   constructorReturns?: Flow[];
   /** Gives the returns compiled before an inferred result type the representation that type settles on. */
   readonly inferredReturns: ((to: Repr) => void)[] = [];
+  isClassCapture = false;
   inlineLambda = false;
   inlineDeclaration: { symbol: FunctionSymbol; visibility: Visibility } | undefined;
   /** The name `return@label` leaves the context by: a function's name, or a lambda's label. */

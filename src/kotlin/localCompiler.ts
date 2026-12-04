@@ -1207,6 +1207,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
    * created the caller's frame.
    */
   protected compileLocalFunction(scope: Scope, context: FunctionContext, decl: FunctionDecl): Exec {
+    this.checkInlineLocalDeclaration(context, decl);
     const { annotations } = decl.modifiers;
     const symbol = new FunctionSymbol(decl.name);
     symbol.optInMarkers = this.optInMarkersOf(scope, annotations);
@@ -1351,6 +1352,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   protected compileLocalClass(scope: Scope, context: FunctionContext, decl: ClassDecl): Exec {
+    this.checkInlineLocalDeclaration(context, decl);
     if (decl.classKind === 'object') this.error(decl.row, '関数の中には、名前のある object を宣言できません。');
     if (decl.classKind === 'enum') this.error(decl.row, '関数の中には、enum class を宣言できません。');
     if (decl.classKind === 'interface') this.error(decl.row, '関数の中には、インターフェースを宣言できません。');
@@ -1358,6 +1360,19 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (misplaced) this.error(decl.row, `ローカルクラスには ${misplaced} 修飾子を付けられません。`);
     if (scope.classes.has(decl.name)) this.error(decl.row, `クラス ${decl.name} が2回宣言されています。`);
     return this.compileClassHere(scope, context, decl, false).store;
+  }
+
+  private checkInlineLocalDeclaration(context: FunctionContext, decl: FunctionDecl | ClassDecl): void {
+    for (
+      let current: FunctionContext | undefined = context;
+      current && !current.isClassCapture;
+      current = current.parent
+    ) {
+      if (current.inlineDeclaration) {
+        const kind = decl.kind === 'function' ? 'ローカル関数' : 'ローカルクラス';
+        this.error(decl.row, `inline 関数の中には、${kind}を宣言できません。`);
+      }
+    }
   }
 
   /** `object : Base(), I { ... }`, which declares an anonymous class and creates its one instance. */
@@ -1391,6 +1406,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     isAnonymous: boolean
   ): { entry: ClassEntry; store: Exec } {
     const captureContext = new FunctionContext(context, false, decl.name, context.info.isLibrary, undefined);
+    captureContext.isClassCapture = true;
     const envVariable = this.newVariable(
       scope,
       context,
