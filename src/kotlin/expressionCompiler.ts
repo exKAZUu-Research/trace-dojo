@@ -1042,7 +1042,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const path = `${outer.path}.${expression.name}`;
     const packageScope = this.packages.get(path);
     // A library package that the prelude lacks qualifies names too, which then report as unavailable.
-    if (packageScope || this.packagePrefixes.has(path) || isKnownLibraryPackage(path))
+    if (packageScope || this.packagePrefixes.has(path) || path === 'kotlinx.coroutines' || isKnownLibraryPackage(path))
       return { kind: 'package', path, scope: packageScope };
     const alias = outer.scope?.typeAliases.get(expression.name);
     const expansion =
@@ -1067,7 +1067,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return qualifier;
     }
     const packageScope = this.packages.get(name);
-    if (packageScope || this.packagePrefixes.has(name) || name === 'java' || name === 'javax')
+    if (packageScope || this.packagePrefixes.has(name) || name === 'java' || name === 'javax' || name === 'kotlinx')
       return { kind: 'package', path: name, scope: packageScope };
     return undefined;
   }

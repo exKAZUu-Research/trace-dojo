@@ -43,8 +43,11 @@ const UNAVAILABLE_FUNCTION_PACKAGES: Readonly<Record<string, string>> = {
 };
 
 /** What an unresolved simple name is when it names a function of a package this environment does not run. */
-export function unavailableFunction(name: string): string | undefined {
+export function unavailableFunction(path: string): string | undefined {
+  const split = path.lastIndexOf('.');
+  const name = path.slice(split + 1);
   const owner = Object.hasOwn(UNAVAILABLE_FUNCTION_PACKAGES, name) ? UNAVAILABLE_FUNCTION_PACKAGES[name] : undefined;
+  if (split !== -1 && path.slice(0, split) !== owner) return undefined;
   return owner && `${describeUnavailableImport(`${owner}.${name}`)}（${name}）`;
 }
 
