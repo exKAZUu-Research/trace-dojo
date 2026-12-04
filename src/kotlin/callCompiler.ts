@@ -446,11 +446,11 @@ export abstract class CallCompiler extends CompilerCore {
     expected: KType | undefined
   ): boolean {
     if (levels.length === 0) return false;
-    const receiverOf = this.levelReceivers(levels);
+    const candidates = levels.map((level) => level.candidates);
+    const receiverOf = this.callReceivers(candidates, this.levelReceivers(levels));
     const call = { ...syntax, checkingApplicability: true };
     let hasCandidate = false;
     this.probeApplicability(context, (probe) => {
-      const candidates = levels.map((level) => level.candidates);
       hasCandidate = this.selectCall(scope, probe, candidates, call, receiverOf, expected).chosen !== undefined;
     });
     return hasCandidate;
@@ -493,12 +493,7 @@ export abstract class CallCompiler extends CompilerCore {
     name: string,
     fallbackError?: CompileError
   ): ResolvedCall {
-    const receivers = new Map<Candidate, Compiled | undefined>();
-    for (const candidate of levels.flat()) {
-      const actual = typeof receiver === 'function' ? receiver(candidate) : receiver;
-      receivers.set(candidate, actual && candidate.symbol.extensionReceiver ? this.openArgument(actual) : actual);
-    }
-    const receiverOf = (candidate: Candidate): Compiled | undefined => receivers.get(candidate);
+    const receiverOf = this.callReceivers(levels, receiver);
     const call: CallSyntax = {
       args,
       hasTrailingLambda,
@@ -546,6 +541,18 @@ export abstract class CallCompiler extends CompilerCore {
       row,
       receiverOf(candidate)
     );
+  }
+
+  private callReceivers(
+    levels: Candidate[][],
+    receiver: Compiled | ((candidate: Candidate) => Compiled | undefined) | undefined
+  ): (candidate: Candidate) => Compiled | undefined {
+    const receivers = new Map<Candidate, Compiled | undefined>();
+    for (const candidate of levels.flat()) {
+      const actual = typeof receiver === 'function' ? receiver(candidate) : receiver;
+      receivers.set(candidate, actual && candidate.symbol.extensionReceiver ? this.openArgument(actual) : actual);
+    }
+    return (candidate) => receivers.get(candidate);
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Property and function signatures share the receiver restriction.
