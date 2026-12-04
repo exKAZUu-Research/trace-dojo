@@ -23,7 +23,7 @@ import {
   Scope,
 } from './compilerBase';
 import { type FunctionEntry } from './declarationCompiler';
-import { instanceOf, returnRepr } from './dispatch';
+import { erasedArgumentAdapter, instanceOf, returnRepr } from './dispatch';
 import { forEachWithPendingWrites } from './flowWrites';
 import { LocalCompiler } from './localCompiler';
 import {
@@ -207,10 +207,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const outerFlow = this.flow;
     this.flow = outerFlow.copy();
     if (!invokesExactlyOnce) this.forgetAssignedIn(scope, lambda.statements);
-    const paramReprs = params.map((param) => {
+    const unboxers = params.map((param) => {
       const variable = this.newParameter(lambdaScope, lambdaContext, param.name, param.type, param.row);
       this.flow.assigned.add(variable);
-      return reprOf(this.core, variable.type);
+      return erasedArgumentAdapter(variable.type, reprOf(this.core, variable.type), true);
     });
     const expectedReturn = resolved(expected.returnType);
     const returnsUnit = isNonNullClass(expectedReturn, this.core.unit);
@@ -233,8 +233,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const build = this.captureBuilder(context, lambdaContext);
     const { info } = lambdaContext;
     const hasReceiver = receiverType !== undefined;
-    const unboxers = paramReprs.map((repr) => this.reprConverter('ref', repr));
-    const unboxReceiver = receiverType && this.reprConverter('ref', reprOf(this.core, receiverType));
+    const unboxReceiver = receiverType && erasedArgumentAdapter(receiverType, reprOf(this.core, receiverType), true);
     const type: FunctionType = {
       kind: 'function',
       receiver: receiverType,

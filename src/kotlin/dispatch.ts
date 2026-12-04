@@ -143,12 +143,17 @@ function bridgeArgumentCheck(
 ): InvocationBridge['receiver'] | undefined {
   const classes = coreClasses();
   if (!base || from !== 'ref') return;
-  if (to !== 'ref') return (frame, value) => convertErasedResult(classes, () => value, param.type)(frame);
   if (jvmParameterDescriptor(classes, base) === jvmParameterDescriptor(classes, param)) return;
-  const target = param.isVararg ? classType(classes.array, [param.type]) : erasedArgumentType(param.type);
+  const target = param.isVararg ? classType(classes.array, [param.type]) : param.type;
+  return erasedArgumentAdapter(target, to, isNullable(param.type));
+}
+
+export function erasedArgumentAdapter(type: KType, to: Repr, acceptsNull: boolean): InvocationBridge['receiver'] {
+  const classes = coreClasses();
+  if (to !== 'ref') return (frame, value) => convertErasedResult(classes, () => value, type)(frame);
+  const target = erasedArgumentType(type);
   return (frame: Frame, value: Value) => {
-    if (value === undefined ? !isNullable(param.type) : !acceptsJvmArgument(value, target))
-      throwCastFailure(frame, value, target);
+    if (value === undefined ? !acceptsNull : !acceptsJvmArgument(value, target)) throwCastFailure(frame, value, target);
     return value;
   };
 }
