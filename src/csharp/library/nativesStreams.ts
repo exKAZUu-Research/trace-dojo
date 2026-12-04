@@ -146,8 +146,10 @@ class FileStreamState implements StreamState {
       rest = rest.slice(room);
       this.flush(call, false);
     }
-    // A character that the written buffer began is held still, before the rest.
-    this.bufferAtPosition(call).push(...rest);
+    // A character that the written buffer began is held still, before the rest. The bytes go one at a time, as a
+    // spread of a large array exceeds the host's limit on arguments.
+    const target = this.bufferAtPosition(call);
+    for (const byte of rest) target.push(byte);
     this.position += rest.length;
     if (rest.length >= BUFFER_SIZE) this.flush(call, false);
   }
