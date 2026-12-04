@@ -54,6 +54,18 @@ function completedTask(call: NativeCall, result: Value, resultType?: Type): CsOb
   return object;
 }
 
+/** `Task.CompletedTask`, the one completed task of a run, which every read gives. */
+function sharedCompletedTask(call: NativeCall): CsObject {
+  let task = completedTasks.get(call.frame.runtime);
+  if (!task) {
+    task = completedTask(call, undefined);
+    completedTasks.set(call.frame.runtime, task);
+  }
+  return task;
+}
+
+const completedTasks = new WeakMap<object, CsObject>();
+
 /** A blocking wait, as `Wait()` and `Result` make: the other work runs until the task is done. */
 function waitFor(call: NativeCall, state: TaskState): void {
   block(call, () => state.isDone);
@@ -299,7 +311,7 @@ function taskStatus(state: TaskState): number {
 }
 
 defineNatives({
-  [`${TASK}.get_CompletedTask`]: (call) => completedTask(call, undefined),
+  [`${TASK}.get_CompletedTask`]: (call) => sharedCompletedTask(call),
   [`${TASK}.get_Status`]: (_call, receiver) => taskStatus(stateOf(receiver)),
   [`${TASK}.get_IsCompleted`]: (_call, receiver) => stateOf(receiver).isDone,
   [`${TASK}.get_IsCompletedSuccessfully`]: (_call, receiver) => stateOf(receiver).status === 'completed',
@@ -702,7 +714,7 @@ for (const prefix of ['System.Threading.Tasks.ValueTask', 'System.Threading.Task
 
 defineNatives({
   'System.Threading.Tasks.ValueTask.get_CompletedTask': (call) =>
-    new CsStruct(libraryType(call, 'System.Threading.Tasks.ValueTask'), [completedTask(call, undefined)]),
+    new CsStruct(libraryType(call, 'System.Threading.Tasks.ValueTask'), [sharedCompletedTask(call)]),
   'System.Threading.Tasks.ValueTask.FromResult': (call, _receiver, [result]) =>
     new CsStruct(libraryType(call, 'System.Threading.Tasks.ValueTask', [typeArgument(call)]), [
       completedTask(call, result as Value, typeArgument(call)),
