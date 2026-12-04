@@ -1,6 +1,6 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
 import { AnnotationCompiler } from './annotationCompiler';
-import { annotationSite } from './annotationSites';
+import { annotationSite, functionAnnotationSite } from './annotationSites';
 import { arrayComponentOf } from './arrayTypes';
 import type { ClassDecl, Expression, FunctionDecl, LambdaExpression, ReferenceCall, Statement } from './ast';
 import { restartingOnTailCalls } from './bodyCompiler';
@@ -1264,12 +1264,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return storeLocalEnv(envVariable.slot, build);
   }
 
-  private validateLocalFunctionDeclaration(scope: Scope, { modifiers, receiver, row }: FunctionDecl): void {
+  private validateLocalFunctionDeclaration(scope: Scope, decl: FunctionDecl): void {
+    const { modifiers, row } = decl;
     const { annotations, keywords } = modifiers;
     if (keywords.has('expect') || keywords.has('actual'))
       this.error(row, 'expect・actual 修飾子はローカル関数には書けません。');
     this.checkJvmStaticPlacement(scope, annotations, undefined);
-    this.validateAnnotations(scope, modifiers, annotationSite(['FUNCTION'], receiver ? ['receiver'] : []));
+    this.validateAnnotations(scope, modifiers, functionAnnotationSite(decl));
     this.publishedApi(scope, modifiers, 'local');
     this.rejectLocalModifiers(keywords, row, 'ローカル関数');
     if (keywords.has('inline')) this.error(row, 'ローカル関数には inline 修飾子を付けられません。');

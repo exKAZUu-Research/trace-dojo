@@ -4,7 +4,9 @@ import {
   accessorAnnotationSite,
   type AnnotationSite,
   annotationSite,
+  functionAnnotationSite,
   parameterAnnotationSite,
+  synchronizedRestriction,
 } from './annotationSites';
 import { visibilityOfKeywords, writtenVisibility } from './ast';
 import type {
@@ -455,7 +457,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.validateAnnotations(
           scope,
           declaration.modifiers,
-          annotationSite(['FUNCTION'], declaration.receiver ? ['receiver'] : [])
+          functionAnnotationSite(declaration, symbol.owner?.isInterface)
         );
         this.validateExpectedTypeParameters(scope, declaration.typeParameters);
         this.validateExpectedParameters(scope, declaration.params);
@@ -485,18 +487,21 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.validateAnnotations(
           scope,
           declaration.modifiers,
-          annotationSite(
-            ['PROPERTY'],
-            [
-              'property',
-              'get',
-              ...(declaration.isVar ? ['set', 'setparam'] : []),
-              ...(declaration.receiver ? ['receiver'] : []),
-            ]
-          ),
+          {
+            ...annotationSite(
+              ['PROPERTY'],
+              [
+                'property',
+                'get',
+                ...(declaration.isVar ? ['set', 'setparam'] : []),
+                ...(declaration.receiver ? ['receiver'] : []),
+              ]
+            ),
+            synchronizedRestriction: synchronizedRestriction(declaration.modifiers, symbol.owner?.isInterface),
+          },
           annotationKeys
         );
-        this.validateAccessorAnnotations(scope, declaration, annotationKeys);
+        this.validateAccessorAnnotations(scope, declaration, annotationKeys, symbol.owner?.isInterface);
         this.validateExpectedTypeParameters(scope, declaration.typeParameters);
         this.bindCommonMember(
           symbol,
@@ -1634,11 +1639,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     cls: ClassEntry | undefined,
     file: FileContext
   ): FunctionEntry {
-    this.validateAnnotations(
-      ownerScope,
-      decl.modifiers,
-      annotationSite(['FUNCTION'], decl.receiver ? ['receiver'] : [])
-    );
+    this.validateAnnotations(ownerScope, decl.modifiers, functionAnnotationSite(decl, cls?.symbol.isInterface));
     const symbol = new FunctionSymbol(decl.name);
     symbol.owner = cls?.symbol;
     symbol.row = decl.row;
@@ -1911,7 +1912,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     file: FileContext
   ): PropertyEntry {
     const annotationKeys = new Set<string>();
-    this.validateAccessorAnnotations(ownerScope, decl, annotationKeys);
+    this.validateAccessorAnnotations(ownerScope, decl, annotationKeys, cls?.symbol.isInterface);
     const symbol = new PropertySymbol(decl.name);
     symbol.owner = cls?.symbol;
     symbol.row = decl.row;
@@ -1982,10 +1983,17 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(getter.row, 'get の公開範囲は、プロパティと同じにしてください。');
   }
 
-  private validateAccessorAnnotations(scope: Scope, decl: PropertyDecl, seen: Set<string>): void {
-    if (decl.getter) this.validateAnnotations(scope, decl.getter.modifiers, accessorAnnotationSite('get'), seen);
+  private validateAccessorAnnotations(
+    scope: Scope,
+    decl: PropertyDecl,
+    seen: Set<string>,
+    interfaceMember = false
+  ): void {
+    const restriction = synchronizedRestriction(decl.modifiers, interfaceMember);
+    if (decl.getter)
+      this.validateAnnotations(scope, decl.getter.modifiers, accessorAnnotationSite('get', restriction), seen);
     if (!decl.setter) return;
-    this.validateAnnotations(scope, decl.setter.modifiers, accessorAnnotationSite('set'), seen);
+    this.validateAnnotations(scope, decl.setter.modifiers, accessorAnnotationSite('set', restriction), seen);
     this.checkAnnotationAfterHeaders(
       scope,
       decl.setter.parameterAnnotations,

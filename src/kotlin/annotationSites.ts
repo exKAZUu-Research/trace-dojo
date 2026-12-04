@@ -1,4 +1,4 @@
-import type { ClassParameterDecl, PropertyDecl } from './ast';
+import type { ClassParameterDecl, FunctionDecl, Modifiers, PropertyDecl } from './ast';
 
 /** Where an annotation is written, as the targets of `@Target` and the use-site targets such as `@get:` name it. */
 export interface AnnotationSite {
@@ -9,10 +9,28 @@ export interface AnnotationSite {
   unavailableUseSites?: ReadonlySet<string>;
   defaultUseSite?: string;
   mutableProperty?: boolean;
+  synchronizedRestriction?: string;
 }
 
-export function accessorAnnotationSite(kind: 'get' | 'set'): AnnotationSite {
-  return annotationSite([kind === 'get' ? 'PROPERTY_GETTER' : 'PROPERTY_SETTER'], [], kind);
+export function functionAnnotationSite(decl: FunctionDecl, interfaceMember = false): AnnotationSite {
+  return {
+    ...annotationSite(['FUNCTION'], decl.receiver ? ['receiver'] : []),
+    synchronizedRestriction: synchronizedRestriction(decl.modifiers, interfaceMember),
+  };
+}
+
+export function synchronizedRestriction(modifiers: Modifiers, interfaceMember = false): string | undefined {
+  if (modifiers.keywords.has('suspend')) return 'suspend 関数';
+  if (interfaceMember) return 'インターフェースのメンバー';
+  if (modifiers.keywords.has('abstract')) return 'abstract メンバー';
+  return undefined;
+}
+
+export function accessorAnnotationSite(kind: 'get' | 'set', restriction: string | undefined): AnnotationSite {
+  return {
+    ...annotationSite([kind === 'get' ? 'PROPERTY_GETTER' : 'PROPERTY_SETTER'], [], kind),
+    synchronizedRestriction: restriction,
+  };
 }
 
 export function propertyAnnotationSite(decl: PropertyDecl, hasBackingField: boolean): AnnotationSite {

@@ -160,6 +160,8 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   private checkKotlinAnnotationSupport(cls: ClassSymbol, annotation: Annotation, site: AnnotationSite): void {
     if (this.file.isLibrary) return;
     if (!cls.isLibrary) return;
+    if (cls.qualifiedName === 'kotlin.jvm.Synchronized' && site.synchronizedRestriction)
+      this.error(annotation.row, `@Synchronized は ${site.synchronizedRestriction} には付けられません。`);
     if (UNAVAILABLE_BUILTIN_ANNOTATIONS.has(cls.qualifiedName)) this.unavailable(annotation.row, `@${cls.name} `);
     if (
       site.mutableProperty === false &&

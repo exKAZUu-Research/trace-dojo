@@ -1,4 +1,4 @@
-import { propertyAnnotationSite } from './annotationSites';
+import { propertyAnnotationSite, synchronizedRestriction } from './annotationSites';
 // code-gauge-allow-file fileNcss -- the compiler of one area of Kotlin, whose parts call each other closely.
 import type { Expression, ParameterDecl, PropertyDecl, SecondaryConstructorDecl, Statement } from './ast';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
@@ -748,6 +748,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const { decl, scope } = entry;
     if (entry.file.isLibrary || decl.modifiers.annotations.length === 0) return;
     const site = propertyAnnotationSite(decl, hasBackingField);
+    site.synchronizedRestriction = synchronizedRestriction(decl.modifiers, entry.cls?.symbol.isInterface);
     this.validateAnnotations(scope.parent ?? scope, decl.modifiers, site, entry.annotationKeys);
   }
 
