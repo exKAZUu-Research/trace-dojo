@@ -326,7 +326,7 @@ class Translator {
       case '*':
       case '+':
       case '?': {
-        return char + this.quantifierSuffix();
+        return this.quantified(char + this.quantifierSuffix(), char === '?');
       }
       case '{': {
         return this.braceQuantifier();
@@ -346,6 +346,22 @@ class Translator {
         return this.literal(point);
       }
     }
+  }
+
+  private quantified(suffix: string, optional: boolean): string {
+    let index = this.parts.length - 1;
+    while (this.parts[index] === ')') index--;
+    if (this.parts[index] !== LINEBREAK) return suffix;
+    const wrappers = this.parts.length - 1 - index;
+    // Pattern can backtrack inside an optional group, but a counted line-break atom consumes CRLF together.
+    if (optional && wrappers > 0) return suffix;
+    for (let offset = 1; offset <= wrappers; offset++) {
+      if (!/^\((?:\?(?:[i-]*:|<[A-Za-z][A-Za-z0-9]*>))?$/.test(this.parts[index - offset] ?? '')) return suffix;
+    }
+    const repeated = String.raw`(?:\r\n|\r(?!\n)|[\n\x0B\f\x85\u2028\u2029])`;
+    this.parts[index] = repeated;
+    this.translatedLength += repeated.length - LINEBREAK.length;
+    return suffix;
   }
 
   private checkQuantifier(char: string): void {
@@ -477,7 +493,7 @@ class Translator {
     if (maximum !== undefined && maximum < minimum) this.fail('Illegal repetition range');
     this.index++;
     const bounds = hasRange ? `${minimum},${maximum ?? ''}` : String(minimum);
-    return `{${bounds}}${this.quantifierSuffix()}`;
+    return this.quantified(`{${bounds}}${this.quantifierSuffix()}`, minimum === 0 && maximum === 1);
   }
 
   private repetitionCount(): number | undefined {
