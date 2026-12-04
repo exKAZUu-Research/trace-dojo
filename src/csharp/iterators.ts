@@ -7,6 +7,7 @@ import {
   BREAK,
   type Completion,
   GotoCompletion,
+  type Handler,
   headerStep,
   labelIndexIn,
   loopOutcome,
@@ -362,22 +363,15 @@ export abstract class IteratorExecutor extends StatementExecutor {
   private *trySteps(statement: Extract<BoundStatement, { kind: 'try' }>, frame: Frame): Steps<Completion> {
     let completion: Completion;
     let isExiting = false;
+    const catchesAll = statement.finally?.suspends;
     try {
-      let thrown: CsThrow | undefined;
-      try {
-        completion = yield* this.guardedSteps(statement, frame, this.executeBlockSteps(statement.body, frame));
-      } catch (error) {
-        thrown = this.asThrow(error);
-        if (!thrown) throw error;
-      }
-      if (thrown) {
-        const handled = yield* this.handleSteps(statement, thrown, frame);
-        if (handled === 'unhandled') throw thrown;
-        completion = handled;
-      }
+      completion = yield* this.caughtSteps(statement, frame, catchesAll);
     } catch (error) {
       // `Environment.Exit` ends the process without running finally blocks.
       isExiting = error instanceof ProgramExit;
+      // The catch-all of a finally that awaits throws the exception again once the finally has run, as a throw of its
+      // own, whose catch clause the handlers outside choose then.
+      if (catchesAll && error instanceof CsThrow) throw new CsThrow(error.exception);
       throw error;
     } finally {
       if (statement.finally && !isExiting) {
@@ -388,17 +382,40 @@ export abstract class IteratorExecutor extends StatementExecutor {
     return completion;
   }
 
+  /** A try's body, and the catch clause an exception from it goes to, within the catch-all of a finally that awaits. */
+  private *caughtSteps(
+    statement: Extract<BoundStatement, { kind: 'try' }>,
+    frame: Frame,
+    catchesAll: true | undefined
+  ): Steps<Completion> {
+    let thrown: CsThrow | undefined;
+    try {
+      const handler =
+        statement.catches.length > 0 || catchesAll
+          ? { statement, frame, catches: statement.catches, catchesAll }
+          : undefined;
+      return yield* this.guardedSteps(handler, this.executeBlockSteps(statement.body, frame));
+    } catch (error) {
+      thrown = this.asThrow(error);
+      if (!thrown) throw error;
+    }
+    const handling = this.handleSteps(statement, thrown, frame);
+    const handled = yield* catchesAll
+      ? this.guardedSteps({ statement, frame, catches: [], catchesAll }, handling)
+      : handling;
+    if (handled === 'unhandled') throw thrown;
+    return handled;
+  }
+
   /**
    * Runs a try body, with the try among the running handlers while the body runs but not while it is suspended, and
    * finds the catch clause of an exception that leaves it before the finally blocks it leaves run.
    */
-  private *guardedSteps<T>(statement: Extract<BoundStatement, { kind: 'try' }>, frame: Frame, run: Steps<T>): Steps<T> {
-    const handler = statement.catches.length > 0 ? { statement, frame } : undefined;
-    for (;;) {
+  private guardedSteps<T>(handler: Handler | undefined, run: Steps<T>): Steps<T> {
+    return this.aroundSteps(run, (step) => {
       if (handler) this.handlers.push(handler);
-      let result: IteratorResult<Suspension, T>;
       try {
-        result = run.next();
+        return step();
       } catch (error) {
         const thrown = this.asThrow(error);
         if (!thrown) throw error;
@@ -408,8 +425,35 @@ export abstract class IteratorExecutor extends StatementExecutor {
       } finally {
         if (handler) this.handlers.pop();
       }
-      if (result.done) return result.value;
-      yield result.value;
+    });
+  }
+
+  /**
+   * Runs steps one at a time inside `around`, passing their suspensions on. Leaving them at a suspension, as disposing
+   * an iterator does, returns from the steps too, so the finally blocks and disposals inside them run.
+   */
+  private *aroundSteps<T>(
+    run: Steps<T>,
+    around: (step: () => IteratorResult<Suspension, T>) => IteratorResult<Suspension, T>
+  ): Steps<T> {
+    let isDone = false;
+    try {
+      for (;;) {
+        const result = around(() => run.next());
+        if (result.done) {
+          isDone = true;
+          return result.value;
+        }
+        yield result.value;
+      }
+    } finally {
+      if (!isDone) {
+        let result = around(() => run.return(undefined as T));
+        while (!result.done) {
+          yield result.value;
+          result = around(() => run.next());
+        }
+      }
     }
   }
 
@@ -437,18 +481,15 @@ export abstract class IteratorExecutor extends StatementExecutor {
    * Runs a catch clause's body, with its exception the one `throw;` rethrows while the body runs, which other code
    * running while it is suspended does not see.
    */
-  private *withExceptionSteps<T>(thrown: CsThrow, run: Steps<T>): Steps<T> {
-    for (;;) {
+  private withExceptionSteps<T>(thrown: CsThrow, run: Steps<T>): Steps<T> {
+    return this.aroundSteps(run, (step) => {
       this.currentExceptions.push(thrown);
-      let result: IteratorResult<Suspension, T>;
       try {
-        result = run.next();
+        return step();
       } finally {
         this.currentExceptions.pop();
       }
-      if (result.done) return result.value;
-      yield result.value;
-    }
+    });
   }
 
   private *usingSteps(statement: Extract<BoundStatement, { kind: 'using' }>, frame: Frame): Steps<Completion> {

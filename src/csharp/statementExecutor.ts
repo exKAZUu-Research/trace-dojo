@@ -492,7 +492,7 @@ export abstract class StatementExecutor extends PatternMatcher {
     let isExiting = false;
     try {
       const hasCatches = statement.catches.length > 0;
-      if (hasCatches) this.handlers.push({ statement, frame });
+      if (hasCatches) this.handlers.push({ statement, frame, catches: statement.catches });
       let thrown: CsThrow | undefined;
       try {
         completion = this.executeBlock(statement.body, frame);
@@ -546,12 +546,13 @@ export abstract class StatementExecutor extends PatternMatcher {
 
   /** The first catch clause from the innermost try out that accepts an exception, its filter evaluated in its frame. */
   private findCatcher(thrown: CsThrow): Catcher | undefined {
-    for (const { statement, frame } of this.handlers.slice(this.filterFloor).toReversed()) {
-      for (const clause of statement.catches) {
+    for (const { statement, frame, catches, catchesAll } of this.handlers.slice(this.filterFloor).toReversed()) {
+      for (const clause of catches) {
         if (!this.isInstanceOf(thrown.exception, clause.type)) continue;
         const filterSlots = this.acceptingFilterSlots(clause, thrown, frame);
         if (filterSlots) return { statement, clause, filterSlots };
       }
+      if (catchesAll) return undefined;
     }
     return undefined;
   }
@@ -685,4 +686,11 @@ function isStructType(type: Type): boolean {
 export interface Handler {
   statement: Extract<BoundStatement, { kind: 'try' }>;
   frame: Frame;
+  /** The catch clauses that take an exception thrown while the handler runs: the try's own, or none for its catch bodies. */
+  catches: readonly BoundCatch[];
+  /**
+   * Whether the try takes every exception, after its own clauses, as Roslyn lowers a finally that awaits into a
+   * catch-all that rethrows once the finally has run, so that the handlers outside it see the exception only then.
+   */
+  catchesAll?: true;
 }
