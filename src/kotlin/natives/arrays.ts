@@ -394,11 +394,11 @@ function defineArrayFunctions(): void {
     defineArrayReading(receiver, kind, zero);
     defineArrayChanging(receiver, kind);
   }
-  defineNative('kotlin.collections.arrayOf(vararg T)', fromVararg('Array'));
-  defineNative('kotlin.collections.emptyArray()', (frame, _receiver, [reified]) =>
+  defineNative('kotlin.arrayOf(vararg T)', fromVararg('Array'));
+  defineNative('kotlin.emptyArray()', (frame, _receiver, [reified]) =>
     newObjectArray(frame, [], reifiedArrayComponent(reified))
   );
-  defineNative('kotlin.collections.arrayOfNulls(Int)', (frame, _receiver, [size, reified]) => {
+  defineNative('kotlin.arrayOfNulls(Int)', (frame, _receiver, [size, reified]) => {
     checkSize(frame, size as number);
     const array = new KObject(libraryClass('kotlin.Array'), 0);
     array.items = Array.from({ length: size as number }, (): Value => NULL);
@@ -406,7 +406,7 @@ function defineArrayFunctions(): void {
     return array;
   });
   for (const [name, kind] of PRIMITIVE_ARRAYS) {
-    defineNative(`kotlin.collections.${arrayFactoryName(name)}(vararg ${kind})`, fromVararg(name));
+    defineNative(`kotlin.${arrayFactoryName(name)}(vararg ${kind})`, fromVararg(name));
   }
 }
 

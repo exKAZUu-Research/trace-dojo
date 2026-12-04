@@ -466,7 +466,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       !functions.every(
         (symbol) =>
           symbol.isLibrary &&
-          symbol.packageName === 'kotlin.collections' &&
+          symbol.packageName === 'kotlin' &&
           (symbol.name === 'arrayOf' || symbol.name === 'emptyArray')
       )
     )
@@ -482,8 +482,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     compiled: Compiled
   ): boolean {
     const factory = compiled.calledFunction;
-    if (!factory?.isLibrary || factory.packageName !== 'kotlin.collections' || !isArrayFactoryName(factory.name))
-      return false;
+    if (!factory?.isLibrary || factory.packageName !== 'kotlin' || !isArrayFactoryName(factory.name)) return false;
     const array = resolved(compiled.type);
     const element = this.arrayElementType(array);
     if (!element) return false;

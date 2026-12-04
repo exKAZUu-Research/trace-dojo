@@ -1,5 +1,5 @@
 import { ANNOTATION_SOURCES } from './annotations';
-import { arraysSource } from './arrays';
+import { ARRAY_FACTORIES_SOURCE, arraysSource } from './arrays';
 import { COLLECTION_CLASSES_SOURCE } from './collectionClasses';
 import { COLLECTION_FUNCTIONS_SOURCE } from './collectionFunctions';
 import { COLLECTION_TYPES_SOURCE } from './collectionTypes';
@@ -46,6 +46,7 @@ export const PRELUDE_SOURCES = [
   SORTED_COLLECTIONS_SOURCE,
   SORTED_COLLECTION_FUNCTIONS_SOURCE,
   arraysSource(),
+  ARRAY_FACTORIES_SOURCE,
   COMPARISONS_SOURCE,
   RANDOM_SOURCE,
   MATH_SOURCE,

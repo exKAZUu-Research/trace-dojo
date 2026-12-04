@@ -367,6 +367,10 @@ ${KINDS.filter(({ element }) => element !== 'T' && !element.startsWith('U'))
   )
   .join('\n')}
 
+`;
+
+export const ARRAY_FACTORIES_SOURCE = `package kotlin
+
 external fun <reified T> arrayOf(vararg elements: T): Array<T>
 external fun <reified T> arrayOfNulls(size: Int): Array<T?>
 
