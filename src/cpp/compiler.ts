@@ -4454,6 +4454,9 @@ export class Compiler extends CoroutineCompiler {
         : undefined;
     const copy = single?.type.kind === 'class' && single.type.cls.isDerivedFrom(type.cls) ? single : undefined;
     if (copy && (isAggregate || library?.aggregateArray)) return this.copyInitializer(type, copy, row, false);
+    // A prvalue of the class itself initializes the object without a copy (C++20 [dcl.init.list]p3.2, [dcl.init]p17.6.1).
+    if (copy && !copy.isLvalue && copy.type.kind === 'class' && copy.type.cls === type.cls)
+      return this.copyInitializer(type, copy, row, false);
     // `std::string s{name}` takes an object of the program's class through its conversion function.
     if (library && single?.type.kind === 'class' && !copy && convertsToClass(single.type.cls, type.cls))
       return this.copyInitializer(type, this.constructObject(type.cls, [single], row, true), row, false);
