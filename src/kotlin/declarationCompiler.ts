@@ -403,6 +403,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.file = context;
       matchExpectedDeclarations(expected, this.packageScope(context.packageName), matched, {
         isActual: (declaration) => this.actualDeclarations.has(declaration),
+        commonClassType: (type, classifier) => this.withCommonContract(type, classifier),
         resolveType: (scope, type) => this.resolveType(scope, type),
         varargType: (element) => this.varargType(element),
         expandAlias: (alias, row) => this.typeAliasExpansion(alias, row),

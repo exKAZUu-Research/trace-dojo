@@ -40,6 +40,7 @@ export interface ExpectedDeclarationBindings {
 
 interface ContractResolver {
   isActual: (declaration: ActualDeclaration) => boolean;
+  commonClassType: (type: ClassType, classifier: ClassSymbol | TypeAliasSymbol) => ClassType;
   resolveType: (scope: Scope, type: TypeRef) => KType;
   varargType: (element: KType) => KType;
   expandAlias: (alias: TypeAliasSymbol, row: number) => KType;
@@ -144,6 +145,18 @@ function matchClass(
   if (!implicitlyActual) markMatched(declaration, actual, matched);
   resolver.bind?.classifier(declaration, actual, type, scope);
   matchClassContract(declaration, type, scope, matched, resolver, !expansion && !implicitlyActual);
+  if (!resolver.beforeLinking && type.cls.isInterface)
+    checkInterfaceMemberModalities(resolver.commonClassType(type, actual), resolver, declaration.row);
+}
+
+function checkInterfaceMemberModalities(type: ClassType, resolver: ContractResolver, row: number): void {
+  for (const implementation of new Set(type.cls.vtable.values())) {
+    const contracts = resolver.members(type, implementation.name, implementation.kind);
+    for (const { symbol } of contracts) {
+      if (type.cls.dispatch(symbol) === implementation && symbol.isAbstract !== implementation.isAbstract)
+        noActual({ row, name: symbol.name });
+    }
+  }
 }
 
 function forwardsAliasParameters(type: ClassType, parameters: TypeParameterSymbol[]): boolean {
