@@ -419,8 +419,9 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   protected declarationType(node: Syntax): Type {
     const typeNode = fieldOf(node, 'type');
     const declarators = fieldsOf(node, 'declarator');
-    if (!typeNode || declarators.length !== 1 || !this.namedClassTemplate(typeNode))
-      return this.specifiedType(node, true);
+    if (!typeNode || !this.namedClassTemplate(typeNode)) return this.specifiedType(node, true);
+    if (declarators.length > 1)
+      return this.unsupported(node.row, 'テンプレート引数を書かないクラステンプレートでの、複数の変数の宣言');
     const [written] = declarators;
     // The grammar reads `S x(raw);` as a function's declaration, which names no type of a parameter.
     const declarator =
