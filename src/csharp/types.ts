@@ -723,21 +723,22 @@ export function pointeeOf(type: Type): Type | undefined {
 /**
  * A type as Roslyn's diagnostics show it. With `qualified`, as its conversion errors do, a type outside the global
  * namespace carries its namespace, such as `System.Collections.Generic.List<int>`; `annotated` adds the `?` of a
- * nullable reference type, which Roslyn shows for the types that declarations write.
+ * nullable reference type, which Roslyn shows for the types that declarations write. Without `tupleSyntax`, a tuple
+ * shows as its ValueTuple type, as the runtime binder's messages name it.
  */
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
-export function displayType(type: Type, qualified = false, annotated = false): string {
+export function displayType(type: Type, qualified = false, annotated = false, tupleSyntax = true): string {
   const mark = annotated && 'isAnnotated' in type && type.isAnnotated ? '?' : '';
   switch (type.kind) {
     case 'named': {
       if (isDynamicType(type)) return 'dynamic';
       if (isPointerType(type))
-        return `${isVoidPointer(type) ? 'void' : displayType(pointeeOf(type) as Type, qualified, annotated)}*`;
+        return `${isVoidPointer(type) ? 'void' : displayType(pointeeOf(type) as Type, qualified, annotated, tupleSyntax)}*`;
       const keyword = type.symbol.special ? KEYWORD_NAMES[type.symbol.special] : undefined;
       if (keyword) return `${keyword}${mark}`;
-      if (type.symbol.special === 'nullable') return `${displayType(type.args[0], qualified, annotated)}?`;
-      if (type.symbol.special === 'valueTuple' && type.args.length > 1) {
+      if (type.symbol.special === 'nullable') return `${displayType(type.args[0], qualified, annotated, tupleSyntax)}?`;
+      if (tupleSyntax && type.symbol.special === 'valueTuple' && type.args.length > 1) {
         return `(${type.args
           .map((arg, index) => {
             const name = type.tupleNames?.[index];
@@ -746,7 +747,7 @@ export function displayType(type: Type, qualified = false, annotated = false): s
           })
           .join(', ')})`;
       }
-      return `${displayTypeSymbol(type.symbol, type.args, qualified, annotated)}${mark}`;
+      return `${displayTypeSymbol(type.symbol, type.args, qualified, annotated, tupleSyntax)}${mark}`;
     }
     case 'array': {
       let element: Type = type.element;
@@ -755,7 +756,7 @@ export function displayType(type: Type, qualified = false, annotated = false): s
         ranks += `[${','.repeat(element.rank - 1)}]`;
         element = element.element;
       }
-      return `${displayType(element, qualified, annotated)}${ranks}${mark}`;
+      return `${displayType(element, qualified, annotated, tupleSyntax)}${ranks}${mark}`;
     }
     case 'typeParameter': {
       return `${type.symbol.name}${mark}`;
@@ -774,14 +775,15 @@ export function displayType(type: Type, qualified = false, annotated = false): s
 
 /** A type as the runtime binder's messages name it: with its namespace, and without spaces between type arguments. */
 export function runtimeBinderTypeName(type: Type): string {
-  return displayType(type, true).replaceAll(', ', ',');
+  return displayType(type, true, false, false).replaceAll(', ', ',');
 }
 
 export function displayTypeSymbol(
   symbol: TypeSymbol,
   args: Type[] = symbol.allTypeParameters.map((parameter) => parameter.type),
   qualified = false,
-  annotated = false
+  annotated = false,
+  tupleSyntax = true
 ): string {
   const keyword = symbol.special ? KEYWORD_NAMES[symbol.special] : undefined;
   if (keyword) return keyword;
@@ -791,9 +793,10 @@ export function displayTypeSymbol(
   const outerArgs = args.slice(0, args.length - ownCount);
   const namespace = qualified && symbol.namespace ? `${symbol.namespace}.` : '';
   const prefix = symbol.containing
-    ? `${displayTypeSymbol(symbol.containing, outerArgs, qualified, annotated)}.`
+    ? `${displayTypeSymbol(symbol.containing, outerArgs, qualified, annotated, tupleSyntax)}.`
     : namespace;
-  const suffix = ownCount > 0 ? `<${ownArgs.map((arg) => displayType(arg, qualified, annotated)).join(', ')}>` : '';
+  const suffix =
+    ownCount > 0 ? `<${ownArgs.map((arg) => displayType(arg, qualified, annotated, tupleSyntax)).join(', ')}>` : '';
   return `${prefix}${symbol.name}${suffix}`;
 }
 

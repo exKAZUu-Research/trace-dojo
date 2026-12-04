@@ -1631,7 +1631,8 @@ export class Evaluator extends PointerEvaluator {
       if (!isDynamicType(operand.type)) return frame.resolve(operand.type);
       // A null value binds as the null literal does, which converts to any reference type.
       if (values[index] === undefined) return index === expression.receiver ? objectType : NULL_TYPE;
-      return this.runtime.runtimeTypeOf(values[index] as Value) ?? objectType;
+      const type = this.runtime.runtimeTypeOf(values[index] as Value);
+      return type ? withoutTupleNames(type) : objectType;
     });
   }
 
@@ -1780,4 +1781,12 @@ function boxContents(box: CsBox): Reference {
       struct.fields.splice(0, struct.fields.length, ...(changed as CsStruct).fields);
     }
   );
+}
+
+/** A type as .NET's run time has it, without the tuple element names that only the compiler sees. */
+function withoutTupleNames(type: Type): Type {
+  if (type.kind === 'array') return { ...type, element: withoutTupleNames(type.element) };
+  if (type.kind !== 'named') return type;
+  const { tupleNames: _names, ...rest } = type;
+  return { ...rest, args: type.args.map(withoutTupleNames) };
 }
