@@ -2470,6 +2470,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
     // In unsafe code, sizeof gives any unmanaged type's size, as .NET lays it out.
     if (node.isUnsafe && type.kind === 'named' && (isPointerType(type) || isValueType(type)))
       return this.constant(sizeOf(type), this.intType, node.row);
+    // The size of an `unmanaged` type parameter's argument is known only as the code runs, which sizes nothing here.
+    if (node.isUnsafe && type.kind === 'typeParameter' && type.symbol.hasUnmanagedConstraint)
+      this.unsupported(node, '型パラメーターの sizeof');
     if (type.kind !== 'error')
       this.error(
         node,
