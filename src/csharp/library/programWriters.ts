@@ -7,9 +7,10 @@ import { callImplementation, libraryType, newArray } from './support';
 
 /**
  * TextWriter's own `Write` and `WriteLine` on a program's subclass, which pass what they write on to the overloads it
- * may override, as .NET's do: `WriteLine(x)` writes x and then `WriteLine()`, which writes the new line; other values
- * are written as `Write(string)`, which writes its chars as `Write(char[])`, `Write(char[], int, int)`, and at last
- * `Write(char)`, whose own version writes nothing.
+ * may override, as .NET's do: `WriteLine(string)` writes the string and then the new line as `Write(string)`, an object
+ * or a format writes its text as `WriteLine(string)`, and another value writes itself and then `WriteLine()`, which
+ * writes the new line; other values are written as `Write(string)`, which writes its chars as `Write(char[])`,
+ * `Write(char[], int, int)`, and at last `Write(char)`, whose own version writes nothing.
  */
 export function writeThroughOverrides(call: NativeCall, receiver: Value, args: Value[], newline: boolean): void {
   const signature = signatureOf(call.method);
@@ -20,6 +21,10 @@ export function writeThroughOverrides(call: NativeCall, receiver: Value, args: V
 function writeLine(call: NativeCall, receiver: Value, args: Value[], signature: string): void {
   if (signature === '') {
     callWrite(call, receiver, 'char[]', [chars(call, '\n')]);
+    return;
+  }
+  if (signature === 'object' || signature.startsWith('string, ')) {
+    callImplementation(call, textWriterMethod(call, 'WriteLine', 'string'), receiver, [writeText(call, args)]);
     return;
   }
   callWrite(call, receiver, signature, args);
