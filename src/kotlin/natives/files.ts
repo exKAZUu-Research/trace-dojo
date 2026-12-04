@@ -448,6 +448,12 @@ defineNative('java.io.BufferedReader.close()', (_frame, receiver) => {
 defineNative('java.io.BufferedWriter.write(String)', (frame, receiver, [text]) => {
   openWriterOf(frame, receiver).write(frame, text as string);
 });
+defineNative('java.io.BufferedWriter.writeChars(String)', (frame, receiver, [text]) => {
+  openWriterOf(frame, receiver).writeChars(frame, text as string);
+});
+defineNative('java.io.PrintWriter.writeChars(String)', (frame, receiver, [text]) => {
+  printing(receiver, (writer) => writer.writeChars(frame, text as string));
+});
 defineNative('java.io.BufferedWriter.newLine()', (frame, receiver) => {
   openWriterOf(frame, receiver).write(frame, '\n');
 });

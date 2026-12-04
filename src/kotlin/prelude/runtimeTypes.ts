@@ -179,7 +179,8 @@ abstract class Writer : Closeable, kotlin.text.Appendable {
 
 external class BufferedWriter : Writer() {
     external override fun write(text: String)
-    override fun write(chars: CharArray, off: Int, len: Int) { write(chars.concatToString(off, off + len)) }
+    override fun write(chars: CharArray, off: Int, len: Int) = writeChars(chars.concatToString(off, off + len))
+    private external fun writeChars(text: String)
     external fun newLine()
     external override fun flush()
     external override fun close()
@@ -187,7 +188,8 @@ external class BufferedWriter : Writer() {
 
 external class PrintWriter : Writer() {
     override fun write(text: String) = print(text)
-    override fun write(chars: CharArray, off: Int, len: Int) = print(chars.concatToString(off, off + len))
+    override fun write(chars: CharArray, off: Int, len: Int) = writeChars(chars.concatToString(off, off + len))
+    private external fun writeChars(text: String)
     external fun print(value: Any?)
     fun print(value: String?) = print(value as Any?)
     fun print(value: CharArray?) = print(renderChars(value))

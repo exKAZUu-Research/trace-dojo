@@ -40,6 +40,12 @@ export class BufferedFileWriter {
     }
   }
 
+  writeChars(frame: Frame, text: string): void {
+    if (text.length < BUFFER_SIZE) return this.write(frame, text);
+    this.passOnBuffered(frame);
+    this.encode(frame, text);
+  }
+
   flush(frame: Frame): void {
     this.passOnBuffered(frame);
     this.passOnEncoded();
@@ -68,8 +74,12 @@ export class BufferedFileWriter {
   /** OpenJDK's `StreamEncoder`, whose buffer grows, after passing on what it holds, when a write may encode to more. */
   private passOnBuffered(frame: Frame): void {
     if (this.buffered === '') return;
-    let whole = this.pendingHighSurrogate + this.buffered;
+    this.encode(frame, this.buffered);
     this.buffered = '';
+  }
+
+  private encode(frame: Frame, characters: string): void {
+    let whole = this.pendingHighSurrogate + characters;
     this.pendingHighSurrogate = /[\uD800-\uDBFF]$/u.test(whole) ? whole.slice(-1) : '';
     if (this.pendingHighSurrogate !== '') whole = whole.slice(0, -1);
     // A lone surrogate encodes as `?` in UTF-8 on the JVM, as the Java interpreter's file sink writes it.
