@@ -96,16 +96,20 @@ function taskStates(call: NativeCall, tasks: Value): TaskState[] {
   return states;
 }
 
-/** `Task.WhenAll`: done when every task is, faulted with their exceptions if any faulted, else canceled if any was. */
+/**
+ * `Task.WhenAll`: done when every task is, faulted with their exceptions if any faulted, else canceled as the first
+ * task to end canceled was, with its token and exception.
+ */
 function whenAll(call: NativeCall, tasks: Value, resultType: Type | undefined): CsObject {
   const states = taskStates(call, tasks);
   const { state, object } = newTask(call, resultType ? { kind: 'array', element: resultType, rank: 1 } : undefined);
   let remaining = states.length;
   // .NET 10 gathers the exceptions in the order the tasks faulted.
   const faulted: CsThrow[] = [];
+  let canceled: TaskState | undefined;
   const settle = (): void => {
     if (faulted.length > 0) state.fault(faulted);
-    else if (states.some((task) => task.status === 'canceled')) state.cancel(undefined);
+    else if (canceled) state.settleAs(canceled);
     else
       state.complete(
         resultType
@@ -121,6 +125,7 @@ function whenAll(call: NativeCall, tasks: Value, resultType: Type | undefined): 
   for (const task of states)
     task.whenDone(() => {
       faulted.push(...task.exceptions);
+      if (task.status === 'canceled') canceled ??= task;
       remaining--;
       if (remaining === 0) settle();
     });
