@@ -1,3 +1,4 @@
+import { ExecutionLimitError } from '../../interpreter/limits';
 import { type CompiledRegExp, compileRegExp, execRegExp } from '../../interpreter/regexEngine';
 import { patternSyntaxMessage } from '../../java/builtinText';
 import {
@@ -43,6 +44,7 @@ function optionNames(options: Value): string[] {
 }
 
 function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
+  chargeCompilation(frame, pattern);
   const names = optionNames(options);
   if (names.includes('CANON_EQ'))
     throwError(frame, 'java.lang.UnsupportedOperationException', unavailableMessage('RegexOption.CANON_EQ '));
@@ -57,11 +59,14 @@ function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
       .filter(([, optionFlags]) => search.patternFlags.includes(optionFlags[0]))
       .map(([name]) => name);
     if (isLiteral) effectiveOptions.push('LITERAL');
+    const searchProgram = compileTranslated(frame, search);
+    const whole = compileTranslated(frame, translateJavaRegex(source, true));
+    frame.runtime.spend(0);
     return {
       pattern,
       optionNames: effectiveOptions.join(' '),
-      search: compileTranslated(search),
-      whole: compileTranslated(translateJavaRegex(source, true)),
+      search: searchProgram,
+      whole,
     };
   } catch (error) {
     if (error instanceof UnsupportedRegexError)
@@ -81,13 +86,17 @@ function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
   }
 }
 
-function compileTranslated({
-  source,
-  flags,
-  searchCodePoints,
-  asciiBackreferences,
-  lookbehindCodePoints,
-}: TranslatedRegex): CompiledRegExp {
+// The host parser runs synchronously and cannot check the learner's execution budget mid-parse.
+function chargeCompilation(frame: Frame, source: string): void {
+  if (source.length > 32_768) throw new ExecutionLimitError('operations');
+  frame.runtime.spend(source.length + 1);
+}
+
+function compileTranslated(
+  frame: Frame,
+  { source, flags, searchCodePoints, asciiBackreferences, lookbehindCodePoints }: TranslatedRegex
+): CompiledRegExp {
+  chargeCompilation(frame, source);
   return compileRegExp(source, {
     unicode: true,
     unicodeSets: true,

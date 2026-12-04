@@ -130,13 +130,12 @@ class Compiler {
   readonly captureRegisterCount: number;
   loops = 0;
   private readonly testCache = new Map<string, CharTest>();
+  private readonly groupNumbers: Map<AST.CapturingGroup, number>;
   private readonly unicode: boolean;
   private readonly codeUnits: boolean;
 
-  constructor(
-    private readonly groups: readonly AST.CapturingGroup[],
-    flags: RegExpFlags
-  ) {
+  constructor(groups: readonly AST.CapturingGroup[], flags: RegExpFlags) {
+    this.groupNumbers = new Map(groups.map((group, index) => [group, index + 1]));
     this.unicode = flags.unicode;
     this.codeUnits = flags.codeUnits === true;
     this.captureRegisterCount = 2 * (groups.length + 1) + (flags.javaPattern ? groups.length : 0);
@@ -205,10 +204,10 @@ class Compiler {
   }
 
   private capture(element: AST.CapturingGroup, context: Context): void {
-    const group = this.groups.indexOf(element) + 1;
+    const group = this.groupNumbers.get(element) as number;
     const start = 2 * group + (context.backward ? 1 : 0);
     const end = 2 * group + (context.backward ? 0 : 1);
-    const pendingStart = context.javaPattern ? 2 * (this.groups.length + 1) + group - 1 : start;
+    const pendingStart = context.javaPattern ? 2 * (this.groupNumbers.size + 1) + group - 1 : start;
     this.emit({ op: 'save', register: pendingStart });
     this.alternatives(element.alternatives, context);
     this.emit(context.javaPattern ? { op: 'saveCapture', pendingStart, start, end } : { op: 'save', register: end });
@@ -223,7 +222,7 @@ class Compiler {
         : (a: number, b: number): boolean => a === b;
     this.emit({
       op: 'backref',
-      groups: groups.map((group) => this.groups.indexOf(group) + 1),
+      groups: groups.map((group) => this.groupNumbers.get(group) as number),
       backward: context.backward,
       equal,
     });
@@ -247,7 +246,7 @@ class Compiler {
     const count = this.captureRegisterCount + 2 * loop;
     const inner: AST.CapturingGroup[] = [];
     if (!context.javaPattern) collectGroups(element.element, inner);
-    const numbers = inner.map((group) => this.groups.indexOf(group) + 1);
+    const numbers = inner.map((group) => this.groupNumbers.get(group) as number);
     this.emit({ op: 'loopInit', count });
     const decide: Extract<Instruction, { op: 'loop' }> = {
       op: 'loop',
