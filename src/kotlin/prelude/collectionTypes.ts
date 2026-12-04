@@ -124,6 +124,57 @@ interface MutableMap<K, V> : Map<K, V> {
         remove(key)
         return true
     }
+    @JavaDefaultMethod
+    @PositionalArgumentsOnly
+    fun merge(
+        key: K,
+        value: V & Any,
+        remappingFunction: (V & Any, V & Any) -> V?
+    ): V? {
+        val old = get(key)
+        val new = if (old == null) value else checkRemapping { remappingFunction(old, value) }
+        if (new == null) remove(key) else put(key, new)
+        return new
+    }
+
+    @JavaDefaultMethod
+    @PositionalArgumentsOnly
+    fun compute(key: K, remappingFunction: (K, V?) -> V?): V? {
+        val old = get(key)
+        val new = checkRemapping { remappingFunction(key, old) }
+        if (new == null) {
+            if (old != null || containsKey(key)) remove(key)
+            return null
+        }
+        put(key, new)
+        return new
+    }
+
+    @JavaDefaultMethod
+    @PositionalArgumentsOnly
+    fun computeIfAbsent(key: K, mappingFunction: (K) -> V): V {
+        val current = get(key)
+        if (current != null) return current
+        val new = checkRemapping { mappingFunction(key) }
+        if (new != null) put(key, new)
+        return new
+    }
+
+    @JavaDefaultMethod
+    @PositionalArgumentsOnly
+    fun computeIfPresent(key: K, remappingFunction: (K, V & Any) -> V?): V? {
+        val old = get(key) ?: return null
+        val new = checkRemapping { remappingFunction(key, old) }
+        if (new == null) remove(key) else put(key, new)
+        return new
+    }
+
+    @JavaDefaultMethod
+    @PositionalArgumentsOnly
+    fun replaceAll(function: (K, V) -> V) {
+        for (entry in entries) checkRemapping { entry.setValue(function(entry.key, entry.value)) }
+    }
+
     fun putAll(from: Map<out K, V>)
     fun clear()
     override val keys: MutableSet<K>
@@ -133,6 +184,18 @@ interface MutableMap<K, V> : Map<K, V> {
         fun setValue(newValue: V): V
     }
 }
+
+private inline fun <R> MutableMap<*, *>.checkRemapping(remap: () -> R): R {
+    val before = remappingVersion()
+    val result = remap()
+    if (before != remappingVersion()) throw ConcurrentModificationException()
+    return result
+}
+
+private fun MutableMap<*, *>.remappingVersion(): Int? =
+    if (this is java.util.TreeMap<*, *>) modCount else hashMapModCount(this)
+
+internal external fun hashMapModCount(map: Map<*, *>): Int?
 
 interface RandomAccess
 `;

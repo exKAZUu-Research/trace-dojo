@@ -1023,13 +1023,14 @@ function defineMapConstructors(): void {
 
 function defineMaps(): void {
   defineHashMapUpdates();
-  defineNative('kotlin.collections.HashMap.computeValue(K, (K, V?) -> V?)', (frame, map, [key, remap]) =>
-    computeHashValue(frame, map as KObject, key, remap as KObject, 'always')
-  );
-  defineNative('kotlin.collections.HashMap.computeAbsentValue(K, (K) -> V)', (frame, map, [key, remap]) =>
+  for (const name of ['compute', 'computeValue'])
+    defineNative(`kotlin.collections.HashMap.${name}(K, (K, V?) -> V?)`, (frame, map, [key, remap]) =>
+      computeHashValue(frame, map as KObject, key, remap as KObject, 'always')
+    );
+  defineNative('kotlin.collections.HashMap.computeIfAbsent(K, (K) -> V)', (frame, map, [key, remap]) =>
     computeHashValue(frame, map as KObject, key, remap as KObject, 'absent')
   );
-  defineNative('kotlin.collections.HashMap.computePresentValue(K, (K, V) -> V?)', (frame, map, [key, remap]) =>
+  defineNative('kotlin.collections.HashMap.computeIfPresent(K, (K, V) -> V?)', (frame, map, [key, remap]) =>
     computeHashValue(frame, map as KObject, key, remap as KObject, 'present')
   );
   defineNative('kotlin.collections.hashMapModCount(Map<*, *>)', (_frame, _receiver, [map]) => {
