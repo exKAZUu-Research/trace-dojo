@@ -237,6 +237,7 @@ function constrainSubtype(sub: KType, sup: KType): boolean {
 
 function isFunctionSubtype(sub: FunctionType, sup: FunctionType): boolean {
   if ((sub.isSuspend ?? false) !== (sup.isSuspend ?? false)) return false;
+  if (sup.reflectiveInterface && sub.reflectiveInterface !== sup.reflectiveInterface) return false;
   const subParams = sub.receiver ? [sub.receiver, ...sub.params] : sub.params;
   const supParams = sup.receiver ? [sup.receiver, ...sup.params] : sup.params;
   if (subParams.length !== supParams.length) return false;
@@ -408,6 +409,9 @@ function commonFunctionType(types: KType[]): FunctionType | undefined {
   return {
     kind: 'function',
     isSuspend: first.isSuspend,
+    reflectiveInterface: functions.every((type) => type.reflectiveInterface === first.reflectiveInterface)
+      ? first.reflectiveInterface
+      : undefined,
     receiver: keepsReceiver ? params[0] : undefined,
     params: (keepsReceiver ? params.slice(1) : params) as KType[],
     returnType: commonSupertype(functions.map((type) => type.returnType)),
