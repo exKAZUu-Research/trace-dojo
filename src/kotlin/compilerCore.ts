@@ -556,7 +556,7 @@ export abstract class CompilerCore {
       const simple = this.resolveSimpleType(scope, ref, first);
       if (simple) return simple;
     }
-    const local = this.findClassBinding(scope, first.name);
+    const local = this.findClassBinding(scope, first.name, rest.length > 0);
     const names = ref.parts.map((part) => part.name);
     const alias = !local && rest.length > 0 ? this.resolveQualifiedTypeAlias(scope, ref, names) : undefined;
     if (alias) return alias;
@@ -1064,6 +1064,8 @@ export abstract class CompilerCore {
       const [first, ...nested] = target.path;
       const local = this.findClassifier(target.scope, first);
       if (!local) return this.findQualifiedClassifier(target.path, true, false, visited);
+      if (nested.length > 0 && local.symbol instanceof TypeAliasSymbol && !this.commonContractOf(local.symbol))
+        return undefined;
       const root =
         local.symbol instanceof TypeAliasSymbol
           ? this.aliasImportBinding(local.symbol, visited)
