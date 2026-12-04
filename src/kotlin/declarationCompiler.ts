@@ -715,7 +715,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private checkClassHeader(decl: ClassDecl, symbol: ClassSymbol): void {
-    this.rejectDuplicateNames(decl.enumEntries);
     const params = decl.primaryConstructor?.params ?? [];
     this.rejectDuplicateNames(params);
     this.rejectMultipleVarargs(params, decl.primaryConstructor?.row ?? decl.row);

@@ -474,9 +474,13 @@ export class Converter extends ExpressionConverter {
   private convertClassBody(node: Node | undefined): Pick<ClassDecl, 'members' | 'enumEntries'> {
     const members: MemberDecl[] = [];
     const enumEntries: EnumEntryDecl[] = [];
+    const entryNames = new Set<string>();
     for (const child of node ? named(node) : []) {
       if (child.type === 'enum_entry') {
-        enumEntries.push(this.convertEnumEntry(child));
+        const entry = this.convertEnumEntry(child);
+        if (entryNames.has(entry.name)) throw syntaxError(child, `${entry.name} が2回宣言されています。`);
+        entryNames.add(entry.name);
+        enumEntries.push(entry);
         continue;
       }
       members.push(this.convertMember(child));
