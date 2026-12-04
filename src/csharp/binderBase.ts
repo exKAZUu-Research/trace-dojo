@@ -4,7 +4,7 @@ import type { LambdaInfo } from './bound';
 import { Conversions, type WellKnownTypes } from './conversions';
 import { IMPLICIT_USINGS, NamespaceSymbol } from './namespaces';
 // code-gauge-allow-file fileNcss -- The binder base keeps the type resolution that every later binder stage shares together.
-import { speculatively } from './scopes';
+import { pushUndoably, speculatively } from './scopes';
 import {
   arrayType,
   displayType,
@@ -981,7 +981,7 @@ export class BinderBase {
       )
       .every(Boolean);
     if (areKindsAllowed && args.length > 0 && symbol.special !== 'nullable')
-      this.constraintChecks.push({ symbol, args, row: position.row });
+      pushUndoably(this.constraintChecks, { symbol, args, row: position.row });
     return namedType(symbol, args);
   }
 

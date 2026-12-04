@@ -25,7 +25,7 @@ import { TASKS_SOURCE } from './library/tasksSource';
 import { TURTLE_SOURCE } from './library/turtleSource';
 import { NamespaceSymbol } from './namespaces';
 import { parseCSharp } from './parse';
-import { FunctionScope, LocalScope } from './scopes';
+import { FunctionScope, LocalScope, ScopeMap } from './scopes';
 import { isObjectCreation } from './statementBinder';
 // code-gauge-allow-file fileNcss -- The compiler module keeps one stage of the C# interpreter together.
 import { anyStatement } from './statementSearch';
@@ -154,7 +154,8 @@ export class Compiler extends AttributeBinder {
   /** The rows whose `// atomic` annotations a declaration claimed. */
   private readonly claimedAtomicRows = new Set<number>();
   private readonly constantsInProgress = new Set<FieldSymbol>();
-  private readonly constantValues = new Map<FieldSymbol, unknown>();
+  /** A speculative binding's constants go with it, so that the binding that reports evaluates and reports them. */
+  private readonly constantValues = new ScopeMap<FieldSymbol, unknown>();
 
   constructor(
     library: Library,
@@ -262,7 +263,7 @@ export class Compiler extends AttributeBinder {
     }
   }
 
-  /** The context of the attributes of the whole program, `[assembly: ...]`, which see its global names. */
+  /** The bindings of each late-bound (`dynamic`) operation, by the run-time types of its operands. */
   private readonly lateBindings = new WeakMap<LateNode, Map<string, LateBinding>>();
 
   /**
@@ -519,6 +520,7 @@ export class Compiler extends AttributeBinder {
     throw new CompileError([{ row, message }]);
   }
 
+  /** The context of the attributes of the whole program, `[assembly: ...]`, which see its global names. */
   private rootContext(unit: CompilationUnit): TypeContext {
     const context: TypeContext = {
       namespace: [this.userRoot, this.library.root],
