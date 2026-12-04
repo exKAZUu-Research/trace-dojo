@@ -33,6 +33,14 @@ export function exposedSignatureType(symbol: ClassSymbol | MemberSymbol): ClassS
   return undefined;
 }
 
+export function exposedAliasType(
+  expansion: KType,
+  visibility: Visibility,
+  owner: ClassSymbol | undefined
+): ClassSymbol | undefined {
+  return exposedType(expansion, restrictions(visibility, owner));
+}
+
 function exposedType(type: KType, access: Restriction[]): ClassSymbol | undefined {
   const actual = resolved(type);
   if (actual.kind === 'class') {

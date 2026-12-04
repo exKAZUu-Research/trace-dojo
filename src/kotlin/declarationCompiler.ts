@@ -72,6 +72,7 @@ import { nonNullParameterIndexes, rejectNullArguments } from './nullArguments';
 import { operatorParameterError, operatorResultError } from './operatorDeclarations';
 import { toInt32 } from './operators';
 import { type Frame, MISSING } from './runtime';
+import { exposedAliasType } from './signatureVisibility';
 import { StatementCompiler } from './statementCompiler';
 import {
   ClassSymbol,
@@ -614,6 +615,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const expansion = this.withOptIns(this.optInsOf(scope, decl.modifiers.annotations), () =>
           this.resolveTypeAliasExpansion(scope, decl.type, typeParameters)
         );
+        if (!file.isLibrary) {
+          const exposed = exposedAliasType(expansion, symbol.visibility, outer?.symbol);
+          if (exposed)
+            this.error(decl.row, `${symbol.name} の宣言には、公開範囲が狭い型 ${exposed.name} を使えません。`);
+        }
         return { typeParameters, expansion };
       } finally {
         this.file = saved;
