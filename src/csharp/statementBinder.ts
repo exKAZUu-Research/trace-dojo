@@ -1164,7 +1164,9 @@ export abstract class StatementBinder extends PatternBinder {
             declarators: [
               {
                 name: statement.variable.name,
-                initializer: isRef ? { kind: 'refExpression', operand: current, ...position } : current,
+                initializer: isRef
+                  ? { kind: 'refExpression', operand: current, operandText: 'Current', ...position }
+                  : current,
                 ...position,
               },
             ],

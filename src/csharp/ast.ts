@@ -265,7 +265,12 @@ export type Expression =
   /** `__refvalue(r, T)`, the variable a `TypedReference` refers to, which must be of type T. */
   | ({ kind: 'refValue'; operand: Expression; type: TypeNode } & Position)
   /** `ref x`, the variable that a ref local refers to or a method returns by reference. */
-  | ({ kind: 'refExpression'; operand: Expression } & Position)
+  | ({
+      kind: 'refExpression';
+      operand: Expression;
+      /** The operand's source text without its parentheses, which Roslyn's ref-safety errors name it by. */
+      operandText: string;
+    } & Position)
   /** `&x`, the address of a variable, or of a method for a function pointer. */
   | ({ kind: 'addressOf'; operand: Expression; isUnsafe: boolean } & Position)
   /** `*p`, the variable a pointer points to; `p->X` is `(*p).X`. */

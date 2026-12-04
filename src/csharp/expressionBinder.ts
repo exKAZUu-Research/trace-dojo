@@ -2169,17 +2169,23 @@ export abstract class ExpressionBinder extends LambdaBinder {
     if (local.isRefFixed) return this.reportFixedReference(local, node);
     if (target.kind === 'discard') return { kind: 'default', type: ERROR_TYPE, row: node.row };
     this.checkRefType(target.type, local.type, value);
-    this.checkRefLocalTarget(local, target, node, context);
+    this.checkRefLocalTarget(local, target, value.operandText, node, context);
     return { kind: 'refAssign', local, target, type: local.type, row: node.row };
   }
 
   /** Reports `r = ref x` of a variable that dies sooner than the one the reference referred to. */
-  private checkRefLocalTarget(local: LocalSymbol, target: BoundLValue, node: Position, context: BindContext): void {
+  private checkRefLocalTarget(
+    local: LocalSymbol,
+    target: BoundLValue,
+    targetText: string,
+    node: Position,
+    context: BindContext
+  ): void {
     const localScope = local.isRefLocal && local.refContext === 'local' ? 'local' : 'return';
     // A local of a block inside the one the ref local's initializer refers to dies before the ref local does.
     const isInnerLocal = referentDepth(target) > local.refScopeDepth;
     if (!isInnerLocal && (localScope !== 'return' || this.refScopeOf(target, context.fn) === 'return')) return;
-    const name = target.kind === 'local' ? target.local.name : this.describeRefTarget(target);
+    const name = targetText;
     this.refSafetyError(
       node,
       'CS8374',

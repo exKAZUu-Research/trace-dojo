@@ -607,7 +607,12 @@ export class ExpressionConverter {
       }
       case 'ref_expression': {
         const [operand] = namedChildren(node);
-        return { kind: 'refExpression', operand: this.convertExpression(operand), ...position };
+        return {
+          kind: 'refExpression',
+          operand: this.convertExpression(operand),
+          operandText: expressionText(operand),
+          ...position,
+        };
       }
       case 'makeref_expression':
       case 'reftype_expression': {

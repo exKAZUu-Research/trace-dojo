@@ -75,8 +75,26 @@ export function isFixedBufferAccess(expression: BindResult): boolean {
   return expression.kind === 'addressOf' && expression.target.kind === 'field' && !!expression.target.field.fixedBuffer;
 }
 
-/** The block depth of what a reference refers to: a local's, or 0 for a parameter, field, or element. */
+/**
+ * The block depth of what a reference refers to, by the shapes `refContextOf` follows: a local's own, the deeper of a
+ * ref conditional's two, a value-type receiver's for its field, and 0 for a parameter, an element, or a heap field.
+ */
 export function referentDepth(target: BoundLValue): number {
-  if (target.kind !== 'local' || target.local.isParameter) return 0;
-  return target.local.isRefLocal ? target.local.refScopeDepth : target.local.scopeDepth;
+  switch (target.kind) {
+    case 'local': {
+      if (target.local.isParameter) return 0;
+      return target.local.isRefLocal ? target.local.refScopeDepth : target.local.scopeDepth;
+    }
+    case 'refConditional': {
+      return Math.max(referentDepth(target.whenTrue), referentDepth(target.whenFalse));
+    }
+    case 'field': {
+      const { receiver } = target;
+      if (target.field.byRef || !isValueType(receiver.type) || !['local', 'field'].includes(receiver.kind)) return 0;
+      return referentDepth(receiver as BoundLValue);
+    }
+    default: {
+      return 0;
+    }
+  }
 }
