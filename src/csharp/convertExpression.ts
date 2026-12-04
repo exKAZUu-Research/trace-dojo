@@ -594,6 +594,13 @@ export class ExpressionConverter {
         const rank = arrayType ? field(arrayType, 'rank') : undefined;
         const lengthNode = rank ? namedChildren(rank)[0] : undefined;
         const initializer = namedChildren(node).find((child) => child.type === 'initializer_expression');
+        const row = node.startPosition.row;
+        if (rank?.text.includes(','))
+          throw new CompileError([{ row, message: 'CS1575: stackalloc の式は型の後に角かっこ [] が必要です' }]);
+        if (arrayType && !lengthNode && !initializer)
+          throw new CompileError([
+            { row, message: 'CS1586: 配列を作成するには、配列のサイズまたは配列の初期化子を指定する必要があります' },
+          ]);
         return {
           kind: 'stackalloc',
           elementType: arrayType ? this.convertType(requiredField(arrayType, 'type')) : undefined,
