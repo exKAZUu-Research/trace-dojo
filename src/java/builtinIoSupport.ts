@@ -410,8 +410,14 @@ export function openModeOf(frame: Frame, options: readonly string[]): OpenMode {
 }
 
 /** The empty path names nothing for java.io.File and the working directory for java.nio.file.Path. */
-export function javaFileKind(files: VirtualFileSystem, path: string): 'file' | 'directory' | undefined {
-  return path === '' ? undefined : files.kindOf(path);
+export function javaFileKind(files: VirtualFileSystem, path: string): 'file' | 'directory' | 'stream' | undefined {
+  if (!path) return undefined;
+  try {
+    return files.resolveStreamPath(path) ? 'stream' : files.kindOf(path);
+  } catch (error) {
+    if (!(error instanceof FileSystemError)) throw error;
+    return undefined;
+  }
 }
 
 export function javaFileLength(files: VirtualFileSystem, path: string): bigint {
