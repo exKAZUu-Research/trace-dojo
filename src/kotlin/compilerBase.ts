@@ -170,6 +170,7 @@ export class ReceiverSymbol {
 }
 
 export interface LoopContext {
+  conditionWritesOnly?: boolean;
   identity: object;
   /** The label of `label@ for (...)`, which `break@label` and `continue@label` name. */
   label: string | undefined;

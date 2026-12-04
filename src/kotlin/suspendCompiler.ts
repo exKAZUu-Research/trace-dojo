@@ -561,7 +561,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const bodyScope = new Scope(scope, context);
     const tests: { exit?: Flow } = {};
     const compileTest = (testScope: Scope): Gen => {
-      const tested = this.compileSuspendCondition(testScope, context, statement.condition, true);
+      const tested = this.withLoopConditionWrites(context, loop, () =>
+        this.compileSuspendCondition(testScope, context, statement.condition, true)
+      );
       tests.exit = tested.whenFalse;
       this.flow = tested.whenTrue;
       return tested.gen;

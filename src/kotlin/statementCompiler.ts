@@ -1043,6 +1043,15 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
   }
 
+  protected withLoopConditionWrites<T>(context: FunctionContext, loop: LoopContext, compile: () => T): T {
+    context.loops.push({ ...loop, conditionWritesOnly: true });
+    try {
+      return compile();
+    } finally {
+      context.loops.pop();
+    }
+  }
+
   protected checkLoopBackEdge(loop: LoopContext, backEdge: Flow): void {
     if (backEdge.isDead) return;
     for (const [target, row] of loop.valWrites) {
@@ -1090,12 +1099,14 @@ export abstract class StatementCompiler extends OperatorCompiler {
   private compileWhile(scope: Scope, context: FunctionContext, statement: WhileStatement): Exec {
     this.forgetAssignedIn(scope, [...statement.body.statements]);
     this.forgetAssignedIn(scope, statement.condition);
-    const condition = this.compileCondition(scope, context, statement.condition);
+    const loop = this.newLoop(scope, statement.label);
+    const condition = this.withLoopConditionWrites(context, loop, () =>
+      this.compileCondition(scope, context, statement.condition)
+    );
     const normalExit = this.withNarrowing(this.flow, condition.whenFalse);
     normalExit.isDead ||= condition.compiled.constant === true;
     this.applyNarrowing(condition.whenTrue);
     this.flow.isDead ||= condition.compiled.constant === false;
-    const loop = this.newLoop(scope, statement.label);
     const body = this.compileLoopBody(scope, context, loop, statement.body);
     this.checkLoopBackEdge(loop, Flow.merge([this.flow, ...loop.continues]));
     this.flow = Flow.merge([normalExit, ...loop.breaks]);
@@ -1131,7 +1142,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
       context.loops.pop();
     }
     this.flow = Flow.merge([this.flow, ...loop.continues]);
-    const condition = this.compileCondition(bodyScope, context, statement.condition);
+    const condition = this.withLoopConditionWrites(context, loop, () =>
+      this.compileCondition(bodyScope, context, statement.condition)
+    );
     const backEdge = this.withNarrowing(this.flow, condition.whenTrue);
     backEdge.isDead ||= condition.compiled.constant === false;
     this.checkLoopBackEdge(loop, backEdge);

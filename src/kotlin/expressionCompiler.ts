@@ -2772,7 +2772,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   private compileJump(context: FunctionContext, isBreak: boolean, row: number, label: string | undefined): Compiled {
-    const loop = label === undefined ? context.loops.at(-1) : context.loops.findLast((each) => each.label === label);
+    const loop = context.loops.findLast(
+      (each) => !each.conditionWritesOnly && (label === undefined || each.label === label)
+    );
     if (!loop && label !== undefined) this.error(row, `ラベル ${label}@ のループが見つかりません。`);
     if (!loop) this.error(row, `${isBreak ? 'break' : 'continue'} は、ループの中に書いてください。`);
     const exits = isBreak ? loop.breaks : loop.continues;
