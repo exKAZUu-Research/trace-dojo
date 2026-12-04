@@ -3,7 +3,7 @@ import { utf8CodePointWidth } from '../../java/builtinIoSupport';
 import type { Frame } from '../runtime';
 
 /**
- * The UTF-16 capacity of `BufferedWriter` and the maximum UTF-8 byte capacity of `OutputStreamWriter` on OpenJDK.
+ * The maximum UTF-8 byte capacity of OpenJDK's OutputStreamWriter.
  */
 const BUFFER_SIZE = 8192;
 
@@ -24,7 +24,10 @@ export class BufferedFileWriter {
   private pendingHighSurrogate = '';
   private closed = false;
 
-  constructor(private readonly handle: FileHandle) {}
+  constructor(
+    private readonly handle: FileHandle,
+    private readonly capacity: number
+  ) {}
 
   get isClosed(): boolean {
     return this.closed;
@@ -33,15 +36,15 @@ export class BufferedFileWriter {
   /** `BufferedWriter.write(String)`, which fills its buffer and passes it on each time it is full. */
   write(frame: Frame, text: string): void {
     for (let offset = 0; offset < text.length;) {
-      const end = offset + BUFFER_SIZE - this.buffered.length;
+      const end = offset + this.capacity - this.buffered.length;
       this.buffer(frame, text.slice(offset, end));
       offset = end;
-      if (this.buffered.length >= BUFFER_SIZE) this.passOnBuffered(frame);
+      if (this.buffered.length >= this.capacity) this.passOnBuffered(frame);
     }
   }
 
   writeChars(frame: Frame, text: string): void {
-    if (text.length < BUFFER_SIZE) return this.write(frame, text);
+    if (text.length < this.capacity) return this.write(frame, text);
     this.passOnBuffered(frame);
     this.encode(frame, text);
   }

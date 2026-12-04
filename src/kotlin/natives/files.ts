@@ -294,7 +294,7 @@ defineNative('kotlin.io.File.writeText(String)', (frame, receiver, [text]) => {
 defineNative('kotlin.io.File.appendText(String)', (frame, receiver, [text]) => {
   writeFile(frame, pathOf(receiver), text as string, true);
 });
-defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
+defineNative('kotlin.io.File.bufferedReader(java.nio.charset.Charset, Int)', (frame, receiver, [, size]) => {
   const path = pathOf(receiver);
   const { io } = frame.runtime;
   let reader: BufferedReaderInput;
@@ -303,7 +303,7 @@ defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
       io.files.resolveStreamPath(path) === 'stdin'
         ? io.stdin
         : io.files.open(pathForOpen(path), { create: 'never', truncate: false, append: false }, true);
-    reader = new BufferedReaderInput(input);
+    reader = new BufferedReaderInput(input, bufferSize(frame, size as number));
   } catch (error) {
     return rethrown(frame, path, error);
   }
@@ -335,7 +335,10 @@ class BufferedReaderInput {
   private pending = '';
   private partial = new Uint8Array(0);
 
-  constructor(private readonly source: FileHandle | StandardInput) {}
+  constructor(
+    private readonly source: FileHandle | StandardInput,
+    private readonly capacity: number
+  ) {}
 
   get isReady(): boolean {
     return this.pending !== '' || this.partial.length > 0 || this.source.hasUnreadBytes;
@@ -343,7 +346,7 @@ class BufferedReaderInput {
 
   readChunk(): string {
     let text = this.pending;
-    while (text.length < INPUT_BUFFER_SIZE) {
+    while (text.length < this.capacity) {
       // OpenJDK's StreamDecoder keeps partial UTF-8 bytes in the buffer it refills.
       const bytes = this.source.readBytes(INPUT_BUFFER_SIZE - this.partial.length);
       if (bytes.length === 0) {
@@ -353,8 +356,8 @@ class BufferedReaderInput {
       }
       text += this.decodeCompleteBytes(bytes);
     }
-    let end = Math.min(INPUT_BUFFER_SIZE, text.length);
-    if (end < text.length && /[\uD800-\uDBFF]/u.test(text[end - 1])) end--;
+    let end = Math.min(this.capacity, text.length);
+    if (end > 1 && end < text.length && /[\uD800-\uDBFF]/u.test(text[end - 1])) end--;
     this.pending = text.slice(end);
     return text.slice(0, end);
   }
@@ -388,7 +391,12 @@ function utf8CompleteEnd(bytes: Uint8Array): number {
   }
 }
 
-function openWriter(frame: Frame, file: Value, className: string): KObject {
+function bufferSize(frame: Frame, size: number): number {
+  if (size <= 0) throwError(frame, 'java.lang.IllegalArgumentException', 'Buffer size <= 0');
+  return size;
+}
+
+function openWriter(frame: Frame, file: Value, className: string, size = INPUT_BUFFER_SIZE): KObject {
   const path = pathOf(file);
   let handle: FileHandle;
   try {
@@ -397,12 +405,12 @@ function openWriter(frame: Frame, file: Value, className: string): KObject {
     return rethrown(frame, path, error);
   }
   const value = new KObject(libraryClass(className), 0);
-  value.native = { writer: new BufferedFileWriter(handle) };
+  value.native = { writer: new BufferedFileWriter(handle, bufferSize(frame, size)) };
   return value;
 }
 
-defineNative('kotlin.io.File.bufferedWriter()', (frame, receiver) =>
-  openWriter(frame, receiver, 'java.io.BufferedWriter')
+defineNative('kotlin.io.File.bufferedWriter(java.nio.charset.Charset, Int)', (frame, receiver, [, size]) =>
+  openWriter(frame, receiver, 'java.io.BufferedWriter', size as number)
 );
 defineNative('kotlin.io.File.printWriter()', (frame, receiver) => openWriter(frame, receiver, 'java.io.PrintWriter'));
 
