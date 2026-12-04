@@ -112,13 +112,12 @@ function whenAll(call: NativeCall, tasks: Value, resultType: Type | undefined): 
     else if (canceled) state.settleAs(canceled);
     else
       state.complete(
-        resultType
-          ? newArray(
-              call,
-              resultType,
-              states.map((task) => task.result)
-            )
-          : undefined
+        resultType &&
+          newArray(
+            call,
+            resultType,
+            states.map((task) => task.result)
+          )
       );
   };
   if (remaining === 0) settle();
