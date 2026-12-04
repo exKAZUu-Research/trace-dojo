@@ -27,6 +27,7 @@ import {
   childrenOf,
   field,
   fieldChildren,
+  fieldKeywordNamed,
   hasToken,
   identifierText,
   inUnsafeContext,
@@ -303,7 +304,7 @@ export class ExpressionConverter {
         const designation: Designation =
           name.text === '_'
             ? { kind: 'discard', ...positionOf(name) }
-            : { kind: 'single', name: identifierText(name), ...positionOf(name) };
+            : { kind: 'single', name: this.declaredName(name), ...positionOf(name) };
         return { kind: 'declaration', type: this.convertType(requiredField(node, 'type')), designation, ...position };
       }
       case 'tuple_expression': {
@@ -891,7 +892,7 @@ export class ExpressionConverter {
         const typeNode = children[index + 1];
         const nameNode = children[index + 2];
         parameters.push({
-          name: identifierText(nameNode),
+          name: this.declaredName(nameNode),
           type: this.convertType(typeNode),
           modifier: undefined,
           isParams: true,
@@ -917,7 +918,7 @@ export class ExpressionConverter {
     const written = this.lambdaParameterModifiers(parameter, modifiers);
     return {
       ...written,
-      name: identifierText(nameNode),
+      name: this.declaredName(nameNode),
       type: typeNode ? this.convertType(typeNode) : undefined,
       ...(typeNode?.type === 'scoped_type' ? { isScoped: true as const } : {}),
       ...(defaultNode ? { defaultValue: this.convertExpression(defaultNode) } : {}),
@@ -965,7 +966,7 @@ export class ExpressionConverter {
       else if (parameterNode.type === 'implicit_parameter') {
         parameters.push({
           ...this.lambdaParameterModifiers(parameterNode, written),
-          name: identifierText(parameterNode),
+          name: this.declaredName(parameterNode),
           type: undefined,
         });
         written = [];
@@ -1142,7 +1143,7 @@ export class ExpressionConverter {
         return { kind: 'typePattern', type: this.convertType(requiredField(node, 'type')), ...position };
       }
       case 'var_pattern': {
-        return { kind: 'varPattern', designation: this.convertDesignation(parts[0]), ...position };
+        return { kind: 'varPattern', designation: this.convertDesignation(parts[0], true), ...position };
       }
       case 'discard': {
         return { kind: 'discardPattern', ...position };
@@ -1245,14 +1246,25 @@ export class ExpressionConverter {
     return { names, pattern: this.convertPattern(patternNode), ...positionOf(node) };
   }
 
-  protected convertDesignation(node: Node): Designation {
+  /**
+   * The name a local or parameter declares, which in a property accessor may not be `field`, the keyword there (C# 14),
+   * though `@field` may.
+   */
+  protected declaredName(node: Node): string {
+    if (node.text === 'field' && this.fieldKeywordUses !== undefined) throw fieldKeywordNamed(node.startPosition.row);
+    return identifierText(node);
+  }
+
+  /** A deconstruction's variables, or with `isPattern` a `var` pattern's, whose names Roslyn does not check for `field`. */
+  protected convertDesignation(node: Node, isPattern = false): Designation {
     const position = positionOf(node);
-    if (node.type === 'identifier') return { kind: 'single', name: identifierText(node), ...position };
+    if (node.type === 'identifier')
+      return { kind: 'single', name: isPattern ? identifierText(node) : this.declaredName(node), ...position };
     if (node.type === 'discard') return { kind: 'discard', ...position };
     if (node.type === 'parenthesized_variable_designation' || node.type === 'tuple_pattern') {
       return {
         kind: 'parenthesized',
-        elements: namedChildren(node).map((child) => this.convertDesignation(child)),
+        elements: namedChildren(node).map((child) => this.convertDesignation(child, isPattern)),
         ...position,
       };
     }

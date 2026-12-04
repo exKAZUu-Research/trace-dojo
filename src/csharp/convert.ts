@@ -34,6 +34,7 @@ import {
   childrenOf,
   field,
   fieldChildren,
+  fieldKeywordNamed,
   hasToken,
   identifierText,
   inUnsafeContext,
@@ -762,7 +763,7 @@ export class Converter extends ExpressionConverter {
         child.type !== 'attribute_list'
     );
     return {
-      name: identifierText(requiredField(node, 'name')),
+      name: this.declaredName(requiredField(node, 'name')),
       type: this.convertType(typeNode),
       modifier,
       ...(isRefReadonly ? { isRefReadonly: true as const } : {}),
@@ -1191,15 +1192,7 @@ export class Converter extends ExpressionConverter {
         const nameNode = field(declarator, 'name');
         if (!nameNode)
           throw new CompileError([{ row: declarator.startPosition.row, message: 'CS1001: 識別子がありません' }]);
-        // In a property accessor `field` is the keyword (C# 14), which a local may not be named without `@`.
-        if (nameNode.text === 'field' && this.fieldKeywordUses !== undefined)
-          throw new CompileError([
-            {
-              row: nameNode.startPosition.row,
-              message:
-                "CS9273: 言語バージョン 14.0では、'field' はプロパティ アクセサー内のキーワードです。変数の名前を変更するか、代わりに識別子 '@field' を使用してください。",
-            },
-          ]);
+        this.declaredName(nameNode);
         const parts = namedChildren(declarator).filter((part) => !sameNode(part, nameNode));
         const bracketed = parts.find((part) => part.type === 'bracketed_argument_list');
         if (isFixedBuffer) return this.convertFixedBuffer(nameNode, bracketed);
@@ -1392,7 +1385,7 @@ export class Converter extends ExpressionConverter {
     const nameNode = declaration ? field(declaration, 'name') : undefined;
     return {
       type: declaration ? this.convertType(requiredField(declaration, 'type')) : undefined,
-      name: identifierText(nameNode),
+      name: nameNode && this.declaredName(nameNode),
       filter: filter ? this.convertExpression(namedChildren(filter)[0]) : undefined,
       body: this.convertBlockNode(requiredField(node, 'body')),
       ...positionOf(node),
@@ -1420,7 +1413,10 @@ function qualifiedNameParts(node: Node): string[] {
 function argumentDesignation(arg: Argument): Designation {
   const value = arg.value;
   if (value.kind === 'name' && value.name === '_') return { kind: 'discard', row: value.row, column: value.column };
-  if (value.kind === 'name') return { kind: 'single', name: value.name, row: value.row, column: value.column };
+  if (value.kind === 'name') {
+    if (value.isFieldKeyword) throw fieldKeywordNamed(value.row);
+    return { kind: 'single', name: value.name, row: value.row, column: value.column };
+  }
   if (value.kind === 'tuple')
     return {
       kind: 'parenthesized',

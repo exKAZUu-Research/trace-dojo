@@ -103,3 +103,14 @@ const SIMPLE_ESCAPES: Record<string, string> = {
   '\\t': '\t',
   '\\v': '\v',
 };
+
+/** The error for a local or parameter named `field` in a property accessor, where `field` is the keyword (C# 14). */
+export function fieldKeywordNamed(row: number): CompileError {
+  return new CompileError([
+    {
+      row,
+      message:
+        "CS9273: 言語バージョン 14.0では、'field' はプロパティ アクセサー内のキーワードです。変数の名前を変更するか、代わりに識別子 '@field' を使用してください。",
+    },
+  ]);
+}
