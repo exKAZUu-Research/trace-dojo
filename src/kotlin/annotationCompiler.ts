@@ -176,10 +176,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.error(annotation.row, `オプトインを要求するアノテーションは ${label} には付けられません。`);
   }
 
-  /**
-   * The annotation class an annotation names, or `undefined` for an annotation of Kotlin's library that the prelude
-   * does not declare, which changes nothing that runs here.
-   */
   private annotationClass(scope: Scope, annotation: Annotation): ClassSymbol | undefined {
     const { path, name, row } = annotation;
     const cls = this.resolvedAnnotationClass(scope, annotation);
@@ -192,7 +188,10 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       path.length > 1
         ? path.join('.')
         : (this.importedAnnotationName(name) ?? knownLibraryDeclaration(name, this.visiblePackageLevels()));
-    if (libraryName && isKnownLibraryAnnotation(libraryName)) return undefined;
+    if (libraryName && isKnownLibraryAnnotation(libraryName)) {
+      if (libraryName.startsWith('kotlin.coroutines.')) this.unavailable(row, `@${libraryName}`);
+      return undefined;
+    }
     return this.error(row, `${path.join('.')} 型が見つかりません。`);
   }
 
