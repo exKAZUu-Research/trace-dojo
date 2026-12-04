@@ -20,6 +20,7 @@ import { instanceOf, propertyRepr, returnRepr } from './dispatch';
 import { setReifiedAccess } from './reified';
 import { approximateAnonymousResult } from './resultInference';
 import { Frame, type FunctionInfo, localEnvOf, MISSING, UNASSIGNED } from './runtime';
+import { exposedSignatureType } from './signatureVisibility';
 import type { ClassSymbol, FunctionSymbol, ParameterSymbol, PropertySymbol } from './symbols';
 import { VariableSymbol } from './symbols';
 import { TailCallSignal, tailCallsOf } from './tailCalls';
@@ -89,10 +90,30 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     for (const entry of this.functionEntries) this.ensureFunctionCompiled(entry);
     this.validateOverrideTypes();
     this.validateJvmSignatures();
+    this.checkSignatureVisibility();
     for (const entry of this.classEntries) {
       if (this.classesCompiledInScope.has(entry)) continue;
       this.file = entry.file;
       this.compileClassInitializer(entry);
+    }
+  }
+
+  private checkSignatureVisibility(): void {
+    for (const { file, symbol } of [...this.functionEntries, ...this.propertyEntries, ...this.classEntries]) {
+      if (file.isLibrary) continue;
+      this.file = file;
+      const signatures =
+        symbol.kind === 'function' || symbol.kind === 'property'
+          ? [symbol]
+          : [symbol, ...symbol.constructors, ...symbol.ownFields];
+      for (const declaration of signatures) {
+        const exposed = exposedSignatureType(declaration);
+        if (exposed)
+          this.error(
+            declaration.row,
+            `${declaration.name} の宣言には、公開範囲が狭い型 ${exposed.name} を使えません。`
+          );
+      }
     }
   }
 
