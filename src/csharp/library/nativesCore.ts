@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The nativesCore module keeps one stage of the C# interpreter together.
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
 import { TURTLE_METHOD_NAMES } from '../../interpreter/turtleWorld';
-import { type Culture, providerCulture } from '../cultures';
+import { type Culture, parsingCulture, providerCulture } from '../cultures';
 import { CsDecimal } from '../decimal';
 import { combineDelegates, removeDelegate } from '../delegates';
 import { MeteredText } from '../meteredText';
@@ -1092,7 +1092,7 @@ function convertTo(call: NativeCall, args: (Value | VariableReference)[], target
   const { source, inner } = isUntyped ? convertibleOf(call, value) : { source: declared, inner: value };
   checkConvertible(source, target);
   if (source === 'string') {
-    const culture = providerCulture(call.frame.runtime, takesProvider ? second : undefined, 'number');
+    const culture = parsingCulture(call.frame.runtime, takesProvider ? second : undefined, 'number', call.row);
     return convertString(inner as string | undefined, fromBase, target, culture);
   }
   if (source === 'bool') return boolNumber(inner as boolean, target);

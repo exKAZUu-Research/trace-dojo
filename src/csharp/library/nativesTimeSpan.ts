@@ -1,4 +1,4 @@
-import { type Culture, INVARIANT, providerCulture } from '../cultures';
+import { type Culture, INVARIANT, parsingCulture } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import type { CsStruct, Value } from '../values';
 import { WHITESPACE } from './nativesString';
@@ -244,7 +244,7 @@ function parseArguments(
           ? undefined
           : [format as string]
         : (arrayValues(formats) as string[]),
-    culture: providerCulture(call.frame.runtime, argument('formatProvider'), 'dateTime'),
+    culture: parsingCulture(call.frame.runtime, argument('formatProvider'), 'dateTime', call.row),
     assumeNegative: ((argument('styles') as number | undefined) ?? 0) === 1,
   };
 }

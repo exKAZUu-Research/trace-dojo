@@ -1,4 +1,4 @@
-import { type Culture, INVARIANT, providerCulture } from '../cultures';
+import { type Culture, INVARIANT, parsingCulture, providerCulture } from '../cultures';
 import type { TextBudget } from '../meteredText';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { CsStruct, type Value } from '../values';
@@ -186,7 +186,7 @@ function parseArguments(
   return {
     text: argument('s') as string | undefined,
     format: argument('format') as string | undefined,
-    culture: providerCulture(call.frame.runtime, argument('provider'), 'dateTime'),
+    culture: parsingCulture(call.frame.runtime, argument('provider'), 'dateTime', call.row),
   };
 }
 

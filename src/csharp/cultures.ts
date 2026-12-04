@@ -287,6 +287,18 @@ export class FormatInfoState {
   ) {}
 }
 
+/**
+ * The culture a `Parse`-family call reads text in: the invariant culture or ja-JP; reading in any other culture, given
+ * or current, is unavailable, while formatting keeps every culture.
+ */
+export function parsingCulture(runtime: Runtime, provider: Value, kind: FormatKind, row = 0): Culture {
+  const culture = providerCulture(runtime, provider, kind);
+  if (culture.isInvariant || culture === JA_JP) return culture;
+  throw new CompileError([
+    { row, message: `カルチャ ${culture.name} での文字列の解析は、この採点環境では使えません。` },
+  ]);
+}
+
 export function isCultureInfo(value: Value): value is CsObject & { native: CultureInfoState } {
   return value instanceof CsObject && value.native instanceof CultureInfoState;
 }

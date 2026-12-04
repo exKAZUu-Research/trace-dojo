@@ -393,26 +393,3 @@ function separatorOf(pattern: string, letters: string): string {
   // The separator is unescaped as .NET's is: a backslash escapes a character, and quotes go.
   return pattern.slice(start, index).replaceAll(/\\(.)|'/g, (_, escaped: string | undefined) => escaped ?? '');
 }
-
-const currencySymbols = new Map<string, string[]>();
-
-/**
- * Whether a text holds a currency symbol that `Intl` writes in a culture, such as `$` or `kr`: a number that fails to
- * parse with it may be in the currency of a culture whose currency is unknown.
- */
-export function mentionsCurrency(text: string, locale: string): boolean {
-  let symbols = currencySymbols.get(locale);
-  if (!symbols) {
-    const found = new Set<string>();
-    for (const currency of Intl.supportedValuesOf('currency')) {
-      for (const currencyDisplay of ['symbol', 'narrowSymbol'] as const) {
-        const parts = new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay }).formatToParts(1);
-        const symbol = parts.find((part) => part.type === 'currency')?.value;
-        if (symbol) found.add(symbol);
-      }
-    }
-    symbols = [...found];
-    currencySymbols.set(locale, symbols);
-  }
-  return symbols.some((symbol) => text.includes(symbol));
-}

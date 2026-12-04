@@ -848,22 +848,27 @@ try { Console.WriteLine(f / 0); } catch (DivideByZeroException e) { Console.Writ
 // .NET 10.0.403 prints these: cultures other than ja-JP format and parse by their own symbols, patterns, and names,
 // which the host's Intl data give, and a malformed name throws CultureNotFoundException. Display names in Japanese use
 // `（…）` as .NET's do, also where the host's older ICU writes `(…)`.
-test('cultures from the host Intl data format and parse as in .NET', () => {
+test('cultures from the host Intl data format as in .NET, and parsing in another culture is unavailable', () => {
   const program = String.raw`using System.Globalization;
 var us = new CultureInfo("en-US");
 var de = CultureInfo.GetCultureInfo("de-DE");
 var d = new DateTime(2024, 3, 5);
 Console.WriteLine($"{1234.5.ToString("N1", us)} {(-1234.5).ToString("C", new CultureInfo("de"))} {1234567.891.ToString("N2", de)} {0.125.ToString("P1", new CultureInfo("fr-FR"))}");
-Console.WriteLine($"{d.ToString("D", de)} {d.ToString("d MMMM", new CultureInfo("ru-RU"))} {d.ToString("MMMM", new CultureInfo("ru-RU"))} {double.Parse("1.234,5", de)} {de.EnglishName} {de.DisplayName}");
+Console.WriteLine($"{d.ToString("D", de)} {d.ToString("d MMMM", new CultureInfo("ru-RU"))} {d.ToString("MMMM", new CultureInfo("ru-RU"))} {de.EnglishName} {de.DisplayName}");
 CultureInfo.CurrentCulture = de;
 Console.WriteLine($"{2.5} {-3.25m} {d:d}");
 try { new CultureInfo("en-"); } catch (CultureNotFoundException e) { Console.WriteLine(e.Message); }
 `;
+  const parsing = `${program}Console.WriteLine(double.Parse("1.234,5", de));`;
+  expect(executeProgram('csharp', parsing)).toEqual({
+    kind: 'compileError',
+    diagnostics: [{ row: 9, message: 'カルチャ de-DE での文字列の解析は、この採点環境では使えません。' }],
+  });
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
     stdout: [
       '1,234.5 -1.234,50 ¤ 1.234.567,89 12,5 %',
-      'Dienstag, 5. März 2024 5 марта март 1234.5 German (Germany) ドイツ語（ドイツ）',
+      'Dienstag, 5. März 2024 5 марта март German (Germany) ドイツ語（ドイツ）',
       '2,5 -3,25 05.03.2024',
       "Culture is not supported. (Parameter 'name')",
       'en- is an invalid culture identifier.',

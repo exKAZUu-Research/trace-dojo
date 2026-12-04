@@ -1,4 +1,4 @@
-import { type Culture, INVARIANT, providerCulture } from '../cultures';
+import { type Culture, INVARIANT, parsingCulture } from '../cultures';
 import type { NativeCall } from '../natives';
 import type { Value } from '../values';
 import { WHITE_SPACE_STYLES } from './nativesTime';
@@ -160,7 +160,7 @@ export function dateParseArguments(call: NativeCall, args: Value[]): { text: str
   if ((styles & ~WHITE_SPACE_STYLES) !== 0) unsupportedCall(call, 'DateTimeStyles の AllowWhiteSpaces 以外の指定');
   return {
     text: args[0] as string | undefined,
-    culture: providerCulture(call.frame.runtime, argument('provider', 'formatProvider'), 'dateTime'),
+    culture: parsingCulture(call.frame.runtime, argument('provider', 'formatProvider'), 'dateTime', call.row),
   };
 }
 

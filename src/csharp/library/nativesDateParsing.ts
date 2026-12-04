@@ -1,4 +1,4 @@
-import { type Culture, JA_JP, providerCulture, requireGregorian } from '../cultures';
+import { type Culture, JA_JP, parsingCulture } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { CsArray, type CsStruct, plainString, type Value } from '../values';
 import { cultureDateText, dateParseArguments, dateTimeParseError, isUnreadDateForm } from './cultureDates';
@@ -124,7 +124,7 @@ function exactParseArguments(
         : formats === undefined
           ? undefined
           : [formats as string],
-    culture: providerCulture(call.frame.runtime, provider, 'dateTime'),
+    culture: parsingCulture(call.frame.runtime, provider, 'dateTime', call.row),
     styles: { leading: (styles & 1) !== 0, trailing: (styles & 2) !== 0, inner: (styles & 4) !== 0 },
   };
 }
@@ -200,10 +200,9 @@ export function parseDate(text: string, culture: Culture): bigint | undefined {
 /** Reads a string as `parseDate` does, keeping the time it shows and its offset apart. */
 function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined {
   if (culture !== JA_JP) {
-    if (!culture.isInvariant) requireGregorian(culture);
-    // Every culture reads the year-first ISO forms, with `T`, fractions, and zones; the invariant culture also its own
-    // `MM/dd/yyyy` with them.
-    const isoText = culture.isInvariant ? text.replace(/^(\s*)(\d{1,2})\/(\d{1,2})\/(\d{4})/, '$1$4/$2/$3') : text;
+    // The invariant culture reads the year-first ISO forms, with `T`, fractions, and zones, and its own `MM/dd/yyyy`
+    // with them.
+    const isoText = text.replace(/^(\s*)(\d{1,2})\/(\d{1,2})\/(\d{4})/, '$1$4/$2/$3');
     const iso = parseDateParts(isoText);
     if (iso) return iso;
     return parseCultureDate(text, culture);

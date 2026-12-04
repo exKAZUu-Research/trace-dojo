@@ -1,6 +1,5 @@
-import { type Culture, providerCulture, requireCurrency } from '../cultures';
+import { type Culture, parsingCulture } from '../cultures';
 import { CsDecimal } from '../decimal';
-import { mentionsCurrency } from '../intlCultures';
 import type { NativeCall, NativeMethod } from '../natives';
 import type { Value } from '../values';
 import { fail, failNull, refOf } from './support';
@@ -93,7 +92,7 @@ function parseArguments<T extends Value>(
   return {
     text: argument('s') as string | undefined,
     styles,
-    culture: providerCulture(call.frame.runtime, argument('provider'), 'number'),
+    culture: parsingCulture(call.frame.runtime, argument('provider'), 'number', call.row),
   };
 }
 
@@ -237,16 +236,7 @@ export function parseDecimalText(text: string, styles: number, culture: Culture)
  * over but NUL characters fails.
  */
 function scanNumber(text: string, styles: number, culture: Culture): ScannedNumber | undefined {
-  const scanned = new NumberScanner(text, styles, culture).scan();
-  // Text that fails with a currency symbol may be in the currency of a culture whose currency is unknown.
-  if (
-    !scanned &&
-    culture.isCurrencyUnknown &&
-    (styles & NumberStyles.AllowCurrencySymbol) !== 0 &&
-    mentionsCurrency(text, culture.name)
-  )
-    requireCurrency(culture);
-  return scanned;
+  return new NumberScanner(text, styles, culture).scan();
 }
 
 /** The state of one `scanNumber`, which reads the parts of the number in order. */
@@ -265,8 +255,7 @@ class NumberScanner {
     private readonly styles: number,
     culture: Culture
   ) {
-    this.currency =
-      this.allows(NumberStyles.AllowCurrencySymbol) && !culture.isCurrencyUnknown ? culture.currencySymbol : undefined;
+    this.currency = this.allows(NumberStyles.AllowCurrencySymbol) ? culture.currencySymbol : undefined;
     this.symbols = culture.symbols;
   }
 
