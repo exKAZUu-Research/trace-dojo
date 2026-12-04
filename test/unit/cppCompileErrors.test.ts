@@ -2497,3 +2497,12 @@ test.each([
     diagnostics: [{ row: 2, message }],
   });
 });
+
+test('reports a class template instantiation error found while deducing its arguments', () => {
+  expect(
+    executeProgram('cpp', 'template <class T> struct D { D(T) {} D(T) {} };\nint main() { D d(1); }')
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: 'D::D は、同じ引数の型ですでに宣言されています。' }],
+  });
+});

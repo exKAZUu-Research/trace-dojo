@@ -1,5 +1,7 @@
+import type { CompileError } from '../interpreter/diagnostics';
 import type { Compiler } from './compiler';
 import { bestOf, compareSequences, implicitConversion } from './conversions';
+import { InstantiationError } from './errors';
 import type { Expr } from './expr';
 import {
   type ClassTemplateInfo,
@@ -266,5 +268,10 @@ function aggregateCandidate(compiler: Compiler, info: ClassTemplateInfo): Candid
 function instanceOf(compiler: Compiler, info: ClassTemplateInfo, deduction: Deduction): Type | undefined {
   const bindings = compiler.completeTemplateBindings(info, deduction);
   if (!bindings) return undefined;
-  return compiler.instantiateClassTemplate(info, bindings.args as TemplateArgument[], info.node?.row ?? 0);
+  try {
+    return compiler.instantiateClassTemplate(info, bindings.args as TemplateArgument[], info.node?.row ?? 0);
+  } catch (error) {
+    if (isSubstitutionFailure(error)) throw new InstantiationError((error as CompileError).diagnostics);
+    throw error;
+  }
 }

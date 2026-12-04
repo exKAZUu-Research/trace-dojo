@@ -82,6 +82,9 @@ export function compileError(row: number, message: string): never {
  */
 export class UnsupportedFeatureError extends CompileError {}
 
+/** A diagnostic of a class template's instantiation, which is no substitution failure (C++20 [temp.deduct]p8). */
+export class InstantiationError extends CompileError {}
+
 /** Rejects a feature that the interpreter leaves out, before the program runs. */
 export function unsupported(row: number, feature: string): never {
   throw new UnsupportedFeatureError([{ row, message: unsupportedMessage(feature) }]);
