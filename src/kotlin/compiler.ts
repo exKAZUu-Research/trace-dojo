@@ -30,8 +30,8 @@ import {
   VariableSymbol,
 } from './symbols';
 import { isSubtype } from './typeRelations';
-import { type ClassType, type CommonClassContract, type KType, resolved } from './types';
-import { KObject, NULL, type Value } from './values';
+import { type ClassType, type CommonClassContract, isNonNullClass, type KType, resolved } from './types';
+import { KObject, NULL, UNIT, type Value } from './values';
 
 /** Adds a symbol to the imports of a name, once, since a file's imports are resolved before and after its headers. */
 function addOnce<T>(imports: Map<string, T[]>, name: string, symbol: T): void {
@@ -394,13 +394,16 @@ export class Compiler extends SuspendCompiler {
   protected nativeInvoker(symbol: FunctionSymbol, native: NativeFunction): NonNullable<FunctionSymbol['invoke']> {
     let nonNullParams: number[] | undefined;
     let checksReceiver: boolean | undefined;
+    let returnsUnit: boolean | undefined;
     // The JVM's wrapper for default arguments evaluates them before the method checks its parameters for null.
     const call = (caller: Frame, receiver: Value, args: Value[]): Value => {
       nonNullParams ??= nonNullParameterIndexes(symbol);
       checksReceiver ??= hasNonNullReceiver(symbol);
       if (checksReceiver && receiver === NULL) caller.runtime.throwError(caller, 'java.lang.NullPointerException');
       rejectNullArguments(caller, nonNullParams, args);
-      return caller.runtime.checkBuiltString(caller, native(caller, receiver, args));
+      returnsUnit ??= isNonNullClass(symbol.returnType, this.core.unit);
+      const result = native(caller, receiver, args);
+      return returnsUnit ? UNIT : caller.runtime.checkBuiltString(caller, result);
     };
     return (caller, receiver, args) => {
       if (!args.includes(MISSING)) return call(caller, receiver, args);
