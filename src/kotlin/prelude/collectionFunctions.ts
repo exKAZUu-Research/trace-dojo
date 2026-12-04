@@ -1204,6 +1204,12 @@ fun <T, A : Appendable> Iterable<T>.joinTo(buffer: A, separator: CharSequence = 
     return buffer
 }
 
+operator fun <T> Iterable<T>.plus(elements: Sequence<T>): List<T> {
+    val result = this.toMutableList()
+    result.addAll(elements)
+    return result
+}
+
 operator fun <T> Collection<T>.plus(element: T): List<T> {
     val result = ArrayList<T>(size + 1)
     result.addAll(this)
@@ -1222,6 +1228,8 @@ operator fun <T> Collection<T>.plus(elements: Iterable<T>): List<T> {
     result.addAll(elements)
     return result
 }
+
+operator fun <T> Collection<T>.plus(elements: Sequence<T>): List<T> = plus(elements.asIterable())
 
 operator fun <T> Collection<T>.plus(elements: Array<out T>): List<T> {
     val result = ArrayList<T>(this)
@@ -1244,6 +1252,8 @@ operator fun <T> Iterable<T>.minus(elements: Iterable<T>): List<T> {
     return this.filterNot { it in other }
 }
 
+operator fun <T> Iterable<T>.minus(elements: Sequence<T>): List<T> = minus(elements.asIterable())
+
 operator fun <T> Iterable<T>.minus(elements: Array<out T>): List<T> = minus(elements.asList())
 
 fun <T> Collection<T>.plusElement(element: T): List<T> = plus(element)
@@ -1259,6 +1269,8 @@ operator fun <T> Set<T>.plus(elements: Iterable<T>): Set<T> {
     result.addAll(elements)
     return result
 }
+
+operator fun <T> Set<T>.plus(elements: Sequence<T>): Set<T> = plus(elements.asIterable())
 
 operator fun <T> Set<T>.plus(elements: Array<out T>): Set<T> = plus(elements.asList())
 
@@ -1281,6 +1293,12 @@ operator fun <T> Set<T>.minus(elements: Iterable<T>): Set<T> {
     }
     val result = LinkedHashSet<T>(this)
     result.removeAll(other)
+    return result
+}
+
+operator fun <T> Set<T>.minus(elements: Sequence<T>): Set<T> {
+    val result = LinkedHashSet<T>(this)
+    result.removeAll(elements)
     return result
 }
 
@@ -1312,6 +1330,8 @@ fun <T> MutableCollection<in T>.addAll(elements: Iterable<T>): Boolean {
     return result
 }
 
+fun <T> MutableCollection<in T>.addAll(elements: Sequence<T>): Boolean = addAll(elements.asIterable())
+
 fun <T> MutableCollection<in T>.addAll(elements: Array<out T>): Boolean {
     return addAll(elements.asList())
 }
@@ -1319,10 +1339,14 @@ fun <T> MutableCollection<in T>.addAll(elements: Array<out T>): Boolean {
 fun <T> MutableCollection<in T>.removeAll(elements: Iterable<T>): Boolean =
     removeAll(elements.asCollectionForMembership())
 
+fun <T> MutableCollection<in T>.removeAll(elements: Sequence<T>): Boolean = removeAll(elements.asIterable())
+
 fun <T> MutableCollection<in T>.removeAll(elements: Array<out T>): Boolean = removeAll(elements.asList())
 
 fun <T> MutableCollection<in T>.retainAll(elements: Iterable<T>): Boolean =
     retainAll(elements.asCollectionForMembership())
+
+fun <T> MutableCollection<in T>.retainAll(elements: Sequence<T>): Boolean = retainAll(elements.asIterable())
 
 fun <T> MutableCollection<in T>.retainAll(elements: Array<out T>): Boolean = retainAll(elements.asList())
 
@@ -1337,6 +1361,8 @@ operator fun <T> MutableCollection<in T>.plusAssign(elements: Iterable<T>) {
     this.addAll(elements)
 }
 
+operator fun <T> MutableCollection<in T>.plusAssign(elements: Sequence<T>) = plusAssign(elements.asIterable())
+
 operator fun <T> MutableCollection<in T>.plusAssign(elements: Array<out T>) {
     addAll(elements.asList())
 }
@@ -1348,6 +1374,8 @@ operator fun <T> MutableCollection<in T>.minusAssign(element: T) {
 operator fun <T> MutableCollection<in T>.minusAssign(elements: Iterable<T>) {
     removeAll(elements)
 }
+
+operator fun <T> MutableCollection<in T>.minusAssign(elements: Sequence<T>) = minusAssign(elements.asIterable())
 
 operator fun <T> MutableCollection<in T>.minusAssign(elements: Array<out T>) {
     removeAll(elements)
@@ -1807,6 +1835,8 @@ operator fun <K, V> Map<out K, V>.plus(pairs: Iterable<Pair<K, V>>): Map<K, V> {
     return result
 }
 
+operator fun <K, V> Map<out K, V>.plus(pairs: Sequence<Pair<K, V>>): Map<K, V> = plus(pairs.asIterable())
+
 operator fun <K, V> Map<out K, V>.plus(pairs: Array<out Pair<K, V>>): Map<K, V> = plus(pairs.asList())
 
 operator fun <K, V> Map<out K, V>.plus(map: Map<out K, V>): Map<K, V> {
@@ -1827,6 +1857,8 @@ operator fun <K, V> Map<out K, V>.minus(keys: Iterable<K>): Map<K, V> {
     return result.optimizeReadOnlyMap()
 }
 
+operator fun <K, V> Map<out K, V>.minus(keys: Sequence<K>): Map<K, V> = minus(keys.asIterable())
+
 operator fun <K, V> Map<out K, V>.minus(keys: Array<out K>): Map<K, V> = minus(keys.asList())
 
 private fun <K, V> Map<K, V>.optimizeReadOnlyMap(): Map<K, V> = when (size) {
@@ -1842,6 +1874,8 @@ operator fun <K, V> MutableMap<in K, in V>.plusAssign(pair: Pair<K, V>) {
 operator fun <K, V> MutableMap<in K, in V>.plusAssign(pairs: Iterable<Pair<K, V>>) {
     putAll(pairs)
 }
+
+operator fun <K, V> MutableMap<in K, in V>.plusAssign(pairs: Sequence<Pair<K, V>>) = plusAssign(pairs.asIterable())
 
 operator fun <K, V> MutableMap<in K, in V>.plusAssign(pairs: Array<out Pair<K, V>>) {
     putAll(pairs)
@@ -1859,9 +1893,13 @@ operator fun <K, V> MutableMap<K, V>.minusAssign(keys: Iterable<K>) {
     this.keys.removeAll(keys)
 }
 
+operator fun <K, V> MutableMap<K, V>.minusAssign(keys: Sequence<K>) = minusAssign(keys.asIterable())
+
 operator fun <K, V> MutableMap<K, V>.minusAssign(keys: Array<out K>) {
     this.keys.removeAll(keys)
 }
+
+fun <K, V> MutableMap<in K, in V>.putAll(pairs: Sequence<Pair<K, V>>) = putAll(pairs.asIterable())
 
 fun <K, V> MutableMap<in K, in V>.putAll(pairs: Array<out Pair<K, V>>) {
     for (pair in pairs) put(pair.first, pair.second)
