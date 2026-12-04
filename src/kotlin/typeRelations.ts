@@ -245,13 +245,13 @@ function constrainSubtype(sub: KType, sup: KType): boolean {
     if (sup.definitelyNonNull && isNullable(sub)) return false;
     if (sub.kind === 'variable') {
       if (sub.variable === sup.variable) return true;
-      addBound(sub.variable, 'upper', sup);
+      addBound(sub.variable, 'upper', sub.definitelyNonNull ? nullable(sup) : sup);
     }
     addBound(sup.variable, 'lower', sup.nullable ? nonNull(sub) : sub);
     return true;
   }
   if (sub.kind !== 'variable') throw new Error('A subtype constraint needs an inference variable');
-  addBound(sub.variable, 'upper', sup);
+  addBound(sub.variable, 'upper', sub.definitelyNonNull ? nullable(sup) : sup);
   return !sub.nullable || isNullable(sup);
 }
 
