@@ -857,12 +857,13 @@ export abstract class CompilerCore {
     return this.findClassBinding(scope, name)?.cls;
   }
 
-  protected findClassBinding(scope: Scope | undefined, name: string): ClassBinding | undefined {
+  protected findClassBinding(scope: Scope | undefined, name: string, asQualifier = false): ClassBinding | undefined {
     const binding = this.findClassifier(scope, name);
     if (!binding) return undefined;
     const { symbol } = binding;
     const contract = binding.contract ?? this.commonContractOf(symbol);
     if (!(symbol instanceof TypeAliasSymbol)) return { cls: symbol, contract };
+    if (asQualifier && !this.commonContractOf(symbol)) return undefined;
     const expansion = this.typeInSource(resolved(this.typeAliasExpansion(symbol, symbol.row)));
     return expansion.kind === 'class'
       ? { cls: expansion.cls, contract: contract ?? expansion.commonContract }
@@ -977,10 +978,10 @@ export abstract class CompilerCore {
 
   private *scopedClassMatches(scope: Scope | undefined, first: string, nested: string[]): Iterable<ClassSymbol> {
     for (let current = scope; current; current = current.parent) {
-      const match = this.classUnder(this.findClass(current, first), nested);
+      const match = this.classUnder(this.findClassBinding(current, first, true)?.cls, nested);
       if (match) yield match;
     }
-    const visible = this.classUnder(this.findClass(undefined, first), nested);
+    const visible = this.classUnder(this.findClassBinding(undefined, first, true)?.cls, nested);
     if (visible) yield visible;
     for (const packageName of this.visiblePackageLevels().flat()) {
       const root = this.packages.get(packageName)?.classes.get(first);
@@ -1006,6 +1007,7 @@ export abstract class CompilerCore {
   protected findQualifiedClassifier(
     path: string[],
     allowsAliases = false,
+    asQualifier = false,
     visited?: Set<TypeAliasSymbol>
   ): ClassBinding | undefined {
     // A split of 0 looks the path up in the default package, as `Config.Companion` names a class there.
@@ -1019,6 +1021,7 @@ export abstract class CompilerCore {
       const alias = allowsAliases ? scope?.typeAliases.get(name) : undefined;
       if (!alias || !this.canNameTypeAlias(undefined, alias)) continue;
       const contract = this.commonContractOf(alias);
+      if (!contract && (asQualifier || split < path.length - 1)) continue;
       const target = this.aliasImportBinding(alias, visited ?? new Set());
       if (!target) continue;
       const view = contract ?? (this.file.sourceSet === 'common' ? target.contract : undefined);
@@ -1060,7 +1063,7 @@ export abstract class CompilerCore {
     try {
       const [first, ...nested] = target.path;
       const local = this.findClassifier(target.scope, first);
-      if (!local) return this.findQualifiedClassifier(target.path, true, visited);
+      if (!local) return this.findQualifiedClassifier(target.path, true, false, visited);
       const root =
         local.symbol instanceof TypeAliasSymbol
           ? this.aliasImportBinding(local.symbol, visited)

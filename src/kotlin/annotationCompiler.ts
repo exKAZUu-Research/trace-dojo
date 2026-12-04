@@ -205,7 +205,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   private annotationClass(scope: Scope, annotation: Annotation): ClassBinding {
     const { path, name, row } = annotation;
     const [first, ...nested] = path;
-    const root = this.findClassBinding(scope, first);
+    const root = this.findClassBinding(scope, first, nested.length > 0);
     const binding = (root && this.classBindingUnder(root, nested)) ?? this.findQualifiedClassifier(path, true);
     const cls = this.resolvedAnnotationClass(scope, annotation) ?? binding?.cls;
     if (cls) {

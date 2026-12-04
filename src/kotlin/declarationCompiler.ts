@@ -699,7 +699,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       const { path, row } = declaration;
       if (declaration.isWildcard) {
         const name = path.join('.');
-        const owner = this.packages.has(name) ? undefined : this.findQualifiedClassifier(path, allowsAliasOwners);
+        const owner = this.packages.has(name) ? undefined : this.findQualifiedClassifier(path, allowsAliasOwners, true);
         if (owner) {
           if (owner.cls.isObject) this.error(row, `object ${owner.cls.name} からは、* で import できません。`);
           this.importClassMembers(context, owner.cls, owner.contract);
@@ -774,7 +774,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   // code-gauge-allow functionCognitiveComplexity -- Classifier, enum entry, and object member imports share the resolved owner and its common contract.
   private importFromClass(context: FileContext, name: string, source: Import, allowsAliasOwners: boolean): void {
     const { path, row } = source;
-    const resolved = this.findQualifiedClassifier(path.slice(0, -1), allowsAliasOwners);
+    const resolved = this.findQualifiedClassifier(path.slice(0, -1), allowsAliasOwners, true);
     const original = path.at(-1) as string;
     if (!resolved) {
       const target = this.findQualifiedClassifier(path, allowsAliasOwners);
