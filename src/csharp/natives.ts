@@ -22,6 +22,8 @@ export interface NativeCall {
   owner: NamedType | undefined;
   /** The row of the call, where an error about the call's arguments points. */
   row: number | undefined;
+  /** Whether a statement drops the call's value, which a native may then leave uncomputed. */
+  isDiscarded?: boolean;
 }
 
 /** A library method implemented in TypeScript. `ref` and `out` arguments arrive as references. */

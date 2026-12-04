@@ -154,7 +154,8 @@ export class Evaluator extends PointerEvaluator {
     args: (Value | VariableReference)[],
     callRow: number | undefined,
     typeEnvironment: Map<TypeParameterSymbol, Type>,
-    captured?: Map<LocalSymbol, Cell>
+    captured?: Map<LocalSymbol, Cell>,
+    isDiscarded = false
   ): Value {
     // A delegate's Invoke has no body: a delegate made from `d.Invoke` calls d's invocation list.
     if (method.kind === 'delegateInvoke') return this.invokeDelegate(caller, receiver, args, callRow);
@@ -168,6 +169,7 @@ export class Evaluator extends PointerEvaluator {
         typeArgs: method.typeParameters.map((parameter) => typeEnvironment.get(parameter) ?? parameter.type),
         owner: this.ownerFromEnvironment(method, typeEnvironment),
         row: callRow,
+        isDiscarded,
       };
       // The callbacks a native runs may collect garbage while its receiver and arguments are reachable from no frame.
       const start = caller.temporaries.length;
@@ -978,7 +980,8 @@ export class Evaluator extends PointerEvaluator {
         method.kind === 'localFunction'
           ? this.localFunctionEnvironment(frame, method, typeArgs)
           : this.environmentOf(method, owner, typeArgs),
-        this.localFunctionCells(frame, method)
+        this.localFunctionCells(frame, method),
+        expression.isDiscarded
       );
     } finally {
       frame.temporaries.pop();

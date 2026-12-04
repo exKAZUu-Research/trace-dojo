@@ -86,6 +86,8 @@ export type BoundExpression =
       kind: 'call';
       method: MethodSymbol;
       receiver: BoundExpression | undefined;
+      /** Whether a statement drops the call's value. */
+      isDiscarded?: boolean;
       args: BoundArgument[];
       /** The type arguments of a generic method. */
       typeArgs: Type[];

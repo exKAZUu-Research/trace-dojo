@@ -28,9 +28,12 @@ export function markSourceSized(state: object): void {
   sourceSized.add(state);
 }
 
-/** A collection's capacity as a read shows it, unavailable for one made from a source. */
+/**
+ * A collection's capacity as a read shows it, unavailable for one made from a source, unless a statement drops it, as
+ * a call of `EnsureCapacity` for its effect does.
+ */
 export function knownCapacity(call: NativeCall, state: object, capacity: number): number {
-  if (sourceSized.has(state)) unsupportedCall(call, 'コピーで作ったコレクションの Capacity');
+  if (sourceSized.has(state) && !call.isDiscarded) unsupportedCall(call, 'コピーで作ったコレクションの Capacity');
   return capacity;
 }
 
