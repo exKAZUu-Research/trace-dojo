@@ -1664,9 +1664,16 @@ export abstract class CallCompiler extends CompilerCore {
     compiledArgs: (Compiled | undefined)[],
     args: ArgumentSyntax[]
   ): Attempt[] {
-    return attempts.filter((attempt) =>
-      attempts.every((other) => other === attempt || this.isAsSpecific(attempt, other, compiledArgs, args))
-    );
+    const mostSpecific = (candidates: Attempt[], useWritableTypes: boolean): Attempt[] =>
+      candidates.filter((attempt) =>
+        candidates.every(
+          (other) => other === attempt || this.isAsSpecific(attempt, other, compiledArgs, args, useWritableTypes)
+        )
+      );
+    const effective = mostSpecific(attempts, true);
+    if (effective.length < 2 || !effective.some((attempt) => attempt.samArguments?.size)) return effective;
+    const nominal = mostSpecific(effective, false);
+    return nominal.length > 0 ? nominal : effective;
   }
 
   /**
@@ -1680,7 +1687,8 @@ export abstract class CallCompiler extends CompilerCore {
     a: Attempt,
     b: Attempt,
     compiledArgs: (Compiled | undefined)[],
-    args: ArgumentSyntax[]
+    args: ArgumentSyntax[],
+    useWritableTypes: boolean
   ): boolean {
     const aSubstitution = a.candidate.substitution;
     const { substitution: bSubstitution, variables } = this.freshSubstitution(b);
@@ -1713,12 +1721,7 @@ export abstract class CallCompiler extends CompilerCore {
       }
       let from = substitute(aType, aSubstitution);
       let to = substitute(bType, bSubstitution);
-      if (
-        from.kind === 'param' &&
-        from.param.projectionLowerBound &&
-        to.kind === 'param' &&
-        to.param.projectionLowerBound
-      ) {
+      if (useWritableTypes) {
         from = projectedWriteType(from);
         to = projectedWriteType(to);
       }
