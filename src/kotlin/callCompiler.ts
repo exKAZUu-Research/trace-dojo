@@ -552,7 +552,7 @@ export abstract class CallCompiler extends CompilerCore {
     const owner = symbol.owner;
     if (!owner || symbol.visibility !== 'private' || !receiver) return;
     const binding = receiver instanceof ReceiverSymbol ? receiver : receiver.thisOf;
-    const receiverClass = binding?.cls;
+    const receiverClass = (binding?.origin ?? binding)?.cls;
     if (receiverClass === owner) return;
     const parameters = new Set<TypeParameterSymbol>();
     for (let current: ClassSymbol | undefined = owner; current; current = current.isInner ? current.outer : undefined) {
