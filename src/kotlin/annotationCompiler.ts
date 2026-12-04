@@ -796,6 +796,7 @@ const FORBIDDEN_OPT_IN_DECLARATION_TARGETS = new Set(['EXPRESSION', 'FILE', 'TYP
 
 const OPT_IN_MARKER_FORBIDDEN_TARGETS: Readonly<Record<string, string>> = {
   FIELD: 'フィールド',
+  LOCAL_VARIABLE: 'ローカル変数',
   PROPERTY_GETTER: 'get',
   VALUE_PARAMETER: '引数',
 };
