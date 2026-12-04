@@ -2788,6 +2788,17 @@ export class DeclarationBinder extends BinderBase {
       const candidate = owner.symbol.methods.find((method) => !method.explicitInterface && matches(method, owner));
       if (candidate) return candidate.access === 'public' || owner.symbol.isLibrary ? candidate : undefined;
     }
+    // An interface the type implements may give the member a default body, as `string I.M() => ...` in `J : I`.
+    for (const owner of this.allInterfaces(type)) {
+      const inherited = owner.symbol.methods.find(
+        (method) =>
+          !method.isAbstract &&
+          method.explicitInterface !== undefined &&
+          sameType(substitute(method.explicitInterface, substitutionOf(owner)), face) &&
+          matches(method, owner)
+      );
+      if (inherited) return inherited;
+    }
     return member.isAbstract ? undefined : member;
   }
 
@@ -2834,7 +2845,20 @@ export class DeclarationBinder extends BinderBase {
       this.checkAccessorImplementations(symbol, member, candidate, current, memberName);
       return;
     }
-    missing(memberName);
+    if (!this.hasInheritedDefaultProperty(symbol, member, face)) missing(memberName);
+  }
+
+  /** Whether an interface a class implements gives a property a default body, as `int I.P => 1;` in `J : I`. */
+  private hasInheritedDefaultProperty(symbol: TypeSymbol, member: PropertySymbol, face: NamedType): boolean {
+    return this.allInterfaces(symbol.declaredType).some((owner) =>
+      owner.symbol.properties.some(
+        (property) =>
+          property.explicitInterface !== undefined &&
+          !property.isAbstract &&
+          sameType(substitute(property.explicitInterface, substitutionOf(owner)), face) &&
+          isSameProperty(property, substitutionOf(owner), member, substitutionOf(face))
+      )
+    );
   }
 
   /** Reports an interface property's accessor that the implementing property lacks, or implements as `init` for `set`. */

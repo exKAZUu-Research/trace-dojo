@@ -438,7 +438,7 @@ export class Runtime {
   private findImplementation(type: NamedType, method: MethodSymbol, face?: NamedType): MethodSymbol | undefined {
     const isInterface = method.owner.kind === 'interface';
     if (isInterface) {
-      const explicit = this.findExplicitImplementation(type, method);
+      const explicit = this.findExplicitImplementation(type, method, face);
       if (explicit) return explicit;
     }
     // Without the call's interface type, the interface's own suits a non-generic interface, whose overloads (such as
@@ -474,16 +474,26 @@ export class Runtime {
    * The explicit implementation (`void I.M()`) of an interface method in a type's chain, which maps before any public
    * method does (C# spec §19.6.5), or else the default body that an interface the type implements gives it.
    */
-  private findExplicitImplementation(type: NamedType, method: MethodSymbol): MethodSymbol | undefined {
+  private findExplicitImplementation(
+    type: NamedType,
+    method: MethodSymbol,
+    face?: NamedType
+  ): MethodSymbol | undefined {
     const isFor = (candidate: MethodSymbol): boolean =>
       candidate.explicitInterface?.symbol === method.owner &&
       candidate.name === method.name &&
       candidate.isStatic === method.isStatic &&
       candidate.parameters.length === method.parameters.length;
+    // With the interface type a call goes through, an explicit implementation must be for those type arguments, as
+    // `IConv<string>.Go` does not implement `IConv<int>.Go`.
+    const isForFace = (candidate: MethodSymbol, owner: NamedType): boolean =>
+      !face || sameType(substitute(candidate.explicitInterface as NamedType, substitutionOf(owner)), face);
     for (let current: NamedType | undefined = type; current; current = baseTypeOf(current)) {
+      const owner = current;
       const accessors = current.symbol.properties.flatMap((property) => [property.getter, property.setter]);
       const found = [...current.symbol.methods, ...accessors].find(
-        (candidate): candidate is MethodSymbol => candidate !== undefined && isFor(candidate)
+        (candidate): candidate is MethodSymbol =>
+          candidate !== undefined && isFor(candidate) && isForFace(candidate, owner)
       );
       if (found) return found;
     }
