@@ -1012,7 +1012,7 @@ export class Evaluator extends PointerEvaluator {
     frame: Frame
   ): Value {
     const staticType = expression.receiver ? frame.resolve(expression.receiver.type) : undefined;
-    const implementation = this.runtime.dispatch(expression.method, receiver, staticType);
+    const implementation = this.runtime.dispatch(expression.method, receiver, staticType, owner);
     const implementationOwner =
       this.ownerOfImplementation(implementation, receiver) ??
       (staticType && nullableUnderlying(staticType) ? (staticType as NamedType) : owner);

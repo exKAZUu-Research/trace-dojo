@@ -402,8 +402,13 @@ export class Runtime {
     return this.createException(pending.typeName, pending.exceptionMessage, undefined, pending.paramName);
   }
 
-  /** The implementation that a virtual call of a method runs for a receiver's runtime type. */
-  dispatch(method: MethodSymbol, receiver: Value, staticType?: Type): MethodSymbol {
+  /**
+   * The implementation that a virtual call of a method runs for a receiver's runtime type.
+   *
+   * @param owner The type whose member the call names, as member lookup found it: for an interface's member, the
+   *   constructed interface, whichever derived interface or constrained type parameter the call goes through.
+   */
+  dispatch(method: MethodSymbol, receiver: Value, staticType?: Type, owner?: NamedType): MethodSymbol {
     // A primitive carries no type, which its static type with the frame's type arguments gives instead.
     let type = this.runtimeTypeOf(receiver) ?? staticType;
     // The generic collection interfaces of an array map to the helper; its other members to System.Array.
@@ -421,10 +426,10 @@ export class Runtime {
       this.dispatchCache.set(method, byType);
     }
     // A class may implement one generic interface for several type arguments, which the call's static type picks.
-    const face =
-      method.owner.kind === 'interface' && staticType?.kind === 'named' && staticType.symbol === method.owner
-        ? staticType
-        : undefined;
+    const face = [owner, staticType].find(
+      (candidate): candidate is NamedType =>
+        method.owner.kind === 'interface' && candidate?.kind === 'named' && candidate.symbol === method.owner
+    );
     const key = face ? `${typeKey(type)} as ${typeKey(face)}` : typeKey(type);
     let found = byType.get(key);
     if (!found) {
