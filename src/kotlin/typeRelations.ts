@@ -535,9 +535,11 @@ function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undef
   if (outer && (outer.kind !== 'class' || outer.cls !== candidate.cls.outer)) return undefined;
   const args = candidate.cls.typeParameters.map((param, index): TypeArgument => {
     const projections = supers.map((type) => (type as ClassType).args[index]);
-    const argumentTypes = projections.map((argument) =>
-      argument && argument.variance !== 'star' ? argument.type : anyType(true)
-    );
+    const argumentTypes: KType[] = [];
+    for (const projection of projections) {
+      if (!projection || projection.variance === 'star') return { variance: 'star' };
+      argumentTypes.push(projection.type);
+    }
     if (param.variance === 'inv' && projections.some((arg) => arg?.variance === 'in')) {
       if (projections.every((arg) => arg?.variance === 'in' || arg?.variance === 'inv')) {
         const input = mostSpecific(argumentTypes);
