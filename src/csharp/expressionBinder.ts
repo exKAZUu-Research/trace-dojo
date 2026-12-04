@@ -2578,7 +2578,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
     if (bound.kind === 'methodGroup') return bound;
     const value = this.toValue(bound, node.operand);
     if (value.type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    if (!['local', 'field', 'staticField', 'element', 'deref'].includes(value.kind)) {
+    // `arr[^n]` of an array is the element it indexes.
+    const variable = value.kind === 'implicitIndex' ? value.access : value;
+    if (!['local', 'field', 'staticField', 'element', 'deref'].includes(variable.kind)) {
       this.error(node, 'CS0211', '式のアドレスを取得できません');
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }

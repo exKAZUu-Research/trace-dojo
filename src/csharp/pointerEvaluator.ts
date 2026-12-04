@@ -123,7 +123,6 @@ export abstract class PointerEvaluator extends AsyncExecutor {
   }
 
   /** The pointer of `&x`: the block of storage the variable lies in, and its offset there. */
-  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   protected addressOf(target: BoundLValue, frame: Frame): CsPointer {
     switch (target.kind) {
       case 'local': {
@@ -136,44 +135,19 @@ export abstract class PointerEvaluator extends AsyncExecutor {
         }));
         return new CsPointer(block, 0);
       }
+      case 'implicitIndex': {
+        for (const step of target.setup) this.evaluate(step, frame);
+        return this.addressOf(target.access as BoundLValue, frame);
+      }
       case 'deref': {
         // `&*p` and `&p->f` read no storage, so a null `p` gives an address from 0.
         return (this.evaluate(target.pointer, frame) as CsPointer | undefined) ?? NULL_POINTER;
       }
       case 'field': {
-        const receiverType = frame.resolve(target.receiver.type);
-        if (isValueType(receiverType)) {
-          const field = layoutOf(receiverType).fields.find((candidate) => candidate.slot === target.field.slot);
-          const receiver = this.addressOf(target.receiver as BoundLValue, frame);
-          // .NET checks a null pointer before taking a field's address, as `&p->f` shows.
-          if (receiver === NULL_POINTER) throw NULL_REFERENCE();
-          return receiver.moved(field?.offset ?? 0);
-        }
-        const object = this.evaluate(target.receiver, frame);
-        if (!(object instanceof CsObject)) throw NULL_REFERENCE();
-        const { slot } = target.field;
-        const block = this.runtime.memory.blockOf(object, target.field, () => ({
-          elementType: frame.resolve(target.type),
-          length: 1,
-          get: () => object.fields[slot],
-          set: (_index, value) => {
-            object.fields[slot] = value;
-          },
-        }));
-        return new CsPointer(block, 0);
+        return this.fieldAddress(target, frame);
       }
       case 'element': {
-        const array = this.evaluate(target.array, frame);
-        if (!(array instanceof CsArray)) throw NULL_REFERENCE();
-        let offset = 0;
-        for (const [dimension, indexExpression] of target.indices.entries()) {
-          const index = Number(this.evaluate(indexExpression, frame));
-          const length = array.lengths[dimension];
-          if (index < 0 || index >= length)
-            throw new PendingException('System.IndexOutOfRangeException', 'Index was outside the bounds of the array.');
-          offset = offset * length + index;
-        }
-        return new CsPointer(this.arrayBlock(array), offset * sizeOf(array.type.element));
+        return this.elementAddress(target, frame);
       }
       default: {
         const place = this.place(target, frame);
@@ -187,5 +161,44 @@ export abstract class PointerEvaluator extends AsyncExecutor {
         return new CsPointer(block, 0);
       }
     }
+  }
+
+  /** The address of a field: inside its struct's storage, or a block of its own in a class's object. */
+  private fieldAddress(target: Extract<BoundLValue, { kind: 'field' }>, frame: Frame): CsPointer {
+    const receiverType = frame.resolve(target.receiver.type);
+    if (isValueType(receiverType)) {
+      const field = layoutOf(receiverType).fields.find((candidate) => candidate.slot === target.field.slot);
+      const receiver = this.addressOf(target.receiver as BoundLValue, frame);
+      // .NET checks a null pointer before taking a field's address, as `&p->f` shows.
+      if (receiver === NULL_POINTER) throw NULL_REFERENCE();
+      return receiver.moved(field?.offset ?? 0);
+    }
+    const object = this.evaluate(target.receiver, frame);
+    if (!(object instanceof CsObject)) throw NULL_REFERENCE();
+    const { slot } = target.field;
+    const block = this.runtime.memory.blockOf(object, target.field, () => ({
+      elementType: frame.resolve(target.type),
+      length: 1,
+      get: () => object.fields[slot],
+      set: (_index, value) => {
+        object.fields[slot] = value;
+      },
+    }));
+    return new CsPointer(block, 0);
+  }
+
+  /** The address of an array's element, at its row-major offset in the array's block. */
+  private elementAddress(target: Extract<BoundLValue, { kind: 'element' }>, frame: Frame): CsPointer {
+    const array = this.evaluate(target.array, frame);
+    if (!(array instanceof CsArray)) throw NULL_REFERENCE();
+    let offset = 0;
+    for (const [dimension, indexExpression] of target.indices.entries()) {
+      const index = Number(this.evaluate(indexExpression, frame));
+      const length = array.lengths[dimension];
+      if (index < 0 || index >= length)
+        throw new PendingException('System.IndexOutOfRangeException', 'Index was outside the bounds of the array.');
+      offset = offset * length + index;
+    }
+    return new CsPointer(this.arrayBlock(array), offset * sizeOf(array.type.element));
   }
 }
