@@ -171,8 +171,7 @@ export class StreamValue extends Store {
           truncate: truncates,
           append: appends,
         });
-      const bytes = utf8(files.readFile(path));
-      this.startWith(reads ? bytes : '');
+      this.startWith(reads ? utf8(files.readFile(path)) : '');
       this.position = 0;
       this.fileDirection = undefined;
       this.isOpen = true;
