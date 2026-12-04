@@ -65,17 +65,21 @@ private class MatchList<T>(override val size: Int, private val read: (Int) -> T)
 }
 
 /** A match, from the group boundaries \`data\` holds in pairs, the whole match's first, with -1 for a group that took no part. */
-internal class MatcherMatchResult(private val regex: Regex, private val input: CharSequence, private val data: IntArray, names: Map<String, Int>) : MatchResult {
+internal class MatcherMatchResult(private val regex: Regex, private val input: CharSequence, private val data: IntArray) : MatchResult {
     override val range: IntRange get() = data[0] until data[1]
     override val value: String get() = input.substring(data[0], data[1])
-    override val groupValues: List<String> = MatchList(data.size / 2) { index ->
-        if (data[2 * index] < 0) "" else input.substring(data[2 * index], data[2 * index + 1])
-    }
-    override val groups: MatchGroupCollection = MatchGroups(MatchList(data.size / 2) { index ->
-        val start = data[2 * index]
-        val end = data[2 * index + 1]
-        if (start < 0) null else MatchGroup(input.substring(start, end), start until end)
-    }, names)
+    private var cachedValues: List<String>? = null
+    override val groupValues: List<String>
+        get() = cachedValues ?: MatchList(data.size / 2) { index ->
+            if (data[2 * index] < 0) "" else input.substring(data[2 * index], data[2 * index + 1])
+        }.also { cachedValues = it }
+    private var cachedGroups: MatchGroupCollection? = null
+    override val groups: MatchGroupCollection
+        get() = cachedGroups ?: MatchGroups(MatchList(data.size / 2) { index ->
+            val start = data[2 * index]
+            val end = data[2 * index + 1]
+            if (start < 0) null else MatchGroup(input.substring(start, end), start until end)
+        }, regex.groupNames()).also { cachedGroups = it }
     override fun next(): MatchResult? {
         val nextIndex = data[1] + if (data[0] == data[1]) 1 else 0
         return if (nextIndex <= input.length) regex.find(input, nextIndex) else null
@@ -107,18 +111,26 @@ external class Regex {
         // Kotlin/JVM's find leaves the check to java.util.regex.Matcher.find, whose message this is.
         if (startIndex < 0 || startIndex > input.length) throw IndexOutOfBoundsException("Illegal start index")
         val data = matchData(input.toString(), startIndex, false) ?: return null
-        return MatcherMatchResult(this, input, data, groupNames())
+        return MatcherMatchResult(this, input, data)
     }
 
     fun findAll(input: CharSequence, startIndex: Int = 0): Sequence<MatchResult> {
         if (startIndex < 0 || startIndex > input.length)
             throw IndexOutOfBoundsException("Start index out of bounds: $startIndex, input length: \${input.length}")
-        return generatedSequence({ find(input, startIndex) }, MatchResult::next)
+        return sequence {
+            if (startIndex > input.length) throw IndexOutOfBoundsException("Illegal start index")
+            var position = startIndex
+            while (position <= input.length) {
+                val data = matchData(input.toString(), position, false) ?: break
+                yield(MatcherMatchResult(this@Regex, input, data))
+                position = data[1] + if (data[0] == data[1]) 1 else 0
+            }
+        }
     }
 
     fun matchEntire(input: CharSequence): MatchResult? {
         val data = matchData(input.toString(), 0, true) ?: return null
-        return MatcherMatchResult(this, input, data, groupNames())
+        return MatcherMatchResult(this, input, data)
     }
 
     infix fun matches(input: CharSequence): Boolean = matchData(input.toString(), 0, true) != null
@@ -144,16 +156,16 @@ external class Regex {
     fun split(input: CharSequence, limit: Int = 0): List<String> {
         require(limit >= 0) { "Limit must be non-negative, but was \$limit" }
         if (limit == 1) return listOf(input.toString())
-        var match = find(input)
-        if (match == null) return listOf(input.toString())
+        val text = input.toString()
+        var match = matchData(text, 0, false) ?: return listOf(text)
         val result = ArrayList<String>()
         var lastStart = 0
-        val lastSplit = limit - 1
-        while (match != null) {
-            result.add(input.substring(lastStart, match.range.start))
-            lastStart = match.range.endInclusive + 1
-            if (lastSplit >= 0 && result.size == lastSplit) break
-            match = match.next()
+        while (true) {
+            result.add(input.substring(lastStart, match[0]))
+            lastStart = match[1]
+            val next = lastStart + if (match[0] == lastStart) 1 else 0
+            if (result.size == limit - 1 || next > text.length) break
+            match = matchData(text, next, false) ?: break
         }
         result.add(input.substring(lastStart, input.length))
         return result
