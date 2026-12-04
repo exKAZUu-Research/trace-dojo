@@ -3411,13 +3411,11 @@ function mayBeRefLike(type: Type): boolean {
 }
 
 /**
- * Whether a library class keeps its state natively, as the I/O readers, writers, and streams and Progress<T> do, whose
- * members a program's subclass would reach without that state; the I/O exceptions derive as other exceptions do.
+ * Whether a library class keeps its state natively, as the I/O readers, writers, and streams do, whose members a
+ * program's subclass would reach without that state; the I/O exceptions derive as other exceptions do.
  */
 function isNativeStateClass(symbol: TypeSymbol): boolean {
-  if (!symbol.isLibrary) return false;
-  if (symbol.fullName === 'System.Progress`1') return true;
-  if (!symbol.fullName.startsWith('System.IO.')) return false;
+  if (!symbol.isLibrary || !symbol.fullName.startsWith('System.IO.')) return false;
   for (let current: TypeSymbol | undefined = symbol; current; current = current.baseType?.symbol)
     if (current.fullName === 'System.Exception') return false;
   return true;
