@@ -8,9 +8,10 @@ const MARKER_TARGETS =
   'AnnotationTarget.CLASS, AnnotationTarget.ANNOTATION_CLASS, AnnotationTarget.PROPERTY, AnnotationTarget.FIELD, AnnotationTarget.LOCAL_VARIABLE, AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.CONSTRUCTOR, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY_GETTER, AnnotationTarget.PROPERTY_SETTER, AnnotationTarget.TYPEALIAS';
 
 /** An opt-in marker of the standard library, which `@OptIn` names to use what it marks. */
-function marker(name: string): string {
-  return `@RequiresOptIn
-@Target(${MARKER_TARGETS})
+function marker(name: string, targets = MARKER_TARGETS, level = 'ERROR'): string {
+  return `@RequiresOptIn(level = RequiresOptIn.Level.${level})
+@Retention(AnnotationRetention.BINARY)
+${targets && `@Target(${targets})`}
 annotation class ${name}`;
 }
 
@@ -104,7 +105,10 @@ annotation class ConsistentCopyVisibility
 @Target(AnnotationTarget.CLASS)
 annotation class ExposedCopyVisibility
 
-${['ExperimentalStdlibApi', 'ExperimentalUnsignedTypes', 'ExperimentalMultiplatform', 'ExperimentalSubclassOptIn'].map(marker).join('\n\n')}
+${marker('ExperimentalStdlibApi')}
+${marker('ExperimentalUnsignedTypes', MARKER_TARGETS, 'WARNING')}
+${marker('ExperimentalMultiplatform')}
+${marker('ExperimentalSubclassOptIn', 'AnnotationTarget.CLASS')}
 `,
   kotlin`
 package kotlin.jvm
@@ -173,11 +177,11 @@ annotation class Volatile
 `,
   ...[
     ['kotlin.time', 'ExperimentalTime'],
-    ['kotlin.experimental', 'ExperimentalTypeInference'],
-    ['kotlin.contracts', 'ExperimentalContracts'],
+    ['kotlin.experimental', 'ExperimentalTypeInference', 'AnnotationTarget.ANNOTATION_CLASS'],
+    ['kotlin.contracts', 'ExperimentalContracts', ''],
     ['kotlin.io.encoding', 'ExperimentalEncodingApi'],
     ['kotlin.uuid', 'ExperimentalUuidApi'],
     ['kotlin.concurrent.atomics', 'ExperimentalAtomicApi'],
     ['kotlin.io.path', 'ExperimentalPathApi'],
-  ].map(([packageName, name]) => `package ${packageName}\n\n${marker(name)}\n`),
+  ].map(([packageName, name, targets]) => `package ${packageName}\n\n${marker(name, targets)}\n`),
 ];
