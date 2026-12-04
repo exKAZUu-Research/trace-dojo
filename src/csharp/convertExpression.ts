@@ -1499,12 +1499,16 @@ const FUNCTION_NODES = new Set([
   'accessor_declaration',
 ]);
 
-/** Whether a node is in the body of an async method, local function, or lambda, or in top-level statements. */
+/**
+ * Whether `await` is a keyword where a node is, as Roslyn's parser decides it: in an async method or local function, in
+ * top-level statements, and in any lambda or anonymous method inside one of them, which takes its context.
+ */
 function isInAsyncBody(node: Node): boolean {
   for (let current = node.parent; current; current = current.parent) {
     if (current.type === 'global_statement') return true;
     if (!FUNCTION_NODES.has(current.type)) continue;
-    return current.children.some((child) => child?.type === 'modifier' && child.text === 'async');
+    if (current.children.some((child) => child?.type === 'modifier' && child.text === 'async')) return true;
+    if (current.type !== 'lambda_expression' && current.type !== 'anonymous_method_expression') return false;
   }
   return false;
 }
