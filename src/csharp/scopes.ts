@@ -108,7 +108,8 @@ export class FunctionScope {
   constructor(
     readonly method: MethodSymbol,
     readonly outer: FunctionScope | undefined,
-    readonly typeContext: TypeContext,
+    /** The names in scope, which a type's field initializers, written in the parts of a partial type, set per field. */
+    public typeContext: TypeContext,
     /** The return type, or undefined for a lambda whose return type is being inferred. */
     public returnType: Type | undefined,
     /** Whether `this` is unavailable, as in static members and static lambdas. */

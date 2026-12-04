@@ -667,7 +667,7 @@ export class Compiler extends AttributeBinder {
     for (const method of [...symbol.methods, ...accessors].toSorted((a, b) => a.row - b.row)) {
       if (method.kind === 'getter' || method.kind === 'setter') {
         const body = (method.declaration as unknown as { body: MethodDeclaration['body'] }).body;
-        this.bindMethod(method, context, body, undefined);
+        this.bindMethod(method, this.methodContexts.get(method) ?? context, body, undefined);
       } else {
         this.bindDeclaredMethod(method, context);
       }
@@ -708,6 +708,7 @@ export class Compiler extends AttributeBinder {
     }
     const statements: BoundStatement[] = [];
     for (const field of fields) {
+      fn.typeContext = this.fieldContexts.get(field) ?? context;
       this.callerMember = field.property?.name ?? field.name;
       const initializer = field.initializer as NonNullable<FieldSymbol['initializer']>;
       if (field.byRef && !isStatic) {
@@ -782,7 +783,8 @@ export class Compiler extends AttributeBinder {
   }
 
   private bindConstructor(constructor: MethodSymbol, type: DeclaredType): void {
-    const { symbol, context } = type;
+    const { symbol } = type;
+    const context = this.methodContexts.get(constructor) ?? type.context;
     const declaration = constructor.declaration as ConstructorDeclaration | undefined;
     if (constructor.native) return;
     this.callerMember = constructor.name;

@@ -106,6 +106,8 @@ export class DeclarationBinder extends BinderBase {
   readonly declaredTypes: DeclaredType[] = [];
   /** The contexts of the methods' signatures and bodies, which include their type parameters. */
   readonly methodContexts = new Map<MethodSymbol, TypeContext>();
+  /** The context of the part of a partial type that declares each field, whose initializer reads its usings. */
+  readonly fieldContexts = new Map<FieldSymbol, TypeContext>();
   protected isLibraryUnit = false;
   /** The attributes of the declarations, which the compiler binds once every type is declared. */
   readonly pendingAttributes: PendingAttributes[] = [];
@@ -912,6 +914,7 @@ export class DeclarationBinder extends BinderBase {
   private declareField(type: DeclaredType, member: FieldDeclaration, declarator: VariableDeclarator): void {
     const { symbol, context } = type;
     const field = new FieldSymbol(declarator.name, ERROR_TYPE, symbol);
+    this.fieldContexts.set(field, context);
     const declared = refTypeOf(member.type);
     field.type = this.resolveType(declared.type, context);
     field.byRef = declared.returnsByRef;

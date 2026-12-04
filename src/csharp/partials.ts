@@ -1,4 +1,5 @@
 import type {
+  Accessor,
   ConstraintClause,
   ConstructorDeclaration,
   EventAccessorDeclaration,
@@ -64,6 +65,8 @@ export function joinPartialType(first: TypeDeclaration, part: TypeDeclaration, r
   first.modifiers = { set, positions };
   (first.laterPartBases ??= []).push(part.bases);
   if (first.constraints.length === 0) first.constraints = part.constraints;
+  if (first.primaryParameters && part.primaryParameters)
+    report(part, 'CS8863', '単一の部分型宣言のみがパラメーター リストを持つことができます');
   first.primaryParameters ??= part.primaryParameters;
   first.baseArguments ??= part.baseArguments;
   first.members.push(...part.members);
@@ -269,7 +272,83 @@ function joinGroup(owner: TypeDeclaration, group: PartialMember[], report: Repor
     return definition;
   }
   if (!hasAccess) reportNonVoidWithoutAccess(definition, display, report);
+  reportDisagreement(definition, implementation, report);
+  if (definition.kind === 'property' && implementation.kind === 'property')
+    reportAccessorDisagreement(owner, definition, implementation, report);
   return implementation;
+}
+
+/** The modifiers whose combination a partial member's two declarations must share (C# spec §15.6.9). */
+const VIRTUALITY_MODIFIERS: readonly Modifier[] = ['virtual', 'override', 'sealed', 'new'];
+
+/** Reports where a partial member's implementation does not agree with its definition, as Roslyn does. */
+function reportDisagreement(definition: PartialMember, implementation: PartialMember, report: Report): void {
+  const modifiersOf = (member: PartialMember, among: readonly Modifier[]): string =>
+    among.filter((modifier) => member.modifiers.set.has(modifier)).join(' ');
+  if (modifiersOf(definition, ACCESS_MODIFIERS) !== modifiersOf(implementation, ACCESS_MODIFIERS))
+    report(
+      implementation,
+      'CS8799',
+      '両方の部分メンバー宣言には、同じアクセシビリティ修飾子を指定する必要があります。'
+    );
+  if (definition.modifiers.set.has('static') !== implementation.modifiers.set.has('static'))
+    report(
+      implementation,
+      'CS0763',
+      '部分メンバー宣言は、両方とも static であるか、両方とも static でないかのいずれかである必要があります'
+    );
+  if (modifiersOf(definition, VIRTUALITY_MODIFIERS) !== modifiersOf(implementation, VIRTUALITY_MODIFIERS))
+    report(
+      implementation,
+      'CS8800',
+      "両方の部分メンバー宣言には、'virtual'、'override'、'sealed'、'new' 修飾子の同じ組み合わせを指定する必要があります。"
+    );
+  const definedType = definition.kind === 'method' ? definition.returnType : definition.type;
+  const implementedType = implementation.kind === 'method' ? implementation.returnType : implementation.type;
+  if ((definedType.kind === 'refType') !== (implementedType.kind === 'refType'))
+    report(implementation, 'CS8818', '部分メンバーの宣言には、一致する ref 戻り値が必要です。');
+  else if (typeNodeKey(definedType) !== typeNodeKey(implementedType))
+    report(
+      implementation,
+      definition.kind === 'method' ? 'CS8817' : 'CS9255',
+      definition.kind === 'method'
+        ? '部分メソッドの両方の宣言には、同じ戻り値の型を指定しなければなりません。'
+        : '部分的メンバー宣言はどちらも同じ型である必要があります。'
+    );
+}
+
+function isSetter(kind: Accessor['kind']): boolean {
+  return kind !== 'get';
+}
+
+/** Reports an accessor that a partial property's implementation adds, lacks, or writes as the other setter kind. */
+function reportAccessorDisagreement(
+  owner: TypeDeclaration,
+  definition: PropertyDeclaration,
+  implementation: PropertyDeclaration,
+  report: Report
+): void {
+  const definedOf = (accessor: Accessor): Accessor | undefined =>
+    definition.accessors.find((defined) => isSetter(defined.kind) === isSetter(accessor.kind));
+  for (const accessor of implementation.accessors) {
+    const defined = definedOf(accessor);
+    const name = `'${owner.name}.${implementation.name}.${accessor.kind}'`;
+    if (!defined)
+      report(accessor, 'CS9253', `プロパティ アクセサー ${name} は、定義パーツで宣言されたアクセサーを実装しません`);
+    else if (defined.kind !== accessor.kind)
+      report(
+        accessor,
+        'CS9254',
+        `プロパティ アクセサー ${name} は、定義パーツと一致するように '${defined.kind}' である必要があります`
+      );
+  }
+  for (const defined of definition.accessors)
+    if (!implementation.accessors.some((accessor) => isSetter(accessor.kind) === isSetter(defined.kind)))
+      report(
+        implementation,
+        'CS9252',
+        `プロパティ アクセサー '${owner.name}.${implementation.name}.${defined.kind}' は定義パーツで宣言されているため、実装する必要があります`
+      );
 }
 
 function reportDuplicate(owner: TypeDeclaration, first: PartialMember, duplicate: PartialMember, report: Report): void {
