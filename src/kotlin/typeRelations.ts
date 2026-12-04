@@ -192,9 +192,7 @@ export function isSubtype(subType: KType, superType: KType): boolean {
 
 function isFunctionSubtypeOf(sub: FunctionType, sup: ClassType | FunctionType): boolean {
   if (sup.kind === 'function') return isFunctionSubtype(sub, sup);
-  if (sup.cls === coreClasses().function) return true;
-  if (sub.reflectiveInterface && isSubtype(classType(sub.reflectiveInterface, [sub.returnType], sub.nullable), sup))
-    return true;
+  if (isSubtype(functionSupertype(sub), sup)) return true;
   const asInterface = functionInterfaceOf(sub);
   return asInterface !== undefined && isSubtype(asInterface, sup);
 }
@@ -218,6 +216,10 @@ export function functionInterfaceOf(type: FunctionType): ClassType | undefined {
 
 export function functionInterfaceForArity(arity: number): ClassSymbol | undefined {
   return coreClasses().functionInterfaces[arity];
+}
+
+function functionSupertype(type: FunctionType): ClassType {
+  return classType(type.reflectiveInterface ?? coreClasses().function, [type.returnType], type.nullable);
 }
 
 function constrainSubtype(sub: KType, sup: KType): boolean {
@@ -426,7 +428,10 @@ function mostSpecific(types: KType[]): KType | undefined {
 
 // code-gauge-allow functionCognitiveComplexity -- Projection rules depend on variance at the same generic parameter.
 function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undefined {
-  const supers = types.map((type) => (type.kind === 'class' ? asSuper(type, candidate.cls) : undefined));
+  const supers = types.map((type) => {
+    const cls = type.kind === 'function' ? functionSupertype(type) : type;
+    return cls.kind === 'class' ? asSuper(cls, candidate.cls) : undefined;
+  });
   if (supers.some((type) => !type)) return undefined;
   const outerTypes = supers.flatMap((type) => (type?.outer ? [type.outer] : []));
   const outer = outerTypes.length === 0 ? undefined : commonSupertype(outerTypes);
@@ -451,8 +456,10 @@ function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undef
 /** The supertypes of a type, nearest first, as breadth-first search finds them. */
 function supertypesInOrder(type: KType): KType[] {
   if (type.kind === 'param') return classBoundsOf(type).flatMap((bound) => [bound, ...supertypesInOrder(bound)]);
-  if (type.kind === 'function')
-    return [{ kind: 'class', cls: coreClasses().function, args: [{ variance: 'star' }], nullable: false }];
+  if (type.kind === 'function') {
+    const cls = functionSupertype(type);
+    return [cls, ...supertypesInOrder(cls)];
+  }
   if (type.kind !== 'class') return [];
   const result: KType[] = [];
   const queue: ClassType[] = [type];
