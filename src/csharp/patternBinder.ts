@@ -54,13 +54,12 @@ export abstract class PatternBinder extends ExpressionBinder {
           testType: type,
           local: this.patternVariable(pattern.designation, type, context),
           inputType,
-          row: pattern.row,
         };
       }
       case 'typePattern': {
         const type = this.resolveType(pattern.type, context.fn.typeContext);
         this.checkPatternType(type, inputType, pattern);
-        return { kind: 'type', testType: type, local: undefined, inputType, row: pattern.row };
+        return { kind: 'type', testType: type, local: undefined, inputType };
       }
       case 'varPattern': {
         if (pattern.designation.kind === 'parenthesized')
@@ -273,7 +272,7 @@ export abstract class PatternBinder extends ExpressionBinder {
     const bound = this.bindExpression(pattern.value, context);
     if (bound.kind === 'typeRef') {
       this.checkPatternType(bound.type, inputType, pattern);
-      return { kind: 'type', testType: bound.type, local: undefined, inputType, row: pattern.row };
+      return { kind: 'type', testType: bound.type, local: undefined, inputType };
     }
     const value = this.toValue(bound, pattern);
     if (value.type.kind === 'null') {
@@ -369,7 +368,6 @@ export abstract class PatternBinder extends ExpressionBinder {
     return {
       kind: 'recursive',
       testType: undefined,
-      row: designation.row,
       inputType,
       narrowedType: inputType,
       deconstruct,
@@ -408,7 +406,6 @@ export abstract class PatternBinder extends ExpressionBinder {
     return {
       kind: 'recursive',
       testType,
-      row: pattern.row,
       inputType,
       narrowedType: narrowed,
       deconstruct,
