@@ -1242,8 +1242,9 @@ export class Evaluator extends PointerEvaluator {
   private propertyPlace(target: Extract<BoundExpression, { kind: 'property' }>, frame: Frame): Place {
     if (target.constrainedType) {
       const type = frame.resolve(target.constrainedType) as NamedType;
-      const getter = this.runtime.staticImplementation(type, target.property.getter as MethodSymbol);
-      const property = getter.property ?? target.property;
+      // Either accessor finds the implementing property, which a set-only one reaches by its setter.
+      const accessor = (target.property.getter ?? target.property.setter) as MethodSymbol;
+      const property = this.runtime.staticImplementation(type, accessor).property ?? target.property;
       return this.propertyPlace({ ...target, property, owner: type, constrainedType: undefined }, frame);
     }
     const { property } = target;
