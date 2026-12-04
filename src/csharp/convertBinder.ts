@@ -548,7 +548,8 @@ export abstract class ConversionBinder extends LookupBinder {
     }
     if (
       this.conversions.explicit(expression.type, target) ||
-      this.conversionCandidates(expression, target, true).length > 0
+      this.conversionCandidates(expression, target, true).length > 0 ||
+      this.quietly(() => this.tupleElementsConvert(expression.type, target, true, row))
     ) {
       this.error(
         row,

@@ -1711,6 +1711,8 @@ function withSourceOrder(args: BoundArgument[], parameterOf: number[]): BoundArg
 export function isUnmanagedType(type: Type, seen = new Set<TypeSymbol>()): boolean {
   if (type.kind === 'typeParameter') return type.symbol.hasUnmanagedConstraint;
   if (type.kind !== 'named' || !type.symbol.isValueType || nullableUnderlying(type)) return false;
+  // A tuple's elements are its fields, which must be unmanaged as a struct's are.
+  if (type.symbol.special === 'valueTuple') return type.args.every((arg) => isUnmanagedType(arg, seen));
   if (type.symbol.kind === 'enum' || type.symbol.special !== undefined) return type.symbol.special !== 'nullable';
   if (seen.has(type.symbol)) return true;
   seen.add(type.symbol);

@@ -246,9 +246,15 @@ export abstract class OperatorBinder extends ConversionBinder {
       return this.concatenation(this.asStringOperand(left, row), this.asStringOperand(right, row), row);
     const predefined = (a: BoundExpression, b: BoundExpression): BoundExpression =>
       this.bindPredefinedBinary(operator, a, b, row, shownOperator);
+    // An operand that converts to string through a user-defined conversion makes `+` a concatenation, as one of type
+    // string does.
+    const converted = ([a, b]: BoundExpression[]): BoundExpression =>
+      operator === '+' && (this.isString(a.type) || this.isString(b.type))
+        ? this.concatenation(this.asStringOperand(a, row), this.asStringOperand(b, row), row)
+        : predefined(a, b);
     return (
       this.withoutErrors(() => predefined(left, right)) ??
-      this.throughImplicitConversions([left, right], row, ([a, b]) => predefined(a, b)) ??
+      this.throughImplicitConversions([left, right], row, converted) ??
       predefined(left, right)
     );
   }
@@ -529,7 +535,7 @@ export abstract class OperatorBinder extends ConversionBinder {
         this.error(
           node.row,
           'CS0221',
-          `定数値 '${String(value)}' は '${displayType(enumType)}' に変換できません (unchecked 構文を使ってオーバーライドしてください)`
+          `定数値 '${String(value)}' は '${displayType(node.type)}' に変換できません (unchecked 構文を使ってオーバーライドしてください)`
         );
     }
     return this.constant(convertNumeric(value, kind, underlying), node.type, node.row);
