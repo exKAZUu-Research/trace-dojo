@@ -27,7 +27,7 @@ import {
   UINT,
   VOID,
 } from '../types';
-import { type ArrayStore,NULL_PTR,Ptr,Store,type Value } from '../values';
+import { type ArrayStore, NULL_PTR, Ptr, Store, type Value } from '../values';
 import { formatFloat, pointerText } from './formatting';
 import type { LibraryClass } from './libraryClass';
 import type { Library } from './registry';

@@ -411,8 +411,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         bytes += utf8(part.children.find((child) => child.type === 'raw_string_content')?.text ?? '');
         continue;
       }
-      // A header's macro, such as <cinttypes>'s PRId64, has the platform's text.
-      if (part.type === 'identifier' && this.library.isHeaderMacro(part.text))
+      // <cinttypes>'s format macros, such as PRId64, are the headers' only string macros, and their text is the platform's.
+      if (part.type === 'identifier' && /^(PRI|SCN)/.test(part.text) && this.library.isHeaderMacro(part.text))
         return this.unsupported(part.row, `文字列リテラルにつなげたマクロ（${part.text}）`);
       if (part.type !== 'string_literal') return this.error(part.row, `${part.text} は文字列リテラルではありません。`);
       bytes += literalBytes(part.children);
