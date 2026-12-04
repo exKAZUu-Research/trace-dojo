@@ -413,6 +413,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         bytes += utf8(part.children.find((child) => child.type === 'raw_string_content')?.text ?? '');
         continue;
       }
+      // A name left after preprocessing is a library macro, such as <cinttypes>'s PRId64, whose text is the platform's.
+      if (part.type === 'identifier')
+        return this.unsupported(part.row, `文字列リテラルにつなげたマクロ（${part.text}）`);
       if (part.type !== 'string_literal') return this.error(part.row, `${part.text} は文字列リテラルではありません。`);
       bytes += literalBytes(part.children);
     }
