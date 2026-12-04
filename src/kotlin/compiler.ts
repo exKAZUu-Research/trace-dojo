@@ -17,6 +17,7 @@ import {
 } from './compilerBase';
 import { type FileContext, TURTLE_PACKAGE } from './compilerCore';
 import { callFunction, parameterReprs, receiverRepr } from './dispatch';
+import { enumEntryNamed, enumValuesArray } from './enumValues';
 import { invokeFunctionValue } from './lambdaValue';
 import { libraryClass } from './natives/registry';
 import type { NativeFunction, NativeProperty } from './nativeTypes';
@@ -30,7 +31,6 @@ import {
   isTraceConstant,
   type MemberSymbol,
   PropertySymbol,
-  type TypeParameterSymbol,
   VariableSymbol,
 } from './symbols';
 import { isSubtype } from './typeRelations';
@@ -558,7 +558,7 @@ export class Compiler extends SuspendCompiler {
 
   private readonly enumFunctions = new Map<ClassSymbol, Map<EnumFunctionName, FunctionSymbol>>();
 
-  /** Calls the static `values()` or `valueOf(value)` of an enum, or `enumValues<E>()` or `enumValueOf<E>(name)` for it. */
+  /** Calls the static `values()` or `valueOf(value)` of an enum. */
   protected compileEnumFunction(
     scope: Scope,
     context: FunctionContext,
@@ -586,43 +586,6 @@ export class Compiler extends SuspendCompiler {
     );
   }
 
-  protected compileReifiedEnumFunction(
-    scope: Scope,
-    context: FunctionContext,
-    param: TypeParameterSymbol,
-    name: 'enumValues' | 'enumValueOf',
-    args: ArgumentSyntax[],
-    row: number
-  ): Compiled {
-    const paramType: KType = { kind: 'param', param, nullable: false };
-    const symbol = new FunctionSymbol(name);
-    symbol.isLibrary = true;
-    // The enum class of the type argument the run passed, initialized as the JVM initializes it on the call.
-    const enumOf = (frame: Frame): ClassSymbol => {
-      const actual = resolved(runtimeType(paramType, frame));
-      if (actual.kind !== 'class' || actual.cls.kind !== 'enum') throw new Error(`${name} of a type that is no enum`);
-      this.objectInstance(actual.cls)(frame);
-      return actual.cls;
-    };
-    const arrayClass = this.core.array;
-    if (name === 'enumValues') {
-      symbol.returnType = {
-        kind: 'class',
-        cls: arrayClass,
-        args: [{ variance: 'inv', type: paramType }],
-        nullable: false,
-      };
-      symbol.invoke = (frame) => enumValuesArray(frame, enumOf(frame), arrayClass);
-    } else {
-      symbol.params = [{ name: 'name', type: this.stringType, hasDefault: false, isVararg: false }];
-      symbol.returnType = paramType;
-      symbol.invoke = (frame, _receiver, [entryName]) => enumEntryNamed(frame, enumOf(frame), entryName);
-    }
-    const candidate: Candidate = { symbol, kind: 'function', substitution: new Map(), receiverType: undefined };
-    const levels = [{ candidates: [candidate], receiver: undefined }];
-    return this.resolveInLevels(scope, context, levels, args, false, [], undefined, row, name);
-  }
-
   private enumFunction(cls: ClassSymbol, name: EnumFunctionName): FunctionSymbol {
     let functions = this.enumFunctions.get(cls);
     if (!functions) {
@@ -634,8 +597,7 @@ export class Compiler extends SuspendCompiler {
     const symbol = new FunctionSymbol(name);
     symbol.isLibrary = true;
     symbol.row = cls.row;
-    const instance = this.objectInstance(cls);
-    if (name === 'values' || name === 'enumValues') {
+    if (name === 'values') {
       const arrayClass = this.core.array;
       symbol.returnType = {
         kind: 'class',
@@ -643,25 +605,18 @@ export class Compiler extends SuspendCompiler {
         args: [{ variance: 'inv', type: cls.type }],
         nullable: false,
       };
-      symbol.invoke = (frame) => {
-        instance(frame);
-        return enumValuesArray(frame, cls, arrayClass);
-      };
+      symbol.invoke = (frame) => enumValuesArray(frame, cls, arrayClass);
     } else {
       symbol.params = [
         {
-          name: name === 'enumValueOf' ? 'name' : 'value',
+          name: 'value',
           type: this.stringType,
           hasDefault: false,
           isVararg: false,
         },
       ];
       symbol.returnType = cls.type;
-      symbol.invoke = (frame, _receiver, [entryName]) => {
-        // The JVM initializes the enum class on entering the static valueOf, before it checks the argument.
-        instance(frame);
-        return enumEntryNamed(frame, cls, entryName);
-      };
+      symbol.invoke = (frame, _receiver, [entryName]) => enumEntryNamed(frame, cls, entryName);
     }
     functions.set(name, symbol);
     return symbol;
@@ -729,33 +684,6 @@ export class Compiler extends SuspendCompiler {
 export { TURTLE_PACKAGE, callFunction, parameterReprs, receiverRepr };
 export type { Eval };
 
-function enumValuesArray(frame: Frame, cls: ClassSymbol, arrayClass: ClassSymbol): Value {
-  const state = frame.runtime.enumEntries.get(cls);
-  // The JVM's array of the constants is null until the class has created them all.
-  if (!state?.entries) return frame.runtime.throwError(frame, 'java.lang.NullPointerException');
-  const values = state?.values ?? [];
-  frame.runtime.allocate(frame, values.length + 1);
-  const array = new KObject(arrayClass, 0);
-  array.items = [...values];
-  array.arrayComponent = cls;
-  return array;
-}
-
 function chooseMain(matches: FunctionSymbol[]): FunctionSymbol | undefined {
   return matches.find((symbol) => symbol.params.length === 1) ?? matches[0];
-}
-
-function enumEntryNamed(frame: Frame, cls: ClassSymbol, entryName: Value): Value {
-  if (entryName === undefined) return frame.runtime.throwError(frame, 'java.lang.NullPointerException');
-  const found = frame.runtime.enumEntries
-    .get(cls)
-    ?.values.find((entry) => (entry.native as { name: string }).name === entryName);
-  return (
-    found ??
-    frame.runtime.throwError(
-      frame,
-      'java.lang.IllegalArgumentException',
-      `No enum constant ${cls.kotlinName}.${entryName as string}`
-    )
-  );
 }

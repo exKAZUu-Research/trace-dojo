@@ -1658,6 +1658,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         return { ctor: symbol, evaluate: evaluateArgs };
       });
       const createList = this.enumEntriesValue();
+      entry.symbol.readEnumEntries = (frame) => {
+        this.ensureClassInitialized(frame, entry.symbol);
+        return frame.runtime.enumEntries.get(entry.symbol);
+      };
       entry.symbol.initializeEnumEntries = (frame) =>
         this.createEnumEntries(frame, entry.symbol, { info: context.info, entries: evaluators }, createList);
     } finally {
@@ -1666,7 +1670,6 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   }
 
   protected compileEnumEntries(cls: ClassSymbol): Compiled {
-    const instance = this.objectInstance(cls);
     return {
       type: {
         kind: 'class',
@@ -1675,10 +1678,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         nullable: false,
       },
       repr: 'ref',
-      eval: (frame) => {
-        instance(frame);
-        return frame.runtime.enumEntries.get(cls)?.entries;
-      },
+      eval: (frame) => cls.readEnumEntries?.(frame)?.entries,
     };
   }
 

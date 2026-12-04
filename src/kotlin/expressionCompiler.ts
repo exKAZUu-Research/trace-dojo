@@ -1466,8 +1466,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected: KType | undefined,
     row: number
   ): Compiled {
-    const enumCall = this.reifiedEnumCall(scope, context, name, { args, typeArgs, expected }, row);
-    if (enumCall) return enumCall;
     const variable = this.findVariable(scope, name);
     const receiverLevels = [
       ...this.receiverLevels(scope, context, name, row),
@@ -1695,37 +1693,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
       candidates,
       level: this.classLevel(scope, name, alias),
     });
-  }
-
-  /** The reified enumValues<E>() and enumValueOf<E>(name), which are the enum's own values() and valueOf(name). */
-  // code-gauge-allow functionCognitiveComplexity -- Reified parameter bounds and concrete enum types both choose enum operations.
-  private reifiedEnumCall(
-    scope: Scope,
-    context: FunctionContext,
-    name: string,
-    { args, typeArgs, expected }: { args: ArgumentSyntax[]; typeArgs: KType[]; expected: KType | undefined },
-    row: number
-  ): Compiled | undefined {
-    if (name !== 'enumValues' && name !== 'enumValueOf') return undefined;
-    if (typeArgs.length > 1) this.error(row, `${name} の型引数の数が違います。`);
-    // Without a type argument, the expected result names the enum: `E` of enumValueOf, `Array<E>` of enumValues.
-    const fromExpected = expected && resolved(expected);
-    const element = fromExpected?.kind === 'class' ? fromExpected.args[0] : undefined;
-    const inferred = name === 'enumValueOf' ? fromExpected : element?.variance === 'star' ? undefined : element?.type;
-    const argument = typeArgs.length === 1 ? resolved(typeArgs[0]) : inferred && resolved(inferred);
-    // A reified type parameter names the enum only when the program runs, as `enumValues<T>()` of an inline function.
-    if (argument?.kind === 'param' && argument.param.isReified) {
-      // Its bound must make it an enum, as `T : Enum<T>` does, which the call's type argument then is.
-      const isEnum = argument.param.bounds.some((bound) => {
-        const type = resolved(bound);
-        return type.kind === 'class' && type.cls.isSubclassOf(this.core.enum);
-      });
-      if (!isEnum) this.error(row, `型引数 ${argument.param.name} は Enum の型ではないので、${name} に渡せません。`);
-      return this.compileReifiedEnumFunction(scope, context, argument.param, name, args, row);
-    }
-    if (argument?.kind !== 'class' || argument.cls.kind !== 'enum') return undefined;
-    // The type argument names the enum, so the call passes none to the function it means.
-    return this.compileEnumFunction(scope, context, argument.cls, name, { args, typeArgs: [] }, row);
   }
 
   private receiverLevels(scope: Scope, context: FunctionContext, name: string, row: number): CallLevel[] {
@@ -2308,15 +2275,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
   }
-
-  protected abstract compileReifiedEnumFunction(
-    scope: Scope,
-    context: FunctionContext,
-    param: TypeParameterSymbol,
-    name: 'enumValues' | 'enumValueOf',
-    args: ArgumentSyntax[],
-    row: number
-  ): Compiled;
 
   protected abstract compileEnumFunction(
     scope: Scope,

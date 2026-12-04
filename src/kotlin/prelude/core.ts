@@ -340,6 +340,9 @@ abstract class Enum<E : Enum<E>>(val name: String, val ordinal: Int) : Comparabl
     override fun toString(): String = name
 }
 
+external fun <reified T : Enum<T>> enumValues(): Array<T>
+external fun <reified T : Enum<T>> enumValueOf(name: String): T
+
 open external class Throwable {
     external constructor()
     external constructor(message: String?)

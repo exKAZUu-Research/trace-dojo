@@ -1,6 +1,7 @@
 import { countOneBits32, countTrailingZeroBits32 } from '../../interpreter/integerBits';
 import { TURTLE_METHOD_NAMES, type TurtleState } from '../../interpreter/turtleWorld';
 import { runtimeClassOf } from '../dispatch';
+import { enumEntryNamed, enumValuesArray } from '../enumValues';
 import { defaultToString, formatPrimitive, hashOf, identityHash, stringHash, stringOf, valueEquals } from '../format';
 import {
   arithmeticOperation,
@@ -20,6 +21,7 @@ import {
 } from '../operators';
 import type { Frame } from '../runtime';
 import type { StringBuilderStorage } from '../stringBuilderStorage';
+import type { ClassType } from '../types';
 import { Boxed, KObject, type PrimitiveKind, UNIT, type Value } from '../values';
 import './throwables';
 import { defineNative, defineNativeProperty, libraryClass, newItems, throwError } from './registry';
@@ -552,6 +554,13 @@ function defineTurtle(): void {
     return UNIT;
   });
 }
+
+defineNative('kotlin.enumValues()', (frame, _receiver, [types]) =>
+  enumValuesArray(frame, (types as unknown as ClassType[])[0].cls, libraryClass('kotlin.Array'))
+);
+defineNative('kotlin.enumValueOf(String)', (frame, _receiver, [name, types]) =>
+  enumEntryNamed(frame, (types as unknown as ClassType[])[0].cls, name)
+);
 
 definePrimitives();
 defineOperatorMembers();

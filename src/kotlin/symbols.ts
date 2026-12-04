@@ -3,7 +3,7 @@ import type { FunctionContext, ReceiverSymbol, Scope } from './compilerBase';
 import type { FileContext } from './compilerCore';
 import type { Frame, FunctionInfo, Invoker, SuspendInvoker } from './runtime';
 import type { ClassType, KType } from './types';
-import type { Value } from './values';
+import type { KObject, Value } from './values';
 
 export type Visibility = (typeof VISIBILITY_KEYWORDS)[number];
 export type DeprecationLevel = 'WARNING' | 'ERROR' | 'HIDDEN';
@@ -108,6 +108,7 @@ export class ClassSymbol {
   readonly ownFields: PropertySymbol[] = [];
   /** Sets up a new instance: runs property initializers and `init` blocks after the superclass's constructor. */
   initialize: ((frame: Frame, instance: Value) => void) | undefined;
+  readEnumEntries?: (frame: Frame) => { values: KObject[]; entries?: KObject } | undefined;
   initializeEnumEntries: ((frame: Frame) => void) | undefined;
   row = 0;
   isLibrary = false;
