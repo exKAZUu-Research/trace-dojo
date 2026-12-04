@@ -1036,6 +1036,9 @@ export abstract class CompilerBase {
 
   private valueArgument(node: Syntax): Type {
     const expr = this.rvalue(this.compileExpression(node));
+    // C++20 also takes floating-point, class, and pointer values, which the interpreter leaves out.
+    if (expr.type.kind === 'float' || expr.type.kind === 'class' || expr.type.kind === 'pointer')
+      return this.unsupported(node.row, `整数以外の値のテンプレート引数（${node.text}）`);
     const constant = this.constantValueOf(expr);
     if (expr.type.kind !== 'int' || constant === undefined)
       return this.error(node.row, `テンプレート引数 ${node.text} には、型か整数の定数式を書いてください。`);
