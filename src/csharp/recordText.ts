@@ -214,7 +214,8 @@ function ownPrintedMembers(owner: NamedType): PrintedMember[] {
     )
       continue;
     const backing = property.backingField;
-    if (backing)
+    // A virtual property's override may hold its value elsewhere, so it is read through its getter.
+    if (backing && !property.isVirtual && !property.isAbstract)
       members.push({
         name: property.name,
         read: (value) => value.fields[backing.slot],

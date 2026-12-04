@@ -229,7 +229,7 @@ function parseCultureDate(text: string, culture: Culture): ZonedTicks | undefine
 /** Reads `yyyy/M/d` or `yyyy-M-d` with an optional time and zone, with a weekday that must be the date's. */
 function parseDateParts(normalized: string, weekday?: number): ZonedTicks | undefined {
   const match =
-    /^\s*(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ Tt](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,7}))?)?(?:\s*([Zz]|[+-]\d{2}(?::?\d{2})?))?)?\s*$/.exec(
+    /^\s*(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:(?:[Tt](?=\d{2})| )(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,7}))?)?(?:\s*([Zz]|[+-]\d{1,2}(?::?\d{2})?))?)?\s*$/.exec(
       normalized
     );
   if (!match) return undefined;
@@ -257,7 +257,10 @@ function parseDateParts(normalized: string, weekday?: number): ZonedTicks | unde
 function offsetTicks(zone: string): bigint {
   const sign = zone.startsWith('-') ? -1n : 1n;
   const digits = zone.slice(1).replace(':', '');
-  return sign * (BigInt(digits.slice(0, 2)) * TICKS_PER_HOUR + BigInt(digits.slice(2) || '0') * TICKS_PER_MINUTE);
+  // An offset's hours are one or two digits, and its minutes, when it has them, the last two.
+  const hours = digits.length <= 2 ? digits : digits.slice(0, -2);
+  const minutes = digits.length <= 2 ? '0' : digits.slice(-2);
+  return sign * (BigInt(hours) * TICKS_PER_HOUR + BigInt(minutes) * TICKS_PER_MINUTE);
 }
 
 defineNatives(dateParsing());

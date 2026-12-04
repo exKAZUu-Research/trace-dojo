@@ -7,13 +7,12 @@ import {
   fromUnit,
   scaledTicks,
   setDate,
-  shifted,
   TICKS_PER_DAY,
   TICKS_PER_HOUR,
+  TICKS_PER_MICROSECOND,
   TICKS_PER_MILLISECOND,
   TICKS_PER_MINUTE,
   TICKS_PER_SECOND,
-  ticksFromDouble,
   ticksOf,
   ticksOfParts,
   timeSpan,
@@ -29,7 +28,6 @@ import { fail, failNull, refOf } from './support';
 const TIME_SPAN = 'System.TimeSpan';
 const MAX_TICKS = 9_223_372_036_854_775_807n;
 const MIN_TICKS = -9_223_372_036_854_775_808n;
-const TICKS_PER_MICROSECOND = 10n;
 /** The days of `TimeSpan.MaxValue`, which the days of a string may not pass. */
 const MAX_DAYS = 10_675_199;
 
@@ -240,6 +238,4 @@ defineNatives({
   },
   'System.DateTime.get_Microsecond': (_call, receiver) => Number((ticksOf(receiver) / TICKS_PER_MICROSECOND) % 1000n),
   'System.DateTime.get_Nanosecond': (_call, receiver) => Number(ticksOf(receiver) % TICKS_PER_MICROSECOND) * 100,
-  'System.DateTime.AddMicroseconds': (call, receiver, [value]) =>
-    shifted(call, receiver, ticksFromDouble(value as number, TICKS_PER_MICROSECOND, 'parts')),
 });

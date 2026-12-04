@@ -585,14 +585,18 @@ const SET_VALUE_WIDENINGS: Partial<Record<SpecialType, SpecialType[]>> = {
  * type as it is, and a primitive widened to a primitive element type; another primitive cannot widen
  * (ArgumentException), and any other value cannot be stored (InvalidCastException).
  */
-export function objectAsElement(call: NativeCall, value: Value, element: Type): Value {
+function objectAsElement(call: NativeCall, value: Value, element: Type): Value {
   const evaluator = evaluatorOf(call);
   if (value === undefined) return evaluator.defaultOf(element);
   if (evaluator.isInstanceOf(value, element)) return isValueType(element) ? evaluator.unbox(value, element) : value;
-  const from = value instanceof CsBox ? specialOf(value.type) : undefined;
+  // An enum is stored as its underlying primitive, widened as one.
+  const boxed = value instanceof CsBox ? value.type : undefined;
+  const from = boxed
+    ? specialOf(boxed.kind === 'named' && boxed.symbol.enumUnderlying ? boxed.symbol.enumUnderlying : boxed)
+    : undefined;
   const to = specialOf(element);
   if (from && to && PRIMITIVES.has(from) && PRIMITIVES.has(to)) {
-    if (SET_VALUE_WIDENINGS[from]?.includes(to))
+    if (from === to || SET_VALUE_WIDENINGS[from]?.includes(to))
       return convertNumeric((value as CsBox).value as NumericValue, from, to);
     fail(
       'System.ArgumentException',

@@ -12,6 +12,7 @@ import { fail, failOutOfRange, libraryType } from './support';
  * which .NET keeps in the two top bits of its ticks.
  */
 export const TICKS_PER_MILLISECOND = 10_000n;
+export const TICKS_PER_MICROSECOND = 10n;
 export const TICKS_PER_SECOND = 10_000_000n;
 export const TICKS_PER_MINUTE = 600_000_000n;
 export const TICKS_PER_HOUR = 36_000_000_000n;
@@ -802,6 +803,7 @@ defineNatives({
   'System.DateTime.AddMinutes': addUnit(TICKS_PER_MINUTE),
   'System.DateTime.AddSeconds': addUnit(TICKS_PER_SECOND),
   'System.DateTime.AddMilliseconds': addUnit(TICKS_PER_MILLISECOND),
+  'System.DateTime.AddMicroseconds': addUnit(TICKS_PER_MICROSECOND),
   'System.DateTime.AddTicks': (call, receiver, [ticks]) => shifted(call, receiver, ticks as bigint),
   'System.DateTime.AddMonths': (call, receiver, [months]) =>
     dateTime(call, addedMonths(ticksOf(receiver), months as number, 'months'), kindOf(receiver)),
