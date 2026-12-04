@@ -62,9 +62,12 @@ class ExpandoState implements EnumerableState {
     return true;
   }
 
+  /** Empties the object, whose members added later take new places, as .NET's starts its member list afresh. */
   clear(): void {
-    this.present.fill(false);
-    this.values.fill(undefined);
+    this.names.length = 0;
+    this.values.length = 0;
+    this.present.length = 0;
+    this.slots.clear();
     this.version++;
   }
 
