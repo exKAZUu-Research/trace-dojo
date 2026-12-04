@@ -3852,6 +3852,7 @@ test.each([
   'fun interface F { val count: Int; fun first() }',
   'fun interface F {}',
   'fun interface F { fun <T> first(x: T): T }',
+  'interface Base { fun first(x: Int = 1) }; fun interface F : Base',
 ])('rejects an invalid Kotlin functional interface declaration %s', (declaration) => {
   expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
 });

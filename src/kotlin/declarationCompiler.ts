@@ -2483,6 +2483,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     );
     if (!match || match.symbol.typeParameters.length > 0)
       this.error(symbol.row, 'fun interface には、型引数を持たない抽象関数が一つだけ必要です。');
+    const inheritedSignature = match.symbol.owner !== symbol && (contracts.length > 1 || match.substitution.size > 0);
+    if (!inheritedSignature && match.symbol.params.some((param) => param.hasDefault && !param.defaultOwner))
+      this.error(symbol.row, 'fun interface の抽象関数では、引数の初期値を指定できません。');
     symbol.samMethod = match.symbol;
     for (const [root, member] of symbol.vtable) {
       if (abstract.has(member)) symbol.vtable.set(root, match.symbol);
