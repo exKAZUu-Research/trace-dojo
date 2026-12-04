@@ -178,7 +178,9 @@ export function readAt(pointer: CsPointer, type: Type, row: number): Value {
 /** Writes a value of a type at a pointer, into a struct's field in place or over the bytes of stored primitives. */
 export function writeAt(pointer: CsPointer, type: Type, value: Value, row: number): void {
   const { block, index, inner } = locate(pointer, sizeOf(type));
-  if (!block.set) throw new PointerRangeError();
+  // Only a fixed string's block is read-only: .NET lets a program change the string, which this grader does not.
+  if (!block.set)
+    throw new CompileError([{ row, message: 'fixed で固定した文字列への書き込みは、この採点環境では使えません。' }]);
   if (inner === 0 && sameType(type, block.elementType)) {
     block.set(index, value);
     return;
