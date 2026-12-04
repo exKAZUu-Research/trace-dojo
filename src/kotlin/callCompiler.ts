@@ -888,9 +888,13 @@ export abstract class CallCompiler extends CompilerCore {
       expected &&
       this.probeApplicability(context, (probe) => this.compileExpression(scope, probe, value, expected, 'argument'))
     ) {
-      return this.compileExpression(scope, context, value, undefined, 'argument');
+      expected = undefined;
     }
-    return this.compileExpression(scope, context, value, expected, 'argument');
+    const compiled = this.compileExpression(scope, context, value, expected, 'argument');
+    const type = resolved(compiled.type);
+    if (type.kind !== 'class' || type.args.every((argument) => argument.variance === 'inv')) return compiled;
+    // Projection captures are keyed by the argument list. Each expression opens its own projected type.
+    return { ...compiled, type: { ...type, args: [...type.args] } };
   }
 
   /** The arguments other than lambdas, which compile against the parameter types the attempts agree on. */
