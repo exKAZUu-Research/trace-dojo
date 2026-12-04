@@ -113,7 +113,7 @@ external class Regex {
             return RegexOption.entries.filter { it.name in names }.toSet()
         }
     internal external fun optionNames(): String
-    internal external fun matchData(input: String, startIndex: Int, isWhole: Boolean): IntArray?
+    internal external fun matchData(input: String, startIndex: Int, isWhole: Boolean, isSticky: Boolean = false): IntArray?
     internal external fun groupIndex(name: String): Int
     // A CharSequence reaches the native code as its String, as find's does.
     fun replace(input: CharSequence, replacement: String): String = replaceText(input.toString(), replacement, true)
@@ -146,6 +146,15 @@ external class Regex {
             }
         }
     }
+
+    fun matchAt(input: CharSequence, index: Int): MatchResult? {
+        if (index < 0 || index > input.length) throw IndexOutOfBoundsException("start")
+        val snapshot = RegexInputSnapshot(input)
+        val data = matchData(snapshot.text(), index, false, true) ?: return null
+        return MatcherMatchResult(this, input, data, snapshot)
+    }
+
+    fun matchesAt(input: CharSequence, index: Int): Boolean = matchAt(input, index) != null
 
     fun matchEntire(input: CharSequence): MatchResult? {
         val snapshot = RegexInputSnapshot(input)

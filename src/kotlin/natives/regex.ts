@@ -134,19 +134,22 @@ defineNative('kotlin.text.regexInputRevision(CharSequence)', (_frame, _receiver,
   typeof input === 'string' ? 0 : ((input as KObject).builder?.revision ?? -1)
 );
 
-defineNative('kotlin.text.Regex.matchData(String, Int, Boolean)', (frame, receiver, [input, startIndex, isWhole]) => {
-  const regex = regexOf(receiver);
-  const compiled = isWhole ? regex.whole : regex.search;
-  const match = execRegExp(compiled, input as string, isWhole ? 0 : (startIndex as number), !!isWhole, () =>
-    frame.runtime.spend()
-  );
-  if (!match) return NULL;
-  return newItems(
-    frame,
-    'kotlin.IntArray',
-    match.spans.flatMap((range) => range ?? [-1, -1])
-  );
-});
+defineNative(
+  'kotlin.text.Regex.matchData(String, Int, Boolean, Boolean)',
+  (frame, receiver, [input, startIndex, isWhole, isSticky]) => {
+    const regex = regexOf(receiver);
+    const compiled = isWhole ? regex.whole : regex.search;
+    const match = execRegExp(compiled, input as string, startIndex as number, !!isWhole || !!isSticky, () =>
+      frame.runtime.spend()
+    );
+    if (!match) return NULL;
+    return newItems(
+      frame,
+      'kotlin.IntArray',
+      match.spans.flatMap((range) => range ?? [-1, -1])
+    );
+  }
+);
 
 defineNative(
   'kotlin.text.Regex.groupIndex(String)',
