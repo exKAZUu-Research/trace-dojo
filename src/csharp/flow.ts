@@ -55,6 +55,14 @@ function intersectAll(first: State, others: State[]): State {
   return result;
 }
 
+/** At most how many passes settle a function's labels; each pass can only narrow a label's entry. */
+const MAX_LABEL_PASSES = 32;
+
+function sameState(a: State, b: State): boolean {
+  if (a === 'unreachable' || b === 'unreachable') return a === b;
+  return a.size === b.size && [...a].every((local) => b.has(local));
+}
+
 function copy(state: State): State {
   return state === 'unreachable' ? state : new Set(state);
 }
@@ -115,7 +123,12 @@ export class FlowAnalyzer {
   /** The locals of the function being analyzed, which a call that never returns leaves assigned. */
   private functionLocals: LocalSymbol[] = [];
   /** The states that the `goto`s analyzed so far carry to each label or switch section. */
-  private readonly gotoStates = new Map<object, State[]>();
+  private gotoStates = new Map<object, State[]>();
+  /**
+   * The states that every `goto` carried to each label or switch section in the previous pass over the function, so that
+   * a label also takes the `goto`s after it.
+   */
+  private earlierPass = new Map<object, State[]>();
 
   constructor(private diagnostics: FlowDiagnostics) {}
 
@@ -135,9 +148,15 @@ export class FlowAnalyzer {
     const start: State = new Set([...initiallyAssigned].filter((local) => local.refKind !== 'out'));
     const saved = this.jumps;
     const savedFinally = this.enclosingFinally;
+    const savedGotos = [this.gotoStates, this.earlierPass];
+    this.earlierPass = new Map();
+    // A label's entry depends on the `goto`s after it, so the passes repeat silently until the labels' entries settle.
+    if (labelsWithin(body).size > 0) this.settleLabels(body, start);
+    this.gotoStates = new Map();
     this.jumps = { breaks: [], continues: [], returns: [] };
     this.enclosingFinally = [];
     const end = this.statement(body, start);
+    [this.gotoStates, this.earlierPass] = savedGotos;
     if (end !== 'unreachable') {
       if (returnsValue) this.diagnostics.notAllPathsReturn(method.row);
       else this.checkOutParameters(end, endRow);
@@ -146,6 +165,30 @@ export class FlowAnalyzer {
     this.jumps = saved;
     this.enclosingFinally = savedFinally;
     return exit === 'unreachable' ? 'never' : (local) => isAssigned(exit, local);
+  }
+
+  private settleLabels(body: BoundBlock, start: State): void {
+    this.silently(() => {
+      for (let pass = 0; pass < MAX_LABEL_PASSES; pass++) {
+        this.gotoStates = new Map();
+        this.jumps = { breaks: [], continues: [], returns: [] };
+        this.enclosingFinally = [];
+        this.statement(body, start);
+        const settled = [...this.gotoStates].every(([target, states]) =>
+          sameState(
+            intersectAll('unreachable', states),
+            intersectAll('unreachable', this.earlierPass.get(target) ?? [])
+          )
+        );
+        this.earlierPass = this.gotoStates;
+        if (settled) return;
+      }
+    });
+  }
+
+  /** The state at a label or switch section: falling into it, and every `goto` to it, before it or after it. */
+  private targetEntry(target: object, state: State): State {
+    return intersectAll(intersectAll(state, this.gotoStates.get(target) ?? []), this.earlierPass.get(target) ?? []);
   }
 
   private checkOutParameters(state: State, row: number): void {
@@ -211,9 +254,7 @@ export class FlowAnalyzer {
         return this.tryStatement(statement, state);
       }
       case 'labeled': {
-        // A label is reached by falling into it and by the `goto`s before it; one after it carries its state at least.
-        const entry = intersectAll(state, this.gotoStates.get(statement.label) ?? []);
-        return this.statement(statement.statement, entry);
+        return this.statement(statement.statement, this.targetEntry(statement.label, state));
       }
       case 'goto': {
         if (!statement.target) return state;
@@ -343,7 +384,7 @@ export class FlowAnalyzer {
     for (const [index, section] of statement.sections.entries()) {
       const matched = this.sectionEntry(section, afterValue);
       const { coversAll } = matched;
-      const entry = intersectAll(matched.entry, this.gotoStates.get(section) ?? []);
+      const entry = this.targetEntry(section, matched.entry);
       if (coversAll) hasDefault = true;
       if (this.statements(section.statements, entry) !== 'unreachable') {
         const label = section.labels.at(-1);
