@@ -111,7 +111,14 @@ function matchClass(
     !matchesModality(declaration.modifiers, type.cls, declaration.classKind === 'interface') ||
     (declaration.isFunInterface && !type.cls.isFunInterface) ||
     !parameters ||
-    !matchTypeParameters(declaration.typeParameters, parameters, scope, resolver, new Map(), false) ||
+    !matchTypeParameters(
+      declaration.typeParameters,
+      type.cls.typeParameters,
+      scope,
+      resolver,
+      substitutionOf(type),
+      parameters
+    ) ||
     ((declaration.primaryConstructor || declaration.members.some((member) => member.kind === 'constructor')) &&
       declaration.typeParameters.some((parameter, index) => parameter.name !== type.cls.typeParameters[index]?.name))
   )
@@ -432,14 +439,15 @@ function matchTypeParameters(
   scope: Scope,
   resolver: ContractResolver,
   substitution: Substitution,
-  matchNames = true
+  classParameters?: TypeParameterSymbol[]
 ): boolean {
-  if (expected.length !== actual.length) return false;
-  for (const [index, parameter] of expected.entries()) scope.typeParameters.set(parameter.name, actual[index]);
+  const bindings = classParameters ?? actual;
+  if (expected.length !== actual.length || expected.length !== bindings.length) return false;
+  for (const [index, parameter] of expected.entries()) scope.typeParameters.set(parameter.name, bindings[index]);
   return expected.every((parameter, index) => {
     const found = actual[index];
     return (
-      (!matchNames || parameter.name === found.name) &&
+      (classParameters !== undefined || parameter.name === found.name) &&
       (parameter.variance ?? 'inv') === found.variance &&
       parameter.isReified === found.isReified &&
       parameter.bounds.length === found.bounds.length &&
