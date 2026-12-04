@@ -48,6 +48,8 @@ export interface IteratorState {
   restart: (() => IteratorState) | undefined;
   /** Whether an enumerable's own `GetEnumerator` has already handed out this run. */
   isTaken: boolean;
+  /** For an async iterator, the task of the `MoveNextAsync` whose body is suspended at an `await`. */
+  pendingMove?: TaskState;
 }
 
 /**

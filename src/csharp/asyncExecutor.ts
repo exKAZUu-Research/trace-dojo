@@ -11,7 +11,7 @@ import {
 } from './iterators';
 import type { PendingException } from './numeric';
 import { hasSuspension, operandsOf, variableOperands } from './operands';
-import type { Frame } from './runtime';
+import { CsThrow, type Frame } from './runtime';
 import { cancellationTokenOf, isCancellationException, taskObject, TaskState, UnhandledAsyncException } from './tasks';
 import { type AsyncShape, type MethodSymbol, type NamedType, namedType } from './types';
 import {
@@ -368,7 +368,19 @@ export abstract class AsyncExecutor extends IteratorExecutor {
    */
   moveNextAsync(state: IteratorState): TaskState {
     const task = this.runtime.scheduler.newTask();
-    if (state.status === 'after') task.complete(false);
+    if (state.status === 'running' && state.pendingMove) {
+      // .NET's iterator shares one value task source, which a second call resets under the first, so awaiting
+      // either fails.
+      const misuse = (): CsThrow =>
+        new CsThrow(
+          this.runtime.createException(
+            'System.InvalidOperationException',
+            'Operation is not valid due to the current state of the object.'
+          )
+        );
+      state.pendingMove.fault([misuse()]);
+      task.fault([misuse()]);
+    } else if (state.status === 'after') task.complete(false);
     else {
       state.steps ??= this.executeBlockSteps(state.method.body as BoundBlock, state.frame, true);
       this.advanceAsyncIterator(state, task);
@@ -400,6 +412,7 @@ export abstract class AsyncExecutor extends IteratorExecutor {
       task.complete(true);
       return;
     }
+    state.pendingMove = task;
     const resume = (): void => this.advanceAsyncIterator(state, task);
     this.resumeAfter(suspension.awaiting, state.frame, resume, () => {
       if (state.status === 'after') return 'done';
