@@ -966,18 +966,21 @@ export abstract class CallCompiler extends CompilerCore {
         passesArrayAt
       );
       const known = expectedType && !hasOpenVariables(expectedType) ? expectedType : undefined;
-      const expected =
-        sibling ??
-        known ??
-        this.laterArgumentHint(scope, context, args, viable, index) ??
-        expectedType ??
-        (containsBareCall(argument.value) || isTrailingLambdaCall(argument.value)
-          ? this.checkArgumentHints(scope, context, argument.value, argumentTypeHints(viable, index))
-          : undefined);
+      const expected = sibling ?? known ?? this.laterArgumentHint(scope, context, args, viable, index) ?? expectedType;
+      const mapped = expected && this.varargArgumentHint(viable, argument, index, expected);
       const argumentHint =
-        contextualArray || annotationAttempt || !expected
-          ? expected
-          : this.varargArgumentHint(viable, argument, index, expected);
+        contextualArray ??
+        (annotationAttempt ? expected : mapped) ??
+        (argument.name !== undefined || containsBareCall(argument.value) || isTrailingLambdaCall(argument.value)
+          ? this.checkArgumentHints(
+              scope,
+              context,
+              argument.value,
+              argumentTypeHints(viable, index).map(
+                (hint, i) => hint && this.argumentHintForCandidate(viable[i], argument, index, hint)
+              )
+            )
+          : undefined);
       const canDiscardHint = isOverloaded || arrayArgument;
       const receivesAnnotationContext =
         contextualArray !== undefined ||
@@ -1012,13 +1015,23 @@ export abstract class CallCompiler extends CompilerCore {
     if (!argument.isSpread && argument.name === undefined) return element;
     let agreed: KType | undefined;
     for (const attempt of attempts) {
-      const param = parameterOf(attempt, index);
-      if (!param) return undefined;
-      const type = passesArray(argument, param) ? this.varargArrayOf(param, element) : element;
+      const type = this.argumentHintForCandidate(attempt, argument, index, element);
+      if (!type) return undefined;
       if (agreed && !isSameType(agreed, type)) return undefined;
       agreed = type;
     }
     return agreed;
+  }
+
+  private argumentHintForCandidate(
+    attempt: Attempt,
+    argument: ArgumentSyntax,
+    index: number,
+    element: KType
+  ): KType | undefined {
+    const param = parameterOf(attempt, index);
+    if (!param) return undefined;
+    return passesArray(argument, param) ? this.varargArrayOf(param, element) : element;
   }
 
   private ordinaryAnnotationArrayType(expected: KType | undefined): KType | undefined {
