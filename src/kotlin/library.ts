@@ -249,6 +249,7 @@ export function compileKotlin(
 ): CompiledProgram {
   const library = getLibrary();
   const packages = new Map(library.packages);
+  packages.delete('kotlin.jvm.functions');
   const files = [file, ...additional];
   for (const name of new Set(files.map((source) => source.packageName ?? ''))) {
     const shared = packages.get(name);

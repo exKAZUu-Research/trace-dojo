@@ -763,6 +763,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   private importWildcard(context: FileContext, { path, row }: Import, allowsAliasOwners: boolean): void {
     const name = path.join('.');
+    if (!context.isLibrary && name === 'kotlin.jvm.functions') this.rejectImport(row, name);
     const isPackage = this.packages.has(name);
     const owner = isPackage ? undefined : this.findQualifiedClassifier(path, allowsAliasOwners, 'wildcard');
     if (owner) {
