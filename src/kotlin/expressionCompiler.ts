@@ -798,7 +798,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       };
     }
     if (delegateRead) return { type: variable.type, repr, eval: delegateRead };
-    if (!variable.isLateinit && !this.flow.assigned.has(variable) && !this.flow.isDead) {
+    if (!variable.isLateinit && !this.flow.assigned.has(variable)) {
       this.error(row, `変数 ${variable.name} に値が入っていません。`);
     }
     const key = keyOf(variable);
