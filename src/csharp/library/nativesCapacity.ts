@@ -1,6 +1,8 @@
 /**
  * The capacity members of the generic collections, and the constructors that size a collection by its source: .NET
- * shows the length of each one's backing array, which grows and shrinks by its own rules.
+ * shows the length of each one's backing array, which grows and shrinks by its own rules. A collection made from a
+ * source has a capacity that depends on the source's kind and history, which this grader does not follow, so reading it
+ * is unavailable (sourceSized).
  */
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { CsObject, type Value } from '../values';
@@ -17,7 +19,20 @@ import {
   SequenceState,
 } from './nativesCollections';
 import { collectionCount } from './nativesLinq';
-import { failNegative, failNull, failOutOfRange, setNative, typeArgument } from './support';
+import { failNegative, failNull, failOutOfRange, setNative, typeArgument, unsupportedCall } from './support';
+
+/** The states of collections made from a source, whose capacity reads are unavailable. */
+const sourceSized = new WeakSet<object>();
+
+export function markSourceSized(state: object): void {
+  sourceSized.add(state);
+}
+
+/** A collection's capacity as a read shows it, unavailable for one made from a source. */
+export function knownCapacity(call: NativeCall, state: object, capacity: number): number {
+  if (sourceSized.has(state)) unsupportedCall(call, 'コピーで作ったコレクションの Capacity');
+  return capacity;
+}
 
 const LIST = 'System.Collections.Generic.List`1';
 const HASH_SET = 'System.Collections.Generic.HashSet`1';
@@ -50,6 +65,7 @@ const setFromCollection: NativeMethod = (call, receiver, [source, comparer]) => 
   if (source === undefined) failNull('collection');
   const state = newHashState(call, comparer as Value, typeArgument(call), undefined);
   setNative(receiver, state);
+  markSourceSized(state);
   const other = source instanceof CsObject && source.native instanceof HashState ? source.native : undefined;
   if (other && !other.valueType && other.comparer === state.comparer) {
     if (other.count === 0) return;
@@ -77,7 +93,8 @@ defineNatives({
   },
   [`${HASH_SET}..ctor(IEnumerable<T>)`]: setFromCollection,
   [`${HASH_SET}..ctor(IEnumerable<T>, IEqualityComparer<T>?)`]: setFromCollection,
-  [`${HASH_SET}.get_Capacity`]: (_call, receiver) => hashOfState(receiver).capacity,
+  [`${HASH_SET}.get_Capacity`]: (call, receiver) =>
+    knownCapacity(call, hashOfState(receiver), hashOfState(receiver).capacity),
   [`${HASH_SET}.get_Comparer`]: (call, receiver) => {
     const state = hashOfState(receiver);
     return state.comparer ?? defaultEqualityComparer(call, state.keyType);
@@ -87,7 +104,7 @@ defineNatives({
     if ((capacity as number) < 0)
       failOutOfRange(call, 'capacity', 'Specified argument was out of the range of valid values.');
     if (state.capacity < (capacity as number)) state.capacity = primeAtLeast(capacity as number);
-    return state.capacity;
+    return knownCapacity(call, state, state.capacity);
   },
   [`${HASH_SET}.TrimExcess()`]: (call, receiver) => {
     const state = hashOfState(receiver);
@@ -115,14 +132,16 @@ for (const name of ['Queue', 'Stack'] as const) {
       const isSized = source !== undefined && collectionCount(call, source as Value, typeArgument(call)) !== undefined;
       const state = new SequenceState(chargedElements(call, source as Value), name === 'Stack', typeArgument(call));
       state.capacity = isSized ? state.items.length : bufferCapacity(state.items.length);
+      markSourceSized(state);
       return setNative(receiver, state);
     },
-    [`${prefix}.get_Capacity`]: (_call, receiver) => sequenceOf(receiver).capacity,
+    [`${prefix}.get_Capacity`]: (call, receiver) =>
+      knownCapacity(call, sequenceOf(receiver), sequenceOf(receiver).capacity),
     [`${prefix}.EnsureCapacity`]: (call, receiver, [capacity]) => {
       const state = sequenceOf(receiver);
       if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
       if (state.capacity < (capacity as number)) state.grow(capacity as number);
-      return state.capacity;
+      return knownCapacity(call, state, state.capacity);
     },
     [`${prefix}.TrimExcess()`]: (_call, receiver) => {
       const state = sequenceOf(receiver);

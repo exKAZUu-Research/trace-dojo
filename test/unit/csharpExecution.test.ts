@@ -1090,15 +1090,17 @@ Console.WriteLine($"{DateTimeFormatInfo.GetInstance(null).SortableDateTimePatter
   });
 });
 
-// .NET 10.0.403 prints these: a set reuses the slot freed last, a queue made from a sequence of unknown length holds
-// an array grown from 4, PriorityQueue's UnorderedItems lists its heap array, and LeftJoin and RightJoin pair an
-// element without a match with the default of the other side.
+// .NET 10.0.403 prints these: a set reuses the slot freed last, a queue's array grows by doubling, PriorityQueue's
+// UnorderedItems lists its heap array, and LeftJoin and RightJoin pair an element without a match with the default of
+// the other side. The capacity of a collection made from another depends on the source, which is unavailable.
 test('collection capacities, PriorityQueue heap order, and the .NET 10 joins follow .NET', () => {
-  const program = String.raw`var set = new HashSet<int>(new[] { 1, 2, 3, 4, 5, 6, 7 });
+  const program = String.raw`var set = new HashSet<int>();
+foreach (var x in new[] { 1, 2, 3, 4, 5, 6, 7 }) set.Add(x);
 set.RemoveWhere(x => x % 2 == 0);
 set.TrimExcess();
 set.Add(8);
-var queue = new Queue<int>(Enumerable.Range(0, 5).Where(x => x > 0));
+var queue = new Queue<int>();
+foreach (var x in Enumerable.Range(1, 4)) queue.Enqueue(x);
 queue.Enqueue(5);
 Console.WriteLine($"{string.Join(",", set)} {set.Capacity} {queue.Capacity} {queue.EnsureCapacity(9)}");
 var pq = new PriorityQueue<char, int>();
@@ -1116,5 +1118,9 @@ Console.WriteLine(string.Join(" ", people.RightJoin(depts, p => p.Item2, d => d.
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
     stdout: '1,3,5,8,7 7 8 16\n(f, 0) (a, 5) (c, 8) (d, 1) (e, 3) 3 f 6\na 1 4 True\nAnn:Dev Bob:-\nAnn:Dev -:Ops\n',
+  });
+  expect(executeProgram('csharp', 'Console.WriteLine(new HashSet<int>(new[] { 1, 2 }).Capacity);')).toEqual({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: 'コピーで作ったコレクションの Capacityは、この採点環境では使えません。' }],
   });
 });
