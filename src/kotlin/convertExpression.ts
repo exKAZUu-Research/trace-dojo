@@ -450,7 +450,7 @@ export abstract class ExpressionConverter {
       // A lambda passed to a function takes the function's name as its label, unless it has its own.
       const name = operand.kind === 'name' ? operand.name : operand.kind === 'member' ? operand.name : undefined;
       for (const { value } of args) {
-        if (value.kind === 'lambda') value.label ??= name;
+        if (value.kind === 'lambda' || value.kind === 'anonymousFunction') value.label ??= name;
       }
       if (trailingLambda) trailingLambda.label ??= name;
       return {
