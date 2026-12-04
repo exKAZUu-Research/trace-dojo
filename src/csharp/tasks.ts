@@ -13,9 +13,15 @@ export class UnhandledAsyncException extends Error {
   }
 }
 
+/**
+ * The end of the process when Main has returned and the work it left waits for a timer or for nothing, which .NET's
+ * thread pool does not keep the process alive for.
+ */
+export class MainEndedError extends Error {}
+
 /** Whether an error ends the process, skipping the finally blocks it passes, as `Environment.Exit` does. */
 export function endsProcess(error: unknown): boolean {
-  return error instanceof ProgramExit || error instanceof UnhandledAsyncException;
+  return error instanceof ProgramExit || error instanceof UnhandledAsyncException || error instanceof MainEndedError;
 }
 
 /** The Task object of a task's state, which the state remembers for `WhenAny`. */
@@ -27,13 +33,13 @@ export function taskObject(type: NamedType, state: TaskState): CsObject {
   return object;
 }
 
-/** A wait that no task, queued work, or timer can ever end, which stops the run as a runtime error. */
 /**
  * A wait nested above another that has ended, which .NET's blocked thread would leave, but which the single scheduler
  * can leave only after the nested one ends.
  */
 export class BuriedWaitError extends Error {}
 
+/** A wait that no task, queued work, or timer can ever end, which stops the run as a runtime error. */
 export class DeadlockError extends Error {
   constructor() {
     super('デッドロックが起きました。すべてのスレッドやタスクが待ったままで、どれも先に進めません。');
@@ -198,6 +204,8 @@ export class TaskScheduler {
   private readonly timers: Timer[] = [];
   private timerCount = 0;
   private taskCount = 0;
+  /** Whether Main has returned, after which a wait that needs a timer or never ends ends the process. */
+  private isAfterMain = false;
   /** The conditions of the blocking waits in progress, each nested in the ones before it. */
   private readonly waits: (() => boolean)[] = [];
 
@@ -255,6 +263,7 @@ export class TaskScheduler {
         continue;
       }
       if (this.waits.slice(0, -1).some((outer) => outer())) throw new BuriedWaitError();
+      if (this.isAfterMain) throw new MainEndedError();
       if (this.timers.length === 0) throw new DeadlockError();
       let earliest = 0;
       for (const [index, timer] of this.timers.entries()) {
@@ -267,11 +276,19 @@ export class TaskScheduler {
     }
   }
 
-  /** Runs the queued work, and the work it queues, as the end of `Main` does, leaving the timers that have not fired. */
+  /**
+   * Runs the queued work, and the work it queues, as the end of `Main` does, leaving the timers that have not fired: a
+   * wait in that work that needs a timer or that nothing ends ends the process instead (MainEndedError).
+   */
   runReady(): void {
-    for (let next = this.ready.shift(); next; next = this.ready.shift()) {
-      this.spend();
-      next();
+    this.isAfterMain = true;
+    try {
+      for (let next = this.ready.shift(); next; next = this.ready.shift()) {
+        this.spend();
+        next();
+      }
+    } catch (error) {
+      if (!(error instanceof MainEndedError)) throw error;
     }
   }
 }
