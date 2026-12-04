@@ -104,8 +104,11 @@ export class Frame {
   memo: Map<BoundExpression, Value> | undefined;
   /** Whether the function is suspended at an `await` or a `yield return`, which leaves its frame for now. */
   isSuspended = false;
-  /** The row of the statement the function runs, where a rejection inside the library's own calls points. */
-  statementRow = 0;
+  /**
+   * The row of the statement the function runs, where a rejection without a row of its own points: the call's row
+   * until a statement runs, as in a constructor's field initializers.
+   */
+  statementRow: number;
 
   constructor(
     readonly runtime: Runtime,
@@ -118,6 +121,7 @@ export class Frame {
     slotCount: number
   ) {
     this.slots = Array.from({ length: slotCount }, () => UNASSIGNED);
+    this.statementRow = callRow ?? 0;
   }
 
   /** A type as it is at run time: with the frame's type arguments substituted, and `dynamic` as `object`. */
@@ -135,8 +139,6 @@ export class Runtime {
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
   readonly scheduler = new TaskScheduler(() => this.spend());
-  /** The row of the statement that ran last, where a limit the run reaches without a call row points. */
-  statementRow = 0;
   /** The storage that pointers point into, with the virtual addresses that unsafe code sees. */
   readonly memory = new PointerMemory();
   readonly budget = new ExecutionBudget();

@@ -386,7 +386,10 @@ export abstract class EvaluatorBase {
     // generic instantiation makes is rejected here, where the statement making it runs.
     if (this.defaultSlotCount(type) > MAX_STRUCT_SLOTS)
       throw new CompileError([
-        { row: this.runtime.statementRow, message: `${OVERSIZED_STRUCT}は、この採点環境では使えません。` },
+        {
+          row: this.runtime.frames.at(-1)?.statementRow ?? 0,
+          message: `${OVERSIZED_STRUCT}は、この採点環境では使えません。`,
+        },
       ]);
     const fields: Value[] = Array.from<Value>({ length: type.symbol.instanceFieldCount });
     const substitution = substitutionOf(type);
