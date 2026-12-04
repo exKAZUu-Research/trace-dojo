@@ -11,6 +11,7 @@ import {
   displayType,
   ERROR_TYPE,
   isDynamicType,
+  isPointerType,
   isReferenceType,
   isValueType,
   type MethodSymbol,
@@ -578,6 +579,8 @@ export abstract class ConversionBinder extends LookupBinder {
       const folded = this.foldConversion(expression, target, kind, isExplicit, row);
       if (folded) return folded;
     }
+    // A null pointer is the pointer type's default value.
+    if (kind === 'nullLiteral' && isPointerType(target)) return { kind: 'default', type: target, row };
     if (kind === 'nullLiteral') return { kind: 'constant', value: undefined, type: target, row };
     if (kind === 'tuple' && expression.kind === 'tuple' && target.kind === 'named') {
       const elements = expression.elements.map((element, index) =>

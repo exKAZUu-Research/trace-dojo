@@ -326,7 +326,9 @@ function isEnumType(type: Type): boolean {
 }
 
 function acceptsNullType(type: Type): boolean {
-  return isReferenceType(type) || nullableUnderlying(type) !== undefined || type.kind === 'array';
+  return (
+    isReferenceType(type) || nullableUnderlying(type) !== undefined || type.kind === 'array' || isPointerType(type)
+  );
 }
 
 function isImplicitNumeric(from: Type, to: Type): boolean {
