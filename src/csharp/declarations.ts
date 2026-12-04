@@ -2433,7 +2433,6 @@ export class DeclarationBinder extends BinderBase {
     symbol.staticFieldCount = statics;
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private checkInheritance(type: DeclaredType): void {
     const { symbol } = type;
     if (symbol.kind !== 'class' && symbol.kind !== 'struct') return;
@@ -2442,6 +2441,11 @@ export class DeclarationBinder extends BinderBase {
     for (const method of symbol.methods) this.checkExplicitImplementation(symbol, method);
     for (const property of symbol.properties) this.checkExplicitAccessors(symbol, property);
     if (symbol.kind === 'class' && !symbol.isAbstract) this.reportAbstractMembers(symbol);
+    this.checkInterfaceImplementations(symbol);
+  }
+
+  /** Reports each member of a class's interfaces that the class does not implement, or implements ambiguously. */
+  private checkInterfaceImplementations(symbol: TypeSymbol): void {
     // The library's classes implement their interfaces in .NET, which their declarations here do not all spell out.
     const libraryBase = this.libraryBaseOf(symbol);
     const inherited = libraryBase ? this.allInterfaces(libraryBase) : [];
