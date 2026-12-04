@@ -2817,6 +2817,9 @@ export class Compiler extends CoroutineCompiler {
       this.checkSpecialMemberReturnType(cls, nameNode.text, node);
       const declared = this.applyDeclarator(ret, nameNode.type === 'operator_cast' ? nameNode : declarator);
       const probe = this.functionInfo(declared.name ?? '', declared.type, declared.function as Syntax, node, cls);
+      // The member a failing requires clause leaves out of this instance (memberFunction) has nothing to define.
+      const constraint = (declared.function as Syntax).children.find((child) => child.type === 'requires_clause');
+      if (constraint && !evaluateConstraint(this, constraint)) return;
       let candidates: FunctionInfo[];
       if (nameNode.type === 'destructor_name') candidates = cls.destructor ? [cls.destructor] : [];
       else if (nameNode.text === cls.name && !typeNode) candidates = cls.constructors;
