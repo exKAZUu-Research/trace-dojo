@@ -342,7 +342,10 @@ export abstract class CallCompiler extends CompilerCore {
    */
   protected topLevelPropertyRead(symbol: PropertySymbol): Eval {
     const holder = symbol.owner?.isObject ? this.objectInstance(symbol.owner) : undefined;
-    return (frame) => getPropertyValue(symbol, frame, holder ? (holder(frame) as Value) : NULL);
+    return (frame) =>
+      symbol.constantSlot === undefined
+        ? getPropertyValue(symbol, frame, holder ? (holder(frame) as Value) : NULL)
+        : frame.runtime.globals[symbol.constantSlot];
   }
 
   protected abstract finishCall(call: ResolvedCall, receiver: Compiled | undefined, row: number): Compiled;

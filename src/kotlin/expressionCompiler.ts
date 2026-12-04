@@ -842,7 +842,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
       type: narrowed ?? type,
       unnarrowedType: narrowed && type,
       repr: propertyRepr(symbol),
-      eval: (frame) => getPropertyValue(symbol, frame, receiverEval(frame)),
+      eval: (frame) =>
+        symbol.constantSlot === undefined
+          ? getPropertyValue(symbol, frame, receiverEval(frame))
+          : frame.runtime.globals[symbol.constantSlot],
       readProperty: symbol,
       stableKey: key,
     };

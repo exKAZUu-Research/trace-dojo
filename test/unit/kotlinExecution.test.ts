@@ -14148,6 +14148,17 @@ fun main() { println(ANSWER) }`;
   expect(executeProgram('kotlin', cyclic)).toMatchObject({ kind: 'compileError' });
 });
 
+test('reads constants before ordinary initializers without initializing their object', () => {
+  const source = `val answer = Settings.FINISH
+object Settings {
+    init { println("initialized") }
+    const val START = 40
+    const val FINISH = START + 2
+}
+fun main() { println(answer) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+});
+
 test('folds the conversions of constants into const vals as kotlinc does', () => {
   const source = `const val INF = 1e18.toLong()
 const val MOD = 1e9.toInt() + 7

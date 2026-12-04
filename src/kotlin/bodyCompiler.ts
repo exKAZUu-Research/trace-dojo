@@ -735,6 +735,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const slot = this.globalDefaults.length;
     this.globalDefaults.push(this.defaultValueOf(symbol.type));
     symbol.slot = slot;
+    if (symbol.isConst) symbol.constantSlot = slot;
     const { name } = symbol;
     symbol.get ??= symbol.isLateinit
       ? (frame) => uninitializedCheck(frame, frame.runtime.globals[slot], name)

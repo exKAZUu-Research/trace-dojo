@@ -214,7 +214,7 @@ export class Compiler extends SuspendCompiler {
     ): void => {
       if (constant) {
         constantInitializers.set(constant, initializer);
-        (file.deferredInitialization ? deferredFileConstants : initializers).push(constant);
+        deferredFileConstants.push(constant);
       } else if (!file.deferredInitialization) initializers.push(initializer);
       else file.deferredInitialization.initializers.push(initializer.run);
     };
@@ -236,7 +236,13 @@ export class Compiler extends SuspendCompiler {
         continue;
       }
       const { initializer } = entry.decl;
-      if (entry.cls || !initializer || entry.symbol.slot === undefined) continue;
+      if (!initializer || (entry.cls && (!entry.symbol.isConst || entry.file.isLibrary))) continue;
+      if (entry.symbol.isConst && entry.symbol.constantSlot === undefined) {
+        entry.symbol.constantSlot = this.globalDefaults.length;
+        this.globalDefaults.push(this.defaultValueOf(entry.symbol.type));
+      }
+      const slot = entry.symbol.isConst ? entry.symbol.constantSlot : entry.symbol.slot;
+      if (slot === undefined) continue;
       // Each initializer starts reachable, whatever the code compiled before it, as a class's throwing `init`, left.
       this.startFlow();
       const context = this.initializerContext(entry);
@@ -252,9 +258,9 @@ export class Compiler extends SuspendCompiler {
         reprOf(this.core, type),
         reprOf(this.core, type)
       );
-      const { slot } = entry.symbol;
       if (compiled.constant !== undefined) entry.symbol.constantInitializer = compiled.constant;
-      const isStepped = this.recordsSteps && !entry.file.isLibrary && compiled.constant === undefined;
+      const isStepped =
+        this.recordsSteps && !entry.file.isLibrary && !entry.symbol.isConst && compiled.constant === undefined;
       const store = (inner: Frame): void => {
         inner.runtime.globals[slot] = evaluate(inner);
       };
@@ -262,7 +268,7 @@ export class Compiler extends SuspendCompiler {
         entry.file,
         {
           row: entry.decl.row,
-          isConstant: compiled.constant !== undefined || initializer.kind === 'null',
+          isConstant: entry.symbol.isConst || compiled.constant !== undefined || initializer.kind === 'null',
           run: this.initializerRun(context.info, entry.decl.row, store, isStepped, compiled.isCreation === true),
         },
         entry.symbol.isConst ? entry.symbol : undefined

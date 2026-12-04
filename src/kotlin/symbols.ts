@@ -298,6 +298,7 @@ export class PropertySymbol implements MemberBase {
   set: ((frame: Frame, receiver: Value, value: Value) => void) | undefined;
   /** The value of a constant initializer, such as `0` in `var count = 0`, which a trace shows before it runs. */
   constantInitializer: Value | undefined;
+  constantSlot: number | undefined;
   /** The visibility of a `var`'s setter, such as `private set`. */
   setterVisibility: Visibility = 'public';
   setterOptInMarkers: ClassSymbol[] = [];
