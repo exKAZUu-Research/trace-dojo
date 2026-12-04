@@ -300,13 +300,8 @@ export class Compiler extends AttributeBinder {
     this.checkedContext = node.isChecked;
     try {
       for (const [index, type] of types.entries()) this.declareLateOperand(node, index, type, context);
-      let bound = this.bindLateSyntax(node, context);
-      if (node.target && target)
-        bound = this.convert(bound, target, node.syntax, node.target.isExplicit ? 'explicit' : 'implicit');
-      else if (bound.type.kind === 'void' && !node.isDiscarded)
-        return { message: "Cannot implicitly convert type 'void' to 'object'" };
-      else if (bound.type.kind !== 'void' && bound.type.kind !== 'error')
-        bound = this.convert(bound, this.dynamicType, node.syntax);
+      const bound = this.lateResult(node, this.bindLateSyntax(node, context), target);
+      if (typeof bound === 'string') return { message: bound };
       const diagnostic = this.diagnostics[saved];
       if (diagnostic) return { message: this.runtimeBinderMessage(diagnostic.message, types, target, node) };
       if (node.isChecked !== undefined) markOverflowChecks(bound, node.isChecked);
@@ -319,6 +314,19 @@ export class Compiler extends AttributeBinder {
       this.isLateBinding = false;
       this.checkedContext = savedChecked;
     }
+  }
+
+  /**
+   * A late-bound operation's value as its site takes it: converted to the target of a conversion, or else to
+   * `dynamic`; the runtime binder's message for a `void` value that the site does not drop.
+   */
+  private lateResult(node: LateNode, bound: BoundExpression, target: Type | undefined): BoundExpression | string {
+    if (node.target && target)
+      return this.convert(bound, target, node.syntax, node.target.isExplicit ? 'explicit' : 'implicit');
+    if (bound.type.kind === 'void' && !node.isDiscarded) return "Cannot implicitly convert type 'void' to 'object'";
+    return bound.type.kind === 'void' || bound.type.kind === 'error'
+      ? bound
+      : this.convert(bound, this.dynamicType, node.syntax);
   }
 
   /** The hidden local that stands for a late-bound operation's operand, of the operand's type when it runs. */
