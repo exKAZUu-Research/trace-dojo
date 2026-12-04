@@ -1533,7 +1533,7 @@ export class Compiler extends CoroutineCompiler {
     if (name === base.name || name === base.name.replace(/^std::/, '')) {
       for (const constructor of base.constructors) {
         if (isCopyConstructor(constructor, base) || constructor.templatePattern) continue;
-        const inherited = this.inheritedConstructor(cls, base, constructor, access);
+        const inherited = this.inheritedConstructor(cls, base, constructor);
         definitions.push(inherited);
       }
       return;
@@ -1582,8 +1582,7 @@ export class Compiler extends CoroutineCompiler {
   private inheritedConstructor(
     cls: ClassInfo,
     base: ClassInfo,
-    constructor: FunctionInfo,
-    access: Access
+    constructor: FunctionInfo
   ): { fn: FunctionInfo; node: Syntax } {
     const row = cls.row;
     const synthetic = (type: string, text: string, children: Syntax[] = [], field?: string): Syntax => ({
@@ -1618,7 +1617,9 @@ export class Compiler extends CoroutineCompiler {
       native: undefined,
       instantiate: undefined,
       compiled: undefined,
-      access,
+      // An inherited constructor has the access of the base's constructor, not of the using-declaration
+      // (C++20 [namespace.udecl]p19).
+      access: constructor.access,
       isConstructor: true,
       isDefined: true,
       definition: node,
