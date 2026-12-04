@@ -313,15 +313,15 @@ function isArgumentSubtype(receiver: ClassType, sup: TypeArgument, index: number
     const capture = memberSubstitutionOf(receiver).get(parameter);
     return capture !== undefined && isSameType(capture, sup.type);
   }
-  if (sub.variance === 'star') {
-    return variance === 'out' && isSubtype(starProjectionReadType(receiver, parameter, sup.type), sup.type);
-  }
   switch (variance) {
     case 'out': {
-      return sub.variance !== 'in' && isSubtype(sub.type, sup.type);
+      const read =
+        sub.variance === 'in' || sub.variance === 'star' ? projectionReadType(receiver, parameter, sup.type) : sub.type;
+      return isSubtype(read, sup.type);
     }
     case 'in': {
-      return sub.variance !== 'out' && isSubtype(sup.type, sub.type);
+      const write = sub.variance === 'out' || sub.variance === 'star' ? NOTHING : sub.type;
+      return isSubtype(sup.type, write);
     }
     default: {
       return sub.variance === 'inv' && isSameType(sub.type, sup.type);
@@ -329,7 +329,7 @@ function isArgumentSubtype(receiver: ClassType, sup: TypeArgument, index: number
   }
 }
 
-function starProjectionReadType(receiver: ClassType, parameter: TypeParameterSymbol | undefined, target: KType): KType {
+function projectionReadType(receiver: ClassType, parameter: TypeParameterSymbol | undefined, target: KType): KType {
   const capture = parameter && memberSubstitutionOf(receiver).get(parameter);
   if (target.kind === 'variable' && capture?.kind === 'param' && capture.param.bounds.length === 1) {
     const upper = approximatedReadType(capture);

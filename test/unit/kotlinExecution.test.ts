@@ -485,7 +485,8 @@ fun main() {
     val writable: WriteOnly = mutableListOf<Any>()
     writable.addAll(listOf("two"))
     println(readable.firstItem().length)
-    println(writable[0])
+    val view: MutableList<out Any?> = writable
+    println(view[0])
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\ntwo\n' });
   for (const write of ['readable.addAll(listOf("x"))', 'readable.addAll(arrayOf("x"))', 'readable += "x"']) {
