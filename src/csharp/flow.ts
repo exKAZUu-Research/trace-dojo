@@ -108,6 +108,8 @@ interface Jumps {
  */
 export class FlowAnalyzer {
   private jumps: Jumps = { breaks: [], continues: [], returns: [] };
+  /** The finally blocks of the try statements around the point analyzed, innermost last, which a return runs. */
+  private enclosingFinally: BoundBlock[] = [];
   /** The locals already reported, which Roslyn reports once and then treats as assigned. */
   private readonly reported = new Set<LocalSymbol>();
   private outParameters: LocalSymbol[] = [];
@@ -133,7 +135,9 @@ export class FlowAnalyzer {
     this.functionLocals = method.locals;
     const start: State = new Set([...initiallyAssigned].filter((local) => local.refKind !== 'out'));
     const saved = this.jumps;
+    const savedFinally = this.enclosingFinally;
     this.jumps = { breaks: [], continues: [], returns: [] };
+    this.enclosingFinally = [];
     const end = this.statement(body, start);
     if (end !== 'unreachable') {
       if (returnsValue) this.diagnostics.notAllPathsReturn(method.row);
@@ -141,6 +145,7 @@ export class FlowAnalyzer {
     }
     const exit = intersectAll(end, this.jumps.returns);
     this.jumps = saved;
+    this.enclosingFinally = savedFinally;
     return exit === 'unreachable' ? 'never' : (local) => isAssigned(exit, local);
   }
 
@@ -195,7 +200,7 @@ export class FlowAnalyzer {
           : statement.value
             ? this.expression(statement.value, state)
             : state;
-        this.checkOutParameters(after, statement.row);
+        this.checkOutParameters(this.throughFinallyBlocks(after), statement.row);
         this.jumps.returns.push(after);
         return 'unreachable';
       }
@@ -387,18 +392,22 @@ export class FlowAnalyzer {
    */
   private tryStatement(statement: Extract<BoundStatement, { kind: 'try' }>, state: State): State {
     const jumpsBefore = this.jumpCounts();
-    const tryEnd = this.statement(statement.body, state);
-    let end = tryEnd;
-    const catchEntry = state;
-    for (const clause of statement.catches) {
-      let entry: State = clause.local ? assign(catchEntry, clause.local) : catchEntry;
-      if (clause.filter) entry = this.condition(clause.filter, entry).whenTrue;
-      end = intersect(end, this.statement(clause.body, entry));
+    if (statement.finally) this.enclosingFinally.push(statement.finally);
+    let end: State;
+    try {
+      end = this.statement(statement.body, state);
+      for (const clause of statement.catches) {
+        let entry: State = clause.local ? assign(state, clause.local) : state;
+        if (clause.filter) entry = this.condition(clause.filter, entry).whenTrue;
+        end = intersect(end, this.statement(clause.body, entry));
+      }
+    } finally {
+      if (statement.finally) this.enclosingFinally.pop();
     }
     if (!statement.finally) return end;
     const finallyBlock = statement.finally;
     if (this.statement(finallyBlock, state) === 'unreachable') return 'unreachable';
-    // A break, continue, or goto that leaves the try runs the finally block on its way out.
+    // A break, continue, goto, or return that leaves the try runs the finally block on its way out.
     const afterFinally = (left: State): State =>
       left === 'unreachable' ? left : this.silently(() => this.statement(finallyBlock, left));
     // Jumps to targets in the try statement itself, its finally block's own among them, do not leave it.
@@ -407,11 +416,20 @@ export class FlowAnalyzer {
     return afterFinally(end);
   }
 
+  /** The state a return leaves with, after the finally blocks around it, as the method's out parameters see it. */
+  private throughFinallyBlocks(state: State): State {
+    let current = state;
+    for (const block of this.enclosingFinally.toReversed())
+      if (current !== 'unreachable') current = this.silently(() => this.statement(block, current));
+    return current;
+  }
+
   /** How many states each kind of jump has recorded, from which a try statement tells the jumps that left it. */
-  private jumpCounts(): { breaks: number; continues: number; gotos: Map<object, number> } {
+  private jumpCounts(): { breaks: number; continues: number; returns: number; gotos: Map<object, number> } {
     return {
       breaks: this.jumps.breaks.length,
       continues: this.jumps.continues.length,
+      returns: this.jumps.returns.length,
       gotos: new Map([...this.gotoStates].map(([target, states]) => [target, states.length])),
     };
   }
@@ -429,6 +447,7 @@ export class FlowAnalyzer {
     };
     mapFrom(this.jumps.breaks, before.breaks);
     mapFrom(this.jumps.continues, before.continues);
+    mapFrom(this.jumps.returns, before.returns);
     for (const [target, states] of this.gotoStates)
       if (!inside.has(target)) mapFrom(states, before.gotos.get(target) ?? 0);
   }
@@ -954,7 +973,9 @@ export class FlowAnalyzer {
     if (!method.body) return;
     const savedJumps = this.jumps;
     const savedOut = this.outParameters;
+    const savedFinally = this.enclosingFinally;
     this.jumps = { breaks: [], continues: [], returns: [] };
+    this.enclosingFinally = [];
     this.outParameters = [];
     const parameters = method.locals.filter((local) => local.isParameter && local.owner === method);
     const start = state === 'unreachable' ? state : new Set([...state, ...parameters]);
@@ -966,6 +987,7 @@ export class FlowAnalyzer {
     }
     this.jumps = savedJumps;
     this.outParameters = savedOut;
+    this.enclosingFinally = savedFinally;
   }
 }
 
