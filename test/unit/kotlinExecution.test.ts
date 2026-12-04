@@ -321,6 +321,23 @@ suspend fun main() {
   });
 });
 
+test('supports non-local returns through inline Kotlin suspend parameters', () => {
+  const source = `suspend inline fun <T> evaluate(block: suspend () -> T): T = block()
+suspend fun tick() { println("tick") }
+suspend fun compute(): Int {
+    evaluate { tick(); return 7 }
+    return 3
+}
+suspend fun main() { println(compute()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'tick\n7\n' });
+  for (const modifier of ['crossinline', 'noinline']) {
+    expect(executeProgram('kotlin', source.replace('(block:', `(${modifier} block:`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('return') })],
+    });
+  }
+});
+
 test('uses nullability for Kotlin Elvis conditions with a suspending fallback', () => {
   const source = `suspend fun fallback(): Boolean { println("fallback"); return true }
 suspend fun main() {

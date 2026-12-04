@@ -2823,7 +2823,16 @@ export abstract class ExpressionCompiler extends CallCompiler {
       );
     }
     if (expected?.isSuspend)
-      return this.compileSuspendLambda(scope, context, lambda, expected, false, false, isSynthetic);
+      return this.compileSuspendLambda(
+        scope,
+        context,
+        lambda,
+        expected,
+        isInline,
+        invokesExactlyOnce,
+        isSynthetic,
+        receiverOrigin
+      );
     // An inline function runs its lambda in place, so the lambda may suspend the coroutine that calls the function.
     if (isInline && expected && allowsSuspendCalls(context)) {
       const suspending = this.compileSuspendingInlineLambda(
