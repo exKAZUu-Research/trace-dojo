@@ -545,13 +545,7 @@ function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undef
       if (!projection || projection.variance === 'star') return { variance: 'star' };
       argumentTypes.push(projection.type);
     }
-    if (param.variance === 'inv' && projections.some((arg) => arg?.variance === 'in')) {
-      if (projections.every((arg) => arg?.variance === 'in' || arg?.variance === 'inv')) {
-        const [first] = argumentTypes;
-        if (argumentTypes.every((type) => isSameType(type, first))) return { variance: 'in', type: first };
-      }
-      return { variance: 'star' };
-    }
+    if (param.variance === 'inv' && projections.some((arg) => arg?.variance === 'in')) return { variance: 'star' };
     if (param.variance === 'out' || param.variance === 'inv') {
       const merged = commonSupertype(argumentTypes);
       return {
