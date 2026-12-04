@@ -502,15 +502,17 @@ export class Runtime {
       );
       if (found) return found;
     }
-    // An interface below the method's may override its body with an explicit one, as `void I.M() { }` in `J : I`.
+    // An interface below the method's may override its body with an explicit one, as `void I.M() { }` in `J : I`; one
+    // of an interface deriving from another's is the more specific.
+    const bodies: MethodSymbol[] = [];
     for (const face of allInterfacesOf(type)) {
       const accessors = face.symbol.properties.flatMap((property) => [property.getter, property.setter]);
       const found = [...face.symbol.methods, ...accessors].find(
         (candidate): candidate is MethodSymbol => candidate !== undefined && isFor(candidate) && !candidate.isAbstract
       );
-      if (found) return found;
+      if (found) bodies.push(found);
     }
-    return undefined;
+    return bodies.find((body) => !bodies.some((other) => isMoreSpecificBody(other, body)));
   }
 
   /** The static method of a type argument that implements an interface's static abstract or virtual method. */
@@ -697,4 +699,12 @@ function allInterfacesOf(type: NamedType): NamedType[] {
   for (let current: NamedType | undefined = type; current; current = baseTypeOf(current))
     for (const face of current.symbol.interfaces) add(substitute(face, substitutionOf(current)) as NamedType);
   return result;
+}
+
+/** Whether one interface's default body overrides another's, as an interface deriving from the other's gives it. */
+function isMoreSpecificBody(derived: MethodSymbol, base: MethodSymbol): boolean {
+  return (
+    derived.owner !== base.owner &&
+    allInterfacesOf(derived.owner.declaredType).some((other) => other.symbol === base.owner)
+  );
 }

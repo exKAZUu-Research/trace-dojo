@@ -2449,7 +2449,9 @@ export class DeclarationBinder extends BinderBase {
       if (inherited.some((other) => sameType(other, face))) continue;
       for (const member of face.symbol.methods) {
         if ((member.isStatic && !member.isAbstract) || member.property || member.isEventAccessor) continue;
-        if (!this.findImplementation(symbol.declaredType, member, face)) this.reportUnimplemented(symbol, member, face);
+        const implementation = this.findImplementation(symbol.declaredType, member, face);
+        if (!implementation) this.reportUnimplemented(symbol, member, face);
+        else if (implementation.owner.kind === 'interface') this.reportAmbiguousDefault(symbol, member, face);
       }
       for (const property of face.symbol.properties) this.checkPropertyImplementation(symbol, property, face);
       for (const event of face.symbol.fields)
@@ -2769,15 +2771,7 @@ export class DeclarationBinder extends BinderBase {
    * interface's own default body.
    */
   findImplementation(type: NamedType, member: MethodSymbol, face: NamedType): MethodSymbol | undefined {
-    const matches = (method: MethodSymbol, current: NamedType): boolean =>
-      method.name === member.name &&
-      method.isStatic === member.isStatic &&
-      (method.kind === 'method' || method.kind === 'operator') &&
-      this.sameParameters(method, member, current, face) &&
-      sameType(
-        substitute(method.returnType, this.methodSubstitution(method, member, current)),
-        substitute(member.returnType, substitutionOf(face))
-      );
+    const matches = this.implementationMatcher(member, face);
     for (let current: NamedType | undefined = type; current; current = baseTypeOf(current)) {
       const owner = current;
       const explicit = owner.symbol.methods.find(
@@ -2788,15 +2782,35 @@ export class DeclarationBinder extends BinderBase {
       const candidate = owner.symbol.methods.find((method) => !method.explicitInterface && matches(method, owner));
       if (candidate) return candidate.access === 'public' || owner.symbol.isLibrary ? candidate : undefined;
     }
-    return this.inheritedDefaultMethod(type, face, matches) ?? (member.isAbstract ? undefined : member);
+    return this.inheritedDefaultMethods(type, face, matches)[0] ?? (member.isAbstract ? undefined : member);
   }
 
-  /** The default body that an interface a type implements gives a member, as `string I.M() => ...` in `J : I`. */
-  private inheritedDefaultMethod(
+  /** Whether a method of a type (or its bases) matches an interface method: its name, parameters, and return type. */
+  private implementationMatcher(
+    member: MethodSymbol,
+    face: NamedType
+  ): (method: MethodSymbol, current: NamedType) => boolean {
+    return (method, current) =>
+      method.name === member.name &&
+      method.isStatic === member.isStatic &&
+      (method.kind === 'method' || method.kind === 'operator') &&
+      this.sameParameters(method, member, current, face) &&
+      sameType(
+        substitute(method.returnType, this.methodSubstitution(method, member, current)),
+        substitute(member.returnType, substitutionOf(face))
+      );
+  }
+
+  /**
+   * The most specific default bodies that the interfaces a type implements give a member, as `string I.M() => ...` in
+   * `J : I`: one an interface deriving from another's gives replaces that one's. Two or more are ambiguous (CS8705).
+   */
+  private inheritedDefaultMethods(
     type: NamedType,
     face: NamedType,
     matches: (method: MethodSymbol, owner: NamedType) => boolean
-  ): MethodSymbol | undefined {
+  ): MethodSymbol[] {
+    const found: { method: MethodSymbol; owner: NamedType }[] = [];
     for (const owner of this.allInterfaces(type)) {
       const inherited = owner.symbol.methods.find(
         (method) =>
@@ -2805,9 +2819,29 @@ export class DeclarationBinder extends BinderBase {
           sameType(substitute(method.explicitInterface, substitutionOf(owner)), face) &&
           matches(method, owner)
       );
-      if (inherited) return inherited;
+      if (inherited) found.push({ method: inherited, owner });
     }
-    return undefined;
+    const derivesFrom = (derived: NamedType, base: NamedType): boolean =>
+      derived.symbol !== base.symbol && this.allInterfaces(derived).some((other) => other.symbol === base.symbol);
+    return found
+      .filter(({ owner }) => !found.some((other) => derivesFrom(other.owner, owner)))
+      .map(({ method }) => method);
+  }
+
+  /** Reports an interface member whose default bodies in a class's interfaces leave none most specific (CS8705). */
+  private reportAmbiguousDefault(symbol: TypeSymbol, member: MethodSymbol, face: NamedType): void {
+    const defaults = this.inheritedDefaultMethods(symbol.declaredType, face, this.implementationMatcher(member, face));
+    if (defaults.length < 2) return;
+    const parameters = `(${member.parameters.map((parameter) => displayType(substitute(parameter.type, substitutionOf(face)))).join(', ')})`;
+    const [first, second] = defaults.map(
+      (method) =>
+        `${displayTypeSymbol(method.owner)}.${displayTypeSymbol(face.symbol, face.args)}.${member.name}${parameters}`
+    );
+    this.error(
+      symbol.row,
+      'CS8705',
+      `インターフェイス メンバー '${displayTypeSymbol(face.symbol, face.args)}.${member.name}${parameters}' には最も固有な実装がありません。'${first}' と '${second}' のどちらも最も固有なものではありません。`
+    );
   }
 
   /**
