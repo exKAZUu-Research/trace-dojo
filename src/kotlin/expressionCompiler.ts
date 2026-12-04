@@ -2174,7 +2174,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return this.compileEnumFunction(scope, context, cls, name, { args, typeArgs }, row);
     }
     const levels = this.withNestedCallables(scope, qualified, name, memberLevels, row);
-    if (levels.length === 0) return this.reportMissingQualifiedMember(cls, holder?.cls, name, row);
+    if (levels.length === 0) {
+      const value = this.compileClassMember(scope, context, qualified, name, row);
+      levels.push({ functionValues: [{ functionValue: () => value }] });
+    }
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
   }
 
