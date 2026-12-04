@@ -11,15 +11,13 @@ import {
   TASK_STATUS,
   taskObject,
   type TaskState,
-  UnhandledAsyncException,
 } from '../tasks';
-import type { MethodSymbol, NamedType, Type } from '../types';
+import type { NamedType, Type } from '../types';
 import { type CsArray, CsBox, CsObject, CsStruct, isString, stringText, type Value } from '../values';
 import { iterate } from './iteration';
 import { isCanceled, tokenSource, unregister, whenCanceled } from './nativesCancellation';
 import { ListState } from './nativesCollections';
 import {
-  callImplementation,
   evaluatorOf,
   fail,
   failNull,
@@ -285,60 +283,8 @@ function awaiterNatives(prefix: string): Record<string, NativeMethod> {
   };
 }
 
-/** The handler that a `Progress<T>` was made with. */
-const progressHandlers = new WeakMap<CsObject, Value>();
-
-/**
- * `Progress<T>`'s report, which .NET posts to the thread pool when no synchronization context was captured, as in a
- * console program: the handler and then the `ProgressChanged` handlers run as queued `Task.Run` work does, and an
- * exception from them ends the process.
- */
-const onReport: NativeMethod = (call, receiver, [value]) => {
-  const progress = receiver as CsObject;
-  // The event is the library class's field, which a program's subclass inherits.
-  const library = evaluatorOf(call).runtime.library.typeNamed('System.Progress', 1);
-  const event = library.fields.find((field) => field.name === 'ProgressChanged');
-  const handler = progressHandlers.get(progress);
-  const changed = event ? progress.fields[event.slot] : undefined;
-  if (handler === undefined && changed === undefined) return;
-  const evaluator = evaluatorOf(call);
-  const frame = call.frame;
-  frame.runtime.scheduler.queue(() => {
-    try {
-      if (handler !== undefined) evaluator.invokeDelegate(frame, handler, [value as Value], undefined);
-      if (changed !== undefined) evaluator.invokeDelegate(frame, changed, [progress, value as Value], undefined);
-    } catch (error) {
-      if (error instanceof CsThrow) throw new UnhandledAsyncException(error);
-      throw error;
-    }
-  });
-};
-
-defineNatives({
-  'System.Progress`1..ctor()': () => {},
-  'System.Progress`1..ctor(Action<T>)': (_call, receiver, [handler]) => {
-    if (handler === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'handler');
-    progressHandlers.set(receiver as CsObject, handler as Value);
-  },
-  'System.Progress`1.OnReport(T)': onReport,
-  // The explicit `IProgress<T>.Report` calls the virtual `OnReport`, which a derived class may override.
-  'System.Progress`1.Report(T)': (call, receiver, [value]) => {
-    const progress = evaluatorOf(call).runtime.library.typeNamed('System.Progress', 1);
-    const virtualOnReport = progress.methods.find((method) => method.name === 'OnReport') as MethodSymbol;
-    return callImplementation(call, virtualOnReport, receiver, [value as Value]);
-  },
-});
-
-const onCompleted: NativeMethod = (call, receiver, [continuation]) => {
-  if (continuation === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'continuation');
-  const evaluator = evaluatorOf(call);
-  const run = (): void => void evaluator.invokeDelegate(call.frame, continuation as Value, [], undefined);
-  const task = innerTask(receiver);
-  // A finished task's continuation runs on the thread pool, after the code that registered it; a pending one's runs as
-  // the task completes.
-  if (task.isDone) call.frame.runtime.scheduler.queue(run);
-  else task.whenDone(run);
-};
+/** A library awaiter's `OnCompleted`, which only `await` calls here: a program's own call of it is unavailable. */
+const onCompleted: NativeMethod = (call) => unsupportedCall(call, '待機オブジェクトの OnCompleted の呼び出し');
 
 function wrapping(call: NativeCall, fullName: string, receiver: Value, args: Type[] = []): CsStruct {
   return new CsStruct(libraryType(call, fullName, args), [receiver]);

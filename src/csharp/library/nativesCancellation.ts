@@ -1,7 +1,7 @@
 import { defineNatives, type NativeCall } from '../natives';
 import { CsThrow, type Runtime } from '../runtime';
-import { type CancellationExceptionState, taskObject, type TaskState, type Timer } from '../tasks';
-import { type CsArray, CsBox, CsObject, CsStruct, type Value } from '../values';
+import { type CancellationExceptionState, type TaskState, type Timer } from '../tasks';
+import { CsBox, CsObject, CsStruct, type Value } from '../values';
 import { exceptionConstructor } from './nativesCore';
 import { evaluatorOf, fail, failOutOfRange, libraryType } from './support';
 
@@ -14,7 +14,7 @@ const DISPOSED = 'The CancellationTokenSource has been disposed.';
 class CancellationState {
   isCanceled = false;
   isDisposed = false;
-  /** The timer of `CancelAfter`, which a later `CancelAfter`, `TryReset`, or `Dispose` replaces or stops. */
+  /** The timer of `CancelAfter`, which a later `CancelAfter` or `Dispose` replaces or stops. */
   timer: Timer | undefined;
   /** For a linked source, the registrations on its parents' sources, which its `Dispose` removes as .NET's does. */
   readonly parentLinks: (() => void)[] = [];
@@ -29,11 +29,6 @@ class CancellationState {
 
   unregister(id: number): boolean {
     return this.callbacks.delete(id);
-  }
-
-  /** Drops the callbacks, as `TryReset` does. */
-  clearCallbacks(): void {
-    this.callbacks.clear();
   }
 
   /** Marks the source canceled and takes its callbacks, which .NET runs in the reverse order of registration. */
@@ -110,31 +105,6 @@ function cancel(call: NativeCall, source: CsObject): void {
   if (state.isCanceled) return;
   stopTimer(call, state);
   runCallbacks(call, state.takeCallbacks());
-}
-
-/**
- * `CancelAsync`: the source is canceled at once, and its callbacks run as queued work, after which the task it
- * returns completes, or faults with the AggregateException that `Cancel()` would throw.
- */
-function cancelAsync(call: NativeCall, source: CsObject): CsObject {
-  const state = liveState(source);
-  const { scheduler } = call.frame.runtime;
-  const task = scheduler.newTask();
-  if (state.isCanceled) task.complete(undefined);
-  else {
-    stopTimer(call, state);
-    const callbacks = state.takeCallbacks();
-    scheduler.queue(() => {
-      try {
-        runCallbacks(call, callbacks);
-        task.complete(undefined);
-      } catch (error) {
-        if (!(error instanceof CsThrow)) throw error;
-        task.fault([error]);
-      }
-    });
-  }
-  return taskObject(libraryType(call, 'System.Threading.Tasks.Task'), task);
 }
 
 /** Runs a source's callbacks, all of them even when some throw, then throws an AggregateException of their exceptions. */
@@ -243,34 +213,18 @@ defineNatives({
     liveState(receiver);
     cancel(call, receiver as CsObject);
   },
-  [`${SOURCE}.CancelAsync`]: (call, receiver) => cancelAsync(call, receiver as CsObject),
   [`${SOURCE}.CancelAfter(int)`]: (call, receiver, [milliseconds]) => {
     cancelAfter(call, receiver, milliseconds as number, 'millisecondsDelay');
   },
   [`${SOURCE}.CancelAfter(TimeSpan)`]: (call, receiver, [span]) => {
     cancelAfter(call, receiver, delayMilliseconds(call, span as Value, 'delay'), 'delay');
   },
-  [`${SOURCE}.TryReset`]: (call, receiver) => {
-    const state = liveState(receiver);
-    if (state.isCanceled) return false;
-    stopTimer(call, state);
-    state.clearCallbacks();
-    return true;
-  },
+
   [`${SOURCE}.Dispose`]: (call, receiver) => {
     const state = stateOf(receiver as CsObject);
     stopTimer(call, state);
     for (const unlink of state.parentLinks.splice(0)) unlink();
     state.isDisposed = true;
-  },
-  [`${SOURCE}.CreateLinkedTokenSource(CancellationToken)`]: (call, _receiver, [token]) =>
-    linkedSource(call, [token as Value]),
-  [`${SOURCE}.CreateLinkedTokenSource(CancellationToken, CancellationToken)`]: (call, _receiver, [first, second]) =>
-    linkedSource(call, [first as Value, second as Value]),
-  [`${SOURCE}.CreateLinkedTokenSource(CancellationToken[])`]: (call, _receiver, [tokens]) => {
-    if (tokens === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'tokens');
-    if ((tokens as CsArray).values.length === 0) fail('System.ArgumentException', 'No tokens were supplied.');
-    return linkedSource(call, (tokens as CsArray).values);
   },
 
   [`${TOKEN}..ctor(bool)`]: (call, receiver, [canceled]) => {

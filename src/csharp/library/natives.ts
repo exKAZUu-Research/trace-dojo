@@ -2,7 +2,6 @@
 import './nativesCore';
 import './nativesHashCode';
 import './nativesEnumType';
-import './nativesNumberStatics';
 import './nativesTime';
 import './nativesTimeSpan';
 import './nativesDateParsing';
@@ -13,7 +12,6 @@ import './nativesFormattable';
 import './nativesIndex';
 import './nativesMathExtra';
 import './nativesBitConverter';
-import './nativesDebug';
 import './nativesIterators';
 import './nativesPath';
 import './nativesIo';

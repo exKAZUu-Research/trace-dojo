@@ -1,6 +1,6 @@
-import { defineNatives, type NativeCall } from '../natives';
+import { defineNatives } from '../natives';
 import { CsObject, CsStruct, type Value } from '../values';
-import { fail, failOutOfRange, libraryType, nullReference } from './support';
+import { fail, libraryType, nullReference } from './support';
 
 /**
  * `System.Threading.Lock`, which the program's one thread always takes at once; it counts how many times the thread
@@ -33,16 +33,6 @@ function exit(receiver: Value): void {
   state.heldCount--;
 }
 
-function checkTimeout(call: NativeCall, milliseconds: number, paramName: string): void {
-  if (milliseconds < -1)
-    failOutOfRange(
-      call,
-      paramName,
-      `${paramName} ('${milliseconds}') must be greater than or equal to '-1'.`,
-      String(milliseconds)
-    );
-}
-
 defineNatives({
   [`${LOCK}..ctor`]: (_call, receiver) => {
     lockStateOf(receiver);
@@ -52,23 +42,6 @@ defineNatives({
     enter(receiver);
   },
   [`${LOCK}.TryEnter()`]: (_call, receiver) => enter(receiver),
-  [`${LOCK}.TryEnter(int)`]: (call, receiver, [milliseconds]) => {
-    checkTimeout(call, milliseconds as number, 'millisecondsTimeout');
-    return enter(receiver);
-  },
-  [`${LOCK}.TryEnter(TimeSpan)`]: (call, receiver, [timeout]) => {
-    const ticks = (timeout as CsStruct).fields[0] as bigint;
-    const milliseconds = ticks / 10_000n;
-    checkTimeout(call, Number(milliseconds), 'timeout');
-    if (milliseconds > 2_147_483_647n)
-      failOutOfRange(
-        call,
-        'timeout',
-        `timeout ('${milliseconds}') must be less than or equal to '2147483647'.`,
-        String(milliseconds)
-      );
-    return enter(receiver);
-  },
   [`${LOCK}.Exit`]: (_call, receiver) => {
     exit(receiver);
   },

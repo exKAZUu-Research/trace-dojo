@@ -907,23 +907,18 @@ static async Task<string> F() { try { await Task.Yield(); var a = new int[1]; re
   });
 });
 
-// .NET 10.0.403 prints these: a report runs its handler and then the ProgressChanged handlers as queued work, and an
-// exception from them ends the process.
-test('Progress<T> reports through queued work as in .NET', () => {
-  const program = String.raw`var p = new Progress<int>(n => Console.WriteLine($"handler {n}"));
-p.ProgressChanged += (s, n) => Console.WriteLine($"event {n} {s == p}");
-((IProgress<int>)p).Report(1);
-Console.WriteLine("reported");
-await Task.Delay(10);
-IProgress<double> bad = new Progress<double>(d => throw new InvalidOperationException($"bad {d}"));
-bad.Report(1.5);
-await Task.Delay(10);
-Console.WriteLine("not reached");
-`;
-  expect(executeProgram('csharp', program)).toMatchObject({
-    stdout: 'reported\nhandler 1\nevent 1 True\n',
-    stderr: expect.stringContaining('Unhandled exception. System.InvalidOperationException: bad 1.5'),
-  });
+// Progress<T>, Debug, and the task members that queue work of their own are library this grader does not have.
+test('Progress<T>, Debug, and the queueing members of tasks are unavailable', () => {
+  for (const [program, subject] of [
+    ['var p = new Progress<int>(n => Console.WriteLine(n));', 'System.Progress'],
+    ['System.Diagnostics.Debug.WriteLine("x");', '処理系の診断（System.Diagnostics.Debug）'],
+    ['await new CancellationTokenSource().CancelAsync();', 'CancellationTokenSource.CancelAsync'],
+    ['Task.CompletedTask.GetAwaiter().OnCompleted(() => { });', '待機オブジェクトの OnCompleted の呼び出し'],
+  ])
+    expect(executeProgram('csharp', program)).toEqual({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: `${subject}は、この採点環境では使えません。` }],
+    });
 });
 
 // .NET 10.0.403 prints these: a culture's format objects read its data, and a read-only one rejects a change.
@@ -996,20 +991,15 @@ struct P(int x) {
   });
 });
 
-// .NET 10.0.403 prints these: eight-item tuples, BitConverter, title case, categories, and a failed assertion. MathF,
-// which this grader lacks, is unavailable.
-test('Tuple, BitConverter, TextInfo, and Debug behave as in .NET', () => {
-  const program = String.raw`using System.Diagnostics;
-using System.Globalization;
+// .NET 10.0.403 prints these: eight-item tuples, BitConverter, title case, and categories. MathF, which this grader
+// lacks, is unavailable.
+test('Tuple, BitConverter, and TextInfo behave as in .NET', () => {
+  const program = String.raw`using System.Globalization;
 var t = Tuple.Create(1, 2, 3, 4, 5, 6, 7, 8);
 Console.WriteLine($"{t} {t.Rest} {t.GetHashCode()}");
 Console.WriteLine($"{BitConverter.ToString(BitConverter.GetBytes(0x01020304))} {BitConverter.ToInt16(new byte[] { 1, 2 }, 0)} {BitConverter.DoubleToInt64Bits(1.0)}");
 var invariant = CultureInfo.InvariantCulture.TextInfo;
 Console.WriteLine($"{invariant.ToTitleCase("the NASA o'neil report")} {char.GetUnicodeCategory('A')} {CharUnicodeInfo.GetUnicodeCategory("a!", 1)}");
-Debug.WriteLine("not shown");
-int n = 3;
-Debug.Assert(n > 5);
-Console.WriteLine("not reached");
 `;
   expect(executeProgram('csharp', program)).toMatchObject({
     stdout: [
@@ -1018,7 +1008,6 @@ Console.WriteLine("not reached");
       "The NASA O'neil Report UppercaseLetter OtherPunctuation",
       '',
     ].join('\n'),
-    stderr: 'Process terminated.\nAssertion failed.\nn > 5\n',
   });
   expect(executeProgram('csharp', 'Console.WriteLine(MathF.Sqrt(2));')).toEqual({
     kind: 'compileError',

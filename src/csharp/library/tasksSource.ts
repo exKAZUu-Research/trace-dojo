@@ -5,14 +5,6 @@
 export const TASKS_SOURCE = String.raw`
 namespace System {
   public interface IAsyncDisposable { System.Threading.Tasks.ValueTask DisposeAsync(); }
-  public interface IProgress<in T> { void Report(T value); }
-  public class Progress<T> : IProgress<T> {
-    public Progress();
-    public Progress(Action<T> handler);
-    public event EventHandler<T>? ProgressChanged;
-    protected virtual void OnReport(T value);
-    void IProgress<T>.Report(T value);
-  }
   public class AggregateException : Exception {
     public AggregateException();
     public AggregateException(string? message);
@@ -52,8 +44,6 @@ namespace System.Threading {
     public bool IsHeldByCurrentThread { get; }
     public void Enter();
     public bool TryEnter();
-    public bool TryEnter(int millisecondsTimeout);
-    public bool TryEnter(TimeSpan timeout);
     public void Exit();
     public Scope EnterScope();
     public ref struct Scope : IDisposable { private Lock? _lockObj; public void Dispose(); }
@@ -74,14 +64,9 @@ namespace System.Threading {
     public bool IsCancellationRequested { get; }
     public CancellationToken Token { get; }
     public void Cancel();
-    public System.Threading.Tasks.Task CancelAsync();
     public void CancelAfter(int millisecondsDelay);
     public void CancelAfter(TimeSpan delay);
-    public bool TryReset();
     public void Dispose();
-    public static CancellationTokenSource CreateLinkedTokenSource(CancellationToken token);
-    public static CancellationTokenSource CreateLinkedTokenSource(CancellationToken token1, CancellationToken token2);
-    public static CancellationTokenSource CreateLinkedTokenSource(params CancellationToken[] tokens);
   }
   public readonly struct CancellationToken : IEquatable<CancellationToken> {
     private readonly CancellationTokenSource? _source;
