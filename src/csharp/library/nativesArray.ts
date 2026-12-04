@@ -1,5 +1,14 @@
 import { defineNatives, type NativeCall } from '../natives';
-import { isReferenceType, nullableUnderlying, sameType, type Type } from '../types';
+import { convertNumeric, type NumericValue } from '../numeric';
+import {
+  isReferenceType,
+  isValueType,
+  nullableUnderlying,
+  sameType,
+  specialOf,
+  type SpecialType,
+  type Type,
+} from '../types';
 import { copyValue, CsArray, CsBox, CsObject, type Value } from '../values';
 import { LibraryEnumerator } from './iteration';
 import {
@@ -169,8 +178,7 @@ defineNatives({
   [`${ARRAY}.SetValue`]: (call, receiver, [value, index]) => {
     const array = arrayOf(receiver);
     checkValueIndex(array, index as number);
-    const stored = evaluatorOf(call).unbox(value as Value, elementTypeOf(array));
-    storeArrayElement(call, array, index as number, stored);
+    storeArrayElement(call, array, index as number, objectAsElement(call, value as Value, elementTypeOf(array)));
     return;
   },
   [`${ARRAY}.Clone`]: (call, receiver) => {
@@ -541,3 +549,55 @@ defineNatives({
     return enumerator;
   },
 });
+
+/** .NET's primitive types, between which `Array.SetValue` widens or reports that it cannot. */
+const PRIMITIVES: ReadonlySet<SpecialType> = new Set([
+  'bool',
+  'char',
+  'sbyte',
+  'byte',
+  'short',
+  'ushort',
+  'int',
+  'uint',
+  'long',
+  'ulong',
+  'float',
+  'double',
+]);
+
+/** The primitive types that `Array.SetValue` widens each primitive to, besides itself (.NET's primitive widening). */
+const SET_VALUE_WIDENINGS: Partial<Record<SpecialType, SpecialType[]>> = {
+  byte: ['char', 'ushort', 'short', 'uint', 'int', 'ulong', 'long', 'float', 'double'],
+  sbyte: ['short', 'int', 'long', 'float', 'double'],
+  char: ['ushort', 'uint', 'int', 'ulong', 'long', 'float', 'double'],
+  ushort: ['char', 'uint', 'int', 'ulong', 'long', 'float', 'double'],
+  short: ['int', 'long', 'float', 'double'],
+  uint: ['ulong', 'long', 'float', 'double'],
+  int: ['long', 'float', 'double'],
+  ulong: ['float', 'double'],
+  long: ['float', 'double'],
+  float: ['double'],
+};
+
+/**
+ * An object as `Array.SetValue` stores it in an element: null as the element type's default, a value of the element
+ * type as it is, and a primitive widened to a primitive element type; another primitive cannot widen
+ * (ArgumentException), and any other value cannot be stored (InvalidCastException).
+ */
+export function objectAsElement(call: NativeCall, value: Value, element: Type): Value {
+  const evaluator = evaluatorOf(call);
+  if (value === undefined) return evaluator.defaultOf(element);
+  if (evaluator.isInstanceOf(value, element)) return isValueType(element) ? evaluator.unbox(value, element) : value;
+  const from = value instanceof CsBox ? specialOf(value.type) : undefined;
+  const to = specialOf(element);
+  if (from && to && PRIMITIVES.has(from) && PRIMITIVES.has(to)) {
+    if (SET_VALUE_WIDENINGS[from]?.includes(to))
+      return convertNumeric((value as CsBox).value as NumericValue, from, to);
+    fail(
+      'System.ArgumentException',
+      'Cannot widen from source type to target type either because the source type is a not a primitive type or the conversion cannot be accomplished.'
+    );
+  }
+  return fail('System.InvalidCastException', 'Object cannot be stored in an array of this type.');
+}

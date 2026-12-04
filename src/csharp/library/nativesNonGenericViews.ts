@@ -5,6 +5,7 @@
 import { definedNative, defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { isValueType, nullableUnderlying, type Type } from '../types';
 import { copyValue, type CsArray, CsBox, type Value } from '../values';
+import { objectAsElement } from './nativesArray';
 import { elementOfObject } from './nativesCollections';
 import { evaluatorOf, fail, failNull, typeArgument, unsupportedCall } from './support';
 
@@ -28,17 +29,10 @@ function arrayAsList(): Record<string, NativeMethod> {
       const array = singleDimensional(receiver);
       return asObject(array.type.element, array.values[checkedIndex(array, index as number)]);
     },
-    [`${ARRAY}.set_Item(int, object?)`]: (call, receiver, [index, given]) => {
+    [`${ARRAY}.set_Item(int, object?)`]: (call, receiver, [index, value]) => {
       const array = singleDimensional(receiver);
       const position = checkedIndex(array, index as number);
-      const element = array.type.element;
-      const evaluator = evaluatorOf(call);
-      const value = given as Value;
-      // As `Array.SetValue` does, null stores the element type's default, and a value of another type throws.
-      if (value === undefined) array.values[position] = evaluator.defaultOf(element);
-      else if (evaluator.isInstanceOf(value, element))
-        array.values[position] = isValueType(element) ? evaluator.unbox(value, element) : value;
-      else fail('System.InvalidCastException', 'Object cannot be stored in an array of this type.');
+      array.values[position] = objectAsElement(call, value as Value, array.type.element);
       return;
     },
     [`${ARRAY}.Add(object?)`]: fixedSize,
