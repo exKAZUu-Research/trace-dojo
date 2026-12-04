@@ -206,7 +206,9 @@ function parseCustom(text: string, format: string): bigint | Failure {
 function parseExact(text: string, format: string, culture: Culture, assumeNegative: boolean): bigint | Failure {
   if (format.length === 1) {
     if (format === 'c' || format === 't' || format === 'T') return parseTimeSpan(text, INVARIANT);
-    if (format === 'g' || format === 'G') return parseTimeSpan(text, culture);
+    // The general formats separate the days with ':' (`d:hh:mm:ss`), not with the constant format's '.'.
+    if (format === 'g' || format === 'G')
+      return /^\s*-?\d+\.\d+:/.test(text) ? FORMAT_ERROR : parseTimeSpan(text, culture);
     return { kind: 'format', message: `Format specifier '${format}' was invalid.` };
   }
   const result = parseCustom(text, format);
