@@ -645,8 +645,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return annotation ? [annotation] : [];
   }
 
+  private prepareAliasOwnerHierarchy?: (entry: ClassEntry) => void;
+
   private declareTypeAlias(decl: TypeAliasDecl, file: FileContext, outer: ClassEntry | undefined): TypeAliasSymbol {
     const symbol = new TypeAliasSymbol(decl.name, decl.row, () => {
+      if (outer) this.prepareAliasOwnerHierarchy?.(outer);
       const saved = this.file;
       this.file = file;
       try {
@@ -1022,14 +1025,28 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       const parent = entry.symbol.superclass?.cls;
       if (parent) resolveHierarchy(this.entryOfClass.get(parent));
     };
-    for (const entry of entries) {
-      resolveHierarchy(entry.outer);
-      this.file = entry.file;
-      this.withOptIns(this.classOptIns(entry.symbol), () =>
-        this.resolveParameterBounds(entry.scope, entry.decl.typeParameters, entry.symbol.typeParameters)
-      );
+    const previous = this.prepareAliasOwnerHierarchy;
+    const lexicalOptIns = this.currentOptIns;
+    this.prepareAliasOwnerHierarchy = (entry) => {
+      const file = this.file;
+      try {
+        this.withOptInScope(lexicalOptIns, () => resolveHierarchy(entry));
+      } finally {
+        this.file = file;
+      }
+    };
+    try {
+      for (const entry of entries) {
+        resolveHierarchy(entry.outer);
+        this.file = entry.file;
+        this.withOptIns(this.classOptIns(entry.symbol), () =>
+          this.resolveParameterBounds(entry.scope, entry.decl.typeParameters, entry.symbol.typeParameters)
+        );
+      }
+      for (const entry of entries) resolveHierarchy(entry);
+    } finally {
+      this.prepareAliasOwnerHierarchy = previous;
     }
-    for (const entry of entries) resolveHierarchy(entry);
   }
 
   private classLinkOrder(entries = this.classEntries): ClassEntry[] {
