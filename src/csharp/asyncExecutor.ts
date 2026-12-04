@@ -144,9 +144,10 @@ export abstract class AsyncExecutor extends IteratorExecutor {
       } else {
         // `[i] = await v` evaluates the index before the value, and then assigns the element.
         const operands = variableOperands(entry.target);
-        const memo = (frame.memo ??= new Map());
-        for (const operand of operands) memo.set(operand, yield* this.evaluateSteps(operand, frame));
         try {
+          // An operand stored before one that throws must not stand for a later run, so the finally clears them all.
+          for (const operand of operands)
+            (frame.memo ??= new Map()).set(operand, yield* this.evaluateSteps(operand, frame));
           const value = yield* this.evaluateSteps(entry.value as BoundExpression, frame);
           this.place(entry.target, frame).set(copyValue(value));
         } finally {
@@ -165,10 +166,11 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     frame: Frame
   ): Steps<Value> {
     const operands = operandsOf(expression);
-    const memo = (frame.memo ??= new Map());
-    for (const operand of operands) memo.set(operand, yield* this.evaluateSteps(operand, frame));
     let place: ReturnType<AsyncExecutor['place']>;
     try {
+      // An operand stored before one that throws must not stand for a later run, so the finally clears them all.
+      for (const operand of operands)
+        (frame.memo ??= new Map()).set(operand, yield* this.evaluateSteps(operand, frame));
       place = this.place(expression.target, frame);
     } finally {
       for (const operand of operands) frame.memo?.delete(operand);
