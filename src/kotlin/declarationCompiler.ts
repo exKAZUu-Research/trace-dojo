@@ -2442,6 +2442,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         ...linkInheritedMembers(
           symbol,
           (parent, name, kind) => this.membersOf<MemberSymbol>(parent, name, kind),
+          (first, second) => this.sameMemberSignature(first, second),
           (name) =>
             this.error(symbol.row, `${symbol.name} は ${name} の実装を複数継承するので、override を書いてください。`)
         )
@@ -2449,6 +2450,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (!symbol.isAbstract) this.checkImplemented(symbol);
     }
     if (symbol.isFunInterface) this.linkSamInterface(symbol);
+  }
+
+  private sameMemberSignature(first: MemberRef, second: MemberRef): boolean {
+    return sameInheritedSignature(first, second, (parameter) => this.parameterValueType(parameter));
   }
 
   private linkSamInterface(symbol: ClassSymbol): void {
@@ -2470,7 +2475,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     const match = contracts.find((candidate) =>
       contracts.every(
-        (contract) => sameInheritedSignature(candidate, contract) && fitsInheritedContract(candidate, contract)
+        (contract) => this.sameMemberSignature(candidate, contract) && fitsInheritedContract(candidate, contract)
       )
     );
     if (!match || match.symbol.typeParameters.length > 0)
@@ -2712,7 +2717,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!sameTypeParameterBounds(candidate.typeParameters, substitution, member.typeParameters, paired))
       return undefined;
     return candidate.params.every((param, index) =>
-      isSameType(substitute(param.type, substitution), substitute(member.params[index].type, paired))
+      isSameType(
+        substitute(this.parameterValueType(param), substitution),
+        substitute(this.parameterValueType(member.params[index]), paired)
+      )
     )
       ? paired
       : undefined;
