@@ -798,30 +798,24 @@ export abstract class ExpressionCompiler extends CallCompiler {
       };
     }
     if (delegateRead) return { type: variable.type, repr, eval: delegateRead };
-    if (variable.isLateinit) {
-      const { read } = this.variableAccess(context, variable);
-      const { name } = variable;
-      return {
-        type: variable.type,
-        repr,
-        eval: (frame) => {
-          const value = read(frame);
-          return uninitializedCheck(frame, (value as unknown) === UNASSIGNED ? undefined : value, name);
-        },
-      };
-    }
-    if (!this.flow.assigned.has(variable) && !this.flow.isDead) {
+    if (!variable.isLateinit && !this.flow.assigned.has(variable) && !this.flow.isDead) {
       this.error(row, `変数 ${variable.name} に値が入っていません。`);
     }
     const key = keyOf(variable);
     const refinement = localRefinement(scope, context, variable);
     const narrowed = refineLocalType(refinement, variable, this.flow.narrowed.get(key));
-    const access = this.variableAccess(context, variable);
+    const { read: readSlot } = this.variableAccess(context, variable);
+    const read: Eval = variable.isLateinit
+      ? (frame) => {
+          const value = readSlot(frame);
+          return uninitializedCheck(frame, (value as unknown) === UNASSIGNED ? undefined : value, variable.name);
+        }
+      : readSlot;
     return {
       type: narrowed ?? variable.type,
       repr,
       // A local stored as a primitive always holds its type; only a reference can hold something else.
-      eval: narrowed && repr === 'ref' ? checkedRead(this.core, access.read, narrowed) : access.read,
+      eval: narrowed && repr === 'ref' ? checkedRead(this.core, read, narrowed) : read,
       stableKey: variable.subjectKey ?? (refinement ? key : undefined),
       thisOf: variable.thisOf,
       unnarrowedType: narrowed && variable.type,
