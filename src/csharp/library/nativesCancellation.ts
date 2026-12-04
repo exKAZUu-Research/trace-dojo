@@ -31,6 +31,11 @@ class CancellationState {
     return this.callbacks.delete(id);
   }
 
+  /** Drops the callbacks, as `TryReset` does. */
+  clearCallbacks(): void {
+    this.callbacks.clear();
+  }
+
   /** Marks the source canceled and takes its callbacks, which .NET runs in the reverse order of registration. */
   takeCallbacks(): (() => void)[] {
     this.isCanceled = true;
@@ -104,9 +109,39 @@ function cancel(call: NativeCall, source: CsObject): void {
   const state = stateOf(source);
   if (state.isCanceled) return;
   stopTimer(call, state);
+  runCallbacks(call, state.takeCallbacks());
+}
+
+/**
+ * `CancelAsync`: the source is canceled at once, and its callbacks run as queued work, after which the task it
+ * returns completes, or faults with the AggregateException that `Cancel()` would throw.
+ */
+function cancelAsync(call: NativeCall, source: CsObject): CsObject {
+  const state = liveState(source);
+  const { scheduler } = call.frame.runtime;
+  const task = scheduler.newTask();
+  if (state.isCanceled) task.complete(undefined);
+  else {
+    stopTimer(call, state);
+    const callbacks = state.takeCallbacks();
+    scheduler.queue(() => {
+      try {
+        runCallbacks(call, callbacks);
+        task.complete(undefined);
+      } catch (error) {
+        if (!(error instanceof CsThrow)) throw error;
+        task.fault([error]);
+      }
+    });
+  }
+  return taskObject(libraryType(call, 'System.Threading.Tasks.Task'), task);
+}
+
+/** Runs a source's callbacks, all of them even when some throw, then throws an AggregateException of their exceptions. */
+function runCallbacks(call: NativeCall, callbacks: (() => void)[]): void {
   const evaluator = evaluatorOf(call);
   const thrown: CsObject[] = [];
-  for (const callback of state.takeCallbacks()) {
+  for (const callback of callbacks) {
     try {
       callback();
     } catch (error) {
@@ -208,13 +243,7 @@ defineNatives({
     liveState(receiver);
     cancel(call, receiver as CsObject);
   },
-  [`${SOURCE}.CancelAsync`]: (call, receiver) => {
-    liveState(receiver);
-    cancel(call, receiver as CsObject);
-    const task = call.frame.runtime.scheduler.newTask();
-    task.complete(undefined);
-    return taskObject(libraryType(call, 'System.Threading.Tasks.Task'), task);
-  },
+  [`${SOURCE}.CancelAsync`]: (call, receiver) => cancelAsync(call, receiver as CsObject),
   [`${SOURCE}.CancelAfter(int)`]: (call, receiver, [milliseconds]) => {
     cancelAfter(call, receiver, milliseconds as number, 'millisecondsDelay');
   },
@@ -225,6 +254,7 @@ defineNatives({
     const state = liveState(receiver);
     if (state.isCanceled) return false;
     stopTimer(call, state);
+    state.clearCallbacks();
     return true;
   },
   [`${SOURCE}.Dispose`]: (call, receiver) => {

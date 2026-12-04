@@ -321,7 +321,12 @@ defineNatives({
 const onCompleted: NativeMethod = (call, receiver, [continuation]) => {
   if (continuation === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'continuation');
   const evaluator = evaluatorOf(call);
-  innerTask(receiver).whenDone(() => evaluator.invokeDelegate(call.frame, continuation as Value, [], undefined));
+  const run = (): void => void evaluator.invokeDelegate(call.frame, continuation as Value, [], undefined);
+  const task = innerTask(receiver);
+  // A finished task's continuation runs on the thread pool, after the code that registered it; a pending one's runs as
+  // the task completes.
+  if (task.isDone) call.frame.runtime.scheduler.queue(run);
+  else task.whenDone(run);
 };
 
 function wrapping(call: NativeCall, fullName: string, receiver: Value, args: Type[] = []): CsStruct {
