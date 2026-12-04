@@ -1125,6 +1125,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       type: nonNull(receiver.type),
       repr: receiver.repr,
       eval: () => held,
+      readProperty: receiver.readProperty,
       stableKey: receiver.stableKey,
     };
     const skipped = this.flow.copy();
@@ -1173,7 +1174,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected checkedMemberReceiver(receiver: Compiled, symbol: FunctionSymbol | PropertySymbol): Eval {
     const target =
       symbol.extensionReceiver ??
-      (symbol.owner === this.core.array && symbol.kind === 'function' ? receiver.type : undefined);
+      (symbol.owner === this.core.array && (symbol.kind === 'function' || receiver.readProperty)
+        ? receiver.type
+        : undefined);
     return this.checkedArrayReceiver(receiver, target);
   }
 
