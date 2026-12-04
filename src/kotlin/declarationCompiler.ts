@@ -2323,6 +2323,14 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private linkMember(entry: ClassEntry, member: MemberSymbol): void {
     const { symbol } = entry;
     const direct = this.findOverridden(symbol, member);
+    if (symbol.isData && member.isOverride && this.isGenerated(member) && direct.some(isFinalClassMember)) {
+      const members = symbol.members.get(member.name) as MemberSymbol[];
+      symbol.members.set(
+        member.name,
+        members.filter((candidate) => candidate !== member)
+      );
+      return;
+    }
     const overridden = aliasedOverrides(symbol, direct);
     if (overridden.length === 0) {
       if (member.isOverride && !(member.kind === 'function' && symbol.isLibrary)) {
@@ -2425,7 +2433,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   private checkOverridable(member: MemberSymbol, base: MemberSymbol): void {
     // An override stays open unless it is `final`, which `isOpen` records, so `isOverride` alone allows nothing.
-    if (!base.isOpen && !base.isAbstract && !base.owner?.isInterface) {
+    if (isFinalClassMember(base)) {
       this.error(member.row, `${base.owner?.name ?? ''}.${member.name} は open ではないので、上書きできません。`);
     }
     if (base.kind === 'property' && member.kind === 'property' && base.isVar && !member.isVar) {
@@ -2848,7 +2856,10 @@ function nativeParameterText(param: ParameterDecl): string {
   return param.modifiers.keywords.has('vararg') ? `vararg ${type}` : type;
 }
 
-/** The function a class declares itself, not inherits, of a name and a number of parameters. */
+function isFinalClassMember(member: MemberSymbol): boolean {
+  return !member.isOpen && !member.isAbstract && !member.owner?.isInterface;
+}
+
 function declaredFunction(symbol: ClassSymbol, name: string, paramCount: number): FunctionSymbol | undefined {
   return symbol.members
     .get(name)
