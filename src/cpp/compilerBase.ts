@@ -1214,7 +1214,9 @@ export abstract class CompilerBase {
 
   /** Refuses a structured binding with static storage, which only a local one with automatic storage compiles as. */
   rejectStaticStructuredBinding(written: Syntax, declaration: Syntax): void {
-    const declarator = written.type === 'init_declarator' ? fieldOf(written, 'declarator') : written;
+    let declarator = written.type === 'init_declarator' ? fieldOf(written, 'declarator') : written;
+    if (declarator?.type === 'reference_declarator')
+      declarator = declarator.children.find((child) => child.type === 'structured_binding_declarator');
     if (declarator?.type === 'structured_binding_declarator' && !this.hasSpecifier(declaration, 'extern'))
       this.unsupported(written.row, 'static 変数や名前空間の変数としての構造化束縛');
   }
