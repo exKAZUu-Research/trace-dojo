@@ -30,7 +30,9 @@ export function fusedMultiplyAdd(a: number, b: number, c: number, isSingle = fal
     ((aMantissa * bMantissa) << BigInt(productExponent - exponent)) + (cMantissa << BigInt(cExponent - exponent));
   // An exact cancellation gives +0 when rounding to nearest (IEEE 754 §6.3).
   if (sum === 0n) return 0;
-  return roundExact(sum, exponent, isSingle ? SINGLE : DOUBLE);
+  const rounded = roundExact(sum, exponent, isSingle ? SINGLE : DOUBLE);
+  // A float rounded to 24 bits is exact as a float, except past the float's range, where it becomes an infinity.
+  return isSingle ? Math.fround(rounded) : rounded;
 }
 
 /** A finite double as an integer mantissa and a power of two, exactly. */
