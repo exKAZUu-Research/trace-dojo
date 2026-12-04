@@ -1043,8 +1043,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
   }
 
-  protected withLoopConditionWrites<T>(context: FunctionContext, loop: LoopContext, compile: () => T): T {
-    context.loops.push({ ...loop, conditionWritesOnly: true });
+  protected withLoopCondition<T>(
+    context: FunctionContext,
+    loop: LoopContext,
+    allowsJumps: boolean,
+    compile: () => T
+  ): T {
+    context.loops.push(allowsJumps ? loop : { ...loop, conditionWritesOnly: true });
     try {
       return compile();
     } finally {
@@ -1100,7 +1105,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     this.forgetAssignedIn(scope, [...statement.body.statements]);
     this.forgetAssignedIn(scope, statement.condition);
     const loop = this.newLoop(scope, statement.label);
-    const condition = this.withLoopConditionWrites(context, loop, () =>
+    const condition = this.withLoopCondition(context, loop, false, () =>
       this.compileCondition(scope, context, statement.condition)
     );
     const normalExit = this.withNarrowing(this.flow, condition.whenFalse);
@@ -1141,13 +1146,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
     } finally {
       context.loops.pop();
     }
-    this.flow = Flow.merge([this.flow, ...loop.continues]);
-    const condition = this.withLoopConditionWrites(context, loop, () =>
+    this.flow = Flow.merge([this.flow, ...loop.continues.splice(0)]);
+    const condition = this.withLoopCondition(context, loop, true, () =>
       this.compileCondition(bodyScope, context, statement.condition)
     );
     const backEdge = this.withNarrowing(this.flow, condition.whenTrue);
     backEdge.isDead ||= condition.compiled.constant === false;
-    this.checkLoopBackEdge(loop, backEdge);
+    this.checkLoopBackEdge(loop, Flow.merge([backEdge, ...loop.continues]));
     const test = condition.compiled.eval;
     const lastSlot = context.info.slotCount;
     const conditionExit = this.withNarrowing(this.flow, condition.whenFalse);
@@ -1160,7 +1165,17 @@ export abstract class StatementCompiler extends OperatorCompiler {
       while (true) {
         try {
           frame.runtime.spend();
-          if (this.runLoopBody(loop, body, frame) === 'break' || !(test(frame) as boolean)) return;
+          if (this.runLoopBody(loop, body, frame) === 'break') return;
+          while (true) {
+            try {
+              if (!(test(frame) as boolean)) return;
+              break;
+            } catch (error) {
+              if (!(error instanceof LoopSignal) || error.loop !== loop.identity) throw error;
+              if (error.isBreak) return;
+              frame.runtime.spend();
+            }
+          }
         } finally {
           for (let slot = firstSlot; slot < lastSlot; slot++) frame.locals[slot] = UNASSIGNED;
         }

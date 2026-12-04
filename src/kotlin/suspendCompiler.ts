@@ -562,7 +562,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const bodyScope = new Scope(scope, context);
     const tests: { exit?: Flow } = {};
     const compileTest = (testScope: Scope): Gen => {
-      const tested = this.withLoopConditionWrites(context, loop, () =>
+      const tested = this.withLoopCondition(context, loop, isDoWhile, () =>
         this.compileSuspendCondition(testScope, context, statement.condition, true)
       );
       tests.exit = tested.whenFalse;
@@ -585,9 +585,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
     } finally {
       context.loops.pop();
     }
-    this.flow = Flow.merge([this.flow, ...loop.continues]);
+    this.flow = Flow.merge([this.flow, ...loop.continues.splice(0)]);
     if (isDoWhile) condition = compileTest(bodyScope);
-    this.checkLoopBackEdge(loop, this.flow);
+    this.checkLoopBackEdge(loop, Flow.merge([this.flow, ...loop.continues]));
     // The loop ends where its condition is false, as far as the flow can tell, or where it breaks.
     const { exit } = tests;
     this.flow = Flow.merge([exit ?? this.flow, ...loop.breaks]);
@@ -601,7 +601,16 @@ export abstract class SuspendCompiler extends LocalCompiler {
         if (!(error instanceof LoopSignal) || error.loop !== identity) throw error;
         if (error.isBreak) return false;
       }
-      return !isDoWhile || ((yield* test(frame)) as boolean);
+      if (!isDoWhile) return true;
+      while (true) {
+        try {
+          return (yield* test(frame)) as boolean;
+        } catch (error) {
+          if (!(error instanceof LoopSignal) || error.loop !== identity) throw error;
+          if (error.isBreak) return false;
+          frame.runtime.spend();
+        }
+      }
     };
     const iterate =
       isDoWhile || bind ? releaseScopedSlots(iterationBody, firstSlot, context.info.slotCount) : iterationBody;
