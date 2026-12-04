@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- Program assembly and constant validation share the initialization order and global slots.
+import type { ConstantCheck } from './annotationCompiler';
 import { annotationSite } from './annotationSites';
 import { arrayComponentOf } from './arrayTypes';
 import type { Declaration, KotlinFile } from './ast';
@@ -125,14 +126,14 @@ interface CompilationFile {
 export class Compiler extends SuspendCompiler {
   constructor(
     packages: Map<string, PackageScope>,
-    core: Core | undefined,
+    private readonly library: { core: Core; exceptions: ExceptionFactory } | undefined,
     natives?: {
       functions: ReadonlyMap<string, NativeFunction>;
       properties: ReadonlyMap<string, NativeProperty>;
     }
   ) {
     super(packages);
-    if (core) this.core = core;
+    if (library) this.core = library.core;
     if (natives) {
       this.natives = natives.functions;
       this.nativeProperties = natives.properties;
@@ -208,7 +209,7 @@ export class Compiler extends SuspendCompiler {
   private compileTopLevelInitializers(): CompiledProgram['initializers'] {
     const initializers: (CompiledProgram['initializers'][number] | PropertySymbol)[] = [];
     const deferredFileConstants: PropertySymbol[] = [];
-    const constantInitializers = this.declaredConstants;
+    const constantInitializers = new Map<PropertySymbol, CompiledProgram['initializers'][number]>();
     const add = (
       file: FileContext,
       initializer: CompiledProgram['initializers'][number],
@@ -239,11 +240,7 @@ export class Compiler extends SuspendCompiler {
       }
       const { initializer } = entry.decl;
       if (!initializer || (entry.cls && (!entry.symbol.isConst || entry.file.isLibrary))) continue;
-      if (entry.symbol.isConst && entry.symbol.constantSlot === undefined) {
-        entry.symbol.constantSlot = this.globalDefaults.length;
-        this.globalDefaults.push(this.defaultValueOf(entry.symbol.type));
-      }
-      const slot = entry.symbol.isConst ? entry.symbol.constantSlot : entry.symbol.slot;
+      const slot = entry.symbol.isConst ? this.constantSlot(entry.symbol) : entry.symbol.slot;
       if (slot === undefined) continue;
       // Each initializer starts reachable, whatever the code compiled before it, as a class's throwing `init`, left.
       this.startFlow();
@@ -279,12 +276,27 @@ export class Compiler extends SuspendCompiler {
     return this.orderFileConstants([...deferredFileConstants, ...initializers], constantInitializers);
   }
 
-  private readonly declaredConstants = new Map<PropertySymbol, CompiledProgram['initializers'][number]>();
+  private constantSlot(symbol: PropertySymbol): number {
+    if (symbol.constantSlot === undefined) {
+      symbol.constantSlot = this.globalDefaults.length;
+      this.globalDefaults.push(this.defaultValueOf(symbol.type));
+    }
+    return symbol.constantSlot;
+  }
 
-  // code-gauge-allow functionCognitiveComplexity -- All checks share dependency initialization and the same compile-time frame and exception boundary.
-  validateConstants(exceptions: ExceptionFactory): void {
+  validateConstants(): void {
     if (this.constantChecks.length === 0) return;
-    const runtime = new Runtime(exceptions);
+    const evaluate = this.constantEvaluator();
+    for (const check of this.constantChecks) evaluate(check);
+  }
+
+  protected validateConstantCheck(check: ConstantCheck): void {
+    this.constantEvaluator()(check);
+  }
+
+  private constantEvaluator(): (check: ConstantCheck) => void {
+    if (!this.library) throw new Error('Learner constants require the Kotlin standard library');
+    const runtime = new Runtime(this.library.exceptions);
     runtime.globals = [...this.globalDefaults];
     const context = new FunctionContext(undefined, false, '<constant>', true, undefined);
     const frame = new Frame(runtime, context.info, [], undefined, undefined);
@@ -292,19 +304,27 @@ export class Compiler extends SuspendCompiler {
     const initialize = (symbol: PropertySymbol): void => {
       if (initialized.has(symbol)) return;
       initialized.add(symbol);
-      for (const dependency of this.entryOfProperty.get(symbol)?.constantDependencies ?? []) initialize(dependency);
-      this.declaredConstants.get(symbol)?.run(frame);
+      const entry = this.entryOfProperty.get(symbol);
+      if (!entry) return;
+      this.ensurePropertyCompiled(entry);
+      for (const dependency of entry.constantDependencies ?? []) initialize(dependency);
+      if (entry.initializer && symbol.type)
+        runtime.globals[this.constantSlot(symbol)] = this.expectType(
+          entry.initializer,
+          symbol.type,
+          entry.decl.row
+        )(frame);
     };
-    for (const { kind, row, evaluate, dependencies } of this.constantChecks) {
+    return ({ kind, row, evaluate, dependencies }) => {
       try {
         for (const symbol of dependencies) initialize(symbol);
         const value = evaluate(frame);
         if (kind === 'suppression') {
           if (typeof value === 'string' && value.toLowerCase() === 'deprecation_error')
             this.unavailable(row, '@Suppress でのエラーレベルの非推奨の抑制');
-          continue;
+          return;
         }
-        if (kind === 'stringIndex' || (value !== 0 && value !== 0n)) continue;
+        if (kind === 'stringIndex' || (value !== 0 && value !== 0n)) return;
       } catch (error) {
         if (!(error instanceof KotlinThrow)) throw error;
         if (error.value.cls.qualifiedName === 'java.lang.StringIndexOutOfBoundsException')
@@ -312,7 +332,7 @@ export class Compiler extends SuspendCompiler {
         if (error.value.cls.qualifiedName !== 'java.lang.ArithmeticException') throw error;
       }
       this.error(row, '定数式では、整数を 0 で割ることはできません。');
-    }
+    };
   }
 
   private orderFileConstants(

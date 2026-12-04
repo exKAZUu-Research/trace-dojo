@@ -262,7 +262,7 @@ export function compileKotlin(
     }
     packages.set(name, own);
   }
-  const compiler = new Compiler(packages, library.core);
+  const compiler = new Compiler(packages, library);
   compiler.setGlobalDefaults(library.globalDefaults);
   compiler.setLibraryCompiler(library.compiler);
   const { contexts, initializers } = compiler.compileFiles(
@@ -271,7 +271,7 @@ export function compileKotlin(
     () => {},
     options
   );
-  compiler.validateConstants(library.exceptions);
+  compiler.validateConstants();
   const [context] = contexts;
   const main = compiler.findMain(context);
   if (!main) throw compileError(0, 'main 関数がありません。fun main() { ... } を書いてください。');

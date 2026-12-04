@@ -189,7 +189,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const dependencies = new Set<PropertySymbol>();
     if (!this.isConstantExpression(scope, value, compiled, dependencies))
       this.unavailable(value.row, '@Suppress の引数');
-    this.constantChecks.push({ kind: 'suppression', row: value.row, evaluate: compiled.eval, dependencies });
+    this.validateConstantCheck({ kind: 'suppression', row: value.row, evaluate: compiled.eval, dependencies });
   }
 
   private checkOptInMarkerTarget(
@@ -490,12 +490,9 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return true;
   }
 
-  protected readonly constantChecks: {
-    kind: 'divisor' | 'suppression' | 'stringIndex';
-    row: number;
-    evaluate: Eval;
-    dependencies: Set<PropertySymbol>;
-  }[] = [];
+  protected abstract validateConstantCheck(check: ConstantCheck): void;
+
+  protected readonly constantChecks: ConstantCheck[] = [];
 
   protected isConstantExpression(
     scope: Scope,
@@ -857,4 +854,11 @@ function isAnnotationConstant(compiled: Compiled, value: Expression): boolean {
       return false;
     }
   }
+}
+
+export interface ConstantCheck {
+  kind: 'divisor' | 'suppression' | 'stringIndex';
+  row: number;
+  evaluate: Eval;
+  dependencies: Set<PropertySymbol>;
 }

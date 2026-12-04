@@ -560,7 +560,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- The property initializer and delegated or custom accessors share declaration state.
-  private ensurePropertyCompiled(entry: PropertyEntry): void {
+  protected ensurePropertyCompiled(entry: PropertyEntry): void {
     if (entry.state !== 'pending') return;
     entry.state = 'compiling';
     this.withSavedState(entry, () => {
