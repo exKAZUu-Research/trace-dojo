@@ -713,13 +713,16 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const members = this.memberCandidates(receiverType, name);
     const inner = this.innerClassOf(receiverType, name);
     if (inner) members.push(...this.innerConstructors(inner.cls, receiverType, row, inner.contract));
-    if (members.length > 0) return uniqueRoots(members);
-    return (
-      [
-        ...this.localExtensionCandidateLevels(scope, receiverType, name),
-        ...this.extensionCandidateLevels(receiverType, name),
-      ].find((level) => level.length > 0) ?? []
-    );
+    const levels = [
+      uniqueRoots(members),
+      ...this.localExtensionCandidateLevels(scope, receiverType, name),
+      ...this.extensionCandidateLevels(receiverType, name),
+    ];
+    for (const level of levels) {
+      const visible = level.filter(({ symbol }) => this.isVisible(scope, symbol, receiverType));
+      if (visible.length > 0) return visible;
+    }
+    return levels.find((level) => level.length > 0) ?? [];
   }
 
   private freeFunctions(scope: Scope, name: string, row: number): Candidate[] {
