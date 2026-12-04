@@ -87,7 +87,7 @@ function substitutionWithCaptures(type: ClassType, capture: boolean): Map<TypePa
       capture && argument.variance !== 'inv' && argument.variance !== param.variance
         ? capturedArgument(type, param, argument, pending)
         : argument.variance === 'star'
-          ? upperBoundOf(param)
+          ? substitute(upperBoundOf(param), substitution)
           : argument.type;
     substitution.set(param, value);
   }
