@@ -857,7 +857,13 @@ export abstract class CompilerCore {
     }
   }
 
+  protected prepareAliasOwnerHierarchy?: (owner: ClassSymbol) => void;
+
   protected typeAliasExpansion(alias: TypeAliasSymbol, row: number): KType {
+    if (!alias.expansion && this.prepareAliasOwnerHierarchy) {
+      const owner = this.declarationOrigins.get(alias)?.owner;
+      if (owner) this.prepareAliasOwnerHierarchy(owner);
+    }
     if (alias.expansion) return alias.expansion;
     if (alias.isResolving) this.error(row, `型の別名 ${alias.name} が自分自身を使っています。`);
     alias.isResolving = true;

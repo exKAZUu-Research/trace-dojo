@@ -645,11 +645,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return annotation ? [annotation] : [];
   }
 
-  private prepareAliasOwnerHierarchy?: (entry: ClassEntry) => void;
-
   private declareTypeAlias(decl: TypeAliasDecl, file: FileContext, outer: ClassEntry | undefined): TypeAliasSymbol {
     const symbol = new TypeAliasSymbol(decl.name, decl.row, () => {
-      if (outer) this.prepareAliasOwnerHierarchy?.(outer);
       const saved = this.file;
       this.file = file;
       try {
@@ -1027,10 +1024,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     };
     const previous = this.prepareAliasOwnerHierarchy;
     const lexicalOptIns = this.currentOptIns;
-    this.prepareAliasOwnerHierarchy = (entry) => {
+    this.prepareAliasOwnerHierarchy = (owner) => {
       const file = this.file;
       try {
-        this.withOptInScope(lexicalOptIns, () => resolveHierarchy(entry));
+        this.withOptInScope(lexicalOptIns, () => resolveHierarchy(this.entryOfClass.get(owner)));
       } finally {
         this.file = file;
       }
