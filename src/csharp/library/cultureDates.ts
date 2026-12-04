@@ -101,7 +101,10 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   if (date) {
     const order = dateOrder(date, culture);
     const yearAt = [1, 2, 3].find((group) => date[group].length === 4);
-    return yearAt !== undefined && order[yearAt - 1] !== 'y';
+    if (yearAt !== undefined && order[yearAt - 1] !== 'y') return true;
+    // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`.
+    const time = text.slice(date[0].length).trim();
+    return order === 'yMd' && isValidDay(date) && time !== '' && isTimeText(time, culture);
   }
   if (isNumbersAndMarks(trimmed)) return true;
   const lower = text.toLowerCase();
@@ -152,10 +155,60 @@ function checkedTime(text: string): boolean | undefined {
   return hour < 24 && minute < 60 && second < 60;
 }
 
-/** Whether a text is numbers with date or time marks between them, other than a single number, which .NET rejects. */
+/**
+ * Whether a text is numbers with date or time marks between them that .NET reads: not a single number, and with each
+ * number in the range its mark allows.
+ */
 function isNumbersAndMarks(text: string): boolean {
   if (!/^[\d\s/.:年月日時分秒-]+$/.test(text) || !/\d/.test(text)) return false;
-  return /[年月日時分秒]/.test(text) || (text.match(/\d+/g) ?? []).length >= 2;
+  const count = (text.match(/\d+/g) ?? []).length;
+  if (!/[年月日時分秒]/.test(text) && count < 2) return false;
+  if (!/[:年月日時分秒]/.test(text) && count > 3) return false;
+  // A time before a date, which .NET does not read.
+  if (/[:時].*[/年]/.test(text)) return false;
+  const monthDay = /^(\d{1,2})\s*[/.-]\s*(\d{1,2})(?!\d|\s*[/.-]\s*\d)/.exec(text);
+  // A month and day without a year, which .NET reads only alone.
+  if (monthDay && (text !== monthDay[0] || !isMonth(Number(monthDay[1])) || !isDayNumber(Number(monthDay[2]))))
+    return false;
+  return isInMarkRanges(text);
+}
+
+/** Whether every number of a text is in the range of the date or time mark after it, as .NET checks them. */
+function isInMarkRanges(text: string): boolean {
+  const numbersBefore = (pattern: RegExp): number[] => [...text.matchAll(pattern)].map((match) => Number(match[1]));
+  const colonTimes = text.match(/\d+(?:\s*:\s*\d+)+/g) ?? [];
+  return (
+    numbersBefore(/(\d+)\s*時/g).every((hour) => hour < 24) &&
+    numbersBefore(/(\d+)\s*[分秒]/g).every((value) => value < 60) &&
+    numbersBefore(/(\d+)\s*月/g).every(isMonth) &&
+    numbersBefore(/(\d+)\s*日/g).every(isDayNumber) &&
+    numbersBefore(/年\s*(\d+)(?!\s*(?:\d|月))/g).every(isDayNumber) &&
+    colonTimes.every((time) => {
+      const [hour, ...rest] = time.split(':').map(Number);
+      return rest.length <= 2 && hour < 24 && rest.every((value) => value < 60);
+    })
+  );
+}
+
+function isDayNumber(day: number): boolean {
+  return day >= 1 && day <= 31;
+}
+
+/** Whether a year-first numeric date names a day that exists. */
+function isValidDay(date: RegExpExecArray): boolean {
+  const [year, month, day] = [1, 2, 3].map((group) => Number(date[group]));
+  return isMonth(month) && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** Whether a text after a date is a time .NET reads: numbers and time marks in range, or an AM/PM designator. */
+function isTimeText(text: string, culture: Culture): boolean {
+  let bare = text;
+  for (const each of [culture, INVARIANT])
+    for (const designator of [each.amDesignator, each.pmDesignator])
+      if (designator) bare = bare.replace(designator, '');
+  bare = bare.trim();
+  if (!/^[\d\s:.時分秒]+$/.test(bare) || !/[:時]/.test(bare)) return false;
+  return isInMarkRanges(bare);
 }
 
 /** Whether a text has a name, as a whole word when the name is written in Latin letters. */
