@@ -16,6 +16,8 @@ class CancellationState {
   isDisposed = false;
   /** The timer of `CancelAfter`, which a later `CancelAfter`, `TryReset`, or `Dispose` replaces or stops. */
   timer: Timer | undefined;
+  /** For a linked source, the registrations on its parents' sources, which its `Dispose` removes as .NET's does. */
+  readonly parentLinks: (() => void)[] = [];
   private readonly callbacks = new Map<number, () => void>();
   private nextId = 1;
 
@@ -163,7 +165,8 @@ export function linkedSource(call: NativeCall, tokens: Value[]): CsObject {
   const linked = newSource(call);
   for (const token of tokens) {
     const source = tokenSource(token);
-    whenCanceled(source, () => cancel(call, linked));
+    const id = whenCanceled(source, () => cancel(call, linked));
+    stateOf(linked).parentLinks.push(() => unregister(source, id));
   }
   return linked;
 }
@@ -227,6 +230,7 @@ defineNatives({
   [`${SOURCE}.Dispose`]: (call, receiver) => {
     const state = stateOf(receiver as CsObject);
     stopTimer(call, state);
+    for (const unlink of state.parentLinks.splice(0)) unlink();
     state.isDisposed = true;
   },
   [`${SOURCE}.CreateLinkedTokenSource(CancellationToken)`]: (call, _receiver, [token]) =>
