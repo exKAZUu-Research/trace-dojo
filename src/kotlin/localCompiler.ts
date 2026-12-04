@@ -421,22 +421,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     expression: Extract<Expression, { kind: 'reference' }>
   ): ReferenceTarget {
     const { receiver, name } = expression;
-    if (!receiver) {
-      // A name the class's code calls through its companion object, as `parse` of `xs.map(::parse)`, is bound to it.
-      const hasFunction = this.freeFunctions(scope, name, expression.row).some(({ symbol, receiverType }) =>
-        this.isVisible(scope, symbol, receiverType)
-      );
-      const property = hasFunction ? undefined : this.freeProperty(scope, name, expression.row);
-      const free = hasFunction || (property && this.isVisible(scope, property.symbol, undefined));
-      const companion = free
-        ? undefined
-        : this.receiversOf(scope)
-            .map((each) => each.cls?.companion && this.singletonType(each.cls))
-            .find((type) => type && this.hasMember(type, name));
-      return companion
-        ? this.boundTarget(scope, context, this.singletonValue(companion), expression.row)
-        : { kind: 'free' };
-    }
+    if (!receiver) return this.freeReferenceTarget(scope, context, name, expression.row);
     if (receiver.kind === 'type') {
       const type = resolved(this.resolveType(scope, receiver.type, true));
       const inferArguments = receiver.type.kind === 'named' && receiver.type.parts.at(-1)?.args.length === 0;
@@ -453,6 +438,38 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       this.compileExpression(scope, context, receiver.expression),
       expression.row
     );
+  }
+
+  private freeReferenceTarget(scope: Scope, context: FunctionContext, name: string, row: number): ReferenceTarget {
+    if (this.localFunctionLevels(scope, name).length > 0) return { kind: 'free' };
+    const receivers = this.receiversOf(scope);
+    const hasVisibleMember = (type: KType): boolean =>
+      (['function', 'property'] as const).some((kind) =>
+        this.membersOf<FunctionSymbol | PropertySymbol>(type, name, kind).some(
+          ({ symbol }) => !symbol.extensionReceiver && !this.isHidden(symbol) && this.isVisible(scope, symbol, type)
+        )
+      );
+    for (const receiver of receivers) {
+      const type = this.receiverTypeOf(receiver);
+      if (hasVisibleMember(type))
+        return this.boundTarget(
+          scope,
+          context,
+          {
+            type,
+            repr: reprOf(this.core, type),
+            eval: this.receiverAccess(context, receiver),
+            thisOf: receiver,
+          },
+          row
+        );
+    }
+    for (const receiver of receivers) {
+      const companion = receiver.cls?.companion && this.singletonType(receiver.cls);
+      if (companion && hasVisibleMember(companion))
+        return this.boundTarget(scope, context, this.singletonValue(companion), row);
+    }
+    return { kind: 'free' };
   }
 
   private typeReferenceTarget(
