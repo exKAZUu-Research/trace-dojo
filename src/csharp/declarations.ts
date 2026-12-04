@@ -2783,7 +2783,7 @@ export class DeclarationBinder extends BinderBase {
    * matches, else each accessor the match lacks (CS0535) or does not make public (CS0277), as Roslyn names them.
    */
   private checkPropertyImplementation(symbol: TypeSymbol, member: PropertySymbol, face: NamedType): void {
-    const memberName = `${displayTypeSymbol(face.symbol, face.args)}.${member.isIndexer ? `this[${member.parameters.map((parameter) => displayType(substitute(parameter.type, substitutionOf(face)))).join(', ')}]` : member.name}`;
+    const memberName = propertyNameIn(displayTypeSymbol(face.symbol, face.args), member, substitutionOf(face));
     const missing = (name: string): void =>
       this.error(
         symbol.row,
