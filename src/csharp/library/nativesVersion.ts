@@ -59,7 +59,7 @@ function parseVersion(call: NativeCall, input: string, throwsOnFailure: boolean)
     return undefined;
   }
   const values: number[] = [];
-  for (const component of components) {
+  for (const [index, component] of components.entries()) {
     const parsed = parseIntegerText(component, NumberStyles.Integer, INVARIANT, INT32_RANGE);
     if (typeof parsed === 'bigint' && parsed >= 0n) {
       values.push(Number(parsed));
@@ -70,7 +70,8 @@ function parseVersion(call: NativeCall, input: string, throwsOnFailure: boolean)
       fail('System.FormatException', `The input string '${component}' was not in a correct format.`);
     if (parsed === 'overflow')
       fail('System.OverflowException', 'Value was either too large or too small for an Int32.');
-    failNegative(call, 'input', parsed);
+    // .NET names the major and minor components after the text, and the others after themselves.
+    failNegative(call, ['input', 'input', 'build', 'revision'][index], parsed);
   }
   const [major, minor, build, revision] = values;
   return new VersionState(major, minor, build, revision);
