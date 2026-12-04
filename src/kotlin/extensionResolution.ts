@@ -2,7 +2,7 @@ import type { PackageScope } from './compilerBase';
 import type { MemberRef } from './compilerCore';
 import type { FunctionSymbol, MemberSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
 import { anyType, fixVariable, isSubtype } from './typeRelations';
-import { type KType, resolved, substitute } from './types';
+import { hasOpenVariables, type KType, resolved, substitute } from './types';
 
 export interface ReceiverSpecificity {
   type: KType;
@@ -47,18 +47,19 @@ export function matchExtensionReceiver(
   const substitution = new Map<TypeParameterSymbol, KType>();
   for (const variable of variables) substitution.set(variable.param, { kind: 'variable', variable, nullable: false });
   if (!isSubtype(receiverType, substitute(declared, substitution))) return undefined;
+  const constrained = variables.filter((variable) => variable.lower.length > 0 || variable.upper.length > 0);
   for (const variable of variables) {
+    if (variable.upper.length > 0 && variable.lower.length === 0) {
+      const bounds = variable.param.bounds.map((type) => substitute(type, substitution));
+      variable.upper.push(...bounds.filter((bound) => !hasOpenVariables(bound)));
+    }
     variable.fixed = fixVariable(variable) ?? anyType(true);
     substitution.set(variable.param, variable.fixed);
   }
   // A receiver must meet the bounds of the type parameter it gives, as `C : Collection<*>` of a collection's ifEmpty.
-  for (const variable of variables) {
+  for (const variable of constrained) {
     const fixed = variable.fixed as KType;
-    if (
-      variable.lower.length > 0 &&
-      variable.param.bounds.some((bound) => !isSubtype(fixed, substitute(bound, substitution)))
-    )
-      return undefined;
+    if (variable.param.bounds.some((bound) => !isSubtype(fixed, substitute(bound, substitution)))) return undefined;
   }
   return substitution;
 }

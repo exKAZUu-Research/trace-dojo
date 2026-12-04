@@ -304,10 +304,12 @@ export class Compiler extends SuspendCompiler {
             this.unavailable(row, '@Suppress でのエラーレベルの非推奨の抑制');
           continue;
         }
-        if (value !== 0 && value !== 0n) continue;
+        if (kind === 'stringIndex' || (value !== 0 && value !== 0n)) continue;
       } catch (error) {
-        if (!(error instanceof KotlinThrow) || error.value.cls.qualifiedName !== 'java.lang.ArithmeticException')
-          throw error;
+        if (!(error instanceof KotlinThrow)) throw error;
+        if (error.value.cls.qualifiedName === 'java.lang.StringIndexOutOfBoundsException')
+          this.error(row, '定数式の文字列の添字が範囲外です。');
+        if (error.value.cls.qualifiedName !== 'java.lang.ArithmeticException') throw error;
       }
       this.error(row, '定数式では、整数を 0 で割ることはできません。');
     }

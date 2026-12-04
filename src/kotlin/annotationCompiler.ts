@@ -490,7 +490,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   }
 
   protected readonly constantChecks: {
-    kind: 'divisor' | 'suppression';
+    kind: 'divisor' | 'suppression' | 'stringIndex';
     row: number;
     evaluate: Eval;
     dependencies: Set<PropertySymbol>;
@@ -546,6 +546,15 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       case 'name': {
         return this.checkConstantProperty(scope, expression, compiled, dependencies);
       }
+      case 'index': {
+        return this.checkConstantStringIndex(
+          scope,
+          expression.receiver,
+          expression.indices,
+          resolvedValue(),
+          dependencies
+        );
+      }
       case 'call': {
         return this.isConstantCall(scope, expression, compiled, dependencies);
       }
@@ -599,6 +608,16 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const { callee, args } = expression;
     if (callee.kind !== 'member' || callee.isSafe || expression.typeArgs.length > 0 || expression.trailingLambda)
       return false;
+    if (callee.name === 'get') {
+      const operation = compiled ?? this.compileAnnotationExpression(scope, expression);
+      return this.checkConstantStringIndex(
+        scope,
+        callee.receiver,
+        args.map(({ value }) => value),
+        operation,
+        dependencies
+      );
+    }
     if (
       !CONSTANT_METHODS.has(callee.name) ||
       !this.isConstantExpression(scope, callee.receiver, undefined, dependencies)
@@ -609,6 +628,28 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     if (CONSTANT_DIVISOR_METHODS.has(callee.name))
       return args.length === 1 && this.checkConstantDivisor(scope, args[0].value, operation, dependencies);
     return args.every(({ value }) => this.isConstantExpression(scope, value, undefined, dependencies));
+  }
+
+  private checkConstantStringIndex(
+    scope: Scope,
+    receiver: Expression,
+    indices: Expression[],
+    operation: Compiled,
+    dependencies?: Set<PropertySymbol>
+  ): boolean {
+    const symbol = operation.calledFunction;
+    if (symbol?.owner !== this.core.string || symbol.name !== 'get' || indices.length !== 1) return false;
+    const inputs = new Set<PropertySymbol>();
+    if (![receiver, ...indices].every((part) => this.isConstantExpression(scope, part, undefined, inputs)))
+      return false;
+    for (const property of inputs) dependencies?.add(property);
+    this.constantChecks.push({
+      kind: 'stringIndex',
+      row: receiver.row,
+      evaluate: operation.eval,
+      dependencies: inputs,
+    });
+    return true;
   }
 
   private checkConstantDivisor(
