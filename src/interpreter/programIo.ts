@@ -249,14 +249,13 @@ export class TextReader {
     return this.text[this.position++];
   }
 
-  /** Reads through LF or CRLF, also accepting standalone CR for readers that recognize it as a line terminator. */
-  readLine(lineEnding: 'any' | 'lf' | 'buffered' = 'any'): string | undefined {
+  readLine(lineEnding: 'any' | 'buffered' = 'any'): string | undefined {
     this.skipPendingLineFeed();
     if (this.isAtEnd) return undefined;
     let searched = 0;
     for (;;) {
       const { text, position } = this;
-      const match = lineEnding === 'lf' ? /\r?\n/g : lineEnding === 'buffered' ? /[\r\n]/g : /\r\n?|\n/g;
+      const match = lineEnding === 'buffered' ? /[\r\n]/g : /\r\n?|\n/g;
       match.lastIndex = position + searched;
       const terminator = match.exec(text);
       // A line, or a `\r` that a `\n` may follow, that reaches the end of the text may continue in the next part.
