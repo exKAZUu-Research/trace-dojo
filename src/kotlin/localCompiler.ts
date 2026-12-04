@@ -176,6 +176,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Candidate scope and expected type jointly determine ambiguity.
+  // code-gauge-allow functionNcss -- Candidate visibility, scope and expected type jointly determine ambiguity.
   private preferReferenceProperty(
     scope: Scope,
     context: FunctionContext,
@@ -192,9 +193,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (options.functions.length === 0) return false;
     if (target.kind === 'free' && this.localFunctionLevels(scope, name).length > 0) return false;
     const property = this.referenceProperty(scope, target, name, row);
+    const receiverType =
+      target.kind === 'free' ? undefined : target.kind === 'unbound' ? target.type : target.receiver.type;
+    if (!property || !this.isVisible(scope, property.symbol, receiverType)) return false;
+    const visibleFunctions = options.functions.filter(({ symbol }) => this.isVisible(scope, symbol, receiverType));
+    if (visibleFunctions.length === 0) return true;
     if (
-      !property ||
-      !options.functions.some(({ symbol }) => {
+      !visibleFunctions.some(({ symbol }) => {
         const functionOwner = symbol.owner;
         const propertyOwner = property.symbol.owner;
         if (functionOwner && propertyOwner && !symbol.extensionReceiver && !property.symbol.extensionReceiver) {
