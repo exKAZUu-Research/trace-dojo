@@ -279,7 +279,7 @@ export class ExpressionConverter {
         // `await` with no operand, which the grammar reads as a name, is a missing operand in an async body.
         if (node.text === 'await' && isInAsyncBody(node))
           throw new CompileError([
-            { row: node.startPosition.row, message: `CS1525: '${node.nextSibling?.text ?? ';'}' は無効です` },
+            { row: node.startPosition.row, message: `CS1525: '${tokenAfter(node)?.text ?? ';'}' は無効です` },
           ]);
         return { kind: 'name', name: identifierText(node), typeArgs: undefined, ...position };
       }
@@ -477,6 +477,26 @@ export class ExpressionConverter {
       }
       case 'binary_expression': {
         const operatorNode = requiredField(node, 'operator');
+        const left = requiredField(node, 'left');
+        // The grammar reads `await -x` in an async body as a subtraction from a name `await`, where C# awaits `-x`.
+        if (
+          left.type === 'identifier' &&
+          left.text === 'await' &&
+          ['+', '-'].includes(operatorNode.type) &&
+          isInAsyncBody(left)
+        ) {
+          const operand = requiredField(node, 'right');
+          return {
+            kind: 'await',
+            operand: {
+              kind: 'unary',
+              operator: operatorNode.type as '+' | '-',
+              operand: this.convertExpression(operand),
+              ...positionOf(operatorNode),
+            },
+            ...position,
+          };
+        }
         return {
           kind: 'binary',
           operator: operatorNode.type,
@@ -1484,7 +1504,15 @@ function isInAsyncBody(node: Node): boolean {
   for (let current = node.parent; current; current = current.parent) {
     if (current.type === 'global_statement') return true;
     if (!FUNCTION_NODES.has(current.type)) continue;
-    return current.children.some((child) => child?.text === 'async');
+    return current.children.some((child) => child?.type === 'modifier' && child.text === 'async');
   }
   return false;
+}
+
+function tokenAfter(node: Node): Node | undefined {
+  let current: Node | undefined = node;
+  while (current && !current.nextSibling) current = current.parent ?? undefined;
+  let next = current?.nextSibling ?? undefined;
+  while (next?.firstChild) next = next.firstChild;
+  return next;
 }
