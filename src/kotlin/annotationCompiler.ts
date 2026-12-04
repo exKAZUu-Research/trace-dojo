@@ -36,7 +36,9 @@ const USE_SITE_TARGETS: Record<string, string> = {
 };
 
 const UNAVAILABLE_BUILTIN_ANNOTATIONS = new Set([
+  'kotlin.DeprecatedSinceKotlin',
   'kotlin.DslMarker',
+  'kotlin.SinceKotlin',
   'kotlin.SubclassOptInRequired',
   'kotlin.jvm.JvmField',
   'kotlin.jvm.JvmName',
