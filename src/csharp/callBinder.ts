@@ -1155,7 +1155,14 @@ export abstract class CallBinder extends OperatorBinder {
       applicable.candidate.method,
       applicable.candidate.owner,
       result,
-      (source, target, values) => this.bindInterpolationConversion(source, target, values, row)
+      (source, target, values) => this.bindInterpolationConversion(source, target, values, row),
+      applicable.parameterOf,
+      (argumentRow, argument, handler) =>
+        this.error(
+          argumentRow,
+          'CS8950',
+          `パラメーター '${argument}' は、パラメーター '${handler}' で補間された文字列ハンドラーの変換への引数ですが、対応する引数は、補間された文字列式の後に指定されています。引数を並べ替えて、'${argument}' を '${handler}' の前に移動します。`
+        )
     );
     const finished = withSourceOrder(result as BoundArgument[], applicable.parameterOf);
     return handlerReceiver ? Object.assign(finished, { handlerReceiver }) : finished;

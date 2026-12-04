@@ -329,7 +329,11 @@ export function convertHandlerArguments(
   method: MethodSymbol,
   receiverType: NamedType,
   args: (BoundArgument | undefined)[],
-  convert: (source: InterpolationSource, target: NamedType, handlerArguments: BoundExpression[]) => BoundExpression
+  convert: (source: InterpolationSource, target: NamedType, handlerArguments: BoundExpression[]) => BoundExpression,
+  /** For each argument as written, the parameter it goes to, which tells which argument comes first. */
+  parameterOf: number[],
+  /** Reports an argument of the handler written after the interpolated string, which Roslyn rejects (CS8950). */
+  reportLater: (row: number, argument: string, handler: string) => void
 ): LocalSymbol | undefined {
   let receiver: LocalSymbol | undefined;
   for (const { parameter, parameterIndex, source, type } of pending) {
@@ -342,6 +346,8 @@ export function convertHandlerArguments(
       const index = method.parameters.findIndex((other) => other.name === name);
       const value = args[index];
       if (!value || value.kind === 'refArgument') return { kind: 'default', type: ERROR_TYPE, row: position.row };
+      if (parameterOf.indexOf(index) > parameterOf.indexOf(parameterIndex))
+        reportLater(value.row, name, parameter.name);
       const temporary = hiddenLocal('\0handlerArgument', value.type, position, context);
       const local: BoundExpression = { kind: 'local', local: temporary, type: value.type, row: value.row };
       // The local outlives the sequence that stores it, until the handler's constructor reads it.
