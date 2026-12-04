@@ -13,10 +13,10 @@ const SINGLE: FloatFormat = { significantBits: 24, minExponent: -149 };
  * as the processor's fused instruction gives it.
  */
 export function fusedMultiplyAdd(a: number, b: number, c: number, isSingle = false): number {
-  const product = a * b;
-  // A zero or non-finite operand, or a zero product, leaves nothing that rounding the product first could change.
-  if (product === 0 || !Number.isFinite(product) || !Number.isFinite(c)) {
-    const value = product + c;
+  // A zero or non-finite operand leaves nothing that rounding the product first could change; a product that only
+  // rounds to zero or to infinity is computed exactly, as it keeps its sign or may cancel with the addend.
+  if (a === 0 || b === 0 || !Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(c)) {
+    const value = a * b + c;
     return isSingle ? Math.fround(value) : value;
   }
   const [aMantissa, aExponent] = exactParts(a);
