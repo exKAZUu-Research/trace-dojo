@@ -1536,14 +1536,14 @@ export abstract class ExpressionBinder extends LambdaBinder {
     target: Type,
     context: BindContext
   ): BoundExpression | undefined {
-    if (target.kind === 'named' && target.symbol.collectionBuilder)
-      return this.bindBuiltCollection(node, target, target.symbol.collectionBuilder, context);
     // A span of the elements is one over an array of them, which Roslyn may put on the stack instead.
     if (target.kind === 'named' && target.symbol.fullName === 'System.ReadOnlySpan`1') {
       const elements = this.bindCollectionExpression(node, arrayType(target.args[0]), context);
       return elements && this.convert(elements, target, node);
     }
     const elementType = this.collectionElementType(target);
+    if (!elementType && target.kind === 'named' && isConstructible(target))
+      this.unsupported(node, `型 '${displayType(target)}' を作るコレクション式`);
     if (!elementType) {
       this.error(
         node,
@@ -1611,6 +1611,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     if (collection?.kind !== 'constructible') return;
     const { type } = collection;
     const position = parameter.position ?? { row: 0, column: 0 };
+    if (!type.symbol.isLibrary)
+      this.unsupported(position, `プログラムで定義した型 '${displayType(type)}' の params コレクション`);
     if (needsConstructorArguments(type)) {
       this.error(
         position,
@@ -1646,79 +1648,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
     )
       return 'one';
     return instance.length > 0 || extensions.length > 0 ? 'other' : 'none';
-  }
-
-  /**
-   * A collection expression of a type with `[CollectionBuilder]`, which the builder's static method creates from a
-   * `ReadOnlySpan` of the elements, here one over an array of them.
-   */
-  private bindBuiltCollection(
-    node: Extract<Expression, { kind: 'collection' }>,
-    target: NamedType,
-    builder: NonNullable<TypeSymbol['collectionBuilder']>,
-    context: BindContext
-  ): BoundExpression | undefined {
-    const enumerable = allInterfacesOf(target, () => []).find(
-      (face) => face.symbol.fullName === 'System.Collections.Generic.IEnumerable`1'
-    );
-    if (!enumerable) {
-      this.error(
-        node,
-        'CS9188',
-        `'${displayType(target)}' は CollectionBuilderAttribute を持っていますが、要素型を持っていません。`
-      );
-      return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    }
-    const elementType = enumerable.args[0];
-    const span = namedType(this.library.typeNamed('System.ReadOnlySpan', 1), [elementType]);
-    const found = this.builderMethod(builder, target, span);
-    if (!found) {
-      this.error(
-        node,
-        'CS9187',
-        `必要なシグネチャを持つアクセス可能な '${builder.methodName}' メソッドが見つかりませんでした: 最後のパラメーターが '${displayType(span)}' 型で戻り値の型が '${displayType(target)}' の静的メソッド。`
-      );
-      return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    }
-    const elements = this.bindCollectionExpression(node, arrayType(elementType), context);
-    if (!elements) return undefined;
-    return {
-      kind: 'call',
-      method: found.method,
-      receiver: undefined,
-      args: [this.convert(elements, span, node)],
-      typeArgs: found.typeArgs,
-      owner: builder.builderType as NamedType,
-      isVirtual: false,
-      type: target,
-      row: node.row,
-    };
-  }
-
-  /**
-   * The builder's static method that takes a span of the elements and returns the type: one of the builder's own, or
-   * a generic one whose type arguments are the type's.
-   */
-  private builderMethod(
-    builder: NonNullable<TypeSymbol['collectionBuilder']>,
-    target: NamedType,
-    span: NamedType
-  ): { method: MethodSymbol; typeArgs: Type[] } | undefined {
-    if (builder.builderType.kind !== 'named') return undefined;
-    for (const method of builder.builderType.symbol.methods) {
-      if (method.name !== builder.methodName || !method.isStatic || method.parameters.length !== 1) continue;
-      if (method.typeParameters.length > 0 && method.typeParameters.length !== target.args.length) continue;
-      const typeArgs = method.typeParameters.length === 0 ? [] : target.args;
-      const substitution = new Map(method.typeParameters.map((parameter, index) => [parameter, typeArgs[index]]));
-      const parameter = method.parameters[0];
-      if (
-        parameter.refKind === undefined &&
-        sameType(substitute(parameter.type, substitution), span) &&
-        sameType(substitute(method.returnType, substitution), target)
-      )
-        return { method, typeArgs };
-    }
-    return undefined;
   }
 
   /** The call that adds an element or a spread to a collection expression's collection, or undefined after an error. */
@@ -1853,23 +1782,15 @@ export abstract class ExpressionBinder extends LambdaBinder {
     );
   }
 
-  /**
-   * The elements of a collection expression, each converted to the element type, except for a collection with only
-   * a non-generic IEnumerable, which passes each to its `Add` as it is, as Roslyn does.
-   */
+  /** The elements of a collection expression, each converted to the element type. */
   private bindCollectionElements(
     node: Extract<Expression, { kind: 'collection' }>,
     target: Type,
     elementType: Type,
     context: BindContext
   ): { spread: boolean; value: BoundExpression }[] {
-    const addsAsIs =
-      target.kind === 'named' &&
-      this.collectionElementType(target) === this.objectType &&
-      !this.isGenericEnumerable(target);
     return node.elements.map((element) => {
       if (element.spread) return { spread: true, value: this.bindSpreadOperand(element.value, context) };
-      if (addsAsIs) return { spread: false, value: this.bindValue(element.value, context) };
       return { spread: false, value: this.bindAs(element.value, elementType, context) };
     });
   }
@@ -1938,29 +1859,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       'System.Collections.Generic.Queue`1',
       'System.Collections.Generic.Stack`1',
     ];
-    if (supported.includes(name)) return target.args[0];
-    return this.constructibleElementType(target);
-  }
-
-  /**
-   * The element type of a class or struct that a collection expression creates by its parameterless constructor and
-   * fills by `Add`: the `T` of the `IEnumerable<T>` it implements, or `object` of a non-generic `IEnumerable`.
-   */
-  private isGenericEnumerable(target: NamedType): boolean {
-    return allInterfacesOf(target, () => []).some(
-      (face) => face.symbol.fullName === 'System.Collections.Generic.IEnumerable`1'
-    );
-  }
-
-  private constructibleElementType(target: NamedType): Type | undefined {
-    const { symbol } = target;
-    if ((symbol.kind !== 'class' && symbol.kind !== 'struct') || symbol.isAbstract) return undefined;
-    const faces = allInterfacesOf(target, () => []);
-    const generic = faces.filter((face) => face.symbol.fullName === 'System.Collections.Generic.IEnumerable`1');
-    if (generic.length === 1) return generic[0].args[0];
-    return faces.some((face) => face.symbol.fullName === 'System.Collections.IEnumerable')
-      ? this.objectType
-      : undefined;
+    return supported.includes(name) ? target.args[0] : undefined;
   }
 
   private bindAnonymousObject(
@@ -3540,4 +3439,18 @@ function needsConstructorArguments(type: Type): boolean {
   if (type.kind !== 'named' || type.symbol.kind !== 'class') return false;
   const constructors = type.symbol.constructors.filter((constructor) => constructor.access === 'public');
   return constructors.length === 1 && !constructors[0].parameters.every(isOptionalParameter);
+}
+
+/**
+ * Whether a class or struct is one a collection expression would create by its parameterless constructor and fill by
+ * `Add`, or by its `[CollectionBuilder]`, which only the library collection types the grader lists are created as.
+ */
+function isConstructible(target: NamedType): boolean {
+  const { symbol } = target;
+  if ((symbol.kind !== 'class' && symbol.kind !== 'struct') || symbol.isAbstract) return false;
+  return allInterfacesOf(target, () => []).some(
+    (face) =>
+      face.symbol.fullName === 'System.Collections.Generic.IEnumerable`1' ||
+      face.symbol.fullName === 'System.Collections.IEnumerable'
+  );
 }

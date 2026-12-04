@@ -315,10 +315,12 @@ export abstract class AttributeBinder extends StatementBinder {
         return;
       }
       case 'System.Runtime.CompilerServices.EnumeratorCancellationAttribute':
-      case 'System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute':
-      case 'System.Runtime.CompilerServices.CollectionBuilderAttribute': {
+      case 'System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute': {
         this.applyCompilerServicesUsage(attribute, owner, pending);
         return;
+      }
+      case 'System.Runtime.CompilerServices.CollectionBuilderAttribute': {
+        this.unsupported(attribute.node, 'CollectionBuilder 属性');
       }
       case 'System.Runtime.CompilerServices.ModuleInitializerAttribute': {
         if (owner instanceof MethodSymbol && this.isModuleInitializer(owner, attribute))
@@ -450,7 +452,7 @@ export abstract class AttributeBinder extends StatementBinder {
 
   /**
    * The attributes that change how the compiler binds what uses the declaration: the token an async iterator takes,
-   * the overload a call chooses, and the method a collection expression creates the type by.
+   * and the overload a call chooses.
    */
   private applyCompilerServicesUsage(
     attribute: BoundAttribute,
@@ -466,11 +468,6 @@ export abstract class AttributeBinder extends StatementBinder {
       case 'OverloadResolutionPriorityAttribute': {
         if (owner instanceof MethodSymbol || (owner && 'getter' in owner))
           this.applyOverloadPriority(attribute, owner, Number(args[0] ?? 0));
-        return;
-      }
-      default: {
-        if (owner instanceof TypeSymbol && args[0] !== undefined)
-          owner.collectionBuilder = { builderType: args[0] as Type, methodName: String(args[1]) };
       }
     }
   }

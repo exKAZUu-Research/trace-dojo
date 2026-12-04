@@ -451,8 +451,6 @@ export class TypeSymbol {
   isFlags = false;
   /** Whether the type has `[InterpolatedStringHandler]`, which an interpolated string converts to. */
   isInterpolatedStringHandler = false;
-  /** The builder type and method of a `[CollectionBuilder]`, which create the type from a collection expression. */
-  collectionBuilder: { builderType: Type; methodName: string } | undefined;
   obsoleteError: string | undefined;
   /** For an attribute class, the declarations its `[AttributeUsage]` allows it on, as AttributeTargets bits. */
   attributeUsage: { validOn: number; allowMultiple: boolean } | undefined;
