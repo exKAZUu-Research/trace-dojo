@@ -214,7 +214,7 @@ export abstract class StatementExecutor extends PatternMatcher {
     } catch (error) {
       // `Environment.Exit` ends the process without disposing, as it skips finally blocks.
       isExiting = endsProcess(error);
-      throw error;
+      throw this.beforeFinally(error);
     } finally {
       if (!isExiting) this.disposeResource(statement, frame);
     }
@@ -286,6 +286,8 @@ export abstract class StatementExecutor extends PatternMatcher {
             if (outcome !== NEXT) return outcome;
           }
           return;
+        } catch (error) {
+          throw this.beforeFinally(error);
         } finally {
           cursor.close();
         }
@@ -500,7 +502,6 @@ export abstract class StatementExecutor extends PatternMatcher {
       } catch (error) {
         thrown = this.asThrow(error);
         if (!thrown) throw error;
-        // .NET finds the catch clause, running the filters on the way, before it runs any finally block.
         this.rememberCatcher(thrown);
       } finally {
         if (hasCatches) this.handlers.pop();
@@ -541,6 +542,19 @@ export abstract class StatementExecutor extends PatternMatcher {
   private readonly catchers = new WeakMap<CsThrow, Catcher | undefined>();
 
   /** Finds the catch clause of a throw unless it was found already, as it was where the throw began. */
+  /**
+   * What an error leaving a statement that disposes or runs a finally block throws on: an exception whose catch clause
+   * is found first, running the filters on the way, as .NET does before any finally block or disposal runs.
+   */
+  protected beforeFinally(error: unknown): unknown {
+    if (endsProcess(error)) return error;
+    const thrown = this.asThrow(error);
+    if (!thrown) return error;
+    this.rememberCatcher(thrown);
+    return thrown;
+  }
+
+  /** Finds an exception's catch clause once, running the filters on the way, before any finally block runs. */
   protected rememberCatcher(thrown: CsThrow): void {
     if (!this.catchers.has(thrown)) this.catchers.set(thrown, this.findCatcher(thrown));
   }

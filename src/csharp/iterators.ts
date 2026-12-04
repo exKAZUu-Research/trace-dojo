@@ -322,6 +322,8 @@ export abstract class IteratorExecutor extends StatementExecutor {
         if (outcome !== NEXT) return outcome;
       }
       return undefined;
+    } catch (error) {
+      throw this.beforeFinally(error);
     } finally {
       cursor.close();
     }
@@ -499,7 +501,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
       return yield* this.executeSteps(statement.body, frame);
     } catch (error) {
       isExiting = endsProcess(error);
-      throw error;
+      throw this.beforeFinally(error);
     } finally {
       const result = isExiting ? undefined : this.disposeResource(statement, frame);
       // `await using` waits for the task or ValueTask that DisposeAsync returns.
