@@ -1406,6 +1406,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const primary = decl.primaryConstructor;
     if (primary) this.validateAnnotations(scope, primary.modifiers, annotationSite(['CONSTRUCTOR']));
     const constructorSymbol = this.newConstructor(entry, primary?.row ?? decl.row, decl, primary?.modifiers);
+    constructorSymbol.isImplicitPrimaryConstructor = !primary;
     const ctorScope = this.constructorParameterScope(scope, constructorSymbol, primary?.modifiers);
     constructorSymbol.params = this.withOptIns(constructorSymbol.optIns, () =>
       (primary?.params ?? []).map((param) => {

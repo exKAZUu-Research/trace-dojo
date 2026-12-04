@@ -270,6 +270,7 @@ export class FunctionSymbol implements MemberBase {
   isInfix = false;
   isOperator = false;
   isConstructor = false;
+  isImplicitPrimaryConstructor = false;
   /** Whether `// atomic` marks the function, so that its steps are part of its caller's. */
   isAtomic = false;
   overridden: MemberSymbol[] = [];

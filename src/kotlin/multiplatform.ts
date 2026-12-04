@@ -428,7 +428,7 @@ function matchConstructor(
   rejectExpectedDefaults(declaration.params);
   const match = type.cls.constructors.find(
     (symbol) =>
-      (!markerRequired || resolver.isActual(symbol)) &&
+      (!markerRequired || symbol.isImplicitPrimaryConstructor || resolver.isActual(symbol)) &&
       matchesVisibility(visibilityOfKeywords(declaration.modifiers.keywords), symbol.visibility) &&
       matchParameters(declaration, symbol, scope, substitution, resolver)
   );
