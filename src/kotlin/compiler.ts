@@ -281,6 +281,7 @@ export class Compiler extends SuspendCompiler {
 
   private readonly declaredConstants = new Map<PropertySymbol, CompiledProgram['initializers'][number]>();
 
+  // code-gauge-allow functionCognitiveComplexity -- All checks share dependency initialization and the same compile-time frame and exception boundary.
   validateConstants(exceptions: ExceptionFactory): void {
     if (this.constantChecks.length === 0) return;
     const runtime = new Runtime(exceptions);

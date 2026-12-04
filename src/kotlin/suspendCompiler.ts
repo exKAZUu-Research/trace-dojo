@@ -268,11 +268,17 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const result = context.lambdaResult;
     if (!result) throw new Error('A suspend lambda needs its result context');
     const { returnsUnit, returned, hint } = result;
+    const resultTypeOf = (fallthrough: KType): KType =>
+      returnsUnit
+        ? this.unitType
+        : returned.length === 0
+          ? fallthrough
+          : commonSupertype([fallthrough, ...returned.map(({ type }) => type)]);
     const last = statements.at(-1);
     if ((returnsUnit && !isSynthetic) || last?.kind !== 'expressionStatement') {
       const execute = this.compileSuspendStatements(scope, context, statements);
       return {
-        resultType: this.unitType,
+        resultType: resultTypeOf(this.unitType),
         *body(frame) {
           yield* execute(frame);
           return UNIT;
@@ -282,14 +288,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const before = this.compileSuspendStatements(scope, context, statements.slice(0, -1), 'shared');
     const use = acceptsInferredUnit(this.unitType, result.expected ?? hint) ? 'inferUnit' : false;
     const value = this.compileSuspendValue(scope, context, last.expression, returnsUnit ? undefined : hint, use);
-    const resultType = returnsUnit
-      ? this.unitType
-      : returned.length === 0
-        ? value.type
-        : commonSupertype([value.type, ...returned.map(({ type }) => type)]);
     const convert = this.reprConverter(value.repr, 'ref');
     return {
-      resultType,
+      resultType: resultTypeOf(value.type),
       value,
       *body(frame) {
         yield* before(frame);
