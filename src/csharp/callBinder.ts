@@ -1014,6 +1014,14 @@ export abstract class CallBinder extends OperatorBinder {
       );
       return false;
     }
+    if (parameter.hasConstructorConstraint && arg.kind === 'named' && leavesRequiredMembers(arg)) {
+      this.error(
+        row,
+        'CS9040',
+        `'${displayType(arg)}'に必要なメンバーがあるため、'${displayType(arg)}' は、ジェネリック型またはメソッド '${owner}'のパラメーター '${parameter.name}' の 'new()' 制約を満たすことができません。`
+      );
+      return false;
+    }
     for (const constraint of parameter.constraintTypes) {
       const target = substitute(constraint, substitution);
       if (
@@ -1832,4 +1840,13 @@ function receiverConverts(conversion: ConversionKind, type: Type): boolean {
   if (conversion === 'userDefined')
     return type.kind === 'named' && ['System.Span`1', 'System.ReadOnlySpan`1'].includes(type.symbol.fullName);
   return ['identity', 'reference', 'boxing', 'typeParameterBox'].includes(conversion);
+}
+
+/** Whether `new T()` of a type leaves `required` members unset: its parameterless constructor sets none of them. */
+function leavesRequiredMembers(type: NamedType): boolean {
+  const constructor = type.symbol.constructors.find((candidate) => candidate.parameters.length === 0);
+  if (constructor?.setsRequiredMembers) return false;
+  for (let current: NamedType | undefined = type; current; current = current.symbol.baseType)
+    if ([...current.symbol.fields, ...current.symbol.properties].some((member) => member.isRequired)) return true;
+  return false;
 }
