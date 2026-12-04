@@ -62,7 +62,6 @@ export class ClassSymbol {
   readonly members = new Map<string, MemberSymbol[]>();
   readonly constructors: FunctionSymbol[] = [];
   readonly nested = new Map<string, ClassSymbol>();
-  readonly typeAliases = new Map<string, TypeAliasSymbol>();
   /** For an enum class, the classes of its entries that have bodies, as `PLUS { ... }`, by the entries' names. */
   readonly enumEntryClasses = new Map<string, ClassSymbol>();
   companion: ClassSymbol | undefined;

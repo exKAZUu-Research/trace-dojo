@@ -32,12 +32,8 @@ export function exposedSignatureType(symbol: ClassSymbol | MemberSymbol): ClassS
   return undefined;
 }
 
-export function exposedAliasType(
-  expansion: KType,
-  visibility: Visibility,
-  owner: ClassSymbol | undefined
-): ClassSymbol | undefined {
-  return exposedType(expansion, restrictions(visibility, owner));
+export function exposedAliasType(expansion: KType, visibility: Visibility): ClassSymbol | undefined {
+  return exposedType(expansion, [{ visibility }]);
 }
 
 function exposedType(type: KType, access: Restriction[]): ClassSymbol | undefined {

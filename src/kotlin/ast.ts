@@ -186,7 +186,7 @@ export interface SecondaryConstructorDecl {
   body: Block | undefined;
 }
 
-export type MemberDecl = FunctionDecl | PropertyDecl | ClassDecl | InitBlock | SecondaryConstructorDecl | TypeAliasDecl;
+export type MemberDecl = FunctionDecl | PropertyDecl | ClassDecl | InitBlock | SecondaryConstructorDecl;
 
 export interface Accessor {
   row: number;

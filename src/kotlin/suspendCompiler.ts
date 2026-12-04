@@ -1339,7 +1339,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     if (!qualifier) return callee.receiver;
     if (qualifier.kind === 'package') return undefined;
     const { cls } = qualifier;
-    if (cls.nested.has(callee.name) || cls.typeAliases.has(callee.name)) return undefined;
+    if (cls.nested.has(callee.name)) return undefined;
     if (cls.kind === 'enum' && (callee.name === 'values' || callee.name === 'valueOf')) return undefined;
     return cls.isObject || cls.companion ? callee.receiver : undefined;
   }

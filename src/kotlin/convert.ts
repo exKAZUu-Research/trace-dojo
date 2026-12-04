@@ -529,11 +529,13 @@ export class Converter extends ExpressionConverter {
       case 'companion_object': {
         return this.convertCompanion(node);
       }
+      case 'type_alias': {
+        throw unavailable(node, 'クラス内の型の別名（typealias）');
+      }
       case 'class_declaration':
       case 'object_declaration':
       case 'function_declaration':
-      case 'property_declaration':
-      case 'type_alias': {
+      case 'property_declaration': {
         return this.withLocal(false, () => this.convertDeclaration(node, false)) as MemberDecl;
       }
       default: {

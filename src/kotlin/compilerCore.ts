@@ -110,7 +110,7 @@ export interface FileContext {
   sourceSet: KotlinSourceSet | undefined;
   deferredInitialization?: { facade: ClassSymbol; initializers: ((frame: Frame) => void)[] };
   importedClassifiers: Map<string, { symbol: Classifier | string; source: Import; contract?: CommonClassContract }>;
-  starClassifiers: Map<string, ClassifierBinding[]>;
+  starClassifiers: Map<string, { symbol: ClassSymbol; contract?: CommonClassContract }[]>;
   /**
    * The enum entries the file imports by name, by the name it uses, which an alias may give, as `RED` of
    * `import demo.Color.RED`: their enum class and their own name.
@@ -162,10 +162,7 @@ export abstract class CompilerCore {
   }
   private pendingTypeBounds: (() => void)[] | undefined;
   private aliasParameters: ReadonlySet<TypeParameterSymbol> = new Set();
-  private readonly aliasImportTargets = new WeakMap<
-    TypeAliasSymbol,
-    { file: FileContext; scope: Scope | undefined; path: string[] }
-  >();
+  private readonly aliasImportTargets = new WeakMap<TypeAliasSymbol, { file: FileContext; path: string[] }>();
 
   constructor(packages: Map<string, PackageScope>) {
     this.packages = packages;
@@ -315,14 +312,9 @@ export abstract class CompilerCore {
   private readonly implementationMembers = new WeakMap<MemberSymbol, MemberSymbol>();
   private readonly pendingCommonClassifierUses: (() => void)[] = [];
 
-  protected recordDeclarationOrigin(
-    symbol: FileDeclaration,
-    file: FileContext,
-    isActual: boolean,
-    aliasOwner?: ClassSymbol
-  ): void {
+  protected recordDeclarationOrigin(symbol: FileDeclaration, file: FileContext, isActual: boolean): void {
     if (file.isLibrary) return;
-    const owner = 'owner' in symbol ? symbol.owner : 'outer' in symbol ? symbol.outer : aliasOwner;
+    const owner = 'owner' in symbol ? symbol.owner : 'outer' in symbol ? symbol.outer : undefined;
     this.declarationOrigins.set(symbol, { file, owner, isActual });
     if ('outer' in symbol) symbol.isCommonSource = file.sourceSet === 'common';
     if (!owner && isActual && (symbol instanceof TypeAliasSymbol || 'outer' in symbol)) {
@@ -428,16 +420,12 @@ export abstract class CompilerCore {
     if (origin) this.declarationOrigins.set(view, origin);
   }
 
-  protected canNameTypeAlias(scope: Scope | undefined, alias: TypeAliasSymbol): boolean {
-    if (
-      !this.isDeclarationInFileScope(alias) ||
-      !this.isDeclarationInSourceSet(alias) ||
-      (!this.file.isLibrary && this.effectiveDeprecation(alias) === 'HIDDEN')
-    )
-      return false;
-    const owner = this.declarationOrigins.get(alias)?.owner;
-    if (!owner || (alias.visibility !== 'private' && alias.visibility !== 'protected')) return true;
-    return this.canSeeNestedClass(scope, owner, alias.visibility);
+  protected canNameTypeAlias(alias: TypeAliasSymbol): boolean {
+    return (
+      this.isDeclarationInFileScope(alias) &&
+      this.isDeclarationInSourceSet(alias) &&
+      (this.file.isLibrary || this.effectiveDeprecation(alias) !== 'HIDDEN')
+    );
   }
 
   protected isHidden(symbol: ClassSymbol | FunctionSymbol | PropertySymbol): boolean {
@@ -602,9 +590,7 @@ export abstract class CompilerCore {
   private resolveQualifiedTypeAlias(scope: Scope, ref: NamedTypeRef, names: string[]): KType | undefined {
     const qualifier = names.slice(0, -1);
     const part = ref.parts[qualifier.length];
-    const alias =
-      this.packages.get(qualifier.join('.'))?.typeAliases.get(part.name) ??
-      this.findQualifiedClass(qualifier)?.typeAliases.get(part.name);
+    const alias = this.packages.get(qualifier.join('.'))?.typeAliases.get(part.name);
     if (!alias) return undefined;
     this.checkStaticQualifierArguments(ref, qualifier.length);
     return this.expandTypeAlias(scope, alias, part.args, ref.nullable, ref.row);
@@ -660,11 +646,6 @@ export abstract class CompilerCore {
     for (const [index, part] of ref.parts.slice(consumed).entries()) {
       const nestedContract = commonContract?.nested.get(part.name);
       if (commonContract && !nestedContract) this.error(ref.row, `型 ${cls.name}.${part.name} が見つかりません。`);
-      const nestedAlias = cls.typeAliases.get(part.name);
-      if (nestedAlias && index === ref.parts.length - consumed - 1) {
-        this.checkStaticQualifierArguments(ref, consumed + index);
-        return this.expandTypeAlias(scope, nestedAlias, part.args, ref.nullable, ref.row);
-      }
       const nested: ClassSymbol | undefined = cls.nested.get(part.name);
       if (!nested) this.error(ref.row, `型 ${cls.name}.${part.name} が見つかりません。`);
       if (!nested.isInner) this.checkStaticQualifierArguments(ref, consumed + index);
@@ -831,7 +812,7 @@ export abstract class CompilerCore {
     isNullable: boolean,
     row: number
   ): KType {
-    if (!this.canNameTypeAlias(scope, alias)) this.error(row, `型の別名 ${alias.name} はここから使えません。`);
+    if (!this.canNameTypeAlias(alias)) this.error(row, `型の別名 ${alias.name} はここから使えません。`);
     const expansion = this.typeAliasExpansion(alias, row);
     if (refs.length !== alias.typeParameters.length) this.error(row, `型の別名 ${alias.name} の型引数の数が違います。`);
     const argumentsByParameter = new Map<TypeParameterSymbol, KType>();
@@ -867,13 +848,7 @@ export abstract class CompilerCore {
     }
   }
 
-  protected prepareAliasOwnerHierarchy?: (owner: ClassSymbol) => void;
-
   protected typeAliasExpansion(alias: TypeAliasSymbol, row: number): KType {
-    if (!alias.expansion && this.prepareAliasOwnerHierarchy) {
-      const owner = this.declarationOrigins.get(alias)?.owner;
-      if (owner) this.prepareAliasOwnerHierarchy(owner);
-    }
     if (alias.expansion) return alias.expansion;
     if (alias.isResolving) this.error(row, `型の別名 ${alias.name} が自分自身を使っています。`);
     alias.isResolving = true;
@@ -887,10 +862,6 @@ export abstract class CompilerCore {
     }
   }
 
-  /**
-   * The type alias a simple name stands for, when no class of the name is nearer: in the classes around the scope, then
-   * the file's explicit imports, its package, and its star imports.
-   */
   protected findTypeAlias(scope: Scope | undefined, name: string): TypeAliasSymbol | undefined {
     const classifier = this.findClassifier(scope, name)?.symbol;
     return classifier instanceof TypeAliasSymbol ? classifier : undefined;
@@ -922,9 +893,9 @@ export abstract class CompilerCore {
     const local = this.findScopedClassifier(scope, name);
     if (local) return { symbol: local };
     const explicit = this.file.importedClassifiers.get(name);
-    if (explicit && typeof explicit.symbol !== 'string' && this.canNameImportedClassifier(scope, explicit.symbol))
+    if (explicit && typeof explicit.symbol !== 'string' && this.canNameImportedClassifier(explicit.symbol))
       return { symbol: explicit.symbol, contract: explicit.contract };
-    const own = this.packageClassifier(scope, this.file.packageName, name);
+    const own = this.packageClassifier(this.file.packageName, name);
     if (own) return { symbol: own };
     const wildcard = this.findWildcardClassifiers(scope, name);
     if (wildcard.length > 0) return wildcard.length === 1 ? wildcard[0] : undefined;
@@ -947,9 +918,7 @@ export abstract class CompilerCore {
       if (local && !this.isHidden(local)) return local;
       for (let cls = current.staticClass; cls; cls = cls.outer) {
         for (const nested of nestedClassifiersInHierarchy(cls, name)) {
-          if (nested instanceof TypeAliasSymbol) {
-            if (this.canNameTypeAlias(scope, nested)) return nested;
-          } else if (!this.isHidden(nested) && (allowInaccessible || !this.inaccessibleNestedClass(scope, nested))) {
+          if (!this.isHidden(nested) && (allowInaccessible || !this.inaccessibleNestedClass(scope, nested))) {
             return nested;
           }
         }
@@ -958,23 +927,21 @@ export abstract class CompilerCore {
     return undefined;
   }
 
-  private packageClassifier(scope: Scope | undefined, packageName: string, name: string): Classifier | undefined {
+  private packageClassifier(packageName: string, name: string): Classifier | undefined {
     const declarations = this.packages.get(packageName);
     const cls = declarations?.classes.get(name);
     if (cls && this.canName(cls)) return cls;
     const alias = declarations?.typeAliases.get(name);
-    return alias && this.canNameTypeAlias(scope, alias) ? alias : undefined;
+    return alias && this.canNameTypeAlias(alias) ? alias : undefined;
   }
 
   private findWildcardClassifiers(scope: Scope | undefined, name: string): ClassifierBinding[] {
     const fromPackages = this.file.starPackages.flatMap((packageName) => {
-      const symbol = this.packageClassifier(scope, packageName, name);
+      const symbol = this.packageClassifier(packageName, name);
       return symbol ? [{ symbol, contract: this.commonContractOf(symbol) }] : [];
     });
     const fromClasses = (this.file.starClassifiers.get(name) ?? []).filter(
-      ({ symbol }) =>
-        this.canNameImportedClassifier(scope, symbol) &&
-        (symbol instanceof TypeAliasSymbol || !this.inaccessibleNestedClass(scope, symbol))
+      ({ symbol }) => !this.isHidden(symbol) && !this.inaccessibleNestedClass(scope, symbol)
     );
     const candidates: ClassifierBinding[] = [];
     for (const binding of [...fromPackages, ...fromClasses]) {
@@ -984,8 +951,8 @@ export abstract class CompilerCore {
     return candidates;
   }
 
-  private canNameImportedClassifier(scope: Scope | undefined, symbol: Classifier): boolean {
-    return symbol instanceof TypeAliasSymbol ? this.canNameTypeAlias(scope, symbol) : !this.isHidden(symbol);
+  private canNameImportedClassifier(symbol: Classifier): boolean {
+    return symbol instanceof TypeAliasSymbol ? this.canNameTypeAlias(symbol) : !this.isHidden(symbol);
   }
 
   protected importedAnnotationName(name: string): string | undefined {
@@ -1046,14 +1013,14 @@ export abstract class CompilerCore {
   private *scopedClassMatches(scope: Scope | undefined, first: string, nested: string[]): Iterable<ClassBinding> {
     for (let current: Scope | undefined = scope; ; current = current.parent) {
       const root = this.findClassBinding(current, first, true);
-      const match = root && this.classBindingUnder(root, nested, new Set(), scope);
+      const match = root && this.classBindingUnder(root, nested);
       if (match && this.canName(match.cls)) yield match;
       if (!current) break;
     }
     for (const packageName of this.visiblePackageLevels().flat()) {
       const cls = this.packages.get(packageName)?.classes.get(first);
       if (!cls || !this.canName(cls)) continue;
-      const match = this.classBindingUnder({ cls, contract: this.commonContractOf(cls) }, nested, new Set(), scope);
+      const match = this.classBindingUnder({ cls, contract: this.commonContractOf(cls) }, nested);
       if (match && this.canName(match.cls)) yield match;
     }
   }
@@ -1069,24 +1036,16 @@ export abstract class CompilerCore {
     lookup: 'classifier' | 'qualifier' | 'wildcard' | 'annotation' = 'classifier',
     visited?: Set<TypeAliasSymbol>
   ): ImportClassBinding | undefined {
-    const terminalAliases =
-      allowsAliases && (lookup === 'wildcard' || lookup === 'annotation')
-        ? (visited ?? new Set<TypeAliasSymbol>())
-        : visited;
     // A split of 0 looks the path up in the default package, as `Config.Companion` names a class there.
     for (let split = path.length - 1; split >= 0; split--) {
       const scope = this.packages.get(path.slice(0, split).join('.'));
       const name = path[split];
       const cls = scope?.classes.get(name);
       if (cls && this.isDeclarationInFileScope(cls) && this.isDeclarationInSourceSet(cls)) {
-        return this.classBindingUnder(
-          { cls, contract: this.commonContractOf(cls) },
-          path.slice(split + 1),
-          terminalAliases
-        );
+        return this.classBindingUnder({ cls, contract: this.commonContractOf(cls) }, path.slice(split + 1));
       }
       const alias = allowsAliases ? scope?.typeAliases.get(name) : undefined;
-      if (!alias || !this.canNameTypeAlias(undefined, alias)) continue;
+      if (!alias || !this.canNameTypeAlias(alias)) continue;
       const contract = this.commonContractOf(alias);
       if (!contract && (lookup === 'qualifier' || split < path.length - 1)) continue;
       const target = this.aliasImportBinding(alias, visited ?? new Set());
@@ -1095,29 +1054,16 @@ export abstract class CompilerCore {
       if (!contract && lookup === 'wildcard') return { cls: target.cls, contract: view, throughOrdinaryAlias: true };
       if (lookup === 'annotation' && split === path.length - 1) return { cls: target.cls, contract: view, alias };
       if (!view && !visited) continue;
-      return this.classBindingUnder({ cls: target.cls, contract: view }, path.slice(split + 1), terminalAliases);
+      return this.classBindingUnder({ cls: target.cls, contract: view }, path.slice(split + 1));
     }
     return undefined;
   }
 
-  protected classBindingUnder(
-    root: ClassBinding,
-    path: string[],
-    terminalAliases?: Set<TypeAliasSymbol>,
-    scope?: Scope
-  ): ImportClassBinding | undefined {
+  private classBindingUnder(root: ClassBinding, path: string[]): ImportClassBinding | undefined {
     let { cls, contract } = root;
-    for (const [index, name] of path.entries()) {
+    for (const name of path) {
       if (contract && !contract.nested.has(name)) return undefined;
       const nested = cls.nested.get(name);
-      if (!nested && terminalAliases && index === path.length - 1) {
-        const alias = cls.typeAliases.get(name);
-        if (!alias || !this.canNameTypeAlias(scope, alias)) return undefined;
-        const target = this.aliasImportBinding(alias, terminalAliases);
-        const projected = contract?.nested.get(name) ?? this.commonContractOf(alias);
-        const view = projected ?? (this.file.sourceSet === 'common' ? target?.contract : undefined);
-        return target && { cls: target.cls, contract: view, alias, throughOrdinaryAlias: !projected };
-      }
       if (!nested || !this.isDeclarationInFileScope(nested)) return undefined;
       cls = nested;
       contract = contract?.nested.get(name);
@@ -1125,14 +1071,8 @@ export abstract class CompilerCore {
     return { cls, contract };
   }
 
-  protected recordAliasImportTarget(
-    alias: TypeAliasSymbol,
-    file: FileContext,
-    scope: Scope | undefined,
-    ref: TypeRef
-  ): void {
-    if (ref.kind === 'named')
-      this.aliasImportTargets.set(alias, { file, scope, path: ref.parts.map(({ name }) => name) });
+  protected recordAliasImportTarget(alias: TypeAliasSymbol, file: FileContext, ref: TypeRef): void {
+    if (ref.kind === 'named') this.aliasImportTargets.set(alias, { file, path: ref.parts.map(({ name }) => name) });
   }
 
   private aliasImportBinding(alias: TypeAliasSymbol, visited: Set<TypeAliasSymbol>): ClassBinding | undefined {
@@ -1144,7 +1084,7 @@ export abstract class CompilerCore {
     visited.add(alias);
     try {
       const [first, ...nested] = target.path;
-      const local = this.findClassifier(target.scope, first);
+      const local = this.findClassifier(undefined, first);
       if (!local) return this.findQualifiedClassifier(target.path, true, 'classifier', visited);
       if (nested.length > 0 && local.symbol instanceof TypeAliasSymbol && !this.commonContractOf(local.symbol))
         return undefined;
@@ -1153,7 +1093,7 @@ export abstract class CompilerCore {
           ? this.aliasImportBinding(local.symbol, visited)
           : { cls: local.symbol, contract: undefined };
       const contract = local.contract ?? this.commonContractOf(local.symbol) ?? root?.contract;
-      return root && this.classBindingUnder({ cls: root.cls, contract }, nested, visited, target.scope);
+      return root && this.classBindingUnder({ cls: root.cls, contract }, nested);
     } finally {
       this.file = saved;
       visited.delete(alias);
@@ -1333,7 +1273,7 @@ export abstract class CompilerCore {
    */
   protected classLevel(scope: Scope, name: string, alias?: TypeAliasSymbol): number {
     const imported = this.file.importedClassifiers.get(name)?.symbol;
-    const own = this.packageClassifier(scope, this.file.packageName, name);
+    const own = this.packageClassifier(this.file.packageName, name);
     const wildcard = this.findWildcardClassifiers(scope, name);
     if (alias) {
       if (imported === alias) return 0;
@@ -1342,7 +1282,7 @@ export abstract class CompilerCore {
       return -1;
     }
     if (this.findScopedClassifier(scope, name)) return -1;
-    if (imported && typeof imported !== 'string' && this.canNameImportedClassifier(scope, imported)) return 0;
+    if (imported && typeof imported !== 'string' && this.canNameImportedClassifier(imported)) return 0;
     if (own) return 1;
     return wildcard.length === 1 ? 2 : 3;
   }

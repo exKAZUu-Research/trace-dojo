@@ -1093,9 +1093,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return { kind: 'package', path, scope: packageScope };
     const alias = outer.scope?.typeAliases.get(expression.name);
     const expansion =
-      alias && this.canNameTypeAlias(scope, alias)
-        ? resolved(this.checkTypeAliasUse(alias, expression.row))
-        : undefined;
+      alias && this.canNameTypeAlias(alias) ? resolved(this.checkTypeAliasUse(alias, expression.row)) : undefined;
     const cls = expansion?.kind === 'class' ? expansion.cls : outer.scope?.classes.get(expression.name);
     if (cls && (expansion || this.canName(cls)))
       return this.classQualifier(scope, { cls, contract: this.commonContractOf(alias ?? cls) }, expression.row, alias);
@@ -1596,7 +1594,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const contract = commonContract?.nested.get(name);
       const nested = !commonContract || contract ? cls.nested.get(name) : undefined;
       if (nested) return nested.isInner ? { kind: 'class', cls: nested, contract } : undefined;
-      if ((!commonContract || contract) && cls.typeAliases.has(name)) return undefined;
       const parent: ClassType | undefined = declaredSupertypes(current).find((candidate) => !candidate.cls.isInterface);
       current = parent && (substitute(parent, memberSubstitutionOf(current)) as ClassType);
     }
@@ -2190,10 +2187,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): CallLevel[] {
     const nestedContract = contract?.nested.get(name);
     if (throughOrdinaryAlias || (contract && !nestedContract)) return levels;
-    const candidateAlias = cls.typeAliases.get(name);
-    const alias = candidateAlias && this.canNameTypeAlias(scope, candidateAlias) ? candidateAlias : undefined;
-    const expanded = alias && resolved(this.typeAliasExpansion(alias, row));
-    const nested = expanded?.kind === 'class' ? expanded.cls : cls.nested.get(name);
+    const nested = cls.nested.get(name);
     if (!nested) return levels;
     const visible = !this.inaccessibleNestedClass(scope, nested);
     if (visible || levels.length === 0) this.checkNestedAccessible(scope, nested, row);
@@ -2202,8 +2196,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);
       return levels;
     }
-    const constructors = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
-    const candidates = this.aliasConstructors(alias, constructors, row);
+    const candidates = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
     const constructorLevel = { candidates, receiver: undefined };
     if (!visible) return candidates.length > 0 ? [...levels, constructorLevel] : levels;
     const invokes = this.singletonInvokeLevels(scope, nested, row, nestedContract);
@@ -2256,8 +2249,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const properties = qualified.scope?.properties.get(name) ?? [];
     const packageLevels = this.packageCallLevels(scope, functions, properties, row);
     const alias = qualified.scope?.typeAliases.get(name);
-    const expanded =
-      alias && this.canNameTypeAlias(scope, alias) ? resolved(this.typeAliasExpansion(alias, row)) : undefined;
+    const expanded = alias && this.canNameTypeAlias(alias) ? resolved(this.typeAliasExpansion(alias, row)) : undefined;
     const declared = expanded?.kind === 'class' ? expanded.cls : qualified.scope?.classes.get(name);
     const cls = declared && (expanded?.kind === 'class' || this.canName(declared)) ? declared : undefined;
     const contract = cls && this.commonContractOf(alias ?? cls);

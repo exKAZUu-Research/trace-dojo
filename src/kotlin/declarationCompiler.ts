@@ -238,7 +238,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (declaration.kind === 'typeAlias') {
         if (packageScope.classes.has(declaration.name) || packageScope.typeAliases.has(declaration.name))
           this.error(declaration.row, `${declaration.name} が2回宣言されています。`);
-        packageScope.typeAliases.set(declaration.name, this.declareTypeAlias(declaration, context, undefined));
+        packageScope.typeAliases.set(declaration.name, this.declareTypeAlias(declaration, context));
         continue;
       }
       if (declaration.kind !== 'class') continue;
@@ -305,19 +305,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return entry;
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Nested classes and aliases share the declaration namespace and duplicate check.
   private declareNestedClassifiers(entry: ClassEntry): void {
     const { decl, file, symbol } = entry;
     for (const member of decl.members) {
-      if (member.kind === 'typeAlias') {
-        if (symbol.nested.has(member.name) || symbol.typeAliases.has(member.name))
-          this.error(member.row, `${member.name} が2回宣言されています。`);
-        symbol.typeAliases.set(member.name, this.declareTypeAlias(member, file, entry));
-        continue;
-      }
       if (member.kind !== 'class') continue;
-      if (symbol.nested.has(member.name) || symbol.typeAliases.has(member.name))
-        this.error(member.row, `クラス ${member.name} が2回宣言されています。`);
+      if (symbol.nested.has(member.name)) this.error(member.row, `クラス ${member.name} が2回宣言されています。`);
       if (member.classKind === 'companion' && symbol.companion)
         this.error(member.row, 'companion object は1つしか書けません。');
       const nested = this.declareClass(member, file, entry);
@@ -381,14 +373,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     };
   }
 
-  private recordDeclaration(
-    symbol: ActualDeclaration,
-    modifiers: Modifiers,
-    file = this.file,
-    aliasOwner?: ClassSymbol
-  ): void {
+  private recordDeclaration(symbol: ActualDeclaration, modifiers: Modifiers, file = this.file): void {
     const isActual = modifiers.keywords.has('actual');
-    this.recordDeclarationOrigin(symbol, file, isActual, aliasOwner);
+    this.recordDeclarationOrigin(symbol, file, isActual);
     if (isActual) this.actualDeclarations.add(symbol);
   }
 
@@ -649,15 +636,14 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return annotation ? [annotation] : [];
   }
 
-  private declareTypeAlias(decl: TypeAliasDecl, file: FileContext, outer: ClassEntry | undefined): TypeAliasSymbol {
-    if (!outer && decl.modifiers.keywords.has('protected'))
+  private declareTypeAlias(decl: TypeAliasDecl, file: FileContext): TypeAliasSymbol {
+    if (decl.modifiers.keywords.has('protected'))
       this.error(decl.row, 'トップレベルの型の別名に protected は付けられません。');
     const symbol = new TypeAliasSymbol(decl.name, decl.row, () => {
       const saved = this.file;
       this.file = file;
       try {
-        const scope = new Scope(outer?.scope, undefined);
-        scope.hidesOuterTypeParameters = true;
+        const scope = new Scope(undefined, undefined);
         const typeParameters = this.declareTypeParameters(scope, decl.typeParameters);
         for (const param of decl.typeParameters) {
           if (param.bounds.length > 0) this.error(param.row, '型の別名の型引数には、上限を書けません。');
@@ -667,14 +653,14 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         this.validateAnnotations(scope, decl.modifiers, annotationSite(['TYPEALIAS']));
         symbol.deprecation = this.deprecationLevel(scope, decl.modifiers);
         symbol.optInMarkers = this.optInMarkersOf(scope, decl.modifiers.annotations);
-        const optIns = [...this.classOptIns(outer?.symbol), ...this.optInsOf(scope, decl.modifiers.annotations)];
+        const optIns = [...file.optIns, ...this.optInsOf(scope, decl.modifiers.annotations)];
         const expansion = this.withOptInScope(optIns, () =>
           this.resolveTypeAliasExpansion(scope, decl.type, typeParameters)
         );
         if (!file.isLibrary) {
           if (resolved(expansion).kind === 'param')
             this.error(decl.row, '型引数そのものには型の別名を付けられません。');
-          const exposed = exposedAliasType(expansion, symbol.visibility, outer?.symbol);
+          const exposed = exposedAliasType(expansion, symbol.visibility);
           if (exposed)
             this.error(decl.row, `${symbol.name} の宣言には、公開範囲が狭い型 ${exposed.name} を使えません。`);
         }
@@ -685,9 +671,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     });
     symbol.visibility = visibilityOf(decl.modifiers);
     symbol.isLibrary = file.isLibrary;
-    this.recordDeclaration(symbol, decl.modifiers, file, outer?.symbol);
+    this.recordDeclaration(symbol, decl.modifiers, file);
     if (!file.isLibrary) this.typeAliasSymbols.push(symbol);
-    this.recordAliasImportTarget(symbol, file, outer?.scope, decl.type);
+    this.recordAliasImportTarget(symbol, file, decl.type);
     return symbol;
   }
 
@@ -781,7 +767,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     owner: ClassSymbol,
     contract: CommonClassContract | undefined
   ): void {
-    for (const [name, symbol] of [...owner.nested, ...owner.typeAliases]) {
+    for (const [name, symbol] of owner.nested) {
       const projected = contract?.nested.get(name);
       if (contract && !projected) continue;
       let candidates = context.starClassifiers.get(name);
@@ -798,7 +784,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const declared = packageScope.classes.get(original);
     const cls = declared && this.canName(declared) ? declared : undefined;
     const candidateAlias = packageScope.typeAliases.get(original);
-    const alias = candidateAlias && this.canNameTypeAlias(undefined, candidateAlias) ? candidateAlias : undefined;
+    const alias = candidateAlias && this.canNameTypeAlias(candidateAlias) ? candidateAlias : undefined;
     const isVisible = (symbol: FunctionSymbol | PropertySymbol): boolean =>
       this.isDeclarationInFileScope(symbol) && this.isDeclarationInSourceSet(symbol);
     const functions = packageScope.functions.get(original)?.filter(isVisible);
@@ -831,8 +817,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     const { cls: owner, contract } = resolved;
     if (!contract || contract.nested.has(original)) {
-      const nested = owner.nested.get(original) ?? owner.typeAliases.get(original);
-      if (nested && (!(nested instanceof TypeAliasSymbol) || this.canNameTypeAlias(undefined, nested))) {
+      const nested = owner.nested.get(original);
+      if (nested) {
         this.importClassifier(context, name, nested, source, contract?.nested.get(original));
         return;
       }
@@ -1027,60 +1013,28 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       symbol.optIns = this.optInsOf(scope, decl.modifiers.annotations);
     }
     const pending = new Set(entries);
-    const resolving = new Set<ClassEntry>();
-    const findingParent = new Set<ClassEntry>();
     const resolveHierarchy = (entry: ClassEntry | undefined): void => {
-      if (!entry) return;
-      if (!pending.delete(entry)) {
-        if (resolving.has(entry) && !findingParent.has(entry)) {
-          findingParent.add(entry);
-          try {
-            this.file = entry.file;
-            const parent = entry.symbol.superclassSymbol ?? this.superclassClassifier(entry);
-            if (parent) {
-              entry.symbol.pendingSuperclass = parent;
-              resolveHierarchy(this.entryOfClass.get(parent));
-            }
-          } finally {
-            findingParent.delete(entry);
-          }
-        }
-        return;
-      }
-      resolving.add(entry);
+      if (!entry || !pending.delete(entry)) return;
       resolveHierarchy(entry.outer);
       this.file = entry.file;
+      const parent = this.superclassClassifier(entry);
+      entry.symbol.pendingSuperclass = parent;
       try {
+        if (parent) resolveHierarchy(this.entryOfClass.get(parent));
+        this.file = entry.file;
         this.declareSupertypes(entry);
       } finally {
-        resolving.delete(entry);
         entry.symbol.pendingSuperclass = undefined;
       }
-      const parent = entry.symbol.superclass?.cls;
-      if (parent) resolveHierarchy(this.entryOfClass.get(parent));
     };
-    const previous = this.prepareAliasOwnerHierarchy;
-    const lexicalOptIns = this.currentOptIns;
-    this.prepareAliasOwnerHierarchy = (owner) => {
-      const file = this.file;
-      try {
-        this.withOptInScope(lexicalOptIns, () => resolveHierarchy(this.entryOfClass.get(owner)));
-      } finally {
-        this.file = file;
-      }
-    };
-    try {
-      for (const entry of entries) {
-        resolveHierarchy(entry.outer);
-        this.file = entry.file;
-        this.withOptIns(this.classOptIns(entry.symbol), () =>
-          this.resolveParameterBounds(entry.scope, entry.decl.typeParameters, entry.symbol.typeParameters)
-        );
-      }
-      for (const entry of entries) resolveHierarchy(entry);
-    } finally {
-      this.prepareAliasOwnerHierarchy = previous;
+    for (const entry of entries) {
+      resolveHierarchy(entry.outer);
+      this.file = entry.file;
+      this.withOptIns(this.classOptIns(entry.symbol), () =>
+        this.resolveParameterBounds(entry.scope, entry.decl.typeParameters, entry.symbol.typeParameters)
+      );
     }
+    for (const entry of entries) resolveHierarchy(entry);
   }
 
   private superclassClassifier(entry: ClassEntry): ClassSymbol | undefined {

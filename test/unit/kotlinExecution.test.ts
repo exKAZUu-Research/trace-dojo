@@ -3173,27 +3173,14 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '16\n25\n8\n6\n' });
 });
 
-test('uses the inherited Kotlin type alias when a superclass argument references its own subclass', () => {
-  const source = `class Book { val title = "inherited" }
-class Film { val title = "package" }
-typealias Item = Film
-class Shelf<T : Catalog.Entry>
-class Catalog : CollectionBase<Catalog.Entry>() { typealias Entry = Item }
-open class CollectionBase<T> : Library()
-open class Library { protected typealias Item = Book }
-fun main() { println(Catalog.Entry().title) }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'inherited\n' });
-});
-
-test('keeps a private Kotlin nested type alias inside its declaring class', () => {
-  const declaration = `class Owner {
-    private typealias Hidden = String
-    fun value(): Hidden = "text"
-}`;
-  const allowed = `${declaration}\nfun main() { println(Owner().value()) }`;
-  const denied = `${declaration}\nfun main() { val value: Owner.Hidden = "text"; println(value) }`;
-  expect(executeProgram('kotlin', allowed)).toMatchObject({ kind: 'executed', stdout: 'text\n' });
-  expect(executeProgram('kotlin', denied)).toMatchObject({ kind: 'compileError' });
+test('reports nested Kotlin type aliases as unavailable', () => {
+  const source = 'class Owner { typealias Hidden = String }\nfun main() {}';
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      expect.objectContaining({ message: 'クラス内の型の別名（typealias）は、この採点環境では使えません。' }),
+    ],
+  });
 });
 
 test('calls matching Kotlin local functions even when their names also denote nonconstructible types', () => {
@@ -3217,14 +3204,13 @@ fun main() {
 
 test('requires a value receiver in Kotlin safe navigation', () => {
   const declarations = `package school.exercise
-class Item(val n: Int)
-class Outer { typealias Alias = Item }
+class Outer { class Item(val n: Int) }
 var number = 7
 object Singleton { fun value() = 4 }
 class Holder { companion object { var value = 2 } }
 `;
   for (const body of [
-    'println(Outer?.Alias(3)?.n)',
+    'println(Outer?.Item(3)?.n)',
     'println(school.exercise?.number)',
     'school.exercise?.number = 9',
   ]) {
@@ -3232,7 +3218,7 @@ class Holder { companion object { var value = 2 } }
   }
   const valid = `${declarations}fun main() {
     Holder?.value = 5
-    println(Outer.Alias(3).n)
+    println(Outer.Item(3).n)
     println(school.exercise.number)
     println(Singleton?.value())
     println(Holder?.value)
@@ -3240,46 +3226,11 @@ class Holder { companion object { var value = 2 } }
   expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: '3\n7\n4\n5\n' });
 });
 
-test('calls qualified constructors of Kotlin nested type aliases', () => {
-  const source = `data class Label(val text: String)
-data class Item<T>(val key: T)
-class Names {
-    typealias Tag = Label
-    typealias Bucket<T> = ArrayList<T>
-    typealias Generic<T> = Item<T>
-    companion object {
-        fun Tag(text: Any): String = "factory: " + text
-        fun Generic(key: Any?): String = "generic factory"
-    }
-}
-fun main() {
-    println(Names.Tag("hello"))
-    println(Names.Tag(42))
-    println(Names.Generic("inferred"))
-    println(Names.Generic<String>("explicit"))
-    val bucket = Names.Bucket<Int>()
-    bucket.add(7)
-    println(bucket)
-}`;
-  expect(executeProgram('kotlin', source)).toMatchObject({
-    kind: 'executed',
-    stdout: 'Label(text=hello)\nfactory: 42\nItem(key=inferred)\nItem(key=explicit)\n[7]\n',
-  });
-  const hidden = source.replace('typealias Bucket', 'private typealias Bucket');
-  expect(executeProgram('kotlin', hidden)).toMatchObject({ kind: 'compileError' });
-  const privateConstructor = source.replace('Item<T>(val key:', 'Item<T> private constructor(val key:');
-  expect(
-    executeProgram('kotlin', privateConstructor.replace('    println(Names.Generic<String>("explicit"))\n', ''))
-  ).toMatchObject({ kind: 'executed', stdout: 'Label(text=hello)\nfactory: 42\ngeneric factory\n[7]\n' });
-  expect(executeProgram('kotlin', privateConstructor)).toMatchObject({ kind: 'compileError' });
-});
-
 test('resolves qualified Kotlin companion invoke before an outer factory', () => {
-  const source = `class Item private constructor(val key: String) {
-    companion object { operator fun invoke(key: Int) = "invoke: " + key }
-}
-class Names {
-    typealias Tag = Item
+  const source = `class Names {
+    class Tag private constructor(val key: String) {
+        companion object { operator fun invoke(key: Int) = "invoke: " + key }
+    }
     companion object { fun Tag(key: Any) = "factory: " + key }
 }
 fun main() {
@@ -15221,14 +15172,13 @@ suspend fun main() {
 });
 
 test('initializes a selected Kotlin companion before its suspending arguments', () => {
-  const source = `class Item private constructor() {
-    companion object {
-        init { println("receiver") }
-        operator fun invoke(value: String): String { println("invoke"); return value }
+  const source = `class Names {
+    class Tag private constructor() {
+        companion object {
+            init { println("receiver") }
+            operator fun invoke(value: String): String { println("invoke"); return value }
+        }
     }
-}
-class Names {
-    typealias Tag = Item
     companion object { fun Tag(value: Any) = "outer: " + value }
 }
 suspend fun argument(fails: Boolean): String {

@@ -258,15 +258,7 @@ function matchClassContract(
       throw compileError(member.row, 'expect 修飾子はトップレベルにだけ書けます。');
     switch (member.kind) {
       case 'class': {
-        matchClass(
-          member,
-          type.cls.nested.get(member.name),
-          type.cls.typeAliases.get(member.name),
-          scope,
-          matched,
-          resolver,
-          !markerRequired
-        );
+        matchClass(member, type.cls.nested.get(member.name), undefined, scope, matched, resolver, !markerRequired);
         break;
       }
       case 'function': {
