@@ -171,7 +171,7 @@ interface Attempt {
   hasMismatchedLambda?: boolean;
 }
 
-interface ApplicableAnnotationCall {
+interface ApplicableArrayCall {
   attempt: Attempt;
   compiledArgs: (Compiled | undefined)[];
 }
@@ -621,8 +621,16 @@ export abstract class CallCompiler extends CompilerCore {
     }
     // A lone candidate gives its parameter types to the arguments, which literals and nested generic calls need.
     const lone = all.length === 1 ? all[0] : undefined;
-    if (!lone && context.isAnnotationValue && args.some(({ value }) => collectionLiteralOf(value))) {
-      const annotationCall = this.selectAnnotationArrayCall(scope, context, levels, call, receiverOf, expected);
+    const contextualArrayCall = args.some(
+      ({ name, value }) =>
+        (context.isAnnotationValue && collectionLiteralOf(value)) ||
+        (name !== undefined &&
+          value.kind === 'call' &&
+          all.some(({ symbol }) => symbol.params.some((param) => param.name === name && param.isVararg)) &&
+          all.some(({ symbol }) => symbol.params.some((param) => param.name === name && !param.isVararg)))
+    );
+    if (!lone && contextualArrayCall) {
+      const annotationCall = this.selectContextualArrayCall(scope, context, levels, call, receiverOf, expected);
       if (annotationCall) return { all, ...annotationCall };
     }
     const loneAttempt = lone ? this.startLoneAttempt(lone, call, receiverOf(lone), expected) : undefined;
@@ -637,7 +645,7 @@ export abstract class CallCompiler extends CompilerCore {
     return { all, compiledArgs, chosen };
   }
 
-  private selectAnnotationArrayCall(
+  private selectContextualArrayCall(
     scope: Scope,
     context: FunctionContext,
     levels: Candidate[][],
@@ -647,7 +655,7 @@ export abstract class CallCompiler extends CompilerCore {
   ): { chosen: Attempt; compiledArgs: (Compiled | undefined)[] } | undefined {
     const { args, row, name, hasTrailingLambda } = call;
     for (const level of levels) {
-      const { matches, annotation, annotationArrayTypes } = this.probeAnnotationArrayLevel(
+      const { matches, annotation, annotationArrayTypes } = this.probeContextualArrayLevel(
         scope,
         context,
         level,
@@ -687,7 +695,7 @@ export abstract class CallCompiler extends CompilerCore {
     return undefined;
   }
 
-  private probeAnnotationArrayLevel(
+  private probeContextualArrayLevel(
     scope: Scope,
     context: FunctionContext,
     level: Candidate[],
@@ -695,14 +703,14 @@ export abstract class CallCompiler extends CompilerCore {
     receiverOf: (candidate: Candidate) => Compiled | undefined,
     expected: KType | undefined
   ): {
-    matches: ApplicableAnnotationCall[];
-    annotation: ApplicableAnnotationCall | undefined;
+    matches: ApplicableArrayCall[];
+    annotation: ApplicableArrayCall | undefined;
     annotationArrayTypes: (KType | undefined)[] | undefined;
   } {
     const constructor = level.find(isAnnotationConstructor);
     const annotation =
       constructor &&
-      this.probeAnnotationArrayCall(scope, context, constructor, call, receiverOf(constructor), expected);
+      this.probeContextualArrayCall(scope, context, constructor, call, receiverOf(constructor), expected);
     const annotationArrayTypes =
       annotation &&
       call.args.map(({ value }, index) =>
@@ -713,21 +721,21 @@ export abstract class CallCompiler extends CompilerCore {
       const match =
         candidate === constructor
           ? annotation
-          : this.probeAnnotationArrayCall(scope, context, candidate, contextualCall, receiverOf(candidate), expected);
+          : this.probeContextualArrayCall(scope, context, candidate, contextualCall, receiverOf(candidate), expected);
       return match ? [match] : [];
     });
     return { matches, annotation, annotationArrayTypes };
   }
 
-  private probeAnnotationArrayCall(
+  private probeContextualArrayCall(
     scope: Scope,
     context: FunctionContext,
     candidate: Candidate,
     call: CallSyntax,
     receiver: Compiled | undefined,
     expected: KType | undefined
-  ): ApplicableAnnotationCall | undefined {
-    let match: ApplicableAnnotationCall | undefined;
+  ): ApplicableArrayCall | undefined {
+    let match: ApplicableArrayCall | undefined;
     this.probeApplicability(context, (probe) => {
       const attempt = this.startLoneAttempt(candidate, call, receiver, expected);
       const compiledArgs = this.compileArguments(scope, probe, call.args, [attempt], false, call.annotationArrayTypes);
