@@ -1426,13 +1426,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const enumCall = this.reifiedEnumCall(scope, context, name, { args, typeArgs, expected }, row);
     if (enumCall) return enumCall;
     const variable = this.findVariable(scope, name);
-    const local =
-      variable &&
-      typeArgs.length === 0 &&
-      (resolved(variable.type).kind === 'function' || this.hasInvokeOperator(scope, resolved(variable.type), row))
-        ? this.tryLocalFunction(scope, context, variable, args, hasTrailingLambda, row)
-        : undefined;
-    if (local && !(local instanceof CompileError)) return local;
     const receiverLevels = [
       ...this.receiverLevels(scope, context, name, row),
       ...this.companionLevels(scope, name, row),
@@ -1442,10 +1435,20 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const cls = binding?.cls;
     const alias = this.findTypeAlias(scope, name);
     const outer = cls?.isInner ? this.outerInstance(scope, context, cls) : undefined;
-    const localLevels = this.localFunctionLevels(scope, name).flatMap((functions) => {
+    const localLevels: CallLevel[] = [];
+    for (let current: Scope | undefined = scope; current; current = current.parent) {
+      const functions = current.functions.get(name)?.filter((symbol) => !this.isHidden(symbol)) ?? [];
       const candidates = this.plainFunctionCandidates(functions);
-      return candidates.length > 0 ? [{ candidates, receiver: undefined }] : [];
-    });
+      if (candidates.length > 0) localLevels.push({ candidates, receiver: undefined });
+      if (variable && current.variables.get(name) === variable && typeArgs.length === 0) {
+        const type = resolved(variable.type);
+        if (type.kind === 'function' || this.hasInvokeOperator(scope, type, row)) {
+          localLevels.push({
+            functionValues: [{ functionValue: (caller) => this.readVariable(scope, caller, variable, row, 'invoke') }],
+          });
+        }
+      }
+    }
     const { levels: topLevels, error: constructionError } = this.resolveConstructorLevels(
       () =>
         this.withConstructors(
@@ -1468,7 +1471,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
       ...receiverLevels.filter((level) => 'inaccessible' in level),
     ];
     if (levels.length === 0) {
-      if (local) throw local;
       if (cls?.isInner && !outer)
         this.error(row, `内部クラス ${cls.name} は、${cls.outer?.name} のインスタンスから作ってください。`);
       return this.compileUnresolvedCall(scope, context, name, { args, typeArgs }, variable !== undefined, row);
@@ -1483,7 +1485,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       expected,
       row,
       name,
-      local ?? constructionError
+      constructionError
     );
   }
 
@@ -1633,40 +1635,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
       candidates,
       level: this.classLevel(scope, name, alias),
     });
-  }
-
-  private tryLocalFunction(
-    scope: Scope,
-    context: FunctionContext,
-    variable: VariableSymbol,
-    args: ArgumentSyntax[],
-    hasTrailingLambda: boolean,
-    row: number
-  ): Compiled | CompileError {
-    const narrowed = refineLocalType(
-      localRefinement(scope, context, variable),
-      variable,
-      this.flow.narrowed.get(keyOf(variable))
-    );
-    const unavailable = this.probeApplicability(context, (probe) => {
-      const candidate: Compiled = {
-        type: narrowed ?? variable.type,
-        repr: 'ref',
-        eval: returnUnit,
-      };
-      this.compileInvoke(scope, probe, candidate, args, hasTrailingLambda, row);
-    });
-    return (
-      unavailable ??
-      this.compileInvoke(
-        scope,
-        context,
-        this.readVariable(scope, context, variable, row, 'invoke'),
-        args,
-        hasTrailingLambda,
-        row
-      )
-    );
   }
 
   /** The reified enumValues<E>() and enumValueOf<E>(name), which are the enum's own values() and valueOf(name). */
