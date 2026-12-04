@@ -2546,6 +2546,17 @@ test('applies annotations on Kotlin expect declarations in their common source',
   ).toMatchObject({ kind: 'compileError' });
 });
 
+test('checks nonlocal returns against the common Kotlin inline parameter declaration', () => {
+  const common = `expect inline fun one(crossinline f: () -> Unit)
+fun sample(): Int { one { return 2 }; return 1 }`;
+  const actual = `actual inline fun one(f: () -> Unit) { f() }
+fun main() { println(sample()) }`;
+  const run = (source: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', actual, { kotlinSources: { common: [source] } });
+  expect(run(common)).toMatchObject({ kind: 'compileError' });
+  expect(run(common.replace('crossinline ', ''))).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
 test.each([
   ['operator', 'plus', 'Child() + 2'],
   ['infix', 'add', 'Child() add 2'],

@@ -326,7 +326,7 @@ function matchFunction(
       matchesFunctionModifiers(declaration.modifiers, symbol, resolver.beforeLinking) &&
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
-      matchParameters(declaration.params, symbol, scope, substitution, resolver) &&
+      matchParameters(declaration, symbol, scope, substitution, resolver) &&
       ((!symbol.returnType && resolver.beforeLinking) ||
         (declaration.returnType
           ? matchesType(declaration.returnType, symbol.returnType, scope, substitution, resolver)
@@ -430,7 +430,7 @@ function matchConstructor(
     (symbol) =>
       (!markerRequired || resolver.isActual(symbol)) &&
       matchesVisibility(visibilityOfKeywords(declaration.modifiers.keywords), symbol.visibility) &&
-      matchParameters(declaration.params, symbol, scope, substitution, resolver)
+      matchParameters(declaration, symbol, scope, substitution, resolver)
   );
   const named = { name: type.cls.name, row: declaration.row };
   if (!match) noActual(named);
@@ -481,17 +481,21 @@ function modality(sealed: boolean, abstract: boolean, open: boolean): 'sealed' |
 }
 
 function matchParameters(
-  params: ParameterDecl[],
+  { params, modifiers }: Pick<FunctionDecl, 'params' | 'modifiers'>,
   symbol: FunctionSymbol,
   scope: Scope,
   substitution: Substitution,
   resolver: ContractResolver
 ): boolean {
+  const isInline = modifiers.keywords.has('inline');
   return (
     params.length === symbol.params.length &&
     params.every((parameter, index) => {
       const actual = symbol.params[index];
       return (
+        (!isInline ||
+          !actual.blocksNonlocalControl ||
+          parameter.modifiers.keywords.has(actual.inlineMode === 'crossinline' ? 'crossinline' : 'noinline')) &&
         parameter.name === actual.name &&
         parameter.modifiers.keywords.has('vararg') === actual.isVararg &&
         matchesType(parameter.type, actual.type, scope, substitution, resolver)

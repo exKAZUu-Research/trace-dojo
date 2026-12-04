@@ -431,10 +431,18 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     };
     const receiverType = (scope: Scope, type: TypeRef | undefined): KType | undefined =>
       type && scopeType(scope, this.resolveType(scope, type));
-    const parameters = (scope: Scope, declared: ParameterDecl[], symbol: FunctionSymbol): ParameterSymbol[] =>
+    const parameters = (
+      scope: Scope,
+      declared: ParameterDecl[],
+      symbol: FunctionSymbol,
+      isInline = false
+    ): ParameterSymbol[] =>
       symbol.params.map((param, index) => {
-        const type = declared[index].type;
-        return { ...param, type: receiverType(scope, type) ?? param.type, hasDefault: false };
+        const declaration = declared[index];
+        const type = receiverType(scope, declaration.type) ?? param.type;
+        const expected = { ...param, type, hasDefault: false, ...inlineParameterFlags(declaration, type, isInline) };
+        this.checkFunctionParameterModifiers(declaration, expected, isInline);
+        return expected;
       });
     return {
       classifier: (declaration, classifier, type, scope) => {
@@ -473,7 +481,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           symbol,
           {
             ...this.expectedMemberAnnotationEffects(scope, declaration.modifiers),
-            params: parameters(scope, declaration.params, symbol),
+            isInline: keywords.has('inline'),
+            params: parameters(scope, declaration.params, symbol, keywords.has('inline')),
             returnType: receiverType(scope, declaration.returnType) ?? this.unitType,
             extensionReceiver: receiverType(scope, declaration.receiver),
             visibility: visibilityOfKeywords(keywords),
@@ -1680,14 +1689,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const type = this.resolveType(scope, param.type);
     const isVararg = keywords.has('vararg');
     if (isVararg) this.checkVarargElement(type, param.row);
-    const isInlinable = isInline && !isVararg && !keywords.has('noinline') && resolved(type).kind === 'function';
     return {
       name: param.name,
       type,
       hasDefault: param.defaultValue !== undefined,
       isVararg,
-      inlineMode: isInlinable ? (keywords.has('crossinline') ? 'crossinline' : 'inline') : undefined,
-      blocksNonlocalControl: keywords.has('crossinline') || keywords.has('noinline'),
+      ...inlineParameterFlags(param, type, isInline),
       invokesExactlyOnce:
         this.file.isLibrary && param.modifiers.annotations.some(({ name }) => name === 'CallsExactlyOnce'),
     };
@@ -3103,4 +3110,18 @@ function addGenerated(
   generated.row = symbol.row;
   symbol.addMember(generated);
   return generated;
+}
+
+function inlineParameterFlags(
+  param: ParameterDecl,
+  type: KType,
+  isInline: boolean
+): Pick<ParameterSymbol, 'inlineMode' | 'blocksNonlocalControl'> {
+  const { keywords } = param.modifiers;
+  const inlinable =
+    isInline && !keywords.has('vararg') && !keywords.has('noinline') && resolved(type).kind === 'function';
+  return {
+    inlineMode: inlinable ? (keywords.has('crossinline') ? 'crossinline' : 'inline') : undefined,
+    blocksNonlocalControl: keywords.has('crossinline') || keywords.has('noinline'),
+  };
 }
