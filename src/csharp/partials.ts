@@ -4,6 +4,7 @@ import type {
   ConstructorDeclaration,
   EventAccessorDeclaration,
   EventFieldDeclaration,
+  IndexerDeclaration,
   MemberDeclaration,
   MethodDeclaration,
   Modifier,
@@ -96,7 +97,10 @@ export function joinPartialMembers(
       for (const part of splitEvents(member)) addLaterPartial(owner, part, isPartialType, laterGroups, joined, report);
       continue;
     }
-    if ((member.kind !== 'method' && member.kind !== 'property') || !member.modifiers.set.has('partial')) {
+    if (
+      (member.kind !== 'method' && member.kind !== 'property' && member.kind !== 'indexer') ||
+      !member.modifiers.set.has('partial')
+    ) {
       joined.push(member);
       continue;
     }
@@ -228,7 +232,7 @@ function laterDisplay(owner: TypeDeclaration, member: LaterPartialMember): strin
   return `${owner.name}.${laterName(member)}`;
 }
 
-type PartialMember = MethodDeclaration | PropertyDeclaration;
+type PartialMember = MethodDeclaration | PropertyDeclaration | IndexerDeclaration;
 
 /** A partial member of a type that is not partial (CS0751), which stays as it is written. */
 function reportOutsidePartialType(owner: TypeDeclaration, member: PartialMember, report: Report): void {
@@ -247,7 +251,7 @@ function joinGroup(
   typeKeyOf: ParameterKey
 ): MemberDeclaration {
   const [first] = group;
-  const display = `${owner.name}.${first.name}${first.kind === 'method' ? `(${parameterText(first.parameters)})` : ''}`;
+  const display = displayMember(owner, first);
   const definitions = group.filter((member) => !hasBody(member));
   const implementations = group.filter((member) => hasBody(member));
   if (definitions.length > 1 || implementations.length > 1)
@@ -269,11 +273,11 @@ function joinGroup(
   }
   const hasAccess = ACCESS_MODIFIERS.some((modifier) => definition.modifiers.set.has(modifier));
   if (!implementation) {
-    if (definition.kind === 'property' || hasAccess)
+    if (definition.kind !== 'method' || hasAccess)
       report(
         definition,
-        definition.kind === 'property' ? 'CS9248' : 'CS8795',
-        definition.kind === 'property'
+        definition.kind !== 'method' ? 'CS9248' : 'CS8795',
+        definition.kind !== 'method'
           ? `部分プロパティ '${display}' には実装パーツが必要です。`
           : `部分メソッド '${display}' にはアクセシビリティ修飾子が指定されているため、実装部分が必要です。`
       );
@@ -282,8 +286,8 @@ function joinGroup(
     return definition;
   }
   if (!hasAccess) reportNonVoidWithoutAccess(definition, display, report);
-  reportDisagreement(definition, implementation, report, typeKeyOf);
-  if (definition.kind === 'property' && implementation.kind === 'property')
+  reportDisagreement(owner, definition, implementation, report, typeKeyOf);
+  if (definition.kind !== 'method' && implementation.kind !== 'method')
     reportAccessorDisagreement(owner, definition, implementation, report);
   return implementation;
 }
@@ -293,6 +297,7 @@ const VIRTUALITY_MODIFIERS: readonly Modifier[] = ['virtual', 'override', 'seale
 
 /** Reports where a partial member's implementation does not agree with its definition, as Roslyn does. */
 function reportDisagreement(
+  owner: TypeDeclaration,
   definition: PartialMember,
   implementation: PartialMember,
   report: Report,
@@ -320,6 +325,18 @@ function reportDisagreement(
     );
   const definedType = definition.kind === 'method' ? definition.returnType : definition.type;
   const implementedType = implementation.kind === 'method' ? implementation.returnType : implementation.type;
+  if (
+    definition.kind !== 'property' &&
+    implementation.kind !== 'property' &&
+    paramsKey(definition) !== paramsKey(implementation)
+  )
+    report(
+      implementation,
+      'CS0758',
+      '部分メンバー宣言は、両方とも params パラメーターを使用するか、両方とも params パラメーターを使用しないかのいずれかである必要があります'
+    );
+  if (definition.kind === 'method' && implementation.kind === 'method')
+    reportConstraintDisagreement(owner, definition, implementation, report);
   // The types compare as resolved in each part, so `List<int>` and `System.Collections.Generic.List<int>` agree.
   if ((definedType.kind === 'refType') !== (implementedType.kind === 'refType'))
     report(implementation, 'CS8818', '部分メンバーの宣言には、一致する ref 戻り値が必要です。');
@@ -347,18 +364,45 @@ function isSetter(kind: Accessor['kind']): boolean {
   return kind !== 'get';
 }
 
+/** Which parameters of a method or indexer are `params` ones. */
+function paramsKey(member: MethodDeclaration | IndexerDeclaration): string {
+  return member.parameters.map((parameter) => parameter.modifier === 'params').join(',');
+}
+
+/** Reports a type parameter that a partial method's two declarations constrain differently (CS0761). */
+function reportConstraintDisagreement(
+  owner: TypeDeclaration,
+  definition: MethodDeclaration,
+  implementation: MethodDeclaration,
+  report: Report
+): void {
+  const conflicting = definition.typeParameters.find(
+    (parameter, index) =>
+      constraintsKey(definition.constraints, parameter.name) !==
+      constraintsKey(implementation.constraints, implementation.typeParameters[index]?.name ?? parameter.name)
+  );
+  if (!conflicting) return;
+  const generic = `${definition.name}<${definition.typeParameters.map((parameter) => parameter.name).join(', ')}>`;
+  report(
+    implementation,
+    'CS0761',
+    `'${owner.name}.${generic}(${parameterText(definition.parameters)})' の部分メソッド宣言には、型パラメーター '${conflicting.name}' に対して矛盾する制約が含まれています`
+  );
+}
+
 /** Reports an accessor that a partial property's implementation adds, lacks, or writes as the other setter kind. */
 function reportAccessorDisagreement(
   owner: TypeDeclaration,
-  definition: PropertyDeclaration,
-  implementation: PropertyDeclaration,
+  definition: PropertyDeclaration | IndexerDeclaration,
+  implementation: PropertyDeclaration | IndexerDeclaration,
   report: Report
 ): void {
+  const display = displayMember(owner, implementation);
   const definedOf = (accessor: Accessor): Accessor | undefined =>
     definition.accessors.find((defined) => isSetter(defined.kind) === isSetter(accessor.kind));
   for (const accessor of implementation.accessors) {
     const defined = definedOf(accessor);
-    const name = `'${owner.name}.${implementation.name}.${accessor.kind}'`;
+    const name = `'${display}.${accessor.kind}'`;
     if (!defined)
       report(accessor, 'CS9253', `プロパティ アクセサー ${name} は、定義パーツで宣言されたアクセサーを実装しません`);
     else if (defined.kind !== accessor.kind)
@@ -375,13 +419,13 @@ function reportAccessorDisagreement(
       report(
         implementation,
         'CS9252',
-        `プロパティ アクセサー '${owner.name}.${implementation.name}.${defined.kind}' は定義パーツで宣言されているため、実装する必要があります`
+        `プロパティ アクセサー '${display}.${defined.kind}' は定義パーツで宣言されているため、実装する必要があります`
       );
 }
 
 function reportDuplicate(owner: TypeDeclaration, first: PartialMember, duplicate: PartialMember, report: Report): void {
   if (first.kind !== 'method') {
-    report(duplicate, 'CS0102', `型 '${owner.name}' は既に '${first.name}' の定義を含んでいます`);
+    report(duplicate, 'CS0102', `型 '${owner.name}' は既に '${nameOf(first)}' の定義を含んでいます`);
     return;
   }
   if (hasBody(duplicate)) {
@@ -392,7 +436,7 @@ function reportDuplicate(owner: TypeDeclaration, first: PartialMember, duplicate
   report(
     duplicate,
     'CS0111',
-    `型 '${owner.name}' は、'${first.name}' と呼ばれるメンバーを同じパラメーターの型で既に定義しています`
+    `型 '${owner.name}' は、'${nameOf(first)}' と呼ばれるメンバーを同じパラメーターの型で既に定義しています`
   );
 }
 
@@ -406,7 +450,7 @@ function reportNonVoidWithoutAccess(definition: PartialMember, display: string, 
     );
 }
 
-function hasBody(member: MethodDeclaration | PropertyDeclaration): boolean {
+function hasBody(member: PartialMember): boolean {
   if (member.kind === 'method') return member.body !== undefined;
   return member.accessors.some((accessor) => accessor.body !== undefined);
 }
@@ -421,11 +465,30 @@ function isVoid(type: TypeNode): boolean {
  */
 export type ParameterKey = (member: PartialMember, type: TypeNode | undefined) => string;
 
-function memberKey(member: MethodDeclaration | PropertyDeclaration, parameterKey: ParameterKey): string {
+/** What tells partial members apart: a property's name, or a method's or indexer's parameters, `params` aside. */
+function memberKey(member: PartialMember, parameterKey: ParameterKey): string {
   if (member.kind === 'property') return `property ${member.name}`;
-  return `method ${member.name}\`${member.typeParameters.length}(${member.parameters
-    .map((parameter) => `${parameter.modifier ?? ''} ${parameterKey(member, parameter.type)}`)
-    .join(',')})`;
+  const parameters = member.parameters
+    .map(
+      (parameter) =>
+        `${parameter.modifier === 'params' ? '' : (parameter.modifier ?? '')} ${parameterKey(member, parameter.type)}`
+    )
+    .join(',');
+  return member.kind === 'indexer'
+    ? `indexer(${parameters})`
+    : `method ${member.name}\`${member.typeParameters.length}(${parameters})`;
+}
+
+/** A partial member's name as Roslyn shows it, `this` for an indexer. */
+function nameOf(member: PartialMember): string {
+  return member.kind === 'indexer' ? 'this' : member.name;
+}
+
+/** A partial member as Roslyn's diagnostics show it: `C.M(int)`, `C.this[int]`, or `C.P`. */
+function displayMember(owner: TypeDeclaration, member: PartialMember): string {
+  if (member.kind === 'method') return `${owner.name}.${member.name}(${parameterText(member.parameters)})`;
+  if (member.kind === 'indexer') return `${owner.name}.this[${parameterText(member.parameters)}]`;
+  return `${owner.name}.${member.name}`;
 }
 
 function parameterText(parameters: Parameter[]): string {

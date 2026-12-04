@@ -856,11 +856,11 @@ export class DeclarationBinder extends BinderBase {
    */
   private partialParameterKey(
     type: DeclaredType,
-    member: MethodDeclaration | PropertyDeclaration,
+    member: MethodDeclaration | PropertyDeclaration | IndexerDeclaration,
     node: TypeNode | undefined
   ): string {
     if (!node) return '';
-    const method = new MethodSymbol(member.name, type.symbol, 'method');
+    const method = new MethodSymbol(member.kind === 'indexer' ? 'this' : member.name, type.symbol, 'method');
     const own = (member.kind === 'method' ? member.typeParameters : []).map(
       (parameter, index) => new TypeParameterSymbol(parameter.name, method, index, undefined)
     );
