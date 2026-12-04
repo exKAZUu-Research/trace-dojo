@@ -1119,16 +1119,17 @@ export abstract class CallCompiler extends CompilerCore {
     if (context.allowOpenCallTypes || siblings.length === 0 || (expected && !hasOpenVariables(expected)))
       return undefined;
     if (!arrayArgument && !containsBareCall(argument.value)) return undefined;
+    const hasArrayEvidence = arrayArgument || siblings.some(passesArrayAt);
     const types = siblings.flatMap((index) => {
       const other = args[index];
-      if (isLambdaArgument(other.value)) return [];
+      if (!hasArrayEvidence && isLambdaArgument(other.value)) return [];
       const type =
         compiledArgs[index]?.type ??
         this.probeResultType(context, (probe) => this.compileExpression(scope, probe, other.value));
       const element = this.siblingElementType(passesArrayAt(index), type);
       return element ? [element] : [];
     });
-    const witness = siblingResultType(types, undefined, arrayArgument);
+    const witness = siblingResultType(types, undefined, hasArrayEvidence);
     if (!witness || arrayArgument || isBareCallExpression(argument.value)) return witness;
     const shape = this.probeResultType(context, (probe) => {
       probe.allowOpenCallTypes = true;
