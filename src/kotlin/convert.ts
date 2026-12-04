@@ -332,6 +332,9 @@ export class Converter extends ExpressionConverter {
           : modifiers.keywords.has('enum')
             ? 'enum'
             : 'class';
+    const isFunInterface = classKind === 'interface' && hasToken(node, 'fun');
+    if (isFunInterface && modifiers.keywords.has('sealed'))
+      throw syntaxError(node, 'fun interface には sealed を付けられません。');
     const isInlineClass = modifiers.keywords.has('inline');
     if (isInlineClass && classKind !== 'class') throw syntaxError(node, 'inline は通常のクラスにだけ付けられます。');
     const primaryNode = firstOfType(node, 'primary_constructor');
@@ -343,7 +346,7 @@ export class Converter extends ExpressionConverter {
       endRow: node.endPosition.row,
       classKind,
       name: identifierName(required(node.childForFieldName('name'))),
-      isFunInterface: hasToken(node, 'interface') && hasToken(node, 'fun'),
+      isFunInterface,
       modifiers: isInlineClass ? { ...modifiers, keywords: new Set([...modifiers.keywords, 'value']) } : modifiers,
       typeParameters: this.convertTypeParameters(
         firstOfType(node, 'type_parameters'),
