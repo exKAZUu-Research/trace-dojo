@@ -378,15 +378,14 @@ const expandingCallableParameters = new Set<TypeParameterSymbol>();
 function nonNullCommonSupertype(types: KType[]): KType {
   const [first] = types;
   if (types.every((type) => isSubtype(type, first))) return first;
-  if (types.some((type) => type.kind === 'param')) {
-    const bounded = commonCallableBound(types);
-    if (bounded) return bounded;
-  }
+  const bounded = types.some((type) => type.kind === 'param') ? commonCallableBound(types) : undefined;
+  if (bounded && invocationType(bounded)) return bounded;
   const callable = commonFunctionType(types);
   if (callable) return callable;
   // The first type itself merges its arguments first, as `Pair<Int, String>` and `Pair<Int, Nothing?>` make a
   // `Pair<Int, String?>`.
   for (const candidate of [first, ...supertypesInOrder(first)]) {
+    if (candidate.kind === 'class' && candidate.cls === coreClasses().any) continue;
     if (types.every((type) => isSubtype(type, candidate))) return candidate;
     // Type arguments that differ between the types become their common supertype, as for `List<Int>` and `List<String>`.
     if (candidate.kind === 'class' && candidate.args.length > 0) {
@@ -394,7 +393,7 @@ function nonNullCommonSupertype(types: KType[]): KType {
       if (merged && types.every((type) => isSubtype(type, merged))) return merged;
     }
   }
-  return anyType();
+  return bounded ?? anyType();
 }
 
 function commonCallableBound(types: KType[]): KType | undefined {
@@ -410,8 +409,7 @@ function commonCallableBound(types: KType[]): KType | undefined {
     if (expanded.some((param) => expandingCallableParameters.has(param))) return anyType();
     for (const param of expanded) expandingCallableParameters.add(param);
     try {
-      const common = nonNullCommonSupertype(operands);
-      return common.kind === 'class' && common.cls === coreClasses().any ? undefined : common;
+      return nonNullCommonSupertype(operands);
     } finally {
       for (const param of expanded) expandingCallableParameters.delete(param);
     }
