@@ -1910,7 +1910,7 @@ export abstract class CallCompiler extends CompilerCore {
     // An inline function's lambda may return from the enclosing function, as `sumOf { if (it < 0) return 0L; ... }` does.
     const isInline = attempts.every(({ candidate, mapping }) => {
       const param = candidate.symbol.params[mapping.findIndex((indexes) => indexes.includes(lambdaIndex))];
-      return candidate.symbol.isInline && param?.blocksNonlocalControl !== true;
+      return param?.inlineMode === 'inline';
     });
     const probe = settledResult(this.compileLambdaProbe(scope, context, lambda, first, { isInline }));
     const matching =
@@ -2356,7 +2356,7 @@ export abstract class CallCompiler extends CompilerCore {
       context,
       lambda,
       lambdaType,
-      symbol.isInline && !param.blocksNonlocalControl && !sam,
+      param.inlineMode === 'inline' && !sam,
       param.invokesExactlyOnce,
       false,
       receiverOrigin
