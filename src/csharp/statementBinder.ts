@@ -1872,12 +1872,15 @@ export abstract class StatementBinder extends PatternBinder {
   }
 
   /**
-   * How far an argument lets what the call returns refer: a `ref` or `out` one's variable, an `in` one's variable or,
-   * for a value, the temporary that holds it, and a ref struct value's own context.
+   * How far an argument lets what the call returns refer: a `ref` one's variable, an `in` one's variable or, for a
+   * value, the temporary that holds it, and a ref struct value's own context. A `scoped` parameter keeps the call from
+   * capturing its variable, and its value too unless it is passed by reference, and so does an `out` one (C# 11).
    */
   private argumentContext(arg: BoundArgument, parameter: ParameterSymbol | undefined, fn: FunctionScope): SafeContext {
-    if (arg.kind === 'refArgument') return this.refContextOf(arg.target, fn);
-    const value = this.valueContextOf(arg, fn);
+    if (parameter?.refKind === 'out' || (parameter?.isScoped && !parameter.refKind)) return 'caller';
+    const value = this.valueContextOf(arg.kind === 'refArgument' ? (arg.target as BoundExpression) : arg, fn);
+    if (parameter?.isScoped) return value;
+    if (arg.kind === 'refArgument') return narrowerContext(value, this.refContextOf(arg.target, fn));
     if (parameter?.refKind !== 'in') return value;
     const reference = isVariable(arg, false) ? this.refContextOf(arg as BoundLValue, fn) : 'local';
     return narrowerContext(value, reference);
