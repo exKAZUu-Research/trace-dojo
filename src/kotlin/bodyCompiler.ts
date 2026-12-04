@@ -1180,12 +1180,12 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       if (args.length > 0) this.error(row, 'Any のコンストラクタには引数を渡せません。');
       return undefined;
     }
-    const candidates = this.superclassConstructors(superclass);
-    if (candidates.length === 0) this.error(row, `${superclass.cls.name} のコンストラクタを呼べません。`);
+    const levels = this.superclassConstructorLevels(scope, superclass);
+    if (levels.length === 0) this.error(row, `${superclass.cls.name} のコンストラクタを呼べません。`);
     const call = this.resolveCall(
       scope,
       context,
-      [candidates],
+      levels,
       args,
       false,
       [],
@@ -1197,17 +1197,21 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     return this.superInitializer(call, callRow);
   }
 
-  private superclassConstructors(superclass: ClassType): Candidate[] {
+  private superclassConstructorLevels(scope: Scope, superclass: ClassType): Candidate[][] {
     const { cls, commonContract } = superclass;
     const constructors = commonContract?.constructors ?? cls.constructors;
     const substitution = substitutionOf(superclass);
-    return constructors.map((symbol) => ({
+    const candidates = constructors.map<Candidate>((symbol) => ({
       symbol,
       kind: 'constructor',
       substitution,
       receiverType: undefined,
       commonContract,
     }));
+    const { visible, inaccessible } = this.partitionCandidates(candidates, ({ symbol }) =>
+      this.isVisible(scope, symbol, undefined)
+    );
+    return [visible, inaccessible].filter((level) => level.length > 0);
   }
 
   /** Kotlin's Enum constructor run with the name and ordinal createEnumEntries gave the constant. */
@@ -1498,12 +1502,12 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         (this.resolveType(entry.scope, candidate.type) as ClassType).cls === superclass.cls
     );
     const args = spec?.kind === 'constructorCall' ? spec.args : [];
-    const candidates = this.superclassConstructors(superclass);
-    if (candidates.length === 0) this.error(decl.row, `${superclass.cls.name} のコンストラクタを呼べません。`);
+    const levels = this.superclassConstructorLevels(scope, superclass);
+    if (levels.length === 0) this.error(decl.row, `${superclass.cls.name} のコンストラクタを呼べません。`);
     const call = this.resolveCall(
       scope,
       context,
-      [candidates],
+      levels,
       args,
       false,
       [],

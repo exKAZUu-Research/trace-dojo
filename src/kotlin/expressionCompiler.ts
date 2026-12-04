@@ -2206,7 +2206,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return [...preferred, ...fallback, ...diagnostics];
   }
 
-  private partitionCandidates(
+  protected partitionCandidates(
     candidates: Candidate[],
     isVisible: (candidate: Candidate) => boolean
   ): { visible: Candidate[]; inaccessible: Candidate[] } {
