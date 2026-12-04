@@ -178,7 +178,37 @@ function matchClassContract(
     resolver.bind?.supertype(expectedSupertype, scope);
   }
   if (declaration.primaryConstructor) {
-    if (declaration.primaryConstructor.params.some((parameter) => parameter.binding))
+    if (type.cls.isAnnotation) {
+      for (const parameter of declaration.primaryConstructor.params) {
+        if (parameter.binding !== 'val')
+          throw compileError(parameter.row, 'アノテーションクラスの引数には val を書いてください。');
+        const properties = (type.cls.members.get(parameter.name) ?? []).filter(
+          (member): member is PropertySymbol => member.kind === 'property'
+        );
+        matchProperty(
+          {
+            kind: 'property',
+            name: parameter.name,
+            row: parameter.row,
+            modifiers: parameter.modifiers,
+            isVar: false,
+            type: parameter.type,
+            receiver: undefined,
+            typeParameters: [],
+            initializer: undefined,
+            delegate: undefined,
+            getter: undefined,
+            setter: undefined,
+          },
+          properties,
+          scope,
+          substitution,
+          matched,
+          resolver,
+          markerRequired
+        );
+      }
+    } else if (declaration.primaryConstructor.params.some((parameter) => parameter.binding))
       throw compileError(declaration.primaryConstructor.row, 'expect の主コンストラクタには val・var を書けません。');
     matchConstructor(declaration.primaryConstructor, type, scope, substitution, matched, resolver, markerRequired);
   }
