@@ -920,9 +920,12 @@ export function isNonGenericView(source: Type, target: Type): boolean {
   if (target.kind !== 'named' || !target.symbol.isLibrary || !NON_GENERIC_VIEWS.has(target.symbol.fullName))
     return false;
   if (source.kind === 'array') return true;
-  if (source.kind !== 'named' || !source.symbol.isLibrary) return false;
-  for (let symbol: TypeSymbol | undefined = source.symbol; symbol; symbol = symbol.containing)
-    if (VIEWED_COLLECTIONS.has(symbol.fullName)) return true;
+  if (source.kind !== 'named') return false;
+  // A program's class that derives from a collection converts only when it implements the interface itself.
+  if (allInterfacesOf(source, () => []).some((face) => face.symbol === target.symbol)) return false;
+  for (let type: NamedType | undefined = source; type; type = type.symbol.baseType)
+    for (let symbol: TypeSymbol | undefined = type.symbol; symbol; symbol = symbol.containing)
+      if (symbol.isLibrary && VIEWED_COLLECTIONS.has(symbol.fullName)) return true;
   return false;
 }
 
