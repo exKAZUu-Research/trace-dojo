@@ -270,6 +270,7 @@ function aggregateCandidate(compiler: Compiler, info: ClassTemplateInfo): Candid
 
 function instanceOf(compiler: Compiler, info: ClassTemplateInfo, deduction: Deduction): (() => Type) | undefined {
   const bindings = compiler.completeTemplateBindings(info, deduction);
-  if (!bindings) return undefined;
+  // The implicit guide carries the class's constraints, so a class that violates them makes no candidate.
+  if (!bindings || !compiler.satisfies(info, bindings)) return undefined;
   return () => compiler.instantiateClassTemplate(info, bindings.args as TemplateArgument[], info.node?.row ?? 0);
 }
