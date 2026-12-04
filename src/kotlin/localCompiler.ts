@@ -16,6 +16,7 @@ import {
   Scope,
   typeMismatchMessage,
 } from './compilerBase';
+import type { MemberRef } from './compilerCore';
 import type { ClassEntry } from './declarationCompiler';
 import { returnRepr, runtimeClassOf } from './dispatch';
 import { lambdaValue } from './lambdaValue';
@@ -86,12 +87,19 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const target = this.referenceTarget(referenceScope, context, expression);
     const reflective = this.reflectiveFunctionSignature(expected);
     const expectedFunction = this.expectedFunctionType(expected, reflective !== undefined);
+    const functions = this.referenceFunctions(referenceScope, target, name, row);
+    const preferProperty = this.preferReferenceProperty(referenceScope, context, target, expression, {
+      functions,
+      expected,
+      expectedFunction,
+      reflective,
+    });
     const invokeReference = this.compileFunctionValueReference(referenceScope, context, target, expression, {
       expected: expectedFunction,
       reflective: reflective !== undefined,
     });
     if (invokeReference) return invokeReference;
-    if (expectedFunction && this.referenceFunctions(referenceScope, target, name, row).length > 0)
+    if (!preferProperty && expectedFunction && functions.length > 0)
       return this.compileTypedFunctionReference(
         referenceScope,
         context,
@@ -100,7 +108,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         expectedFunction,
         reflective
       );
-    const signature = this.referencedSignature(referenceScope, target, name, row);
+    const signature = this.referencedSignature(referenceScope, target, name, row, preferProperty);
     const params = target.kind === 'unbound' ? [target.type, ...signature.params] : signature.params;
     const suspendReference = signature.symbol.kind === 'function' && signature.symbol.isSuspend;
     const getter = this.compileLambda(
@@ -165,6 +173,50 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       ),
       signature.symbol
     );
+  }
+
+  private preferReferenceProperty(
+    scope: Scope,
+    context: FunctionContext,
+    target: ReferenceTarget,
+    expression: Extract<Expression, { kind: 'reference' }>,
+    options: {
+      functions: Candidate[];
+      expected: KType | undefined;
+      expectedFunction: FunctionType | undefined;
+      reflective: ClassType | undefined;
+    }
+  ): boolean {
+    const { name, row } = expression;
+    if (options.functions.length === 0) return false;
+    if (target.kind === 'free' && this.localFunctionLevels(scope, name).length > 0) return false;
+    const property = this.referenceProperty(scope, target, name, row);
+    if (
+      !property ||
+      !options.functions.some(
+        ({ symbol }) => symbol.owner === property.symbol.owner && symbol.packageName === property.symbol.packageName
+      )
+    )
+      return false;
+    const expected = options.expected && resolved(options.expected);
+    const propertyClass = this.findQualifiedClass(['kotlin', 'reflect', 'KProperty']);
+    if (expected?.kind === 'class' && propertyClass && expected.cls.isSubclassOf(propertyClass)) return true;
+    const signature: FunctionType = {
+      kind: 'function',
+      receiver: undefined,
+      params: target.kind === 'unbound' ? [target.type] : [],
+      returnType: substitute(this.ensurePropertyType(property.symbol, row), property.substitution),
+      nullable: false,
+    };
+    const { expectedFunction, reflective } = options;
+    const propertyFits = !expectedFunction || this.referenceSignatureFits(expression, signature, expectedFunction);
+    const functionFits =
+      !expectedFunction ||
+      !this.probeApplicability(context, (probe) => {
+        this.compileTypedFunctionReference(scope, probe, target, expression, expectedFunction, reflective);
+      });
+    if (propertyFits && functionFits) this.error(row, `${name} の参照が、関数かプロパティか決められません。`);
+    return propertyFits && !functionFits;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- The intrinsic signature and its adaptations determine both applicability and the reference object.
@@ -569,12 +621,28 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return this.receiverFunctions(scope, receiverType, name, row);
   }
 
+  private referenceProperty(
+    scope: Scope,
+    target: ReferenceTarget,
+    name: string,
+    row: number
+  ): MemberRef<PropertySymbol> | undefined {
+    if (target.kind === 'free') return this.freeProperty(scope, name, row);
+    return this.findProperty(target.kind === 'unbound' ? target.type : target.receiver.type, name, row);
+  }
+
   /** What a reference names without an expected function type: one function, or a property. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
-  private referencedSignature(scope: Scope, target: ReferenceTarget, name: string, row: number): ReferencedSignature {
+  private referencedSignature(
+    scope: Scope,
+    target: ReferenceTarget,
+    name: string,
+    row: number,
+    preferProperty = false
+  ): ReferencedSignature {
     const receiverType =
       target.kind === 'free' ? undefined : target.kind === 'unbound' ? target.type : target.receiver.type;
-    const functions = this.referenceFunctions(scope, target, name, row);
+    const functions = preferProperty ? [] : this.referenceFunctions(scope, target, name, row);
     if (functions.length > 1)
       this.error(row, `${name} は多重定義されているので、参照の型を書いて、どれを使うかを決めてください。`);
     const [candidate] = functions;
