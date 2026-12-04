@@ -373,9 +373,15 @@ function isJvmSerializable(cls: ClassSymbol): boolean {
   return cls.kind === 'enum' || JVM_SERIALIZABLE.has(cls.kotlinName);
 }
 
+const expandingCallableParameters = new Set<TypeParameterSymbol>();
+
 function nonNullCommonSupertype(types: KType[]): KType {
   const [first] = types;
   if (types.every((type) => isSubtype(type, first))) return first;
+  if (types.some((type) => type.kind === 'param')) {
+    const bounded = commonCallableBound(types);
+    if (bounded) return bounded;
+  }
   const callable = commonFunctionType(types);
   if (callable) return callable;
   // The first type itself merges its arguments first, as `Pair<Int, String>` and `Pair<Int, Nothing?>` make a
@@ -389,6 +395,27 @@ function nonNullCommonSupertype(types: KType[]): KType {
     }
   }
   return anyType();
+}
+
+function commonCallableBound(types: KType[]): KType | undefined {
+  const expanded: TypeParameterSymbol[] = [];
+  const operands = types.map((type) => {
+    if (type.kind !== 'param') return type;
+    const bound = callableBound(type, new Set());
+    if (!bound) return type;
+    expanded.push(type.param);
+    return bound;
+  });
+  if (expanded.length > 0) {
+    if (expanded.some((param) => expandingCallableParameters.has(param))) return anyType();
+    for (const param of expanded) expandingCallableParameters.add(param);
+    try {
+      return nonNullCommonSupertype(operands);
+    } finally {
+      for (const param of expanded) expandingCallableParameters.delete(param);
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -420,17 +447,19 @@ function commonFunctionType(types: KType[]): FunctionType | undefined {
   };
 }
 
-function invocationType(type: KType, seen = new Set<TypeParameterSymbol>()): FunctionType | undefined {
-  if (type.kind === 'function') return type;
-  if (type.kind === 'param') {
-    if (seen.has(type.param)) return undefined;
-    seen.add(type.param);
-    for (const bound of type.param.bounds) {
-      const signature = invocationType(bound, seen);
-      if (signature) return signature;
-    }
-    return undefined;
+function callableBound(type: KType, seen: Set<TypeParameterSymbol>): KType | undefined {
+  if (type.kind !== 'param') return invocationType(type) ? type : undefined;
+  if (seen.has(type.param)) return undefined;
+  seen.add(type.param);
+  for (const bound of type.param.bounds) {
+    const callable = callableBound(bound, seen);
+    if (callable) return callable;
   }
+  return undefined;
+}
+
+function invocationType(type: KType): FunctionType | undefined {
+  if (type.kind === 'function') return type;
   if (type.kind !== 'class') return undefined;
   const signature = findSupertype(type, (candidate) => coreClasses().functionInterfaces.includes(candidate.cls));
   if (!signature) return undefined;
