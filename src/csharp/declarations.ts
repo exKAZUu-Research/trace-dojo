@@ -2451,16 +2451,19 @@ export class DeclarationBinder extends BinderBase {
     const inherited = libraryBase ? this.allInterfaces(libraryBase) : [];
     for (const face of this.allInterfaces(symbol.declaredType)) {
       if (inherited.some((other) => sameType(other, face))) continue;
-      for (const member of face.symbol.methods) {
-        if ((member.isStatic && !member.isAbstract) || member.property || member.isEventAccessor) continue;
-        const implementation = this.findImplementation(symbol.declaredType, member, face);
-        if (!implementation) this.reportUnimplemented(symbol, member, face);
-        else if (implementation.owner.kind === 'interface') this.reportAmbiguousDefault(symbol, member, face);
-      }
+      for (const member of face.symbol.methods) this.checkMethodImplementation(symbol, member, face);
       for (const property of face.symbol.properties) this.checkPropertyImplementation(symbol, property, face);
       for (const event of face.symbol.fields)
         if (event.eventAccessors?.add.isAbstract) this.checkEventImplementation(symbol, event, face);
     }
+  }
+
+  /** Reports an interface method that a class does not implement, or implements by an ambiguous default body. */
+  private checkMethodImplementation(symbol: TypeSymbol, member: MethodSymbol, face: NamedType): void {
+    if ((member.isStatic && !member.isAbstract) || member.property || member.isEventAccessor) return;
+    const implementation = this.findImplementation(symbol.declaredType, member, face);
+    if (!implementation) this.reportUnimplemented(symbol, member, face);
+    else if (implementation.owner.kind === 'interface') this.reportAmbiguousDefault(symbol, member, face);
   }
 
   /** Reports an interface's event that a class implements neither by a public event nor explicitly. */
