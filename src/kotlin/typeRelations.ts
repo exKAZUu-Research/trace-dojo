@@ -416,7 +416,7 @@ const expandingCallableParameters = new Set<TypeParameterSymbol>();
 
 function nonNullCommonSupertype(types: KType[]): KType {
   const [first] = types;
-  if (types.every((type) => isSubtype(type, first))) return first;
+  if (!hasInwardProjection(first) && types.every((type) => isSubtype(type, first))) return first;
   const bounded = types.some((type) => type.kind === 'param') ? commonCallableBound(types) : undefined;
   if (bounded && invocationType(bounded)) return bounded;
   const callable = commonFunctionType(types);
@@ -425,7 +425,7 @@ function nonNullCommonSupertype(types: KType[]): KType {
   // `Pair<Int, String?>`.
   for (const candidate of [first, ...supertypesInOrder(first)]) {
     if (candidate.kind === 'class' && candidate.cls === coreClasses().any) continue;
-    if (types.every((type) => isSubtype(type, candidate))) return candidate;
+    if (!hasInwardProjection(candidate) && types.every((type) => isSubtype(type, candidate))) return candidate;
     // Type arguments that differ between the types become their common supertype, as for `List<Int>` and `List<String>`.
     if (candidate.kind === 'class' && (candidate.args.length > 0 || candidate.outer)) {
       const merged = mergeArguments(candidate, types);
@@ -433,6 +433,13 @@ function nonNullCommonSupertype(types: KType[]): KType {
     }
   }
   return bounded ?? anyType();
+}
+
+function hasInwardProjection(type: KType): boolean {
+  return (
+    type.kind === 'class' &&
+    (type.args.some((arg) => arg.variance === 'in') || (type.outer !== undefined && hasInwardProjection(type.outer)))
+  );
 }
 
 function commonCallableBound(types: KType[]): KType | undefined {
@@ -540,8 +547,8 @@ function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undef
     }
     if (param.variance === 'inv' && projections.some((arg) => arg?.variance === 'in')) {
       if (projections.every((arg) => arg?.variance === 'in' || arg?.variance === 'inv')) {
-        const input = mostSpecific(argumentTypes);
-        if (input) return { variance: 'in', type: input };
+        const [first] = argumentTypes;
+        if (argumentTypes.every((type) => isSameType(type, first))) return { variance: 'in', type: first };
       }
       return { variance: 'star' };
     }
