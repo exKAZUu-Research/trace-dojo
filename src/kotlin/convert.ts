@@ -109,7 +109,10 @@ export class Converter extends ExpressionConverter {
     switch (node.type) {
       case 'class_declaration':
       case 'object_declaration': {
-        return this.convertClass(node);
+        const declaration = this.convertClass(node);
+        if (isTopLevel && declaration.modifiers.keywords.has('protected'))
+          throw syntaxError(node, 'トップレベルのクラスや object に protected は付けられません。');
+        return declaration;
       }
       case 'function_declaration': {
         return this.convertFunction(node);
