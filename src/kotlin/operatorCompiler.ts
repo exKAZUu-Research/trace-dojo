@@ -18,9 +18,11 @@ import {
   type Scope,
   typeMismatchMessage,
 } from './compilerBase';
+import { acceptsJvmArgument } from './dispatch';
 import { ExpressionCompiler, type Place, type PlaceUse } from './expressionCompiler';
 import { caseOf, keyOf } from './flowKeys';
 import { valueEquals } from './format';
+import { erasedArgumentType } from './jvmSignatures';
 import { type IntegerLiteral, literalFits } from './literals';
 import {
   arithmeticOperation,
@@ -859,18 +861,15 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     const narrowed = this.isBare(written) ? this.narrowedType(operand.type, written) : written;
     const type = isNullable(written) ? nullable(narrowed) : narrowed;
     const actual = resolved(type);
-    const isErased =
-      (actual.kind === 'class' && actual.args.some((argument) => argument.variance !== 'star')) ||
-      actual.kind === 'param';
-    const checkType =
-      isErased && actual.kind === 'class'
-        ? {
-            ...actual,
-            args: actual.args.map(() => ({ variance: 'star' as const })),
-          }
+    const erasedParameter = actual.kind === 'param' && !mentionsReified(actual);
+    const checkType = erasedParameter
+      ? erasedArgumentType(actual)
+      : actual.kind === 'class'
+        ? { ...actual, args: actual.args.map(() => ({ variance: 'star' as const })) }
         : type;
-    const test: (frame: Frame, value: Value) => boolean =
-      actual.kind === 'param' && !mentionsReified(actual) ? () => true : framedInstanceTest(this.core, checkType);
+    const test: (frame: Frame, value: Value) => boolean = erasedParameter
+      ? (_frame, value) => (value === undefined ? isNullable(actual) : acceptsJvmArgument(value, checkType))
+      : framedInstanceTest(this.core, checkType);
     const evaluate = convertRepr(operand.eval, operand.repr, 'ref');
     const resultType = expression.isSafe ? nullable(type) : type;
     const repr = reprOf(this.core, resultType);
@@ -885,7 +884,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
       : (frame) => {
           const value = evaluate(frame);
           if (!test(frame, value))
-            throwCastFailure(frame, value, mentionsReified(type) ? runtimeType(type, frame) : type);
+            throwCastFailure(frame, value, mentionsReified(type) ? runtimeType(type, frame) : checkType);
           return value;
         };
     if (!expression.isSafe) return { type: resultType, repr, eval: convertRepr(cast, 'ref', repr) };

@@ -103,6 +103,18 @@ export function jvmParameterDescriptor(core: Core, parameter: ParameterSymbol, b
   return parameter.isVararg ? `[${descriptor}` : descriptor;
 }
 
+export function erasedArgumentType(type: KType): KType {
+  const seen = new Set<TypeParameterSymbol>();
+  let bound = resolved(type);
+  while (bound.kind === 'param' && !seen.has(bound.param)) {
+    const next = jvmErasureBound(bound.param);
+    if (next === undefined) break;
+    seen.add(bound.param);
+    bound = resolved(next);
+  }
+  return bound;
+}
+
 export function jvmErasureBound(param: TypeParameterSymbol): KType | undefined {
   return (
     param.bounds.find((candidate) => {

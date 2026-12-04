@@ -1,6 +1,7 @@
 // code-gauge-allow-file fileNcss -- the natives of the collections, which share the helpers of their items.
-import { acceptsJvmArgument, callFunction, erasedArgumentType, runtimeClassOf } from '../dispatch';
+import { acceptsJvmArgument, callFunction, runtimeClassOf } from '../dispatch';
 import { hashOf, identityHash, stringOf, valueEquals } from '../format';
+import { erasedArgumentType } from '../jvmSignatures';
 import { invokeFunctionValue } from '../lambdaValue';
 import { toInt32 } from '../operators';
 import type { Frame } from '../runtime';

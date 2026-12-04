@@ -1,9 +1,9 @@
 import { convertRepr, type Core, type Eval, type Repr, reprOf } from './compilerBase';
-import { jvmErasureBound, jvmParameterDescriptor } from './jvmSignatures';
+import { erasedArgumentType, jvmParameterDescriptor } from './jvmSignatures';
 import { type Frame, MISSING, type Suspension } from './runtime';
-import type { ClassSymbol, FunctionSymbol, ParameterSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
+import type { ClassSymbol, FunctionSymbol, ParameterSymbol, PropertySymbol } from './symbols';
 import { hasJvmFunctionArity, instanceTest, throwCastFailure } from './typeChecks';
-import { classType, isNullable, type KType, resolved } from './types';
+import { classType, isNullable, type KType } from './types';
 import { Boxed, KObject, NULL, UNIT, type Value } from './values';
 
 let core: Core | undefined;
@@ -140,18 +140,6 @@ function bridgeArgumentCheck(
       throwCastFailure(frame, value, target);
     return value;
   };
-}
-
-export function erasedArgumentType(type: KType): KType {
-  const seen = new Set<TypeParameterSymbol>();
-  let bound = resolved(type);
-  while (bound.kind === 'param' && !seen.has(bound.param)) {
-    const next = jvmErasureBound(bound.param);
-    if (next === undefined) break;
-    seen.add(bound.param);
-    bound = resolved(next);
-  }
-  return bound;
 }
 
 export function acceptsJvmArgument(value: Value, target: KType): boolean {
