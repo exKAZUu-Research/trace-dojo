@@ -375,7 +375,7 @@ export abstract class OperatorBinder extends ConversionBinder {
     for (const choice of combinations(options)) {
       const expression = this.withoutErrors(() => bind(choice));
       if (!expression) continue;
-      const types = parameterTypesOf(expression, choice);
+      const types = this.parameterTypesOf(expression, choice);
       // Two conversions reaching the same operator are one candidate, through the conversion to its parameter type
       // itself, as the most specific user-defined conversion is (C# spec §10.5.5).
       const same = bound.findIndex((other) => other.types.every((type, index) => sameType(type, types[index])));
@@ -388,6 +388,18 @@ export abstract class OperatorBinder extends ConversionBinder {
       bound.every((other) => other === candidate || this.isBetterOperator(candidate.types, other.types, originals))
     );
     return best?.expression;
+  }
+
+  /**
+   * The parameter types of the operator a binding chose, as candidates are ranked by them: a concatenation's are the
+   * predefined operator's, `string` for a string operand and `object` for another.
+   */
+  private parameterTypesOf(bound: BoundExpression, operands: BoundExpression[]): Type[] {
+    if (bound.kind === 'binary') return [bound.left.type, bound.right.type];
+    if (bound.kind === 'unary') return [bound.operand.type];
+    if (bound.kind === 'concat')
+      return operands.map((operand) => (this.isString(operand.type) ? this.stringType : this.objectType));
+    return operands.map((operand) => operand.type);
   }
 
   /** Whether one operator's parameter types are better than another's for operands of the given types. */
@@ -888,12 +900,6 @@ function isLibraryType(type: Type): boolean {
 }
 
 /** The parameter types of the operator a binding chose, read from its converted operands. */
-function parameterTypesOf(bound: BoundExpression, operands: BoundExpression[]): Type[] {
-  if (bound.kind === 'binary') return [bound.left.type, bound.right.type];
-  if (bound.kind === 'unary') return [bound.operand.type];
-  return operands.map((operand) => operand.type);
-}
-
 function isValueTypeOf(type: Type): boolean {
   return type.kind === 'named' && type.symbol.isValueType;
 }
