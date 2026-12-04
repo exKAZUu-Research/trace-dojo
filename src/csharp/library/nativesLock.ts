@@ -59,11 +59,13 @@ defineNatives({
   [`${LOCK}.TryEnter(TimeSpan)`]: (call, receiver, [timeout]) => {
     const ticks = (timeout as CsStruct).fields[0] as bigint;
     const milliseconds = ticks / 10_000n;
-    if (milliseconds < -1n || milliseconds > 2_147_483_647n)
+    checkTimeout(call, Number(milliseconds), 'timeout');
+    if (milliseconds > 2_147_483_647n)
       failOutOfRange(
         call,
         'timeout',
-        'The value needs to translate in milliseconds to -1 (signifying an infinite timeout), 0, or a positive integer less than or equal to the maximum allowed timer duration.'
+        `timeout ('${milliseconds}') must be less than or equal to '2147483647'.`,
+        String(milliseconds)
       );
     return enter(receiver);
   },

@@ -269,6 +269,7 @@ defineNatives({
     linkedSource(call, [first as Value, second as Value]),
   [`${SOURCE}.CreateLinkedTokenSource(CancellationToken[])`]: (call, _receiver, [tokens]) => {
     if (tokens === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'tokens');
+    if ((tokens as CsArray).values.length === 0) fail('System.ArgumentException', 'No tokens were supplied.');
     return linkedSource(call, (tokens as CsArray).values);
   },
 

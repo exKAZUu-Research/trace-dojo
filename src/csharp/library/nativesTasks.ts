@@ -14,7 +14,7 @@ import {
   UnhandledAsyncException,
 } from '../tasks';
 import type { MethodSymbol, NamedType, Type } from '../types';
-import { CsBox, CsObject, CsStruct, isString, stringText, type Value } from '../values';
+import { type CsArray, CsBox, CsObject, CsStruct, isString, stringText, type Value } from '../values';
 import { iterate } from './iteration';
 import { isCanceled, tokenSource, unregister, whenCanceled } from './nativesCancellation';
 import { ListState } from './nativesCollections';
@@ -22,6 +22,7 @@ import {
   callImplementation,
   evaluatorOf,
   fail,
+  failNull,
   failOutOfRange,
   libraryType,
   newArray,
@@ -257,8 +258,16 @@ function delay(call: NativeCall, milliseconds: number, paramName: string, token?
   return object;
 }
 
-function timeSpanMilliseconds(span: Value): number {
-  return Number(((span as CsStruct).fields[0] as bigint) / 10_000n);
+/** A delay's span in milliseconds, which .NET's timer takes from -1 to its maximum duration. */
+function timeSpanMilliseconds(call: NativeCall, span: Value): number {
+  const milliseconds = ((span as CsStruct).fields[0] as bigint) / 10_000n;
+  if (milliseconds < -1n || milliseconds > 4_294_967_294n)
+    failOutOfRange(
+      call,
+      'delay',
+      'The value needs to translate in milliseconds to -1 (signifying an infinite timeout), 0, or a positive integer less than or equal to the maximum allowed timer duration.'
+    );
+  return Number(milliseconds);
 }
 
 function exceptionThrow(exception: Value): CsThrow {
@@ -286,7 +295,9 @@ const progressHandlers = new WeakMap<CsObject, Value>();
  */
 const onReport: NativeMethod = (call, receiver, [value]) => {
   const progress = receiver as CsObject;
-  const event = progress.type.symbol.fields.find((field) => field.name === 'ProgressChanged');
+  // The event is the library class's field, which a program's subclass inherits.
+  const library = evaluatorOf(call).runtime.library.typeNamed('System.Progress', 1);
+  const event = library.fields.find((field) => field.name === 'ProgressChanged');
   const handler = progressHandlers.get(progress);
   const changed = event ? progress.fields[event.slot] : undefined;
   if (handler === undefined && changed === undefined) return;
@@ -368,14 +379,15 @@ defineNatives({
   },
   [`${TASK}.Wait(int)`]: (call, receiver, [timeout]) => waitWithTimeout(call, stateOf(receiver), timeout as number),
   [`${TASK}.Wait(TimeSpan)`]: (call, receiver, [timeout]) =>
-    waitWithTimeout(call, stateOf(receiver), timeSpanMilliseconds(timeout as Value)),
+    waitWithTimeout(call, stateOf(receiver), Number(((timeout as CsStruct).fields[0] as bigint) / 10_000n)),
   [`${TASK}.Dispose`]: () => {},
   [`${TASK}.Delay(int)`]: (call, _receiver, [milliseconds]) => delay(call, milliseconds as number, 'millisecondsDelay'),
-  [`${TASK}.Delay(TimeSpan)`]: (call, _receiver, [span]) => delay(call, timeSpanMilliseconds(span as Value), 'delay'),
+  [`${TASK}.Delay(TimeSpan)`]: (call, _receiver, [span]) =>
+    delay(call, timeSpanMilliseconds(call, span as Value), 'delay'),
   [`${TASK}.Delay(int, CancellationToken)`]: (call, _receiver, [milliseconds, token]) =>
     delay(call, milliseconds as number, 'millisecondsDelay', token as Value),
   [`${TASK}.Delay(TimeSpan, CancellationToken)`]: (call, _receiver, [span, token]) =>
-    delay(call, timeSpanMilliseconds(span as Value), 'delay', token as Value),
+    delay(call, timeSpanMilliseconds(call, span as Value), 'delay', token as Value),
   [`${TASK}.Run(Action)`]: (call, _receiver, [action]) => run(call, action as Value, undefined, false),
   [`${TASK}.Run(Action, CancellationToken)`]: (call, _receiver, [action, token]) =>
     run(call, action as Value, undefined, false, token as Value),
@@ -823,6 +835,13 @@ defineNatives({
 
 // ---- AggregateException ----
 
+function innerExceptionsOf(array: Value): CsObject[] {
+  if (array === undefined) failNull('innerExceptions');
+  const values = (array as CsArray).values;
+  if (values.includes(undefined)) fail('System.ArgumentException', 'An element of innerExceptions was null.');
+  return values as CsObject[];
+}
+
 defineNatives({
   'System.AggregateException..ctor()': (_call, receiver) => {
     setAggregate(receiver, undefined, []);
@@ -831,10 +850,10 @@ defineNatives({
     setAggregate(receiver, message as Value, []);
   },
   'System.AggregateException..ctor(Exception[])': (_call, receiver, [inner]) => {
-    setAggregate(receiver, undefined, (inner as { values: Value[] }).values as CsObject[]);
+    setAggregate(receiver, undefined, innerExceptionsOf(inner as Value));
   },
   'System.AggregateException..ctor(string?, Exception[])': (_call, receiver, [message, inner]) => {
-    setAggregate(receiver, message as Value, (inner as { values: Value[] }).values as CsObject[]);
+    setAggregate(receiver, message as Value, innerExceptionsOf(inner as Value));
   },
   'System.AggregateException.get_InnerExceptions': (call, receiver) => {
     const inner = ((receiver as CsObject).native as ExceptionState).innerExceptions ?? [];
