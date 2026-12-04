@@ -11,6 +11,7 @@ import { endScope, runHandler, StatementCompiler, type StatementMode } from './s
 import { fieldOf, findReturnStatement, hasToken, OTHER_BODIES, type Syntax, unparenthesized } from './syntax';
 import {
   type ClassInfo,
+  classType,
   type FunctionInfo,
   isCopyConstructor,
   nonReference,
@@ -187,15 +188,18 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       row
     ).type;
     const declared = pointer.kind === 'pointer' ? pointer.to : pointer;
-    // A promise constructor that takes parameters is called with the coroutine's own, the object first for a member
-    // function; with none, the default constructor is (C++20 [dcl.fct.def.coroutine]p5).
-    const takesArguments = fn.params.length > 0 || (fn.owner !== undefined && !fn.isStatic);
-    if (
-      takesArguments &&
-      declared.kind === 'class' &&
-      declared.cls.constructors.some((ctor) => ctor.params.length > 0 && !isCopyConstructor(ctor, declared.cls))
-    )
-      return this.unsupported(row, '引数を受け取る promise_type のコンストラクタ');
+    // A promise constructor that the coroutine's arguments, the object first for a member function, can call is called
+    // with them instead of the default constructor (C++20 [dcl.fct.def.coroutine]p5).
+    if (declared.kind === 'class') {
+      const lvalueOf = (type: Type): Expr => ({ type: nonReference(type), isLvalue: true, row, run: () => {} });
+      const args = [
+        ...(fn.owner && !fn.isStatic ? [lvalueOf(classType(fn.owner))] : []),
+        ...fn.params.map((param) => lvalueOf(param.type)),
+      ];
+      const candidates = declared.cls.constructors.filter((ctor) => !isCopyConstructor(ctor, declared.cls));
+      if (args.length > 0 && this.matchingOverloads(candidates, args).length > 0)
+        return this.unsupported(row, '引数を受け取る promise_type のコンストラクタ');
+    }
     const statements = [
       `std::coroutine_traits<${traits}>::promise_type ${HIDDEN_PREFIX}promise;`,
       `auto ${HIDDEN_PREFIX}handle = std::coroutine_handle<decltype(${HIDDEN_PREFIX}promise)>::from_promise(${HIDDEN_PREFIX}promise);`,
