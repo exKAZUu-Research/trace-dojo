@@ -4,7 +4,7 @@ import { formatNumber, type NumericKind } from '../format';
 import { PendingException } from '../numeric';
 import { enumText, environmentOf, flagsText, stringOf, unboxed } from '../objects';
 import type { Frame } from '../runtime';
-import { type NamedType, nullableUnderlying, type Type } from '../types';
+import { allInterfacesOf, type NamedType, nullableUnderlying, type Type } from '../types';
 import { CsBox, type CsString, CsStruct, stringText, type Value } from '../values';
 import { formatDateTime, formatTimeSpan } from './nativesTime';
 
@@ -101,7 +101,10 @@ function formatProgramFormattable(
   const runtime = evaluator.runtime;
   const type = runtime.runtimeTypeOf(value);
   if (type?.kind !== 'named' || type.symbol.isLibrary) return undefined;
-  const method = runtime.library.typeNamed('System.IFormattable').methods[0];
+  const formattable = runtime.library.typeNamed('System.IFormattable');
+  // A method of the same shape on a type without the interface is not its implementation.
+  if (!allInterfacesOf(type, () => []).some((face) => face.symbol === formattable)) return undefined;
+  const method = formattable.methods[0];
   const implementation = runtime.dispatch(method, value);
   if (implementation === method) return undefined;
   const environment = environmentOf(evaluator, implementation, value);

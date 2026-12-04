@@ -193,6 +193,18 @@ defineNatives({
   },
   [`${PRIORITY_QUEUE}..ctor(IComparer<TPriority>?)`]: (call, receiver, [comparer]) =>
     setNative(receiver, newHeap(call, comparer as Value)),
+  // .NET copies the items into an array of their count and orders them at once, as `EnqueueRange` does on an empty
+  // queue.
+  [`${PRIORITY_QUEUE}..ctor(IEnumerable<(TElement Element, TPriority Priority)>)`]: (call, receiver, [items]) => {
+    if (items === undefined) failNull('items');
+    const heap = newHeap(call, undefined);
+    setNative(receiver, heap);
+    enqueueRange(call, heap, items as Value, tupleType(call), (item) => ({
+      element: (item as CsStruct).fields[0],
+      priority: (item as CsStruct).fields[1],
+    }));
+    heap.capacity = heap.nodes.length;
+  },
   [`${PRIORITY_QUEUE}.get_Count`]: (_call, receiver) => heapOf(receiver).nodes.length,
   [`${PRIORITY_QUEUE}.get_Capacity`]: (_call, receiver) => heapOf(receiver).capacity,
   [`${PRIORITY_QUEUE}.get_Comparer`]: (call, receiver) => {

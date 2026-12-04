@@ -3,7 +3,7 @@
 import { TURTLE_METHOD_NAMES } from '../../interpreter/turtleWorld';
 import { type Culture, parsingCulture, providerCulture } from '../cultures';
 import { CsDecimal } from '../decimal';
-import { combineDelegates, removeDelegate } from '../delegates';
+import { combineDelegates, delegatesEqual, removeDelegate } from '../delegates';
 import { MeteredText } from '../meteredText';
 import { defineNatives, defineNativesKeepingStrings, type NativeCall, type NativeMethod } from '../natives';
 import {
@@ -1692,7 +1692,7 @@ defineNatives({
     checkSameDelegateType(a as Value, b as Value);
     return removeDelegate(call.frame.runtime, a as Value, b as Value);
   },
-  // A delegate never changes, so its copy may be itself, which .NET's memberwise clone matches in every observable way.
+  // A copy holds the same invocation list, so it equals its source, as .NET's memberwise clone does.
   'System.Delegate.Clone': (_call, receiver) =>
     new CsDelegate((receiver as CsDelegate).type, [...(receiver as CsDelegate).entries]),
   'System.Delegate.RemoveAll': (call, _receiver, [source, value]) => {
@@ -1740,9 +1740,25 @@ defineNatives({
       ? undefined
       : evaluator.box(result, substitute(invoke.returnType, substitution));
   },
-  'System.Delegate.Equals': (_call, receiver, [other]) => receiver === other,
-  'System.Delegate.GetHashCode': (call, receiver) => identityHash(call.frame.runtime, receiver),
+  // .NET's delegates are equal when they are of one type and call the same methods on the same targets.
+  'System.Delegate.Equals': (_call, receiver, [other]) =>
+    other instanceof CsDelegate &&
+    sameType(other.type, (receiver as CsDelegate).type) &&
+    delegatesEqual(receiver as Value, other),
+  // Equal delegates hash alike; .NET's hash of a delegate depends on its type and its last target, which is opaque.
+  'System.Delegate.GetHashCode': (call, receiver) => delegateTypeHash(call.frame.runtime, receiver as CsDelegate),
 });
+
+const delegateTypeHashes = new WeakMap<object, number>();
+
+function delegateTypeHash(runtime: Runtime, delegate: CsDelegate): number {
+  let hash = delegateTypeHashes.get(delegate.type.symbol);
+  if (hash === undefined) {
+    hash = runtime.nextHashCode();
+    delegateTypeHashes.set(delegate.type.symbol, hash);
+  }
+  return hash;
+}
 
 // ---- Turtle ----
 

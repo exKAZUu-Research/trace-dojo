@@ -160,11 +160,6 @@ function disposeEnumerator(call: NativeCall, enumerator: Value): void {
 /** An enumerator of a library collection or a LINQ query, which keeps the iteration of its source. */
 export class LibraryEnumerator implements NativeState {
   current: Value = undefined;
-  /**
-   * The messages of the InvalidOperationException that `Current` throws before the first element and after the last,
-   * as the non-generic collections' enumerators throw it; without them, `Current` is the default there.
-   */
-  outsideMessages: { before: string; after: string } | undefined;
   private state: 'before' | 'running' | 'after' = 'before';
 
   constructor(
@@ -179,11 +174,6 @@ export class LibraryEnumerator implements NativeState {
     this.iterator = this.restart();
     this.state = 'before';
     this.current = undefined;
-  }
-
-  /** Whether the enumerator is before its first element, at one, or past its last. */
-  get position(): 'before' | 'running' | 'after' {
-    return this.state;
   }
 
   next(): boolean {
@@ -202,7 +192,6 @@ export class LibraryEnumerator implements NativeState {
   /** The current element, which .NET's library enumerators return as the default before starting and after ending. */
   currentValue(call: NativeCall): Value {
     if (this.state === 'running') return this.current;
-    if (this.outsideMessages) fail('System.InvalidOperationException', this.outsideMessages[this.state]);
     const type = call.owner ? substitute(call.method.returnType, substitutionOf(call.owner)) : call.method.returnType;
     return evaluatorOf(call).defaultOf(call.frame.resolve(type));
   }

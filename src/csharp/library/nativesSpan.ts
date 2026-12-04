@@ -13,6 +13,8 @@ export interface SpanView {
   values: readonly Value[];
   start: number;
   length: number;
+  /** The string a span of chars was made from, whose spans .NET compares by the string's reference. */
+  source?: string | CsString;
 }
 
 const EMPTY: SpanView = { values: [], start: 0, length: 0 };
@@ -50,7 +52,7 @@ function outOfRange(): never {
 
 function slice(view: SpanView, start: number, length = view.length - start): SpanView {
   if (start < 0 || length < 0 || start + length > view.length) outOfRange();
-  return { values: view.values, start: view.start + start, length };
+  return { ...view, start: view.start + start, length };
 }
 
 /** The type argument's name as `Type.Name` gives it, which `ToString()` shows. */
@@ -121,12 +123,18 @@ defineNatives({
   'System.String.op_Implicit': (call, _receiver, [text]) => {
     const characters = text === undefined ? '' : stringText(text as CsString | string);
     const values = Array.from({ length: characters.length }, (_unused, index) => characters.charCodeAt(index));
-    return newSpan(call.method.returnType as NamedType, { values, start: 0, length: values.length });
+    return newSpan(call.method.returnType as NamedType, {
+      values,
+      start: 0,
+      length: values.length,
+      ...(text === undefined ? {} : { source: text as string | CsString }),
+    });
   },
 });
 
 function sameView(a: SpanView, b: SpanView): boolean {
-  return a.length === b.length && (a.length === 0 || (a.values === b.values && a.start === b.start));
+  const sameMemory = a.values === b.values || (a.source !== undefined && a.source === b.source);
+  return a.length === b.length && (a.length === 0 || (sameMemory && a.start === b.start));
 }
 
 const ENCODING = 'System.Text.Encoding';

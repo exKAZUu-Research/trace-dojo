@@ -476,6 +476,7 @@ namespace System.Collections.Generic {
     public PriorityQueue();
     public PriorityQueue(IComparer<TPriority>? comparer);
     public PriorityQueue(int initialCapacity);
+    public PriorityQueue(IEnumerable<(TElement Element, TPriority Priority)> items);
     public int Count { get; }
     public int Capacity { get; }
     public IComparer<TPriority> Comparer { get; }
