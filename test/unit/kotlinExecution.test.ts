@@ -321,6 +321,19 @@ suspend fun main() {
   });
 });
 
+test('runs Kotlin suspend callbacks reached through generic bounds before consuming their values', () => {
+  const source = `open class Callback {
+    open suspend operator fun invoke(): Int { print("called "); return 3 }
+}
+suspend fun <T : Callback> invokeClass(action: T) = action() + 1
+suspend fun <F : suspend () -> Int> invokeFunction(action: F) = action.invoke() + 1
+suspend fun main() {
+    val callback: suspend () -> Int = { invokeClass(Callback()) }
+    println(invokeFunction(callback))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'called 5\n' });
+});
+
 test('supports non-local returns through inline Kotlin suspend parameters', () => {
   const source = `suspend inline fun <T> evaluate(block: suspend () -> T): T = block()
 suspend fun tick() { println("tick") }

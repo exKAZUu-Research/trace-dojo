@@ -1568,7 +1568,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
   private isPossiblySuspendInvocable(value: KType): boolean {
     const type = callableParameterType(resolved(value));
     if (type.kind === 'function') return type.isSuspend === true;
-    return type.kind === 'class' && this.suspendFunctionNames.has('invoke');
+    return (type.kind === 'class' || type.kind === 'param') && this.suspendFunctionNames.has('invoke');
   }
 
   /** Whether a call's parts other than the call itself make suspend calls, which only its own call may make. */
