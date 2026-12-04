@@ -24,6 +24,7 @@ export interface Annotation {
   name: string;
   /** The parts of the written name. */
   path: string[];
+  writtenType: NamedTypeRef;
   /** What the annotation applies to when it says so, as `get` of `@get:JvmName("x")`. */
   useSiteTarget: string | undefined;
   /** The arguments, or `undefined` when the annotation has no parentheses. */

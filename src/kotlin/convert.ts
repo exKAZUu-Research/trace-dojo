@@ -1,6 +1,5 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { convertAnnotationEntry } from './annotationArguments';
 import type {
   Accessor,
   Annotation,
@@ -68,8 +67,7 @@ export class Converter extends ExpressionConverter {
           break;
         }
         case 'file_annotation': {
-          for (const entry of named(child))
-            annotations.push(convertAnnotationEntry(entry, 'file', (argument) => this.convertArgument(argument)));
+          for (const entry of named(child)) annotations.push(this.convertAnnotationEntry(entry, 'file'));
           break;
         }
         case 'package_header': {

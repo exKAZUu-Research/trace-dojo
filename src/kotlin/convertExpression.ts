@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { convertAnnotationGroup } from './annotationArguments';
+import { convertAnnotationEntry, convertAnnotationGroup } from './annotationArguments';
 import { VISIBILITY_KEYWORDS } from './ast';
 import type {
   Annotation,
@@ -796,7 +796,16 @@ export abstract class ExpressionConverter {
   }
 
   convertAnnotationGroup(node: Node): Annotation[] {
-    return convertAnnotationGroup(node, (argument) => this.convertArgument(argument));
+    return convertAnnotationGroup(node, (entry, target) => this.convertAnnotationEntry(entry, target));
+  }
+
+  protected convertAnnotationEntry(node: Node, target: string | undefined): Annotation {
+    return convertAnnotationEntry(
+      node,
+      target,
+      (type) => this.convertUserType(type, false),
+      (argument) => this.convertArgument(argument)
+    );
   }
 }
 

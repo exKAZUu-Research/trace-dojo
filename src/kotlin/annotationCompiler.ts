@@ -15,8 +15,8 @@ import {
 import type { ClassBinding } from './compilerCore';
 import { isKnownLibraryAnnotation, knownLibraryDeclaration } from './libraryApi';
 import type { ClassSymbol, DeprecationLevel, ParameterSymbol, PropertySymbol } from './symbols';
-import { isSubtype } from './typeRelations';
-import { classType, type KType, resolved } from './types';
+import { isSubtype, memberSubstitutionOf } from './typeRelations';
+import { classType, type KType, resolved, substitute, type Substitution } from './types';
 
 /** The targets an annotation class without `@Target` applies to, as Kotlin defines them. */
 const DEFAULT_TARGETS = new Set([
@@ -70,7 +70,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   ): void {
     const argumentScope = this.annotationArgumentScope(scope, site);
     for (const annotation of annotations) {
-      const { cls, contract } = this.annotationClass(scope, annotation);
+      const { cls, contract, substitution } = this.annotationClass(scope, annotation);
       const origin = contract?.annotationOrigin ?? cls.annotationOrigin;
       this.checkKotlinAnnotationSupport(cls, annotation, site);
       if (annotation.useSiteTarget && site.unavailableUseSites?.has(annotation.useSiteTarget))
@@ -81,7 +81,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.checkAnnotationTarget(targets, annotation, site);
       const elements = this.annotationElements(targets, annotation.useSiteTarget, site);
       this.checkOptInMarkerTarget(cls, annotation, site, elements);
-      this.checkAnnotationArguments(argumentScope, cls, annotation.args ?? [], annotation.row);
+      this.checkAnnotationArguments(argumentScope, cls, annotation.args ?? [], annotation.row, substitution);
       if (!this.file.isLibrary && cls.qualifiedName === 'kotlin.Suppress')
         for (const { value } of annotation.args ?? []) this.checkSuppression(argumentScope, value);
       this.checkRepeatedAnnotation(cls, annotation, elements, seen, origin);
@@ -204,7 +204,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.error(annotation.row, `オプトインを要求するアノテーションは ${label} には付けられません。`);
   }
 
-  private annotationClass(scope: Scope, annotation: Annotation): ClassBinding {
+  private annotationClass(scope: Scope, annotation: Annotation): ClassBinding & { substitution?: Substitution } {
     const { path, name, row } = annotation;
     const binding = this.findScopedClassBinding(scope, path);
     if (binding) {
@@ -212,7 +212,15 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       if (alias) this.checkTypeAliasUse(alias, row);
       this.checkNestedAccessible(scope, cls, row, contract, true);
       if (!cls.isAnnotation) this.error(row, `${path.join('.')} はアノテーションクラスではありません。`);
-      return { cls, contract };
+      const args = annotation.writtenType.parts.flatMap((part) => part.args);
+      if (args.length === 0) {
+        if ((alias ?? cls).typeParameters.length > 0) this.unavailable(row, 'アノテーションの型引数の推論');
+        if (!alias || cls.typeParameters.length === 0) return binding;
+      }
+      if (args.some((arg) => arg.star || arg.variance))
+        this.error(row, 'アノテーションの型引数に変性は指定できません。');
+      const type = resolved(this.resolveType(scope, annotation.writtenType));
+      return { cls, contract, substitution: type.kind === 'class' ? memberSubstitutionOf(type) : undefined };
     }
     const libraryName =
       path.length > 1
@@ -274,12 +282,19 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     );
   }
 
-  private checkAnnotationArguments(scope: Scope, cls: ClassSymbol, args: Argument[], row: number): void {
+  private checkAnnotationArguments(
+    scope: Scope,
+    cls: ClassSymbol,
+    args: Argument[],
+    row: number,
+    substitution?: Substitution
+  ): void {
     const params = cls.constructors[0]?.params ?? [];
     const given = this.bindAnnotationArguments(cls, params, args);
     const isOptIn = cls.isLibrary && cls === this.findQualifiedClass(['kotlin', 'OptIn']);
     for (const param of params) {
       const values = given.get(param) ?? [];
+      const type = substitution ? substitute(param.type, substitution) : param.type;
       if (values.length === 0 && !param.hasDefault && !param.isVararg)
         this.error(row, `@${cls.name} に引数 ${param.name} を書いてください。`);
       for (const { name, isSpread, value, row: argumentRow } of values) {
@@ -287,7 +302,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         this.checkAnnotationValue(
           scope,
           value,
-          arrayArgument ? this.varargType(param.type) : param.type,
+          arrayArgument ? this.varargType(type) : type,
           argumentRow,
           isOptIn && param.name === 'markerClass'
         );
