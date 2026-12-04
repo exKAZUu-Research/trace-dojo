@@ -1853,7 +1853,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private enumeratedElementType(type: Type): Type | undefined {
     if (type.kind === 'array') return type.element;
     if (type.kind !== 'named') return undefined;
-    const faces = [type, ...allInterfacesOf(type, () => [])].filter(
+    // allInterfacesOf lists an interface among its own, once.
+    const faces = [...(type.symbol.kind === 'interface' ? [] : [type]), ...allInterfacesOf(type, () => [])].filter(
       (face) => face.symbol.fullName === 'System.Collections.Generic.IEnumerable`1'
     );
     return faces.length === 1 ? faces[0].args[0] : undefined;

@@ -1296,6 +1296,8 @@ export abstract class CallBinder extends OperatorBinder {
 
   /** Whether a type derives from a base class or extends or implements an interface. */
   private isMoreDerived(type: TypeSymbol, base: TypeSymbol): boolean {
+    // An interface's own members are of no type more derived than it, which allInterfacesOf lists it among.
+    if (type === base) return false;
     if (this.derivesFrom(type, base)) return true;
     return allInterfacesOf(type.declaredType, (element) => this.wellKnown.arrayInterfaces(element)).some(
       (face) => face.symbol === base
