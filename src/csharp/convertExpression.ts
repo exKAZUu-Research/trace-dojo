@@ -862,9 +862,14 @@ export class ExpressionConverter {
     );
     const parametersNode = field(node, 'parameters');
     const body = namedChildren(node).find((child) => child.type === 'block') as Node;
+    const parameters = parametersNode ? this.convertLambdaParameters(parametersNode) : [];
+    // An anonymous method's parameters take no `params`, unlike a lambda's (C# 12).
+    const params = parameters.find((parameter) => parameter.isParams);
+    if (params)
+      throw new CompileError([{ row: params.row, message: 'CS1670: params はこのコンテキストでは有効ではありません' }]);
     return {
       kind: 'lambda',
-      parameters: parametersNode ? this.convertLambdaParameters(parametersNode) : [],
+      parameters,
       body: this.convertBlockNode(body),
       isStatic: modifiers.has('static'),
       returnType: undefined,
@@ -968,6 +973,14 @@ export class ExpressionConverter {
         parameters.push(...this.convertLambdaParameters(parameterNode));
       }
     }
+    const hasAttributes = childrenOf(node).some((child) => child.type === 'attribute_list');
+    if (hasAttributes && !fieldChildren(node, 'parameters').some((part) => part.type === 'parameter_list'))
+      throw new CompileError([
+        {
+          row: parameters[0]?.row ?? node.startPosition.row,
+          message: 'CS8916: ラムダ式での属性には、かっこで囲まれたパラメーター リストが必要です。',
+        },
+      ]);
     const mixed = parameters.find((parameter) => (parameter.type === undefined) !== (parameters[0].type === undefined));
     if (mixed) {
       throw new CompileError([
