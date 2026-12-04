@@ -62,7 +62,7 @@ function declaresFunction(node: Syntax): boolean {
 
 function checkAttributes(attributes: readonly Syntax[], isFunction: boolean): void {
   for (const name of attributeNames(attributes)) {
-    const layout = LAYOUT_ATTRIBUTES[name];
+    const layout = Object.hasOwn(LAYOUT_ATTRIBUTES, name) ? LAYOUT_ATTRIBUTES[name] : undefined;
     if (layout) unsupported(attributes[0].row, layout);
     if (name === 'noreturn' && !isFunction)
       compileError(attributes[0].row, '[[noreturn]] は関数にしか付けられません。');
