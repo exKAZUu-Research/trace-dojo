@@ -4,7 +4,8 @@ import { kotlin } from './source';
 export const RESULT_SOURCE = kotlin`
 package kotlin
 
-class Result<out T> internal constructor(internal val value: Any?) {
+@kotlin.jvm.JvmInline
+value class Result<out T> internal constructor(internal val value: Any?) {
     val isSuccess: Boolean get() = value !is Failure
     val isFailure: Boolean get() = value is Failure
 
