@@ -162,6 +162,11 @@ export class StreamValue extends Store {
     this.mode = mode;
     const reads = (mode & OPEN_MODE.in) !== 0;
     const writes = (mode & (OPEN_MODE.out | OPEN_MODE.app)) !== 0;
+    // A mode that neither reads nor writes is none of `basic_filebuf::open`'s modes, which fails to open the file.
+    if (!reads && !writes) {
+      this.state |= IO_STATE.failbit;
+      return;
+    }
     try {
       const appends = (mode & OPEN_MODE.app) !== 0;
       const truncates = (mode & OPEN_MODE.trunc) !== 0 || (writes && !reads && !appends);
