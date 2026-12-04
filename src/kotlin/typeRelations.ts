@@ -404,7 +404,7 @@ function commonCallableBound(types: KType[]): KType | undefined {
     const bound = callableBound(type, new Set());
     if (!bound) return type;
     expanded.push(type.param);
-    return bound;
+    return nonNull(bound);
   });
   if (expanded.length > 0) {
     if (expanded.some((param) => expandingCallableParameters.has(param))) return anyType();
