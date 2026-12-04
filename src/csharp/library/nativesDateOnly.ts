@@ -241,7 +241,8 @@ function parseExactTicks(text: string, format: string, culture: Culture, typeNam
     return exactFailureMessage(text, result);
   }
   const { year = 1, month = 1, day = 1, hour = 0, minute = 0, second = 0 } = result;
-  if (year > 9999 || month > 12 || day > daysInMonth(year, month) || hour > 23 || minute > 59 || second > 59)
+  const outOfRange = year < 1 || month < 1 || day < 1 || year > 9999 || month > 12 || day > daysInMonth(year, month);
+  if (outOfRange || hour > 23 || minute > 59 || second > 59)
     return `String '${text}' was not recognized as a valid ${typeName}.`;
   return ticksFromParts(year, month, day, hour, minute, second) + BigInt(result.fraction);
 }
