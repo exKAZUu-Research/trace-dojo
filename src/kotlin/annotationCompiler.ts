@@ -212,10 +212,8 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       if (alias) this.checkTypeAliasUse(alias, row);
       this.checkNestedAccessible(scope, cls, row, contract, true);
       if (!cls.isAnnotation) this.error(row, `${path.join('.')} はアノテーションクラスではありません。`);
-      const args = annotation.writtenType.parts.flatMap((part) => part.args);
-      if (args.some((arg) => arg.star || arg.variance))
-        this.error(row, 'アノテーションの型引数に変性は指定できません。');
-      if (args.length > 0 || alias?.typeParameters.length) this.resolveType(scope, annotation.writtenType);
+      if (alias?.typeParameters.length || annotation.writtenType.parts.some((part) => part.args.length))
+        this.resolveType(scope, annotation.writtenType);
       return binding;
     }
     const libraryName =
