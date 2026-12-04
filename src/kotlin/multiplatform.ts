@@ -461,7 +461,11 @@ function matchesMemberModifiers(
   const expected = visibilityOfKeywords(modifiers.keywords);
   return (
     matchesVisibility(expected, symbol.visibility) &&
-    matchesModality(modifiers, symbol, expectedInterfaceMember && expected !== 'private')
+    matchesModality(
+      modifiers,
+      symbol,
+      expectedInterfaceMember && expected !== 'private' && !modifiers.keywords.has('open')
+    )
   );
 }
 
