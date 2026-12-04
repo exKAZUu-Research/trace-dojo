@@ -72,7 +72,7 @@ import {
   type TypeSymbol,
   VOID_TYPE,
 } from './types';
-import { isFixedBufferAccess, isFixedVariable, isVariable } from './variables';
+import { isFixedBufferAccess, isFixedVariable, isVariable, referentDepth } from './variables';
 
 /** A resource of `using`, with the call of a ref struct's `Dispose()` that disposes it without `IDisposable`. */
 interface UsingResource {
@@ -144,6 +144,7 @@ export abstract class StatementBinder extends PatternBinder {
       );
     }
     const local = new LocalSymbol(name, type, position.row, position.column);
+    local.scopeDepth = depthOf(scope);
     context.fn.addLocal(local);
     scope.variables.set(name, local);
     scope.locals.push(local);
@@ -1636,7 +1637,10 @@ export abstract class StatementBinder extends PatternBinder {
       local.refKind = refType.isReadonly ? 'in' : 'ref';
       local.isRefFixed = statement.isRefIteration === true;
       local.isReadonly = local.isRefFixed && refType.isReadonly;
-      if (target !== undefined && target.kind !== 'discard') local.refContext = this.refContextOf(target, context.fn);
+      if (target !== undefined && target.kind !== 'discard') {
+        local.refContext = this.refContextOf(target, context.fn);
+        local.refScopeDepth = referentDepth(target);
+      }
       return {
         kind: 'localDeclaration',
         local,
@@ -3348,4 +3352,11 @@ function displayParameters(parameters: readonly ParameterSymbol[]): string {
   return parameters
     .map((parameter) => `${parameter.refKind ? `${refKeyword(parameter)} ` : ''}${displayType(parameter.type)}`)
     .join(', ');
+}
+
+/** How many blocks of a function enclose a scope, counting the scope itself. */
+function depthOf(scope: LocalScope): number {
+  let depth = 0;
+  for (let current: LocalScope | undefined = scope; current?.owner === scope.owner; current = current.parent) depth++;
+  return depth;
 }

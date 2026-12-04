@@ -371,6 +371,13 @@ export class LocalSymbol {
   isRefLocal = false;
   /** How far the variable that a ref local refers to lives, which bounds where the method may give the local by `ref`. */
   refContext: SafeContext = 'local';
+  /** How many blocks of its method enclose the declaration, so that a reference to it outlives no outer local. */
+  scopeDepth = 0;
+  /**
+   * For a ref local, the block depth of what its initializer refers to, which a later `r = ref x` may not deepen: a
+   * local's, or 0 for anything outside the method's blocks.
+   */
+  refScopeDepth = 0;
   /** How far the variables that a ref struct local's ref fields may refer to live, which bounds where it may go. */
   valueContext: SafeContext = 'caller';
   /** Whether `r = ref x` may not make the ref local refer elsewhere, as for `foreach (ref T r in e)`. */

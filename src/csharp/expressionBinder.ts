@@ -68,7 +68,7 @@ import {
   VOID_TYPE,
 } from './types';
 import type { CsObject } from './values';
-import { isFixedBufferAccess, isFixedVariable, isVariable } from './variables';
+import { isFixedBufferAccess, isFixedVariable, isVariable, referentDepth } from './variables';
 
 type Unbound = Extract<BoundExpression, { kind: 'unbound' }>;
 
@@ -2176,7 +2176,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
   /** Reports `r = ref x` of a variable that dies sooner than the one the reference referred to. */
   private checkRefLocalTarget(local: LocalSymbol, target: BoundLValue, node: Position, context: BindContext): void {
     const localScope = local.isRefLocal && local.refContext === 'local' ? 'local' : 'return';
-    if (localScope !== 'return' || this.refScopeOf(target, context.fn) === 'return') return;
+    // A local of a block inside the one the ref local's initializer refers to dies before the ref local does.
+    const isInnerLocal = referentDepth(target) > local.refScopeDepth;
+    if (!isInnerLocal && (localScope !== 'return' || this.refScopeOf(target, context.fn) === 'return')) return;
     const name = target.kind === 'local' ? target.local.name : this.describeRefTarget(target);
     this.refSafetyError(
       node,

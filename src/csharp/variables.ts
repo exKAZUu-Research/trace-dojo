@@ -1,4 +1,4 @@
-import type { BoundExpression } from './bound';
+import type { BoundExpression, BoundLValue } from './bound';
 import type { BindResult } from './memberBinder';
 import { isValueType } from './types';
 
@@ -73,4 +73,10 @@ export function isFixedVariable(expression: BoundExpression): boolean {
 /** Whether an expression names a fixed-size buffer, which gives a pointer to its first element. */
 export function isFixedBufferAccess(expression: BindResult): boolean {
   return expression.kind === 'addressOf' && expression.target.kind === 'field' && !!expression.target.field.fixedBuffer;
+}
+
+/** The block depth of what a reference refers to: a local's, or 0 for a parameter, field, or element. */
+export function referentDepth(target: BoundLValue): number {
+  if (target.kind !== 'local' || target.local.isParameter) return 0;
+  return target.local.isRefLocal ? target.local.refScopeDepth : target.local.scopeDepth;
 }
