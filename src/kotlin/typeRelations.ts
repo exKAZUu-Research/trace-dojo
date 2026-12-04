@@ -119,9 +119,20 @@ function capturedArgument(
   return { kind: 'param', param: capture, nullable: false };
 }
 
+const projectedReadParameters = new WeakMap<TypeParameterSymbol, TypeParameterSymbol>();
+
 export function approximatedReadType(type: KType): KType {
   const actual = resolved(type);
   if (actual.kind !== 'param' || !actual.param.projectionLowerBound) return actual;
+  if (actual.param.bounds.length > 1) {
+    let read = projectedReadParameters.get(actual.param);
+    if (!read) {
+      read = new TypeParameterSymbol(actual.param.name, 'inv', false);
+      read.bounds = actual.param.bounds;
+      projectedReadParameters.set(actual.param, read);
+    }
+    return { ...actual, param: read };
+  }
   const bound = upperBoundOf(actual.param);
   return actual.nullable ? nullable(bound) : bound;
 }
