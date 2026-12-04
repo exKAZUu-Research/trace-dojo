@@ -187,8 +187,11 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       row
     ).type;
     const declared = pointer.kind === 'pointer' ? pointer.to : pointer;
-    // A promise constructor that takes parameters is called with the coroutine's own (C++20 [dcl.fct.def.coroutine]p5).
+    // A promise constructor that takes parameters is called with the coroutine's own, the object first for a member
+    // function; with none, the default constructor is (C++20 [dcl.fct.def.coroutine]p5).
+    const takesArguments = fn.params.length > 0 || (fn.owner !== undefined && !fn.isStatic);
     if (
+      takesArguments &&
       declared.kind === 'class' &&
       declared.cls.constructors.some((ctor) => ctor.params.length > 0 && !isCopyConstructor(ctor, declared.cls))
     )
