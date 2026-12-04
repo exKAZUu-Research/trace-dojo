@@ -19,6 +19,7 @@ import {
 import type { MemberRef } from './compilerCore';
 import type { ClassEntry } from './declarationCompiler';
 import { returnRepr, runtimeClassOf } from './dispatch';
+import type { FreeProperty } from './expressionCompiler';
 import { lambdaValue } from './lambdaValue';
 import { classReference } from './natives/reflection';
 import { mentionsReified, runtimeType } from './reified';
@@ -55,6 +56,7 @@ interface ReferencedSignature {
   returnType: KType;
   isMutable: boolean;
   spread?: ReferenceSpread;
+  freeProperty?: FreeProperty;
 }
 
 interface ReferenceSpread {
@@ -86,6 +88,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return this.compileReferenceTarget(referenceScope, context, target, expression, expected);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The inferred signature selects the accessors, receiver and callable identity together.
   private compileReferenceTarget(
     referenceScope: Scope,
     context: FunctionContext,
@@ -120,10 +123,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const signature = this.referencedSignature(referenceScope, target, name, row, preferProperty ? [] : functions);
     const params = target.kind === 'unbound' ? [target.type, ...signature.params] : signature.params;
     const suspendReference = signature.symbol.kind === 'function' && signature.symbol.isSuspend;
+    const propertyAccess = signature.kind === 'property' ? referenceAccess(target, name, row) : undefined;
+    if (propertyAccess && signature.freeProperty) this.referenceProperties.set(propertyAccess, signature.freeProperty);
     const getter = this.compileLambda(
       referenceScope,
       context,
-      referenceLambda(target, name, params.length, row, signature.kind === 'property', signature.spread),
+      referenceLambda(target, name, params.length, row, propertyAccess, signature.spread),
       {
         kind: 'function',
         receiver: undefined,
@@ -136,7 +141,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       false,
       true
     );
-    if (signature.kind === 'function') {
+    if (!propertyAccess) {
       return this.withReferenceIdentity(
         referenceScope,
         context,
@@ -152,7 +157,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       ? this.compileLambda(
           referenceScope,
           context,
-          referenceSetterLambda(target, name, row),
+          referenceSetterLambda(target, propertyAccess, row),
           {
             kind: 'function',
             receiver: undefined,
@@ -180,7 +185,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         name,
         row
       ),
-      signature.symbol
+      signature.symbol,
+      { propertyReceiver: signature.freeProperty && this.freePropertyReceiver(signature.freeProperty, context) }
     );
   }
 
@@ -316,7 +322,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const callable = this.compileLambda(
       scope,
       context,
-      referenceLambda(target, undefined, params.length, row, false),
+      referenceLambda(target, undefined, params.length, row),
       signature,
       false,
       false,
@@ -327,14 +333,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       adaptation === undefined
         ? this.typedReferenceObject(callable, callable.type as FunctionType, 'invoke', row, reflective || !expected)
         : undefined;
-    return this.withReferenceIdentity(
-      scope,
-      context,
-      target,
-      reference ?? callable,
-      this.functionInvokeDeclaration,
-      adaptation
-    );
+    return this.withReferenceIdentity(scope, context, target, reference ?? callable, this.functionInvokeDeclaration, {
+      adaptation,
+    });
   }
 
   private compileTypedFunctionReference(
@@ -352,7 +353,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (target.kind === 'unbound')
       this.referenceReceiverTypes.set(referenceCall, this.referenceLookupType(target, fitted.params[0]));
     if (reflective) this.reflectiveReferenceResults.set(referenceCall, fitted.returnType);
-    const lambda = referenceLambda(target, name, fitted.params.length, row, false, undefined, referenceCall);
+    const lambda = referenceLambda(target, name, fitted.params.length, row, undefined, undefined, referenceCall);
     const inferred = this.fitProjectedReference(scope, context, { lambda, referenceCall }, fitted, target, reflective);
     const getter = this.compileLambda(scope, context, lambda, inferred, false, false, true);
     const { calledFunction: declaration, referenceArguments, ...callable } = getter;
@@ -372,7 +373,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       ? undefined
       : this.typedReferenceObject(callable, type, name, row, reflective !== undefined);
     const result = reference ?? callable;
-    return this.withReferenceIdentity(scope, context, target, result, declaration, adaptation);
+    return this.withReferenceIdentity(scope, context, target, result, declaration, { adaptation });
   }
 
   private referenceLookupType(
@@ -602,7 +603,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     target: ReferenceTarget,
     reference: Compiled,
     declaration?: CallableReference['declaration'],
-    adaptation?: string
+    { adaptation, propertyReceiver }: { adaptation?: string; propertyReceiver?: Compiled } = {}
   ): Compiled {
     const memberOwner = declaration?.owner;
     const constructor = declaration?.kind === 'function' && declaration.isConstructor;
@@ -610,8 +611,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       target.kind === 'free' && memberOwner && !constructor
         ? this.implicitReferenceReceiver(scope, memberOwner)
         : undefined;
-    const captured =
-      target.kind === 'bound'
+    const captured = propertyReceiver
+      ? coerce(propertyReceiver, 'ref')
+      : target.kind === 'bound'
         ? target.receiver.eval
         : implicit
           ? convertRepr(this.receiverAccess(context, implicit), reprOf(this.core, implicit.type), 'ref')
@@ -620,7 +622,11 @@ export abstract class LocalCompiler extends AnnotationCompiler {
             : undefined;
     if (!captured && !declaration) return reference;
     const receiverType =
-      target.kind === 'bound' ? target.receiver.type : target.kind === 'unbound' ? target.type : implicit?.type;
+      target.kind === 'bound'
+        ? target.receiver.type
+        : target.kind === 'unbound'
+          ? target.type
+          : (propertyReceiver?.type ?? implicit?.type);
     const receiverClass = receiverType && resolved(receiverType);
     const owner = memberOwner && receiverClass?.kind === 'class' ? receiverClass.cls : memberOwner;
     const create = reference.eval;
@@ -766,7 +772,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         spread: referenceSpread(symbol),
       };
     }
-    const property = receiverType ? this.findProperty(receiverType, name, row) : this.freeProperty(scope, name, row);
+    const freeProperty = receiverType ? undefined : this.freeProperty(scope, name, row);
+    const property = receiverType ? this.findProperty(receiverType, name, row) : freeProperty;
     if (!property) {
       if (!receiverType && this.findVariable(scope, name)) this.error(row, 'ローカル変数は :: で参照できません。');
       // A name of what this environment does not run is unavailable, as its call and its value are.
@@ -778,6 +785,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return {
       kind: 'property',
       symbol,
+      freeProperty,
       params: [],
       returnType: substitute(this.ensurePropertyType(symbol, row), substitution),
       isMutable: symbol.isVar && this.isVisible(scope, symbol, receiverType ?? implicit?.type, symbol.setterVisibility),
@@ -838,11 +846,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     );
   }
 
-  private freeProperty(
-    scope: Scope,
-    name: string,
-    row: number
-  ): (MemberRef<PropertySymbol> & { receiver?: ReceiverSymbol; singleton?: ClassSymbol }) | undefined {
+  private freeProperty(scope: Scope, name: string, row: number): FreeProperty | undefined {
     for (const receiver of this.receiversOf(scope)) {
       const member = this.findProperty(this.receiverTypeOf(receiver), name, row, scope);
       if (member) return { ...member, receiver };
@@ -1496,34 +1500,27 @@ function referenceLambda(
   name: string | undefined,
   arity: number,
   row: number,
-  isProperty: boolean,
+  propertyAccess?: Expression,
   spread?: ReferenceSpread,
   referenceCall?: ReferenceCall
 ): LambdaExpression {
   const names = Array.from({ length: arity }, (_, index) => parameterName(index));
   const argument = (parameter: string): Expression => ({ kind: 'name', row, name: parameter });
-  const receiverName = target.kind === 'unbound' ? names[0] : target.kind === 'bound' ? BOUND_RECEIVER : undefined;
   const values = target.kind === 'unbound' ? names.slice(1) : names;
-  const callee: Expression =
-    receiverName && name !== undefined
-      ? { kind: 'member', row, receiver: argument(receiverName), name, isSafe: false }
-      : argument(receiverName ?? (name as string));
-  const body: Expression = isProperty
-    ? callee
-    : {
-        kind: 'call',
-        row,
-        callee,
-        referenceCall: referenceCall ?? (spread ? { typed: false, forwardsVarargArray: true } : undefined),
-        typeArgs: [],
-        args: values.map((value, index) => ({
-          row,
-          name: spread && index > spread.index ? spread.names[index] : undefined,
-          value: argument(value),
-          isSpread: index === spread?.index,
-        })),
-        trailingLambda: undefined,
-      };
+  const body: Expression = propertyAccess ?? {
+    kind: 'call',
+    row,
+    callee: referenceAccess(target, name, row),
+    referenceCall: referenceCall ?? (spread ? { typed: false, forwardsVarargArray: true } : undefined),
+    typeArgs: [],
+    args: values.map((value, index) => ({
+      row,
+      name: spread && index > spread.index ? spread.names[index] : undefined,
+      value: argument(value),
+      isSpread: index === spread?.index,
+    })),
+    trailingLambda: undefined,
+  };
   return syntheticLambda(names, [{ kind: 'expressionStatement', row, expression: body }], row);
 }
 
@@ -1532,14 +1529,17 @@ function referenceSpread(symbol: FunctionSymbol): ReferenceSpread | undefined {
   return index === -1 ? undefined : { index, names: symbol.params.map((param) => param.name) };
 }
 
+function referenceAccess(target: ReferenceTarget, name: string | undefined, row: number): Expression {
+  const receiver = target.kind === 'unbound' ? parameterName(0) : target.kind === 'bound' ? BOUND_RECEIVER : undefined;
+  return receiver && name !== undefined
+    ? { kind: 'member', row, receiver: { kind: 'name', row, name: receiver }, name, isSafe: false }
+    : { kind: 'name', row, name: receiver ?? (name as string) };
+}
+
 /** The lambda that assigns a mutable property's reference, as `set` of a `KMutableProperty` does. */
-function referenceSetterLambda(target: ReferenceTarget, name: string, row: number): LambdaExpression {
+function referenceSetterLambda(target: ReferenceTarget, place: Expression, row: number): LambdaExpression {
   const arity = target.kind === 'unbound' ? 2 : 1;
   const names = Array.from({ length: arity }, (_, index) => parameterName(index));
-  const receiverName = target.kind === 'unbound' ? names[0] : target.kind === 'bound' ? BOUND_RECEIVER : undefined;
-  const place: Expression = receiverName
-    ? { kind: 'member', row, receiver: { kind: 'name', row, name: receiverName }, name, isSafe: false }
-    : { kind: 'name', row, name };
   return syntheticLambda(
     names,
     [

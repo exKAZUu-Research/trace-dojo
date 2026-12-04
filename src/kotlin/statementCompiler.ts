@@ -676,6 +676,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   /** A name as a place: a variable, a property of an implicit receiver or a companion object, or a top-level property. */
+  // code-gauge-allow functionCognitiveComplexity -- Each resolved declaration supplies the receiver and assignment checks for the same target.
   private namePlace(
     scope: Scope,
     context: FunctionContext,
@@ -683,6 +684,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
     row: number,
     isCompound: boolean
   ): Place {
+    const referenced = this.referenceProperties.get(target);
+    if (referenced) {
+      const receiver = this.freePropertyReceiver(referenced, context);
+      return receiver
+        ? this.propertyPlace(referenced, receiver, row, scope)
+        : this.topLevelPlace(scope, context, referenced.symbol, row, isCompound);
+    }
     const variable = this.findVariable(scope, target.name);
     if (variable) return this.variablePlace(scope, context, variable, row, isCompound);
     for (const receiver of this.receiversOf(scope)) {

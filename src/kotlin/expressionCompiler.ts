@@ -133,7 +133,14 @@ export interface InitializerReads {
   write: (access: InitializerAccess) => void;
 }
 
+export interface FreeProperty extends MemberRef<PropertySymbol> {
+  receiver?: ReceiverSymbol;
+  singleton?: ClassSymbol;
+}
+
 export abstract class ExpressionCompiler extends CallCompiler {
+  protected readonly referenceProperties = new WeakMap<Expression, FreeProperty>();
+
   protected compileDelegateExpression(
     scope: Scope,
     context: FunctionContext,
@@ -378,6 +385,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
         return this.compileAny(scope, context, expression.expression, expected, innerUse);
       }
       case 'name': {
+        const property = this.referenceProperties.get(expression);
+        if (property) {
+          const receiver = this.freePropertyReceiver(property, context);
+          return receiver
+            ? this.readProperty(scope, property, receiver, expression.row)
+            : this.readTopLevelProperty(context, property.symbol, expression.row);
+        }
         return this.compileName(scope, context, expression.name, expression.row);
       }
       case 'this': {
@@ -591,6 +605,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
       stableKey: key,
       thisOf: receiver,
     };
+  }
+
+  protected freePropertyReceiver(property: FreeProperty, context: FunctionContext): Compiled | undefined {
+    const { receiver, singleton } = property;
+    if (receiver)
+      return {
+        type: this.receiverTypeOf(receiver),
+        repr: reprOf(this.core, receiver.type),
+        eval: this.receiverAccess(context, receiver),
+        thisOf: receiver,
+      };
+    return singleton && this.singletonValue(singleton.type);
   }
 
   protected compileName(scope: Scope, context: FunctionContext, name: string, row: number): Compiled {

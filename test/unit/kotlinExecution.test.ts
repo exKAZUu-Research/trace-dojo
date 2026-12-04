@@ -11313,6 +11313,18 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[2, 2, 1, 2]\n[true, false]\n' });
 });
 
+test('keeps a Kotlin property reference bound when a local shadows the file property', () => {
+  const source = `var value = "file"
+fun readFileValue() = value
+fun main() {
+    var value = "local"
+    val ref = ::value
+    ref.set("changed")
+    println(listOf(ref(), value, readFileValue()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[changed, local, changed]\n' });
+});
+
 test('lets Kotlin property references write through setters visible at their creation site', () => {
   const source = `import kotlin.reflect.KMutableProperty0
 import kotlin.reflect.KMutableProperty1
