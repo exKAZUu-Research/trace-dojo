@@ -3449,8 +3449,8 @@ function needsConstructorArguments(type: Type): boolean {
 }
 
 /**
- * Whether a class or struct is one a collection expression would create by its parameterless constructor and fill by
- * `Add`, or by its `[CollectionBuilder]`, which only the library collection types the grader lists are created as.
+ * Whether a collection expression could target a class or struct, one that is not abstract and is enumerable, which
+ * outside the library collection types the grader lists is unavailable rather than not constructible (CS9174).
  */
 function isConstructible(target: NamedType): boolean {
   const { symbol } = target;
