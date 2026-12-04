@@ -509,6 +509,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     for (const declarator of fieldsOf(node, 'declarator')) {
       const { name, type, function: fn } = this.applyDeclarator(base, declarator);
       if (fn) return this.unsupported(declarator.row, '関数の中での関数の宣言');
+      this.rejectFunctionTypedName({ type, function: fn }, declarator.row);
       const entity = name === undefined ? undefined : this.globalScope.names.get(name);
       if (!name || entity?.kind !== 'global')
         return this.unsupported(node.row, '関数の中の extern の宣言で、まだ宣言されていない変数を宣言すること');
@@ -556,6 +557,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     const reread = declared.function ? this.asDirectInitialization(declarator, declared.function) : undefined;
     if (reread) return this.localDeclarator(base, reread, declaration);
     if (declared.function) return this.unsupported(declarator.row, '関数の中での関数の宣言');
+    this.rejectFunctionTypedName(declared, declarator.row);
     const name = declared.name as string;
     if (declared.nameNode?.type === 'qualified_identifier')
       return this.error(declarator.row, `${name} の宣言に :: は書けません。`);
@@ -1094,6 +1096,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     const name = declared.name as string;
     const row = declarator.row;
     if (declared.function) this.unsupported(row, '関数の中での関数の宣言');
+    this.rejectFunctionTypedName(declared, row);
     this.checkRedeclaration(name, row);
     const value = declarator.type === 'init_declarator' ? fieldOf(declarator, 'value') : undefined;
     let type = this.decltypeAutoType(declared.type, declarator, value, name);

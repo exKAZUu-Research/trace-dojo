@@ -1070,6 +1070,7 @@ export class Compiler extends CoroutineCompiler {
       if (hasToken(node, 'virtual')) this.error(declarator.row, 'virtual はメンバ関数にしか付けられません。');
       base ??= this.specifiedType(node, isStatic);
       const declared = this.applyDeclarator(base, declarator);
+      this.rejectFunctionTypedName(declared, declarator.row);
       const name = declared.name as string;
       const bitWidth = clause?.type === 'bitfield_clause' ? this.bitFieldWidth(declared.type, clause, name) : undefined;
       if (!name && bitWidth !== undefined) return this.unsupported(declarator.row, '名前のないビットフィールド');
@@ -3885,6 +3886,7 @@ export class Compiler extends CoroutineCompiler {
     for (const written of declarators) {
       const declarator = this.variableOrFunctionDeclarator(base, written);
       const declared = this.applyDeclarator(base, declarator);
+      this.rejectFunctionTypedName(declared, declarator.row);
       if (declared.function && declarator.type !== 'init_declarator') {
         if (declared.nameNode?.type === 'qualified_identifier')
           this.error(declarator.row, `${declared.nameNode.text} の宣言はクラスの中に書いてください。`);

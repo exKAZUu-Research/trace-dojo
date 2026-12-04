@@ -776,9 +776,10 @@ export abstract class CompilerBase {
       case 'type_definition': {
         const base = this.specifiedType(node);
         for (const declarator of fieldsOf(node, 'declarator')) {
-          const { name, type } = this.applyDeclarator(base, declarator);
+          const { name, type, function: fn } = this.applyDeclarator(base, declarator);
           if (name === undefined) this.error(declarator.row, 'typedef する名前を書いてください。');
-          this.declareTypeName(name, type, declarator.row);
+          // `typedef int F(int);` names a function type.
+          this.declareTypeName(name, fn ? this.functionType(type, fn) : type, declarator.row);
         }
         return;
       }
@@ -1109,6 +1110,12 @@ export abstract class CompilerBase {
       words.push(inner.text);
     }
     return sizedIntType(words) ?? this.error(node.row, `${node.text} という型はありません。`);
+  }
+
+  /** A declarator that names a function through a function type an alias or decltype gives (`F f;`). */
+  rejectFunctionTypedName(declared: Pick<Declared, 'type' | 'function'>, row: number): void {
+    if (!declared.function && declared.type.kind === 'function')
+      this.unsupported(row, '型の別名や decltype で関数の型を書いた宣言');
   }
 
   /**

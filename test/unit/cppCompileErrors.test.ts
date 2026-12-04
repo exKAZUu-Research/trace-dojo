@@ -1076,6 +1076,19 @@ test.each(['int h(int);', 'int h();', 'int (h)(int);', 'Point p();', 'extern int
 );
 
 test.each([
+  'using F = int();\nint main() { F f; }',
+  'typedef int F();\nint main() { F f; }',
+  'int f();\nint main() { decltype(f) g; }',
+  'using F = int();\nF g;',
+  'using F = int();\nstruct S { F m; };',
+])('reports a declaration typed as a function through an alias or decltype as unsupported: %s', (source) => {
+  expect(executeProgram('cpp', `${source}\nint main2() { return 0; }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '型の別名や decltype で関数の型を書いた宣言は、この採点環境では使えません。' }],
+  });
+});
+
+test.each([
   ['template <const int N>', 'template <int N>'],
   ['template <int* N>', 'template <int* const N>'],
   ['template <auto N>', 'template <auto M>'],
