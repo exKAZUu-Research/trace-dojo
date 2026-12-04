@@ -136,6 +136,8 @@ interface StaticStorage {
 
 export class Runtime {
   readonly frames: Frame[] = [];
+  /** The frames of the async bodies suspended at an `await`, which the tasks they await resume. */
+  readonly suspendedFrames = new Set<Frame>();
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
   readonly scheduler = new TaskScheduler(() => this.spend());
@@ -648,7 +650,8 @@ export class Runtime {
 
   private garbageRoots(): unknown[] {
     const roots: unknown[] = [];
-    for (const frame of this.frames) {
+    // A suspended async body's frame is on no stack, but its task resumes it later, so its values are reachable.
+    for (const frame of [...this.frames, ...this.suspendedFrames]) {
       roots.push(frame.thisValue);
       for (const values of [frame.slots, frame.temporaries, frame.operands, frame.captured.values()])
         for (const value of values) roots.push(value);

@@ -2265,6 +2265,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const target = this.bindLValue(node.target, context, 'assign');
     const value = this.bindValue(node.value, context);
     if (target.kind === 'discard') {
+      // The discard drops a call's value, as a statement of the call does.
+      if (value.kind === 'call') value.isDiscarded = true;
       if (value.kind === 'unbound') return this.convert(value, this.naturalTypeOf(value) ?? ERROR_TYPE, node);
       return { kind: 'assign', target: { ...target, type: value.type }, value, type: value.type, row: node.row };
     }
