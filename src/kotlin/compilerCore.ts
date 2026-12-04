@@ -17,7 +17,7 @@ import {
   type Eval,
   Flow,
   FunctionContext,
-  nestedClassesInHierarchy,
+  nestedClassifiersInHierarchy,
   PackageScope,
   readSlot,
   ReceiverSymbol,
@@ -930,11 +930,12 @@ export abstract class CompilerCore {
       const local = current.classes.get(name);
       if (local && !this.isHidden(local)) return local;
       for (let cls = current.staticClass; cls; cls = cls.outer) {
-        const alias = cls.typeAliases.get(name);
-        if (alias && this.canNameTypeAlias(scope, alias)) return alias;
-        for (const nested of nestedClassesInHierarchy(cls, name)) {
-          if (!this.isHidden(nested) && (allowInaccessible || !this.inaccessibleNestedClass(scope, nested)))
+        for (const nested of nestedClassifiersInHierarchy(cls, name)) {
+          if (nested instanceof TypeAliasSymbol) {
+            if (this.canNameTypeAlias(scope, nested)) return nested;
+          } else if (!this.isHidden(nested) && (allowInaccessible || !this.inaccessibleNestedClass(scope, nested))) {
             return nested;
+          }
         }
       }
     }
