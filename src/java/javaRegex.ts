@@ -185,6 +185,9 @@ const GROUP_FLAGS: Record<
 };
 
 interface Group {
+  hasVariablePaths?: boolean;
+  hasUnknownWidth?: boolean;
+  isLookbehind?: boolean;
   wrapsAssertion: boolean;
   foldsAtEntry: boolean;
   isComments: boolean;
@@ -230,6 +233,7 @@ class Translator {
   ];
   private readonly parts: string[] = [];
   private translatedLength = 0;
+  private lastClosedGroup?: Group;
   private readonly asciiBackreferences = new Set<number>();
   private readonly lookbehindCodePoints = new Map<number, boolean>();
   private readonly lastSurrogate: number;
@@ -308,6 +312,7 @@ class Translator {
     const point = this.pattern.codePointAt(this.index) as number;
     const char = String.fromCodePoint(point);
     this.index += char.length;
+    if (!'*+?{'.includes(char)) this.lastClosedGroup = undefined;
     this.checkQuantifier(char);
     if ('[()*+?{$^.|'.includes(char)) this.finishLiterals('*+?{'.includes(char));
     switch (char) {
@@ -326,7 +331,7 @@ class Translator {
       case '*':
       case '+':
       case '?': {
-        return this.quantified(char + this.quantifierSuffix(), char === '?');
+        return this.quantified(char + this.quantifierSuffix(), char === '?', true);
       }
       case '{': {
         return this.braceQuantifier();
@@ -340,6 +345,7 @@ class Translator {
       }
       case '|': {
         const group = this.current();
+        group.hasVariablePaths = true;
         return `${closeCaseScope(group)}|${reopenCaseScope(group)}`;
       }
       default: {
@@ -348,7 +354,11 @@ class Translator {
     }
   }
 
-  private quantified(suffix: string, optional: boolean): string {
+  private quantified(suffix: string, optional: boolean, variableCount: boolean): string {
+    const group = this.current();
+    if (variableCount) group.hasVariablePaths = true;
+    if (!optional && this.lastClosedGroup?.hasVariablePaths) group.hasUnknownWidth = true;
+    this.lastClosedGroup = undefined;
     let index = this.parts.length - 1;
     while (this.parts[index] === ')') index--;
     if (this.parts[index] !== LINEBREAK) return suffix;
@@ -493,7 +503,11 @@ class Translator {
     if (maximum !== undefined && maximum < minimum) this.fail('Illegal repetition range');
     this.index++;
     const bounds = hasRange ? `${minimum},${maximum ?? ''}` : String(minimum);
-    return this.quantified(`{${bounds}}${this.quantifierSuffix()}`, minimum === 0 && maximum === 1);
+    return this.quantified(
+      `{${bounds}}${this.quantifierSuffix()}`,
+      minimum === 0 && maximum === 1,
+      minimum !== maximum
+    );
   }
 
   private repetitionCount(): number | undefined {
@@ -515,7 +529,7 @@ class Translator {
     const group: Group = { ...current, wrapsAssertion: false, foldsAtEntry: foldsUnicodeCase(current) };
     if (this.pattern[this.index] !== '?') {
       this.capturingGroups++;
-      this.groups.push(group);
+      this.enterGroup(group);
       return '(';
     }
     const kind = this.pattern[++this.index];
@@ -546,6 +560,13 @@ class Translator {
     }
   }
 
+  private enterGroup(group: Group): void {
+    group.hasVariablePaths = false;
+    group.hasUnknownWidth = false;
+    group.isLookbehind = false;
+    this.groups.push(group);
+  }
+
   private openFlagGroup(group: Group): string {
     const foldedBefore = foldsUnicodeCase(group);
     this.readGroupFlags(group, true);
@@ -559,7 +580,7 @@ class Translator {
     const foldedAfter = foldsUnicodeCase(group);
     if (end === ':') {
       group.foldsAtEntry = foldedAfter;
-      this.groups.push(group);
+      this.enterGroup(group);
       return `(?${scopedCaseModifier(foldedBefore, foldedAfter)}:`;
     }
     const current = this.current();
@@ -594,7 +615,8 @@ class Translator {
       // Pattern selects BehindS if the source suffix after the prefix contains a raw surrogate.
       this.lookbehindCodePoints.set(this.translatedLength + wrapper.length, this.index <= this.lastSurrogate);
     }
-    this.groups.push(group);
+    this.enterGroup(group);
+    group.isLookbehind = assertion && prefix.startsWith('?<');
     return `${wrapper}(${prefix}`;
   }
 
@@ -609,6 +631,14 @@ class Translator {
     // Pattern reports an unmatched `)` one character before it, and with no index at the start.
     if (this.groups.length === 1) this.fail("Unmatched closing ')'", this.index - 2);
     const group = this.groups.pop() as Group;
+    if (group.isLookbehind && group.hasUnknownWidth)
+      this.fail('Look-behind group does not have an obvious maximum length', this.index - 2);
+    if (!group.wrapsAssertion) {
+      this.lastClosedGroup = group;
+      const parent = this.current();
+      parent.hasVariablePaths ||= group.hasVariablePaths;
+      parent.hasUnknownWidth ||= group.hasUnknownWidth;
+    }
     return closeCaseScope(group) + (group.wrapsAssertion ? '))' : ')');
   }
 
@@ -617,6 +647,7 @@ class Translator {
    * stays within the groups opened so far, and a reference to a group that does not exist never matches.
    */
   private backReference(): string {
+    this.current().hasUnknownWidth = true;
     let group = Number(this.pattern[this.index]);
     this.index++;
     for (let next = this.pattern[this.index]; next !== undefined && /\d/.test(next); next = this.pattern[this.index]) {
@@ -674,6 +705,7 @@ class Translator {
           this.fail(String.raw`\k is not followed by '<' for named capturing group`, this.index - 1);
         const name = this.readGroupName(this.readSignificantCharacter());
         if (!this.groupNames.has(name)) this.fail(`named capturing group <${name}> does not exist`, this.index - 1);
+        this.current().hasUnknownWidth = true;
         this.markBackreference();
         return `\\k<${name}>`;
       }
