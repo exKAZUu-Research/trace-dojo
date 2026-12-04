@@ -2017,9 +2017,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
     for (const candidates of this.localExtensionCandidateLevels(scope, receiver.type, name)) {
       if (candidates.length > 0) levels.push({ candidates, receiver });
     }
+    const hidden: CallLevel[] = [];
     for (const dispatch of [...this.receiversOf(scope), ...this.implicitSingletons(scope)]) {
       const candidates = this.memberExtensionCandidates(dispatch, name, receiver.type);
-      if (candidates.length > 0) levels.push({ candidates, receiver });
+      const { visible, inaccessible } = this.partitionCandidates(candidates, (candidate) =>
+        this.isVisible(scope, candidate.symbol, candidate.receiverType)
+      );
+      if (visible.length > 0) levels.push({ candidates: visible, receiver });
+      if (inaccessible.length > 0) hidden.push({ candidates: inaccessible, receiver, inaccessible: true });
     }
     const properties = this.topLevelProperties(name, true);
     for (const [index, functions] of this.topLevelFunctions(name, true).entries()) {
@@ -2033,7 +2038,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const topLevelValue = explicit && this.extensionValueCandidate(properties[index], receiver, row);
       if (topLevelValue) levels.push({ functionValues: [topLevelValue] });
     }
-    return levels;
+    return [...levels, ...hidden];
   }
 
   /** The member extensions an implicit receiver's class declares for a receiver of the type, as `with(b) { 3.f() }` calls. */
@@ -2051,7 +2056,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
           matchExtensionReceiver(symbol.typeParameters, declared, receiverType, this.boundsInSource)
         );
       })
-      .map((candidate): Candidate => ({ ...candidate, kind: 'extension', receiverType, dispatch }));
+      .map((candidate): Candidate => ({ ...candidate, kind: 'extension', receiverType: dispatchType, dispatch }));
   }
 
   private extensionValueCandidate(
