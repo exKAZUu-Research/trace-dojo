@@ -10,6 +10,7 @@ import { PendingException } from './numeric';
 import { PointerMemory } from './pointers';
 import { TaskScheduler } from './tasks';
 import {
+  allInterfacesOf,
   baseTypeOf,
   type FieldSymbol,
   type LocalSymbol,
@@ -487,19 +488,31 @@ export class Runtime {
     // `IConv<string>.Go` does not implement `IConv<int>.Go`.
     const isForFace = (candidate: MethodSymbol, owner: NamedType): boolean =>
       !face || sameType(substitute(candidate.explicitInterface as NamedType, substitutionOf(owner)), face);
-    for (let current: NamedType | undefined = type; current; current = baseTypeOf(current)) {
+    // The interface maps class by class from the most derived one that lists it (C# spec §19.6.5), so a class that
+    // re-implements it with a public member takes that member before a base class's explicit one.
+    const start = method.owner.kind === 'interface' ? (this.declaringClass(type, method.owner) ?? type) : type;
+    for (let current: NamedType | undefined = start; current; current = baseTypeOf(current)) {
       const owner = current;
       const accessors = current.symbol.properties.flatMap((property) => [property.getter, property.setter]);
-      const found = [...current.symbol.methods, ...accessors].find(
-        (candidate): candidate is MethodSymbol =>
-          candidate !== undefined && isFor(candidate, owner) && isForFace(candidate, owner)
+      const members = [...current.symbol.methods, ...accessors].filter(
+        (candidate): candidate is MethodSymbol => candidate !== undefined
       );
+      const found = members.find((candidate) => isFor(candidate, owner) && isForFace(candidate, owner));
       if (found) return found;
+      const implicit = members.some(
+        (candidate) =>
+          !candidate.explicitInterface &&
+          candidate.name === method.name &&
+          candidate.isStatic === method.isStatic &&
+          candidate.access === 'public' &&
+          this.implementsByName(candidate, method)
+      );
+      if (implicit) return undefined;
     }
     // An interface below the method's may override its body with an explicit one, as `void I.M() { }` in `J : I`; one
     // of an interface deriving from another's is the more specific.
     const bodies: MethodSymbol[] = [];
-    for (const face of allInterfacesOf(type)) {
+    for (const face of allInterfacesOf(type, () => [])) {
       const accessors = face.symbol.properties.flatMap((property) => [property.getter, property.setter]);
       const found = [...face.symbol.methods, ...accessors].find(
         (candidate): candidate is MethodSymbol =>
@@ -511,10 +524,15 @@ export class Runtime {
   }
 
   /** The static method of a type argument that implements an interface's static abstract or virtual method. */
-  staticImplementation(type: NamedType, method: MethodSymbol): MethodSymbol {
-    const explicit = this.findExplicitImplementation(type, method);
+  staticImplementation(type: NamedType, method: MethodSymbol, called?: NamedType): MethodSymbol {
+    // The call's constructed interface picks the instantiation, as `IConv<string>` for `T = string` where a type
+    // implements several.
+    const face =
+      called?.symbol === method.owner
+        ? called
+        : allInterfacesOf(type, () => []).find((candidate) => candidate.symbol === method.owner);
+    const explicit = this.findExplicitImplementation(type, method, face);
     if (explicit) return explicit;
-    const face = allInterfacesOf(type).find((candidate) => candidate.symbol === method.owner);
     for (let current: NamedType | undefined = type; current; current = baseTypeOf(current)) {
       const holder = current;
       const accessors = current.symbol.properties.flatMap((property) => [property.getter, property.setter]);
@@ -687,24 +705,11 @@ function nativeReferencesOf(value: CsObject | CsStruct): Iterable<unknown> {
 /** The struct fields made per operation charged, so a run makes at most this many times its operations of them. */
 const STRUCT_FIELDS_PER_OPERATION = 16;
 
-/** Every interface that a type implements, through its bases and the interfaces' own bases. */
-function allInterfacesOf(type: NamedType): NamedType[] {
-  const result: NamedType[] = [];
-  const add = (face: NamedType): void => {
-    if (result.some((existing) => existing.symbol === face.symbol)) return;
-    result.push(face);
-    for (const parent of face.symbol.interfaces) add(substitute(parent, substitutionOf(face)) as NamedType);
-  };
-  for (let current: NamedType | undefined = type; current; current = baseTypeOf(current))
-    for (const face of current.symbol.interfaces) add(substitute(face, substitutionOf(current)) as NamedType);
-  return result;
-}
-
 /** Whether one interface's default body overrides another's, as an interface deriving from the other's gives it. */
 function isMoreSpecificBody(derived: MethodSymbol, base: MethodSymbol): boolean {
   return (
     derived.owner !== base.owner &&
-    allInterfacesOf(derived.owner.declaredType).some((other) => other.symbol === base.owner)
+    allInterfacesOf(derived.owner.declaredType, () => []).some((other) => other.symbol === base.owner)
   );
 }
 
