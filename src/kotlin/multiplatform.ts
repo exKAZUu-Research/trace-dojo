@@ -466,9 +466,7 @@ function matchTypeParameters(
       (parameter.variance ?? 'inv') === found.variance &&
       parameter.isReified === found.isReified &&
       parameter.bounds.length === found.bounds.length &&
-      parameter.bounds.every((bound) =>
-        found.bounds.some((actualBound) => matchesType(bound, actualBound, scope, substitution, resolver))
-      )
+      parameter.bounds.every((bound, index) => matchesType(bound, found.bounds[index], scope, substitution, resolver))
     );
   });
 }
