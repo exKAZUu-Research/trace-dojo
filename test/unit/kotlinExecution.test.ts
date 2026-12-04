@@ -1305,16 +1305,21 @@ fun main() { val local by Delegate(); println(local) }`;
 });
 
 test('checks erased Kotlin delegate results when they become concrete values', () => {
-  const source = `val size: Int by mapOf("size" to 3L)
+  const source = `val size: Int by mapOf<String, Any>("size" to 3L)
 class Profile(entries: Map<String, Any>) { val name: String by entries }
 fun main() {
     println(size + 1)
-    val age: Int by mapOf("age" to "text")
+    val age: Int by mapOf<String, Any>("age" to "text")
     try { println(age + 1) } catch (error: ClassCastException) { println("local cast") }
     try { println(Profile(mapOf("name" to 1)).name.length) }
     catch (error: ClassCastException) { println("member cast") }
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\nlocal cast\nmember cast\n' });
+});
+
+test('rejects Kotlin properties incompatible with the delegated map value type', () => {
+  const source = `fun main() { val data = mapOf("age" to "twenty"); val age: Int by data; println(age) }`;
+  expect(executeProgram('kotlin', source).kind).toBe('compileError');
 });
 
 test('checks an erased Kotlin function result stored as a concrete type', () => {

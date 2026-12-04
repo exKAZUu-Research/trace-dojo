@@ -453,7 +453,7 @@ function supertypesInOrder(type: KType): KType[] {
 
 /**
  * Fixes an inference variable to the type its bounds give it: the common supertype of its lower bounds, or else its
- * first upper bound. Returns `undefined` when nothing constrains it.
+ * most specific upper bound when one exists. Returns `undefined` when nothing constrains it.
  */
 export function fixVariable(variable: InferenceVariable): KType | undefined {
   if (variable.fixed) return variable.fixed;
@@ -465,7 +465,11 @@ export function fixVariable(variable: InferenceVariable): KType | undefined {
   const upper = variable.upper.map(resolved).filter((type) => type.kind !== 'variable');
   let fixed: KType | undefined;
   if (lower.length > 0) fixed = commonSupertype(lower);
-  else if (upper.length > 0) fixed = upper[0];
+  else if (upper.length > 0) {
+    fixed = upper[0];
+    if (upper.length > 1 && !upper.some(hasOpenVariables))
+      fixed = upper.find((candidate) => upper.every((bound) => isSubtype(candidate, bound))) ?? fixed;
+  }
   if (fixed) variable.fixed = fixed;
   return fixed;
 }
