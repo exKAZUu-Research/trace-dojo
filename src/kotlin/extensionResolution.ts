@@ -68,7 +68,8 @@ export function matchExtensionReceiver(
     if (!candidate) continue;
     for (const bound of declaredBounds) {
       const target = substitute(bound, substitution);
-      if (hasOpenVariables(target)) isSubtype(candidate, target);
+      if (hasOpenVariables(target) && (next.lower.length > 0 || target.kind !== 'variable'))
+        isSubtype(candidate, target);
     }
   }
   const constrained = variables.filter((variable) => variable.lower.length > 0 || variable.upper.length > 0);
