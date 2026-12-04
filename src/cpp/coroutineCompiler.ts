@@ -9,7 +9,15 @@ import { BREAK, type CompiledFunction, type Eval, type Exec, type Frame, RETURN 
 import { Scope } from './scopes';
 import { endScope, runHandler, StatementCompiler, type StatementMode } from './statementCompiler';
 import { fieldOf, findReturnStatement, hasToken, OTHER_BODIES, type Syntax, unparenthesized } from './syntax';
-import { type ClassInfo, type FunctionInfo, nonReference, referenceTo, type Type, unqualified } from './types';
+import {
+  type ClassInfo,
+  type FunctionInfo,
+  isCopyConstructor,
+  nonReference,
+  referenceTo,
+  type Type,
+  unqualified,
+} from './types';
 import { Box, endLifetime, Ptr, type Store, UNINIT, type Value } from './values';
 
 /** The row of the statements the interpreter writes for a coroutine, which record no steps. */
@@ -174,6 +182,17 @@ export abstract class CoroutineCompiler extends StatementCompiler {
 
   private promiseSetup(fn: FunctionInfo, row: number): { setup: (frame: Frame) => void; promiseLocation: Eval<Ptr> } {
     const traits = this.coroutineTraitsArguments(fn);
+    const pointer = this.hiddenExpression(
+      `static_cast<std::coroutine_traits<${traits}>::promise_type*>(nullptr)`,
+      row
+    ).type;
+    const declared = pointer.kind === 'pointer' ? pointer.to : pointer;
+    // A promise constructor that takes parameters is called with the coroutine's own (C++20 [dcl.fct.def.coroutine]p5).
+    if (
+      declared.kind === 'class' &&
+      declared.cls.constructors.some((ctor) => ctor.params.length > 0 && !isCopyConstructor(ctor, declared.cls))
+    )
+      return this.unsupported(row, '引数を受け取る promise_type のコンストラクタ');
     const statements = [
       `std::coroutine_traits<${traits}>::promise_type ${HIDDEN_PREFIX}promise;`,
       `auto ${HIDDEN_PREFIX}handle = std::coroutine_handle<decltype(${HIDDEN_PREFIX}promise)>::from_promise(${HIDDEN_PREFIX}promise);`,
