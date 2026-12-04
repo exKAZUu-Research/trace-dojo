@@ -863,8 +863,10 @@ export abstract class CompilerCore {
     const { symbol } = binding;
     const contract = binding.contract ?? this.commonContractOf(symbol);
     if (!(symbol instanceof TypeAliasSymbol)) return { cls: symbol, contract };
-    const expansion = resolved(this.typeAliasExpansion(symbol, symbol.row));
-    return expansion.kind === 'class' ? { cls: expansion.cls, contract } : undefined;
+    const expansion = this.typeInSource(resolved(this.typeAliasExpansion(symbol, symbol.row)));
+    return expansion.kind === 'class'
+      ? { cls: expansion.cls, contract: contract ?? expansion.commonContract }
+      : undefined;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- The order of local, explicit, package, and wildcard lookup controls precedence.
@@ -1017,9 +1019,11 @@ export abstract class CompilerCore {
       const alias = allowsAliases ? scope?.typeAliases.get(name) : undefined;
       if (!alias || !this.canNameTypeAlias(undefined, alias)) continue;
       const contract = this.commonContractOf(alias);
-      if (!contract && !visited) continue;
-      const target = this.aliasImportClass(alias, visited ?? new Set());
-      if (target) return this.classBindingUnder({ cls: target, contract }, path.slice(split + 1));
+      const target = this.aliasImportBinding(alias, visited ?? new Set());
+      if (!target) continue;
+      const view = contract ?? (this.file.sourceSet === 'common' ? target.contract : undefined);
+      if (!view && !visited) continue;
+      return this.classBindingUnder({ cls: target.cls, contract: view }, path.slice(split + 1));
     }
     return undefined;
   }
@@ -1046,7 +1050,7 @@ export abstract class CompilerCore {
       this.aliasImportTargets.set(alias, { file, scope, path: ref.parts.map(({ name }) => name) });
   }
 
-  private aliasImportClass(alias: TypeAliasSymbol, visited: Set<TypeAliasSymbol>): ClassSymbol | undefined {
+  private aliasImportBinding(alias: TypeAliasSymbol, visited: Set<TypeAliasSymbol>): ClassBinding | undefined {
     if (visited.has(alias)) return undefined;
     const target = this.aliasImportTargets.get(alias);
     if (!target) return undefined;
@@ -1055,10 +1059,14 @@ export abstract class CompilerCore {
     visited.add(alias);
     try {
       const [first, ...nested] = target.path;
-      const local = this.findClassifier(target.scope, first)?.symbol;
-      if (!local) return this.findQualifiedClassifier(target.path, true, visited)?.cls;
-      const cls = local instanceof TypeAliasSymbol ? this.aliasImportClass(local, visited) : local;
-      return cls && this.classBindingUnder({ cls }, nested)?.cls;
+      const local = this.findClassifier(target.scope, first);
+      if (!local) return this.findQualifiedClassifier(target.path, true, visited);
+      const root =
+        local.symbol instanceof TypeAliasSymbol
+          ? this.aliasImportBinding(local.symbol, visited)
+          : { cls: local.symbol, contract: undefined };
+      const contract = local.contract ?? this.commonContractOf(local.symbol) ?? root?.contract;
+      return root && this.classBindingUnder({ cls: root.cls, contract }, nested);
     } finally {
       this.file = saved;
       visited.delete(alias);
