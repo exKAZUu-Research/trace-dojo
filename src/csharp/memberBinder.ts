@@ -2030,8 +2030,15 @@ export abstract class MemberBinder extends CallBinder {
     const inaccessible = all.filter((candidate) => !isAccessible(candidate));
     if (this.reportInaccessibleConstructor(type, candidates, inaccessible, args, node, description))
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    if (typeNode && candidates.length > 1 && args.some((arg) => isDynamicType(arg.expression.type)))
-      return this.lateCreation(type, typeNode, args, argNodes ?? [], initializer, node, context);
+    if (typeNode && candidates.length > 1 && args.some((arg) => isDynamicType(arg.expression.type))) {
+      // The runtime binder could not see an object initializer's expressions, nor tell a type parameter's argument.
+      if (initializer || mentionsTypeParameter(type))
+        this.unsupported(
+          node,
+          'dynamic の引数でコンストラクターを選ぶ new（初期化子付き、または型パラメーターを含む型）'
+        );
+      return this.lateCreation(type, typeNode, args, argNodes ?? [], node, context);
+    }
     const resolved = this.resolveCall(candidates, args, undefined, node.row, description);
     // A creation whose arguments fit no constructor still has its type, which later errors then use, as in Roslyn.
     if (!resolved)
@@ -2060,25 +2067,15 @@ export abstract class MemberBinder extends CallBinder {
     };
   }
 
-  /**
-   * A creation whose constructor a `dynamic` argument's runtime type chooses, as .NET's runtime binder does. An object
-   * initializer, whose expressions the runtime binder could not see, and a type parameter, whose type argument it
-   * could not tell, make it unavailable.
-   */
+  /** A creation whose constructor a `dynamic` argument's runtime type chooses, as .NET's runtime binder does. */
   private lateCreation(
     type: NamedType,
     typeNode: TypeNode,
     args: ArgumentInfo[],
     argNodes: Argument[],
-    initializer: Initializer | undefined,
     node: Position,
     context: BindContext
   ): BoundExpression {
-    if (initializer || mentionsTypeParameter(type))
-      this.unsupported(
-        node,
-        'dynamic の引数でコンストラクターを選ぶ new（初期化子付き、または型パラメーターを含む型）'
-      );
     const syntax: Expression = {
       kind: 'new',
       type: typeNode,
