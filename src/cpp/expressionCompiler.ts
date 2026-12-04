@@ -3096,7 +3096,13 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     // An unqualified name means std's only through `using namespace std;` with nothing else of that name.
     if (!qualified) {
       const entity = this.findName(plain.text);
-      if (entity?.kind !== 'functions' || entity.functions.some((fn) => !fn.native)) return undefined;
+      const std = this.findStdName(plain.text);
+      // std::forward is an unsupported name of the library, which this cast implements.
+      const isStd =
+        entity?.kind === 'functions'
+          ? std?.kind === 'functions' && entity.functions.every((fn) => std.functions.includes(fn))
+          : entity?.kind === 'unsupported' && std?.kind === 'unsupported';
+      if (!isStd) return undefined;
     }
     const arg = this.compileExpression(argNodes[0]);
     if (arg.functions) return undefined;
