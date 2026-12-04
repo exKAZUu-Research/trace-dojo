@@ -12,6 +12,7 @@ import {
   nonNull,
   NOTHING,
   nullable,
+  type ParameterType,
   physicalType,
   resolved,
   substitute,
@@ -143,8 +144,12 @@ function capturedArgument(
 export function projectedWriteType(type: KType): KType {
   const actual = resolved(type);
   if (actual.kind !== 'param' || !actual.param.projectionLowerBound) return actual;
-  const lower = projectedWriteType(actual.param.projectionLowerBound);
-  return actual.nullable ? nullable(lower) : lower;
+  return projectedWriteType(qualifiedLowerBound(actual, actual.param.projectionLowerBound));
+}
+
+function qualifiedLowerBound(capture: ParameterType, lower: KType): KType {
+  if (capture.definitelyNonNull) return nonNull(lower);
+  return capture.nullable ? nullable(lower) : lower;
 }
 
 const projectedReadParameters = new WeakMap<TypeParameterSymbol, TypeParameterSymbol>();
@@ -213,8 +218,7 @@ export function isSubtype(subType: KType, superType: KType): boolean {
   const sup = resolved(superType);
   if (sub.kind === 'variable' || sup.kind === 'variable') return constrainSubtype(sub, sup);
   if (sup.kind === 'param' && sup.param.projectionLowerBound && (sub.kind !== 'param' || sub.param !== sup.param)) {
-    const lower = sup.param.projectionLowerBound;
-    return isSubtype(sub, sup.nullable ? nullable(lower) : lower);
+    return isSubtype(sub, qualifiedLowerBound(sup, sup.param.projectionLowerBound));
   }
   if (isNullable(sub) && !isNullable(sup)) return false;
   if (sub.kind === 'nothing') return true;
