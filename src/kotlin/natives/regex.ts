@@ -130,6 +130,10 @@ defineNative('kotlin.text.Regex.<init>(String, Array<RegexOption>)', (frame, rec
 defineNativeProperty('kotlin.text.Regex.pattern', (_frame, receiver) => regexOf(receiver).pattern);
 defineNative('kotlin.text.Regex.optionNames()', (_frame, receiver) => regexOf(receiver).optionNames);
 
+defineNative('kotlin.text.Regex.inputRevision(CharSequence)', (_frame, _receiver, [input]) =>
+  typeof input === 'string' ? 0 : ((input as KObject).builder?.revision ?? -1)
+);
+
 defineNative('kotlin.text.Regex.matchData(String, Int, Boolean)', (frame, receiver, [input, startIndex, isWhole]) => {
   const regex = regexOf(receiver);
   const compiled = isWhole ? regex.whole : regex.search;

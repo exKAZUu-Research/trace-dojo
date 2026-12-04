@@ -98,6 +98,7 @@ external class Regex {
             return RegexOption.entries.filter { it.name in names }.toSet()
         }
     internal external fun optionNames(): String
+    private external fun inputRevision(input: CharSequence): Int
     internal external fun matchData(input: String, startIndex: Int, isWhole: Boolean): IntArray?
     internal external fun groupIndex(name: String): Int
     // A CharSequence reaches the native code as its String, as find's does.
@@ -174,11 +175,17 @@ external class Regex {
         require(limit >= 0) { "Limit must be non-negative, but was \$limit" }
         return sequence {
             val regionEnd = input.length
+            var revision = -1
+            var text = ""
             var lastStart = 0
             var position = 0
             var count = 0
             while (limit != 1 && position <= regionEnd && (limit == 0 || count < limit - 1)) {
-                val text = if (input.length > regionEnd) input.substring(0, regionEnd) else input.toString()
+                val current = inputRevision(input)
+                if (current < 0 || current != revision) {
+                    text = if (input.length > regionEnd) input.substring(0, regionEnd) else input.toString()
+                    revision = current
+                }
                 val match = if (position <= text.length) matchData(text, position, false) else null
                 if (match == null) {
                     if (text.length < regionEnd) throw StringIndexOutOfBoundsException(

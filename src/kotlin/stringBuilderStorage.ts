@@ -8,6 +8,7 @@ export class StringBuilderStorage {
   private wide = false;
   private maybeLatin1 = false;
   length = 0;
+  revision = 0;
 
   constructor(capacity: number) {
     this.bytes = new Uint8Array(capacity);
@@ -49,6 +50,7 @@ export class StringBuilderStorage {
   }
 
   appendBuilder(source: StringBuilderStorage, fail: (required: number, available: number) => never): void {
+    this.revision++;
     const end = this.length + source.length;
     if (!this.wide && source.wide) {
       const capacity = this.bytes.length;
@@ -75,6 +77,7 @@ export class StringBuilderStorage {
   }
 
   append(length: number, read: (index: number) => number): void {
+    this.revision++;
     const { length: count, wide } = this.position();
     const end = count + length;
     const bytes = this.reserve(end, wide);
@@ -82,6 +85,7 @@ export class StringBuilderStorage {
   }
 
   insert(position: number, length: number, read: (index: number) => number, previous: BuilderPosition): void {
+    this.revision++;
     const { length: count, wide } = previous;
     const end = count + length;
     const bytes = this.reserve(end, wide);
@@ -90,6 +94,7 @@ export class StringBuilderStorage {
   }
 
   replace(from: number, to: number, inserted: string): void {
+    this.revision++;
     const { length: count, wide } = this.position();
     const end = count - (to - from) + inserted.length;
     const bytes = this.reserve(end, wide);
@@ -99,6 +104,7 @@ export class StringBuilderStorage {
   }
 
   resize(length: number): void {
+    this.revision++;
     this.bytes = this.reserve(length, this.wide);
     if (length > this.length) {
       const width = this.wide ? 2 : 1;
@@ -119,6 +125,7 @@ export class StringBuilderStorage {
   }
 
   private commit(original: Uint8Array, edited: Uint8Array, length: number): void {
+    this.revision++;
     // A source callback can change the coder. Committing the earlier byte array does not reset that field.
     if (original !== edited) this.wide = true;
     this.bytes = edited;
