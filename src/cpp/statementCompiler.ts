@@ -2043,7 +2043,16 @@ export abstract class StatementCompiler extends ExpressionCompiler {
    * A function-try-block, whose handlers catch what the member initializers and the body throw; a constructor's or a
    * destructor's handler rethrows the exception when it completes (C++20 [except.handle]p15).
    */
-  protected functionTryBlock(node: Syntax, initialization: Exec | undefined, fn: FunctionInfo): Exec {
+  /**
+   * @param undoConstruction Destroys a constructor's members and bases when its body throws, which happens before the
+   * handler runs (C++20 [except.ctor]p3).
+   */
+  protected functionTryBlock(
+    node: Syntax,
+    initialization: Exec | undefined,
+    fn: FunctionInfo,
+    undoConstruction?: (frame: Frame) => void
+  ): Exec {
     if (!fn.isConstructor && !fn.isDestructor) return this.tryStatement(node, initialization);
     const all = node.all.map((child) => {
       if (child.type !== 'catch_clause') return child;
@@ -2052,17 +2061,27 @@ export abstract class StatementCompiler extends ExpressionCompiler {
         this.error(returnStatement.row, 'コンストラクタの関数 try ブロックの catch には return を書けません。');
       return withRethrow(child);
     });
-    return this.tryStatement({ ...node, all, children: all.filter((child) => child.isNamed) }, initialization);
+    return this.tryStatement(
+      { ...node, all, children: all.filter((child) => child.isNamed) },
+      initialization,
+      undoConstruction
+    );
   }
 
-  private tryStatement(node: Syntax, prelude?: Exec): Exec {
+  private tryStatement(node: Syntax, prelude?: Exec, undoConstruction?: (frame: Frame) => void): Exec {
     const { body: statements, matches, handle } = this.tryParts(node, this.execMode);
-    const body: Exec = prelude
-      ? (frame) => {
-          prelude(frame);
-          return statements(frame);
-        }
-      : statements;
+    const body: Exec =
+      prelude || undoConstruction
+        ? (frame) => {
+            prelude?.(frame);
+            try {
+              return statements(frame);
+            } catch (error) {
+              if (undoConstruction && error instanceof CppException) undoConstruction(frame);
+              throw error;
+            }
+          }
+        : statements;
     return (frame) => {
       const { tryBlocks } = frame.runtime;
       tryBlocks.push(matches);

@@ -3759,8 +3759,9 @@ export class Compiler extends CoroutineCompiler {
         this.error(node.row, 'メンバの初期化子の並び（: x(...)）は、コンストラクタにしか書けません。');
       }
       const memberInit = isTryBlock ? undefined : initialization;
+      const undo = fn.isConstructor && cls ? this.constructorBodyFailure(cls, initializerList) : undefined;
       const statements = isTryBlock
-        ? this.functionTryBlock(body, initialization, fn)
+        ? this.functionTryBlock(body, initialization, fn, undo)
         : this.compileStatements(body.children);
       this.endBody('内側のブロックやループ、if・switch の中のラベルへ、その外から goto で移ること');
       // A function whose `auto` return type no `return` statement decided returns nothing.
@@ -3768,8 +3769,8 @@ export class Compiler extends CoroutineCompiler {
         context.returnType = VOID;
         fn.ret = VOID;
       }
-      const undo = fn.isConstructor && cls ? this.constructorBodyFailure(cls, initializerList) : undefined;
-      fn.compiled = this.functionBody(fn, context, memberInit, statements, undo);
+      // A function-try-block undoes the construction itself, before its handler runs.
+      fn.compiled = this.functionBody(fn, context, memberInit, statements, isTryBlock ? undefined : undo);
     } finally {
       this.context = saved;
     }
