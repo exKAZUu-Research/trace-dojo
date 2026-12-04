@@ -1023,7 +1023,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const { functionInvocation } = compiled;
     const traceRow = this.recordsSteps && !this.file.isLibrary ? expression.row : undefined;
     const gen: Gen =
-      functionInvocation && before.length > 0
+      expression.kind === 'call' && functionInvocation && before.length > 0
         ? this.compileHeldInvocation(functionInvocation, prepareReceiver, prepareArgs, traceRow)
         : function* (frame) {
             yield* prepareReceiver(frame);
