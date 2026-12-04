@@ -481,8 +481,12 @@ function mostSpecific(types: KType[]): KType | undefined {
 // code-gauge-allow functionCognitiveComplexity -- Projection rules depend on variance at the same generic parameter.
 function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undefined {
   const supers = types.map((type) => {
-    const cls = type.kind === 'function' ? functionSupertype(type) : type;
-    return cls.kind === 'class' ? asSuper(cls, candidate.cls) : undefined;
+    if (type.kind === 'function') {
+      const signature = functionInterfaceOf(type);
+      if (signature?.cls === candidate.cls) return signature;
+      return asSuper(functionSupertype(type), candidate.cls);
+    }
+    return type.kind === 'class' ? asSuper(type, candidate.cls) : undefined;
   });
   if (supers.some((type) => !type)) return undefined;
   const outerTypes = supers.flatMap((type) => (type?.outer ? [type.outer] : []));
@@ -514,7 +518,8 @@ function supertypesInOrder(type: KType): KType[] {
   if (type.kind === 'param') return classBoundsOf(type).flatMap((bound) => [bound, ...supertypesInOrder(bound)]);
   if (type.kind === 'function') {
     const cls = functionSupertype(type);
-    return [cls, ...supertypesInOrder(cls)];
+    const signature = functionInterfaceOf(type);
+    return [...(signature ? [signature] : []), cls, ...supertypesInOrder(cls)];
   }
   if (type.kind !== 'class') return [];
   const result: KType[] = [];
