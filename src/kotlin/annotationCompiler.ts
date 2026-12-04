@@ -180,7 +180,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
 
   private checkSuppression(scope: Scope, value: Expression): void {
     if (value.kind === 'parenthesized') return this.checkSuppression(scope, value.expression);
-    const elements = this.constantArrayArguments(scope, value);
+    const elements = this.constantArrayArguments(scope, value, classType(this.core.array, [this.stringType]));
     if (elements) {
       for (const element of elements) this.checkSuppression(scope, element.value);
       return;
@@ -386,7 +386,9 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       return this.checkAnnotationValue(scope, value.expression, type, row, allowsLibraryMarker);
     const expected = resolved(type);
     const arrayArguments =
-      value.kind === 'collectionLiteral' || allowsLibraryMarker ? this.constantArrayArguments(scope, value) : undefined;
+      value.kind === 'collectionLiteral' || allowsLibraryMarker
+        ? this.constantArrayArguments(scope, value, expected)
+        : undefined;
     if (
       arrayArguments &&
       this.checkExpectedAnnotationArray(scope, value, expected, arrayArguments, allowsLibraryMarker)
@@ -446,7 +448,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return true;
   }
 
-  private constantArrayArguments(scope: Scope, value: Expression): Argument[] | undefined {
+  private constantArrayArguments(scope: Scope, value: Expression, expected?: KType): Argument[] | undefined {
     if (value.kind === 'collectionLiteral')
       return value.elements.map((element) => ({ value: element, row: element.row, name: undefined, isSpread: false }));
     if (value.kind !== 'call' || value.trailingLambda || value.typeArgs.length > 1) return undefined;
@@ -469,6 +471,21 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       )
     )
       return undefined;
+    if (path.length === 1) {
+      const receivers = [
+        ...this.receiversOf(scope).map((receiver) => receiver.type),
+        ...this.implicitSingletons(scope).map((cls) => cls.type),
+      ];
+      if (
+        receivers.some(
+          (type) =>
+            this.membersOf(type, name, 'function').length > 0 || this.membersOf(type, name, 'property').length > 0
+        )
+      ) {
+        const called = this.compileAnnotationExpression(scope, value, expected).calledFunction;
+        if (!called || !functions.includes(called)) return undefined;
+      }
+    }
     if (!mapArguments(functions[0].params, value.args, false))
       this.error(value.row, `${name} の引数の渡し方が正しくありません。`);
     return value.args;
