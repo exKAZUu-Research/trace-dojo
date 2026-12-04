@@ -39,7 +39,7 @@ import {
 } from './runtime';
 import { assignedForm, forAsWhile, hiddenName, propertyStatement, safeCallAsIf, whenAsIf } from './suspendRewrites';
 import type { ClassSymbol, FunctionSymbol, VariableSymbol } from './symbols';
-import { acceptsInferredUnit, commonSupertype, lambdaResultHint } from './typeRelations';
+import { acceptsInferredUnit, commonSupertype, isSubtype, lambdaResultHint } from './typeRelations';
 import { type FunctionType, hasOpenVariables, isNonNullClass, isNothing, type KType, NOTHING, resolved } from './types';
 import { KObject, UNIT, type Value } from './values';
 
@@ -364,7 +364,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
     if (!receiver) return undefined;
     const type = resolved(receiver.type);
     const scopeClass = this.findQualifiedClass(['kotlin', 'sequences', 'SequenceScope']);
-    return type.kind === 'class' && scopeClass && type.cls.isSubclassOf(scopeClass)
+    return scopeClass &&
+      (type.kind === 'class' || type.kind === 'param') &&
+      isSubtype(type, { ...scopeClass.type, args: [{ variance: 'star' }], nullable: true })
       ? { cls: scopeClass, receiver }
       : undefined;
   }
