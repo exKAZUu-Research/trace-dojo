@@ -56,15 +56,21 @@ export function accessAsMemberOf(access: Access, owner: ClassInfo, cls: ClassInf
   if (cls === owner) return access;
   const declared = name === undefined ? undefined : cls.usingAccess.get(name);
   if (declared) return declared;
-  const inBase = cls.base && accessAsMemberOf(access, owner, cls.base, name);
-  if (inBase && inBase !== 'private') return cls.baseAccess === 'public' ? inBase : cls.baseAccess;
   // A virtual base reaches `secondaryBases` only once the class's members are declared.
-  for (const secondary of [...cls.secondaryBases, ...cls.directVirtualBases]) {
-    const inherited = accessAsMemberOf(access, owner, secondary.cls, name);
-    if (inherited && inherited !== 'private') return secondary.access === 'public' ? inherited : secondary.access;
+  const paths: { cls: ClassInfo; access: Access }[] = [
+    ...(cls.base ? [{ cls: cls.base, access: cls.baseAccess }] : []),
+    ...cls.secondaryBases,
+    ...cls.directVirtualBases,
+    ...(cls.library?.additionalPublicBases ?? []).map((base) => ({ cls: base, access: 'public' as const })),
+  ];
+  // Of several paths to the member, the most accessible one gives its access (C++20 [class.paths]).
+  let found: Access | undefined;
+  for (const path of paths) {
+    const inherited = accessAsMemberOf(access, owner, path.cls, name);
+    if (!inherited || inherited === 'private') continue;
+    const through = path.access === 'public' ? inherited : path.access;
+    if (through === 'public') return through;
+    found ??= through;
   }
-  for (const base of cls.library?.additionalPublicBases ?? []) {
-    const inherited = accessAsMemberOf(access, owner, base, name);
-    if (inherited && inherited !== 'private') return inherited;
-  }
+  return found;
 }
