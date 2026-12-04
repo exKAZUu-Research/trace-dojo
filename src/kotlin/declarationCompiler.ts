@@ -4,7 +4,6 @@ import {
   accessorAnnotationSite,
   type AnnotationSite,
   annotationSite,
-  classAnnotationSite,
   parameterAnnotationSite,
 } from './annotationSites';
 import { visibilityOfKeywords, writtenVisibility } from './ast';
@@ -431,7 +430,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const parent = enclosing(scope);
         const contract = parent ? parent.nested.get(declaration.name) : this.commonContractOf(classifier);
         if (!contract) return;
-        if (contract.annotationOrigin) contract.annotationOrigin.scope = scope;
+        if (contract.annotationOrigin) {
+          contract.annotationOrigin.scope = scope;
+          this.checkMatchedOptInMarker(contract.annotationOrigin);
+          this.checkMatchedOptInMarker(type.cls.annotationOrigin);
+        }
         this.validateExpectedClassAnnotations(scope, declaration, contract);
         contract.annotations = this.declarationAnnotationEffects(scope, declaration.modifiers);
         contract.supertypes = this.implicitExpectedSupertypes(declaration, { ...type, commonContract: contract });
@@ -543,6 +546,31 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     );
   }
 
+  private checkMatchedOptInMarker(origin: ClassSymbol['annotationOrigin']): void {
+    if (!origin?.annotations.length) return;
+    this.pendingAnnotationChecks.push(() =>
+      this.withAnnotationOrigin(origin, (scope, annotations) => {
+        const marker = this.builtinAnnotation(scope, annotations, 'kotlin.RequiresOptIn');
+        if (marker)
+          this.error(marker.row, 'オプトインを要求するアノテーションには expect や actual を付けられません。');
+      })
+    );
+  }
+
+  protected withAnnotationOrigin<T>(
+    origin: ClassSymbol['annotationOrigin'],
+    read: (scope: Scope, annotations: Annotation[]) => T
+  ): T | undefined {
+    if (!origin) return undefined;
+    const caller = this.file;
+    this.file = origin.file;
+    try {
+      return read(origin.scope, origin.annotations);
+    } finally {
+      this.file = caller;
+    }
+  }
+
   private expectedAliasParameters(type: ClassType): Substitution {
     const parameters = new Map<TypeParameterSymbol, KType>();
     for (const [index, argument] of type.args.entries()) {
@@ -555,7 +583,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private validateExpectedClassAnnotations(scope: Scope, declaration: ClassDecl, contract: CommonClassContract): void {
     const { modifiers } = declaration;
     this.publishedApi(scope, modifiers, visibilityOfKeywords(modifiers.keywords));
-    this.validateAnnotations(scope, modifiers, classAnnotationSite(declaration, true));
+    this.validateAnnotations(
+      scope,
+      modifiers,
+      annotationSite(modifiers.keywords.has('annotation') ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS'])
+    );
     this.validateExpectedTypeParameters(scope, declaration.typeParameters);
     for (const entry of declaration.enumEntries)
       contract.enumEntries.set(entry.name, this.enumEntryAnnotationEffects(scope, entry.modifiers));
@@ -1047,7 +1079,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
    */
   private validateClassAnnotations(entry: ClassEntry): void {
     const { symbol } = entry;
-    const site = classAnnotationSite(entry.decl);
+    const site = annotationSite(symbol.isAnnotation ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS']);
     this.withOptIns(this.classOptIns(symbol), () => this.validateAnnotations(entry.scope, entry.decl.modifiers, site));
   }
 

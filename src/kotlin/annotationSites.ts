@@ -1,4 +1,4 @@
-import type { ClassDecl, ClassParameterDecl, PropertyDecl } from './ast';
+import type { ClassParameterDecl, PropertyDecl } from './ast';
 
 /** Where an annotation is written, as the targets of `@Target` and the use-site targets such as `@get:` name it. */
 export interface AnnotationSite {
@@ -9,14 +9,6 @@ export interface AnnotationSite {
   unavailableUseSites?: ReadonlySet<string>;
   defaultUseSite?: string;
   mutableProperty?: boolean;
-  isExpectOrActualClass?: boolean;
-}
-
-export function classAnnotationSite(decl: ClassDecl, isExpected = false): AnnotationSite {
-  const { keywords } = decl.modifiers;
-  const site = annotationSite(keywords.has('annotation') ? ['ANNOTATION_CLASS', 'CLASS'] : ['CLASS']);
-  site.isExpectOrActualClass = isExpected || keywords.has('actual');
-  return site;
 }
 
 export function accessorAnnotationSite(kind: 'get' | 'set'): AnnotationSite {

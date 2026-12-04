@@ -86,7 +86,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         for (const { value } of annotation.args ?? []) this.checkSuppression(argumentScope, value);
       this.checkRepeatedAnnotation(cls, annotation, elements, seen, origin);
     }
-    if (site.targets.includes('ANNOTATION_CLASS')) this.checkAnnotationDeclaration(scope, annotations, site);
+    if (site.targets.includes('ANNOTATION_CLASS')) this.checkAnnotationDeclaration(scope, annotations);
   }
 
   private annotationArgumentScope(scope: Scope, site: AnnotationSite): Scope {
@@ -122,10 +122,8 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     return cls;
   }
 
-  private checkAnnotationDeclaration(scope: Scope, annotations: Annotation[], site: AnnotationSite): void {
+  private checkAnnotationDeclaration(scope: Scope, annotations: Annotation[]): void {
     const marker = this.builtinAnnotation(scope, annotations, 'kotlin.RequiresOptIn');
-    if (marker && site.isExpectOrActualClass)
-      this.error(marker.row, 'オプトインを要求するアノテーションには expect や actual を付けられません。');
     const target = this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Target');
     const targets = target ? this.annotationTargetNames(scope, target) : [];
     const targetsExpression = targets.includes('EXPRESSION');
@@ -274,20 +272,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         (scope, annotations) => this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Repeatable') !== undefined
       ) ?? false
     );
-  }
-
-  private withAnnotationOrigin<T>(
-    origin: ClassSymbol['annotationOrigin'],
-    read: (scope: Scope, annotations: Annotation[]) => T
-  ): T | undefined {
-    if (!origin) return undefined;
-    const caller = this.file;
-    this.file = origin.file;
-    try {
-      return read(origin.scope, origin.annotations);
-    } finally {
-      this.file = caller;
-    }
   }
 
   private checkAnnotationArguments(scope: Scope, cls: ClassSymbol, args: Argument[], row: number): void {
