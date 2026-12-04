@@ -944,7 +944,7 @@ function findHashedEntry(frame: Frame, store: KStore, key: Value, hash: number):
 }
 
 /** `HashMap.hash` keeps the hashes as Java's `hashCode` returns them; the store spreads them into buckets. */
-export function putEntry(frame: Frame, store: KStore, key: Value, value: Value): Value {
+export function putEntry(frame: Frame, store: KStore, key: Value, value: Value, atBucketHead = false): Value {
   if (store instanceof BuilderStore) {
     const { entry } = store.addKey(frame, key);
     const old = entry.value;
@@ -966,6 +966,7 @@ export function putEntry(frame: Frame, store: KStore, key: Value, value: Value):
   frame.runtime.allocate(frame, 2);
   const entry: HashEntry = { key, value, hash };
   if (position) store.insertAt(position.index, entry);
+  else if (atBucketHead) store.addAtBucketHead(entry);
   else store.add(entry);
   return undefined;
 }
@@ -1022,6 +1023,14 @@ function defineMapConstructors(): void {
 }
 
 function defineMaps(): void {
+  defineNative('kotlin.collections.HashMap.getForRemapping(K)', (frame, map, [key]) => {
+    const store = storeOf(map);
+    store.growBeforeCompute();
+    return findEntry(frame, store, key)?.value;
+  });
+  defineNative('kotlin.collections.HashMap.putRemapped(K, V)', (frame, map, [key, value]) =>
+    putMapEntry(frame, map as KObject, key, value, true)
+  );
   defineNative('kotlin.collections.hashMapModCount(Map<*, *>)', (_frame, _receiver, [map]) => {
     if (!(map instanceof KObject) || !map.store || map.store instanceof BuilderStore || map.modCount === undefined)
       return;
@@ -1070,10 +1079,10 @@ function defineMaps(): void {
   }
 }
 
-function putMapEntry(frame: Frame, map: KObject, key: Value, value: Value): Value {
+function putMapEntry(frame: Frame, map: KObject, key: Value, value: Value, atBucketHead = false): Value {
   const store = storeOf(map);
   const sizeBefore = store.entries.length;
-  const previous = putEntry(frame, store, key, value);
+  const previous = putEntry(frame, store, key, value, atBucketHead);
   if (!(store instanceof BuilderStore) && store.entries.length !== sizeBefore) touch(map);
   return previous;
 }

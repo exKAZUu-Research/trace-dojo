@@ -116,6 +116,8 @@ abstract external class NativeMap<K, V> : MutableMap<K, V> {
 }
 
 open external class HashMap<K, V> : NativeMap<K, V> {
+    internal external fun getForRemapping(key: K): V?
+    internal external fun putRemapped(key: K, value: V): V?
     external constructor()
     external constructor(initialCapacity: Int)
     external constructor(original: Map<out K, V>)
