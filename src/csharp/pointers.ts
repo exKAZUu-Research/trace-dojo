@@ -1,3 +1,4 @@
+import { CsDecimal, MAX_SCALE } from './decimal';
 import { isPointerType, isValueType, type NamedType, sameType, substitute, substitutionOf, type Type } from './types';
 import { CsStruct, type Value } from './values';
 
@@ -286,6 +287,15 @@ function encode(value: Value, type: Type): Uint8Array {
       view.setFloat64(0, value as number, true);
       return bytes;
     }
+    case 'decimal': {
+      // .NET lays a decimal out as its flags (the scale in bits 16 to 23, the sign in bit 31), then the high 32 bits
+      // and the low 64 bits of its coefficient.
+      const { coefficient, scale, isNegative } = value as CsDecimal;
+      view.setUint32(0, ((scale << 16) | (isNegative ? 0x80_00_00_00 : 0)) >>> 0, true);
+      view.setUint32(4, Number(coefficient >> 64n), true);
+      view.setBigUint64(8, BigInt.asUintN(64, coefficient), true);
+      return bytes;
+    }
   }
   if (value instanceof CsStruct && type.kind === 'named') {
     for (const field of layout.fields) bytes.set(encode(value.fields[field.slot], field.type), field.offset);
@@ -337,6 +347,11 @@ function decode(bytes: Uint8Array, type: Type, memory: PointerMemory): Value {
     }
     case 'double': {
       return view.getFloat64(0, true);
+    }
+    case 'decimal': {
+      const flags = view.getUint32(0, true);
+      const coefficient = (BigInt(view.getUint32(4, true)) << 64n) | view.getBigUint64(8, true);
+      return new CsDecimal(coefficient, Math.min((flags >>> 16) & 0xff, MAX_SCALE), flags >= 0x80_00_00_00);
     }
   }
   if (isPointerType(type)) return memory.pointerAt(view.getBigUint64(0, true));
