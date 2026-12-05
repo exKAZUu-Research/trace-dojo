@@ -12,7 +12,6 @@ import {
 import { type ArgumentInfo, CallBinder, type CallDescription, type ResolvedCall } from './callBinder';
 import type { BindContext } from './convertBinder';
 import { displayMethodIn } from './declarations';
-import { dynamicObjectCall, dynamicObjectMember } from './dynamicObjects';
 import { isConstrained, type MethodCandidate } from './lookup';
 import { withBoundTypeArguments } from './nameofArguments';
 import type { NamespaceSymbol } from './namespaces';
@@ -1030,10 +1029,6 @@ export abstract class MemberBinder extends CallBinder {
     );
     const extensions = this.lookupExtensionMethods(name, context.fn.typeContext);
     if (!found) {
-      const dynamicMember = this.isLateBinding
-        ? dynamicObjectMember(this, receiver, name, position, isCallee)
-        : undefined;
-      if (dynamicMember) return dynamicMember;
       // An invoked name calls the delegate an extension property gives when no extension method has the name.
       const getters =
         isCallee && extensions.length > 0 ? [] : this.lookupExtensionProperties(name, context.fn.typeContext);
@@ -1353,20 +1348,11 @@ export abstract class MemberBinder extends CallBinder {
     return resolved;
   }
 
-  private lateDynamicObjectCall(
-    node: Extract<Expression, { kind: 'invocation' }>,
-    context: BindContext
-  ): BoundExpression | undefined {
-    return this.isLateBinding ? dynamicObjectCall(this, node, context) : undefined;
-  }
-
   /** Binds a call: of a method group, a delegate, or `nameof`. */
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   bindInvocation(node: Extract<Expression, { kind: 'invocation' }>, context: BindContext): BoundExpression {
     if (node.target.kind === 'name' && node.target.name === 'nameof' && !context.scope.lookup('nameof'))
       return this.bindNameof(node, context);
-    const dynamicCall = this.lateDynamicObjectCall(node, context);
-    if (dynamicCall) return dynamicCall;
     this.isBindingCallee = true;
     const target = this.bindExpression(node.target, context);
     this.isBindingCallee = false;

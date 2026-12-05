@@ -29,7 +29,6 @@ import './nativesClock';
 import './nativesString';
 import './nativesPointerStrings';
 import './nativesCollections';
-import './nativesDynamic';
 import './nativesArray';
 import './nativesLinq';
 import './nativesRandom';
