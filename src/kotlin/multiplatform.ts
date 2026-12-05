@@ -1,4 +1,4 @@
-import { annotationModifierIssue } from './annotationSites';
+import { annotationDeclarationIssue } from './annotationSites';
 import type {
   ClassDecl,
   ClassParameterDecl,
@@ -112,7 +112,7 @@ function validateExpectedModifiers(declaration: Declaration | MemberDecl, owner?
         throw compileError(declaration.row, `expect プロパティには ${modifier} を付けられません。`);
   }
   if (declaration.kind === 'class' && keywords.has('annotation')) {
-    const issue = annotationModifierIssue(declaration);
+    const issue = annotationDeclarationIssue(declaration);
     if (issue) throw compileError(issue.row, issue.message);
   }
   if (declaration.kind === 'class' && keywords.has('expect') && keywords.has('data'))

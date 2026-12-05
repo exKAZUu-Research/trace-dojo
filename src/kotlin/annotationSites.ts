@@ -67,11 +67,13 @@ export function annotationSite(
   return { targets, useSites: new Set(useSites), defaultUseSite };
 }
 
-export function annotationModifierIssue(decl: ClassDecl): { row: number; message: string } | undefined {
+export function annotationDeclarationIssue(decl: ClassDecl): { row: number; message: string } | undefined {
   const modifier = ['abstract', 'open', 'final', 'sealed', 'data', 'inner', 'value'].find((keyword) =>
     decl.modifiers.keywords.has(keyword)
   );
   if (modifier) return { row: decl.row, message: `アノテーションクラスには ${modifier} 修飾子を付けられません。` };
+  const secondary = decl.members.find((member) => member.kind === 'constructor');
+  if (secondary) return { row: secondary.row, message: 'アノテーションクラスには副コンストラクタを書けません。' };
   const ctor = decl.primaryConstructor;
   if (ctor && visibilityOfKeywords(ctor.modifiers.keywords) !== 'public')
     return { row: ctor.row, message: 'アノテーションクラスのコンストラクタは public にしてください。' };

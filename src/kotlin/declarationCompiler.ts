@@ -2,7 +2,7 @@
 import { misplacedAtomicMessage } from '../interpreter/traceAnnotations';
 import {
   accessorAnnotationSite,
-  annotationModifierIssue,
+  annotationDeclarationIssue,
   type AnnotationSite,
   annotationSite,
   functionAnnotationSite,
@@ -1215,7 +1215,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private declareAnnotationSupertype(entry: ClassEntry): void {
     const { symbol, decl } = entry;
     if (decl.classKind !== 'class') this.error(decl.row, 'annotation 修飾子は、クラスにだけ付けられます。');
-    const issue = annotationModifierIssue(decl);
+    const issue = annotationDeclarationIssue(decl);
     if (issue) this.error(issue.row, issue.message);
     if (decl.supers.length > 0) this.error(decl.supers[0].row, 'アノテーションクラスは、ほかの型を継承できません。');
     if (decl.typeParameters.length > 0 && !entry.file.isLibrary)
