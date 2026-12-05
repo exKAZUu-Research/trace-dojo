@@ -1205,6 +1205,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private declareAnnotationSupertype(entry: ClassEntry): void {
     const { symbol, decl } = entry;
     if (decl.classKind !== 'class') this.error(decl.row, 'annotation 修飾子は、クラスにだけ付けられます。');
+    const modifier = ['abstract', 'open', 'sealed', 'data', 'inner', 'value'].find((keyword) =>
+      decl.modifiers.keywords.has(keyword)
+    );
+    if (modifier) this.error(decl.row, `アノテーションクラスには ${modifier} 修飾子を付けられません。`);
     if (decl.supers.length > 0) this.error(decl.supers[0].row, 'アノテーションクラスは、ほかの型を継承できません。');
     if (decl.typeParameters.length > 0 && !entry.file.isLibrary)
       this.unavailable(decl.row, '型引数を持つアノテーションクラス');
