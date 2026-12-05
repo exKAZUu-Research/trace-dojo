@@ -525,19 +525,7 @@ export function copyFile(call: NativeCall, from: Value, to: Value, overwrite: bo
   const target = pathArgument(to, 'destFileName');
   const text = withFiles(call, () => files.readFile(source));
   const existing = files.kindOf(target);
-  // .NET's copy with overwrite opens the directory for writing, which Unix denies; without it, it checks first.
-  if (existing === 'directory' && overwrite)
-    throwException(
-      call,
-      'System.UnauthorizedAccessException',
-      `Access to the path '${resolvePath(target)}' is denied.`
-    );
-  if (existing === 'directory')
-    throwException(
-      call,
-      'System.IO.IOException',
-      `The target file '${resolvePath(target)}' is a directory, not a file.`
-    );
+  if (existing === 'directory') unsupportedCall(call, 'ディレクトリへの File.Copy');
   if (existing === 'file' && !overwrite) failFileSystem(call, new FileSystemError('EEXIST', target));
   if (resolvePath(source) === resolvePath(target)) unsupportedCall(call, 'ファイル自身への File.Copy');
   checkUnheld(call, target);
@@ -551,14 +539,10 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
   const kind = files.kindOf(source);
   if (kind === 'directory') unsupportedCall(call, 'ディレクトリの File.Move');
   if (kind !== 'file') failFileSystem(call, new FileSystemError('ENOENT', source));
-  // A move onto the file's own path leaves the file as it is, as .NET's rename does.
-  if (resolvePath(source) === resolvePath(target)) return;
+  if (resolvePath(source) === resolvePath(target)) unsupportedCall(call, 'ファイル自身への File.Move');
   const existing = files.kindOf(target);
-  // .NET's move with overwrite renames onto the directory, which Unix refuses; without it, it checks first.
-  if (existing === 'directory' && overwrite)
-    throwException(call, 'System.IO.IOException', `Is a directory : '${resolvePath(target)}'`);
-  if (existing === 'directory' || (existing === 'file' && !overwrite))
-    failFileSystem(call, new FileSystemError('EEXIST', target));
+  if (existing === 'directory') unsupportedCall(call, 'ディレクトリへの File.Move');
+  if (existing === 'file' && !overwrite) failFileSystem(call, new FileSystemError('EEXIST', target));
   withFiles(call, () => files.rename(source, target));
 }
 
