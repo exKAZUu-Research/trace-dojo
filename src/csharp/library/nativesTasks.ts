@@ -326,7 +326,6 @@ defineNatives({
         )
       : undefined;
   },
-  [`${TASK}.get_Id`]: (call, receiver) => call.frame.runtime.scheduler.idOf(stateOf(receiver)),
   [`${TASK}.GetAwaiter`]: (call, receiver) => wrapping(call, 'System.Runtime.CompilerServices.TaskAwaiter', receiver),
   [`${TASK}.ConfigureAwait`]: (call, receiver) =>
     wrapping(call, 'System.Runtime.CompilerServices.ConfiguredTaskAwaitable', receiver),

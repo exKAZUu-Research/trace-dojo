@@ -155,7 +155,6 @@ namespace System.Threading.Tasks {
     public bool IsFaulted { get; }
     public bool IsCanceled { get; }
     public AggregateException? Exception { get; }
-    public int Id { get; }
     public System.Runtime.CompilerServices.TaskAwaiter GetAwaiter();
     public System.Runtime.CompilerServices.ConfiguredTaskAwaitable ConfigureAwait(bool continueOnCapturedContext);
     public void Wait();

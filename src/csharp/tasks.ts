@@ -72,8 +72,6 @@ export class TaskState {
 
   /** Whether a TaskCompletionSource completes the task, which then completes only while that source is reachable. */
   isPromise = false;
-  /** The number that `Id` gives, which .NET assigns on its first read. */
-  id: number | undefined;
 
   /** The exception that `await` and `GetResult` throw: the first one. */
   get firstThrown(): CsThrow {
@@ -206,7 +204,6 @@ export class TaskScheduler {
   private readonly ready: (() => void)[] = [];
   private readonly timers: Timer[] = [];
   private timerCount = 0;
-  private taskCount = 0;
   /** Whether Main has returned, after which a wait that needs a timer or never ends ends the process. */
   private isAfterMain = false;
   /** The conditions of the blocking waits in progress, each nested in the ones before it. */
@@ -216,12 +213,6 @@ export class TaskScheduler {
 
   newTask(): TaskState {
     return new TaskState();
-  }
-
-  /** A task's `Id`: .NET numbers tasks from 1 as a program first reads each one's. */
-  idOf(task: TaskState): number {
-    task.id ??= ++this.taskCount;
-    return task.id;
   }
 
   queue(run: () => void): void {
