@@ -344,12 +344,7 @@ export class Flow {
   ) {}
 
   bindSubject(subject: string, source: string): void {
-    const snapshot = [...this.boundSubjects].find(([, original]) => isKeyOf(source, original));
-    const path = snapshot ? snapshot[0] + source.slice(snapshot[1].length) : source;
-    for (const [previous, original] of this.boundSubjects) {
-      if (isKeyOf(original, path)) this.boundSubjects.set(previous, subject + original.slice(path.length));
-    }
-    this.boundSubjects.set(subject, path);
+    this.boundSubjects.set(subject, source);
     for (const [key, type] of this.narrowed) {
       if (isKeyOf(key, source)) this.narrowed.set(subject + key.slice(source.length), type);
     }
@@ -368,8 +363,17 @@ export class Flow {
 
   /** Forgets the smart casts of a stable value, with the cases it was known not to be and those of its properties. */
   forget(key: string): void {
-    for (const [subject, source] of this.boundSubjects) {
-      if (isKeyOf(source, key) || isKeyOf(subject, key)) this.boundSubjects.delete(subject);
+    this.boundSubjects.delete(key);
+    const detached = [...this.boundSubjects].filter(([, source]) => isKeyOf(source, key));
+    detached.sort((a, b) => a[1].length - b[1].length);
+    const snapshots = new Map<string, string>();
+    for (const [subject, source] of detached) {
+      const parent = [...snapshots].find(([path]) => isKeyOf(source, path));
+      if (parent) this.boundSubjects.set(subject, parent[1] + source.slice(parent[0].length));
+      else {
+        this.boundSubjects.delete(subject);
+        snapshots.set(source, subject);
+      }
     }
     for (const narrowedKey of this.narrowed.keys()) if (isKeyOf(narrowedKey, key)) this.narrowed.delete(narrowedKey);
   }
