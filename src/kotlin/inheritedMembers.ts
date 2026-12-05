@@ -146,12 +146,13 @@ export function fitsInheritedContract(implementation: MemberRef, contract: Membe
   const base = contract.symbol;
   const actual = resultType(implementation);
   const expected = resultType(contract, implementation);
-  if (
-    base.kind === 'property' &&
-    base.isVar &&
-    (base.owner?.isInterface || (target.kind === 'property' && target.isVar))
-  ) {
-    return target.kind === 'property' && target.isVar && (!actual || !expected || isSameType(actual, expected));
+  if (base.kind === 'property' && base.isVar) {
+    const needsSetter = base.owner?.isInterface;
+    return (
+      target.kind === 'property' &&
+      (!needsSetter || target.isVar) &&
+      (!actual || !expected || isSameType(actual, expected))
+    );
   }
   return !actual || !expected || isSubtype(actual, expected);
 }
