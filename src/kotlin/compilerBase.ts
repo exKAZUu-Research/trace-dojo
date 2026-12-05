@@ -345,6 +345,9 @@ export class Flow {
 
   bindSubject(subject: string, source: string): void {
     this.boundSubjects.set(subject, this.boundSubjects.get(source) ?? source);
+    for (const [key, type] of this.narrowed) {
+      if (isKeyOf(key, source)) this.narrowed.set(subject + key.slice(source.length), type);
+    }
   }
 
   narrow(key: string, type: KType): void {
