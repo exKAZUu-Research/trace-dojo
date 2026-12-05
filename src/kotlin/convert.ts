@@ -343,7 +343,7 @@ export class Converter extends ExpressionConverter {
             ? 'enum'
             : 'class';
     const invalidModifiers: string[] = [];
-    if (classKind === 'enum') invalidModifiers.push('open', 'abstract', 'sealed', 'final');
+    if (classKind === 'enum') invalidModifiers.push('open', 'abstract', 'sealed');
     if (classKind === 'interface') invalidModifiers.push('enum', 'final');
     if (modifiers.keywords.has('value') || modifiers.keywords.has('inline'))
       invalidModifiers.push('open', 'abstract', 'sealed', 'data');

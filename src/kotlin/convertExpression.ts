@@ -865,7 +865,7 @@ const MODIFIER_TARGETS: Record<string, ModifierTarget[]> = {
   internal: VISIBLE,
   open: ['class', 'function', 'property', 'classParameter'],
   abstract: ['class', 'function', 'property', 'classParameter'],
-  final: ['class', 'function', 'property', 'classParameter'],
+  final: ['class', 'object', 'companion', 'function', 'property', 'classParameter'],
   override: ['function', 'property', 'classParameter'],
   data: ['class', 'object'],
   sealed: ['class'],
