@@ -1,5 +1,6 @@
 // code-gauge-allow-file fileNcss -- The statement executor runs every kind of statement, which the suspending executor extends.
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
+import { CompileError } from '../interpreter/diagnostics';
 import type {
   BoundBlock,
   BoundCatch,
@@ -12,6 +13,7 @@ import type {
 } from './bound';
 import { NULL_REFERENCE, Reference } from './evaluatorBase';
 import type { Steps } from './iterators';
+import { UnavailableHere } from './natives';
 import { PendingException } from './numeric';
 import { PatternMatcher } from './patternMatcher';
 import { CsThrow, type ExceptionState, type Frame, type Slot } from './runtime';
@@ -122,10 +124,20 @@ export abstract class StatementExecutor extends PatternMatcher {
     return { value: statement.value ? copyValue(this.evaluate(statement.value, frame)) : undefined };
   }
 
-  // code-gauge-allow functionNcss -- One case per kind of statement.
   execute(statement: BoundStatement, frame: Frame): Completion {
     this.runtime.spend();
     frame.statementRow = statement.row;
+    try {
+      return this.executeKind(statement, frame);
+    } catch (error) {
+      // A rejection that no native call caught, as from formatting that an interpolation runs, is the statement's.
+      if (error instanceof UnavailableHere) throw new CompileError([{ row: statement.row, message: error.message }]);
+      throw error;
+    }
+  }
+
+  // code-gauge-allow functionNcss -- One case per kind of statement.
+  private executeKind(statement: BoundStatement, frame: Frame): Completion {
     switch (statement.kind) {
       case 'block': {
         return this.executeBlockStatement(statement, frame);
