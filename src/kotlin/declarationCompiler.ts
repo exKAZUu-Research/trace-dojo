@@ -1819,9 +1819,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   protected checkFunctionModifiers(decl: FunctionDecl, symbol: FunctionSymbol, owner: ClassSymbol | undefined): void {
     if (
       symbol.isInfix &&
-      (symbol.params.length !== 1 || symbol.params[0].isVararg || (!owner && !symbol.extensionReceiver))
+      (symbol.params.length !== 1 ||
+        symbol.params[0].isVararg ||
+        symbol.params[0].hasDefault ||
+        (!owner && !symbol.extensionReceiver))
     ) {
-      this.error(decl.row, 'infix 修飾子は、vararg でない引数が1つのメンバー関数か拡張関数にだけ書けます。');
+      this.error(
+        decl.row,
+        'infix 修飾子は、vararg やデフォルト値のない引数が1つのメンバー関数か拡張関数にだけ書けます。'
+      );
     }
     if (decl.modifiers.keywords.has('operator')) {
       const error = operatorParameterError(decl, owner !== undefined);
