@@ -2025,7 +2025,6 @@ export abstract class MemberBinder extends CallBinder {
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     if (
       typeNode &&
-      candidates.length > 1 &&
       args.some((arg) => isDynamicType(arg.expression.type)) &&
       this.hasApplicable(candidates, args, undefined)
     ) {

@@ -463,8 +463,9 @@ class P
   });
 });
 
-// `?.` and invoking a delegate work on `dynamic` values, a call passes `ref` and `out` variables, `await` takes a
-// task held as `dynamic`, and the runtime binder names the overloads it finds ambiguous as .NET does.
+// `?.` and invoking a delegate work on `dynamic` values, a call passes `ref` and `out` variables, and `await` takes a
+// task held as `dynamic`. The runtime binder's messages beyond the common failures, as an argument that does not
+// convert, are unavailable.
 test('dynamic invocations, ref arguments, and await bind at run time as .NET binds them', () => {
   const program = String.raw`dynamic c = new C(), none = null, f = (Func<int, int>)(x => x + 1);
 Console.WriteLine($"{c?.Name} {none?.Name == null} {f(2)}");
@@ -473,8 +474,7 @@ c.Get(5, out got);
 c.Inc(ref count);
 Console.WriteLine($"{got} {count} {await (dynamic)Later()}");
 try { var nothing = c.Inc(ref count); } catch (Exception e) { Console.WriteLine(e.Message); }
-try { f("x"); } catch (Exception e) { Console.WriteLine(e.Message); }
-Console.WriteLine(none);
+Console.WriteLine(f(1));
 static async Task<string> Later() { await Task.Yield(); return "later"; }
 class C {
     public string Name => "c";
@@ -484,15 +484,15 @@ class C {
 `;
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
-    stdout: [
-      'c True 3',
-      '15 2 later',
-      "Cannot implicitly convert type 'void' to 'object'",
-      "Delegate 'System.Func<int,int>' has some invalid arguments",
-      '',
-    ].join('\n'),
-    uncaughtException:
-      "Microsoft.CSharp.RuntimeBinder.RuntimeBinderException: The call is ambiguous between the following methods or properties: 'System.Console.WriteLine(string, params object[])' and 'System.Console.WriteLine(char[])'",
+    stdout: ['c True 3', '15 2 later', "Cannot implicitly convert type 'void' to 'object'", '2', ''].join('\n'),
+  });
+  expect(
+    executeProgram('csharp', 'dynamic f = (Func<int, int>)(x => x + 1);\ntry { f("x"); } catch (Exception e) { }\n')
+  ).toEqual({
+    kind: 'compileError',
+    diagnostics: [
+      { row: 1, message: '実行時バインディングが CS1503 になる dynamic 操作は、この採点環境では使えません。' },
+    ],
   });
   expect(executeProgram('csharp', 'dynamic d = 1;\nint.TryParse(d, out var n);\n')).toMatchObject({
     kind: 'compileError',

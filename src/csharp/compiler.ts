@@ -292,8 +292,6 @@ export class Compiler extends AttributeBinder {
     const { method, context } = this.lateContext(node);
     const saved = this.diagnostics.length;
     const savedChecked = this.checkedContext;
-    this.lastInconvertibleCall = undefined;
-    this.lastInapplicable = undefined;
     // The runtime binder does not look for extension methods, and binds in the checked context of the site.
     this.isLateBinding = true;
     this.checkedContext = node.isChecked;
@@ -400,95 +398,18 @@ export class Compiler extends AttributeBinder {
     return message.replaceAll(/'([^']*)'/g, (_, quoted: string) => `'${requalify(quoted)}'`);
   }
 
-  /** The runtime binder's message for an error of binding a call's arguments, or undefined for another error. */
-  private callBinderText(code: string | undefined, quoted: string[], node: LateNode): string | undefined {
-    switch (code) {
-      case 'CS7036':
-      case 'CS1593': {
-        // A required parameter without an argument, or too many, which the runtime binder reports as the count that
-        // the delegate or no overload takes.
-        const count = node.syntax.kind === 'invocation' ? node.syntax.args.length : 0;
-        const failed = this.lastInapplicable?.description;
-        if (failed?.kind === 'delegate')
-          return `Delegate '${simpleTypeName(failed.name)}' does not take '${count}' arguments`;
-        return `No overload for method '${methodName(code === 'CS7036' ? quoted[1] : failed?.name)}' takes ${count} arguments`;
-      }
-      case 'CS1746': {
-        return `The delegate '${simpleTypeName(quoted[0])}' does not have a parameter named '${quoted[1]}'`;
-      }
-      case 'CS1739':
-      case 'CS1740': {
-        // A named argument that no parameter has, or one named twice: the runtime binder names the parameter when an
-        // overload takes that many arguments, and otherwise reports the count.
-        const count = node.syntax.kind === 'invocation' ? node.syntax.args.length : 0;
-        const name = methodName(this.lastInapplicable?.description.name ?? quoted[0]);
-        const takesCount = this.lastInapplicable?.parameterCounts.some((parameters) => parameters >= count);
-        if (code === 'CS1739' && takesCount)
-          return `The best overload for '${name}' does not have a parameter named '${quoted[1]}'`;
-        return `No overload for method '${name}' takes ${count} arguments`;
-      }
-      case 'CS1955': {
-        return `Non-invocable member '${quoted[0]}' cannot be used like a method.`;
-      }
-      case 'CS0308': {
-        return `The non-generic method '${quoted[0]}' cannot be used with type arguments`;
-      }
-      case 'CS0271':
-      case 'CS0272': {
-        const accessor = code === 'CS0271' ? 'get' : 'set';
-        return `The property or indexer '${quoted[0]}' cannot be used in this context because the ${accessor} accessor is inaccessible`;
-      }
-      default: {
-        return undefined;
-      }
-    }
-  }
-
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   private runtimeBinderText(text: string, node: LateNode): string {
     const code = /^(CS\d+): /.exec(text)?.[1];
     const quoted = [...text.matchAll(/'([^']*)'/g)].map((match) => match[1]);
-    const callText = this.callBinderText(code, quoted, node);
-    if (callText !== undefined) return callText;
     switch (code) {
       case 'CS1061':
       case 'CS0117': {
         return `'${quoted[0]}' does not contain a definition for '${quoted[1]}'`;
       }
-      case 'CS0122': {
-        return `'${quoted[0]}' is inaccessible due to its protection level`;
-      }
-      case 'CS1615':
-      case 'CS1620': {
-        return this.lastInconvertibleCall ?? this.unmappedBinderError(code, node.row);
-      }
-      case 'CS0176': {
-        return `Member '${quoted[0]}' cannot be accessed with an instance reference; qualify it with a type name instead`;
-      }
-      case 'CS0305': {
-        const count = /、(\d+) 型引数/.exec(text)?.[1];
-        return `Using the generic method '${quoted[0]}' requires '${count}' type arguments`;
-      }
-      case 'CS0411': {
-        return `The type arguments for method '${quoted[0]}' cannot be inferred from the usage. Try specifying the type arguments explicitly.`;
-      }
       case 'CS1501': {
         const count = /引数 (\d+) /.exec(text)?.[1];
         return `No overload for method '${quoted[0]}' takes ${count} arguments`;
-      }
-      case 'CS0121': {
-        const [first, second] = this.lastAmbiguity ?? [];
-        return `The call is ambiguous between the following methods or properties: '${first}' and '${second}'`;
-      }
-      case 'CS1503': {
-        return this.lastInconvertibleCall ?? '';
-      }
-      case 'CS0149': {
-        return 'Cannot invoke a non-delegate type';
-      }
-      case 'CS0034': {
-        // The runtime binder reports an ambiguous operator as one that does not apply.
-        return `Operator '${siteOperator(node, quoted[2])}' cannot be applied to operands of type '${quoted[0]}' and '${quoted[1]}'`;
       }
       case 'CS0019': {
         return `Operator '${siteOperator(node, quoted[0])}' cannot be applied to operands of type '${quoted[1]}' and '${quoted[2]}'`;
@@ -504,12 +425,6 @@ export class Compiler extends AttributeBinder {
       }
       case 'CS0030': {
         return `Cannot convert type '${quoted[0]}' to '${quoted[1]}'`;
-      }
-      case 'CS0021': {
-        return `Cannot apply indexing with [] to an expression of type '${quoted[0]}'`;
-      }
-      case 'CS0200': {
-        return `Property or indexer '${quoted[0]}' cannot be assigned to -- it is read only`;
       }
       default: {
         return this.unmappedBinderError(code, node.row, text);
@@ -1453,18 +1368,6 @@ function holdsByValue(
 
 const MAX_GENERIC_NESTING = 16;
 const MAX_LAYOUT_WORK = 1_000_000;
-
-/** A type's name without its namespace and type arguments, as the runtime binder names a delegate: `Func`. */
-function simpleTypeName(display: string): string {
-  const name = display.replace(/<.*$/, '');
-  return name.slice(name.lastIndexOf('.') + 1);
-}
-
-/** A method's name in a diagnostic's display of it, as `M` in `P.M(int)`. */
-function methodName(display: string | undefined): string {
-  const name = (display ?? '').replace(/\(.*$/, '');
-  return name.slice(name.lastIndexOf('.') + 1).replace(/<.*$/, '');
-}
 
 /** The operator a late-bound site wrote, which for a compound assignment is `+=` where its operation is `+`. */
 function siteOperator(node: LateNode, operator: string | undefined): string | undefined {

@@ -24,7 +24,6 @@ import {
   namedType,
   nullableUnderlying,
   type ParameterSymbol,
-  runtimeBinderTypeName,
   sameType,
   specialOf,
   substitute,
@@ -150,10 +149,6 @@ export abstract class CallBinder extends OperatorBinder {
       (arg, index) => arg.name !== undefined && args.slice(0, index).some((other) => other.name === arg.name)
     );
     if (repeated) {
-      this.lastInapplicable = {
-        description,
-        parameterCounts: candidates.map((candidate) => candidate.method.parameters.length),
-      };
       this.error(repeated.row, 'CS1740', `'${repeated.name}' という名前付き引数が複数指定されました`);
       return undefined;
     }
@@ -182,15 +177,6 @@ export abstract class CallBinder extends OperatorBinder {
       if (args.some((arg) => arg.expression.type.kind === 'error' && arg.expression.kind !== 'unbound'))
         return undefined;
       const [first, second] = this.tiedCandidates(mostDerived, args);
-      // The runtime binder names them by their full type names and with `params`.
-      const runtimeTie = this.isLateBinding ? this.runtimeBinderTie(mostDerived, args) : [first, second];
-      this.lastAmbiguity = runtimeTie.map(({ candidate }) => {
-        const parameters = candidate.method.parameters.map(
-          (parameter) =>
-            `${parameter.isParams ? 'params ' : ''}${displayType(substitute(parameter.type, substitutionOf(candidate.owner)))}`
-        );
-        return `${candidate.owner.symbol.fullName.replace(/`\d+$/, '')}.${candidate.method.name}(${parameters.join(', ')})`;
-      });
       this.error(
         row,
         'CS0121',
@@ -213,32 +199,6 @@ export abstract class CallBinder extends OperatorBinder {
     );
     const list = undominated.length >= 2 ? undominated : applicable;
     return [list[0], list[1]];
-  }
-
-  /**
-   * The two candidates the runtime binder names in an ambiguity: it keeps the better of each candidate and the next,
-   * skips past a pair that ties, and then checks the one it kept against those before it.
-   */
-  private runtimeBinderTie(applicable: Applicable[], args: ArgumentInfo[]): [Applicable, Applicable] {
-    let tie: [Applicable, Applicable] | undefined;
-    let kept = applicable[0];
-    for (let index = 1; index < applicable.length; index++) {
-      const contender = applicable[index];
-      if (this.isBetter(kept, contender, args)) continue;
-      if (this.isBetter(contender, kept, args)) {
-        kept = contender;
-        continue;
-      }
-      tie = [kept, contender];
-      index++;
-      if (index >= applicable.length) return tie;
-      kept = applicable[index];
-    }
-    for (const earlier of applicable) {
-      if (earlier === kept) break;
-      if (!this.isBetter(kept, earlier, args)) return [kept, earlier];
-    }
-    return tie ?? [applicable[0], applicable[1]];
   }
 
   /** Maps arguments to a candidate's parameters, infers its type arguments, and checks the arguments convert. */
@@ -1363,10 +1323,6 @@ export abstract class CallBinder extends OperatorBinder {
     row: number,
     description: CallDescription
   ): void {
-    this.lastInapplicable = {
-      description,
-      parameterCounts: candidates.map((candidate) => candidate.method.parameters.length),
-    };
     if (explicitTypeArgs && this.reportTypeArgumentCount(candidates, explicitTypeArgs.length, row)) return;
     const byArity = candidates.filter(
       (candidate) =>
@@ -1401,7 +1357,6 @@ export abstract class CallBinder extends OperatorBinder {
       const type = this.parameterType(method, mapping.parameterOf[index], expanded, substitution);
       const position = description.isExtension ? index : index + 1;
       if (this.reportRefKindMismatch(arg, parameter, position)) {
-        this.lastInconvertibleCall = invalidArgumentsMessage(candidate, description);
         hasBadArgument = true;
       } else if (!this.argumentFits(arg, type, parameter.refKind)) {
         if (description.isExtension && position === 0) {
@@ -1417,7 +1372,7 @@ export abstract class CallBinder extends OperatorBinder {
           );
           isIntroduced = true;
         }
-        this.reportInconvertible(candidate, arg, position, type, row, description);
+        this.reportInconvertible(candidate, arg, position, type);
         hasBadArgument = true;
       }
     }
@@ -1633,18 +1588,6 @@ export abstract class CallBinder extends OperatorBinder {
     return true;
   }
 
-  /** The two methods of the last ambiguous call, as the runtime binder's message names them. */
-  protected lastAmbiguity: string[] | undefined;
-
-  /** The runtime binder's message for the last call whose argument did not convert, which names its method or delegate. */
-  protected lastInconvertibleCall: string | undefined;
-
-  /**
-   * The call that no candidate applied to last, with the candidates' parameter counts, from which the runtime binder's
-   * message tells a delegate's from a method's and a misnamed argument from a wrong count.
-   */
-  protected lastInapplicable: { description: CallDescription; parameterCounts: number[] } | undefined;
-
   protected abstract rejectUnknownLibraryMember(type: Type, name: string, position: number): void;
 
   /** The element type of a collection expression that creates a type, or undefined for a type it cannot create. */
@@ -1681,14 +1624,7 @@ export abstract class CallBinder extends OperatorBinder {
   }
 
   /** Reports an argument that does not convert to its parameter's type. */
-  private reportInconvertible(
-    candidate: MethodCandidate,
-    arg: ArgumentInfo,
-    position: number,
-    type: Type,
-    row: number,
-    description: CallDescription
-  ): void {
+  private reportInconvertible(candidate: MethodCandidate, arg: ArgumentInfo, position: number, type: Type): void {
     if (arg.expression.kind === 'unbound' && arg.expression.methodGroup) {
       // A method of the delegate's parameters but another return type is CS0407, as when assigning the group.
       const expression = arg.expression;
@@ -1710,7 +1646,6 @@ export abstract class CallBinder extends OperatorBinder {
       // Converting reports why the lambda does not fit, as Roslyn reports the body's errors.
       this.convert(arg.expression, type, arg.row);
     } else {
-      this.lastInconvertibleCall = invalidArgumentsMessage(candidate, description);
       this.error(
         arg.row,
         'CS1503',
@@ -1788,13 +1723,6 @@ function isBetterCollectionType(a: Type, b: Type, converts: (from: Type, to: Typ
   if (aSpan === 'System.ReadOnlySpan`1' && bSpan === 'System.Span`1') return true;
   if (aSpan) return b.kind === 'array' || (b.kind === 'named' && !bSpan && ARRAY_INTERFACES.has(b.symbol.fullName));
   return !bSpan && converts(a, b);
-}
-
-/** The runtime binder's message for a call whose best overload takes not the arguments as given. */
-function invalidArgumentsMessage(candidate: MethodCandidate, description: CallDescription): string {
-  return description.kind === 'delegate'
-    ? `Delegate '${runtimeBinderTypeName(candidate.owner)}' has some invalid arguments`
-    : `The best overloaded method match for '${displayMethodIn(candidate.method, candidate.owner)}' has some invalid arguments`;
 }
 
 /** Whether a variable argument has exactly a by-reference parameter's type, as passing it by reference needs. */
