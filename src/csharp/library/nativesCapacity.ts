@@ -187,6 +187,11 @@ defineNatives({
     fillDictionary(call, receiver, source as Value);
     markSourceSized(hashOfState(receiver));
   },
+  [`${DICTIONARY}.TrimExcess`]: (call, receiver) => {
+    const state = hashOfState(receiver);
+    trimSet(call, state, state.count);
+    return;
+  },
   [`${DICTIONARY}.EnsureCapacity`]: (call, receiver, [capacity]) => {
     const state = hashOfState(receiver);
     if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);

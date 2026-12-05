@@ -72,9 +72,11 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     // .NET reads a year at the end as month, day, and year, which it does only for a day that exists.
     if (yearAt === 3 && order[2] !== 'y') return isExistingDay(Number(date[3]), Number(date[1]), Number(date[2]));
     if (yearAt !== undefined && order[yearAt - 1] !== 'y') return true;
-    // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`.
+    if (order !== 'yMd' || !isValidDay(date)) return false;
+    // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`, or a zone,
+    // or a time with a comma before its fraction; a day name after it is found by the name check below.
     const time = text.slice(date[0].length).trim();
-    return order === 'yMd' && isValidDay(date) && time !== '' && isTimeText(time, culture);
+    if (time !== '' && (isTimeText(time, culture) || isZonedOrCommaTime(time))) return true;
   }
   if (isNumbersAndMarks(trimmed)) return true;
   // A number with a mark is no name, though ja-JP's abbreviated day names include `月` and `日`.
@@ -89,6 +91,14 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
       each.pmDesignator,
     ])
     .some((name) => name !== '' && containsName(lower, name.toLowerCase()));
+}
+
+/** Whether a text after a date is a time or zone .NET reads there: an offset, `Z`, `GMT`, or a comma fraction. */
+function isZonedOrCommaTime(text: string): boolean {
+  return (
+    /^T?(?:\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*)?(?:[+-]\d{1,2}(?::?\d{2})?|Z|GMT|UTC)$/iu.test(text) ||
+    /^T?\d{1,2}:\d{2}:\d{2},\d+$/u.test(text)
+  );
 }
 
 /**
@@ -238,7 +248,22 @@ export function dateParseArguments(call: NativeCall, args: Value[]): { text: str
 
 /** .NET's message for a string that DateTime.Parse rejects, which points at the first word it does not know. */
 export function dateTimeParseError(text: string): string {
-  const word = /\p{L}/u.exec(text);
+  if (isOutOfCalendar(text))
+    return `The DateTime represented by the string '${text}' is not supported in calendar 'System.Globalization.GregorianCalendar'.`;
+  // A word starts the text or follows a space; a letter right after a number, as the ISO `T`, starts none.
+  const word = /(?<!\S)\p{L}/u.exec(text);
   if (!word) return `String '${text}' was not recognized as a valid DateTime.`;
   return `The string '${text}' was not recognized as a valid DateTime. There is an unknown word starting at index '${word.index}'.`;
+}
+
+/**
+ * Whether a text is a year-first date and a time that .NET reads but finds outside the calendar: a day the month
+ * lacks, or an hour, minute, or second out of range. A date alone with such a day is merely not recognized.
+ */
+function isOutOfCalendar(text: string): boolean {
+  const match = /^\s*(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:T|\s+)(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?\s*$/u.exec(text);
+  if (!match) return false;
+  const [year, month, day, hour, minute, second = 0] = match.slice(1).map((part) => Number(part ?? 0));
+  if (!isMonth(month)) return false;
+  return !isExistingDay(year, month, day) || hour > 23 || minute > 59 || second > 59;
 }

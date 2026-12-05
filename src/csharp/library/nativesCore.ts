@@ -68,7 +68,8 @@ import {
   type VariableReference,
 } from '../values';
 import { forwardTo, redirectionOf } from './consoleRedirection';
-import { formatValue } from './formatting';
+import { formatProgramFormattable, formatValue } from './formatting';
+import { currentObject } from './nativesGlobalization';
 import { linqDisplayName } from './nativesLinq';
 import {
   checkFloatStyles,
@@ -1088,7 +1089,12 @@ defineNativesKeepingStrings({
     const type = parameterType(call, 0);
     // `ToString(string, provider)` returns the string itself, null included.
     if (specialOf(type) === 'string') return value as Value;
-    if (provider === undefined) return toStringValue(evaluatorOf(call), value as Value, type, call.frame);
+    if (provider === undefined) {
+      // `Convert.ToString(object)` formats a program's IFormattable with no provider.
+      const formatted = formatProgramFormattable(evaluatorOf(call), value as Value, undefined, undefined, call.frame);
+      if (formatted !== undefined) return freshString(formatted);
+      return toStringValue(evaluatorOf(call), value as Value, type, call.frame);
+    }
     // Rejects a program's own provider; a CultureInfo or a format info formats in its culture.
     providerCulture(call.frame.runtime, provider as Value, 'number');
     return freshString(formatValue(evaluatorOf(call), value as Value, type, undefined, call.frame, provider as Value));
@@ -1293,6 +1299,17 @@ export function writeText(call: NativeCall, args: Value[]): string {
   }
   if (parameters[0].type.kind === 'array' && parameters.length === 3) return bufferRangeText(call, args);
   if (parameters[0].type.kind === 'array') return args[0] === undefined ? '' : textOfChars((args[0] as CsArray).values);
+  // A writer formats a program's IFormattable with its format provider, the current culture, as .NET's TextWriter does.
+  if (specialOf(parameterType(call, 0)) === 'object') {
+    const formatted = formatProgramFormattable(
+      evaluatorOf(call),
+      args[0],
+      undefined,
+      currentObject(call, 'current'),
+      call.frame
+    );
+    if (formatted !== undefined) return formatted;
+  }
   return textOf(call, args[0], parameterType(call, 0));
 }
 
@@ -1373,7 +1390,8 @@ const writers =
 defineNatives({
   'System.Console.Write': writers('stdout', false),
   'System.Console.WriteLine': writers('stdout', true),
-  'System.Environment.Exit': (_call, _receiver, [code]) => {
+  'System.Environment.Exit': (call, _receiver, [code]) => {
+    call.frame.runtime.isExiting = true;
     throw new ProgramExit(code as number);
   },
 });

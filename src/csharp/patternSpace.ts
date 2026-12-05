@@ -200,6 +200,7 @@ export class PatternSpaces {
       const max = Math.min(other.max, atom.max);
       if (min <= max && this.coversList(other, { ...atom, min, max })) covered.push([min, max]);
     }
+    covered.push(...this.coveredByOnePosition(space, atom));
     covered.sort((a, b) => a[0] - b[0]);
     let next = atom.min;
     for (const [min, max] of covered) {
@@ -209,6 +210,35 @@ export class PatternSpaces {
       next = Math.max(next, max + 1);
     }
     return false;
+  }
+
+  /**
+   * The lengths that list atoms constraining one and the same element, from the start or the end, hold together: their
+   * constraints there may hold every element only between them, as `[true, ..]` and `[false, ..]` hold every
+   * non-empty `bool[]`.
+   */
+  private coveredByOnePosition(space: Space, atom: Extract<Atom, { kind: 'list' }>): [number, number][] {
+    const groups = new Map<string, Extract<Atom, { kind: 'list' }>[]>();
+    for (const other of space) {
+      if (other.kind !== 'list' || !this.isSubtype(atom.type, other.type)) continue;
+      const constrained = [...other.start, ...other.end].filter((part) => !isEverything(part, other.element));
+      if (constrained.length !== 1) continue;
+      const fromEnd = other.end.some((part) => part === constrained[0]);
+      const index = (fromEnd ? other.end : other.start).indexOf(constrained[0]);
+      const key = `${fromEnd}:${index}`;
+      groups.set(key, [...(groups.get(key) ?? []), other]);
+    }
+    const covered: [number, number][] = [];
+    for (const [key, group] of groups) {
+      if (group.length < 2) continue;
+      const [fromEnd, index] = [key.startsWith('true'), Number(key.split(':')[1])];
+      const elements = group.flatMap((other) => (fromEnd ? other.end : other.start)[index]);
+      if (!everything(atom.element).every((part) => this.covers(elements, part))) continue;
+      const min = Math.max(atom.min, ...group.map((other) => other.min));
+      const max = Math.min(atom.max, ...group.map((other) => other.max));
+      if (min <= max) covered.push([min, max]);
+    }
+    return covered;
   }
 
   /** Whether a space holds every value of an atom. */

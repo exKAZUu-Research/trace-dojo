@@ -1441,7 +1441,9 @@ ${tupleClassDeclarations()}
     public static TimeSpan operator +(TimeSpan t1, TimeSpan t2);
     public static TimeSpan operator -(TimeSpan t1, TimeSpan t2);
     public static TimeSpan operator -(TimeSpan t);
+    public static TimeSpan operator +(TimeSpan t);
     public static TimeSpan operator *(TimeSpan timeSpan, double factor);
+    public static TimeSpan operator *(double factor, TimeSpan timeSpan);
     public static TimeSpan operator /(TimeSpan timeSpan, double divisor);
     public static double operator /(TimeSpan t1, TimeSpan t2);
     public static bool operator ==(TimeSpan t1, TimeSpan t2);

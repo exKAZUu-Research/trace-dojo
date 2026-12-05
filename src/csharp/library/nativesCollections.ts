@@ -1071,7 +1071,6 @@ const dictionaryNatives: Record<string, NativeMethod> = {
     const index = state.find(key as Value);
     return index >= 0 ? state.entries[index].value : (fallback as Value);
   },
-  [`${DICTIONARY}.TrimExcess`]: () => {},
   ...enumeratorNatives('System.Collections.Generic.Dictionary`2+Enumerator'),
   ...enumeratorNatives('System.Collections.Generic.Dictionary`2+KeyCollection+Enumerator'),
   ...enumeratorNatives('System.Collections.Generic.Dictionary`2+ValueCollection+Enumerator'),

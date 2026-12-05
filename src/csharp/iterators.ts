@@ -91,6 +91,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
 
   /** Disposes an iterator, running the finally blocks around the `yield return` it is suspended at. */
   disposeIterator(state: IteratorState): void {
+    if (this.runtime.isExiting) return;
     if (state.status !== 'suspended' || !state.steps) {
       if (state.status !== 'running') state.status = 'after';
       return;

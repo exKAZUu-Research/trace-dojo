@@ -2129,16 +2129,24 @@ export abstract class MemberBinder extends CallBinder {
     const chain: TypeSymbol[] = [];
     for (let current: NamedType | undefined = type; current; current = current.symbol.baseType)
       chain.unshift(current.symbol);
+    // An override names the member in its base's place, as the one member it is.
+    const overrides = new Map(
+      chain.flatMap((symbol) => symbol.properties.filter((property) => property.isOverride).map((p) => [p.name, p]))
+    );
+    const reported = new Set<string>();
     for (const symbol of chain) {
       const members = [...symbol.fields, ...symbol.properties]
-        .filter((member) => member.isRequired && !assigned.has(member.name))
-        .toSorted((a, b) => a.row - b.row || a.column - b.column);
-      for (const member of members)
+        .filter((member) => member.isRequired && !assigned.has(member.name) && !reported.has(member.name))
+        .toSorted((a, b) => a.row - b.row || a.column - b.column)
+        .map((member) => overrides.get(member.name) ?? member);
+      for (const member of members) {
+        reported.add(member.name);
         this.error(
           node,
           'CS9035',
           `必要なメンバー '${displayTypeSymbol(member.owner)}.${member.name}' は、オブジェクト初期化子または属性コンストラクターに設定する必要があります。`
         );
+      }
     }
   }
 

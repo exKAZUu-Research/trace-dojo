@@ -16,7 +16,7 @@ export const TICKS_PER_SECOND = 10_000_000n;
 export const TICKS_PER_MINUTE = 600_000_000n;
 export const TICKS_PER_HOUR = 36_000_000_000n;
 export const TICKS_PER_DAY = 864_000_000_000n;
-const MAX_DATE_TICKS = 3_155_378_975_999_999_999n;
+export const MAX_DATE_TICKS = 3_155_378_975_999_999_999n;
 /**
  * The offset of the reference machine's time zone (Japan), where `DateTime.Now` is local time. .NET reads the zone's
  * history, which differs only before 1888 (local mean time) and in the summer times of 1948 to 1951.
@@ -625,7 +625,13 @@ defineNatives({
   'System.TimeSpan.op_Subtraction': (call, _receiver, [a, b]) =>
     timeSpan(call, ticksOf(a as Value) - ticksOf(b as Value)),
   'System.TimeSpan.op_UnaryNegation': (call, _receiver, [a]) => timeSpan(call, -ticksOf(a as Value)),
-  'System.TimeSpan.op_Multiply': (call, _receiver, [a, factor]) =>
+  'System.TimeSpan.op_UnaryPlus': (_call, _receiver, [a]) => a as Value,
+  'System.TimeSpan.op_Multiply(TimeSpan, double)': (call, _receiver, [a, factor]) =>
+    timeSpan(
+      call,
+      scaledTicks(Number(ticksOf(a as Value)), factor as number, (ticks, by) => ticks * by, 'factor')
+    ),
+  'System.TimeSpan.op_Multiply(double, TimeSpan)': (call, _receiver, [factor, a]) =>
     timeSpan(
       call,
       scaledTicks(Number(ticksOf(a as Value)), factor as number, (ticks, by) => ticks * by, 'factor')

@@ -289,7 +289,20 @@ function joinGroup(
   reportDisagreement(owner, definition, implementation, report, typeKeyOf);
   if (definition.kind !== 'method' && implementation.kind !== 'method')
     reportAccessorDisagreement(owner, definition, implementation, report);
-  return implementation;
+  return withCallerDefaults(definition, implementation);
+}
+
+/**
+ * The implementation as callers see it: calls bind to the defining declaration, whose optional parameters' values
+ * the implementation's parameters take.
+ */
+function withCallerDefaults(definition: PartialMember, implementation: PartialMember): MemberDeclaration {
+  if (!('parameters' in definition) || !('parameters' in implementation)) return implementation;
+  const parameters = implementation.parameters.map((parameter, index) => {
+    const defaultValue = definition.parameters[index]?.defaultValue;
+    return defaultValue ? { ...parameter, defaultValue } : parameter;
+  });
+  return { ...implementation, parameters } as MemberDeclaration;
 }
 
 /** The modifiers whose combination a partial member's two declarations must share (C# spec §15.6.9). */

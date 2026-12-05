@@ -1,6 +1,6 @@
 import { type Culture, JA_JP, providerCulture } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
-import { CsArray, type CsStruct, plainString, type Value } from '../values';
+import { CsArray, type CsStruct, plainString, stringText, type Value } from '../values';
 import { cultureDateText, dateParseArguments, dateTimeParseError, isUnreadDateForm } from './cultureDates';
 import {
   type ExactDateFields,
@@ -15,6 +15,7 @@ import {
   LOCAL,
   LOCAL_OFFSET_TICKS,
   localOffsetAt,
+  MAX_DATE_TICKS,
   nowTicks,
   partsOf,
   TICKS_PER_HOUR,
@@ -45,6 +46,18 @@ function parsedDateTime(call: NativeCall, date: ZonedTicks | undefined): CsStruc
   return date.offset === undefined ? dateTime(call, date.ticks) : dateTime(call, localTicks(date), LOCAL);
 }
 
+/**
+ * A parsed date, or the message of the FormatException for one whose local time, as its zone converts it, leaves
+ * DateTime's range.
+ */
+function inRange(result: ZonedTicks | string, text: Value): ZonedTicks | string {
+  if (typeof result === 'string' || result.offset === undefined) return result;
+  const ticks = localTicks(result);
+  return ticks < 0n || ticks > MAX_DATE_TICKS
+    ? `The DateTime represented by the string '${stringText(text as string)}' is out of range.`
+    : result;
+}
+
 /** `Parse`, `TryParse`, `ParseExact`, and `TryParseExact` of DateTime, a default DateTime for a failed `Try` call. */
 function dateParsing(): Record<string, NativeMethod> {
   const make = parsedDateTime;
@@ -52,7 +65,7 @@ function dateParsing(): Record<string, NativeMethod> {
   const strict =
     (parse: typeof parsedDate): NativeMethod =>
     (call, _receiver, args) => {
-      const result = parse(call, args as Value[]);
+      const result = inRange(parse(call, args as Value[]), args[0] as Value);
       if (typeof result === 'string') fail('System.FormatException', result);
       return make(call, result);
     };
@@ -61,7 +74,8 @@ function dateParsing(): Record<string, NativeMethod> {
     (call, _receiver, args) => {
       const [text, format] = args as Value[];
       const isExact = call.method.name === 'TryParseExact';
-      const result = text === undefined || (isExact && format === undefined) ? '' : parse(call, args as Value[]);
+      const result =
+        text === undefined || (isExact && format === undefined) ? '' : inRange(parse(call, args as Value[]), text);
       const date = typeof result === 'string' ? undefined : result;
       refOf(args.at(-1) as Value).set(make(call, date));
       return date !== undefined;

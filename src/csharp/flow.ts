@@ -1013,12 +1013,18 @@ export class FlowAnalyzer {
     const savedJumps = this.jumps;
     const savedOut = this.outParameters;
     const savedFinally = this.enclosingFinally;
-    this.jumps = { breaks: [], continues: [], returns: [] };
-    this.enclosingFinally = [];
+    const savedGotos = [this.gotoStates, this.earlierPass];
     this.outParameters = [];
     const parameters = method.locals.filter((local) => local.isParameter && local.owner === method);
     const start = state === 'unreachable' ? state : new Set([...state, ...parameters]);
+    // A lambda's labels settle within its own body, as a method's do, its gotos reaching back to them.
+    this.earlierPass = new Map();
+    if (labelsWithin(method.body).size > 0) this.settleLabels(method.body, start);
+    this.gotoStates = new Map();
+    this.jumps = { breaks: [], continues: [], returns: [] };
+    this.enclosingFinally = [];
     const end = this.statement(method.body, start);
+    [this.gotoStates, this.earlierPass] = savedGotos;
     // An async lambda returns what its task type wraps.
     const returnType = method.async ? method.async.resultType : method.returnType;
     if (end !== 'unreachable' && returnType.kind !== 'void' && returnType.kind !== 'error') {

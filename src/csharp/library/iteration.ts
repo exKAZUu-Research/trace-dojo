@@ -143,6 +143,7 @@ function* enumerateThroughInterface(call: NativeCall, value: Value): Generator<V
 /** Disposes an enumerator that implements IDisposable, as the `foreach` that a LINQ method runs in .NET does. */
 function disposeEnumerator(call: NativeCall, enumerator: Value): void {
   const evaluator = evaluatorOf(call);
+  if (evaluator.runtime.isExiting) return;
   const disposable = evaluator.runtime.library.typeNamed('System.IDisposable');
   if (!evaluator.isInstanceOf(enumerator, namedType(disposable))) return;
   const dispose = disposable.methods.find((method) => method.name === 'Dispose') as MethodSymbol;

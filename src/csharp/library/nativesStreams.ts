@@ -71,6 +71,8 @@ class FileSink {
    * write completes it; .NET's buffer has written them, so they take none of its room.
    */
   private tail: { at: number; bytes: number[] } | undefined;
+  /** The byte and character lengths of the text this sink last stored, while no other handle has changed the file. */
+  private stored: { bytes: number; chars: number } | undefined;
 
   constructor(
     private readonly handle: FileHandle,
@@ -123,6 +125,7 @@ class FileSink {
     this.pending = undefined;
     const last = parts.at(-1);
     if (!last || (last === this.tail && !isClosing)) return;
+    if (this.appendStored(call, parts, isClosing)) return;
     const stored = encoder.encode(this.handle.content);
     const end = Math.max(stored.length, ...parts.map((part) => part.at + part.bytes.length));
     const bytes = new Uint8Array(end);
@@ -135,6 +138,30 @@ class FileSink {
     if (text === undefined) unsupportedCall(call, INVALID_BYTES);
     this.handle.replace(text);
     this.tail = kept > 0 ? { at: end - kept, bytes: [...bytes.subarray(end - kept)] } : undefined;
+    this.stored = { bytes: end - kept, chars: text.length };
+  }
+
+  /**
+   * Stores bytes that follow the stored text directly, as a writer's in-order writes do, by decoding only them, so
+   * that each flush costs as much as it writes rather than as the file is long. False when the file changed since or
+   * the bytes go elsewhere, which the whole text's re-encoding handles.
+   */
+  private appendStored(call: NativeCall, parts: { at: number; bytes: number[] }[], isClosing: boolean): boolean {
+    const { stored } = this;
+    if (stored?.chars !== this.handle.content.length || parts[0].at !== stored.bytes) return false;
+    const bytes: number[] = [];
+    for (const part of parts) {
+      if (part.at !== stored.bytes + bytes.length) return false;
+      for (const byte of part.bytes) bytes.push(byte);
+    }
+    const all = Uint8Array.from(bytes);
+    const kept = isClosing ? 0 : incompleteTailLength(all);
+    const text = decodeUtf8(all.subarray(0, all.length - kept));
+    if (text === undefined) unsupportedCall(call, INVALID_BYTES);
+    this.handle.writeAt(stored.chars, text);
+    this.stored = { bytes: stored.bytes + all.length - kept, chars: stored.chars + text.length };
+    this.tail = kept > 0 ? { at: this.stored.bytes, bytes: [...all.subarray(all.length - kept)] } : undefined;
+    return true;
   }
 
   close(call: NativeCall): void {

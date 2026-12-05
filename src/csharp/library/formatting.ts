@@ -91,7 +91,7 @@ function formatTime(
  * The text of a value of the program's type that implements `IFormattable`, from its `ToString(format, provider)`,
  * which composite formatting calls instead of `ToString()`; undefined for any other value.
  */
-function formatProgramFormattable(
+export function formatProgramFormattable(
   evaluator: Evaluator,
   value: Value,
   format: string | undefined,
