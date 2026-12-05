@@ -759,7 +759,15 @@ export abstract class MemberBinder extends CallBinder {
     const isCallee = this.takeCallee();
     if (node.target.kind === 'base')
       return this.namingMemberOf(node, () => this.bindBaseAccess(node.name, typeArgs, position, context, isCallee));
-    const target = this.bindExpression(node.target, context);
+    // Only the member accessed may be the fixed-size buffer indexed or fixed, never one inside its receiver.
+    const allowed = this.allowsMovableFixedBuffer;
+    this.allowsMovableFixedBuffer = false;
+    let target: BindResult;
+    try {
+      target = this.bindExpression(node.target, context);
+    } finally {
+      this.allowsMovableFixedBuffer = allowed;
+    }
     if (target.kind === 'discard') return this.toValue(target, node);
     if (target.kind === 'namespaceRef') {
       for (const namespace of target.namespaces) {
@@ -1108,17 +1116,6 @@ export abstract class MemberBinder extends CallBinder {
   protected allowsMovableFixedBuffer = false;
 
   bindArguments(args: Argument[], context: BindContext): ArgumentInfo[] {
-    // An argument is a value of its own, whose fixed-size buffer the indexing or `fixed` around the call does not fix.
-    const allowed = this.allowsMovableFixedBuffer;
-    this.allowsMovableFixedBuffer = false;
-    try {
-      return this.bindArgumentList(args, context);
-    } finally {
-      this.allowsMovableFixedBuffer = allowed;
-    }
-  }
-
-  private bindArgumentList(args: Argument[], context: BindContext): ArgumentInfo[] {
     return args.map((arg) => {
       if (arg.modifier === 'out' && arg.value.kind === 'declaration') return this.outDeclaration(arg, context);
       if (arg.modifier === 'out' && arg.value.kind === 'name' && arg.value.name === '_' && !context.scope.lookup('_')) {
