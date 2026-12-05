@@ -50,7 +50,8 @@ export function isVariable(expression: BoundExpression, readonlyIsValue: boolean
 
 /**
  * Whether a variable is fixed, so that `&` takes its address without a `fixed` statement: a local or value parameter,
- * a field of a struct that is fixed, or what a pointer points to (C# spec §24.4).
+ * a field of a struct that is fixed, or what a pointer points to, except an element of a movable fixed-size buffer
+ * (C# spec §24.4).
  */
 export function isFixedVariable(expression: BoundExpression): boolean {
   switch (expression.kind) {
@@ -59,7 +60,10 @@ export function isFixedVariable(expression: BoundExpression): boolean {
       return expression.local.refKind === undefined;
     }
     case 'deref': {
-      return true;
+      // An element of a fixed-size buffer, `s.buf[i]`, lies where the buffer does.
+      let pointer = expression.pointer;
+      while (pointer.kind === 'pointerArith') pointer = pointer.pointer;
+      return isFixedBufferAccess(pointer) ? isFixedVariable((pointer as { target: BoundExpression }).target) : true;
     }
     case 'field': {
       return isValueType(expression.receiver.type) && isFixedVariable(expression.receiver);

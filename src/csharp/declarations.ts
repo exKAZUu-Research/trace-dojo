@@ -1151,6 +1151,12 @@ export class DeclarationBinder extends BinderBase {
       this.error(position, 'CS0066', `'${name}': イベントはデリゲート型である必要があります`);
     if (this.isLibraryUnit || field.owner.kind === 'interface') return;
     const isVirtual = modifiers.has('virtual') || modifiers.has('abstract') || modifiers.has('override');
+    // A static event can be none of these outside an interface, which Roslyn reports alone (CS0112).
+    if (field.isStatic && isVirtual) {
+      const keyword = modifiers.has('virtual') ? 'virtual' : modifiers.has('override') ? 'override' : 'abstract';
+      this.error(position, 'CS0112', `静的なメンバーを '${keyword}' とマークすることはできません。`);
+      return;
+    }
     if (isVirtual && field.access === 'private')
       this.error(position, 'CS0621', `'${name}': 仮想または抽象メンバーには、private を指定できません`);
     if (modifiers.has('sealed') && !modifiers.has('override'))
@@ -2784,7 +2790,7 @@ export class DeclarationBinder extends BinderBase {
   /** Reports the abstract members of a class that is not abstract: its own events (CS0513), inherited ones (CS0534). */
   private reportAbstractMembers(symbol: TypeSymbol): void {
     for (const field of symbol.fields.filter(
-      (member) => member.virtualEventAccessors?.add.isAbstract && member.access !== 'private'
+      (member) => member.virtualEventAccessors?.add.isAbstract && member.access !== 'private' && !member.isStatic
     ))
       this.error(
         field.row,

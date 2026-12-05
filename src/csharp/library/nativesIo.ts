@@ -500,15 +500,19 @@ function linesText(call: NativeCall, lines: Value): string {
   return [...iterate(call, lines, 'contents')].map((line) => `${line === undefined ? '' : valueText(line)}\n`).join('');
 }
 
+/** The text a path holds, where `/dev/stdin` gives what remains of standard input, as a StreamReader on it does. */
+export function readFileText(call: NativeCall, target: string): string {
+  const { files, stdin } = call.frame.runtime.io;
+  return withFiles(call, () =>
+    files.resolveStreamPath(target) === 'stdin' ? stdin.reader.readRest() : files.readFile(target)
+  );
+}
+
 /** The text of a file, without the byte order mark that .NET's readers skip at its start. */
 function readFile(call: NativeCall, path: Value, args: readonly unknown[] = []): string {
-  const files = call.frame.runtime.io.files;
   const target = pathArgument(path);
   encodingArgument(call, args, 1);
-  // `/dev/stdin` reads what remains of standard input, as a StreamReader on it does.
-  const text = withFiles(call, () =>
-    files.resolveStreamPath(target) === 'stdin' ? call.frame.runtime.io.stdin.reader.readRest() : files.readFile(target)
-  );
+  const text = readFileText(call, target);
   return text.startsWith(BYTE_ORDER_MARK) ? text.slice(1) : text;
 }
 
@@ -554,7 +558,12 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
  * again; a file that cannot be read fails at the call, as .NET opens it there.
  */
 function fileLines(call: NativeCall, args: unknown[]): () => Value[] {
-  readFile(call, args[0] as Value, args);
+  const text = readFile(call, args[0] as Value, args);
+  // Standard input is read once, at the call, as a stream cannot be read again.
+  if (call.frame.runtime.io.files.resolveStreamPath(pathArgument(args[0] as Value)) === 'stdin') {
+    const lines = linesOf(call, text);
+    return () => lines;
+  }
   return () => linesOf(call, readFile(call, args[0] as Value, args));
 }
 

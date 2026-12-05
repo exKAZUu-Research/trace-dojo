@@ -2,7 +2,7 @@ import type { FileHandle } from '../../interpreter/programIo';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { type CsArray, type CsObject, type Value } from '../values';
 import { holdLock } from './fileLocks';
-import { FileWriter, throwException, withFiles } from './nativesIo';
+import { FileWriter, readFileText, throwException, withFiles } from './nativesIo';
 import { pathArgument } from './nativesPath';
 import { viewOf } from './nativesSpan';
 import { fail, libraryType, newArray, unsupportedCall } from './support';
@@ -327,9 +327,7 @@ function writeBytes(call: NativeCall, path: Value, bytes: Value, append: boolean
 
 defineNatives({
   'System.IO.File.ReadAllBytes': (call, _receiver, [path]) => {
-    const target = pathArgument(path as Value);
-    const files = call.frame.runtime.io.files;
-    const bytes = encoder.encode(withFiles(call, () => files.readFile(target)));
+    const bytes = encoder.encode(readFileText(call, pathArgument(path as Value)));
     return newArray(call, libraryType(call, 'System.Byte'), [...bytes]);
   },
   'System.IO.File.WriteAllBytes': (call, _receiver, [path, bytes]) => {

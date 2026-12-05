@@ -29,6 +29,12 @@ function stateOf(receiver: Value): FileSystemInfoState {
 
 function refresh(call: NativeCall, state: FileSystemInfoState): void {
   const files = call.frame.runtime.io.files;
+  // A standard stream, as `/dev/stdin`, exists as a file whose length a stream does not have.
+  if (files.resolveStreamPath(state.fullPath) !== undefined) {
+    state.found = 'file';
+    state.length = 0;
+    return;
+  }
   const found = files.kindOf(state.fullPath);
   state.found = found;
   state.length = found === 'file' ? utf8Length(files.readFile(state.fullPath)) : undefined;
