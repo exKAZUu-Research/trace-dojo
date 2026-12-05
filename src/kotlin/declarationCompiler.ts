@@ -2703,7 +2703,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private validateInheritedBridge(cls: ClassSymbol, implementation: MemberRef, contract: MemberRef): void {
     const target = implementation.symbol;
     const base = contract.symbol;
-    if (!coversVisibility(target.visibility, base.visibility) || !fitsInheritedContract(implementation, contract)) {
+    if (
+      (!target.isAbstract && !coversVisibility(target.visibility, base.visibility)) ||
+      !fitsInheritedContract(implementation, contract)
+    ) {
       this.error(cls.row, `${cls.name} が継承した ${target.name} は、${base.owner?.name ?? ''} の宣言と合いません。`);
     }
   }
