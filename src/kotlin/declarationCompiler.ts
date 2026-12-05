@@ -2008,7 +2008,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     const isInterface = cls?.symbol.isInterface ?? false;
     if (isInterface && decl.initializer) this.error(decl.row, 'インターフェースのプロパティには初期値を書けません。');
-    if (isInterface && !decl.getter?.body) symbol.isAbstract = true;
+    if (isInterface && !decl.getter?.body) {
+      symbol.isAbstract = true;
+      if (!file.isLibrary && symbol.visibility === 'private')
+        this.error(decl.row, `get の本体がないプロパティ ${decl.name} は、private にできません。`);
+    }
     if (symbol.isAbstract && decl.initializer)
       this.error(decl.row, `abstract なプロパティ ${decl.name} には初期値を書けません。`);
     if (decl.modifiers.keywords.has('abstract') && (decl.getter?.body || decl.setter?.body))

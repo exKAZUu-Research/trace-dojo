@@ -342,6 +342,15 @@ export class Converter extends ExpressionConverter {
           : modifiers.keywords.has('enum')
             ? 'enum'
             : 'class';
+    const invalidModifiers: string[] = [];
+    if (classKind === 'enum') invalidModifiers.push('open', 'abstract', 'sealed', 'final');
+    if (classKind === 'interface') invalidModifiers.push('enum', 'final');
+    if (modifiers.keywords.has('value') || modifiers.keywords.has('inline'))
+      invalidModifiers.push('open', 'abstract', 'sealed', 'data');
+    if (modifiers.keywords.has('value')) invalidModifiers.push('inline');
+    if (this.isLocal) invalidModifiers.push('final');
+    const invalid = invalidModifiers.find((modifier) => modifiers.keywords.has(modifier));
+    if (invalid) throw syntaxError(node, `このクラスには ${invalid} 修飾子を付けられません。`);
     const isFunInterface = classKind === 'interface' && hasToken(node, 'fun');
     if (isFunInterface && modifiers.keywords.has('sealed'))
       throw syntaxError(node, 'fun interface には sealed を付けられません。');

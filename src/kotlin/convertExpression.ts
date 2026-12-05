@@ -900,6 +900,7 @@ const EXCLUSIVE_MODIFIERS = [
   ['data', 'open'],
   ['enum', 'inner'],
   ['sealed', 'final'],
+  ['tailrec', 'abstract'],
 ] as const;
 
 function receiverHasSuspendModifier(node: Node | undefined): boolean {

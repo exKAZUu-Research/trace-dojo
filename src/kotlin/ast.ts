@@ -126,7 +126,10 @@ export function memberOwnerModifierError(
   keywords: ReadonlySet<string>,
   ownerIsInterface: boolean | undefined
 ): string | undefined {
-  if (ownerIsInterface && keywords.has('final')) return 'インターフェースのメンバーには final を付けられません。';
+  if (ownerIsInterface) {
+    const invalid = ['final', 'protected'].find((keyword) => keywords.has(keyword));
+    if (invalid) return `インターフェースのメンバーには ${invalid} を付けられません。`;
+  }
   if (ownerIsInterface === undefined) {
     const memberOnly = ['open', 'abstract', 'final', 'override', 'protected'].find((keyword) => keywords.has(keyword));
     if (memberOnly) return `${memberOnly} 修飾子は、クラスのメンバーにだけ書けます。`;
