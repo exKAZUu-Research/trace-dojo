@@ -70,7 +70,7 @@ export function classReference(reference: ArrayComponent, boxed = false): KObjec
   return value;
 }
 
-export function annotationClassString(value: Value): string | undefined {
+export function jvmClassString(value: Value): string | undefined {
   if (!(value instanceof KObject) || value.cls !== libraryClass('kotlin.reflect.KClass')) return undefined;
   const array = arrayClassOf(value);
   if (array) return `class ${componentClassName(array)}`;
@@ -117,7 +117,6 @@ function qualifiedName(cls: ClassReference): string | undefined {
   return mappedName(cls) ?? cls.qualifiedName.replaceAll('$', '.');
 }
 
-/** The name `toString` of a `KClass` tells, which is the JVM's binary name for a class that Kotlin does not map. */
 function binaryName(cls: ClassReference): string {
   if (typeof cls === 'string') return cls;
   return (cls.isLibrary ? mappedName(cls) : undefined) ?? cls.qualifiedName;
@@ -148,4 +147,7 @@ defineNative('kotlin.reflect.KClass.hashCode()', (frame, receiver) => {
   const array = arrayClassOf(receiver);
   return stringHash(array ? componentClassName(array) : binaryName(referenceOf(receiver)), frame);
 });
-defineNative('kotlin.reflect.KClass.toString()', (_frame, receiver) => `class ${binaryName(referenceOf(receiver))}`);
+defineNative(
+  'kotlin.reflect.KClass.toString()',
+  (_frame, receiver) => `${jvmClassString(receiver)} (Kotlin reflection is not available)`
+);

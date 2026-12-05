@@ -1,6 +1,6 @@
 import { stringOf } from './format';
 import { arrayContentString, dataArrayKind } from './natives/arrays';
-import { annotationClassString } from './natives/reflection';
+import { jvmClassString } from './natives/reflection';
 import type { Frame } from './runtime';
 import { type KType, resolved } from './types';
 import type { PrimitiveKind, Value } from './values';
@@ -50,5 +50,5 @@ export function dataFieldString(
 }
 
 function annotationElementString(frame: Frame, value: Value): string {
-  return annotationClassString(value) ?? stringOf(frame, value);
+  return jvmClassString(value) ?? stringOf(frame, value);
 }

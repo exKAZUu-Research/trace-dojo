@@ -13609,7 +13609,8 @@ fun main() {
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'false\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nArray\nkotlin.Array\nclass kotlin.Array\n',
+    stdout:
+      'false\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nArray\nkotlin.Array\nclass [Ljava.lang.String; (Kotlin reflection is not available)\n',
   });
 });
 
