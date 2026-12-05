@@ -345,7 +345,11 @@ export class Flow {
 
   bindSubject(subject: string, source: string): void {
     const snapshot = [...this.boundSubjects].find(([, original]) => isKeyOf(source, original));
-    this.boundSubjects.set(subject, snapshot ? snapshot[0] + source.slice(snapshot[1].length) : source);
+    const path = snapshot ? snapshot[0] + source.slice(snapshot[1].length) : source;
+    for (const [previous, original] of this.boundSubjects) {
+      if (isKeyOf(original, path)) this.boundSubjects.set(previous, subject + original.slice(path.length));
+    }
+    this.boundSubjects.set(subject, path);
     for (const [key, type] of this.narrowed) {
       if (isKeyOf(key, source)) this.narrowed.set(subject + key.slice(source.length), type);
     }
