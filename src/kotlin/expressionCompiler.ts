@@ -1124,7 +1124,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
       if (!alias || this.qualifierHasValue(scope, expression.name, expression.row)) return undefined;
     } else if (expression.kind === 'member' && !expression.isSafe) {
       const outer = this.compileQualifier(scope, expression.receiver);
-      if (outer?.kind === 'package' && !outer.scope?.properties.has(expression.name))
+      if (
+        outer?.kind === 'package' &&
+        !outer.scope?.properties
+          .get(expression.name)
+          ?.some((property) => !property.extensionReceiver && !this.isHidden(property))
+      )
         alias = outer.scope?.typeAliases.get(expression.name);
     }
     if (!alias || !this.canNameTypeAlias(alias)) return undefined;
@@ -1152,11 +1157,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     for (const receiver of this.receiversOf(scope)) {
       if (this.findProperty(this.receiverTypeOf(receiver), name, row, scope)) return true;
     }
-    return (
-      this.findStaticMember(scope, name, row) !== undefined ||
-      this.topLevelProperties(name).length > 0 ||
-      (this.file.importedEnumEntries.has(name) && this.topLevelPlainValue(name, row) !== undefined)
-    );
+    return this.findStaticMember(scope, name, row) !== undefined || this.topLevelPlainValue(name, row) !== undefined;
   }
 
   private classQualifier(scope: Scope, binding: ClassBinding, row: number, alias?: TypeAliasSymbol): ClassQualifier {
