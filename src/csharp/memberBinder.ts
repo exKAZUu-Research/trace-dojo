@@ -1104,7 +1104,21 @@ export abstract class MemberBinder extends CallBinder {
   }
 
   /** Binds the arguments of a call to their natural types, leaving lambdas and `out var` for overload resolution. */
+  /** Whether the fixed-size buffer being bound may be movable: one indexed, or one a `fixed` statement fixes. */
+  protected allowsMovableFixedBuffer = false;
+
   bindArguments(args: Argument[], context: BindContext): ArgumentInfo[] {
+    // An argument is a value of its own, whose fixed-size buffer the indexing or `fixed` around the call does not fix.
+    const allowed = this.allowsMovableFixedBuffer;
+    this.allowsMovableFixedBuffer = false;
+    try {
+      return this.bindArgumentList(args, context);
+    } finally {
+      this.allowsMovableFixedBuffer = allowed;
+    }
+  }
+
+  private bindArgumentList(args: Argument[], context: BindContext): ArgumentInfo[] {
     return args.map((arg) => {
       if (arg.modifier === 'out' && arg.value.kind === 'declaration') return this.outDeclaration(arg, context);
       if (arg.modifier === 'out' && arg.value.kind === 'name' && arg.value.name === '_' && !context.scope.lookup('_')) {

@@ -2554,9 +2554,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return namedType(this.library.typeNamed('System.Runtime.CompilerServices.__Pointer', 1), [type]);
   }
 
-  /** Whether the fixed-size buffer being bound may be movable: one indexed, or one a `fixed` statement fixes. */
-  protected allowsMovableFixedBuffer = false;
-
   /** A fixed-size buffer, which a movable variable gives only to be indexed or fixed (CS1666). */
   protected fixedBufferAccess(access: BoundExpression, elementType: Type, position: Position): BoundExpression {
     if (!this.allowsMovableFixedBuffer && !isFixedVariable(access))
@@ -3541,7 +3538,6 @@ function inferredTupleName(expression: Expression): string | undefined {
 
 export { isNonValue };
 
-/** A conditional branch's type as Roslyn names it in CS0173, `<null>` for one without a type. */
 /** How Roslyn names a conditional branch's type, a branch without one by what it is. */
 function branchTypeText(branch: BoundExpression | undefined): string {
   if (!branch || branch.type.kind === 'null') return '<null>';
