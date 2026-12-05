@@ -31,8 +31,10 @@ export function linkInheritedMembers(
       ({ symbol }) => symbol.visibility !== 'private' && cls.dispatch(symbol).owner !== cls
     );
     if (hasConflictingDefaults(candidates, sameSignature)) reportConflict(name);
-    const defaults = candidates.filter(({ symbol }) => !symbol.isAbstract);
-    bridges.push(...linkInheritedBridges(cls, inherited, defaults, sameSignature));
+    const implementations = candidates.filter(
+      ({ symbol }) => !symbol.isAbstract || (symbol.kind === 'property' && symbol.isVar && !symbol.owner?.isInterface)
+    );
+    bridges.push(...linkInheritedBridges(cls, inherited, implementations, sameSignature));
   }
   return bridges;
 }
@@ -40,23 +42,23 @@ export function linkInheritedMembers(
 function linkInheritedBridges(
   cls: ClassSymbol,
   inherited: MemberRef[],
-  defaults: MemberRef[],
+  implementations: MemberRef[],
   sameSignature: SameSignature
 ): InheritedBridge[] {
-  if (defaults.length === 0) return [];
+  if (implementations.length === 0) return [];
   const bridges: InheritedBridge[] = [];
   for (const contract of inherited) {
     const base = contract.symbol;
     const current = cls.dispatch(base);
     if (!base.owner || !current.isAbstract || current.owner === cls) continue;
-    const implementation = defaults.find(
+    const implementation = implementations.find(
       (member) =>
         member.symbol.owner?.isInterface !== base.owner?.isInterface &&
         !overriddenMembers(base).has(member.symbol) &&
         sameSignature(member, contract)
     );
     if (!implementation) continue;
-    if (base.owner.isInterface) cls.vtable.set(base.root, implementation.symbol);
+    if (base.owner.isInterface && !implementation.symbol.isAbstract) cls.vtable.set(base.root, implementation.symbol);
     bridges.push({ cls, implementation, contract });
   }
   return bridges;
