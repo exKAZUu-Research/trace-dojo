@@ -627,8 +627,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   private validateExpectedParameters(scope: Scope, parameters: ParameterDecl[]): void {
-    for (const { modifiers } of parameters)
-      this.validateAnnotations(scope, modifiers, annotationSite(['VALUE_PARAMETER'], ['param']));
+    for (const param of parameters) this.validateAnnotations(scope, param.modifiers, parameterAnnotationSite(param));
   }
 
   private implicitExpectedSupertypes(declaration: ClassDecl, self: ClassType): ClassType[] {
