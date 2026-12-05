@@ -17,16 +17,25 @@ class CancellationState {
   /** For a linked source, the registrations on its parents' sources, which its `Dispose` removes as .NET's does. */
   readonly parentLinks: (() => void)[] = [];
   private readonly callbacks = new Map<number, () => void>();
+  /** The program's values that each registered callback holds, as its delegate and state. */
+  private readonly held = new Map<number, Value[]>();
   private nextId = 1;
 
-  register(callback: () => void): number {
+  register(callback: () => void, held: Value[] = []): number {
     const id = this.nextId++;
     this.callbacks.set(id, callback);
+    this.held.set(id, held);
     return id;
   }
 
   unregister(id: number): boolean {
+    this.held.delete(id);
     return this.callbacks.delete(id);
+  }
+
+  /** What the registered callbacks reach, which stays reachable while the source is. */
+  references(): Value[] {
+    return [...this.held.values()].flat();
   }
 
   /** Marks the source canceled and takes its callbacks, which .NET runs in the reverse order of registration. */
@@ -34,6 +43,7 @@ class CancellationState {
     this.isCanceled = true;
     const callbacks = [...this.callbacks.values()].toReversed();
     this.callbacks.clear();
+    this.held.clear();
     return callbacks;
   }
 }
@@ -80,14 +90,14 @@ function canceledSource(call: NativeCall): CsObject {
  * Runs a callback when a token's source is canceled: at once when it is, never for a token that cannot be canceled.
  * Returns the registration's id, or 0 when there is nothing to unregister.
  */
-export function whenCanceled(source: CsObject | undefined, callback: () => void): number {
+export function whenCanceled(source: CsObject | undefined, callback: () => void, held: Value[] = []): number {
   if (!source) return 0;
   const state = stateOf(source);
   if (state.isCanceled) {
     callback();
     return 0;
   }
-  return state.register(callback);
+  return state.register(callback, held);
 }
 
 export function unregister(source: CsObject | undefined, id: number): void {
@@ -146,9 +156,9 @@ export function linkedSource(call: NativeCall, tokens: Value[]): CsObject {
   return linked;
 }
 
-function registration(call: NativeCall, receiver: Value, callback: () => void): CsStruct {
+function registration(call: NativeCall, receiver: Value, callback: () => void, held: Value[]): CsStruct {
   const source = tokenSource(receiver);
-  const id = whenCanceled(source, callback);
+  const id = whenCanceled(source, callback, held);
   return new CsStruct(libraryType(call, REGISTRATION), [id === 0 ? undefined : source, BigInt(id)]);
 }
 
@@ -256,7 +266,10 @@ function registerDelegate(call: NativeCall, receiver: Value, callback: Value, ar
   if (callback === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'callback');
   const evaluator = evaluatorOf(call);
   const frame = call.frame;
-  return registration(call, receiver, () => evaluator.invokeDelegate(frame, callback, args, undefined));
+  return registration(call, receiver, () => evaluator.invokeDelegate(frame, callback, args, undefined), [
+    callback,
+    ...args,
+  ]);
 }
 
 // ---- OperationCanceledException ----

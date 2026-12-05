@@ -78,6 +78,17 @@ export class TaskState {
   runContinuation: ((run: () => void) => void) | undefined;
   private continuations: (() => void)[] = [];
 
+  /** What the task holds of the program's values: its result, its state, and its exceptions. */
+  references(): Value[] {
+    return [
+      this.result,
+      this.asyncState,
+      ...this.exceptions.map((thrown) => thrown.exception),
+      this.cancellation?.exception,
+      this.token,
+    ];
+  }
+
   /** The exception that `await` and `GetResult` throw: the first one. */
   get firstThrown(): CsThrow {
     return this.exceptions[0];

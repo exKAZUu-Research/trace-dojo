@@ -62,6 +62,8 @@ function dateOrder(date: RegExpExecArray, culture: Culture): string {
  * unread when a number is out of range, as .NET leaves them.
  */
 export function isUnreadDateForm(text: string, culture: Culture): boolean {
+  // .NET reads no date from a text without a digit, whatever names it has, as `明日` or `Monday`.
+  if (!/\d/.test(text)) return false;
   const trimmed = text.trim();
   const checked = checkedPartialDate(trimmed) ?? checkedTime(trimmed);
   if (checked !== undefined) return checked;
