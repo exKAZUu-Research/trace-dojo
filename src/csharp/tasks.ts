@@ -78,9 +78,6 @@ export class TaskState {
   runContinuation: ((run: () => void) => void) | undefined;
   private continuations: (() => void)[] = [];
 
-  /** Whether a TaskCompletionSource completes the task, which then completes only while that source is reachable. */
-  isPromise = false;
-
   /** The exception that `await` and `GetResult` throw: the first one. */
   get firstThrown(): CsThrow {
     return this.exceptions[0];

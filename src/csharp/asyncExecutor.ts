@@ -230,9 +230,6 @@ export abstract class AsyncExecutor extends IteratorExecutor {
   private *awaitSteps(expression: Extract<BoundExpression, { kind: 'await' }>, frame: Frame): Steps<Value> {
     const awaitable = yield* this.evaluateSteps(expression.operand, frame);
     const awaiter = this.withOperand(frame, awaitable, () => this.evaluate(expression.getAwaiter, frame));
-    // Each await's awaiter replaces the previous one as the one the body keeps, whether or not the await suspends.
-    const unboxed = awaiter instanceof CsBox ? awaiter.value : awaiter;
-    frame.awaiter = unboxed instanceof CsStruct && unboxed.type.symbol.isLibrary ? undefined : awaiter;
     const isCompleted = this.withOperand(frame, awaiter, () => this.evaluate(expression.isCompleted, frame));
     if (!isCompleted) yield { awaiting: this.awaitingOf(awaiter, expression.row) };
     return this.withOperand(frame, awaiter, () => this.evaluate(expression.getResult, frame));
@@ -477,17 +474,15 @@ export abstract class AsyncExecutor extends IteratorExecutor {
 
   /** Runs a suspended body's frame again until the body next suspends or ends. */
   protected resumeBody<T>(frame: Frame, steps: Steps<T>, leaving = false): IteratorResult<Suspension, T> {
+    if (frame.isSuspended) this.runtime.suspendedBodies--;
     frame.isSuspended = false;
-    this.runtime.suspendedFrames.delete(frame);
     this.runtime.pushFrame(frame);
     try {
       // An exception leaving an async body goes to its task, so the handlers of the code that runs it do not catch it.
       const result = this.beyondHandlers(() => (leaving ? steps.return(undefined as T) : steps.next()));
       if (!result.done) {
         frame.isSuspended = true;
-        // The task an `await` waits for resumes the body; a `yield` leaves it to the iterator that holds it.
-        const suspension = result.value as Suspension;
-        if ('awaiting' in suspension) this.runtime.suspendedFrames.set(frame, suspension.awaiting);
+        this.runtime.suspendedBodies++;
       }
       return result;
     } finally {

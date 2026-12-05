@@ -5,11 +5,10 @@ import { type TurtleState, TurtleWorld } from '../interpreter/turtleWorld';
 import type { Library } from './binderBase';
 import type { BoundExpression } from './bound';
 import type { Evaluator } from './evaluator';
-import type { Awaiting } from './iterators';
 import type { NativeCall } from './natives';
 import { PendingException } from './numeric';
 import { PointerMemory } from './pointers';
-import { TaskScheduler, TaskState } from './tasks';
+import { TaskScheduler } from './tasks';
 import {
   allInterfacesOf,
   baseTypeOf,
@@ -106,11 +105,6 @@ export class Frame {
   /** Whether the function is suspended at an `await` or a `yield return`, which leaves its frame for now. */
   isSuspended = false;
   /**
-   * The program's awaiter of the body's latest `await`, which stays reachable until another `await` replaces it, as
-   * the local of .NET's state machine that holds it does.
-   */
-  awaiter: Value;
-  /**
    * The row of the statement the function runs, where a rejection without a row of its own points: the call's row
    * until a statement runs, as in a constructor's field initializers.
    */
@@ -142,8 +136,11 @@ interface StaticStorage {
 
 export class Runtime {
   readonly frames: Frame[] = [];
-  /** The frames of the async bodies suspended at an `await`, with what each awaits, which resumes it. */
-  readonly suspendedFrames = new Map<Frame, Awaiting>();
+  /**
+   * How many bodies are suspended at an `await` or a `yield return`. While one is, which objects .NET still reaches
+   * depends on its state machine's locals, so no turtle is collected.
+   */
+  suspendedBodies = 0;
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
   readonly scheduler = new TaskScheduler(() => this.spend());
@@ -639,44 +636,24 @@ export class Runtime {
     return undefined;
   }
 
-  /** Removes the turtles that no frame, static field, or pending value can reach any more. */
+  /** Removes the turtles that no frame or static field can reach any more, while no body is suspended. */
   collectGarbage(): void {
     if (!this.world.hasTurtles) return;
     const reached = new Set<TurtleState>();
     const seen = new Set<object>();
-    // The tasks a reachable TaskCompletionSource can still complete.
-    const completable = new Set<TaskState>();
     const pending: unknown[] = [];
     for (const frame of this.frames) pending.push(...frameValues(frame));
     for (const storage of this.statics.values()) pending.push(...storage.values);
     // Every entry the traversal visits is charged, primitives and repeated references included, so that a program
     // cannot repeat collections over a large array for free.
     let scanned = 0;
-    const traverse = (): void => {
-      while (pending.length > 0) {
-        const value = pending.pop();
-        if (++scanned % 64 === 0) this.spend();
-        if (!(value instanceof Object) || seen.has(value)) continue;
-        seen.add(value);
-        if (value instanceof CsObject && value.turtle?.isAlive) reached.add(value.turtle);
-        if (value instanceof CsObject && value.native instanceof CsObject && value.native.native instanceof TaskState)
-          completable.add(value.native.native);
-        for (const reference of referencesOf(value)) pending.push(reference);
-      }
-    };
-    // A suspended body is reachable while what resumes it is: a TaskCompletionSource's task only while the source is
-    // reachable, and any other task, timer, or awaiter as long as it is pending.
-    const resumed = new Set<Frame>();
-    for (let grew = true; grew;) {
-      traverse();
-      grew = false;
-      for (const [frame, awaiting] of this.suspendedFrames) {
-        if (resumed.has(frame) || (awaiting instanceof TaskState && awaiting.isPromise && !completable.has(awaiting)))
-          continue;
-        resumed.add(frame);
-        pending.push(...frameValues(frame));
-        grew = true;
-      }
+    while (pending.length > 0) {
+      const value = pending.pop();
+      if (++scanned % 64 === 0) this.spend();
+      if (!(value instanceof Object) || seen.has(value)) continue;
+      seen.add(value);
+      if (value instanceof CsObject && value.turtle?.isAlive) reached.add(value.turtle);
+      for (const reference of referencesOf(value)) pending.push(reference);
     }
     this.world.retain((turtle) => reached.has(turtle));
   }
@@ -729,21 +706,12 @@ function referencesOf(value: object): unknown[] {
 
 function nativeReferencesOf(value: CsObject | CsStruct): Iterable<unknown> {
   const native = value.native as NativeState | undefined;
-  // An iterator holds its suspended body's frame, which the next MoveNext resumes.
-  if (native && 'frame' in native && native.frame instanceof Frame) return frameValues(native.frame);
   return native && typeof native.references === 'function' ? native.references() : [];
 }
 
 /** The values a frame keeps: its receiver, locals, temporaries, operands, and captured variables. */
 function frameValues(frame: Frame): unknown[] {
-  return [
-    frame.thisValue,
-    ...frame.slots,
-    ...frame.temporaries,
-    ...frame.operands,
-    ...frame.captured.values(),
-    frame.awaiter,
-  ];
+  return [frame.thisValue, ...frame.slots, ...frame.temporaries, ...frame.operands, ...frame.captured.values()];
 }
 
 /** The struct fields made per operation charged, so a run makes at most this many times its operations of them. */

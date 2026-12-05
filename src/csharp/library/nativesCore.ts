@@ -1828,6 +1828,9 @@ const turtleOperations: Record<keyof typeof TURTLE_METHOD_NAMES, NativeMethod> =
   turnRight: (call, receiver) => turn(call, receiver, 1),
   turnLeft: (call, receiver) => turn(call, receiver, 3),
   canMoveForward: (call, receiver) => {
+    // Whether a turtle .NET has not yet collected blocks the way depends on a suspended body's state machine.
+    if (call.frame.runtime.suspendedBodies > 0)
+      unsupportedCall(call, '中断中の async メソッドや反復子があるときの CanMoveForward');
     call.frame.runtime.collectGarbage();
     return call.frame.runtime.world.canMoveForward(call.frame.runtime.turtleOf(receiver));
   },

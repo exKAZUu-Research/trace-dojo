@@ -31,11 +31,14 @@ export function runProgram(evaluator: Evaluator, onMainExit?: (frame: Frame) => 
       frame.method === program.entry && !runtime.frames.some((outer) => outer.method === program.entry);
     if (!isOutermostMain || frame.isSuspended) return;
     onMainExit?.(frame);
-    runtime.frames.push(frame);
-    try {
-      runtime.collectGarbage();
-    } finally {
-      runtime.frames.pop();
+    // While a body is suspended, its state machine decides what .NET still reaches, so no turtle is collected.
+    if (runtime.suspendedBodies === 0) {
+      runtime.frames.push(frame);
+      try {
+        runtime.collectGarbage();
+      } finally {
+        runtime.frames.pop();
+      }
     }
     finalTurtles = runtime.world.turtleTraces();
   };
