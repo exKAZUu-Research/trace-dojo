@@ -485,17 +485,18 @@ export class ExpressionConverter {
           ['+', '-'].includes(operatorNode.type) &&
           isInAsyncBody(left)
         ) {
-          const operand = requiredField(node, 'right');
-          return {
+          // The await binds as a unary operator, so `await -a * 2` awaits `-a` and multiplies the result: the
+          // multiplications that the grammar put under the subtraction go above the await.
+          const awaited = (operand: Expression): Expression => ({
             kind: 'await',
-            operand: {
-              kind: 'unary',
-              operator: operatorNode.type as '+' | '-',
-              operand: this.convertExpression(operand),
-              ...positionOf(operatorNode),
-            },
+            operand: { kind: 'unary', operator: operatorNode.type as '+' | '-', operand, ...positionOf(operatorNode) },
             ...position,
-          };
+          });
+          const regroup = (right: Expression): Expression =>
+            right.kind === 'binary' && ['*', '/', '%'].includes(right.operator)
+              ? { ...right, left: regroup(right.left), ...position }
+              : awaited(right);
+          return regroup(this.convertExpression(requiredField(node, 'right')));
         }
         return {
           kind: 'binary',
