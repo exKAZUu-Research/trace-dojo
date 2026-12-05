@@ -882,7 +882,10 @@ export class DeclarationBinder extends BinderBase {
     return typeKey(substitute(resolved, byPosition));
   }
 
-  /** Reports CS0216 for an operator declared without its pair, as `==` without `!=` with the same operand types. */
+  /**
+   * Reports CS0216 for an operator declared without its pair, as `==` without `!=` with the same operand and return
+   * types.
+   */
   private checkOperatorPairs(symbol: TypeSymbol): void {
     const operators = symbol.methods.filter((method) => method.kind === 'operator');
     for (const method of operators) {
@@ -893,8 +896,12 @@ export class DeclarationBinder extends BinderBase {
         if (other.operatorToken !== pair || other.parameters.length !== method.parameters.length) return false;
         if (other.typeParameters.length !== method.typeParameters.length) return false;
         const substitution = this.methodSubstitution(other, method);
-        return other.parameters.every((parameter, index) =>
-          sameType(substitute(parameter.type, substitution), method.parameters[index].type)
+        // The pair returns the same type, as `bool` for both `==` and `!=`.
+        return (
+          sameType(substitute(other.returnType, substitution), method.returnType) &&
+          other.parameters.every((parameter, index) =>
+            sameType(substitute(parameter.type, substitution), method.parameters[index].type)
+          )
         );
       });
       if (!hasPair)

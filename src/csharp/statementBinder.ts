@@ -1746,6 +1746,21 @@ export abstract class StatementBinder extends PatternBinder {
     const bound = this.toValue(this.bindExpression(operand, context), operand);
     const isVariable = isReferable(bound);
     if (bound.type.kind === 'error') return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
+    // A struct's `this` is a variable of its member, which no reference returns; a class's is a value.
+    if (bound.kind === 'this') {
+      const isStruct = isValueType(bound.type);
+      if (use === 'return' && isStruct)
+        this.refSafetyError(
+          operand,
+          'CS8170',
+          "構造体メンバーは 'this' または他のインスタンス メンバーを参照渡しで返すことができません"
+        );
+      else if (use === 'return') this.refSafetyError(operand, 'CS8354', "参照渡しで 'this' を返すことはできません。");
+      else if (!isStruct)
+        this.error(operand, 'CS1605', "'this' は読み取り専用なので、ref 値または out 値として使用できません");
+      else return bound as BoundLValue;
+      return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
+    }
     if (!isVariable) {
       if (use === 'return')
         this.refSafetyError(
