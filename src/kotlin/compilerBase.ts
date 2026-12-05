@@ -486,7 +486,7 @@ export class Handoff<T> {
   }
 }
 
-export class ApplicableCandidateError extends CompileError {
+export class OverloadAmbiguity extends CompileError {
   constructor(row: number, message: string) {
     super([{ row, message }]);
   }

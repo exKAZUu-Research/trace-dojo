@@ -247,10 +247,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     this.startFlow();
     this.uninitializedProperties = undefined;
     const local = entry.cls && this.localClasses.get(entry.cls.symbol);
-    const deferOptIns = this.optInChecksDeferred && local?.context.isProbe === true;
+    const deferUseSiteChecks = this.useSiteChecksDeferred && local?.context.isProbe === true;
     const optIns = [...this.classOptIns(entry.cls?.symbol), ...entry.symbol.optIns, ...(local?.optIns ?? [])];
     try {
-      return this.withOptInChecksDeferred(deferOptIns, () => this.withOptInScope(optIns, compile));
+      return this.withUseSiteChecksDeferred(deferUseSiteChecks, () => this.withOptInScope(optIns, compile));
     } catch (error) {
       entry.state = 'pending';
       throw error;

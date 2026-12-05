@@ -983,7 +983,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     savedTarget: Expression
   ): KType | undefined {
     let type: KType | undefined;
-    const error = this.withOptInChecksDeferred(true, () =>
+    const error = this.withUseSiteChecksDeferred(true, () =>
       this.probeApplicability(
         context,
         (probe) => {

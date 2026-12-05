@@ -603,7 +603,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   private isApplicableAssignment(context: FunctionContext, compile: (probe: FunctionContext) => void): boolean {
-    return this.withOptInChecksDeferred(true, () => this.probeApplicability(context, compile, true) === undefined);
+    return this.withUseSiteChecksDeferred(true, () => this.probeApplicability(context, compile, true) === undefined);
   }
 
   private compileStoredCompoundAssignment(
@@ -993,7 +993,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     expected?: KType
   ): (KType | undefined)[] {
     let types: (KType | undefined)[] | undefined;
-    const error = this.withOptInChecksDeferred(true, () =>
+    const error = this.withUseSiteChecksDeferred(true, () =>
       this.probeApplicability(
         context,
         (probe) => {

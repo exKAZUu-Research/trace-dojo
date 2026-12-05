@@ -6,12 +6,12 @@ import type { ClassDecl, Expression, FunctionDecl, LambdaExpression, ReferenceCa
 import { restartingOnTailCalls } from './bodyCompiler';
 import type { Candidate } from './callCompiler';
 import {
-  ApplicableCandidateError,
   coerce,
   type Compiled,
   convertRepr,
   type Eval,
   FunctionContext,
+  OverloadAmbiguity,
   ReceiverSymbol,
   reprOf,
   Scope,
@@ -251,7 +251,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         this.compileTypedFunctionReference(scope, probe, target, expression, expectedFunction, reflective);
       });
     if (propertyFits && functionFits)
-      throw new ApplicableCandidateError(row, `${name} の参照が、関数かプロパティか決められません。`);
+      throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
     return propertyFits && !functionFits;
   }
 
@@ -569,14 +569,16 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const unbound: ReferenceTarget = { kind: 'unbound', type, inferReceiverArguments };
     if (type.kind !== 'class') return unbound;
     const fits = (candidate: ReferenceTarget, required: KType): boolean => {
-      const failure = this.probeApplicability(context, (probe) => {
-        this.expectType(
-          this.compileReferenceTarget(new Scope(scope, probe), probe, candidate, expression, required),
-          required,
-          row
-        );
-      });
-      if (failure instanceof ApplicableCandidateError) throw failure;
+      const failure = this.withUseSiteChecksDeferred(true, () =>
+        this.probeApplicability(context, (probe) => {
+          this.expectType(
+            this.compileReferenceTarget(new Scope(scope, probe), probe, candidate, expression, required),
+            required,
+            row
+          );
+        })
+      );
+      if (failure instanceof OverloadAmbiguity) throw failure;
       return !failure;
     };
     if (type.cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {

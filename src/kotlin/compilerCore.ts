@@ -12,7 +12,6 @@ import type {
   TypeRef,
 } from './ast';
 import {
-  ApplicableCandidateError,
   compileError,
   type Core,
   type Eval,
@@ -223,7 +222,7 @@ export abstract class CompilerCore {
 
   /** The opt-in markers the code being compiled is opted in to. */
   protected currentOptIns: ReadonlySet<ClassSymbol> = new Set();
-  protected optInChecksDeferred = false;
+  protected useSiteChecksDeferred = false;
 
   protected withExpressionAnnotations<T>(
     scope: Scope,
@@ -265,7 +264,7 @@ export abstract class CompilerCore {
   }
 
   protected requireOptIn(markers: readonly ClassSymbol[], name: string, row: number): void {
-    if (this.file.isLibrary || this.optInChecksDeferred) return;
+    if (this.file.isLibrary || this.useSiteChecksDeferred) return;
     const marker = markers.find((candidate) => !this.currentOptIns.has(candidate));
     if (!marker) return;
     this.error(row, `${name} を使うには、${marker.kotlinName} へのオプトインが必要です。`);
@@ -287,13 +286,13 @@ export abstract class CompilerCore {
     }
   }
 
-  protected withOptInChecksDeferred<T>(deferred: boolean, run: () => T): T {
-    const saved = this.optInChecksDeferred;
-    this.optInChecksDeferred = deferred;
+  protected withUseSiteChecksDeferred<T>(deferred: boolean, run: () => T): T {
+    const saved = this.useSiteChecksDeferred;
+    this.useSiteChecksDeferred = deferred;
     try {
       return run();
     } finally {
-      this.optInChecksDeferred = saved;
+      this.useSiteChecksDeferred = saved;
     }
   }
 
@@ -452,8 +451,8 @@ export abstract class CompilerCore {
   ): void {
     if (this.file.isLibrary) return;
     if (level === 'HIDDEN') this.error(row, `${name} が見つかりません。`);
-    if (level === 'ERROR')
-      throw new ApplicableCandidateError(
+    if (level === 'ERROR' && !this.useSiteChecksDeferred)
+      this.error(
         row,
         isLibrary
           ? `${name} は Kotlin で非推奨になり、使用できません。`
