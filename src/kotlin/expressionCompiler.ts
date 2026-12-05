@@ -1101,7 +1101,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return undefined;
   }
 
-  /** What a simple name names as a qualifier: a class or a package, unless a value of that name hides it. */
   protected compileReferenceQualifier(
     scope: Scope,
     expression: Expression
@@ -1119,6 +1118,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     if (!alias || !this.canNameTypeAlias(alias)) return undefined;
     const type = resolved(this.checkTypeAliasUse(alias, expression.row));
+    if (alias.typeParameters.length > 0) this.error(expression.row, `型の別名 ${alias.name} の型引数の数が違います。`);
     return type.kind === 'function' ? { kind: 'functionType', type } : undefined;
   }
 
@@ -1152,7 +1152,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const { cls, contract } = binding;
     this.checkNestedAccessible(scope, cls, row, contract);
     if (!contract) this.requireOptIn(cls.optInMarkers, cls.name, row);
-    return { kind: 'class', ...binding, throughOrdinaryAlias: !!alias && !this.commonContractOf(alias) };
+    return { kind: 'class', ...binding, alias, throughOrdinaryAlias: !!alias && !this.commonContractOf(alias) };
   }
 
   /** The place of `a?.b`, which binds to nothing when `a` is null. */

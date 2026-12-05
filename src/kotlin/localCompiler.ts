@@ -17,7 +17,7 @@ import {
   Scope,
   typeMismatchMessage,
 } from './compilerBase';
-import type { MemberRef } from './compilerCore';
+import type { ClassBinding, MemberRef } from './compilerCore';
 import type { ClassEntry } from './declarationCompiler';
 import { returnRepr, runtimeClassOf } from './dispatch';
 import type { FreeProperty } from './expressionCompiler';
@@ -494,8 +494,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (qualifier?.kind === 'functionType')
       return { kind: 'unbound', type: qualifier.type, inferReceiverArguments: false };
     if (qualifier?.kind === 'class') {
-      const type = this.starredClassType(qualifier.cls, qualifier.contract);
-      return this.typeReferenceTarget(scope, context, type, expression, expected, true);
+      const type = this.referenceClassType(qualifier, expression.row);
+      return this.typeReferenceTarget(scope, context, type, expression, expected, !qualifier.alias);
     }
     return this.boundTarget(
       scope,
@@ -604,6 +604,15 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       this.receiverFunctions(scope, type, name, row).some(({ symbol }) => this.isVisible(scope, symbol, type)) ||
       this.findProperty(type, name, row, scope) !== undefined
     );
+  }
+
+  protected referenceClassType({ cls, contract, alias }: ClassBinding, row: number): ClassType {
+    if (alias) {
+      const type = resolved(this.checkTypeAliasUse(alias, row));
+      if (alias.typeParameters.length > 0) this.error(row, `型の別名 ${alias.name} の型引数の数が違います。`);
+      if (type.kind === 'class') return type;
+    }
+    return this.starredClassType(cls, contract);
   }
 
   protected bindsClassReference(
