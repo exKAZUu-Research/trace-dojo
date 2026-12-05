@@ -1,6 +1,6 @@
 import { defineNatives, type NativeCall } from '../natives';
 import { CsThrow, type Runtime } from '../runtime';
-import { type CancellationExceptionState, type TaskState, type Timer } from '../tasks';
+import { type CancellationExceptionState, type TaskState } from '../tasks';
 import { CsBox, CsObject, CsStruct, type Value } from '../values';
 import { exceptionConstructor } from './nativesCore';
 import { evaluatorOf, fail, failOutOfRange, libraryType } from './support';
@@ -14,8 +14,6 @@ const DISPOSED = 'The CancellationTokenSource has been disposed.';
 class CancellationState {
   isCanceled = false;
   isDisposed = false;
-  /** The timer of `CancelAfter`, which a later `CancelAfter` or `Dispose` replaces or stops. */
-  timer: Timer | undefined;
   /** For a linked source, the registrations on its parents' sources, which its `Dispose` removes as .NET's does. */
   readonly parentLinks: (() => void)[] = [];
   private readonly callbacks = new Map<number, () => void>();
@@ -103,7 +101,6 @@ export function unregister(source: CsObject | undefined, id: number): void {
 function cancel(call: NativeCall, source: CsObject): void {
   const state = stateOf(source);
   if (state.isCanceled) return;
-  stopTimer(call, state);
   runCallbacks(call, state.takeCallbacks());
 }
 
@@ -132,11 +129,6 @@ function runCallbacks(call: NativeCall, callbacks: (() => void)[]): void {
   }
 }
 
-function stopTimer(call: NativeCall, state: CancellationState): void {
-  if (state.timer) call.frame.runtime.scheduler.cancelTimer(state.timer);
-  state.timer = undefined;
-}
-
 function liveState(receiver: Value): CancellationState {
   const state = stateOf(receiver as CsObject);
   if (state.isDisposed) fail('System.ObjectDisposedException', DISPOSED);
@@ -150,25 +142,6 @@ export function delayMilliseconds(call: NativeCall, span: Value, paramName: stri
   if (milliseconds < -1n || milliseconds > 4_294_967_294n)
     failOutOfRange(call, paramName, 'Specified argument was out of the range of valid values.');
   return Number(milliseconds);
-}
-
-/** A new source's delay: .NET's constructor cancels at once for no delay, where `CancelAfter(0)` waits for a timer. */
-function cancelFrom(call: NativeCall, source: CsObject, milliseconds: number, paramName: string): void {
-  if (milliseconds === 0) cancel(call, source);
-  else cancelAfter(call, source, milliseconds, paramName);
-}
-
-function cancelAfter(call: NativeCall, receiver: Value, milliseconds: number, paramName: string): void {
-  const state = liveState(receiver);
-  if (milliseconds < -1) failOutOfRange(call, paramName, 'Specified argument was out of the range of valid values.');
-  if (state.isCanceled) return;
-  stopTimer(call, state);
-  if (milliseconds === -1) return;
-  const source = receiver as CsObject;
-  state.timer = call.frame.runtime.scheduler.delay(milliseconds, () => {
-    state.timer = undefined;
-    cancel(call, source);
-  });
 }
 
 /** A source canceled when any of the tokens' sources is, or at once when one already is. */
@@ -202,14 +175,6 @@ defineNatives({
   [`${SOURCE}..ctor()`]: (_call, receiver) => {
     (receiver as CsObject).native = new CancellationState();
   },
-  [`${SOURCE}..ctor(int)`]: (call, receiver, [milliseconds]) => {
-    (receiver as CsObject).native = new CancellationState();
-    cancelFrom(call, receiver as CsObject, milliseconds as number, 'millisecondsDelay');
-  },
-  [`${SOURCE}..ctor(TimeSpan)`]: (call, receiver, [span]) => {
-    (receiver as CsObject).native = new CancellationState();
-    cancelFrom(call, receiver as CsObject, delayMilliseconds(call, span as Value, 'delay'), 'delay');
-  },
   [`${SOURCE}.get_IsCancellationRequested`]: (_call, receiver) => stateOf(receiver as CsObject).isCanceled,
   [`${SOURCE}.get_Token`]: (call, receiver) => {
     liveState(receiver);
@@ -219,16 +184,9 @@ defineNatives({
     liveState(receiver);
     cancel(call, receiver as CsObject);
   },
-  [`${SOURCE}.CancelAfter(int)`]: (call, receiver, [milliseconds]) => {
-    cancelAfter(call, receiver, milliseconds as number, 'millisecondsDelay');
-  },
-  [`${SOURCE}.CancelAfter(TimeSpan)`]: (call, receiver, [span]) => {
-    cancelAfter(call, receiver, delayMilliseconds(call, span as Value, 'delay'), 'delay');
-  },
 
   [`${SOURCE}.Dispose`]: (call, receiver) => {
     const state = stateOf(receiver as CsObject);
-    stopTimer(call, state);
     for (const unlink of state.parentLinks.splice(0)) unlink();
     state.isDisposed = true;
   },

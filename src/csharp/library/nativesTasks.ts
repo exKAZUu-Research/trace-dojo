@@ -606,7 +606,7 @@ function startNewNatives(): Record<string, NativeMethod> {
 /** The work of tasks made with a constructor that have not started, which `Start` queues and `RunSynchronously` runs. */
 const unstartedWork = new WeakMap<TaskState, () => Value>();
 
-/** `new Task(...)`: a task in the `Created` state with its work, canceled at once by a canceled token. */
+/** `new Task(...)`: a task in the `Created` state with its work. */
 const createTask: NativeMethod = (call, receiver, args) => {
   const object = receiver as CsObject;
   const state = call.frame.runtime.scheduler.newTask();
@@ -617,16 +617,11 @@ const createTask: NativeMethod = (call, receiver, args) => {
   if (work === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', call.method.parameters[0].name);
   const takesState = call.method.parameters[1]?.name === 'state';
   state.asyncState = takesState ? (args[1] as Value) : undefined;
-  const source = !takesState && args.length > 1 ? tokenSource(args[1] as Value) : undefined;
-  state.token = source;
   const evaluator = evaluatorOf(call);
   const frame = call.frame;
-  const id = whenCanceled(source, () => state.cancel(source));
-  // Once the work runs, cancellation is cooperative: canceling the token no longer cancels the task.
-  unstartedWork.set(state, () => {
-    unregister(source, id);
-    return evaluator.invokeDelegate(frame, work, takesState ? [state.asyncState] : [], undefined);
-  });
+  unstartedWork.set(state, () =>
+    evaluator.invokeDelegate(frame, work, takesState ? [state.asyncState] : [], undefined)
+  );
 };
 
 function takeUnstartedWork(state: TaskState): () => Value {

@@ -59,13 +59,9 @@ namespace System.Threading {
   }
   public class CancellationTokenSource : IDisposable {
     public CancellationTokenSource();
-    public CancellationTokenSource(int millisecondsDelay);
-    public CancellationTokenSource(TimeSpan delay);
     public bool IsCancellationRequested { get; }
     public CancellationToken Token { get; }
     public void Cancel();
-    public void CancelAfter(int millisecondsDelay);
-    public void CancelAfter(TimeSpan delay);
     public void Dispose();
   }
   public readonly struct CancellationToken : IEquatable<CancellationToken> {
@@ -142,7 +138,6 @@ namespace System.Threading.Tasks {
   public enum TaskStatus { Created = 0, WaitingForActivation = 1, WaitingToRun = 2, Running = 3, WaitingForChildrenToComplete = 4, RanToCompletion = 5, Canceled = 6, Faulted = 7 }
   public class Task : IDisposable {
     public Task(Action action);
-    public Task(Action action, System.Threading.CancellationToken cancellationToken);
     public Task(Action<object?> action, object? state);
     public static TaskFactory Factory { get; }
     public object? AsyncState { get; }
@@ -200,7 +195,6 @@ namespace System.Threading.Tasks {
   }
   public class Task<TResult> : Task {
     public Task(Func<TResult> function);
-    public Task(Func<TResult> function, System.Threading.CancellationToken cancellationToken);
     public Task(Func<object?, TResult> function, object? state);
     public TResult Result { get; }
     public Task ContinueWith(Action<Task<TResult>> continuationAction);
