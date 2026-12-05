@@ -1,7 +1,7 @@
 import type { MemberRef } from './compilerCore';
 import { overriddenMembers } from './jvmSignatures';
-import type { ClassSymbol, MemberSymbol, ParameterSymbol, PropertySymbol } from './symbols';
-import { isSameType, isSubtype } from './typeRelations';
+import type { ClassSymbol, MemberSymbol, ParameterSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
+import { anyType, isSameType, isSubtype } from './typeRelations';
 import { type ClassType, type KType, substitute, type Substitution } from './types';
 
 export interface InheritedBridge {
@@ -108,7 +108,8 @@ export function sameInheritedSignature(
     if (
       left.isSuspend !== right.isSuspend ||
       left.typeParameters.length !== right.typeParameters.length ||
-      left.params.length !== right.params.length
+      left.params.length !== right.params.length ||
+      !sameTypeParameterBounds(left.typeParameters, first.substitution, right.typeParameters, rightTypes)
     )
       return false;
     const sameParameters = left.params.every((param, index) =>
@@ -159,4 +160,23 @@ function alignedTypes(member: MemberRef, relativeTo: MemberRef): Substitution {
     types.set(parameter, { kind: 'param', param: target.typeParameters[index], nullable: false });
   }
   return types;
+}
+
+export function sameTypeParameterBounds(
+  first: TypeParameterSymbol[],
+  firstTypes: Substitution,
+  second: TypeParameterSymbol[],
+  secondTypes?: Substitution
+): boolean {
+  return first.every(({ bounds }, index) => {
+    const expected = second[index].bounds;
+    const left = bounds.length > 0 ? bounds.map((bound) => substitute(bound, firstTypes)) : [anyType(true)];
+    const right = expected.length > 0 ? expected : [anyType(true)];
+    return (
+      left.length === right.length &&
+      right.every((bound) =>
+        left.some((actual) => isSameType(actual, secondTypes ? substitute(bound, secondTypes) : bound))
+      )
+    );
+  });
 }

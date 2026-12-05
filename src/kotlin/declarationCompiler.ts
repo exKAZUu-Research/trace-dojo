@@ -63,6 +63,7 @@ import {
   prefersImplementation,
   resultType,
   sameInheritedSignature,
+  sameTypeParameterBounds,
 } from './inheritedMembers';
 import { jvmParameterDescriptor, jvmSignatures, overriddenMembers } from './jvmSignatures';
 import { isKnownLibraryAnnotation, isKnownLibraryPackage } from './libraryApi';
@@ -2978,25 +2979,6 @@ function matchingReceiverSubstitution(first: MemberSymbol, second: MemberSymbol)
   return (left && right ? isSameType(substitute(left, substitution), right) : left === right)
     ? substitution
     : undefined;
-}
-
-function sameTypeParameterBounds(
-  first: TypeParameterSymbol[],
-  firstTypes: Substitution,
-  second: TypeParameterSymbol[],
-  secondTypes?: Substitution
-): boolean {
-  return first.every(({ bounds }, index) => {
-    const expected = second[index].bounds;
-    const left = bounds.length > 0 ? bounds.map((bound) => substitute(bound, firstTypes)) : [anyType(true)];
-    const right = expected.length > 0 ? expected : [anyType(true)];
-    return (
-      left.length === right.length &&
-      right.every((bound) =>
-        left.some((actual) => isSameType(actual, secondTypes ? substitute(bound, secondTypes) : bound))
-      )
-    );
-  });
 }
 
 function declaredJvmMembers(symbol: ClassSymbol): Set<MemberSymbol> {
