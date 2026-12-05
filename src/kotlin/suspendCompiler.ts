@@ -1134,7 +1134,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return { ...expression, receiver: hoist(expression.receiver) };
       }
       case 'reference': {
-        return this.mapReferenceReceiver(scope, expression, hoist);
+        return this.mapReferenceReceiver(scope, expression, hoist, expected);
       }
       case 'binary':
       case 'infix': {
@@ -1316,7 +1316,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     type: KType | undefined
   ): Expression {
     if (this.inlineParameterAt(scope, part)) return part;
-    if (part.kind === 'reference') return this.mapReferenceReceiver(scope, part, hold);
+    if (part.kind === 'reference') return this.mapReferenceReceiver(scope, part, hold, type);
     if (part.kind === 'parenthesized')
       return { ...part, expression: this.holdEarlyPart(scope, part.expression, hold, type) };
     return hold(part, part.kind === 'name' || part.kind === 'member' ? undefined : type);
@@ -1325,7 +1325,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
   private mapReferenceReceiver(
     scope: Scope,
     reference: Extract<Expression, { kind: 'reference' }>,
-    transform: (receiver: Expression) => Expression
+    transform: (receiver: Expression) => Expression,
+    expected?: KType
   ): Expression {
     if (reference.receiver?.kind !== 'expression') return reference;
     const { expression } = reference.receiver;
@@ -1334,7 +1335,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       qualifier &&
       (qualifier.kind !== 'class' ||
         reference.isClassLiteral ||
-        !this.referenceObjectQualifier(scope, this.starredClassType(qualifier.cls, qualifier.contract), reference.name))
+        !this.bindsClassReference(scope, this.starredClassType(qualifier.cls, qualifier.contract), reference, expected))
     )
       return reference;
     return { ...reference, receiver: { kind: 'expression', expression: transform(expression) } };
