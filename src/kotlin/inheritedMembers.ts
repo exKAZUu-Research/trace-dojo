@@ -58,7 +58,11 @@ function linkInheritedBridges(
         sameSignature(member, contract)
     );
     if (!implementation) continue;
-    if (base.owner.isInterface && !implementation.symbol.isAbstract) cls.vtable.set(base.root, implementation.symbol);
+    const target = implementation.symbol;
+    if (base.owner.isInterface && (!target.isAbstract || (base.kind === 'property' && !base.isVar)))
+      cls.vtable.set(base.root, target);
+    else if (base.kind === 'property' && base.isVar && target.kind === 'property' && !target.isVar)
+      cls.vtable.set(target.root, base);
     bridges.push({ cls, implementation, contract });
   }
   return bridges;
