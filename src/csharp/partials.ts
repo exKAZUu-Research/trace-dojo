@@ -157,10 +157,23 @@ function isLaterPartialMember(member: MemberDeclaration): member is LaterPartial
   );
 }
 
+/** The declaration that the join copied a member from, which the part that wrote it knows by. */
+const writtenAs = new WeakMap<MemberDeclaration, MemberDeclaration>();
+
+/** The declaration as its part wrote it, for a member the join made a copy of. */
+export function writtenDeclarationOf(member: MemberDeclaration): MemberDeclaration {
+  return writtenAs.get(member) ?? member;
+}
+
+function copyOf<T extends MemberDeclaration>(member: MemberDeclaration, copy: T): T {
+  writtenAs.set(copy, writtenDeclarationOf(member));
+  return copy;
+}
+
 /** A partial field-like event declares one partial event per name, `partial event Action A, B;` two. */
 function splitEvents(member: LaterPartialMember): LaterPartialMember[] {
   if (member.kind !== 'event' || member.declarators.length === 1) return [member];
-  return member.declarators.map((declarator) => ({ ...member, declarators: [declarator] }));
+  return member.declarators.map((declarator) => copyOf(member, { ...member, declarators: [declarator] }));
 }
 
 function addLaterPartial(
@@ -314,7 +327,7 @@ function withCallerDefaults(
     ...parameter,
     defaultValue: definition.parameters[index]?.defaultValue,
   }));
-  return { ...implementation, parameters } as MemberDeclaration;
+  return copyOf(implementation, { ...implementation, parameters } as MemberDeclaration);
 }
 
 /** The modifiers whose combination a partial member's two declarations must share (C# spec §15.6.9). */

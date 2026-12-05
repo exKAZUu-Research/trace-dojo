@@ -39,7 +39,7 @@ import {
   UNARY_OPERATOR_NAMES,
 } from './natives';
 import { paramsCollectionOf } from './paramsCollections';
-import { joinPartialMembers, joinPartialType, typeNodeKey } from './partials';
+import { joinPartialMembers, joinPartialType, typeNodeKey, writtenDeclarationOf } from './partials';
 import {
   type Accessibility,
   baseTypeOf,
@@ -799,7 +799,7 @@ export class DeclarationBinder extends BinderBase {
 
   /** A type as the part that declares a member sees it, whose usings may be its own. */
   private partOf(type: DeclaredType, member: MemberDeclaration): DeclaredType {
-    const context = this.partContexts.get(member);
+    const context = this.partContexts.get(writtenDeclarationOf(member));
     return context ? { ...type, context } : type;
   }
 

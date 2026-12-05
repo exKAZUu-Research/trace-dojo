@@ -1,5 +1,5 @@
-import { CompileError } from '../interpreter/diagnostics';
 import { JAPANESE, ROOT } from './culture';
+import { UnavailableHere } from './natives';
 import type { Runtime } from './runtime';
 import { CsObject, type Value } from './values';
 
@@ -275,9 +275,7 @@ export function providerCulture(runtime: Runtime, provider: Value, kind: FormatK
   if (provider instanceof CsObject && provider.native instanceof FormatInfoState)
     return provider.native.kind === kind ? provider.native.culture : currentCulture(runtime);
   if (isCultureInfo(provider)) return provider.native.culture;
-  if (provider !== undefined)
-    throw new CompileError([
-      { row: 0, message: 'プログラムで定義した IFormatProvider は、この採点環境では使えません。' },
-    ]);
+  // The native call that passes it reports the rejection at its row.
+  if (provider !== undefined) throw new UnavailableHere('プログラムで定義した IFormatProvider');
   return currentCulture(runtime);
 }
