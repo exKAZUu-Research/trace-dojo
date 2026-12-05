@@ -479,7 +479,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (receiver.kind === 'type') {
       const type = resolved(this.resolveType(scope, receiver.type, true));
       const inferArguments = receiver.type.kind === 'named' && receiver.type.parts.at(-1)?.args.length === 0;
-      return this.typeReferenceTarget(scope, context, type, expression, expected, inferArguments);
+      return inferArguments
+        ? this.typeReferenceTarget(scope, context, type, expression, expected, true)
+        : { kind: 'unbound', type, inferReceiverArguments: false };
     }
     const prepared =
       this.referenceInference?.expression === expression && this.referenceInference.boundReferenceReceiver;
