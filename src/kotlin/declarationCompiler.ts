@@ -1095,6 +1095,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       packageScope.addFunction(symbol);
     } else if (declaration.kind === 'property') {
       const { symbol } = this.declareProperty(declaration, fileScope, undefined, context);
+      const alias = packageScope.typeAliases.get(symbol.name);
+      if (checks && !symbol.extensionReceiver && alias && this.conflictsAcrossFiles(symbol, alias))
+        this.error(declaration.row, `${symbol.name} が2回宣言されています。`);
       const isDuplicate = packageScope.properties
         .get(symbol.name)
         ?.some(
@@ -1142,7 +1145,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   private conflictsAcrossFiles(
     first: FunctionSymbol | PropertySymbol,
-    second: FunctionSymbol | PropertySymbol
+    second: FunctionSymbol | PropertySymbol | TypeAliasSymbol
   ): boolean {
     return (
       first.visibility !== 'private' || second.visibility !== 'private' || this.declarationsShareFile(first, second)
