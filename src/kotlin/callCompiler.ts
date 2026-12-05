@@ -779,7 +779,15 @@ export abstract class CallCompiler extends CompilerCore {
       const chosen =
         fitting.length === 1
           ? fitting[0]
-          : this.mostSpecific(fitting, compiled, call.args, scope, context, call.row, call.name);
+          : this.mostSpecific(
+              fitting,
+              compiled,
+              call.args,
+              scope,
+              context,
+              call.row,
+              referenceCall?.source?.name ?? call.name
+            );
       if (projected && !selection && chosen.referenceArguments) {
         projected.selection = {
           candidate: chosen.candidate,
