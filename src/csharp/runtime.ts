@@ -105,8 +105,11 @@ export class Frame {
   memo: Map<BoundExpression, Value> | undefined;
   /** Whether the function is suspended at an `await` or a `yield return`, which leaves its frame for now. */
   isSuspended = false;
-  /** The program's awaiters the body awaited, which stay reachable until the body ends, as .NET's state machine keeps them. */
-  readonly awaiters: Value[] = [];
+  /**
+   * The program's awaiter of the body's latest `await`, which stays reachable until another `await` replaces it, as
+   * the local of .NET's state machine that holds it does.
+   */
+  awaiter: Value;
   /**
    * The row of the statement the function runs, where a rejection without a row of its own points: the call's row
    * until a statement runs, as in a constructor's field initializers.
@@ -734,7 +737,7 @@ function frameValues(frame: Frame): unknown[] {
     ...frame.temporaries,
     ...frame.operands,
     ...frame.captured.values(),
-    ...frame.awaiters,
+    frame.awaiter,
   ];
 }
 

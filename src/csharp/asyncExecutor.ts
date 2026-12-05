@@ -487,7 +487,7 @@ export abstract class AsyncExecutor extends IteratorExecutor {
         if ('awaiting' in suspension) {
           this.runtime.suspendedFrames.set(frame, suspension.awaiting);
           const { awaiting } = suspension;
-          if (typeof awaiting === 'object' && 'awaiter' in awaiting) frame.awaiters.push(awaiting.awaiter);
+          frame.awaiter = typeof awaiting === 'object' && 'awaiter' in awaiting ? awaiting.awaiter : undefined;
         }
       }
       return result;
