@@ -725,10 +725,10 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       const [argument] = type.args;
       return argument && argument.variance !== 'star' ? argument.type : this.anyType;
     }
-    const kind = [...this.core.primitives.entries()].find(
-      ([cls]) => cls.name === type.cls.name.replace(/Array$/, '')
-    )?.[1];
-    return kind && type.cls.name.endsWith('Array') ? this.primitiveType(kind) : undefined;
+    if (!type.cls.isLibrary) return undefined;
+    const elements = [this.core.boolean, ...this.core.primitives.keys()];
+    const element = elements.find((cls) => type.cls.kotlinName === `kotlin.${cls.name}Array`);
+    return element?.type;
   }
 
   private get anyType(): KType {
