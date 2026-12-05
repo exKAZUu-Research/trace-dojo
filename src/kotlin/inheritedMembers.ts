@@ -27,10 +27,11 @@ export function linkInheritedMembers(
     if (checked.has(key)) continue;
     checked.add(key);
     const inherited = parents.flatMap((parent) => lookup(parent, name, kind));
-    const defaults = inherited.filter(
-      ({ symbol }) => !symbol.isAbstract && symbol.visibility !== 'private' && cls.dispatch(symbol).owner !== cls
+    const candidates = inherited.filter(
+      ({ symbol }) => symbol.visibility !== 'private' && cls.dispatch(symbol).owner !== cls
     );
-    if (hasConflictingDefaults(defaults, sameSignature)) reportConflict(name);
+    if (hasConflictingDefaults(candidates, sameSignature)) reportConflict(name);
+    const defaults = candidates.filter(({ symbol }) => !symbol.isAbstract);
     bridges.push(...linkInheritedBridges(cls, inherited, defaults, sameSignature));
   }
   return bridges;
@@ -83,10 +84,13 @@ export function prefersImplementation(implementation: MemberSymbol, inherited: M
   return inherited.isAbstract && !implementation.isAbstract && !overriddenMembers(inherited).has(implementation);
 }
 
-function hasConflictingDefaults(defaults: MemberRef[], sameSignature: SameSignature): boolean {
-  const overrides = new Map(defaults.map(({ symbol }) => [symbol, overriddenMembers(symbol)]));
-  for (const [index, first] of defaults.entries()) {
-    for (const second of defaults.slice(index + 1)) {
+function hasConflictingDefaults(candidates: MemberRef[], sameSignature: SameSignature): boolean {
+  const overrides = new Map(candidates.map(({ symbol }) => [symbol, overriddenMembers(symbol)]));
+  for (const [index, first] of candidates.entries()) {
+    for (const second of candidates.slice(index + 1)) {
+      if (first.symbol.isAbstract && second.symbol.isAbstract) continue;
+      if (first.symbol.isAbstract && !second.symbol.owner?.isInterface) continue;
+      if (second.symbol.isAbstract && !first.symbol.owner?.isInterface) continue;
       if (first.symbol === second.symbol) continue;
       if (overrides.get(first.symbol)?.has(second.symbol) || overrides.get(second.symbol)?.has(first.symbol)) continue;
       if (sameSignature(first, second)) return true;
