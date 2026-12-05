@@ -1334,7 +1334,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       qualifier &&
       (qualifier.kind !== 'class' ||
         reference.isClassLiteral ||
-        !this.referenceObjectQualifier(this.starredClassType(qualifier.cls, qualifier.contract), reference.name))
+        !this.referenceObjectQualifier(scope, this.starredClassType(qualifier.cls, qualifier.contract), reference.name))
     )
       return reference;
     return { ...reference, receiver: { kind: 'expression', expression: transform(expression) } };

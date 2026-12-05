@@ -522,12 +522,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const { name, row } = expression;
     if (this.localFunctionLevels(scope, name).length > 0) return { kind: 'free' };
     const receivers = this.receiversOf(scope);
-    const hasVisibleMember = (type: KType): boolean =>
-      (['function', 'property'] as const).some((kind) =>
-        this.membersOf<FunctionSymbol | PropertySymbol>(type, name, kind).some(
-          ({ symbol }) => !symbol.extensionReceiver && !this.isHidden(symbol) && this.isVisible(scope, symbol, type)
-        )
-      );
     const fits = (compiled: Compiled): boolean =>
       !expected ||
       !this.probeApplicability(context, (probe) => {
@@ -537,7 +531,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       });
     for (const receiver of receivers) {
       const type = this.receiverTypeOf(receiver);
-      if (!hasVisibleMember(type)) continue;
+      if (!this.hasVisibleReferenceMember(scope, type, name)) continue;
       const compiled = {
         type,
         repr: reprOf(this.core, type),
@@ -548,7 +542,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     }
     for (const receiver of receivers) {
       const companion = receiver.cls?.companion && this.singletonType(receiver.cls);
-      if (!companion || !hasVisibleMember(companion)) continue;
+      if (!companion || !this.hasVisibleReferenceMember(scope, companion, name)) continue;
       const compiled = this.singletonValue(companion);
       if (fits(compiled)) return this.boundTarget(scope, context, compiled, row);
     }
@@ -566,44 +560,46 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     inferReceiverArguments: boolean
   ): ReferenceTarget {
     const { name, row } = expression;
-    if (type.kind === 'class' && type.cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
+    const unbound: ReferenceTarget = { kind: 'unbound', type, inferReceiverArguments };
+    if (type.kind !== 'class') return unbound;
+    const fits = (candidate: ReferenceTarget, required: KType): boolean =>
+      !this.probeApplicability(context, (probe) => {
+        this.expectType(
+          this.compileReferenceTarget(new Scope(scope, probe), probe, candidate, expression, required),
+          required,
+          row
+        );
+      });
+    if (type.cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
       const staticName = `${type.cls.kotlinName}.${name}`;
       scope.functions.set(staticName, [this.enumFunction(type.cls, name)]);
       const target: ReferenceTarget = { kind: 'free', staticName };
-      if (!expected) return target;
-      const fits = (candidate: ReferenceTarget): boolean =>
-        !this.probeApplicability(context, (probe) => {
-          this.expectType(
-            this.compileReferenceTarget(new Scope(scope, probe), probe, candidate, expression, expected),
-            expected,
-            row
-          );
-        });
-      if (fits(target)) return target;
-      const unbound: ReferenceTarget = { kind: 'unbound', type, inferReceiverArguments };
-      if (fits(unbound)) return unbound;
-      const companion = this.singletonType(type.cls, type.commonContract);
-      return companion && this.hasMember(companion, name)
-        ? this.boundTarget(scope, context, this.singletonValue(companion), row)
-        : unbound;
+      if (!expected || fits(target, expected)) return target;
     }
-    const singleton = type.kind === 'class' && this.referenceObjectQualifier(type, name);
-    return singleton
-      ? this.boundTarget(scope, context, this.singletonValue(singleton), row)
-      : { kind: 'unbound', type, inferReceiverArguments };
+    const singleton = this.singletonType(type.cls, type.commonContract);
+    if (!singleton) return unbound;
+    if (!type.cls.isObject) {
+      if (!this.hasVisibleReferenceMember(scope, singleton, name)) return unbound;
+      if (expected ? fits(unbound, expected) : this.hasVisibleReferenceMember(scope, type, name)) return unbound;
+    }
+    return this.boundTarget(scope, context, this.singletonValue(singleton), row);
   }
 
-  protected referenceObjectQualifier(type: ClassType, name: string): ClassType | undefined {
+  protected referenceObjectQualifier(scope: Scope, type: ClassType, name: string): ClassType | undefined {
     const singleton = this.singletonType(type.cls, type.commonContract);
     if (type.cls.isObject) return singleton;
-    return singleton && !this.hasMember(type, name) && this.hasMember(singleton, name) ? singleton : undefined;
+    return singleton &&
+      !this.hasVisibleReferenceMember(scope, type, name) &&
+      this.hasVisibleReferenceMember(scope, singleton, name)
+      ? singleton
+      : undefined;
   }
 
-  /** Whether a class has a function or property of a name, declared or inherited. */
-  private hasMember(type: ClassType, name: string): boolean {
-    return (
-      this.membersOf<FunctionSymbol>(type, name, 'function').length > 0 ||
-      this.membersOf<PropertySymbol>(type, name, 'property').length > 0
+  private hasVisibleReferenceMember(scope: Scope, type: KType, name: string): boolean {
+    return (['function', 'property'] as const).some((kind) =>
+      this.membersOf<FunctionSymbol | PropertySymbol>(type, name, kind).some(
+        ({ symbol }) => !symbol.extensionReceiver && !this.isHidden(symbol) && this.isVisible(scope, symbol, type)
+      )
     );
   }
 
