@@ -230,7 +230,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     } catch (error) {
       if (!(error instanceof ExtensionPropertyAmbiguity)) throw error;
       const outranksGetters = (symbol: FunctionSymbol): boolean =>
-        error.candidates.every((getter) => this.extensionReferencePriority(name, symbol, getter) < 0);
+        error.candidates.every((getter) => this.extensionReferencePriority(name, symbol, getter) === 'function');
       const { expectedFunction, reflective } = options;
       if (!expectedFunction) {
         if (options.functions.some(({ symbol }) => outranksGetters(symbol))) return false;
@@ -268,7 +268,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       const getter = property;
       const competesWithGetter = (symbol: FunctionSymbol): boolean => {
         const priority = this.extensionReferencePriority(name, symbol, getter);
-        return priority < 0 || (priority === 0 && (!expectedFunction || symbol.params.length === 0));
+        return priority !== 'property' && (priority !== 'equal' || symbol.params.length === 0);
       };
       if (expectedFunction) {
         const fits = this.referenceIsApplicable(context, (probe) => {
@@ -280,7 +280,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
             expectedFunction,
             reflective,
             (symbol) => {
-              if (this.extensionReferencePriority(name, symbol, getter) === 0)
+              if (this.extensionReferencePriority(name, symbol, getter) !== 'function')
                 throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
             },
             competesWithGetter
@@ -291,8 +291,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         return false;
       }
       const priority = this.extensionReferencePriority(name, visibleFunctions[0].symbol, property);
-      if (priority < 0) return false;
-      if (priority > 0) return property;
+      if (priority === 'function') return false;
+      if (priority === 'property') return property;
       throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
     }
     if (
@@ -327,14 +327,21 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return propertyFits && !functionFits && property;
   }
 
-  private extensionReferencePriority(name: string, symbol: FunctionSymbol, getter: MemberRef<PropertySymbol>): number {
+  private extensionReferencePriority(
+    name: string,
+    symbol: FunctionSymbol,
+    getter: MemberRef<PropertySymbol>
+  ): 'function' | 'property' | 'equal' | 'incomparable' {
     const receiver = symbol.extensionReceiver;
-    if (!receiver) return -1;
+    if (!receiver) return 'function';
     const functionLevel = this.topLevelFunctions(name, true).findIndex((level) => level.includes(symbol));
     const propertyLevel = this.topLevelProperties(name, true).findIndex((level) => level.includes(getter.symbol));
-    if (functionLevel !== propertyLevel) return functionLevel - propertyLevel;
+    if (functionLevel !== propertyLevel) return functionLevel < propertyLevel ? 'function' : 'property';
     const other = substitute(getter.symbol.extensionReceiver!, getter.substitution);
-    return Number(isSubtype(other, receiver)) - Number(isSubtype(receiver, other));
+    const functionIsNarrower = isSubtype(receiver, other);
+    const getterIsNarrower = isSubtype(other, receiver);
+    if (functionIsNarrower) return getterIsNarrower ? 'equal' : 'function';
+    return getterIsNarrower ? 'property' : 'incomparable';
   }
 
   private competingFreeProperty(
