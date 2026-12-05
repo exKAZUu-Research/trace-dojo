@@ -1218,10 +1218,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     for (const param of decl.primaryConstructor?.params ?? []) {
       if (param.binding !== 'val') this.error(param.row, 'アノテーションクラスの引数には val を付けてください。');
-      const modifier = [...param.modifiers.keywords].find(
-        (keyword) => !['public', 'vararg', 'actual'].includes(keyword)
-      );
-      if (modifier) this.error(param.row, `アノテーションの引数には ${modifier} 修飾子を付けられません。`);
+      if (visibilityOf(param.modifiers) !== 'public')
+        this.error(param.row, 'アノテーションの引数には public を付けてください。');
     }
     const annotation = this.annotationSupertype();
     if (annotation) symbol.interfaces.push(annotation);
