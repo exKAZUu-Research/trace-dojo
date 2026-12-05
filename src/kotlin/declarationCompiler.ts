@@ -433,7 +433,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const declaration = declared[index];
         const type = receiverType(scope, declaration.type) ?? param.type;
         const expected = { ...param, type, hasDefault: false, ...inlineParameterFlags(declaration, type, isInline) };
-        this.checkFunctionParameterModifiers(declaration, expected, isInline, symbol.isSuspend);
+        if (!('binding' in declaration && declaration.binding))
+          this.checkFunctionParameterModifiers(declaration, expected, isInline, symbol.isSuspend);
         return expected;
       });
     return {
