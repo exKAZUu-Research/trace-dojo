@@ -2718,7 +2718,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       const inherited = this.inheritedJvmSignatures(symbol);
       for (const [signature, bases] of inherited) {
         if (
-          bases.some((base) => !base.isLibrary && bases.some((other) => !compatibleJvmInheritance(symbol, base, other)))
+          bases.some(
+            (base) =>
+              !base.symbol.isLibrary && bases.some((other) => !this.compatibleJvmInheritance(symbol, base, other))
+          )
         )
           this.error(symbol.row, `JVM では継承した ${signature} が重複しています。`);
       }
@@ -2726,7 +2729,16 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
   }
 
-  private checkJvmSignatures(members: MemberSymbol[], inherited = new Map<string, MemberSymbol[]>()): void {
+  private compatibleJvmInheritance(cls: ClassSymbol, a: MemberRef, b: MemberRef): boolean {
+    if (cls.dispatch(a.symbol) === cls.dispatch(b.symbol)) return true;
+    if (overriddenMembers(a.symbol).has(b.symbol) || overriddenMembers(b.symbol).has(a.symbol)) return true;
+    if (!this.sameMemberSignature(a, b)) return false;
+    const left = resultType(a);
+    const right = resultType(b);
+    return !left || !right || isSubtype(left, right) || isSubtype(right, left);
+  }
+
+  private checkJvmSignatures(members: MemberSymbol[], inherited = new Map<string, MemberRef[]>()): void {
     const declared = new Set<string>();
     for (const member of members) {
       const overridden = new Set([...overriddenMembers(member)].map((base) => this.implementationMemberOf(base)));
@@ -2735,30 +2747,32 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         ...[...overridden].flatMap((base) => this.jvmSignaturesOf(base)),
       ]);
       for (const signature of signatures) {
-        if (declared.has(signature) || inherited.get(signature)?.some((base) => !overridden.has(base)))
+        if (declared.has(signature) || inherited.get(signature)?.some((base) => !overridden.has(base.symbol)))
           this.error(member.row, `JVM では ${signature} が重複しています。`);
         declared.add(signature);
       }
     }
   }
 
-  private inheritedJvmSignatures(symbol: ClassSymbol): Map<string, MemberSymbol[]> {
-    const signatures = new Map<string, MemberSymbol[]>();
+  private inheritedJvmSignatures(symbol: ClassSymbol): Map<string, MemberRef[]> {
+    const signatures = new Map<string, MemberRef[]>();
     const seen = new Set<ClassSymbol>();
-    const visit = (parent: ClassSymbol): void => {
+    const visit = (type: ClassType): void => {
+      const parent = type.cls;
       if (seen.has(parent)) return;
       seen.add(parent);
+      const substitution = substitutionOf(type);
       for (const member of declaredJvmMembers(parent)) {
         if (member.visibility === 'private') continue;
         for (const signature of this.jvmSignaturesOf(member)) {
           const declarations = signatures.get(signature) ?? [];
-          declarations.push(member);
+          declarations.push({ symbol: member, substitution });
           signatures.set(signature, declarations);
         }
       }
-      for (const { cls } of parent.supertypes) visit(cls);
+      for (const supertype of parent.supertypes) visit(substitute(supertype, substitution) as ClassType);
     };
-    for (const { cls } of symbol.supertypes) visit(cls);
+    for (const supertype of symbol.supertypes) visit(supertype);
     return signatures;
   }
 
@@ -2985,15 +2999,6 @@ function sameTypeParameterBounds(
   });
 }
 
-function compatibleJvmInheritance(cls: ClassSymbol, a: MemberSymbol, b: MemberSymbol): boolean {
-  return (
-    cls.dispatch(a) === cls.dispatch(b) ||
-    overriddenMembers(a).has(b) ||
-    overriddenMembers(b).has(a) ||
-    sameSourceDeclaration(a, b)
-  );
-}
-
 function declaredJvmMembers(symbol: ClassSymbol): Set<MemberSymbol> {
   const members = new Set([...symbol.members.values()].flat());
   for (const implementation of symbol.vtable.values()) {
@@ -3026,22 +3031,6 @@ function narrowerDelegate(candidate: MemberRef, previous: MemberRef): boolean {
   const result = resultType(candidate);
   const earlier = resultType(previous);
   return result !== undefined && earlier !== undefined && isSubtype(result, earlier) && !isSubtype(earlier, result);
-}
-
-function sameSourceDeclaration(a: MemberSymbol, b: MemberSymbol): boolean {
-  if (a.kind !== b.kind || a.name !== b.name) return false;
-  const leftReceiver = a.extensionReceiver;
-  const rightReceiver = b.extensionReceiver;
-  const sameReceiver =
-    leftReceiver && rightReceiver ? isSameType(leftReceiver, rightReceiver) : leftReceiver === rightReceiver;
-  if (!sameReceiver) return false;
-  if (a.kind === 'function' && b.kind === 'function') {
-    if (a.params.length !== b.params.length) return false;
-    if (!a.params.every((parameter, index) => isSameType(parameter.type, b.params[index].type))) return false;
-  }
-  const first = a.kind === 'property' ? a.type : a.returnType;
-  const second = b.kind === 'property' ? b.type : b.returnType;
-  return !first || !second || isSubtype(first, second) || isSubtype(second, first);
 }
 
 /** A parameter as the key of a native names it, such as `vararg T`. */
