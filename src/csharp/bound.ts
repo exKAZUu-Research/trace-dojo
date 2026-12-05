@@ -292,7 +292,7 @@ export type BoundExpression =
   /** `stackalloc T[n]`, a new buffer of n elements, with an initializer's values. */
   | ({ kind: 'stackalloc'; elementType: Type; length: BoundExpression; values: BoundExpression[] | undefined } & Base)
   /** A `fixed` statement's array or string, as a pointer to its first element, null for a null or empty one. */
-  | ({ kind: 'fixedAddress'; value: BoundExpression; isString: boolean } & Base)
+  | ({ kind: 'fixedAddress'; value: BoundExpression } & Base)
   | ({
       kind: 'conditionalAccess';
       receiver: BoundExpression;

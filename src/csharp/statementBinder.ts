@@ -1064,7 +1064,6 @@ export abstract class StatementBinder extends PatternBinder {
           value = {
             kind: 'fixedAddress',
             value: bound,
-            isString: bound.type.kind !== 'array',
             type: this.pointerTo(element),
             row: bound.row,
           };
@@ -2940,6 +2939,12 @@ export abstract class StatementBinder extends PatternBinder {
           statement,
           'CS1997',
           `'${describe()}' は '${displayType(fn.method.returnType)}' を返す非同期メソッドであるため、return キーワードの後にオブジェクト式を続けてはなりません`
+        );
+      else if (fn.kind === 'lambda' && shape && (shape.kind === 'task' || shape.kind === 'valueTask'))
+        this.error(
+          statement,
+          'CS8031',
+          `デリゲートを返す '${displayType(fn.method.returnType)}' に変換された非同期ラムダ式は値を返すことができません`
         );
       else if (fn.kind === 'lambda')
         this.error(statement, 'CS8030', 'void に変換されデリゲートを返す匿名関数は、値を返すことができません');

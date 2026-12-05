@@ -97,7 +97,11 @@ export function flagsText(type: NamedType, value: Value): string {
   const members = type.symbol.fields
     .filter((field) => field.isConst && BigInt(field.constantValue as number | bigint) !== 0n)
     .map((field) => ({ name: field.name, bits: BigInt(field.constantValue as number | bigint) }))
-    .toSorted((a, b) => (a.bits < b.bits ? 1 : a.bits > b.bits ? -1 : 0));
+    // .NET orders the members by their values as unsigned numbers, so a member with the sign bit set is the largest.
+    .toSorted((a, b) => {
+      const [x, y] = [BigInt.asUintN(64, a.bits), BigInt.asUintN(64, b.bits)];
+      return x < y ? 1 : x > y ? -1 : 0;
+    });
   let rest = number;
   const names: string[] = [];
   for (const member of members) {

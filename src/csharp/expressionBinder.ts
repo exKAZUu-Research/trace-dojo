@@ -2630,6 +2630,12 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const length = node.count
       ? this.bindAs(node.count, this.intType, context)
       : this.constant(values?.length ?? 0, this.intType, node.row);
+    // A size beside an initializer must be a constant of the initializer's length, as an array creation's is.
+    if (node.count && values) {
+      if (length.kind !== 'constant') this.error(length.row, 'CS0150', '定数値が必要です');
+      else if (Number(length.value) !== values.length)
+        this.error(length.row, 'CS0847', `長さが '${Number(length.value)}' の配列初期化子が必要です`);
+    }
     return {
       kind: 'stackalloc',
       elementType: element,

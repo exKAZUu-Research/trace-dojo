@@ -793,10 +793,11 @@ export class Evaluator extends PointerEvaluator {
           } finally {
             frame.temporaries.pop();
           }
+          // The assignment's value is the tuple it took apart, as `(a, b) = (b, a)` used as a value gives.
+          return value;
         } finally {
           for (const operand of operands) frame.memo?.delete(operand);
         }
-        return undefined;
       }
       case 'eventAccessor': {
         const place = this.place(expression.target, frame);

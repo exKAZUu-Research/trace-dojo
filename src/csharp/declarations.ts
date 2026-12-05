@@ -896,6 +896,31 @@ export class DeclarationBinder extends BinderBase {
           `演算子 '${displayMethod(method)}' を定義するには、合致する演算子 '${pair}' が必要です`
         );
     }
+    // A checked operator needs its unchecked version, of the same operands and, for a conversion, result (CS9025).
+    for (const method of operators) {
+      if (!method.name.startsWith('op_Checked')) continue;
+      const unchecked = method.name.replace('op_Checked', 'op_');
+      const hasUnchecked = operators.some(
+        (other) =>
+          other.name === unchecked &&
+          other.parameters.length === method.parameters.length &&
+          other.parameters.every((parameter, index) => sameType(parameter.type, method.parameters[index].type)) &&
+          sameType(other.returnType, method.returnType)
+      );
+      if (!hasUnchecked) {
+        const parameters = method.parameters.map((parameter) => displayType(parameter.type)).join(', ');
+        const conversion =
+          unchecked === 'op_Explicit' ? 'explicit' : unchecked === 'op_Implicit' ? 'implicit' : undefined;
+        const shown = conversion
+          ? `${conversion} operator checked ${displayType(method.returnType)}`
+          : `operator checked ${method.operatorToken ?? ''}`;
+        this.error(
+          method.row ?? 0,
+          'CS9025',
+          `演算子 '${displayTypeSymbol(symbol)}.${shown}(${parameters})' を定義するには、チェックされていないバージョンの合致する演算子が必要です`
+        );
+      }
+    }
   }
 
   private declareDelegateInvoke({ symbol, declaration, context }: DeclaredType): void {
@@ -2838,7 +2863,9 @@ export class DeclarationBinder extends BinderBase {
       const owner = current;
       const explicit = owner.symbol.methods.find(
         (method) =>
-          method.explicitInterface !== undefined && sameType(method.explicitInterface, face) && matches(method, owner)
+          method.explicitInterface !== undefined &&
+          sameType(substitute(method.explicitInterface, substitutionOf(owner)), face) &&
+          matches(method, owner)
       );
       if (explicit) return explicit;
       const candidate = owner.symbol.methods.find((method) => !method.explicitInterface && matches(method, owner));
@@ -2925,7 +2952,7 @@ export class DeclarationBinder extends BinderBase {
       const explicit = current.symbol.properties.find(
         (property) =>
           property.explicitInterface !== undefined &&
-          sameType(property.explicitInterface, face) &&
+          sameType(substitute(property.explicitInterface, substitution), face) &&
           isSameProperty(property, substitution, member, substitutionOf(face))
       );
       if (explicit) {
@@ -2946,6 +2973,16 @@ export class DeclarationBinder extends BinderBase {
           symbol.row,
           'CS0738',
           `'${displayTypeSymbol(symbol)}' は、インターフェイス メンバー '${memberName}' を実装していません。'${closeText}' は一致する '${displayType(expected)}' の戻り値の型を持たないため、'${memberName}' を実装できません。`
+        );
+        return;
+      }
+      // A property that is not public implements nothing, which Roslyn reports for the property as a whole (CS0737).
+      if (candidate.access !== 'public' && !current.symbol.isLibrary) {
+        const closeText = `${displayTypeSymbol(current.symbol, current.args)}.${candidate.isIndexer ? 'this[]' : candidate.name}`;
+        this.error(
+          symbol.row,
+          'CS0737',
+          `'${displayTypeSymbol(symbol)}' は、インターフェイス メンバー '${memberName}' を実装していません。'${closeText}' は public ではないため、インターフェイス メンバーを実装できません。`
         );
         return;
       }
@@ -3044,7 +3081,7 @@ export class DeclarationBinder extends BinderBase {
         this.error(
           symbol.row,
           'CS0277',
-          `'${displayTypeSymbol(symbol)}' はインターフェイス メンバー '${memberName}.${keyword}' を実装しません。'${displayTypeSymbol(current.symbol, current.args)}.${candidate.isIndexer ? 'this[]' : candidate.name}.${keyword}' はパブリックではありません。`
+          `'${displayTypeSymbol(symbol)}' はインターフェイス メンバー '${memberName}.${keyword}' を実装しません。'${displayTypeSymbol(current.symbol, current.args)}.${candidate.isIndexer ? 'this[]' : candidate.name}.${keyword}' は public ではありません。`
         );
     }
   }
