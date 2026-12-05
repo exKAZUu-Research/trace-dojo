@@ -245,6 +245,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     };
     const { expectedFunction, reflective } = options;
     const propertyFits = !expectedFunction || this.referenceSignatureFits(expression, signature, expectedFunction);
+    if (expectedFunction && propertyFits && visibleFunctions.every(({ symbol }) => symbol.params.length > 0))
+      return true;
     const functionFits =
       !expectedFunction ||
       this.referenceIsApplicable(context, (probe) => {
@@ -270,6 +272,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const propertyLevels = this.topLevelProperties(name, true);
     const propertyLevel = propertyLevels.findIndex((level) => level.some((symbol) => !symbol.extensionReceiver));
     if (propertyLevel === -1) return this.freeProperty(scope, name, row);
+    const functionLevels = this.topLevelFunctions(name, true);
+    if (!functionLevels.slice(0, propertyLevel).some((level) => functions.some(({ symbol }) => level.includes(symbol))))
+      return this.freeProperty(scope, name, row);
     let selected: FunctionSymbol | undefined = functions[0]?.symbol;
     if (expectedFunction) {
       selected = undefined;
@@ -287,8 +292,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         );
       });
     }
-    const functionLevel =
-      selected && this.topLevelFunctions(name, true).findIndex((level) => level.includes(selected!));
+    const functionLevel = selected && functionLevels.findIndex((level) => level.includes(selected!));
     if (functionLevel !== undefined && functionLevel >= 0 && functionLevel < propertyLevel) return undefined;
     return this.freeProperty(scope, name, row);
   }
