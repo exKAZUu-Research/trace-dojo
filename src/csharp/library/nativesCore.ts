@@ -1528,39 +1528,48 @@ defineNatives({
     return;
   },
 });
-const OUT_OF_RANGE_CHECKS: [string, (value: number) => boolean, string][] = [
-  ['ThrowIfNegative', (value) => value < 0, 'a non-negative value'],
-  ['ThrowIfZero', (value) => value === 0, 'a non-zero value'],
-  ['ThrowIfNegativeOrZero', (value) => value <= 0, 'a non-negative and non-zero value'],
+/** A number's text in a range check's message, as `T.ToString()` gives it. */
+function rangeValueText(call: NativeCall, value: Value): string {
+  return textOf(call, value, parameterType(call, 0));
+}
+
+const zeroLike = (value: Value): Value =>
+  value instanceof CsDecimal ? CsDecimal.fromBigInt(0n) : typeof value === 'bigint' ? 0n : 0;
+
+const OUT_OF_RANGE_CHECKS: [string, (order: number) => boolean, string][] = [
+  ['ThrowIfNegative', (order) => order < 0, 'a non-negative value'],
+  ['ThrowIfZero', (order) => order === 0, 'a non-zero value'],
+  ['ThrowIfNegativeOrZero', (order) => order <= 0, 'a non-negative and non-zero value'],
 ];
 for (const [name, isOutOfRange, requirement] of OUT_OF_RANGE_CHECKS) {
   defineNatives({
     [`System.ArgumentOutOfRangeException.${name}`]: (call, _receiver, [value, param]) => {
       const paramName = (param as string | undefined) ?? 'value';
-      if (isOutOfRange(value as number))
-        failOutOfRange(call, paramName, `${paramName} ('${String(value)}') must be ${requirement}.`, String(value));
+      const text = rangeValueText(call, value as Value);
+      if (isOutOfRange(compareNumbers(call, value as Value, zeroLike(value as Value))))
+        failOutOfRange(call, paramName, `${paramName} ('${text}') must be ${requirement}.`, text);
       return;
     },
   });
 }
 defineNatives({
   'System.ArgumentOutOfRangeException.ThrowIfGreaterThan': (call, _receiver, [value, other, param]) => {
-    if ((value as number) > (other as number))
+    if (compareNumbers(call, value as Value, other as Value) > 0)
       failOutOfRange(
         call,
         (param as string | undefined) ?? 'value',
-        `${(param as string) ?? 'value'} ('${String(value)}') must be less than or equal to '${String(other)}'.`,
-        String(value)
+        `${(param as string) ?? 'value'} ('${rangeValueText(call, value as Value)}') must be less than or equal to '${rangeValueText(call, other as Value)}'.`,
+        rangeValueText(call, value as Value)
       );
     return;
   },
   'System.ArgumentOutOfRangeException.ThrowIfLessThan': (call, _receiver, [value, other, param]) => {
-    if ((value as number) < (other as number))
+    if (compareNumbers(call, value as Value, other as Value) < 0)
       failOutOfRange(
         call,
         (param as string | undefined) ?? 'value',
-        `${(param as string) ?? 'value'} ('${String(value)}') must be greater than or equal to '${String(other)}'.`,
-        String(value)
+        `${(param as string) ?? 'value'} ('${rangeValueText(call, value as Value)}') must be greater than or equal to '${rangeValueText(call, other as Value)}'.`,
+        rangeValueText(call, value as Value)
       );
     return;
   },

@@ -824,6 +824,7 @@ namespace System {
     public static (int Left, int Top) GetCursorPosition();
     public static void SetCursorPosition(int left, int top);
     public static System.Text.Encoding OutputEncoding { get; set; }
+    public static System.Text.Encoding InputEncoding { get; set; }
     public static void Write(bool value);
     public static void Write(char value);
     public static void Write(char[]? buffer);
@@ -1268,11 +1269,15 @@ ${longDelegateDeclarations()}
     public ArgumentOutOfRangeException(string? paramName, object? actualValue, string? message);
     public virtual object? ActualValue { get; }
     public override string Message { get; }
-    public static void ThrowIfNegative(int value, string? paramName = null);
-    public static void ThrowIfZero(int value, string? paramName = null);
-    public static void ThrowIfNegativeOrZero(int value, string? paramName = null);
-    public static void ThrowIfGreaterThan(int value, int other, string? paramName = null);
-    public static void ThrowIfLessThan(int value, int other, string? paramName = null);
+${['int', 'long', 'double', 'decimal']
+  .map(
+    (type) => `    public static void ThrowIfNegative(${type} value, string? paramName = null);
+    public static void ThrowIfZero(${type} value, string? paramName = null);
+    public static void ThrowIfNegativeOrZero(${type} value, string? paramName = null);
+    public static void ThrowIfGreaterThan(${type} value, ${type} other, string? paramName = null);
+    public static void ThrowIfLessThan(${type} value, ${type} other, string? paramName = null);`
+  )
+  .join('\n')}
   }
 
   public struct ValueTuple<T1> : IComparable<ValueTuple<T1>> { public T1 Item1; public ValueTuple(T1 item1); public override string ToString(); public override bool Equals(object? obj); public override int GetHashCode(); public int CompareTo(ValueTuple<T1> other); }

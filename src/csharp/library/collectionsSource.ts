@@ -186,6 +186,7 @@ namespace System.Collections.Generic {
     public TValue GetValueOrDefault(TKey key);
     public TValue GetValueOrDefault(TKey key, TValue defaultValue);
     public void TrimExcess();
+    public void TrimExcess(int capacity);
     public int EnsureCapacity(int capacity);
     public struct Enumerator : IEnumerator<KeyValuePair<TKey, TValue>> {
       public KeyValuePair<TKey, TValue> Current { get; }
@@ -857,7 +858,8 @@ namespace System.Text.RegularExpressions {
     public int Count { get; }
     public bool IsReadOnly { get; }
     public virtual Match this[int i] { get; private set; }
-    public IEnumerator<Match> GetEnumerator();
+    public System.Collections.IEnumerator GetEnumerator();
+    IEnumerator<Match> IEnumerable<Match>.GetEnumerator();
     public void CopyTo(Match[] array, int arrayIndex);
     private bool Contains(Match item);
     private int IndexOf(Match item);
@@ -876,7 +878,8 @@ namespace System.Text.RegularExpressions {
     public IEnumerable<Group> Values { get; }
     public bool ContainsKey(string key);
     public bool TryGetValue(string key, out Group? value);
-    public IEnumerator<Group> GetEnumerator();
+    public System.Collections.IEnumerator GetEnumerator();
+    IEnumerator<Group> IEnumerable<Group>.GetEnumerator();
     public void CopyTo(Group[] array, int arrayIndex);
     private bool Contains(Group item);
     private int IndexOf(Group item);

@@ -99,7 +99,9 @@ function parseArguments<T extends Value>(
 /** Checks an integral type's `NumberStyles` argument as .NET does, throwing its ArgumentException. */
 export function checkIntegerStyles(styles: number): void {
   checkDefinedStyles(styles);
-  if ((styles & RADIX_STYLES) !== 0 && (styles & ~(WHITE_STYLES | RADIX_STYLES)) !== 0)
+  // One radix at most: hexadecimal and binary together are as invalid as either with another style.
+  const radix = styles & RADIX_STYLES;
+  if (radix !== 0 && ((styles & ~(WHITE_STYLES | RADIX_STYLES)) !== 0 || radix === RADIX_STYLES))
     fail(
       'System.ArgumentException',
       'With the AllowHexSpecifier or AllowBinarySpecifier bit set in the enum bit field, the only other valid bits that can be combined into the enum value must be AllowLeadingWhite and AllowTrailingWhite.',

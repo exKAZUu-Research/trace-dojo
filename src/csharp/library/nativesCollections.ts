@@ -1079,7 +1079,8 @@ defineNatives(dictionaryNatives);
 
 /** A dictionary made with a capacity, which .NET rounds up to a prime size. */
 function sizedDictionary(call: NativeCall, receiver: Value, capacity: number, comparer?: Value): Value {
-  if (capacity < 0) failNegative(call, 'capacity', capacity);
+  if (capacity < 0)
+    fail('System.ArgumentOutOfRangeException', 'Specified argument was out of the range of valid values.', 'capacity');
   const state = newHashState(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
   if (capacity > 0) state.capacity = primeAtLeast(capacity);
   return setNative(receiver, state);
@@ -1389,7 +1390,8 @@ defineNatives({
 });
 
 function sizedSet(call: NativeCall, receiver: Value, capacity: number, comparer: Value): Value {
-  if (capacity < 0) failNegative(call, 'capacity', capacity);
+  if (capacity < 0)
+    fail('System.ArgumentOutOfRangeException', 'Specified argument was out of the range of valid values.', 'capacity');
   const state = newHashState(call, comparer, typeArgument(call), undefined);
   if (capacity > 0) state.capacity = primeAtLeast(capacity);
   return setNative(receiver, state);

@@ -20,7 +20,7 @@ import {
   SequenceState,
 } from './nativesCollections';
 import { collectionCount } from './nativesLinq';
-import { failNegative, failNull, failOutOfRange, setNative, typeArgument, unsupportedCall } from './support';
+import { fail, failNegative, failNull, failOutOfRange, setNative, typeArgument, unsupportedCall } from './support';
 
 /** The states of collections made from a source, whose capacity reads are unavailable. */
 const sourceSized = new WeakSet<object>();
@@ -187,14 +187,31 @@ defineNatives({
     fillDictionary(call, receiver, source as Value);
     markSourceSized(hashOfState(receiver));
   },
-  [`${DICTIONARY}.TrimExcess`]: (call, receiver) => {
+  [`${DICTIONARY}.TrimExcess()`]: (call, receiver) => {
     const state = hashOfState(receiver);
     trimSet(call, state, state.count);
     return;
   },
+  [`${DICTIONARY}.TrimExcess(int)`]: (call, receiver, [capacity]) => {
+    const state = hashOfState(receiver);
+    // Dictionary's own check reports no values, where HashSet's does.
+    if ((capacity as number) < state.count)
+      fail(
+        'System.ArgumentOutOfRangeException',
+        'Specified argument was out of the range of valid values.',
+        'capacity'
+      );
+    trimSet(call, state, capacity as number);
+    return;
+  },
   [`${DICTIONARY}.EnsureCapacity`]: (call, receiver, [capacity]) => {
     const state = hashOfState(receiver);
-    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
+    if ((capacity as number) < 0)
+      fail(
+        'System.ArgumentOutOfRangeException',
+        'Specified argument was out of the range of valid values.',
+        'capacity'
+      );
     if (state.capacity < (capacity as number)) state.capacity = primeAtLeast(capacity as number);
     return knownCapacity(call, state, state.capacity);
   },

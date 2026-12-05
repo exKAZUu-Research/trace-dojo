@@ -807,10 +807,17 @@ defineNatives({
   'System.DateTime.AddMilliseconds': addUnit(TICKS_PER_MILLISECOND),
   'System.DateTime.AddMicroseconds': addUnit(TICKS_PER_MICROSECOND),
   'System.DateTime.AddTicks': (call, receiver, [ticks]) => shifted(call, receiver, ticks as bigint),
-  'System.DateTime.AddMonths': (call, receiver, [months]) =>
-    dateTime(call, addedMonths(ticksOf(receiver), months as number, 'months'), kindOf(receiver)),
-  'System.DateTime.AddYears': (call, receiver, [years]) =>
-    dateTime(call, addedMonths(ticksOf(receiver), (years as number) * 12, 'value'), kindOf(receiver)),
+  // .NET checks the count before the date it makes, each method with its own message.
+  'System.DateTime.AddMonths': (call, receiver, [months]) => {
+    if (Math.abs(months as number) > 120_000)
+      fail('System.ArgumentOutOfRangeException', 'Months value must be between +/-120000.', 'months');
+    return dateTime(call, addedMonths(ticksOf(receiver), months as number, 'months'), kindOf(receiver));
+  },
+  'System.DateTime.AddYears': (call, receiver, [years]) => {
+    if (Math.abs(years as number) > 10_000)
+      fail('System.ArgumentOutOfRangeException', 'Years value must be between +/-10000.', 'value');
+    return dateTime(call, addedMonths(ticksOf(receiver), (years as number) * 12, 'value'), kindOf(receiver));
+  },
   'System.DateTime.Subtract(DateTime)': (call, receiver, [other]) =>
     timeSpan(call, ticksOf(receiver) - ticksOf(other as Value)),
   'System.DateTime.Subtract(TimeSpan)': (call, receiver, [span]) => shifted(call, receiver, -ticksOf(span as Value)),

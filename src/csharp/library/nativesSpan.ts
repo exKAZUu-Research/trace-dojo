@@ -162,3 +162,30 @@ defineNatives({
 
 /** The run's one `Encoding.UTF8`, which every read of the property gives, as .NET's is one object. */
 const utf8Encodings = new WeakMap<object, CsObject>();
+
+/**
+ * The console's encoding, UTF-8 as .NET's is on Unix: an object of its own, which setting the property to an
+ * encoding does not make that encoding, as .NET keeps a copy without a byte order mark.
+ */
+const consoleEncodings = new WeakMap<object, CsObject>();
+
+function consoleEncoding(call: NativeCall): CsObject {
+  let encoding = consoleEncodings.get(call.frame.runtime);
+  if (!encoding) {
+    encoding = new CsObject(libraryType(call, ENCODING), []);
+    consoleEncodings.set(call.frame.runtime, encoding);
+  }
+  return encoding;
+}
+
+const setConsoleEncoding = (_call: NativeCall, _receiver: Value, [value]: unknown[]): undefined => {
+  if (value === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'value');
+  return undefined;
+};
+
+defineNatives({
+  'System.Console.get_OutputEncoding': (call) => consoleEncoding(call),
+  'System.Console.set_OutputEncoding': setConsoleEncoding,
+  'System.Console.get_InputEncoding': (call) => consoleEncoding(call),
+  'System.Console.set_InputEncoding': setConsoleEncoding,
+});
