@@ -1,5 +1,5 @@
 import { type Culture, providerCulture } from '../cultures';
-import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
+import { defineNatives, type NativeCall, type NativeMethod, UnavailableHere } from '../natives';
 import type { CsStruct, Value } from '../values';
 import { WHITESPACE } from './nativesString';
 import {
@@ -52,7 +52,7 @@ function ticksOfComponents(
   fraction: string
 ): bigint | Failure {
   const [d, h, m, s] = [days, hours, minutes, seconds].map((part) => (part === '' ? 0 : Number(part)));
-  if (d > MAX_DAYS || h > 23 || m > 59 || s > 59 || fraction.length > 7) return { kind: 'overflow' };
+  if (d > MAX_DAYS || h > 23 || m > 59 || s > 59) return { kind: 'overflow' };
   const ticks =
     BigInt(d) * TICKS_PER_DAY +
     BigInt(h) * TICKS_PER_HOUR +
@@ -115,6 +115,8 @@ function parseTimeSpan(input: string, culture: Culture): bigint | Failure {
   const [days, hours, minutes, seconds, fraction] = shape.map((index) =>
     index === undefined ? '' : found.numbers[index]
   );
+  // .NET's rule for a fraction finer than a tick neither rounds nor truncates, so such a fraction is not read.
+  if (fraction.length > 7) throw new UnavailableHere('7 桁を超える小数部の TimeSpan の読み取り');
   const ticks = ticksOfComponents(isNegative, days, hours, minutes, seconds, fraction);
   // .NET reads `a:b:c` as days, hours, and minutes when it is out of range as hours, minutes, and seconds.
   if (found.shape === '::' && typeof ticks !== 'bigint')

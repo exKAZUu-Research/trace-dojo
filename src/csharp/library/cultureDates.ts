@@ -201,12 +201,14 @@ function isTimeText(text: string, culture: Culture): boolean {
   return isInMarkRanges(bare);
 }
 
-/** Whether a text has a name, as a whole word when the name is written in Latin letters. */
+/**
+ * Whether a text has a name as .NET's tokenizer reads one: a whole word, not part of a longer one, as `日` in `今日` is
+ * not the day name.
+ */
 function containsName(text: string, name: string): boolean {
   // A name that starts with a digit, as ja-JP's `3月`, is not the end of a longer number, as in `13月`.
   if (/^\d/.test(name)) return new RegExp(`(?<!\\d)${escapeRegExp(name)}`).test(text);
-  if (!/^[a-z]+\.?$/.test(name)) return text.includes(name);
-  return new RegExp(`(?<![a-z])${escapeRegExp(name)}(?![a-z])`).test(text);
+  return new RegExp(`(?<!\\p{L})${escapeRegExp(name)}(?!\\p{L})`, 'u').test(text);
 }
 
 /** A culture's time of day after a date, as `parseDateParts` reads it: ` H:mm:ss`, or empty for none. */

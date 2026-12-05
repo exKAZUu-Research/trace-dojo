@@ -524,7 +524,6 @@ function awaitedTask(awaiter: Value): TaskState | 'yield' {
   return 'yield';
 }
 
-/** Whether an operand is the variable receiver of a call or property, which the member reads and writes in place. */
 /** Whether an operand is the variable that a call, a property access, or an assignment to a field acts on. */
 function isVariableReceiver(expression: BoundExpression, operand: BoundExpression): boolean {
   const receiver =
