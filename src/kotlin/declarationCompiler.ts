@@ -488,19 +488,20 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           contract
         );
       },
-      property: (declaration, symbol, scope, expectedType) => {
+      property: (declaration, symbol, scope, expectedType, primaryParameter) => {
         const { keywords } = declaration.modifiers;
         const visibility = visibilityOfKeywords(keywords);
         const annotationKeys = new Set<string>();
-        this.validateAnnotations(
-          scope,
-          declaration.modifiers,
-          {
-            ...annotationSite(['PROPERTY'], ['property', 'get', ...(declaration.isVar ? ['set', 'setparam'] : [])]),
-            synchronizedRestriction: synchronizedRestriction(declaration.modifiers, symbol.owner?.isInterface),
-          },
-          annotationKeys
-        );
+        if (!primaryParameter)
+          this.validateAnnotations(
+            scope,
+            declaration.modifiers,
+            {
+              ...annotationSite(['PROPERTY'], ['property', 'get', ...(declaration.isVar ? ['set', 'setparam'] : [])]),
+              synchronizedRestriction: synchronizedRestriction(declaration.modifiers, symbol.owner?.isInterface),
+            },
+            annotationKeys
+          );
         this.validateAccessorAnnotations(scope, declaration, annotationKeys, symbol.owner?.isInterface);
         this.validateExpectedTypeParameters(scope, declaration.typeParameters);
         this.bindCommonMember(

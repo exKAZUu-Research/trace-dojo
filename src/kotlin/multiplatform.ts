@@ -1,5 +1,6 @@
 import type {
   ClassDecl,
+  ClassParameterDecl,
   Declaration,
   FunctionDecl,
   MemberDecl,
@@ -30,7 +31,13 @@ export interface ExpectedDeclarationBindings {
   classifier: (declaration: ClassDecl, symbol: ClassSymbol | TypeAliasSymbol, type: ClassType, scope: Scope) => void;
   supertype: (type: ClassType, scope: Scope) => void;
   function: (declaration: FunctionDecl, symbol: FunctionSymbol, scope: Scope) => void;
-  property: (declaration: PropertyDecl, symbol: PropertySymbol, scope: Scope, expectedType?: KType) => void;
+  property: (
+    declaration: PropertyDecl,
+    symbol: PropertySymbol,
+    scope: Scope,
+    expectedType?: KType,
+    primaryParameter?: ClassParameterDecl
+  ) => void;
   constructor: (
     declaration: { params: ParameterDecl[]; modifiers: Modifiers },
     symbol: FunctionSymbol,
@@ -245,7 +252,8 @@ function matchClassContract(
           [],
           parameter.type && parameter.modifiers.keywords.has('vararg')
             ? resolver.varargType(resolver.resolveType(scope, parameter.type))
-            : undefined
+            : undefined,
+          parameter
         );
       }
     } else if (declaration.primaryConstructor.params.some((parameter) => parameter.binding))
@@ -373,7 +381,8 @@ function matchProperty(
   resolver: ContractResolver,
   markerRequired = true,
   inherited: MemberRef<PropertySymbol>[] = [],
-  expectedType?: KType
+  expectedType?: KType,
+  primaryParameter?: ClassParameterDecl
 ): void {
   if (
     !declaration.type ||
@@ -409,7 +418,7 @@ function matchProperty(
           : matchesType(declaration.type, symbol.type, scope, substitution, resolver)))
     ) {
       if (markerRequired && !candidate.inherited) markMatched(declaration, symbol, matched);
-      resolver.bind?.property(declaration, symbol, scope, expectedType);
+      resolver.bind?.property(declaration, symbol, scope, expectedType, primaryParameter);
       return;
     }
   }
