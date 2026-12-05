@@ -652,6 +652,10 @@ export class FlowAnalyzer {
   /** The expressions of `dynamic`, ref reassignment, and pointers, and the ones that read nothing. */
   private lessCommonExpression(expression: BoundExpression, state: State): State {
     switch (expression.kind) {
+      // A ref conditional read as a value reads the variable of the branch it takes.
+      case 'refConditional': {
+        return this.reference(expression, state, expression.row);
+      }
       case 'late': {
         return this.arguments(expression.operands, state);
       }

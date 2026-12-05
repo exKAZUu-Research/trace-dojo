@@ -130,7 +130,8 @@ export abstract class PointerEvaluator extends AsyncExecutor {
         const block = this.runtime.memory.blockOf(frame, local, () => ({
           elementType: frame.resolve(local.type),
           length: 1,
-          get: () => this.readLocal(frame, local),
+          // A local that nothing assigned yet holds its type's zero, as .NET zero-initializes a method's locals.
+          get: () => this.readLocal(frame, local) ?? this.defaultOf(frame.resolve(local.type)),
           set: (_index, value) => this.storeLocal(frame, local, value),
         }));
         return new CsPointer(block, 0);
