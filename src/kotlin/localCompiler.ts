@@ -278,16 +278,11 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const propertyLevel = propertyLevels.findIndex((level) => level.some((symbol) => !symbol.extensionReceiver));
     if (propertyLevel === -1) return this.freeProperty(scope, name, row);
     const functionLevels = this.topLevelFunctions(name, true);
-    const property = this.freeProperty(scope, name, row);
-    if (
-      property &&
-      functions.every(({ symbol }) => functionLevels.slice(propertyLevel + 1).some((level) => level.includes(symbol)))
-    )
-      return { ...property, higherPriority: true };
-    if (!functionLevels.slice(0, propertyLevel).some((level) => functions.some(({ symbol }) => level.includes(symbol))))
-      return property;
     let selected: FunctionSymbol | undefined = functions[0]?.symbol;
-    if (expectedFunction) {
+    if (
+      expectedFunction &&
+      functionLevels.slice(0, propertyLevel).some((level) => functions.some(({ symbol }) => level.includes(symbol)))
+    ) {
       selected = undefined;
       this.referenceIsApplicable(context, (probe) => {
         this.compileTypedFunctionReference(
@@ -305,7 +300,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     }
     const functionLevel = selected && functionLevels.findIndex((level) => level.includes(selected!));
     if (functionLevel !== undefined && functionLevel >= 0 && functionLevel < propertyLevel) return undefined;
-    return property;
+    const property = this.freeProperty(scope, name, row);
+    return property && functionLevel !== undefined && functionLevel > propertyLevel
+      ? { ...property, higherPriority: true }
+      : property;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- The intrinsic signature and its adaptations determine both applicability and the reference object.
