@@ -39,7 +39,6 @@ import { TRANSPARENT_PREFIX } from './queries';
 import { depthOf, FunctionScope, LocalScope, type PendingSwitch } from './scopes';
 // code-gauge-allow-file fileNcss -- The statementBinder module keeps one stage of the C# interpreter together.
 import { anyStatement, isStatementSyntax } from './statementSearch';
-import { markSuspends } from './suspension';
 import {
   displayMethod,
   displayType,
@@ -3159,12 +3158,12 @@ export abstract class StatementBinder extends PatternBinder {
     if (body.kind === 'block') {
       this.beginIterator(body, context, returnType);
       const block = this.bindBlock(body, context, false);
-      if (context.fn.method.iterator || context.fn.method.isAsync) markSuspends(block);
+      if (context.fn.method.iterator || context.fn.method.isAsync) this.markSuspending(block);
       return block;
     }
     if (context.fn.method.isAsync) {
       const block = this.bindExpressionBody(body, context, valueType);
-      if (block) markSuspends(block);
+      if (block) this.markSuspending(block);
       return block;
     }
     return this.bindExpressionBody(body, context, returnType);

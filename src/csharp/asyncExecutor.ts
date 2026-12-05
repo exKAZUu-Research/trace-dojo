@@ -140,16 +140,8 @@ export abstract class AsyncExecutor extends IteratorExecutor {
       } else if (entry.kind === 'collectionAdd') {
         yield* this.evaluateSteps(entry.call, frame);
       } else if (entry.nested) {
-        // `[await i] = { ... }` evaluates the index first, as an assignment's target does below.
-        const operands = variableOperands(entry.target);
-        let nested: Value;
-        try {
-          for (const operand of operands)
-            (frame.memo ??= new Map()).set(operand, yield* this.evaluateSteps(operand, frame));
-          nested = this.place(entry.target, frame).get();
-        } finally {
-          for (const operand of operands) frame.memo?.delete(operand);
-        }
+        // The binder rejects an `await` in the target, so only the nested entries suspend.
+        const nested = this.place(entry.target, frame).get();
         frame.operands.push(nested);
         try {
           yield* this.initializeSteps(entry.nested, frame);
@@ -242,25 +234,14 @@ export abstract class AsyncExecutor extends IteratorExecutor {
   }
 
   /**
-   * Evaluates what locates a call's variable receiver, which the call then reads again: a struct variable assigned
-   * during a later operand's await is called as it is then, as .NET's spilled reference to the variable sees it.
+   * Evaluates a call's struct variable receiver, which the call then changes: a local, `this`, or a static field is read
+   * again at the call, as .NET's spilled reference to the variable sees it; the binder rejects an `await` in a call on
+   * one reached through a field or an element, and another is kept as it is.
    */
   private *receiverLocationSteps(receiver: BoundExpression, frame: Frame, stored: BoundExpression[]): Steps<void> {
     if (receiver.kind === 'local' || receiver.kind === 'this' || receiver.kind === 'staticField') return;
-    const parts = receiver.kind === 'field' || receiver.kind === 'element' ? variableOperands(receiver) : undefined;
-    if (!parts) {
-      (frame.memo ??= new Map()).set(receiver, yield* this.evaluateSteps(receiver, frame));
-      stored.push(receiver);
-      return;
-    }
-    for (const part of parts) {
-      if (receiver.kind === 'field' && isVariable(part, false) && isValueType(frame.resolve(part.type))) {
-        yield* this.receiverLocationSteps(part, frame, stored);
-        continue;
-      }
-      (frame.memo ??= new Map()).set(part, copyValue(yield* this.evaluateSteps(part, frame)));
-      stored.push(part);
-    }
+    (frame.memo ??= new Map()).set(receiver, yield* this.evaluateSteps(receiver, frame));
+    stored.push(receiver);
   }
 
   /**

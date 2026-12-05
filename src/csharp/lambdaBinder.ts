@@ -10,7 +10,7 @@ import { paramsCollectionOf } from './paramsCollections';
 import { TRANSPARENT_PREFIX } from './queries';
 import { depthOf, FunctionScope, LocalScope, ScopeMap } from './scopes';
 import { isStatementSyntax } from './statementSearch';
-import { markSuspends } from './suspension';
+import { markSuspends, unspilledAwaitRow } from './suspension';
 import {
   type AsyncShape,
   displayType,
@@ -59,6 +59,16 @@ export abstract class LambdaBinder extends MemberBinder {
 
   /** Binds a parameter's default value, which must be a constant, `default`, or `new S()` of a value type. */
   protected abstract bindParameterDefault(parameter: ParameterSymbol, type: Type, scope?: BindContext): BoundExpression;
+
+  /**
+   * Marks what an async or iterator body suspends at, rejecting an `await` where the suspending executor keeps no
+   * variable across it.
+   */
+  protected markSuspending(body: unknown): void {
+    markSuspends(body);
+    const row = unspilledAwaitRow(body);
+    if (row !== undefined) this.unsupported(row, 'この位置の `await`');
+  }
 
   private readonly anonymousDelegates = new AnonymousDelegates(() => this.wellKnown.multicastDelegate);
 
@@ -408,7 +418,7 @@ export abstract class LambdaBinder extends MemberBinder {
     const { body } = bound;
     let { inferred } = bound;
     if (node.isAsync) {
-      markSuspends(body);
+      this.markSuspending(body);
       if (!returnType && inferred) {
         inferred = this.asyncReturnOf(inferred);
         method.returnType = inferred;
