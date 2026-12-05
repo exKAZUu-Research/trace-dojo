@@ -534,7 +534,8 @@ export function typeNodeKey(node: TypeNode | undefined): string {
       return `${typeNodeKey(node.element)}*`;
     }
     case 'functionPointerType': {
-      return `delegate*<${[...node.parameters, node.returnType].map((part) => typeNodeKey(part)).join(',')}>`;
+      const parameters = node.parameters.map((part, index) => `${node.refKinds[index] ?? ''} ${typeNodeKey(part)}`);
+      return `delegate*<${[...parameters, typeNodeKey(node.returnType)].join(',')}>`;
     }
     case 'namedType': {
       return (!node.typeArgs && SYSTEM_KEYWORDS[node.name]) || nameKey(node);

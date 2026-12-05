@@ -2324,6 +2324,10 @@ export abstract class StatementBinder extends PatternBinder {
       return { type: ERROR_TYPE };
     }
     if (bound.kind !== 'unbound') return { type: bound.type, value: bound };
+    if (bound.methodGroup && (bound.methodGroup as { isAddressOf?: boolean }).isAddressOf) {
+      this.error(declarator, 'CS0815', '&メソッド グループ を暗黙的に型指定された変数に割り当てることはできません');
+      return { type: ERROR_TYPE };
+    }
     const natural = this.naturalTypeOf(bound);
     if (!natural) {
       this.reportWithoutNaturalType(bound, declarator);

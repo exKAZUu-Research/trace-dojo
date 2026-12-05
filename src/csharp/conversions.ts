@@ -130,6 +130,12 @@ export class Conversions {
   implicit(from: Type, to: Type): ConversionKind | undefined {
     if (to.kind === 'error' || from.kind === 'error' || sameType(from, to)) return 'identity';
     if (from.kind === 'null') return acceptsNullType(to) ? 'nullLiteral' : undefined;
+    // A function pointer converts to no other type, `object` and `dynamic` included.
+    if (
+      (from.kind === 'named' && from.symbol.isFunctionPointer) ||
+      (to.kind === 'named' && to.symbol.isFunctionPointer)
+    )
+      return undefined;
     // `dynamic` converts as `object` does to it, and implicitly to any type, checked at run time.
     if (isDynamicType(to)) return this.implicit(from, this.types.object);
     if (isDynamicType(from))

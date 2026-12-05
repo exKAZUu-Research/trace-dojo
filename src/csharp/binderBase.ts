@@ -15,14 +15,16 @@ import {
   isRefLikeType,
   isRestrictedType,
   MAX_TUPLE_ARITY,
+  MethodSymbol,
   type NamedType,
   namedType,
   type SpecialType,
   substitute,
   substitutionOf,
   type Type,
+  typeKey,
   type TypeParameterSymbol,
-  type TypeSymbol,
+  TypeSymbol,
   VOID_TYPE,
 } from './types';
 import { isDotnetNamespace, unavailableTypeOf } from './unavailable';
@@ -576,13 +578,9 @@ export class BinderBase {
         return namedType(this.library.typeNamed('System.Runtime.CompilerServices.__Pointer', 1), [element]);
       }
       case 'functionPointerType': {
-        // A function pointer of managed calling convention calls as the delegate of its signature does.
         if (!node.isUnsafe) this.reportOutsideUnsafe(node);
         const parameters = node.parameters.map((parameter) => this.resolveType(parameter, context));
-        const returnType = this.resolveType(node.returnType, context);
-        return returnType.kind === 'void'
-          ? namedType(this.library.typeNamed('System.Action', parameters.length), parameters)
-          : namedType(this.library.typeNamed('System.Func', parameters.length + 1), [...parameters, returnType]);
+        return this.functionPointerType(parameters, node.refKinds, this.resolveType(node.returnType, context));
       }
       case 'varType': {
         // `var` outside a declaration of a local names a type called `var`, which no program declares.
@@ -947,6 +945,45 @@ export class BinderBase {
   reportInaccessibleType(position: Position | number, symbol: TypeSymbol): void {
     this.error(position, 'CS0122', `'${displayTypeSymbol(symbol)}' はアクセスできない保護レベルになっています`);
   }
+
+  /**
+   * The type of a function pointer of managed calling convention: one per signature, which calls as the delegate of
+   * its signature does but converts to no other type.
+   */
+  functionPointerType(parameters: Type[], refKinds: ('ref' | 'in' | 'out' | undefined)[], returnType: Type): NamedType {
+    const shown = [
+      ...parameters.map((type, index) => `${refKinds[index] ? `${refKinds[index]} ` : ''}${displayType(type)}`),
+      displayType(returnType),
+    ];
+    const display = `delegate*<${shown.join(', ')}>`;
+    const key = [
+      ...parameters.map((type, index) => `${refKinds[index] ?? ''} ${typeKey(type)}`),
+      typeKey(returnType),
+    ].join(',');
+    let symbol = this.functionPointers.get(key);
+    if (!symbol) {
+      symbol = new TypeSymbol(display, 'delegate', '', undefined);
+      symbol.isSealed = true;
+      symbol.isFunctionPointer = true;
+      symbol.anonymousDisplay = display;
+      symbol.baseType = this.wellKnown.multicastDelegate;
+      const invoke = new MethodSymbol('Invoke', symbol, 'delegateInvoke');
+      invoke.access = 'public';
+      invoke.parameters = parameters.map((type, index) => ({
+        name: `arg${index + 1}`,
+        type,
+        refKind: refKinds[index],
+        isParams: false,
+      }));
+      invoke.returnType = returnType;
+      // Calls go through its `Invoke`, which, unlike a delegate's, is no member a program can name.
+      symbol.invoke = invoke;
+      this.functionPointers.set(key, symbol);
+    }
+    return namedType(symbol, []);
+  }
+
+  private readonly functionPointers = new Map<string, TypeSymbol>();
 
   /** The constructed types whose type arguments the compiler checks against their constraints once they are known. */
   readonly constraintChecks: { symbol: TypeSymbol; args: Type[]; row: number }[] = [];

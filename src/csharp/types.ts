@@ -427,6 +427,11 @@ export class TypeSymbol {
   runtimeNameOverride: string | undefined;
   /** How Roslyn shows an anonymous type, such as `<anonymous type: int X>`. */
   anonymousDisplay: string | undefined;
+  /**
+   * Whether the type is a function pointer's, `delegate*<int, int>`: a delegate type to call through, but one that
+   * converts to nothing else, has no members, and takes only an `&method`.
+   */
+  isFunctionPointer = false;
   /** Whether an enum has `[Flags]`, which prints a combination of members by their names. */
   isFlags = false;
   /** For an attribute class, the declarations its `[AttributeUsage]` allows it on, as AttributeTargets bits. */

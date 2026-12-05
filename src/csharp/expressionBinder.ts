@@ -2568,7 +2568,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
   bindAddressOf(node: Extract<Expression, { kind: 'addressOf' }>, context: BindContext, inFixed: boolean): BindResult {
     if (!node.isUnsafe) this.reportOutsideUnsafe(node);
     const bound = this.bindExpression(node.operand, context);
-    if (bound.kind === 'methodGroup') return bound;
+    if (bound.kind === 'methodGroup') return { ...bound, isAddressOf: true };
     const value = this.toValue(bound, node.operand);
     if (value.type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
     // `arr[^n]` of an array is the element it indexes.

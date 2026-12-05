@@ -166,11 +166,14 @@ export class ExpressionConverter {
       case 'function_pointer_type': {
         const convention = namedChildren(node).find((child) => child.type === 'calling_convention');
         if (convention && convention.text !== 'managed') unsupported(node, 'アンマネージ関数ポインター');
+        const parameters = namedChildren(node).filter((child) => child.type === 'function_pointer_parameter');
         return {
           kind: 'functionPointerType',
-          parameters: namedChildren(node)
-            .filter((child) => child.type === 'function_pointer_parameter')
-            .map((child) => this.convertType(requiredField(child, 'type'))),
+          parameters: parameters.map((child) => this.convertType(requiredField(child, 'type'))),
+          refKinds: parameters.map((child) => {
+            const keyword = child.child(0)?.type;
+            return keyword === 'ref' || keyword === 'in' || keyword === 'out' ? keyword : undefined;
+          }),
           returnType: this.convertType(requiredField(node, 'returns')),
           isUnsafe: inUnsafeContext(node),
           ...position,

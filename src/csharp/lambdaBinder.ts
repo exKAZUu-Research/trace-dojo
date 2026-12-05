@@ -207,7 +207,9 @@ export abstract class LambdaBinder extends MemberBinder {
     target: Type,
     report: boolean
   ): BoundExpression | undefined {
-    const invoke = this.delegateInvokeOf(target);
+    // A function pointer takes only `&M`, so a lambda converts to it as to no delegate.
+    const invoke =
+      target.kind === 'named' && target.symbol.isFunctionPointer ? undefined : this.delegateInvokeOf(target);
     const what = written.isAnonymousMethod ? '匿名メソッド' : 'ラムダ式';
     if (!invoke) {
       if (report && target.kind !== 'error')

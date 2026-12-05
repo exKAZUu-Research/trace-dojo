@@ -55,6 +55,8 @@ export type NonValue =
       kind: 'methodGroup';
       name: string;
       candidates: MethodCandidate[];
+      /** Whether the group is written `&M`, which converts to a function pointer and to no delegate type. */
+      isAddressOf?: boolean;
       /** The receiver of instance methods, or undefined for a static access through a type. */
       receiver: BoundExpression | undefined;
       /** Whether the group came from a simple name, whose instance methods take `this` and static ones need none. */
@@ -1197,6 +1199,23 @@ export abstract class MemberBinder extends CallBinder {
     report: boolean,
     row: number
   ): BoundExpression | undefined {
+    // A function pointer takes only `&M`, and a delegate only `M`.
+    const isFunctionPointer = target.kind === 'named' && target.symbol.isFunctionPointer;
+    if (target.kind === 'named' && target.symbol.invoke && isFunctionPointer !== Boolean(group.isAddressOf)) {
+      if (report && isFunctionPointer)
+        this.error(
+          row,
+          'CS8787',
+          "メソッド グループを関数ポインターに変換できません ('&' が抜けていないか確認してください)"
+        );
+      else if (report)
+        this.error(
+          row,
+          'CS8811',
+          `メソッド グループ '${group.name}' をデリゲート型 '${displayType(target)}' に変換することはできません。(&M)`
+        );
+      return undefined;
+    }
     const invoke = this.delegateInvokeOf(target);
     if (!invoke) {
       if (report && target.kind !== 'error')
@@ -1282,8 +1301,8 @@ export abstract class MemberBinder extends CallBinder {
     if (!resolved)
       this.error(
         row,
-        'CS0123',
-        `デリゲート '${displayType(target)}' に一致する '${group.name}' のオーバーロードはありません`
+        target.kind === 'named' && target.symbol.isFunctionPointer ? 'CS8757' : 'CS0123',
+        `${target.kind === 'named' && target.symbol.isFunctionPointer ? '関数ポインター' : 'デリゲート'} '${displayType(target)}' に一致する '${group.name}' のオーバーロードはありません`
       );
     return resolved;
   }

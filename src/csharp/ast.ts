@@ -15,7 +15,14 @@ export type TypeNode =
   /** `T*`, whose use outside an unsafe context is an error. */
   | ({ kind: 'pointerType'; element: TypeNode; isUnsafe: boolean } & Position)
   /** `delegate*<A, R>`, a function pointer of managed calling convention. */
-  | ({ kind: 'functionPointerType'; parameters: TypeNode[]; returnType: TypeNode; isUnsafe: boolean } & Position)
+  | ({
+      kind: 'functionPointerType';
+      parameters: TypeNode[];
+      /** How each parameter is passed: `ref`, `in`, or `out`, or by value. */
+      refKinds: ('ref' | 'in' | 'out' | undefined)[];
+      returnType: TypeNode;
+      isUnsafe: boolean;
+    } & Position)
   | ({
       kind: 'namedType';
       name: string;
