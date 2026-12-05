@@ -1623,8 +1623,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   protected declareParameter(scope: Scope, param: ParameterDecl, isInline = false): ParameterSymbol {
-    const binding = 'binding' in param ? (param as ClassParameterDecl).binding : undefined;
-    this.validateAnnotations(scope, param.modifiers, parameterAnnotationSite(binding));
+    this.validateAnnotations(scope, param.modifiers, parameterAnnotationSite(param));
     if (!param.type) this.error(param.row, `引数 ${param.name} の型を書いてください。`);
     const { keywords } = param.modifiers;
     const type = this.resolveType(scope, param.type);

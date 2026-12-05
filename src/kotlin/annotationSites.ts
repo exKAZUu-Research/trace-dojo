@@ -1,4 +1,4 @@
-import type { ClassParameterDecl, FunctionDecl, Modifiers, PropertyDecl } from './ast';
+import type { ClassParameterDecl, FunctionDecl, Modifiers, ParameterDecl, PropertyDecl } from './ast';
 
 /** Where an annotation is written, as the targets of `@Target` and the use-site targets such as `@get:` name it. */
 export interface AnnotationSite {
@@ -46,7 +46,9 @@ export function propertyAnnotationSite(decl: PropertyDecl, hasBackingField: bool
   return site;
 }
 
-export function parameterAnnotationSite(binding: ClassParameterDecl['binding']): AnnotationSite {
+export function parameterAnnotationSite(param: ParameterDecl): AnnotationSite {
+  if (!('binding' in param)) return annotationSite(['VALUE_PARAMETER']);
+  const { binding } = param as ClassParameterDecl;
   if (!binding) return annotationSite(['VALUE_PARAMETER'], ['param']);
   const site = annotationSite(
     ['VALUE_PARAMETER', 'PROPERTY', 'FIELD'],
