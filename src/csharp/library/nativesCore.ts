@@ -1200,7 +1200,12 @@ function boolNumber(value: boolean, target: SpecialType): Value {
 function floatToInteger(number: number, target: SpecialType): Value {
   const rounded = roundEven(number);
   const [min, max] = integerRange(target);
-  if (Number.isNaN(number) || rounded < Number(min) || rounded > Number(max)) overflowFor(target);
+  // The bounds compare exactly, as a long's or ulong's maximum has no double of its own.
+  if (!Number.isFinite(rounded) || BigInt(rounded) < min || BigInt(rounded) > max) {
+    // .NET converts to a long or a ulong by a checked cast, whose overflow says no more.
+    if (isBigIntKind(target)) fail('System.OverflowException', 'Arithmetic operation resulted in an overflow.');
+    overflowFor(target);
+  }
   return isBigIntKind(target) ? BigInt(rounded) : rounded;
 }
 
