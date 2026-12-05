@@ -514,7 +514,7 @@ export class Compiler extends SuspendCompiler {
   }
 
   protected varargType(elementType: KType): KType {
-    const kind = this.primitiveOf(elementType);
+    const kind = isNonNullClass(elementType, this.core.boolean) ? 'Boolean' : this.primitiveOf(elementType);
     if (kind) {
       const arrayClass = this.packages.get('kotlin')?.classes.get(`${kind}Array`);
       if (arrayClass) return arrayClass.type;
