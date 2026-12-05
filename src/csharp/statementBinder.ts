@@ -29,6 +29,7 @@ import { isEnum } from './conversions';
 import type { BindContext } from './convertBinder';
 import { constantText } from './convertBinder';
 import { displayExtensionMember } from './declarations';
+import type { RefTargetUse } from './expressionBinder';
 import { discardResult } from './lambdaBinder';
 import type { MemberLookup } from './lookup';
 import { propertyDisplay } from './memberBinder';
@@ -1747,7 +1748,7 @@ export abstract class StatementBinder extends PatternBinder {
    * The variable of `ref x`: one the program may assign, or for `ref readonly` any variable. A value that is no
    * variable is an error, as Roslyn reports it for a ref local's initializer or for a `return ref`.
    */
-  bindRefTarget(operand: Expression, isReadonly: boolean, context: BindContext, use: 'local' | 'return'): BoundLValue {
+  bindRefTarget(operand: Expression, isReadonly: boolean, context: BindContext, use: RefTargetUse): BoundLValue {
     const bound = this.toValue(this.bindExpression(operand, context), operand);
     const isVariable = isReferable(bound);
     if (bound.type.kind === 'error') return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
@@ -1763,6 +1764,8 @@ export abstract class StatementBinder extends PatternBinder {
           "構造体メンバーは 'this' または他のインスタンス メンバーを参照渡しで返すことができません"
         );
       else if (use === 'return') this.refSafetyError(operand, 'CS8354', "参照渡しで 'this' を返すことはできません。");
+      else if (!isWritable && use === 'reassign')
+        this.error(operand, 'CS1510', 'ref または out 値は、割り当て可能な変数でなければなりません');
       else if (!isWritable)
         this.error(operand, 'CS1605', "'this' は読み取り専用なので、ref 値または out 値として使用できません");
       else return bound as BoundLValue;
@@ -1786,7 +1789,29 @@ export abstract class StatementBinder extends PatternBinder {
     }
     if (isReadonly || this.reportsReadonlyReference(bound, operand, use)) return bound as BoundLValue;
     if (use === 'return' && this.reportsReadonlyFieldReturn(bound, operand)) return bound as BoundLValue;
+    if (use === 'return' && this.reportsReadonlyThisReturn(bound, operand, context))
+      return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
     return this.checkAssignable(bound, operand, context, 'ref');
+  }
+
+  /**
+   * Reports a ref conditional returned by writable reference with a read-only `this` on a side, which no reference
+   * returns (CS8354), and the conditional besides as an expression that cannot be returned (CS8156), telling whether it
+   * did.
+   */
+  private reportsReadonlyThisReturn(bound: BoundExpression, operand: Position, context: BindContext): boolean {
+    if (bound.kind !== 'refConditional') return false;
+    const sides = [bound.whenTrue, bound.whenFalse].filter(
+      (side) => side.kind === 'this' && !this.isWritableThis(side.type, context)
+    );
+    if (sides.length === 0) return false;
+    this.refSafetyError(
+      operand,
+      'CS8156',
+      '参照渡しによって渡したり返したりすることができないため、このコンテキストで使用できない式があります'
+    );
+    for (const side of sides) this.refSafetyError(side.row, 'CS8354', "参照渡しで 'this' を返すことはできません。");
+    return true;
   }
 
   /**
@@ -1846,7 +1871,7 @@ export abstract class StatementBinder extends PatternBinder {
   }
 
   /** Reports a call or property returning by `ref readonly` that a writable reference takes, telling whether it did. */
-  private reportsReadonlyReference(bound: BoundExpression, operand: Position, use: 'local' | 'return'): boolean {
+  private reportsReadonlyReference(bound: BoundExpression, operand: Position, use: RefTargetUse): boolean {
     if (this.reportsReadonlyParameterReference(bound, operand, use)) return true;
     if (bound.kind === 'property' && bound.property.returnsByRef === 'readonly') {
       this.reportReadonlyRefProperty(bound.property, operand, use === 'return' ? 'CS8333' : 'CS8329');
@@ -1869,11 +1894,7 @@ export abstract class StatementBinder extends PatternBinder {
    * Reports a writable reference to an `in` or `ref readonly` parameter (CS8329, CS8333) or, returned, to a member of
    * its struct (CS8334), as Roslyn names a read-only variable; tells whether it did.
    */
-  private reportsReadonlyParameterReference(
-    bound: BoundExpression,
-    operand: Position,
-    use: 'local' | 'return'
-  ): boolean {
+  private reportsReadonlyParameterReference(bound: BoundExpression, operand: Position, use: RefTargetUse): boolean {
     let holder = bound;
     while (holder.kind === 'field' && isValueType(holder.receiver.type)) holder = holder.receiver;
     if (holder.kind !== 'local' || !holder.local.isParameter || holder.local.refKind !== 'in') return false;

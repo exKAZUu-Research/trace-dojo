@@ -76,8 +76,8 @@ export class TaskState {
    * queues those of a `Task.Delay` that its token cancels.
    */
   runContinuation: ((run: () => void) => void) | undefined;
-  /** The delegate the task will run, from when it is created or queued until it starts. */
-  work: Value;
+  /** The delegate the task will run and its arguments, from when it is created or queued until it starts. */
+  work: Value[] = [];
   private continuations: (() => void)[] = [];
 
   /** What the task holds of the program's values: its result, its state, its work, and its exceptions. */
@@ -85,7 +85,7 @@ export class TaskState {
     return [
       this.result,
       this.asyncState,
-      this.work,
+      ...this.work,
       ...this.exceptions.map((thrown) => thrown.exception),
       this.cancellation?.exception,
       this.token,
@@ -239,14 +239,14 @@ export class TaskScheduler {
   }
 
   /** Keeps a task's work reachable until it starts, as .NET's queue and the task it continues hold it. */
-  schedule(task: TaskState, work: Value): void {
+  schedule(task: TaskState, work: Value[]): void {
     task.work = work;
     this.scheduled.add(task);
   }
 
   /** What the scheduled tasks hold of the program's values, which no program value may reach. */
   references(): Value[] {
-    for (const task of this.scheduled) if (task.isDone || task.work === undefined) this.scheduled.delete(task);
+    for (const task of this.scheduled) if (task.isDone || task.work.length === 0) this.scheduled.delete(task);
     return [...this.scheduled].flatMap((task) => task.references());
   }
 

@@ -92,6 +92,9 @@ export function isTupleEqualityOperand(element: TupleEqualityElement): element i
 export type DeconstructTargets = (Type | DeconstructTargets | undefined)[];
 
 /** Binds every kind of expression, and the target-typed ones once their targets are known. */
+/** How a `ref x` operand is used: a ref local's initializer or argument, a `return ref`, or `r = ref x`. */
+export type RefTargetUse = 'local' | 'return' | 'reassign';
+
 export abstract class ExpressionBinder extends LambdaBinder {
   /** Binds a pattern against an input type, declaring its variables in the context's scope. */
   abstract bindPattern(pattern: Pattern, inputType: Type, context: BindContext): BoundPattern;
@@ -99,7 +102,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     operand: Expression,
     isReadonly: boolean,
     context: BindContext,
-    use: 'local' | 'return'
+    use: RefTargetUse
   ): BoundLValue;
   abstract checkRefType(actual: Type, expected: Type, position: Position): void;
   abstract refScopeOf(target: BoundLValue, fn: FunctionScope): 'return' | 'local';
@@ -2177,7 +2180,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     if (left.kind === 'field' && left.field.byRef) return this.bindRefFieldAssignment(node, left, value, context);
     const local =
       left.kind === 'local' && (left.local.isRefLocal || left.local.refKind !== undefined) ? left.local : undefined;
-    const target = this.bindRefTarget(value.operand, local?.refKind === 'in', context, 'local');
+    const target = this.bindRefTarget(value.operand, local?.refKind === 'in', context, 'reassign');
     if (!local) {
       if (left.type.kind !== 'error') this.error(node, 'CS8373', 'ref 代入の左辺は ref 変数である必要があります。');
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
@@ -2237,7 +2240,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const { field } = left;
     // `readonly ref` forbids pointing the field elsewhere outside constructors, as `readonly` forbids assigning.
     this.checkReadonlyField(field, context, node.target, 'assign');
-    const target = this.bindRefTarget(value.operand, field.byRef === 'readonly', context, 'local');
+    const target = this.bindRefTarget(value.operand, field.byRef === 'readonly', context, 'reassign');
     if (target.kind === 'discard') return { kind: 'default', type: ERROR_TYPE, row: node.row };
     this.checkRefType(target.type, left.type, value);
     this.checkRefFieldTarget(target, field, this.valueContextOf(left.receiver, context.fn), node, context);

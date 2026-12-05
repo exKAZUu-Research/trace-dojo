@@ -87,7 +87,8 @@ function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
   const named = withoutDayName(text, culture);
   const read = named?.text ?? text;
   const date = parseZonedDate(read, culture);
-  if (date === undefined && isUnreadDateForm(read, culture))
+  // A day name around a date this parser does not read, as `2024/1/2 火,`, leaves the text unread.
+  if (date === undefined && isUnreadDateForm(text, culture))
     unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
   // A day name must be the date's own, as `2024/1/2(火)`; .NET reads no date for another.
   if (date === undefined || (named && partsOf(date.ticks).dayOfWeek !== named.weekday)) return dateTimeParseError(text);
