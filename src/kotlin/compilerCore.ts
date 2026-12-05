@@ -12,6 +12,7 @@ import type {
   TypeRef,
 } from './ast';
 import {
+  ApplicableCandidateError,
   compileError,
   type Core,
   type Eval,
@@ -452,7 +453,7 @@ export abstract class CompilerCore {
     if (this.file.isLibrary) return;
     if (level === 'HIDDEN') this.error(row, `${name} が見つかりません。`);
     if (level === 'ERROR')
-      this.error(
+      throw new ApplicableCandidateError(
         row,
         isLibrary
           ? `${name} は Kotlin で非推奨になり、使用できません。`

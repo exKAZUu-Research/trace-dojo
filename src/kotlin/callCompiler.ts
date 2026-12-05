@@ -11,6 +11,7 @@ import {
 } from './argumentTypes';
 import type { Expression, LambdaExpression, ReferenceCall } from './ast';
 import {
+  ApplicableCandidateError,
   type CallArguments,
   type Compiled,
   type Eval,
@@ -407,7 +408,8 @@ export abstract class CallCompiler extends CompilerCore {
       if (values.length === 0) continue;
       if (this.hasApplicableLevel(scope, context, declared, call, expected)) break;
       const best = mostSpecificReceivers(values, (candidate) => candidate.specificity);
-      if (best.length > 1) this.error(row, `${name} の呼び出しが、どの関数のことか決められません。`);
+      if (best.length > 1)
+        throw new ApplicableCandidateError(row, `${name} の呼び出しが、どの関数のことか決められません。`);
       return this.invokeValueCandidate(scope, context, best[0], call);
     }
     if (declared.length === 0 && fallbackError) throw fallbackError;
@@ -1725,7 +1727,7 @@ export abstract class CallCompiler extends CompilerCore {
       best.every(({ candidate }) => candidate.symbol.isLibrary && !candidate.symbol.resolvesByLambdaResult)
     )
       return best[0];
-    return this.error(row, `${name} の呼び出しが、どの関数のことか決められません。`);
+    throw new ApplicableCandidateError(row, `${name} の呼び出しが、どの関数のことか決められません。`);
   }
 
   private samArgumentIndexes(

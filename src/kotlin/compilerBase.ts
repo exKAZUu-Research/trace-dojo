@@ -486,6 +486,12 @@ export class Handoff<T> {
   }
 }
 
+export class ApplicableCandidateError extends CompileError {
+  constructor(row: number, message: string) {
+    super([{ row, message }]);
+  }
+}
+
 export function compileError(row: number, message: string): CompileError {
   return new CompileError([{ row, message }]);
 }

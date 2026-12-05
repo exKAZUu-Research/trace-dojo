@@ -6,6 +6,7 @@ import type { ClassDecl, Expression, FunctionDecl, LambdaExpression, ReferenceCa
 import { restartingOnTailCalls } from './bodyCompiler';
 import type { Candidate } from './callCompiler';
 import {
+  ApplicableCandidateError,
   coerce,
   type Compiled,
   convertRepr,
@@ -249,7 +250,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       !this.probeApplicability(context, (probe) => {
         this.compileTypedFunctionReference(scope, probe, target, expression, expectedFunction, reflective);
       });
-    if (propertyFits && functionFits) this.error(row, `${name} の参照が、関数かプロパティか決められません。`);
+    if (propertyFits && functionFits)
+      throw new ApplicableCandidateError(row, `${name} の参照が、関数かプロパティか決められません。`);
     return propertyFits && !functionFits;
   }
 
@@ -564,14 +566,17 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const { name, row } = expression;
     const unbound: ReferenceTarget = { kind: 'unbound', type, inferReceiverArguments };
     if (type.kind !== 'class') return unbound;
-    const fits = (candidate: ReferenceTarget, required: KType): boolean =>
-      !this.probeApplicability(context, (probe) => {
+    const fits = (candidate: ReferenceTarget, required: KType): boolean => {
+      const failure = this.probeApplicability(context, (probe) => {
         this.expectType(
           this.compileReferenceTarget(new Scope(scope, probe), probe, candidate, expression, required),
           required,
           row
         );
       });
+      if (failure instanceof ApplicableCandidateError) throw failure;
+      return !failure;
+    };
     if (type.cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
       const staticName = `${type.cls.kotlinName}.${name}`;
       scope.functions.set(staticName, [this.enumFunction(type.cls, name)]);
