@@ -222,23 +222,29 @@ export abstract class LocalCompiler extends AnnotationCompiler {
           ? this.competingFreeProperty(scope, context, expression, options)
           : this.referenceProperty(scope, target, name, row);
     } catch (error) {
-      if (!(error instanceof ExtensionPropertyAmbiguity) || !options.functions.some(({ kind }) => kind === 'member'))
-        throw error;
+      if (!(error instanceof ExtensionPropertyAmbiguity)) throw error;
+      const outranksGetters = (symbol: FunctionSymbol): boolean => {
+        const receiver = symbol.extensionReceiver;
+        return (
+          !receiver ||
+          error.candidates.every((getter) => {
+            const other = substitute(getter.symbol.extensionReceiver!, getter.substitution);
+            return isSubtype(receiver, other) && !isSubtype(other, receiver);
+          })
+        );
+      };
       const { expectedFunction, reflective } = options;
-      if (!expectedFunction) return false;
-      let outranksGetters = false;
+      if (!expectedFunction) {
+        if (options.functions.some(({ symbol }) => outranksGetters(symbol))) return false;
+        throw error;
+      }
+      let preferred = false;
       const fits = this.referenceIsApplicable(context, (probe) => {
         this.compileTypedFunctionReference(scope, probe, target, expression, expectedFunction, reflective, (symbol) => {
-          const receiver = symbol.extensionReceiver;
-          outranksGetters =
-            !receiver ||
-            error.candidates.every((getter) => {
-              const other = substitute(getter.symbol.extensionReceiver!, getter.substitution);
-              return isSubtype(receiver, other) && !isSubtype(other, receiver);
-            });
+          preferred = outranksGetters(symbol);
         });
       });
-      if (fits && outranksGetters) return false;
+      if (fits && preferred) return false;
       throw error;
     }
     const receiverType =
