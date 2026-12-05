@@ -492,11 +492,15 @@ export class ExpressionConverter {
             operand: { kind: 'unary', operator: operatorNode.type as '+' | '-', operand, ...positionOf(operatorNode) },
             ...position,
           });
-          const regroup = (right: Expression): Expression =>
-            right.kind === 'binary' && ['*', '/', '%'].includes(right.operator)
-              ? { ...right, left: regroup(right.left), ...position }
+          // The syntax decides, as a parenthesized product is one operand to await.
+          const regroup = (syntax: Node, right: Expression): Expression =>
+            syntax.type === 'binary_expression' &&
+            ['*', '/', '%'].includes(requiredField(syntax, 'operator').type) &&
+            right.kind === 'binary'
+              ? { ...right, left: regroup(requiredField(syntax, 'left'), right.left), ...position }
               : awaited(right);
-          return regroup(this.convertExpression(requiredField(node, 'right')));
+          const right = requiredField(node, 'right');
+          return regroup(right, this.convertExpression(right));
         }
         return {
           kind: 'binary',
