@@ -43,16 +43,20 @@ function linkInheritedBridges(
   defaults: MemberRef[],
   sameSignature: SameSignature
 ): InheritedBridge[] {
-  const superclassMembers = defaults.filter(({ symbol }) => symbol.owner && !symbol.owner.isInterface);
-  if (superclassMembers.length === 0) return [];
+  if (defaults.length === 0) return [];
   const bridges: InheritedBridge[] = [];
   for (const contract of inherited) {
     const base = contract.symbol;
     const current = cls.dispatch(base);
-    if (!base.owner?.isInterface || !current.isAbstract || current.owner === cls) continue;
-    const implementation = superclassMembers.find((member) => sameSignature(member, contract));
+    if (!base.owner || !current.isAbstract || current.owner === cls) continue;
+    const implementation = defaults.find(
+      (member) =>
+        member.symbol.owner?.isInterface !== base.owner?.isInterface &&
+        !overriddenMembers(base).has(member.symbol) &&
+        sameSignature(member, contract)
+    );
     if (!implementation) continue;
-    cls.vtable.set(base.root, implementation.symbol);
+    if (base.owner.isInterface) cls.vtable.set(base.root, implementation.symbol);
     bridges.push({ cls, implementation, contract });
   }
   return bridges;
