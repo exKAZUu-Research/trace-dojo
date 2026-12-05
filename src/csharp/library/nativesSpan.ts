@@ -2,7 +2,7 @@
 import { defineNatives, type NativeCall } from '../natives';
 import { PendingException } from '../numeric';
 import { runtimeSimpleName, valuesEqual } from '../objects';
-import { isSpecial, type NamedType, type Type } from '../types';
+import { isSpecial, type NamedType } from '../types';
 import { type CsArray, CsObject, type CsString, CsStruct, freshString, stringText, type Value } from '../values';
 import { evaluatorOf, fail, libraryType, newArray, typeArgument, unsupportedCall } from './support';
 
@@ -53,12 +53,7 @@ function slice(view: SpanView, start: number, length = view.length - start): Spa
   return { ...view, start: view.start + start, length };
 }
 
-/** The type argument's name as `Type.Name` gives it, which `ToString()` shows. */
-function elementName(type: Type): string {
-  return runtimeSimpleName(type);
-}
-
-/** The enumerator of a span, at the element before its next one. */
+/** A span's enumerator, whose index starts before the first element. */
 interface SpanCursor {
   view: SpanView;
   index: number;
@@ -88,7 +83,7 @@ defineNatives({
     const element = typeArgument(call);
     if (isSpecial(element, 'char'))
       return freshString((elements(view) as number[]).map((code) => String.fromCharCode(code)).join(''));
-    return freshString(`System.ReadOnlySpan<${elementName(element)}>[${view.length}]`);
+    return freshString(`System.ReadOnlySpan<${runtimeSimpleName(element)}>[${view.length}]`);
   },
   // Whether two spans view the same memory is a detail of .NET's memory this grader does not model.
   [`${SPAN}.op_Equality`]: (call) => unsupportedCall(call, 'ReadOnlySpan の == と !='),
@@ -131,7 +126,6 @@ function decodeUtf8(bytes: readonly Value[]): string {
   return new TextDecoder('utf-8', { ignoreBOM: true }).decode(Uint8Array.from(bytes as number[]));
 }
 
-/** `Encoding.UTF8`, the library's one encoding, one object per run. */
 export function utf8Encoding(call: NativeCall): CsObject {
   let encoding = utf8Encodings.get(call.frame.runtime);
   if (!encoding) {
@@ -166,5 +160,5 @@ defineNatives({
     freshString(decodeUtf8(elements(viewOf(span as Value)))),
 });
 
-/** The run's one `Encoding.UTF8`, which every read of the property gives. */
+/** The run's one `Encoding.UTF8`, which every read of the property gives, as .NET's is one object. */
 const utf8Encodings = new WeakMap<object, CsObject>();

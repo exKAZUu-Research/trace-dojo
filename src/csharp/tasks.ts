@@ -134,7 +134,6 @@ export class TaskState {
   }
 }
 
-/** The values of .NET's `TaskStatus`. */
 export const TASK_STATUS = {
   created: 0,
   waitingForActivation: 1,
@@ -158,7 +157,6 @@ export function isCancellationException(exception: CsObject): boolean {
   return false;
 }
 
-/** The token source of an OperationCanceledException. */
 export function cancellationTokenOf(exception: CsObject): CsObject | undefined {
   return (exception.native as CancellationExceptionState).token;
 }
