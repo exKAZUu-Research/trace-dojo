@@ -990,22 +990,11 @@ function checkKey(key: Value): void {
 const dictionaryNatives: Record<string, NativeMethod> = {
   [`${DICTIONARY}..ctor()`]: (call, receiver) =>
     setNative(receiver, newHashState(call, undefined, typeArgument(call, 0), typeArgument(call, 1))),
-  [`${DICTIONARY}..ctor(int)`]: (call, receiver, [capacity]) => {
-    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
-    return setNative(receiver, newHashState(call, undefined, typeArgument(call, 0), typeArgument(call, 1)));
-  },
+  [`${DICTIONARY}..ctor(int)`]: (call, receiver, [capacity]) => sizedDictionary(call, receiver, capacity as number),
   [`${DICTIONARY}..ctor(IEqualityComparer<TKey>?)`]: (call, receiver, [comparer]) =>
     setNative(receiver, newHashState(call, comparer as Value, typeArgument(call, 0), typeArgument(call, 1))),
-  [`${DICTIONARY}..ctor(IDictionary<TKey, TValue>)`]: (call, receiver, [source]) =>
-    fillDictionary(call, receiver, source as Value),
-  [`${DICTIONARY}..ctor(int, IEqualityComparer<TKey>?)`]: (call, receiver, [capacity, comparer]) => {
-    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
-    return setNative(receiver, newHashState(call, comparer as Value, typeArgument(call, 0), typeArgument(call, 1)));
-  },
-  [`${DICTIONARY}..ctor(IDictionary<TKey, TValue>, IEqualityComparer<TKey>?)`]: (call, receiver, [source, comparer]) =>
-    fillDictionary(call, receiver, source as Value, comparer as Value),
-  [`${DICTIONARY}..ctor(IEnumerable<KeyValuePair<TKey, TValue>>)`]: (call, receiver, [source]) =>
-    fillDictionary(call, receiver, source as Value),
+  [`${DICTIONARY}..ctor(int, IEqualityComparer<TKey>?)`]: (call, receiver, [capacity, comparer]) =>
+    sizedDictionary(call, receiver, capacity as number, comparer as Value),
   [`${DICTIONARY}.get_Count`]: (_call, receiver) => hashOfState(receiver).count,
   [`${DICTIONARY}.get_IsReadOnly`]: () => false,
   [`${DICTIONARY}.get_Comparer`]: (call, receiver) =>
@@ -1083,17 +1072,21 @@ const dictionaryNatives: Record<string, NativeMethod> = {
     return index >= 0 ? state.entries[index].value : (fallback as Value);
   },
   [`${DICTIONARY}.TrimExcess`]: () => {},
-  [`${DICTIONARY}.EnsureCapacity`]: (call, _receiver, [capacity]) => {
-    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
-    return capacity as number;
-  },
   ...enumeratorNatives('System.Collections.Generic.Dictionary`2+Enumerator'),
   ...enumeratorNatives('System.Collections.Generic.Dictionary`2+KeyCollection+Enumerator'),
   ...enumeratorNatives('System.Collections.Generic.Dictionary`2+ValueCollection+Enumerator'),
 };
 defineNatives(dictionaryNatives);
 
-function fillDictionary(call: NativeCall, receiver: Value, source: Value, comparer?: Value): Value {
+/** A dictionary made with a capacity, which .NET rounds up to a prime size. */
+function sizedDictionary(call: NativeCall, receiver: Value, capacity: number, comparer?: Value): Value {
+  if (capacity < 0) failNegative(call, 'capacity', capacity);
+  const state = newHashState(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
+  if (capacity > 0) state.capacity = primeAtLeast(capacity);
+  return setNative(receiver, state);
+}
+
+export function fillDictionary(call: NativeCall, receiver: Value, source: Value, comparer?: Value): Value {
   if (source === undefined) failNull('dictionary');
   const state = newHashState(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
   setNative(receiver, state);

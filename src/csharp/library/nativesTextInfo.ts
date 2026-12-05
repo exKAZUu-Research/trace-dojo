@@ -93,10 +93,9 @@ function titleCased(char: string, casing: Casing): string {
 
 /**
  * .NET's `TextInfo.ToTitleCase`: each word's first letter in title case and its other letters in lower case, but a
- * word without a lowercase letter, such as an acronym, as it is; an apostrophe starts a part that is lowercased, and
- * Dutch capitalizes a leading `ij` as `IJ`.
+ * word without a lowercase letter, such as an acronym, as it is; an apostrophe starts a part that is lowercased.
  */
-function toTitleCase(text: string, casing: Casing, isDutch: boolean): string {
+function toTitleCase(text: string, casing: Casing): string {
   let result = '';
   let index = 0;
   while (index < text.length) {
@@ -106,9 +105,8 @@ function toTitleCase(text: string, casing: Casing, isDutch: boolean): string {
       index += first.char.length;
       continue;
     }
-    const isIj = isDutch && /^[iI][jJ]/.test(text.slice(index, index + 2));
-    result += isIj ? 'IJ' : titleCased(first.char, casing);
-    index += isIj ? 2 : first.char.length;
+    result += titleCased(first.char, casing);
+    index += first.char.length;
     const rest = restOfWord(text, index, first.category === LOWERCASE_LETTER, casing);
     result += rest.text;
     index = rest.end;
@@ -194,7 +192,7 @@ defineNatives({
   [`${TEXT_INFO}.ToTitleCase`]: (_call, receiver, [text]) => {
     if (text === undefined) failNull('str');
     const { culture } = stateOf(receiver);
-    return toTitleCase(text as string, casingOf(culture), culture.twoLetterIsoLanguageName === 'nl');
+    return toTitleCase(text as string, casingOf(culture));
   },
   [`${TEXT_INFO}.ToUpper`]: casingNative(true),
   [`${TEXT_INFO}.ToLower`]: casingNative(false),

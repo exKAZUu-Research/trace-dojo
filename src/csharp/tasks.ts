@@ -19,9 +19,17 @@ export class UnhandledAsyncException extends Error {
  */
 export class MainEndedError extends Error {}
 
-/** Whether an error ends the process, skipping the finally blocks it passes, as `Environment.Exit` does. */
+/**
+ * Whether an error ends the process, skipping the finally blocks it passes, as `Environment.Exit` does, or as a
+ * deadlock does, whose blocked thread never leaves its wait.
+ */
 export function endsProcess(error: unknown): boolean {
-  return error instanceof ProgramExit || error instanceof UnhandledAsyncException || error instanceof MainEndedError;
+  return (
+    error instanceof ProgramExit ||
+    error instanceof UnhandledAsyncException ||
+    error instanceof MainEndedError ||
+    error instanceof DeadlockError
+  );
 }
 
 /** The Task object of a task's state, which the state remembers for `WhenAny`. */

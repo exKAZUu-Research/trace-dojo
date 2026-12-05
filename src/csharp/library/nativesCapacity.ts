@@ -11,6 +11,7 @@ import { iterate } from './iteration';
 import {
   chargedElements,
   defaultEqualityComparer,
+  fillDictionary,
   hashOfState,
   HashState,
   listOf,
@@ -166,3 +167,30 @@ for (const name of ['Queue', 'Stack'] as const) {
     },
   });
 }
+
+const DICTIONARY = 'System.Collections.Generic.Dictionary`2';
+
+defineNatives({
+  [`${DICTIONARY}..ctor(IDictionary<TKey, TValue>)`]: (call, receiver, [source]) => {
+    fillDictionary(call, receiver, source as Value);
+    markSourceSized(hashOfState(receiver));
+  },
+  [`${DICTIONARY}..ctor(IDictionary<TKey, TValue>, IEqualityComparer<TKey>?)`]: (
+    call,
+    receiver,
+    [source, comparer]
+  ) => {
+    fillDictionary(call, receiver, source as Value, comparer as Value);
+    markSourceSized(hashOfState(receiver));
+  },
+  [`${DICTIONARY}..ctor(IEnumerable<KeyValuePair<TKey, TValue>>)`]: (call, receiver, [source]) => {
+    fillDictionary(call, receiver, source as Value);
+    markSourceSized(hashOfState(receiver));
+  },
+  [`${DICTIONARY}.EnsureCapacity`]: (call, receiver, [capacity]) => {
+    const state = hashOfState(receiver);
+    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
+    if (state.capacity < (capacity as number)) state.capacity = primeAtLeast(capacity as number);
+    return knownCapacity(call, state, state.capacity);
+  },
+});
