@@ -295,9 +295,8 @@ function formatDate(
 ): string {
   const patterns: Record<string, string | undefined> = { ...INVARIANT_DATE_FORMATS, ...culture.datePatterns };
   if (format === 'U') {
-    // "U" writes the full date and time pattern of the value converted from local time to UTC, which stops at
-    // DateTime.MinValue.
-    const universal = kind === UTC ? ticks : clampedDateTicks(ticks - localOffsetAt(ticks));
+    // "U" writes the full date and time pattern of the value converted from local time to UTC.
+    const universal = kind === UTC ? ticks : universalTicks(ticks);
     return customDate(zonedParts(universal, kind), culture.datePatterns.F, culture, new MeteredText(budget));
   }
   const parts = zonedParts(ticks, kind);
@@ -718,13 +717,17 @@ export function ticksOfParts(parts: Value[]): bigint {
   return ticksFromParts(...(parts as [number, number, number, number?, number?, number?, number?]));
 }
 
+/** A local time's ticks in UTC, which stop at DateTime.MinValue. */
+function universalTicks(ticks: bigint): bigint {
+  // A time less than the offset after DateTime.MinValue stops there at any offset of Japan's history.
+  return ticks < LOCAL_OFFSET_TICKS ? 0n : clampedDateTicks(ticks - localOffsetAt(ticks));
+}
+
 /** A DateTime converted between local time and UTC, which a DateTime of the target kind already is. */
 function converted(call: NativeCall, receiver: Value, kind: number): CsStruct {
   if (kindOf(receiver) === kind) return dateTime(call, ticksOf(receiver), kind);
   const ticks = ticksOf(receiver);
-  // A time less than the offset after DateTime.MinValue stops there at any offset of Japan's history.
-  if (kind === UTC)
-    return dateTime(call, ticks < LOCAL_OFFSET_TICKS ? 0n : clampedDateTicks(ticks - localOffsetAt(ticks)), kind);
+  if (kind === UTC) return dateTime(call, universalTicks(ticks), kind);
   const local = clampedDateTicks(ticks + LOCAL_OFFSET_TICKS);
   return dateTime(call, clampedDateTicks(ticks + localOffsetAt(local)), kind);
 }

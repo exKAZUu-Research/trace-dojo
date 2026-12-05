@@ -23,7 +23,7 @@ import {
 } from '../cultures';
 import { MeteredText } from '../meteredText';
 import { defineNatives, defineNativesKeepingStrings, type NativeCall, type NativeMethod } from '../natives';
-import { primitiveHash, toStringValue, unboxed } from '../objects';
+import { defaultCompare, hashOf, primitiveHash, toStringValue, unboxed, valuesEqual } from '../objects';
 import type { NativeState } from '../runtime';
 import { specialOf, type Type } from '../types';
 import {
@@ -1294,9 +1294,12 @@ defineNatives({
     if (!isCultureInfo(cultureInfo)) return failNull('culture');
     return cultureComparer(call, cultureInfo.native.culture, ignoreCase as boolean);
   },
+  // The overloads of `object` compare two strings as the string ones do, and other objects as they compare themselves.
   [`${STRING_COMPARER}.Compare`]: (call, receiver, [a, b]) => {
     if (a === undefined) return b === undefined ? 0 : -1;
     if (b === undefined) return 1;
+    if (typeof a !== 'string' || typeof b !== 'string')
+      return defaultCompare(evaluatorOf(call), a as Value, b as Value, call.frame);
     const { comparison, culture } = comparerOf(receiver);
     return compareWith(call, a as string, b as string, comparison, culture);
   },
@@ -1309,11 +1312,13 @@ defineNatives({
   [`${STRING_COMPARER}.Equals`]: (call, receiver, args) => {
     const [a, b] = args as Value[];
     if (a === undefined || b === undefined) return a === b;
+    if (typeof a !== 'string' || typeof b !== 'string') return valuesEqual(evaluatorOf(call), a, b, call.frame);
     const { comparison, culture } = comparerOf(receiver);
     return equalsWith(call, a as string, b as string, comparison, culture);
   },
   [`${STRING_COMPARER}.GetHashCode`]: (call, receiver, [text]) => {
     if (text === undefined) failNull('obj');
+    if (typeof text !== 'string') return hashOf(evaluatorOf(call), text as Value, call.frame);
     const comparison = comparisonIn(call, comparerOf(receiver).comparison);
     if (comparison === 4) return primitiveHash(text as string) ?? 0;
     if (comparison === 5) return primitiveHash(ordinalUpper(text as string)) ?? 0;

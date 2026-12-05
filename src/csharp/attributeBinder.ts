@@ -355,7 +355,7 @@ export abstract class AttributeBinder extends StatementBinder {
   private checkUsage(attributes: { attribute: BoundAttribute; target: AttributeTarget }[]): void {
     const seen = new Set<TypeSymbol>();
     for (const { attribute, target } of attributes) {
-      const usage = attribute.type.symbol.attributeUsage ?? { validOn: 32_767, allowMultiple: false };
+      const usage = inheritedUsage(attribute.type.symbol) ?? { validOn: 32_767, allowMultiple: false };
       const written = displayTypeNode(attribute.node.name);
       if ((usage.validOn & ATTRIBUTE_TARGETS[target]) === 0) {
         const valid = (Object.keys(ATTRIBUTE_TARGETS) as AttributeTarget[])
@@ -418,3 +418,10 @@ const CALLER_INFO_CODES: Record<CallerInfo['kind'], { conversion: string; defaul
   MemberName: { conversion: 'CS4019', default: 'CS4022' },
   ArgumentExpression: { conversion: 'CS8959', default: 'CS8964' },
 };
+
+/** The `[AttributeUsage]` of an attribute class, which a class without its own takes from its base, as .NET marks it inherited. */
+function inheritedUsage(symbol: TypeSymbol): TypeSymbol['attributeUsage'] {
+  for (let type: TypeSymbol | undefined = symbol; type; type = type.baseType?.symbol)
+    if (type.attributeUsage) return type.attributeUsage;
+  return undefined;
+}

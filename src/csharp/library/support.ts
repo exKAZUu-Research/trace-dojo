@@ -383,3 +383,14 @@ export function checkComparedType(other: Value, special: SpecialType, name: stri
 export function escapeRegExp(text: string): string {
   return text.replaceAll(/[\\^$.*+?()[\]{}|/-]/g, String.raw`\$&`);
 }
+
+/** The string of UTF-16 code units, lone surrogates included, built in chunks that fit the host's argument limit. */
+export function stringOfUnits(units: readonly number[]): string {
+  let text = '';
+  for (let start = 0; start < units.length; start += UNITS_PER_CHUNK)
+    // oxlint-disable-next-line unicorn/prefer-code-point -- The units are UTF-16 code units, lone surrogates included.
+    text += String.fromCharCode(...units.slice(start, start + UNITS_PER_CHUNK));
+  return text;
+}
+
+const UNITS_PER_CHUNK = 8192;

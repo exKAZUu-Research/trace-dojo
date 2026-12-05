@@ -709,9 +709,16 @@ function nativeReferencesOf(value: CsObject | CsStruct): Iterable<unknown> {
   return native && typeof native.references === 'function' ? native.references() : [];
 }
 
-/** The values a frame keeps: its receiver, locals, temporaries, operands, and captured variables. */
+/** The values a frame keeps: its receiver, locals, temporaries, operands, captured variables, and spilled operands. */
 function frameValues(frame: Frame): unknown[] {
-  return [frame.thisValue, ...frame.slots, ...frame.temporaries, ...frame.operands, ...frame.captured.values()];
+  return [
+    frame.thisValue,
+    ...frame.slots,
+    ...frame.temporaries,
+    ...frame.operands,
+    ...frame.captured.values(),
+    ...(frame.memo?.values() ?? []),
+  ];
 }
 
 /** The struct fields made per operation charged, so a run makes at most this many times its operations of them. */

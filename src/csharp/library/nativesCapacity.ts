@@ -5,6 +5,7 @@
  * is unavailable (sourceSized).
  */
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
+import { sameType } from '../types';
 import { CsObject, type Value } from '../values';
 import { expandedPrime, primeAtLeast } from './hashtable';
 import { iterate } from './iteration';
@@ -61,7 +62,7 @@ function trimSet(call: NativeCall, state: HashState, capacity: number): void {
 }
 
 /**
- * A set made from a sequence, as .NET makes it: a copy of a set of the same comparer, which keeps its capacity and its
+ * A set made from a sequence, as .NET makes it: a copy of a set of the same element type and comparer, which keeps its capacity and its
  * free slots while it is not too large, or else the elements added to a set sized by the source's count, trimmed when
  * duplicates left it mostly empty.
  */
@@ -71,7 +72,7 @@ const setFromCollection: NativeMethod = (call, receiver, [source, comparer]) => 
   setNative(receiver, state);
   markSourceSized(state);
   const other = source instanceof CsObject && source.native instanceof HashState ? source.native : undefined;
-  if (other && !other.valueType && other.comparer === state.comparer) {
+  if (other && !other.valueType && other.comparer === state.comparer && sameType(other.keyType, state.keyType)) {
     if (other.count === 0) return;
     if (expandedPrime(other.count + 1) >= other.capacity) {
       state.cloneFrom(other);

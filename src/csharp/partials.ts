@@ -210,8 +210,11 @@ function joinLaterGroup(
     reportMissingImplementation(definition as LaterPartialMember, display, report);
     return definition as LaterPartialMember;
   }
-  if (!definition) report(implementation, 'CS9276', `部分的メンバー '${display}' には定義パーツが必要です。`);
-  return implementation;
+  if (!definition) {
+    report(implementation, 'CS9276', `部分的メンバー '${display}' には定義パーツが必要です。`);
+    return implementation;
+  }
+  return withCallerDefaults(definition, implementation);
 }
 
 function reportMissingImplementation(member: LaterPartialMember, display: string, report: Report): void {
@@ -294,14 +297,18 @@ function joinGroup(
 
 /**
  * The implementation as callers see it: calls bind to the defining declaration, whose optional parameters' values
- * the implementation's parameters take.
+ * the implementation's parameters take, and whose parameters without one stay required whatever the implementation
+ * writes.
  */
-function withCallerDefaults(definition: PartialMember, implementation: PartialMember): MemberDeclaration {
+function withCallerDefaults(
+  definition: PartialMember | LaterPartialMember,
+  implementation: PartialMember | LaterPartialMember
+): MemberDeclaration {
   if (!('parameters' in definition) || !('parameters' in implementation)) return implementation;
-  const parameters = implementation.parameters.map((parameter, index) => {
-    const defaultValue = definition.parameters[index]?.defaultValue;
-    return defaultValue ? { ...parameter, defaultValue } : parameter;
-  });
+  const parameters = implementation.parameters.map((parameter, index) => ({
+    ...parameter,
+    defaultValue: definition.parameters[index]?.defaultValue,
+  }));
   return { ...implementation, parameters } as MemberDeclaration;
 }
 

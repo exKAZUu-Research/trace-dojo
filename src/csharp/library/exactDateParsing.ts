@@ -20,7 +20,9 @@ export type ExactDateFailure =
   | { kind: 'badDateTime' }
   | { kind: 'badQuote'; quote: string }
   | { kind: 'badFormatSpecifier' }
-  | { kind: 'invalidString' };
+  | { kind: 'invalidString' }
+  /** A one-letter format that names no standard pattern, which .NET throws for before parsing, `TryParseExact` too. */
+  | { kind: 'unknownStandardFormat' };
 
 /** The message of .NET's FormatException for a string that a format does not read. */
 export function exactFailureMessage(text: string, failure: ExactDateFailure): string {
@@ -34,7 +36,8 @@ export function exactFailureMessage(text: string, failure: ExactDateFailure): st
     case 'badFormatSpecifier': {
       return "Format specifier '' was invalid.";
     }
-    case 'invalidString': {
+    case 'invalidString':
+    case 'unknownStandardFormat': {
       return 'Input string was not in a correct format.';
     }
   }
@@ -69,7 +72,7 @@ export function parseExactDate(
   let pattern = format;
   if (format.length === 1) {
     const expanded = INVARIANT_PATTERNS[format] ?? (culture.datePatterns as Record<string, string | undefined>)[format];
-    if (expanded === undefined) return { kind: 'invalidString' };
+    if (expanded === undefined) return { kind: 'unknownStandardFormat' };
     pattern = expanded;
   }
   return new ExactDateParser(text, pattern, culture, styles).parse();
@@ -275,13 +278,14 @@ class ExactDateParser {
     const sign = this.text[this.index];
     if (sign !== '+' && sign !== '-') return undefined;
     this.index++;
-    const hours = this.numberOf(Math.min(count, 2));
+    // `zzz` and `K` read the hour as `z` does, by one or two digits, and then two digits of minutes below 60.
+    const hours = this.numberOf(count >= 3 ? 1 : count);
     if (hours === undefined) return undefined;
     let minutes = 0;
     if (count >= 3) {
       if (this.text[this.index] === ':') this.index++;
       const read = this.digits(2, 2);
-      if (read === undefined) return undefined;
+      if (read === undefined || read >= 60) return undefined;
       minutes = read;
     }
     const total = hours * 60 + minutes;

@@ -256,7 +256,7 @@ class NumberScanner {
       // White space may not follow a sign, unless a currency symbol does: `-¤ 5` is a number but `- 5` is not.
       const mayBeWhite = !this.hasSign || this.hasCurrency;
       if (isWhite(char) && this.allows(NumberStyles.AllowLeadingWhite) && mayBeWhite) continue;
-      if (this.readSign(char, NumberStyles.AllowLeadingSign)) continue;
+      if (this.readSign(NumberStyles.AllowLeadingSign)) continue;
       if (char === '(' && this.allows(NumberStyles.AllowParentheses) && !this.hasSign) {
         this.hasSign = true;
         this.inParentheses = true;
@@ -305,7 +305,7 @@ class NumberScanner {
     for (; this.index < this.text.length; this.index++) {
       const char = this.text[this.index];
       if (isWhite(char) && this.allows(NumberStyles.AllowTrailingWhite)) continue;
-      if (this.readSign(char, NumberStyles.AllowTrailingSign)) continue;
+      if (this.readSign(NumberStyles.AllowTrailingSign)) continue;
       if (char === ')' && this.inParentheses) this.inParentheses = false;
       else if (!this.readCurrency()) break;
     }
@@ -315,27 +315,19 @@ class NumberScanner {
     return symbol !== '' && this.text.startsWith(symbol, this.index);
   }
 
-  /**
-   * The length of the group separator at the index, or 0: a space also stands for a culture's no-break space, which
-   * people cannot type.
-   */
+  /** The length of the group separator at the index, or 0. */
   private groupSeparatorLength(): number {
     const separator = this.symbols.groupSeparator;
-    if (this.startsWith(separator)) return separator.length;
-    return (separator === '\u00A0' || separator === '\u202F') && this.text[this.index] === ' ' ? 1 : 0;
+    return this.startsWith(separator) ? separator.length : 0;
   }
 
-  /**
-   * Reads a sign at the index, which the style must allow there and which may come only once: the culture's, or a
-   * hyphen for a culture whose minus sign is another dash, as .NET also reads.
-   */
-  private readSign(_char: string, flag: number): boolean {
+  /** Reads a sign at the index, which the style must allow there and which may come only once. */
+  private readSign(flag: number): boolean {
     if (!this.allows(flag) || this.hasSign) return false;
     const { negativeSign, positiveSign } = this.symbols;
     let sign: string | undefined;
     if (this.startsWith(negativeSign)) sign = negativeSign;
     else if (this.startsWith(positiveSign)) sign = positiveSign;
-    else if (HYPHEN_LIKE_SIGNS.has(negativeSign) && this.text[this.index] === '-') sign = '-';
     if (sign === undefined) return false;
     this.hasSign = true;
     this.isNegative = sign !== positiveSign;
@@ -351,9 +343,6 @@ class NumberScanner {
     return true;
   }
 }
-
-/** The minus signs that .NET also reads a hyphen for. */
-const HYPHEN_LIKE_SIGNS = new Set(['\u2012', '\u207B', '\u208B', '\u2212', '\u2796', '\uFE63', '\uFF0D']);
 
 function isWhite(char: string): boolean {
   return char === ' ' || (char >= '\t' && char <= '\r');

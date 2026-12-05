@@ -2,7 +2,7 @@
 import { defineNatives, type NativeCall } from '../natives';
 import { type CsPointer, readAt } from '../pointers';
 import type { Value } from '../values';
-import { failNegative, failOutOfRange, libraryType } from './support';
+import { failNegative, failOutOfRange, libraryType, stringOfUnits } from './support';
 
 const CHAR_SIZE = 2;
 
@@ -14,7 +14,7 @@ defineNatives({
     const units: number[] = [];
     for (let unit = charAt(call, pointer, 0); unit !== 0; unit = charAt(call, pointer, units.length)) units.push(unit);
     call.frame.runtime.allocateString(units.length);
-    return String.fromCharCode(...units);
+    return stringOfUnits(units);
   },
   'System.String..ctor(char*, int, int)': (call, _receiver, [value, start, length]) => {
     if ((length as number) < 0) failNegative(call, 'length', length as number);
@@ -24,7 +24,7 @@ defineNatives({
       failOutOfRange(call, 'ptr', 'Pointer startIndex and length do not refer to a valid string.');
     const pointer = (value as CsPointer).moved((start as number) * CHAR_SIZE);
     call.frame.runtime.allocateString(length as number);
-    return String.fromCharCode(...Array.from({ length: length as number }, (_, index) => charAt(call, pointer, index)));
+    return stringOfUnits(Array.from({ length: length as number }, (_, index) => charAt(call, pointer, index)));
   },
 });
 

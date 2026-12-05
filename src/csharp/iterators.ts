@@ -1,5 +1,7 @@
+import { CompileError } from '../interpreter/diagnostics';
 import type { BoundBlock, BoundExpression, BoundStatement, BoundSwitchSection, LabelSymbol } from './bound';
 import { NULL_REFERENCE } from './evaluatorBase';
+import { UnavailableHere } from './natives';
 import { PendingException } from './numeric';
 import { variableOperands } from './operands';
 import { CsThrow, type Frame } from './runtime';
@@ -16,7 +18,7 @@ import {
   withoutStep,
 } from './statementExecutor';
 import type { TaskState } from './tasks';
-import { endsProcess } from './tasks';
+import { awaitedFailure, endsProcess } from './tasks';
 import type { LocalSymbol, MethodSymbol, Type } from './types';
 import { Cell, copyValue, type CsObject, CsStruct, UNASSIGNED, type Value } from './values';
 
@@ -115,11 +117,22 @@ export abstract class IteratorExecutor extends StatementExecutor {
     return this.evaluate(expression, frame);
   }
 
-  // code-gauge-allow functionNcss -- One case per kind of statement that may suspend.
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   *executeSteps(statement: BoundStatement, frame: Frame): Steps<Completion> {
     if (!statement.suspends) return this.execute(statement, frame);
     this.runtime.spend();
+    frame.statementRow = statement.row;
+    try {
+      return yield* this.suspendingSteps(statement, frame);
+    } catch (error) {
+      // As in `execute`, which a statement resumed after a suspension no longer runs under.
+      if (error instanceof UnavailableHere) throw new CompileError([{ row: statement.row, message: error.message }]);
+      throw error;
+    }
+  }
+
+  // code-gauge-allow functionNcss -- One case per kind of statement that may suspend.
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  private *suspendingSteps(statement: BoundStatement, frame: Frame): Steps<Completion> {
     switch (statement.kind) {
       case 'yieldReturn': {
         const value = yield* this.stepSteps(statement.row, statement.step, this.valueSteps(statement.value, frame));
@@ -516,9 +529,10 @@ export abstract class IteratorExecutor extends StatementExecutor {
         const holder = result instanceof CsStruct ? (result.fields[0] as CsObject | undefined) : (result as CsObject);
         const task = holder?.native as TaskState | undefined;
         if (task && !task.isDone) yield { awaiting: task };
-        // An exception from disposal replaces the one leaving the body, as it does in C#.
+        // An exception from disposal, or its cancellation, replaces the one leaving the body, as it does in C#.
+        const failure = task && awaitedFailure(this.runtime, task);
         // oxlint-disable-next-line no-unsafe-finally
-        if (task?.status === 'faulted') throw new CsThrow(task.firstThrown.exception);
+        if (failure) throw failure;
       }
     }
   }

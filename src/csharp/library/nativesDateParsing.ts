@@ -160,6 +160,8 @@ function parseExact(
       unsupportedCall(call, `${call.method.owner.name}.ParseExact の標準書式 "${format}"`);
     const result =
       format === undefined ? ({ kind: 'badFormatSpecifier' } as const) : parseExactDate(text, format, culture, styles);
+    if ('kind' in result && result.kind === 'unknownStandardFormat')
+      fail('System.FormatException', exactFailureMessage(text, result));
     const date = 'kind' in result ? exactFailureMessage(text, result) : exactDate(call, text, result);
     if (typeof date !== 'string' || formats.length === 1 || ('kind' in result && result.kind === 'badFormatSpecifier'))
       return date;

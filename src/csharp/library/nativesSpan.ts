@@ -4,7 +4,7 @@ import { PendingException } from '../numeric';
 import { runtimeSimpleName, valuesEqual } from '../objects';
 import { isSpecial, type NamedType } from '../types';
 import { type CsArray, CsObject, type CsString, CsStruct, freshString, stringText, type Value } from '../values';
-import { evaluatorOf, fail, libraryType, newArray, typeArgument, unsupportedCall } from './support';
+import { evaluatorOf, fail, libraryType, newArray, stringOfUnits, typeArgument, unsupportedCall } from './support';
 
 const SPAN = 'System.ReadOnlySpan`1';
 
@@ -140,7 +140,7 @@ defineNatives({
   // A lone surrogate counts as the three bytes of U+FFFD, which both .NET's replacement fallback and the host write.
   [`${ENCODING}.GetByteCount(char[])`]: (_call, _receiver, [chars]) => {
     if (chars === undefined) fail('System.ArgumentNullException', undefined, 'chars');
-    const text = String.fromCharCode(...(chars as CsArray).values.map((unit) => unit as number));
+    const text = stringOfUnits((chars as CsArray).values as number[]);
     return new TextEncoder().encode(text).length;
   },
   [`${ENCODING}.GetByteCount(string)`]: (_call, _receiver, [text]) => {

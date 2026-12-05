@@ -13,7 +13,7 @@ import type { PendingException } from './numeric';
 import { hasSuspension, operandsOf, variableOperands } from './operands';
 import { CsThrow, type Frame } from './runtime';
 import { cancellationTokenOf, isCancellationException, taskObject, TaskState, UnhandledAsyncException } from './tasks';
-import { type AsyncShape, type MethodSymbol, type NamedType, namedType } from './types';
+import { type AsyncShape, isValueType, type MethodSymbol, type NamedType, namedType } from './types';
 import {
   Cell,
   copyValue,
@@ -53,6 +53,11 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     switch (expression.kind) {
       case 'await': {
         return yield* this.awaitSteps(expression, frame);
+      }
+      case 'call': {
+        // A call of a partial method without an implementation evaluates nothing, its arguments' awaits included.
+        if (expression.method.callsAreRemoved) return undefined;
+        return yield* this.operandsFirstSteps(expression, frame);
       }
       case 'logical': {
         const left = (yield* this.evaluateSteps(expression.left, frame)) as boolean;
@@ -135,7 +140,16 @@ export abstract class AsyncExecutor extends IteratorExecutor {
       } else if (entry.kind === 'collectionAdd') {
         yield* this.evaluateSteps(entry.call, frame);
       } else if (entry.nested) {
-        const nested = this.place(entry.target, frame).get();
+        // `[await i] = { ... }` evaluates the index first, as an assignment's target does below.
+        const operands = variableOperands(entry.target);
+        let nested: Value;
+        try {
+          for (const operand of operands)
+            (frame.memo ??= new Map()).set(operand, yield* this.evaluateSteps(operand, frame));
+          nested = this.place(entry.target, frame).get();
+        } finally {
+          for (const operand of operands) frame.memo?.delete(operand);
+        }
         frame.operands.push(nested);
         try {
           yield* this.initializeSteps(entry.nested, frame);
@@ -206,19 +220,46 @@ export abstract class AsyncExecutor extends IteratorExecutor {
 
   /** Evaluates an expression's operands in order, suspending where they do, and then the expression with their values. */
   private *operandsFirstSteps(expression: BoundExpression, frame: Frame): Steps<Value> {
-    const operands = operandsOf(expression);
-    frame.memo ??= new Map();
+    const stored: BoundExpression[] = [];
     try {
-      for (const operand of operands) {
+      for (const operand of operandsOf(expression)) {
+        // A class variable's object is read now, as .NET spills it; a struct variable stays the variable.
+        if (isVariableReceiver(expression, operand) && isValueType(frame.resolve(operand.type))) {
+          yield* this.receiverLocationSteps(operand, frame, stored);
+          continue;
+        }
+        // A value is read when its operand runs, as a spilled temporary copies it, so a later operand's await cannot
+        // change it.
         const value = yield* this.evaluateSteps(operand, frame);
-        // A struct value is read when its operand runs, as a spilled temporary copies it, so a later operand's await
-        // cannot change it; a variable receiver stays the variable, which a call on it changes.
-        (frame.memo ??= new Map()).set(operand, isVariableReceiver(expression, operand) ? value : copyValue(value));
+        (frame.memo ??= new Map()).set(operand, copyValue(value));
+        stored.push(operand);
       }
       return this.evaluate(expression, frame);
     } finally {
       // An operand that the expression did not take, as when an earlier one threw, must not stand for a later run.
-      for (const operand of operands) frame.memo?.delete(operand);
+      for (const operand of stored) frame.memo?.delete(operand);
+    }
+  }
+
+  /**
+   * Evaluates what locates a call's variable receiver, which the call then reads again: a struct variable assigned
+   * during a later operand's await is called as it is then, as .NET's spilled reference to the variable sees it.
+   */
+  private *receiverLocationSteps(receiver: BoundExpression, frame: Frame, stored: BoundExpression[]): Steps<void> {
+    if (receiver.kind === 'local' || receiver.kind === 'this' || receiver.kind === 'staticField') return;
+    const parts = receiver.kind === 'field' || receiver.kind === 'element' ? variableOperands(receiver) : undefined;
+    if (!parts) {
+      (frame.memo ??= new Map()).set(receiver, yield* this.evaluateSteps(receiver, frame));
+      stored.push(receiver);
+      return;
+    }
+    for (const part of parts) {
+      if (receiver.kind === 'field' && isVariable(part, false) && isValueType(frame.resolve(part.type))) {
+        yield* this.receiverLocationSteps(part, frame, stored);
+        continue;
+      }
+      (frame.memo ??= new Map()).set(part, copyValue(yield* this.evaluateSteps(part, frame)));
+      stored.push(part);
     }
   }
 
