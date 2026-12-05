@@ -315,6 +315,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
     frame: Frame
   ): Steps<Completion> {
     const cursor = this.elementsOf(statement, collection, frame);
+    let isExiting = false;
     try {
       for (let element = cursor.next(); element; element = cursor.next()) {
         this.bindIteration(statement, frame, element.value);
@@ -323,9 +324,11 @@ export abstract class IteratorExecutor extends StatementExecutor {
       }
       return undefined;
     } catch (error) {
+      // A stop that ends the process, as a deadlock or Environment.Exit, leaves the enumerator undisposed.
+      isExiting = endsProcess(error);
       throw this.beforeFinally(error);
     } finally {
-      cursor.close();
+      if (!isExiting) cursor.close();
     }
   }
 
