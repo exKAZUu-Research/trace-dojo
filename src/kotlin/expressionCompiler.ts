@@ -1102,6 +1102,26 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** What a simple name names as a qualifier: a class or a package, unless a value of that name hides it. */
+  protected compileReferenceQualifier(
+    scope: Scope,
+    expression: Expression
+  ): Qualifier | { kind: 'functionType'; type: FunctionType } | undefined {
+    const qualifier = this.compileQualifier(scope, expression);
+    if (qualifier) return qualifier;
+    let alias: TypeAliasSymbol | undefined;
+    if (expression.kind === 'name') {
+      alias = this.findTypeAlias(scope, expression.name);
+      if (!alias || this.qualifierHasValue(scope, expression.name, expression.row)) return undefined;
+    } else if (expression.kind === 'member' && !expression.isSafe) {
+      const outer = this.compileQualifier(scope, expression.receiver);
+      if (outer?.kind === 'package' && !outer.scope?.properties.has(expression.name))
+        alias = outer.scope?.typeAliases.get(expression.name);
+    }
+    if (!alias || !this.canNameTypeAlias(alias)) return undefined;
+    const type = resolved(this.checkTypeAliasUse(alias, expression.row));
+    return type.kind === 'function' ? { kind: 'functionType', type } : undefined;
+  }
+
   private nameQualifier(scope: Scope, name: string, row: number): Qualifier | undefined {
     if (this.qualifierHasValue(scope, name, row)) return undefined;
     const binding = this.findClassBinding(scope, name);

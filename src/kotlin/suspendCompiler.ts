@@ -1330,7 +1330,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
   ): Expression {
     if (reference.receiver?.kind !== 'expression') return reference;
     const { expression } = reference.receiver;
-    const qualifier = this.compileQualifier(scope, expression);
+    const qualifier = this.compileReferenceQualifier(scope, expression);
     if (
       qualifier &&
       (qualifier.kind !== 'class' ||

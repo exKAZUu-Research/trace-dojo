@@ -490,7 +490,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const prepared =
       this.referenceInference?.expression === expression && this.referenceInference.boundReferenceReceiver;
     if (prepared) return this.boundTarget(scope, context, prepared, expression.row);
-    const qualifier = this.compileQualifier(scope, receiver.expression);
+    const qualifier = this.compileReferenceQualifier(scope, receiver.expression);
+    if (qualifier?.kind === 'functionType')
+      return { kind: 'unbound', type: qualifier.type, inferReceiverArguments: false };
     if (qualifier?.kind === 'class') {
       const type = this.starredClassType(qualifier.cls, qualifier.contract);
       return this.typeReferenceTarget(scope, context, type, expression, expected, true);
@@ -511,7 +513,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const { receiver } = reference;
     if (receiver?.kind !== 'expression') return undefined;
     const prepare = (): Compiled | undefined =>
-      this.compileQualifier(scope, receiver.expression)?.kind === 'class'
+      this.compileReferenceQualifier(scope, receiver.expression)
         ? undefined
         : this.compileExpression(scope, context, receiver.expression);
     return reference.annotations?.length
