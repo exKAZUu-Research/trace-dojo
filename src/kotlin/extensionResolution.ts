@@ -9,7 +9,6 @@ import {
   isNullable,
   type KType,
   nonNull,
-  NOTHING,
   resolved,
   substitute,
   withTemporaryInference,
@@ -48,8 +47,7 @@ export function matchExtensionReceiver(
   typeParameters: TypeParameterSymbol[],
   declared: KType,
   receiverType: KType,
-  boundsInSource: (param: TypeParameterSymbol) => KType[],
-  { compareDeclarations = false } = {}
+  boundsInSource: (param: TypeParameterSymbol) => KType[]
 ): Map<TypeParameterSymbol, KType> | undefined {
   const receiverVariables = new Set<InferenceVariable>();
   const collect = (type: KType): void => {
@@ -65,7 +63,7 @@ export function matchExtensionReceiver(
   };
   collect(receiverType);
   return withTemporaryInference(receiverVariables, () =>
-    inferExtensionReceiver(typeParameters, declared, receiverType, boundsInSource, compareDeclarations)
+    inferExtensionReceiver(typeParameters, declared, receiverType, boundsInSource)
   );
 }
 
@@ -73,8 +71,7 @@ function inferExtensionReceiver(
   typeParameters: TypeParameterSymbol[],
   declared: KType,
   receiverType: KType,
-  boundsInSource: (param: TypeParameterSymbol) => KType[],
-  compareDeclarations: boolean
+  boundsInSource: (param: TypeParameterSymbol) => KType[]
 ): Map<TypeParameterSymbol, KType> | undefined {
   const variables = typeParameters.map((param) => ({
     param,
@@ -119,12 +116,6 @@ function inferExtensionReceiver(
     const variable = pending.get(param);
     if (!variable) return;
     pending.delete(param);
-    if (compareDeclarations && variable.upper.length > 0 && variable.lower.length === 0) {
-      // A comparison needs only a witness for the upper bounds. Call inference still needs an inferred type.
-      variable.fixed = NOTHING;
-      substitution.set(variable.param, NOTHING);
-      return;
-    }
     if (variable.upper.length > 0 && variable.lower.length === 0) {
       for (const bound of boundsInSource(param)) fixDependencies(bound);
       const bounds = boundsInSource(variable.param).map((type) => substitute(type, substitution));

@@ -18,10 +18,10 @@ import {
   typeMismatchMessage,
 } from './compilerBase';
 import type { ClassBinding, MemberRef } from './compilerCore';
+import { unavailableMessage } from './convertSupport';
 import type { ClassEntry } from './declarationCompiler';
 import { returnRepr, runtimeClassOf } from './dispatch';
 import { ExtensionPropertyAmbiguity, type FreeProperty } from './expressionCompiler';
-import { matchExtensionReceiver } from './extensionResolution';
 import { lambdaValue } from './lambdaValue';
 import { classReference } from './natives/reflection';
 import { mentionsReified, runtimeType } from './reified';
@@ -29,7 +29,7 @@ import { type Frame, LocalEnv, localEnvOf, MISSING, type Suspension, UNASSIGNED 
 import type { Exec } from './statementCompiler';
 import { type ClassSymbol, FunctionSymbol, type PropertySymbol, type VariableSymbol } from './symbols';
 import { tailCallsOf } from './tailCalls';
-import { isSubtype, openCallArgument } from './typeRelations';
+import { isSubtype } from './typeRelations';
 import {
   type ClassType,
   type CommonClassContract,
@@ -233,7 +233,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     } catch (error) {
       if (!(error instanceof ExtensionPropertyAmbiguity)) throw error;
       const outranksGetters = (symbol: FunctionSymbol): boolean =>
-        error.candidates.every((getter) => this.extensionReferencePriority(name, symbol, getter) === 'function');
+        error.candidates.every((getter) => this.extensionReferencePriority(name, symbol, getter) < 0);
       const { expectedFunction, reflective } = options;
       if (!expectedFunction) {
         if (options.functions.some(({ symbol }) => outranksGetters(symbol))) return false;
@@ -267,9 +267,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (property.symbol.extensionReceiver && target.kind !== 'free') {
       if (!propertyFits) return false;
       const getter = property;
-      const competesWithGetter = (symbol: FunctionSymbol): boolean => {
-        const priority = this.extensionReferencePriority(name, symbol, getter);
-        return priority !== 'property' && (priority !== 'equal' || symbol.params.length === 0);
+      const competesWithGetter = (symbol: FunctionSymbol): boolean =>
+        this.extensionReferencePriority(name, symbol, getter) <= 0;
+      const rejectCompetingExtensions = (): never => {
+        throw new OverloadAmbiguity(row, unavailableMessage('同じ名前の拡張関数と拡張プロパティの参照'));
       };
       if (expectedFunction) {
         const fits = this.referenceIsApplicable(context, (probe) => {
@@ -281,8 +282,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
             expectedFunction,
             reflective,
             (symbol) => {
-              if (this.extensionReferencePriority(name, symbol, getter) !== 'function')
-                throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
+              if (this.extensionReferencePriority(name, symbol, getter) === 0) rejectCompetingExtensions();
             },
             competesWithGetter
           );
@@ -292,9 +292,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         return false;
       }
       const priority = this.extensionReferencePriority(name, visibleFunctions[0].symbol, property);
-      if (priority === 'function') return false;
-      if (priority === 'property') return property;
-      throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
+      if (priority < 0) return false;
+      if (priority > 0) return property;
+      return rejectCompetingExtensions();
     }
     if (
       !visibleFunctions.some(({ symbol }) => {
@@ -328,30 +328,11 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return propertyFits && !functionFits && property;
   }
 
-  private extensionReferencePriority(
-    name: string,
-    symbol: FunctionSymbol,
-    getter: MemberRef<PropertySymbol>
-  ): 'function' | 'property' | 'equal' | 'incomparable' {
-    const receiver = symbol.extensionReceiver;
-    if (!receiver) return 'function';
+  private extensionReferencePriority(name: string, symbol: FunctionSymbol, getter: MemberRef<PropertySymbol>): number {
+    if (!symbol.extensionReceiver) return -1;
     const functionLevel = this.topLevelFunctions(name, true).findIndex((level) => level.includes(symbol));
     const propertyLevel = this.topLevelProperties(name, true).findIndex((level) => level.includes(getter.symbol));
-    if (functionLevel !== propertyLevel) return functionLevel < propertyLevel ? 'function' : 'property';
-    const other = getter.symbol.extensionReceiver!;
-    const functionIsNarrower = this.extensionReceiverAccepts(getter.symbol, other, receiver);
-    const getterIsNarrower = this.extensionReceiverAccepts(symbol, receiver, other);
-    if (functionIsNarrower) return getterIsNarrower ? 'equal' : 'function';
-    return getterIsNarrower ? 'property' : 'incomparable';
-  }
-
-  private extensionReceiverAccepts(symbol: FunctionSymbol | PropertySymbol, declared: KType, source: KType): boolean {
-    if (symbol.typeParameters.length === 0) return isSubtype(source, declared);
-    const opened = openCallArgument(source);
-    const substitution = matchExtensionReceiver(symbol.typeParameters, declared, opened, this.boundsInSource, {
-      compareDeclarations: true,
-    });
-    return substitution !== undefined && isSubtype(opened, substitute(declared, substitution));
+    return functionLevel - propertyLevel;
   }
 
   private competingFreeProperty(
