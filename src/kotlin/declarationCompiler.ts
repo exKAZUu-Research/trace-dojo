@@ -492,6 +492,14 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       },
       property: (declaration, symbol, scope, expectedType, primaryParameter) => {
         const { keywords } = declaration.modifiers;
+        if (
+          primaryParameter &&
+          keywords.has('override') &&
+          !enclosing(scope)?.supertypes?.some((parent) =>
+            this.membersOf<PropertySymbol>(parent, symbol.name, 'property').some(({ symbol: base }) => base.isOpen)
+          )
+        )
+          this.error(declaration.row, `${symbol.name} は上書きするプロパティがありません。`);
         const visibility = visibilityOfKeywords(keywords);
         const annotationKeys = new Set<string>();
         if (!primaryParameter)
