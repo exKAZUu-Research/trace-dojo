@@ -645,6 +645,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (alias.typeParameters.length > 0) this.error(row, `型の別名 ${alias.name} の型引数の数が違います。`);
       if (type.kind === 'class') return type;
     }
+    if (cls.typeParameters.length > 0)
+      this.error(row, `型 ${cls.name} には型引数が ${cls.typeParameters.length} 個要ります。`);
     return this.starredClassType(cls, contract);
   }
 
