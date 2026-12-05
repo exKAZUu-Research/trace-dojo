@@ -85,7 +85,10 @@ export function aliasedOverrides(cls: ClassSymbol, bases: MemberSymbol[]): Membe
 
 export function prefersImplementation(implementation: MemberSymbol, inherited: MemberSymbol | undefined): boolean {
   if (!inherited || overriddenMembers(implementation).has(inherited)) return true;
-  return inherited.isAbstract && !implementation.isAbstract && !overriddenMembers(inherited).has(implementation);
+  if (overriddenMembers(inherited).has(implementation)) return false;
+  if (implementation.owner && inherited.owner && implementation.owner.isInterface !== inherited.owner.isInterface)
+    return !implementation.owner.isInterface;
+  return inherited.isAbstract && !implementation.isAbstract;
 }
 
 function hasConflictingDefaults(candidates: MemberRef[], sameSignature: SameSignature): boolean {

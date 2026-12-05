@@ -2748,7 +2748,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         ...[...overridden].flatMap((base) => this.jvmSignaturesOf(base)),
       ]);
       for (const signature of signatures) {
-        if (declared.has(signature) || inherited.get(signature)?.some((base) => !overridden.has(base.symbol)))
+        if (
+          declared.has(signature) ||
+          inherited
+            .get(signature)
+            ?.some((base) => !overridden.has(base.symbol) && member.owner?.dispatch(base.symbol) !== member)
+        )
           this.error(member.row, `JVM では ${signature} が重複しています。`);
         declared.add(signature);
       }
