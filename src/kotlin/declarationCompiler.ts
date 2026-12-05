@@ -388,7 +388,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): void {
     if (this.actualDeclarations.size === 0 && files.every(({ expected }) => expected.length === 0)) return;
     const matched = new Set<ActualDeclaration>();
-    const bind = beforeLinking ? this.commonDeclarationBindings() : undefined;
+    const primaryOverrideChecks: (() => void)[] = [];
+    const bind = beforeLinking ? this.commonDeclarationBindings(primaryOverrideChecks) : undefined;
     for (const { context, expected } of files) {
       if (expected.length === 0) continue;
       this.file = context;
@@ -405,6 +406,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         bind,
       });
     }
+    for (const check of primaryOverrideChecks) check();
     for (const actual of this.actualDeclarations) {
       if (!matched.has(actual)) this.error(actual.row, `actual ${actual.name} に対応する expect 宣言がありません。`);
     }
@@ -413,7 +415,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   // code-gauge-allow functionCognitiveComplexity -- Expected signature binding shares the scope and alias substitution across all declarations.
   // code-gauge-allow functionNcss -- Expected signature binding shares the scope and alias substitution across all declarations.
-  private commonDeclarationBindings(): ExpectedDeclarationBindings {
+  private commonDeclarationBindings(primaryOverrideChecks: (() => void)[]): ExpectedDeclarationBindings {
     const scopes = new WeakMap<Scope, { contract: CommonClassContract; aliasParameters: Substitution }>();
     const enclosing = (scope: Scope): CommonClassContract | undefined =>
       scope.parent && scopes.get(scope.parent)?.contract;
@@ -492,14 +494,25 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       },
       property: (declaration, symbol, scope, expectedType, primaryParameter) => {
         const { keywords } = declaration.modifiers;
-        if (
-          primaryParameter &&
-          keywords.has('override') &&
-          !enclosing(scope)?.supertypes?.some((parent) =>
-            this.membersOf<PropertySymbol>(parent, symbol.name, 'property').some(({ symbol: base }) => base.isOpen)
-          )
-        )
-          this.error(declaration.row, `${symbol.name} は上書きするプロパティがありません。`);
+        if (primaryParameter && keywords.has('override')) {
+          const file = this.file;
+          primaryOverrideChecks.push(() => {
+            const saved = this.file;
+            this.file = file;
+            try {
+              if (
+                !enclosing(scope)?.supertypes?.some((parent) =>
+                  this.membersOf<PropertySymbol>(parent, symbol.name, 'property').some(
+                    ({ symbol: base }) => base.isOpen
+                  )
+                )
+              )
+                this.error(declaration.row, `${symbol.name} は上書きするプロパティがありません。`);
+            } finally {
+              this.file = saved;
+            }
+          });
+        }
         const visibility = visibilityOfKeywords(keywords);
         const annotationKeys = new Set<string>();
         if (!primaryParameter)
