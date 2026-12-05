@@ -2,7 +2,7 @@ import type { MemberRef } from './compilerCore';
 import { overriddenMembers } from './jvmSignatures';
 import type { ClassSymbol, MemberSymbol, ParameterSymbol, PropertySymbol } from './symbols';
 import { isSameType, isSubtype } from './typeRelations';
-import { type ClassType, type KType, substitute } from './types';
+import { type ClassType, type KType, substitute, type Substitution } from './types';
 
 export interface InheritedBridge {
   cls: ClassSymbol;
@@ -103,7 +103,7 @@ export function sameInheritedSignature(
   const left = first.symbol;
   const right = second.symbol;
   if (left.kind !== right.kind || left.name !== right.name) return false;
-  const rightTypes = new Map(second.substitution);
+  const rightTypes = alignedTypes(second, first);
   if (left.kind === 'function' && right.kind === 'function') {
     if (
       left.isSuspend !== right.isSuspend ||
@@ -111,9 +111,6 @@ export function sameInheritedSignature(
       left.params.length !== right.params.length
     )
       return false;
-    for (const [index, param] of right.typeParameters.entries()) {
-      rightTypes.set(param, { kind: 'param', param: left.typeParameters[index], nullable: false });
-    }
     const sameParameters = left.params.every((param, index) =>
       isSameType(
         substitute(parameterType(param), first.substitution),
@@ -133,14 +130,33 @@ export function fitsInheritedContract(implementation: MemberRef, contract: Membe
   const target = implementation.symbol;
   const base = contract.symbol;
   const actual = resultType(implementation);
-  const expected = resultType(contract);
+  const expected = resultType(contract, implementation);
   if (base.kind === 'property' && base.isVar) {
     return target.kind === 'property' && target.isVar && (!actual || !expected || isSameType(actual, expected));
   }
   return !actual || !expected || isSubtype(actual, expected);
 }
 
-export function resultType({ symbol, substitution }: MemberRef): KType | undefined {
+export function resultType(member: MemberRef, relativeTo?: MemberRef): KType | undefined {
+  const { symbol } = member;
+  const substitution = relativeTo ? alignedTypes(member, relativeTo) : member.substitution;
   const declared = symbol.kind === 'function' ? symbol.returnType : symbol.type;
   return declared && substitute(declared, substitution);
+}
+
+function alignedTypes(member: MemberRef, relativeTo: MemberRef): Substitution {
+  const source = member.symbol;
+  const target = relativeTo.symbol;
+  if (
+    source.kind !== 'function' ||
+    target.kind !== 'function' ||
+    source.typeParameters.length === 0 ||
+    source.typeParameters.length !== target.typeParameters.length
+  )
+    return member.substitution;
+  const types = new Map(member.substitution);
+  for (const [index, parameter] of source.typeParameters.entries()) {
+    types.set(parameter, { kind: 'param', param: target.typeParameters[index], nullable: false });
+  }
+  return types;
 }

@@ -2734,7 +2734,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (overriddenMembers(a.symbol).has(b.symbol) || overriddenMembers(b.symbol).has(a.symbol)) return true;
     if (!this.sameMemberSignature(a, b)) return false;
     const left = resultType(a);
-    const right = resultType(b);
+    const right = resultType(b, a);
     return !left || !right || isSubtype(left, right) || isSubtype(right, left);
   }
 
