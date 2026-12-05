@@ -813,7 +813,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (functions.length === 0 && candidates.length > 0)
       this.checkAccessible(scope, candidates[0].symbol, row, receiverType);
     if (functions.length > 1)
-      this.error(row, `${name} は多重定義されているので、参照の型を書いて、どれを使うかを決めてください。`);
+      throw new OverloadAmbiguity(
+        row,
+        `${name} は多重定義されているので、参照の型を書いて、どれを使うかを決めてください。`
+      );
     const [candidate] = functions;
     if (candidate) {
       const { symbol, substitution } = candidate;
