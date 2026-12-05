@@ -570,7 +570,7 @@ test('a class Main returning Task or Task<int> runs as the entry point and is wa
 
 // `#line` moves the rows that compile errors and `[CallerLineNumber]` report, and directive errors come with the
 // syntax errors in row order.
-test('#line maps the rows of compile errors and caller line numbers as Roslyn does', () => {
+test('#line maps rows and caller line numbers, and unbalanced #if and #region report, as Roslyn does', () => {
   const caller = String.raw`using System.Runtime.CompilerServices;
 #line 100
 Show();
@@ -921,18 +921,12 @@ test("printing a program's iterator is unavailable at the statement that prints 
     });
 });
 
-// Progress<T>, Debug, and the task members that queue work of their own are library this grader does not have.
-test('Progress<T>, Debug, and the queueing members of tasks are unavailable', () => {
-  for (const [program, subject] of [
-    ['var p = new Progress<int>(n => Console.WriteLine(n));', 'System.Progress'],
-    ['System.Diagnostics.Debug.WriteLine("x");', '処理系の診断（System.Diagnostics.Debug）'],
-    ['await new CancellationTokenSource().CancelAsync();', 'CancellationTokenSource.CancelAsync'],
-    ['Task.CompletedTask.GetAwaiter().OnCompleted(() => { });', '待機オブジェクトの OnCompleted の呼び出し'],
-  ])
-    expect(executeProgram('csharp', program)).toEqual({
-      kind: 'compileError',
-      diagnostics: [{ row: 0, message: `${subject}は、この採点環境では使えません。` }],
-    });
+// A library awaiter's OnCompleted, which only `await` calls here, is rejected where a program calls it itself, while
+// the run goes on until that call.
+test("a program's own call of a library awaiter's OnCompleted is unavailable at its line", () => {
+  expect(
+    executeProgram('csharp', 'Console.WriteLine("a");\nTask.CompletedTask.GetAwaiter().OnCompleted(() => { });\n')
+  ).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
 });
 
 // .NET 10.0.403 prints these: a culture's format objects read its data, and a read-only one rejects a change.

@@ -454,11 +454,11 @@ export abstract class CallBinder extends OperatorBinder {
 
   private argumentFits(arg: ArgumentInfo, type: Type, refKind: 'ref' | 'out' | 'in' | undefined): boolean {
     // A receiver that is no variable still fits a `ref` receiver, which then reports it (CS1510).
-    if (arg.isReceiver && refKind === 'ref') return isVariableOfType(arg, type);
+    if (arg.isReceiver && refKind === 'ref') return hasExactType(arg, type);
     // A `ref` argument may stand for an `in` or `ref readonly` parameter (C# 12), which Roslyn only warns of for `in`.
-    if (refKind === 'in' && arg.refKind === 'ref') return isVariableOfType(arg, type);
+    if (refKind === 'in' && arg.refKind === 'ref') return hasExactType(arg, type);
     if (refKind === 'ref' || refKind === 'out')
-      return arg.refKind === refKind && (arg.isOutVar || isVariableOfType(arg, type));
+      return arg.refKind === refKind && (arg.isOutVar || hasExactType(arg, type));
     if (arg.refKind === 'ref' || arg.refKind === 'out') return false;
     const conversion = this.implicitConversionOf(arg.expression, type);
     return arg.isReceiver ? conversion !== undefined && receiverConverts(conversion, type) : conversion !== undefined;
@@ -1372,7 +1372,7 @@ export abstract class CallBinder extends OperatorBinder {
           );
           isIntroduced = true;
         }
-        this.reportInconvertible(candidate, arg, position, type);
+        this.reportInconvertible(arg, position, type);
         hasBadArgument = true;
       }
     }
@@ -1624,7 +1624,7 @@ export abstract class CallBinder extends OperatorBinder {
   }
 
   /** Reports an argument that does not convert to its parameter's type. */
-  private reportInconvertible(candidate: MethodCandidate, arg: ArgumentInfo, position: number, type: Type): void {
+  private reportInconvertible(arg: ArgumentInfo, position: number, type: Type): void {
     if (arg.expression.kind === 'unbound' && arg.expression.methodGroup) {
       // A method of the delegate's parameters but another return type is CS0407, as when assigning the group.
       const expression = arg.expression;
@@ -1725,8 +1725,11 @@ function isBetterCollectionType(a: Type, b: Type, converts: (from: Type, to: Typ
   return !bSpan && converts(a, b);
 }
 
-/** Whether a variable argument has exactly a by-reference parameter's type, as passing it by reference needs. */
-function isVariableOfType(arg: ArgumentInfo, type: Type): boolean {
+/**
+ * Whether an argument has exactly a by-reference parameter's type, as passing it by reference needs, or an error type;
+ * whether it is a variable at all is checked where it is passed.
+ */
+function hasExactType(arg: ArgumentInfo, type: Type): boolean {
   return sameType(arg.expression.type, type) || arg.expression.type.kind === 'error';
 }
 

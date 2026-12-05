@@ -2140,8 +2140,16 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const probe = this.quietly(() => this.bindExpression(node.target, context));
     if (probe?.kind !== 'late') return undefined;
     const target = this.bindExpression(node.target, context) as Extract<BoundExpression, { kind: 'late' }>;
-    const value = this.bindValue(node.value, context);
-    if (value.kind === 'unbound') return undefined;
+    // A lambda or method group has no type to bind at run time, which converting it to dynamic reports (CS1660),
+    // unless the target already has an error.
+    const bound = this.bindValue(node.value, context);
+    const hasTargetError = target.operands.some((operand) => operand.type.kind === 'error');
+    const value =
+      bound.kind !== 'unbound'
+        ? bound
+        : hasTargetError
+          ? ({ kind: 'default', type: ERROR_TYPE, row: bound.row } as BoundExpression)
+          : this.convert(bound, this.dynamicType, node.value);
     const syntax: Expression = {
       ...node,
       target: target.syntax,

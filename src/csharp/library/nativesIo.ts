@@ -1,4 +1,10 @@
-import { FileSystemError, type OutputChannel, resolvePath, type TextReader } from '../../interpreter/programIo';
+import {
+  FileSystemError,
+  type OutputChannel,
+  parentOf,
+  resolvePath,
+  type TextReader,
+} from '../../interpreter/programIo';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { exceptionText } from '../objects';
 import { CsThrow, type ExceptionState, type NativeState } from '../runtime';
@@ -178,7 +184,7 @@ export function failFileSystem(call: NativeCall, error: unknown, target: 'file' 
   const files = call.frame.runtime.io.files;
   switch (error.code) {
     case 'ENOENT': {
-      if (target === 'file' && files.kindOf(resolvePath(`${full}/..`)) === 'directory')
+      if (target === 'file' && files.kindOf(parentOf(full)) === 'directory')
         throwException(call, 'System.IO.FileNotFoundException', `Could not find file '${full}'.`, full);
       return throwException(
         call,
@@ -507,8 +513,7 @@ function readFile(call: NativeCall, path: Value, args: readonly unknown[] = []):
 export function deleteFile(call: NativeCall, target: string): void {
   const files = call.frame.runtime.io.files;
   if (files.kindOf(target) === undefined) {
-    if (files.kindOf(resolvePath(`${resolvePath(target)}/..`)) !== 'directory')
-      failFileSystem(call, new FileSystemError('ENOTDIR', target));
+    if (files.kindOf(parentOf(target)) !== 'directory') failFileSystem(call, new FileSystemError('ENOTDIR', target));
     return;
   }
   withFiles(call, () => files.remove(target, 'file'));
