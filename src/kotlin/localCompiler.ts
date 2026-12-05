@@ -213,7 +213,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     }
   ): FreeProperty | false {
     const { name, row } = expression;
-    if (options.functions.length === 0) return false;
+    if (options.functions.length === 0 && target.kind !== 'free') return false;
     if (target.kind === 'free' && (target.staticName || this.localFunctionLevels(scope, name).length > 0)) return false;
     let property: (MemberRef<PropertySymbol> & { higherPriority?: boolean }) | undefined;
     try {
