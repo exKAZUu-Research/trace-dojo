@@ -1,7 +1,6 @@
-import { CompileError } from '../../interpreter/diagnostics';
 import { type Culture, INVARIANT, providerCulture } from '../cultures';
 import { MeteredText, type TextBudget } from '../meteredText';
-import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
+import { defineNatives, type NativeCall, type NativeMethod, UnavailableHere } from '../natives';
 import { PendingException } from '../numeric';
 import { CsBox, CsStruct, type Value } from '../values';
 import { monthName } from './cultureDates';
@@ -35,9 +34,7 @@ const STANDARD_TIME_START_TICKS = 595_479_168_000_000_000n;
 export function localOffsetAt(ticks: bigint): bigint {
   const { year, month } = partsOf(ticks);
   if (ticks < STANDARD_TIME_START_TICKS || (year >= 1948 && year <= 1951 && month >= 4 && month <= 9))
-    throw new CompileError([
-      { row: 0, message: '1888 年より前と 1948〜1951 年の夏の日本時間と UTC の変換は、この採点環境では使えません。' },
-    ]);
+    throw new UnavailableHere('1888 年より前と 1948〜1951 年の夏の日本時間と UTC の変換');
   return LOCAL_OFFSET_TICKS;
 }
 /** The ticks of 1970-01-01, where JavaScript's clock starts. */

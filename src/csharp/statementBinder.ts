@@ -1051,9 +1051,11 @@ export abstract class StatementBinder extends PatternBinder {
         value = this.toValue(this.bindAddressOf(initializer, inner, true), initializer);
       else {
         const bound = this.bindFixedValue(initializer, inner);
-        if (bound.type.kind === 'null')
+        if (bound.type.kind === 'null') {
           this.error(initializer, 'CS8385', '指定された式を fixed ステートメントで使用することはできません');
-        else if (bound.type.kind === 'array' || specialOf(bound.type) === 'string') {
+          // Roslyn counts the pointer assigned by its rejected initializer, so its uses report nothing more.
+          value = { kind: 'default', type: ERROR_TYPE, row: initializer.row };
+        } else if (bound.type.kind === 'array' || specialOf(bound.type) === 'string') {
           const element = bound.type.kind === 'array' ? bound.type.element : this.specialType('char');
           value = {
             kind: 'fixedAddress',

@@ -223,7 +223,7 @@ export abstract class LambdaBinder extends MemberBinder {
         this.error(
           written,
           'CS1688',
-          `パラメーター リストに out パラメーターが含まれるため、パラメーター リストなしの匿名メソッドをデリゲート型 '${displayType(target)}' に変換できません`
+          `デリゲート型 '${displayType(target)}' には 1 つ以上の out パラメーターが含まれているため、パラメーター リストを含まない匿名メソッド ブロックをこのデリゲート型に変換することはできません`
         );
       return undefined;
     }

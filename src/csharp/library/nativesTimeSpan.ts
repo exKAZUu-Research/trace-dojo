@@ -20,7 +20,7 @@ import {
 import { fail, failNull, refOf } from './support';
 
 /**
- * TimeSpan's parsing (`Parse`, `ParseExact`, and their `Try` forms) and the members that .NET 7 to 9 added: the
+ * TimeSpan's parsing (`Parse` and `TryParse`) and the members that .NET 7 to 9 added: the
  * microsecond and nanosecond parts of TimeSpan and DateTime, the integer `From*` factories, `Multiply`, `Divide`, and
  * `Compare`.
  */

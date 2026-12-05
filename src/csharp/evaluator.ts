@@ -1,3 +1,4 @@
+import { CompileError } from '../interpreter/diagnostics';
 import { checkElementStore } from './arrayStore';
 import {
   type BoundArguments,
@@ -18,7 +19,7 @@ import { newSpan } from './library/nativesSpan';
 import { liftedNullResult } from './liftedOperators';
 // code-gauge-allow-file fileNcss -- The evaluator module keeps one stage of the C# interpreter together.
 import { MeteredText } from './meteredText';
-import type { NativeCall } from './natives';
+import { type NativeCall, UnavailableHere } from './natives';
 import {
   arithmetic,
   booleanOperation,
@@ -176,6 +177,10 @@ export class Evaluator extends PointerEvaluator {
       caller.temporaries.push(self, ...(args as Value[]));
       try {
         return method.native(call, self, args);
+      } catch (error) {
+        if (error instanceof UnavailableHere)
+          throw new CompileError([{ row: call.row ?? caller.statementRow, message: error.message }]);
+        throw error;
       } finally {
         caller.temporaries.length = start;
       }

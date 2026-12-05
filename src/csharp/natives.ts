@@ -26,6 +26,17 @@ export interface NativeCall {
   isDiscarded?: boolean;
 }
 
+/**
+ * A rejection raised where no call is at hand, as in a helper several natives share, which the native call that
+ * reaches it reports at its own row.
+ */
+export class UnavailableHere extends Error {
+  constructor(readonly what: string) {
+    super(`${what}は、この採点環境では使えません。`);
+    this.name = 'UnavailableHere';
+  }
+}
+
 /** A library method implemented in TypeScript. `ref` and `out` arguments arrive as references. */
 export type NativeMethod = (call: NativeCall, receiver: Value, args: (Value | VariableReference)[]) => Value;
 

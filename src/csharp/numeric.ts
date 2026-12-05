@@ -341,7 +341,10 @@ export function unaryNumeric(operator: string, kind: OperandKind, value: Numeric
   return wrapInteger(-integer, kind as SpecialType);
 }
 
-/** The value one more or one less than a value of a numeric type, wrapping as unchecked `++` and `--` do. */
+/**
+ * The value one more or one less than a value of a numeric type: an integer wraps as unchecked `++` and `--` do, or,
+ * with `checked`, leaving the type's range throws OverflowException.
+ */
 export function stepNumeric(kind: SpecialType, value: NumericValue, delta: 1 | -1, checked = false): NumericValue {
   if (kind === 'decimal') return arithmetic('+', 'decimal', value, CsDecimal.fromBigInt(BigInt(delta)));
   if (kind === 'double') return (value as number) + delta;

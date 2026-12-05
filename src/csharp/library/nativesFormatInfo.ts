@@ -104,10 +104,6 @@ const cultureValue =
   (read: (culture: Culture) => string | number): NativeMethod =>
   (_call, receiver) =>
     read(cultureOf(receiver));
-const currency =
-  (read: (culture: Culture) => string | number): NativeMethod =>
-  (_call, receiver) =>
-    read(cultureOf(receiver));
 const groupSizes: NativeMethod = (call, receiver) =>
   newArray(call, libraryType(call, 'System.Int32'), [...cultureOf(receiver).symbols.groupSizes]);
 
@@ -135,17 +131,17 @@ defineNatives({
     PerMilleSymbol: cultureValue((culture) => culture.symbols.perMilleSymbol),
     PercentDecimalSeparator: cultureValue((culture) => culture.symbols.decimalSeparator),
     PercentGroupSeparator: cultureValue((culture) => culture.symbols.groupSeparator),
-    CurrencySymbol: currency((culture) => culture.currencySymbol),
+    CurrencySymbol: cultureValue((culture) => culture.currencySymbol),
     CurrencyDecimalSeparator: cultureValue((culture) => culture.symbols.decimalSeparator),
     CurrencyGroupSeparator: cultureValue((culture) => culture.symbols.groupSeparator),
     NumberDecimalDigits: cultureValue((culture) => culture.numberDecimalDigits),
     PercentDecimalDigits: cultureValue((culture) => culture.percentDecimalDigits),
-    CurrencyDecimalDigits: currency((culture) => culture.currencyDecimalDigits),
+    CurrencyDecimalDigits: cultureValue((culture) => culture.currencyDecimalDigits),
     NumberNegativePattern: cultureValue((culture) => culture.patterns.numberNegative),
     PercentPositivePattern: cultureValue((culture) => culture.patterns.percentPositive),
     PercentNegativePattern: cultureValue((culture) => culture.patterns.percentNegative),
-    CurrencyPositivePattern: currency((culture) => culture.patterns.currencyPositive),
-    CurrencyNegativePattern: currency((culture) => culture.patterns.currencyNegative),
+    CurrencyPositivePattern: cultureValue((culture) => culture.patterns.currencyPositive),
+    CurrencyNegativePattern: cultureValue((culture) => culture.patterns.currencyNegative),
     NumberGroupSizes: groupSizes,
     PercentGroupSizes: groupSizes,
     CurrencyGroupSizes: groupSizes,

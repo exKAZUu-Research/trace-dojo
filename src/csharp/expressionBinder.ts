@@ -2757,7 +2757,12 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const position = { row: node.row, column: node.column };
     const receiver =
       isValueType(target.type) && isVariable(target, true) ? holdByReference(target) : hold('receiver', target);
-    const index = hold('index', value);
+    const written = node.args[0].value;
+    // Roslyn computes the offsets of a written `^e` or range from its int operands, without making an Index or a
+    // Range, so a negative operand fails in the receiver's own check; an array's range still goes through a Range.
+    const isWrittenIndex = !isRange && written.kind === 'fromEnd';
+    const isWrittenRange = isRange && written.kind === 'range' && target.type.kind !== 'array';
+    const index = isWrittenIndex || isWrittenRange ? undefined : hold('index', value);
     const member = (on: Expression, name: string): Expression => ({
       kind: 'memberAccess',
       target: on,
@@ -2786,9 +2791,23 @@ export abstract class ExpressionBinder extends LambdaBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
+    const minus = (left: Expression, right: Expression): Expression => ({
+      kind: 'binary',
+      operator: '-',
+      left,
+      right,
+      operatorRow: node.row,
+      ...position,
+    });
     let access: BoundExpression;
     if (!isRange) {
-      const offset = call(member(index, 'GetOffset'), [member(receiver, lengthName)]);
+      const offset =
+        index === undefined
+          ? minus(
+              member(receiver, lengthName),
+              hold('index', this.bindValue((written as { operand: Expression }).operand, inner))
+            )
+          : call(member(index, 'GetOffset'), [member(receiver, lengthName)]);
       access = this.bindValue(
         {
           kind: 'elementAccess',
@@ -2810,12 +2829,36 @@ export abstract class ExpressionBinder extends LambdaBinder {
         member(member(member(system, 'Runtime'), 'CompilerServices'), 'RuntimeHelpers'),
         'GetSubArray'
       );
-      access = this.bindValue(call(helpers, [receiver, index]), inner);
+      access = this.bindValue(call(helpers, [receiver, index as Expression]), inner);
     } else {
       // Roslyn computes both ends' offsets and passes their difference, leaving a reversed range to the slice method.
       const length = hold('length', this.bindValue(member(receiver, lengthName), inner));
-      const start = hold('start', this.bindValue(call(member(member(index, 'Start'), 'GetOffset'), [length]), inner));
-      const end = hold('end', this.bindValue(call(member(member(index, 'End'), 'GetOffset'), [length]), inner));
+      const endOffset = (end: Expression | undefined, missing: Expression): BoundExpression => {
+        if (end === undefined) return this.bindValue(missing, inner);
+        if (end.kind === 'fromEnd') return this.bindValue(minus(length, end.operand), inner);
+        const bound = this.bindValue(end, inner);
+        // An end held as an Index gives its offset as Index does.
+        if (sameType(bound.type, namedType(this.library.typeNamed('System.Index'))))
+          return this.bindValue(call(member(hold('end', bound), 'GetOffset'), [length]), inner);
+        return bound;
+      };
+      const zero: Expression = {
+        kind: 'literal',
+        value: { type: 'int', value: 0n, suffix: '', text: '0' },
+        ...position,
+      };
+      const start = hold(
+        'start',
+        index === undefined
+          ? endOffset((written as { start: Expression | undefined }).start, zero)
+          : this.bindValue(call(member(member(index, 'Start'), 'GetOffset'), [length]), inner)
+      );
+      const end = hold(
+        'end',
+        index === undefined
+          ? endOffset((written as { end: Expression | undefined }).end, length)
+          : this.bindValue(call(member(member(index, 'End'), 'GetOffset'), [length]), inner)
+      );
       const difference: Expression = {
         kind: 'binary',
         operator: '-',
