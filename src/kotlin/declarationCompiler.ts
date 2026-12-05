@@ -2634,7 +2634,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): MemberSymbol[] {
     const found: MemberSymbol[] = [];
     for (const supertype of cls.supertypes) {
-      const candidates = this.membersOf<MemberSymbol>(supertype, member.name, member.kind);
+      const candidates = this.classMembersOf<MemberSymbol>(supertype, member.name, member.kind, true);
       for (const { symbol: candidate, substitution } of candidates) {
         if (candidate.visibility === 'private') continue;
         // The function's own type parameters correspond by position, as `fun <T> map(x: T)` overrides its parent's.
@@ -2748,12 +2748,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         ...[...overridden].flatMap((base) => this.jvmSignaturesOf(base)),
       ]);
       for (const signature of signatures) {
-        if (
-          declared.has(signature) ||
-          inherited
-            .get(signature)
-            ?.some((base) => !overridden.has(base.symbol) && member.owner?.dispatch(base.symbol) !== member)
-        )
+        if (declared.has(signature) || inherited.get(signature)?.some((base) => !overridden.has(base.symbol)))
           this.error(member.row, `JVM では ${signature} が重複しています。`);
         declared.add(signature);
       }

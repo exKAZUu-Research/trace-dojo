@@ -1177,6 +1177,15 @@ export abstract class CompilerCore {
     }
     if (actual.kind === 'nothing') return [];
     if (actual.kind !== 'class') return [];
+    return this.classMembersOf<T>(actual, name, kind);
+  }
+
+  protected classMembersOf<T extends MemberSymbol>(
+    actual: ClassType,
+    name: string,
+    kind: T['kind'],
+    preserveContracts = false
+  ): MemberRef<T>[] {
     const found: MemberRef<T>[] = [];
     const visited = new Set<ClassSymbol | CommonClassContract>();
     const queue: ClassType[] = [actual];
@@ -1193,7 +1202,9 @@ export abstract class CompilerCore {
         const types = allowsProjectedSearch(member)
           ? new Map([...substitution].map(([param, type]) => [param, approximatedReadType(type)]))
           : substitution;
-        this.addMemberReference(found, { symbol: member as T, substitution: types }, actual.cls);
+        const ref = { symbol: member as T, substitution: types };
+        if (preserveContracts) found.push(ref);
+        else this.addMemberReference(found, ref, actual.cls);
       }
       const supertypes = declaredSupertypes(current);
       for (const supertype of supertypes) queue.push(substitute(supertype, substitution) as ClassType);
@@ -1201,7 +1212,9 @@ export abstract class CompilerCore {
         queue.push(anyType());
       }
     }
-    return found;
+    return preserveContracts
+      ? found.filter(({ symbol }) => !found.some(({ symbol: other }) => overrides(other, symbol)))
+      : found;
   }
 
   private addMemberReference<T extends MemberSymbol>(
