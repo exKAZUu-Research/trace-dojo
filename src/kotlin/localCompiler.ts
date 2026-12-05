@@ -581,10 +581,17 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const singleton = this.singletonType(type.cls, type.commonContract);
     if (!singleton) return unbound;
     if (!type.cls.isObject) {
-      if (!this.hasVisibleReferenceMember(scope, singleton, name)) return unbound;
-      if (expected ? fits(unbound, expected) : this.hasVisibleReferenceMember(scope, type, name)) return unbound;
+      if (!this.hasQualifiedReference(scope, singleton, name, row)) return unbound;
+      if (expected ? fits(unbound, expected) : this.hasQualifiedReference(scope, type, name, row)) return unbound;
     }
     return this.boundTarget(scope, context, this.singletonValue(singleton), row);
+  }
+
+  private hasQualifiedReference(scope: Scope, type: KType, name: string, row: number): boolean {
+    return (
+      this.receiverFunctions(scope, type, name, row).some(({ symbol }) => this.isVisible(scope, symbol, type)) ||
+      this.findProperty(type, name, row, scope) !== undefined
+    );
   }
 
   protected bindsClassReference(
