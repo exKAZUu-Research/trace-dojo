@@ -29,6 +29,7 @@ import {
   substitute,
   substitutionOf,
   type Type,
+  typeKey,
   type TypeParameterSymbol,
   type TypeSymbol,
 } from './types';
@@ -264,8 +265,8 @@ export abstract class CallBinder extends OperatorBinder {
   }
 
   /**
-   * Binds a user-defined operator call among candidates, if one applies: one of the operators as declared, or else one
-   * of their lifted forms, which take nullable operands.
+   * Binds a user-defined operator call among candidates, if one applies: overload resolution chooses among the
+   * operators as declared and their lifted forms, which take nullable operands, together, as Roslyn does.
    */
   protected bindOperatorCall(
     candidates: MethodCandidate[],
@@ -279,13 +280,10 @@ export abstract class CallBinder extends OperatorBinder {
       row,
       target: undefined,
     }));
-    const declared = this.applicableOperators(candidates, operands, args);
-    if (declared.length > 0) return this.operatorCall(declared, candidates, operands, args, row);
-    // C# considers the lifted forms only when no operator applies as declared (C# spec §12.4.8).
     const forms = liftedCandidates(candidates, (type) => this.nullableOf(type));
-    const lifted = this.applicableOperators(forms.candidates, operands, args);
-    if (lifted.length === 0) return undefined;
-    return this.operatorCall(lifted, candidates, operands, args, row, forms.originals);
+    const applicable = this.applicableOperators([...candidates, ...forms.candidates], operands, args);
+    if (applicable.length === 0) return undefined;
+    return this.operatorCall(applicable, candidates, operands, args, row, forms.originals);
   }
 
   private applicableOperators(
@@ -1670,7 +1668,7 @@ function withSourceOrder(args: BoundArgument[], parameterOf: number[]): BoundArg
  * Whether a type is unmanaged: a value type whose fields, at every level, are. A nullable value type is unmanaged as a
  * field or a tuple's element, though not as a type argument itself, which the constraint's `struct` part excludes.
  */
-export function isUnmanagedType(type: Type, seen = new Set<TypeSymbol>(), isNested = false): boolean {
+export function isUnmanagedType(type: Type, seen = new Set<string>(), isNested = false): boolean {
   if (type.kind === 'typeParameter') return type.symbol.hasUnmanagedConstraint;
   if (type.kind !== 'named' || !type.symbol.isValueType) return false;
   const underlying = nullableUnderlying(type);
@@ -1678,8 +1676,10 @@ export function isUnmanagedType(type: Type, seen = new Set<TypeSymbol>(), isNest
   // A tuple's elements are its fields, which must be unmanaged as a struct's are.
   if (type.symbol.special === 'valueTuple') return type.args.every((arg) => isUnmanagedType(arg, seen, true));
   if (type.symbol.kind === 'enum' || type.symbol.special !== undefined) return true;
-  if (seen.has(type.symbol)) return true;
-  seen.add(type.symbol);
+  // Each constructed type is checked once, as `W<W<string>>` holds a `W<string>` whose field is not unmanaged.
+  const key = typeKey(type);
+  if (seen.has(key)) return true;
+  seen.add(key);
   const substitution = substitutionOf(type);
   return type.symbol.fields
     .filter((field) => !field.isStatic && !field.isConst)

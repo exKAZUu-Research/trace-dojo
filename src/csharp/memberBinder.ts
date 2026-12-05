@@ -1569,14 +1569,13 @@ export abstract class MemberBinder extends CallBinder {
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
     const value = arg.value;
+    // The `field` keyword of a property accessor names nothing, as a keyword does not.
     const name =
-      value.kind === 'name'
+      value.kind === 'name' && !value.isFieldKeyword
         ? value.name
         : value.kind === 'memberAccess'
           ? value.name
-          : value.kind === 'predefinedTypeName'
-            ? undefined
-            : undefined;
+          : undefined;
     if (value.kind === 'aliasQualified') {
       this.error(arg, 'CS8083', 'エイリアスで修飾された名前は式ではありません。');
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
