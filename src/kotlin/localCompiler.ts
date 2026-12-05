@@ -247,11 +247,15 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const propertyFits = !expectedFunction || this.referenceSignatureFits(expression, signature, expectedFunction);
     if (expectedFunction && propertyFits && visibleFunctions.every(({ symbol }) => symbol.params.length > 0))
       return true;
+    let usesValueArguments = false;
     const functionFits =
       !expectedFunction ||
       this.referenceIsApplicable(context, (probe) => {
-        this.compileTypedFunctionReference(scope, probe, target, expression, expectedFunction, reflective);
+        this.compileTypedFunctionReference(scope, probe, target, expression, expectedFunction, reflective, (symbol) => {
+          usesValueArguments = symbol.params.length > 0;
+        });
       });
+    if (propertyFits && usesValueArguments) return true;
     if (propertyFits && functionFits)
       throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
     return propertyFits && !functionFits;
