@@ -47,9 +47,9 @@ namespace System {
     public ReadOnlySpan<T> Slice(int start, int length);
     public Enumerator GetEnumerator();
     public override string ToString();
+    public static implicit operator ReadOnlySpan<T>(T[]? array);
     public static bool operator ==(ReadOnlySpan<T> left, ReadOnlySpan<T> right);
     public static bool operator !=(ReadOnlySpan<T> left, ReadOnlySpan<T> right);
-    public static implicit operator ReadOnlySpan<T>(T[]? array);
     public ref struct Enumerator { public T Current { get; } public bool MoveNext(); }
   }
   public readonly ref struct Span<T> {

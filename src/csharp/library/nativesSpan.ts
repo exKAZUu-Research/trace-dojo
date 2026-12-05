@@ -4,7 +4,7 @@ import { PendingException } from '../numeric';
 import { runtimeSimpleName, valuesEqual } from '../objects';
 import { isSpecial, type NamedType, type Type } from '../types';
 import { type CsArray, CsObject, type CsString, CsStruct, freshString, stringText, type Value } from '../values';
-import { evaluatorOf, fail, libraryType, newArray, typeArgument } from './support';
+import { evaluatorOf, fail, libraryType, newArray, typeArgument, unsupportedCall } from './support';
 
 const SPAN = 'System.ReadOnlySpan`1';
 
@@ -13,8 +13,6 @@ export interface SpanView {
   values: readonly Value[];
   start: number;
   length: number;
-  /** The string a span of chars was made from, whose spans .NET compares by the string's reference. */
-  source?: string | CsString;
 }
 
 const EMPTY: SpanView = { values: [], start: 0, length: 0 };
@@ -92,10 +90,9 @@ defineNatives({
       return freshString((elements(view) as number[]).map((code) => String.fromCharCode(code)).join(''));
     return freshString(`System.ReadOnlySpan<${elementName(element)}>[${view.length}]`);
   },
-  // Two spans are equal when they view the same elements of the same storage.
-  [`${SPAN}.op_Equality`]: (_call, _receiver, [left, right]) => sameView(viewOf(left as Value), viewOf(right as Value)),
-  [`${SPAN}.op_Inequality`]: (_call, _receiver, [left, right]) =>
-    !sameView(viewOf(left as Value), viewOf(right as Value)),
+  // Whether two spans view the same memory is a detail of .NET's memory this grader does not model.
+  [`${SPAN}.op_Equality`]: (call) => unsupportedCall(call, 'ReadOnlySpan の == と !='),
+  [`${SPAN}.op_Inequality`]: (call) => unsupportedCall(call, 'ReadOnlySpan の == と !='),
   [`${SPAN}.op_Implicit`]: (call, _receiver, [array]) => spanOf(call, arrayView(array as Value)),
   'System.Span`1.op_Implicit': (call, _receiver, [array]) =>
     newSpan(libraryType(call, 'System.Span`1', [typeArgument(call)]), arrayView(array as Value)),
@@ -123,19 +120,9 @@ defineNatives({
   'System.String.op_Implicit': (call, _receiver, [text]) => {
     const characters = text === undefined ? '' : stringText(text as CsString | string);
     const values = Array.from({ length: characters.length }, (_unused, index) => characters.charCodeAt(index));
-    return newSpan(call.method.returnType as NamedType, {
-      values,
-      start: 0,
-      length: values.length,
-      ...(text === undefined ? {} : { source: text as string | CsString }),
-    });
+    return newSpan(call.method.returnType as NamedType, { values, start: 0, length: values.length });
   },
 });
-
-function sameView(a: SpanView, b: SpanView): boolean {
-  const sameMemory = a.values === b.values || (a.source !== undefined && a.source === b.source);
-  return a.length === b.length && (a.length === 0 || (sameMemory && a.start === b.start));
-}
 
 const ENCODING = 'System.Text.Encoding';
 
