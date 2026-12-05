@@ -247,7 +247,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const propertyFits = !expectedFunction || this.referenceSignatureFits(expression, signature, expectedFunction);
     const functionFits =
       !expectedFunction ||
-      !this.probeApplicability(context, (probe) => {
+      this.referenceIsApplicable(context, (probe) => {
         this.compileTypedFunctionReference(scope, probe, target, expression, expectedFunction, reflective);
       });
     if (propertyFits && functionFits)
@@ -273,7 +273,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     let selected: FunctionSymbol | undefined = functions[0]?.symbol;
     if (expectedFunction) {
       selected = undefined;
-      this.probeApplicability(context, (probe) => {
+      this.referenceIsApplicable(context, (probe) => {
         this.compileTypedFunctionReference(
           scope,
           probe,
@@ -532,7 +532,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const receivers = this.receiversOf(scope);
     const fits = (compiled: Compiled): boolean =>
       !expected ||
-      !this.probeApplicability(context, (probe) => {
+      this.referenceIsApplicable(context, (probe) => {
         const probeScope = new Scope(scope, probe);
         const target = this.boundTarget(probeScope, probe, compiled, row);
         this.expectType(this.compileReferenceTarget(probeScope, probe, target, expression, expected), expected, row);
@@ -570,19 +570,14 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const { name, row } = expression;
     const unbound: ReferenceTarget = { kind: 'unbound', type, inferReceiverArguments };
     if (type.kind !== 'class') return unbound;
-    const fits = (candidate: ReferenceTarget, required: KType): boolean => {
-      const failure = this.withUseSiteChecksDeferred(true, () =>
-        this.probeApplicability(context, (probe) => {
-          this.expectType(
-            this.compileReferenceTarget(new Scope(scope, probe), probe, candidate, expression, required),
-            required,
-            row
-          );
-        })
-      );
-      if (failure instanceof OverloadAmbiguity) throw failure;
-      return !failure;
-    };
+    const fits = (candidate: ReferenceTarget, required: KType): boolean =>
+      this.referenceIsApplicable(context, (probe) => {
+        this.expectType(
+          this.compileReferenceTarget(new Scope(scope, probe), probe, candidate, expression, required),
+          required,
+          row
+        );
+      });
     if (type.cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
       const staticName = `${type.cls.kotlinName}.${name}`;
       scope.functions.set(staticName, [this.enumFunction(type.cls, name)]);
@@ -596,6 +591,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (!this.hasQualifiedReference(scope, singleton, name, row)) return unbound;
     }
     return this.boundTarget(scope, context, this.singletonValue(singleton), row);
+  }
+
+  private referenceIsApplicable(context: FunctionContext, check: (probe: FunctionContext) => void): boolean {
+    const failure = this.withUseSiteChecksDeferred(true, () => this.probeApplicability(context, check));
+    if (failure instanceof OverloadAmbiguity) throw failure;
+    return !failure;
   }
 
   private hasQualifiedReference(scope: Scope, type: KType, name: string, row: number): boolean {
