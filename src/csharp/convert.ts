@@ -176,10 +176,39 @@ function unsafeRowsIn(root: Node): number[] {
     .toSorted((a, b) => a - b);
 }
 
+/** Rejects a using directive after another element of its namespace or compilation unit (CS1529). */
+function rejectLateUsings(root: Node): void {
+  for (const using of root.descendantsOfType('using_directive')) {
+    const parent = using?.parent;
+    if (!using || !parent) continue;
+    const name = field(parent, 'name');
+    const isLate = namedChildren(parent)
+      .slice(
+        0,
+        namedChildren(parent).findIndex((child) => sameNode(child, using))
+      )
+      .some(
+        (child) =>
+          !(name && sameNode(child, name)) &&
+          !['using_directive', 'extern_alias_directive', 'comment'].includes(child.type) &&
+          !child.type.startsWith('preproc_')
+      );
+    if (isLate)
+      throw new CompileError([
+        {
+          row: using.startPosition.row,
+          message:
+            'CS1529: using 句は、extern エイリアス宣言以外の、名前空間で定義された他のすべての要素の前に使用しなければなりません',
+        },
+      ]);
+  }
+}
+
 /** Converts tree-sitter's C# tree into the program's syntax tree. */
 export class Converter extends ExpressionConverter {
   convertCompilationUnit(root: Node): CompilationUnit {
     if (!this.isLibrary) rejectKeywordIdentifiers(root);
+    if (!this.isLibrary) rejectLateUsings(root);
     const unit: CompilationUnit = { usings: [], statements: [], members: [], sourceRows: root.endPosition.row + 1 };
     if (!this.isLibrary && !this.allowsUnsafe) unit.unsafeRows = unsafeRowsIn(root);
     for (const child of namedChildren(root)) {
@@ -208,6 +237,15 @@ export class Converter extends ExpressionConverter {
           break;
         }
         case 'file_scoped_namespace_declaration': {
+          if (unit.members.length > 0 || unit.statements.length > 0) {
+            throw new CompileError([
+              {
+                row: child.startPosition.row,
+                message:
+                  'CS8956: ファイルスコープの名前空間は、ファイル内の他のすべてのメンバーの前に指定する必要があります。',
+              },
+            ]);
+          }
           unit.members.push(this.convertFileScopedNamespace(child));
           break;
         }

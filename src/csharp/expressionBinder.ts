@@ -3542,9 +3542,20 @@ function inferredTupleName(expression: Expression): string | undefined {
 export { isNonValue };
 
 /** A conditional branch's type as Roslyn names it in CS0173, `<null>` for one without a type. */
+/** How Roslyn names a conditional branch's type, a branch without one by what it is. */
 function branchTypeText(branch: BoundExpression | undefined): string {
-  return !branch || branch.kind === 'unbound' || branch.type.kind === 'null' ? '<null>' : displayType(branch.type);
+  if (!branch || branch.type.kind === 'null') return '<null>';
+  if (branch.kind !== 'unbound') return displayType(branch.type);
+  if (branch.methodGroup) return 'メソッド グループ';
+  return TYPELESS_NAMES[branch.node.kind] ?? '<null>';
 }
+
+const TYPELESS_NAMES: Partial<Record<Expression['kind'], string>> = {
+  default: 'default',
+  lambda: 'ラムダ式',
+  implicitNew: 'new()',
+  collection: 'コレクション式',
+};
 
 function isTypelessConditional(value: BoundExpression): boolean {
   return value.kind === 'unbound' && value.node.kind === 'conditional';

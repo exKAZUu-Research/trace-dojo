@@ -2817,9 +2817,18 @@ export class DeclarationBinder extends BinderBase {
     return missing;
   }
 
+  /** Reports a static member where an interface's instance member wants an implementation (CS0736). */
+  private reportStaticImplementation(symbol: TypeSymbol, memberText: string, closeText: string): void {
+    this.error(
+      symbol.row,
+      'CS0736',
+      `'${displayTypeSymbol(symbol)}' は、インスタンス インターフェイス メンバー '${memberText}' を実装していません。'${closeText}' は静的であるため、インターフェイス メンバーを実装できません。`
+    );
+  }
+
   /**
-   * Reports an interface method that a class does not implement: as CS0737 or CS0738 when a method of the same
-   * signature is not public or returns another type, and as CS0535 otherwise.
+   * Reports an interface method that a class does not implement: as CS0736, CS0737, or CS0738 when a method of the
+   * same signature is static, is not public, or returns another type, and as CS0535 otherwise.
    */
   private reportUnimplemented(symbol: TypeSymbol, member: MethodSymbol, face: NamedType): void {
     const memberText = displayMethodIn(member, face);
@@ -2828,14 +2837,16 @@ export class DeclarationBinder extends BinderBase {
       const close = owner.symbol.methods.find(
         (method) =>
           method.name === member.name &&
-          method.isStatic === member.isStatic &&
+          (method.isStatic === member.isStatic || !member.isStatic) &&
           !method.explicitInterface &&
           (method.kind === 'method' || method.kind === 'operator') &&
           this.sameParameters(method, member, owner, face)
       );
       if (!close) continue;
       const closeText = displayMethodIn(close, owner);
-      if (close.access !== 'public') {
+      if (close.isStatic !== member.isStatic) {
+        this.reportStaticImplementation(symbol, memberText, closeText);
+      } else if (close.access !== 'public') {
         this.error(
           symbol.row,
           'CS0737',
@@ -2967,11 +2978,16 @@ export class DeclarationBinder extends BinderBase {
       }
       const candidate = current.symbol.properties.find(
         (property) =>
-          property.isStatic === member.isStatic &&
+          (property.isStatic === member.isStatic || !member.isStatic) &&
           !property.explicitInterface &&
           isSameProperty(property, substitution, member, substitutionOf(face))
       );
       if (!candidate) continue;
+      if (candidate.isStatic !== member.isStatic) {
+        const closeText = `${displayTypeSymbol(current.symbol, current.args)}.${candidate.isIndexer ? 'this[]' : candidate.name}`;
+        this.reportStaticImplementation(symbol, memberName, closeText);
+        return;
+      }
       const expected = substitute(member.type, substitutionOf(face));
       if (!sameType(substitute(candidate.type, substitution), expected)) {
         const closeText = `${displayTypeSymbol(current.symbol, current.args)}.${candidate.isIndexer ? 'this[]' : candidate.name}`;

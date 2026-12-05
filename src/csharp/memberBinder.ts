@@ -1501,6 +1501,14 @@ export abstract class MemberBinder extends CallBinder {
     if (typeless?.expression.kind !== 'unbound') return false;
     // An argument without a type of its own gives the runtime binder nothing to bind by, which Roslyn words by its kind.
     const { expression } = typeless;
+    if (expression.node.kind === 'conditional' && !expression.methodGroup) {
+      this.reportConditionalWithoutType(expression.node);
+      return true;
+    }
+    if (expression.node.kind === 'switch' && !expression.methodGroup) {
+      this.error(expression.node, 'CS8506', 'switch 式に最適な型が見つかりませんでした。');
+      return true;
+    }
     const [code, message] = expression.methodGroup
       ? [
           'CS1976',
@@ -1512,10 +1520,12 @@ export abstract class MemberBinder extends CallBinder {
           ? ['CS9176', 'コレクション式のターゲット型がありません。']
           : expression.node.kind === 'implicitNew'
             ? ['CS8754', "'new()' のターゲット型がありません"]
-            : [
-                'CS1977',
-                '最初にデリゲートまたは式ツリー型にキャストしていない場合は、ラムダ式を、動的ディスパッチされる操作の引数として使用することはできません。',
-              ];
+            : expression.node.kind === 'tuple'
+              ? ['CS1978', "型 '' の式を、動的ディスパッチされる操作の引数として使用することはできません。"]
+              : [
+                  'CS1977',
+                  '最初にデリゲートまたは式ツリー型にキャストしていない場合は、ラムダ式を、動的ディスパッチされる操作の引数として使用することはできません。',
+                ];
     this.error(typeless.row, code, message);
     return true;
   }
