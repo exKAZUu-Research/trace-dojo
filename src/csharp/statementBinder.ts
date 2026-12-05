@@ -166,7 +166,11 @@ export abstract class StatementBinder extends PatternBinder {
     return local;
   }
 
-  /** Reports CS1654 for a member of a struct that a readonly local, such as a foreach variable, holds. */
+  /**
+   * Reports a change of a member of a struct that a read-only variable holds: CS8330 for an `in` parameter's member
+   * passed by `ref` or `out`, CS8332 for one otherwise changed, and CS1654 for a readonly local's, such as a foreach
+   * variable's.
+   */
   private reportsReadonlyLocalMember(
     receiver: BoundExpression,
     position: Position,

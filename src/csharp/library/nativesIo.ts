@@ -520,6 +520,13 @@ export function copyFile(call: NativeCall, from: Value, to: Value, overwrite: bo
   const target = pathArgument(to, 'destFileName');
   const text = withFiles(call, () => files.readFile(source));
   const existing = files.kindOf(target);
+  // .NET's copy with overwrite opens the directory for writing, which Unix denies; without it, it checks first.
+  if (existing === 'directory' && overwrite)
+    throwException(
+      call,
+      'System.UnauthorizedAccessException',
+      `Access to the path '${resolvePath(target)}' is denied.`
+    );
   if (existing === 'directory')
     throwException(
       call,
@@ -542,6 +549,9 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
   // A move onto the file's own path leaves the file as it is, as .NET's rename does.
   if (resolvePath(source) === resolvePath(target)) return;
   const existing = files.kindOf(target);
+  // .NET's move with overwrite renames onto the directory, which Unix refuses; without it, it checks first.
+  if (existing === 'directory' && overwrite)
+    throwException(call, 'System.IO.IOException', `Is a directory : '${resolvePath(target)}'`);
   if (existing === 'directory' || (existing === 'file' && !overwrite))
     failFileSystem(call, new FileSystemError('EEXIST', target));
   withFiles(call, () => files.rename(source, target));
