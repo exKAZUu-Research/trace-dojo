@@ -71,6 +71,11 @@ export interface CompiledProgram {
   /** Whether `InvariantGlobalization` makes the invariant culture the current one and the only one. */
   invariantGlobalization: boolean;
   /**
+   * Whether the program declares an async function or an iterator, whose state machine decides what .NET still reaches
+   * of a turtle, so that no turtle is collected.
+   */
+  declaresSuspendingBodies: boolean;
+  /**
    * Binds an operation on `dynamic` values to its operands' types when it runs, as the runtime binder does; `target` is
    * the type a conversion converts to, with the type arguments of the code that runs it.
    */
@@ -206,6 +211,7 @@ export class Compiler extends AttributeBinder {
       isTopLevel,
       checkOverflow: unit.options?.checkOverflow ?? false,
       invariantGlobalization: unit.options?.invariantGlobalization ?? false,
+      declaresSuspendingBodies: this.declaresSuspendingBodies,
       bindLate: (node, operandTypes, target) => this.bindLate(node, operandTypes, target),
     };
   }

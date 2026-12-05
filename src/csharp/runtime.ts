@@ -136,11 +136,6 @@ interface StaticStorage {
 
 export class Runtime {
   readonly frames: Frame[] = [];
-  /**
-   * How many bodies are suspended at an `await` or a `yield return`. While one is, which objects .NET still reaches
-   * depends on its state machine's locals, so no turtle is collected.
-   */
-  suspendedBodies = 0;
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
   readonly scheduler = new TaskScheduler(() => this.spend());
@@ -706,25 +701,12 @@ function referencesOf(value: object): unknown[] {
 
 function nativeReferencesOf(value: CsObject | CsStruct): Iterable<unknown> {
   const native = value.native as NativeState | undefined;
-  // An iterator that has not started, or an enumerable that starts again, holds the arguments its frame took. One
-  // suspended at a `yield return` is never collected over, as no turtle is while a body is suspended.
-  if (native && 'frame' in native && native.frame instanceof Frame) {
-    const { status, restart } = native as { status?: string; restart?: unknown };
-    return status === 'before' || restart !== undefined ? frameValues(native.frame) : [];
-  }
   return native && typeof native.references === 'function' ? native.references() : [];
 }
 
-/** The values a frame keeps: its receiver, locals, temporaries, operands, captured variables, and spilled operands. */
+/** The values a frame keeps: its receiver, locals, temporaries, operands, and captured variables. */
 function frameValues(frame: Frame): unknown[] {
-  return [
-    frame.thisValue,
-    ...frame.slots,
-    ...frame.temporaries,
-    ...frame.operands,
-    ...frame.captured.values(),
-    ...(frame.memo?.values() ?? []),
-  ];
+  return [frame.thisValue, ...frame.slots, ...frame.temporaries, ...frame.operands, ...frame.captured.values()];
 }
 
 /** The struct fields made per operation charged, so a run makes at most this many times its operations of them. */

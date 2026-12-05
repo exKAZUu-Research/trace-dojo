@@ -496,16 +496,12 @@ export abstract class AsyncExecutor extends IteratorExecutor {
 
   /** Runs a suspended body's frame again until the body next suspends or ends. */
   protected resumeBody<T>(frame: Frame, steps: Steps<T>, leaving = false): IteratorResult<Suspension, T> {
-    if (frame.isSuspended) this.runtime.suspendedBodies--;
     frame.isSuspended = false;
     this.runtime.pushFrame(frame);
     try {
       // An exception leaving an async body goes to its task, so the handlers of the code that runs it do not catch it.
       const result = this.beyondHandlers(() => (leaving ? steps.return(undefined as T) : steps.next()));
-      if (!result.done) {
-        frame.isSuspended = true;
-        this.runtime.suspendedBodies++;
-      }
+      if (!result.done) frame.isSuspended = true;
       return result;
     } finally {
       this.runtime.popFrame();

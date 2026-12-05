@@ -72,7 +72,6 @@ export abstract class IteratorExecutor extends StatementExecutor {
       );
     const body = state.method.body as BoundBlock;
     state.steps ??= this.executeBlockSteps(body, state.frame, true);
-    if (state.status === 'suspended') this.runtime.suspendedBodies--;
     state.status = 'running';
     this.runtime.pushFrame(state.frame);
     try {
@@ -83,7 +82,6 @@ export abstract class IteratorExecutor extends StatementExecutor {
       }
       state.current = (result.value as { value: Value }).value;
       state.status = 'suspended';
-      this.runtime.suspendedBodies++;
       return true;
     } catch (error) {
       state.status = 'after';
@@ -101,7 +99,6 @@ export abstract class IteratorExecutor extends StatementExecutor {
       return;
     }
     state.status = 'running';
-    this.runtime.suspendedBodies--;
     this.runtime.pushFrame(state.frame);
     try {
       state.steps.return(undefined);

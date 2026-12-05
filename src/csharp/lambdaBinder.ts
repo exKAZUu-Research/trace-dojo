@@ -60,11 +60,15 @@ export abstract class LambdaBinder extends MemberBinder {
   /** Binds a parameter's default value, which must be a constant, `default`, or `new S()` of a value type. */
   protected abstract bindParameterDefault(parameter: ParameterSymbol, type: Type, scope?: BindContext): BoundExpression;
 
+  /** Whether the program declares an async function or an iterator, which `markSuspending` marks. */
+  protected declaresSuspendingBodies = false;
+
   /**
    * Marks what an async or iterator body suspends at, rejecting an `await` where the suspending executor keeps no
    * variable across it.
    */
   protected markSuspending(body: unknown): void {
+    this.declaresSuspendingBodies = true;
     markSuspends(body);
     const row = unspilledAwaitRow(body);
     if (row !== undefined) this.unsupported(row, 'この位置の `await`');
