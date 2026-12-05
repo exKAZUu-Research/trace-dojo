@@ -85,6 +85,7 @@
         "supertokens-web-js": "0.16.0",
         "timezonecomplete": "5.15.1",
         "tzdata": "1.0.54",
+        "unicode-block": "1.1.0",
         "unicode-property-value-aliases-ecmascript": "3.0.0",
         "use-context-selector": "2.0.0",
         "use-immer": "0.11.0",
@@ -1973,6 +1974,8 @@
     "undici": ["undici@8.12.3", "", {}, "sha512-+fdndUTwBP86cVjihTp21hZHo7d6oj1c/47XPA3lL8mM0XHs+C4EkcjmgRsFnFk2f/UONGDy9ItBItmXsLOQHw=="],
 
     "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
+
+    "unicode-block": ["unicode-block@1.1.0", "", {}, "sha512-VF8aFCmILERMlYu59MHc0GClxN5oqDh7O3lP0T73ftTk5hqGLyLATlCSTKyFSy9nTnoo7jcXp9mAZEdyEG9/XQ=="],
 
     "unicode-emoji-modifier-base": ["unicode-emoji-modifier-base@1.0.0", "", {}, "sha512-yLSH4py7oFH3oG/9K+XWrz1pSi3dfUrWEnInbxMfArOfc1+33BlGPQtLsOYwvdMy11AwUBetYuaRxSPqgkq+8g=="],
 

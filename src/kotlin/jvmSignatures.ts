@@ -1,6 +1,21 @@
 import type { Core } from './compilerBase';
-import type { FunctionSymbol, MemberSymbol, ParameterSymbol, PropertySymbol } from './symbols';
-import { type ClassType, isNonNullClass, type KType, resolved, substitute, type Substitution } from './types';
+import type {
+  ClassSymbol,
+  FunctionSymbol,
+  MemberSymbol,
+  ParameterSymbol,
+  PropertySymbol,
+  TypeParameterSymbol,
+} from './symbols';
+import {
+  type ClassType,
+  type FunctionType,
+  isNonNullClass,
+  type KType,
+  resolved,
+  substitute,
+  type Substitution,
+} from './types';
 
 interface PropertyAccessors {
   constant: boolean;
@@ -8,6 +23,7 @@ interface PropertyAccessors {
 }
 
 const OBJECT = 'Ljava/lang/Object;';
+const CONTINUATION = 'Lkotlin/coroutines/Continuation;';
 
 const PRIMITIVES: Record<string, string> = {
   Boolean: 'Z',
@@ -82,9 +98,34 @@ function instantiateMember(member: MemberSymbol, substitution: Substitution): Me
   return { ...member, extensionReceiver, type: member.type && substitute(member.type, substitution) };
 }
 
-export function jvmParameterDescriptor(core: Core, parameter: ParameterSymbol, boxed = false): string {
+export function jvmParameterDescriptor(
+  core: Core,
+  parameter: Pick<ParameterSymbol, 'type' | 'isVararg'>,
+  boxed = false
+): string {
   const descriptor = typeDescriptor(core, parameter.type, boxed);
   return parameter.isVararg ? `[${descriptor}` : descriptor;
+}
+
+export function erasedArgumentType(type: KType): KType {
+  const seen = new Set<TypeParameterSymbol>();
+  let bound = resolved(type);
+  while (bound.kind === 'param' && !seen.has(bound.param)) {
+    const next = jvmErasureBound(bound.param);
+    if (next === undefined) break;
+    seen.add(bound.param);
+    bound = resolved(next);
+  }
+  return bound;
+}
+
+export function jvmErasureBound(param: TypeParameterSymbol): KType | undefined {
+  return (
+    param.bounds.find((candidate) => {
+      const actual = resolved(candidate);
+      return actual.kind === 'class' && !actual.cls.isInterface;
+    }) ?? param.bounds[0]
+  );
 }
 
 export function overriddenMembers(member: MemberSymbol): Set<MemberSymbol> {
@@ -104,11 +145,16 @@ function functionSignature(core: Core, member: FunctionSymbol, name = member.nam
     ...member.params.map((parameter) => parameter.type),
   ];
   const result = member.returnType && resolved(member.returnType);
-  const descriptor = isNonNullClass(result, core.unit) ? 'V' : memberResultDescriptor(core, member, result);
+  const descriptor = member.isSuspend
+    ? OBJECT
+    : isNonNullClass(result, core.unit)
+      ? 'V'
+      : memberResultDescriptor(core, member, result);
   const boxed = boxesJvmParameters(core, member);
   const parameters = [
     ...(member.extensionReceiver ? [typeDescriptor(core, member.extensionReceiver)] : []),
     ...member.params.map((param) => jvmParameterDescriptor(core, param, boxed)),
+    ...(member.isSuspend ? [CONTINUATION] : []),
   ].join('');
   return `${jvmName(member, name, [...inputs, ...(result && member.owner ? [result] : [])])}(${parameters})${descriptor}`;
 }
@@ -188,24 +234,23 @@ function typeDescriptor(core: Core, input: KType | undefined, boxed = false): st
       return classDescriptor(core, type, boxed);
     }
     case 'function': {
-      const arity = type.params.length + Number(type.receiver !== undefined);
+      const arity = jvmFunctionArity(type);
       return arity > 22 ? 'Lkotlin/jvm/functions/FunctionN;' : `Lkotlin/jvm/functions/Function${arity};`;
     }
     case 'nothing': {
       return 'Ljava/lang/Void;';
     }
     case 'param': {
-      const bound =
-        type.param.bounds.find((candidate) => {
-          const actual = resolved(candidate);
-          return actual.kind === 'class' && !actual.cls.isInterface;
-        }) ?? type.param.bounds[0];
-      return typeDescriptor(core, bound, true);
+      return typeDescriptor(core, jvmErasureBound(type.param), true);
     }
     case 'variable': {
       return OBJECT;
     }
   }
+}
+
+export function jvmFunctionArity(type: FunctionType): number {
+  return type.params.length + Number(type.receiver !== undefined) + Number(type.isSuspend === true);
 }
 
 function classDescriptor(core: Core, type: ClassType, boxed: boolean): string {
@@ -219,7 +264,15 @@ function classDescriptor(core: Core, type: ClassType, boxed: boolean): string {
   }
   const primitive = type.cls.isLibrary && PRIMITIVES[type.cls.name];
   if (primitive && !type.nullable && !boxed) return primitive;
-  const name = JVM_ALIASES[type.cls.kotlinName] ?? type.cls.qualifiedName;
+  const name = jvmClassName(type.cls);
   if (name.startsWith('[')) return name.replaceAll('.', '/');
   return `L${name.replaceAll('.', '/')};`;
+}
+
+export function jvmPrimitiveName(cls: ClassSymbol): string | undefined {
+  return cls.isLibrary && Object.hasOwn(PRIMITIVES, cls.name) ? cls.name.toLowerCase() : undefined;
+}
+
+export function jvmClassName(cls: ClassSymbol): string {
+  return JVM_ALIASES[cls.kotlinName] ?? cls.qualifiedName;
 }

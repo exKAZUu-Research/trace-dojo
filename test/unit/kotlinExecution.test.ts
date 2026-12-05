@@ -2,6 +2,4123 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('checks explicitly written Kotlin super qualifier arguments against the direct parent', () => {
+  const source = `open class A<T> { open fun f() = "ok" }
+class B : A<String>() { override fun f() = super<QUALIFIER>.f() }
+fun main() { println(B().f()) }`;
+  for (const qualifier of ['A', 'A<String>']) {
+    expect(executeProgram('kotlin', source.replace('QUALIFIER', qualifier))).toMatchObject({
+      kind: 'executed',
+      stdout: 'ok\n',
+    });
+  }
+  for (const qualifier of ['A<Int>', 'A<*>']) {
+    expect(executeProgram('kotlin', source.replace('QUALIFIER', qualifier))).toMatchObject({ kind: 'compileError' });
+  }
+  const safeCall = source.replace('super<QUALIFIER>.', 'super<A>?.');
+  expect(executeProgram('kotlin', safeCall)).toMatchObject({ kind: 'compileError' });
+});
+
+test('retains explicit and implicit call labels for parenthesized Kotlin lambda arguments', () => {
+  const source = `fun main() {
+    run(({ println("start"); return@run }))
+    run((done@{ println("explicit"); return@done }))
+    listOf(1, 2).forEach(({ if (it == 1) return@forEach; println(it) }))
+    println("after")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'start\nexplicit\n2\nafter\n' });
+});
+
+test('checks assignment across labeled returns from Kotlin exactly-once lambdas', () => {
+  const source = `fun verify(skip: Boolean) {
+    val value: Int
+    run {
+        if (skip) return@run
+        value = 3
+    }
+    println(value)
+}
+fun main() { verify(true) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  const reassign = source
+    .replace('if (skip) return@run\n        value = 3', 'if (skip) { value = 1; return@run }')
+    .replace('println(value)', 'value = 2');
+  expect(executeProgram('kotlin', reassign)).toMatchObject({ kind: 'compileError' });
+  const finalized = source.replace(
+    'if (skip) return@run\n        value = 3',
+    'try { if (skip) return@run } finally { value = 3 }'
+  );
+  expect(executeProgram('kotlin', finalized)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  const suspended = `suspend fun ready(skip: Boolean) = skip
+suspend fun verify(skip: Boolean) {
+    val value: Int
+    run out@ { TRY }
+    println(value)
+}
+suspend fun main() { verify(true); verify(false) }`;
+  const tail = 'try { if (ready(skip)) return@out } finally { value = 3 }';
+  for (const expression of [tail, `run { ${tail} }`]) {
+    expect(executeProgram('kotlin', suspended.replace('TRY', expression))).toMatchObject({
+      kind: 'executed',
+      stdout: '3\n3\n',
+    });
+  }
+  const statement = suspended.replace(
+    'TRY',
+    `when (ready(skip)) {
+        true -> { value = 3; return@out }
+        else -> { value = 4 }
+    }; println("fallthrough")`
+  );
+  expect(executeProgram('kotlin', statement)).toMatchObject({
+    kind: 'executed',
+    stdout: '3\nfallthrough\n4\n',
+  });
+  const exhaustive = statement.replace('}; println("fallthrough")', '}').replace('else ->', 'false ->');
+  const enumSubject = exhaustive
+    .replace(
+      'suspend fun ready(skip: Boolean) = skip',
+      'enum class Choice { YES, NO }\nsuspend fun ready(skip: Boolean) = if (skip) Choice.YES else Choice.NO'
+    )
+    .replace('true ->', 'Choice.YES ->')
+    .replace('false ->', 'Choice.NO ->');
+  for (const program of [exhaustive, enumSubject]) {
+    expect(executeProgram('kotlin', program)).toMatchObject({ kind: 'executed', stdout: '3\n4\n' });
+  }
+});
+
+test('checks Kotlin catch assignments after a suspend call can throw', () => {
+  const source = `suspend fun fail(): Nothing = error("stop")
+suspend fun verify(skip: Boolean) {
+    val value: Int
+    try {
+        if (skip) { value = 1; return fail() }
+    } catch (e: IllegalStateException) {
+        value = 2
+        println(value)
+    }
+}
+suspend fun main() { verify(true) }`;
+  for (const program of [source, source.replace('return fail()', 'fail()')]) {
+    expect(executeProgram('kotlin', program)).toMatchObject({ kind: 'compileError' });
+  }
+  const unassigned = source.replace('value = 1; return ', '');
+  expect(executeProgram('kotlin', unassigned)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+  const nested = source.replace(
+    'if (skip) { value = 1; return fail() }',
+    `
+        try { if (skip) { value = 1; fail() } }
+        finally { println("cleanup") }`
+  );
+  expect(executeProgram('kotlin', nested)).toMatchObject({ kind: 'executed', stdout: 'cleanup\n2\n' });
+});
+
+test('resolves inline suspend callbacks after captured immutable variables are initialized', () => {
+  const source = `suspend fun main() {
+    val x: Int
+    val result = run {
+        x = 3
+        val callback: suspend () -> Int = { println("called"); 4 }
+        callback()
+    }
+    println(result)
+    println(x)
+}`;
+  const expected = { kind: 'executed', stdout: 'called\n4\n3\n' };
+  expect(executeProgram('kotlin', source)).toMatchObject(expected);
+  expect(executeProgram('kotlin', source.replace('callback()', 'callback.invoke()'))).toMatchObject(expected);
+  const argument = `suspend fun main() {
+    val callback: suspend () -> Int = { println("called"); 4 }
+    val x: Int
+    println(callback.let { x = 3; it() })
+    println(x)
+}`;
+  expect(executeProgram('kotlin', argument)).toMatchObject(expected);
+});
+
+test('checks Kotlin initialization through the resolved labeled receiver', () => {
+  const early = `class C {
+    val first = this@C.second
+    val second = "ready"
+}
+fun main() { println(C().first) }`;
+  expect(executeProgram('kotlin', early)).toMatchObject({ kind: 'compileError' });
+  expect(
+    executeProgram(
+      'kotlin',
+      early.replace('val first = this@C.second', 'init { println(this@C.second) }').replace('println(C().first)', 'C()')
+    )
+  ).toMatchObject({ kind: 'compileError' });
+  const valid = `class Outer(val value: String) {
+    inner class Inner {
+        val own: String
+        init { this@Inner.own = this@Outer.value }
+    }
+}
+fun main() { println(Outer("ready").Inner().own) }`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: 'ready\n' });
+});
+
+test('requires an explicit exposed Kotlin type for anonymous objects with multiple supertypes', () => {
+  const header = `interface Named { val name: String }
+interface Sized
+`;
+  const object = 'object : Named, Sized { override val name = "tag" }';
+  const main = 'fun main() { println(item().name); println(value.name) }';
+  const valid = `${header}fun item(): Named = ${object}\nval value: Named = ${object}\n${main}`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: 'tag\ntag\n' });
+  for (const declaration of ['item(): Named', 'value: Named']) {
+    expect(executeProgram('kotlin', valid.replace(declaration, declaration.replace(': Named', '')))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  const privateTypes = `${header}private fun item() = ${object}\nprivate val value = ${object}\n${main}`;
+  expect(executeProgram('kotlin', privateTypes)).toMatchObject({ kind: 'executed', stdout: 'tag\ntag\n' });
+
+  const delegate = `class Delegate<T>(private val value: T) {
+    operator fun getValue(owner: Any?, property: kotlin.reflect.KProperty<*>): T = value
+}`;
+  for (const declaration of [`val item get() = ${object}`, `val item by Delegate(${object})`]) {
+    expect(executeProgram('kotlin', `${header}${delegate}\n${declaration}\nfun main() {}`).kind).toBe('compileError');
+  }
+  const inferred = `${header}${delegate}
+val exposed get() = object : Named { override val name = "tag" }
+private val hidden get() = ${object}
+val delegated by Delegate(object : Named { override val name = "delegate" })
+fun main() { println(exposed.name); println(hidden.name); println(delegated.name) }`;
+  expect(executeProgram('kotlin', inferred)).toMatchObject({ kind: 'executed', stdout: 'tag\ntag\ndelegate\n' });
+});
+
+test('approximates anonymous Kotlin objects inside inferred public types', () => {
+  const declarations = `interface Named { val name: String }
+class Box<T>(var item: T)
+val items = listOf(object { val extra = 1 })
+fun boxed() = Box(object : Named { override val name = "box" })
+val producer = { object : Named { override val name = "function" } }
+private val hidden = listOf(object { val extra = 2 })`;
+  const source = `${declarations}
+fun main() { println(boxed().item.name + producer().name + hidden[0].extra) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'boxfunction2\n' });
+  for (const expression of [
+    'println(items[0].extra)',
+    'boxed().item = object : Named { override val name = "replacement" }',
+  ]) {
+    expect(executeProgram('kotlin', `${declarations}\nfun main() { ${expression} }`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('checks Kotlin suspend expression body result types after inference', () => {
+  const anonymous = `suspend fun f() = object { val x = 1 }
+suspend fun main() { println(f().x) }`;
+  for (const visibility of ['', 'internal ']) {
+    expect(executeProgram('kotlin', `${visibility}${anonymous}`)).toMatchObject({ kind: 'compileError' });
+  }
+  expect(executeProgram('kotlin', `private ${anonymous}`)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+  for (const value of ['x', 'listOf(x)']) {
+    const source = `class C<in T>(private val x: T) { suspend fun get() = ${value} }
+suspend fun main() { println(C("ok").get()) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('requires else when a Kotlin suspend if must supply a value', () => {
+  const header = 'suspend fun ready() = true\n';
+  for (const source of [
+    'suspend fun main() { val value = if (ready()) 1; println(value) }',
+    'suspend fun value(): Unit = if (ready()) println("called")\nsuspend fun main() { value() }',
+    'suspend fun main() { (if (ready()) println("called")); println("after") }',
+    'suspend fun main() { val body: suspend () -> Unit = { (if (ready()) println("called")) }; body() }',
+    'suspend fun main() { val value = run { (if (ready()) println("called")) }; println(value) }',
+  ]) {
+    expect(executeProgram('kotlin', header + source)).toMatchObject({ kind: 'compileError' });
+  }
+  const allowed = `${header}suspend fun main() {
+    if (ready()) println("statement")
+    val typed: suspend () -> Unit = { if (ready()) println("typed") }
+    typed()
+    val inferred = run { if (ready()) println("inferred") }
+    println(inferred == Unit)
+    println(if (ready()) 1 else 2)
+}`;
+  expect(executeProgram('kotlin', allowed)).toMatchObject({
+    kind: 'executed',
+    stdout: 'statement\ntyped\ninferred\ntrue\n1\n',
+  });
+});
+
+test('requires a declared result type for direct Kotlin suspend expression-body returns', () => {
+  const source = `suspend fun value() = 3
+suspend fun result() = if (true) return value() else 2
+suspend fun main() { println(result()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('return value()', 'return 3'))).toMatchObject({
+    kind: 'compileError',
+  });
+  const declared = source.replace('result() =', 'result(): Int =');
+  expect(executeProgram('kotlin', declared.replace('return value()', 'return@result value()'))).toMatchObject({
+    kind: 'executed',
+    stdout: '3\n',
+  });
+  expect(executeProgram('kotlin', declared.replace('value() = 3', 'value() = "wrong"'))).toMatchObject({
+    kind: 'compileError',
+  });
+  const labeled = source.replace('if (true) return value() else 2', 'run { return@run value() }');
+  expect(executeProgram('kotlin', labeled)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test('requires an explicit result type for recursive local Kotlin suspend functions', () => {
+  const source = `suspend fun main() {
+    suspend fun count(n: Int) = if (n == 0) 0 else count(n - 1) + 1
+    println(count(3))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('n: Int) =', 'n: Int): Int ='))).toMatchObject({
+    kind: 'executed',
+    stdout: '3\n',
+  });
+});
+
+test('uses a Kotlin lambda result type inside labeled returns that suspend', () => {
+  const source = `suspend fun ready() = true
+suspend fun first(): Byte = run { return@run if (ready()) 1 else 2 }
+suspend fun second(): Byte = run<Byte> { return@run run { ready(); 3 } }
+suspend fun main() { println(first()); println(second()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n3\n' });
+  expect(executeProgram('kotlin', source.replace('ready(); 3', 'ready(); 128'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('executes inferred Kotlin suspend properties in calls and earlier initializers', () => {
+  const source = `suspend fun step() = 3
+fun make(): suspend () -> Int = { step() }
+fun deferred(block: suspend () -> Int) = block
+val first = deferred { H().f() }
+class H { val f = make() }
+object O { val f = make() }
+val f = make()
+suspend fun main() {
+    println(first())
+    println(H().f())
+    println(O.f())
+    println(f())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n3\n3\n3\n' });
+});
+
+test('compiles bare local and non-local returns after a suspend call in a Kotlin inline block', () => {
+  const source = `suspend fun tick() { println("tick") }
+suspend fun main() {
+    run { tick(); return }
+    println("after")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'tick\n' });
+  expect(executeProgram('kotlin', source.replace('return }', 'return@run }'))).toMatchObject({
+    kind: 'executed',
+    stdout: 'tick\nafter\n',
+  });
+});
+
+test('runs Kotlin suspend callbacks reached through generic bounds before consuming their values', () => {
+  const source = `open class Callback {
+    open suspend operator fun invoke(): Int { print("called "); return 3 }
+}
+suspend fun <T : Callback> invokeClass(action: T) = action() + 1
+suspend fun <F : suspend () -> Int> invokeFunction(action: F) = action.invoke() + 1
+suspend fun main() {
+    val callback: suspend () -> Int = { invokeClass(Callback()) }
+    println(invokeFunction(callback))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'called 5\n' });
+});
+
+test('supports non-local returns through inline Kotlin suspend parameters', () => {
+  const source = `suspend inline fun <T> evaluate(block: suspend () -> T): T = block()
+suspend fun tick() { println("tick") }
+suspend fun compute(): Int {
+    evaluate { tick(); return 7 }
+    return 3
+}
+suspend fun main() { println(compute()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'tick\n7\n' });
+  for (const modifier of ['crossinline', 'noinline']) {
+    expect(executeProgram('kotlin', source.replace('(block:', `(${modifier} block:`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('return') })],
+    });
+  }
+});
+
+test('uses nullability for Kotlin Elvis conditions with a suspending fallback', () => {
+  const source = `suspend fun fallback(): Boolean { println("fallback"); return true }
+suspend fun main() {
+    var flag: Boolean? = null
+    if (flag ?: fallback()) println("if")
+    while (flag ?: fallback()) {
+        println("while")
+        flag = false
+    }
+    do { println("do") } while (flag ?: fallback())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'fallback\nif\nfallback\nwhile\ndo\n',
+  });
+});
+
+test('requires returns after Kotlin loops whose full conditions can suspend', () => {
+  const source = `suspend fun SequenceScope<Int>.step(): Boolean { yield(3); return false }
+suspend fun SequenceScope<Int>.pump(): Int { while (true) { yield(2) } }
+fun main() { println(sequence<Int> { yield(pump()) }.take(3).toList()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[2, 2, 2]\n' });
+  for (const loop of [
+    'while (true || step()) { yield(2) }',
+    'while (step() || true) { yield(2) }',
+    'while (!(false && step())) { yield(2) }',
+    'do { yield(2) } while (true || step())',
+  ]) {
+    expect(executeProgram('kotlin', source.replace('while (true) { yield(2) }', loop))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('return') })],
+    });
+  }
+});
+
+test('compares Kotlin generic overload signatures independently of type parameter names', () => {
+  const source = `fun main() {
+    fun <T : Number> choose(value: T) = "number"
+    fun <S : CharSequence> choose(value: S) = "text"
+    println(choose(4))
+    println(choose("x"))
+}`;
+  const result = executeProgram('kotlin', source);
+  expect(result, JSON.stringify(result)).toMatchObject({ kind: 'executed', stdout: 'number\ntext\n' });
+  for (const declarations of [
+    'fun <T> choose(value: T) = 1\nfun <R> choose(value: R) = 2',
+    'fun <T> T?.choose() = 1\nfun <R> R?.choose() = 2',
+    'fun <T : Number> choose(value: List<T>) = 1\nfun <R : Number> choose(value: List<R>) = 2',
+  ]) {
+    expect(executeProgram('kotlin', `fun main() {\n${declarations}\n}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: '同じ引数の型の関数 choose が2回宣言されています。' }],
+    });
+  }
+});
+
+test('keeps declared generic bounds when comparing applicable Kotlin overloads', () => {
+  const source = `fun <T : Number> select(x: T) = "number"
+fun select(x: Any?) = "any"
+fun <T : Comparable<T>> describe(x: T) = "comparable"
+fun <T> describe(x: T) = "generic"
+fun main() {
+    val number = 1
+    println(listOf(select(number), select("x"), select(null)))
+    println(listOf(describe(number), describe("x"), describe(Any())))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[number, any, any]\n[comparable, comparable, generic]\n',
+  });
+});
+
+test('rejects cyclic Kotlin type-parameter bounds before compiling calls', () => {
+  const source = `fun <T : Comparable<T>> identity(value: T) = value
+fun main() { println(identity(42)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  for (const bounds of ['T : T', 'T : U, U : T']) {
+    const invalid = source.replace('T : Comparable<T>', bounds).replace('println(identity(42))', '');
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('rejects outer type arguments on static Kotlin nested types', () => {
+  const source = `package sample
+class Outer<T> {
+    class Nested<U>(val value: U)
+    inner class Inner(val value: T)
+}
+fun main() {
+    val nested: Outer.Nested<Int> = Outer.Nested(4)
+    val inner: Outer<String>.Inner = Outer<String>().Inner("x")
+    println(nested.value to inner.value)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '(4, x)\n' });
+  for (const type of ['Outer<String>.Nested<Int>', 'sample.Outer<String>.Nested<Int>']) {
+    expect(executeProgram('kotlin', source.replace('Outer.Nested<Int>', type))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('retains the type arguments of Kotlin inner classes and their outer instances', () => {
+  const source = `package sample
+class Outer<A>(val first: A) {
+    inner class Middle<B>(val second: B) {
+        inner class Inner<C>(val third: C) {
+            fun one(): A = this@Outer.first
+            fun two(): B = this@Middle.second
+        }
+        fun make() = Inner(true)
+    }
+    inner class Copy(val copy: A)
+}
+fun main() {
+    val outer = Outer("word")
+    val inner: sample.Outer<String>.Middle<Int>.Inner<Boolean> = outer.Middle(5).make()
+    println(listOf(inner.one().length, inner.two() + 1, inner.third, outer.Copy("x").copy))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[4, 6, true, x]\n' });
+  expect(executeProgram('kotlin', source.replace('outer.Copy("x")', 'outer.Copy(1)'))).toMatchObject({
+    kind: 'compileError',
+  });
+  expect(executeProgram('kotlin', source.replace('Outer<String>.Middle', 'Outer<Int>.Middle'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('preserves captured Kotlin bounds through generic extension receivers', () => {
+  const source = `typealias WriteOnly = MutableList<in String>
+fun <T> MutableList<T>.firstItem(): T = this[0]
+fun main() {
+    val source = mutableListOf("one")
+    val readable: MutableList<out String> = source
+    val writable: WriteOnly = mutableListOf<Any>()
+    writable.addAll(listOf("two"))
+    println(readable.firstItem().length)
+    val view: MutableList<out Any?> = writable
+    println(view[0])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\ntwo\n' });
+  for (const write of ['readable.addAll(listOf("x"))', 'readable.addAll(arrayOf("x"))', 'readable += "x"']) {
+    expect(executeProgram('kotlin', source.replace('writable.addAll(listOf("two"))', write))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('runs Kotlin sequence predicates and extrema selectors while pulling elements', () => {
+  const source = `fun main() {
+    val source = sequenceOf(1, 2).onEach { print("s$it ") }
+    val key: (Int) -> Int = { print("k$it "); it }
+    println(source.partition { print("p$it "); it % 2 == 0 })
+    println(source.maxBy(key))
+    println(source.minBy(key))
+    println(source.maxByOrNull(key))
+    println(source.minByOrNull(key))
+    println(sequenceOf(3).maxBy(key))
+    println(emptySequence<Int>().minByOrNull(key))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 's1 p1 s2 p2 ([2], [1])\ns1 k1 s2 k2 2\ns1 k1 s2 k2 1\ns1 k1 s2 k2 2\ns1 k1 s2 k2 1\n3\nnull\n',
+  });
+});
+
+test.each(['source', 'source.iterator()'])('checks Kotlin yieldAll(%s) without pulling a child value', (argument) => {
+  const source = `fun main() {
+    val source = sequenceOf(1, 2).onEach { println("read $it") }
+    val outer = sequence { yieldAll(${argument}); yield(3) }.iterator()
+    println(outer.hasNext())
+    println(outer.next())
+    println(outer.next())
+    println(outer.next())
+    println(outer.hasNext())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\nread 1\n1\nread 2\n2\n3\nfalse\n',
+  });
+});
+
+test.each([
+  ['sequence { println(marker.canMoveForward()); yield(1) }.constrainOnce()', 'true\n1\nfalse\ntrue\n'],
+  ['generateSequence<Int> { println(marker.canMoveForward()); null }', 'true\nfalse\ntrue\n'],
+])('releases captures held only by an exhausted one-shot Kotlin sequence from %s', (creation, stdout) => {
+  const source = `fun make(): Sequence<Int> {
+    val marker = Turtle(0, 1)
+    return ${creation}
+}
+fun main() {
+    val sequence = make()
+    val iterator = sequence.iterator()
+    if (iterator.hasNext()) println(iterator.next())
+    println(iterator.hasNext())
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+}`;
+  const result = executeProgram('kotlin', source);
+  expect(result).toMatchObject({ kind: 'executed', stdout });
+  if (result.kind === 'executed') expect(result.finalTurtles).toHaveLength(1);
+});
+
+test('releases turtles captured only by a completed Kotlin sequence builder', () => {
+  const source = `fun make(): Iterator<Int> {
+    val turtle = Turtle(0, 1)
+    return iterator { println(turtle.canMoveForward()); yield(1) }
+}
+fun main() {
+    val held = make()
+    println(held.next())
+    println(held.hasNext())
+    val turtle = Turtle(0, 0)
+    println(turtle.canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n1\nfalse\ntrue\n',
+    finalTurtles: [{ x: 0, y: 0 }],
+  });
+});
+
+test('compares Kotlin sequence extrema before pulling the next element', () => {
+  const source = `class Rank(val n: Int) : Comparable<Rank> {
+    override fun compareTo(other: Rank): Int { println("compare"); return n.compareTo(other.n) }
+}
+fun main() {
+    println(sequenceOf(1, 2, 3).onEach { println(it) }.map { Rank(it) }.max().n)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n2\ncompare\n3\ncompare\n3\n',
+  });
+});
+
+test('checks the inherited type arguments of a Kotlin interface reached through two parents', () => {
+  const program = `interface Shelf<T>
+interface CountShelf : Shelf<Int>
+interface OtherShelf<T> : Shelf<T>
+class Library : CountShelf, OtherShelf<String>
+fun main() { println("ready") }`;
+  expect(executeProgram('kotlin', program)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', program.replace('OtherShelf<String>', 'OtherShelf<Int>'))).toMatchObject({
+    kind: 'executed',
+    stdout: 'ready\n',
+  });
+});
+
+test('uses contextual upper bounds when passing star-projected Kotlin values', () => {
+  const source = `class Box<T : Number>(val n: T)
+class Covariant<out T : Number>(val n: T)
+class Dependent<P, T : P>(val n: T)
+fun read(box: Box<out Number>): Int = box.n.toInt()
+fun read(box: Covariant<Number>): Int = box.n.toInt()
+fun read(box: Dependent<Number, out Number>): Int = box.n.toInt()
+fun main() {
+    val first: Box<*> = Box(40)
+    val second: Covariant<*> = Covariant(41)
+    val third: Dependent<Number, *> = Dependent<Number, Int>(42)
+    println(listOf(read(first), read(second), read(third)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[40, 41, 42]\n' });
+  expect(executeProgram('kotlin', source.replace('Box<out Number>', 'Box<out Int>'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('infers Kotlin covariant star projections with dependent and intersection bounds', () => {
+  const source = `class Box<out A : Number, out B : A>(val n: B)
+fun <T : Number> read(box: Box<Number, T>): Int = box.n.toInt()
+interface Text { fun text(): String }
+interface Count { fun count(): Int }
+class Both : Text, Count { override fun text() = "a"; override fun count() = 42 }
+class Bounded<out T>(val n: T) where T : Text, T : Count
+fun <T> readBoth(box: Bounded<T>): Int where T : Text, T : Count = box.n.count()
+fun main() {
+    val star: Box<*, *> = Box<Int, Int>(42)
+    val bounded: Bounded<*> = Bounded(Both())
+    println(read(star))
+    println(readBoth(bounded))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n42\n' });
+});
+
+test('counts leading zeros in integer batches within the Kotlin execution budget', () => {
+  const source = `fun main() {
+    var intTotal = 0
+    var longTotal = 0
+    for (value in 1..18000) intTotal += value.countLeadingZeroBits()
+    for (value in 1..8000) longTotal += value.toLong().countLeadingZeroBits()
+    println(intTotal)
+    println(longTotal)
+    println(listOf(0.countLeadingZeroBits(), (-1).countLeadingZeroBits(), Int.MIN_VALUE.countLeadingZeroBits()))
+    println(listOf(0L.countLeadingZeroBits(), (-1L).countLeadingZeroBits(), (1L shl 32).countLeadingZeroBits(), 4294967295L.countLeadingZeroBits()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '338752\n416178\n[32, 0, 0]\n[64, 0, 31, 32]\n',
+  });
+});
+
+test.each([
+  ['(-value).countOneBits()', '(-value).countOneBits()', '451360\n575392\n'],
+  ['(value shl 20).countTrailingZeroBits()', '(value shl 52).countTrailingZeroBits()', '377992\n529994\n'],
+])('counts integer bits in Kotlin batches within the operation budget using %s', (intCall, longCall, stdout) => {
+  const source = `fun main() {
+    var ints = 0
+    var longs = 0
+    for (value in 1..18000) ints += ${intCall}
+    for (value in 1L..10000L) longs += ${longCall}
+    println(ints)
+    println(longs)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout });
+});
+
+test('keeps empty slices from consuming their Kotlin sequence source', () => {
+  const source = `fun main() {
+    val source = (1..10).iterator().asSequence().onEach { println(it) }
+    println(source.take(3).drop(3).toList())
+    println(source.take(3).drop(4).toList())
+    println(source.drop(1).take(3).drop(3).toList())
+    println(source.drop(1).take(3).drop(1).take(1).toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[]\n[]\n[]\n1\n2\n3\n[3]\n' });
+});
+
+test('shares the Kotlin empty sequence across factories and known-empty slices', () => {
+  const source = `fun main() {
+    val empty = emptySequence<Int>()
+    val seen = hashSetOf(empty)
+    println(emptySequence<Int>() in seen)
+    println(sequenceOf<Int>() in seen)
+    println(sequenceOf(1).take(0) in seen)
+    println(sequenceOf(1).take(1).drop(1) in seen)
+    println(empty.take(2).drop(1) in seen)
+    println(emptyArray<Int>().asSequence() in seen)
+    println(intArrayOf().asSequence() in seen)
+    println("".asSequence() === emptySequence<Char>())
+    val list = mutableListOf<Int>()
+    val lazy = list.asSequence()
+    list.add(9)
+    println(lazy.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n[9]\n',
+  });
+});
+
+test('uses the searched value as the receiver of Kotlin sequence equality', () => {
+  const source = `class Match {
+    override fun equals(other: Any?) = other == 42
+    override fun hashCode() = 42
+}
+fun main() {
+    val values = sequenceOf<Any>(42)
+    println(values.indexOf(Match()))
+    println(Match() in values)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\ntrue\n' });
+});
+
+test('keeps Kotlin sequence lookahead lazy when no elements are excluded', () => {
+  const source = `fun main() {
+    val source = sequenceOf(1).map { println("map"); it }
+    val empty = source - emptyArray<Int>()
+    println(empty === source)
+    val exclusions = sequence<Int> { println("scan") }
+    val difference = source - exclusions
+    println("planned")
+    for (value in listOf(empty, difference)) {
+        val iterator = value.iterator()
+        println(iterator.hasNext())
+        println("after")
+        println(iterator.next())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\nplanned\ntrue\nafter\nmap\n1\nscan\ntrue\nafter\nmap\n1\n',
+  });
+});
+
+test('allows only next to retry a failed Kotlin distinct iterator', () => {
+  const source = `fun inspect(rows: Iterator<Int>) {
+    repeat(2) {
+        try { println(rows.hasNext()) }
+        catch (failure: Exception) { println(failure::class.simpleName + ": " + failure.message) }
+    }
+    println(rows.next())
+    println(rows.hasNext())
+}
+fun main() {
+    val rows = sequenceOf("oops", "7", "7")
+    inspect(rows.distinctBy { it.toInt() }.map { it.toInt() }.iterator())
+    inspect(rows.map { it.toInt() }.distinct().iterator())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: (
+      'NumberFormatException: For input string: "oops"\n' +
+      'IllegalArgumentException: hasNext called when the iterator is in the FAILED state.\n7\nfalse\n'
+    ).repeat(2),
+  });
+});
+
+test('wraps Kotlin primitive arrays as lazy sequences through the collections import', () => {
+  const source = `import kotlin.collections.asSequence
+fun main() {
+    val array = longArrayOf(2L, 5L)
+    val sequence = array.asSequence().filter { it > 2 }
+    array[1] = 7L
+    println(sequence.sum())
+    println(charArrayOf('a').asSequence().toList())
+    println(longArrayOf().asSequence() === emptySequence<Long>())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n[a]\ntrue\n' });
+});
+
+test('flattens Kotlin sequences of iterables only as their elements are requested', () => {
+  const source = `fun main() {
+    println(sequenceOf(listOf(1, 2), listOf(3)).flatten().toList())
+    val parts = sequence {
+        println("start")
+        yield(emptySet<Int>())
+        yield(setOf(7))
+        println("later")
+        yield(setOf(8))
+    }
+    println(parts.flatten().first())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2, 3]\nstart\n7\n',
+  });
+});
+
+test('reduces a Kotlin sequence with a nullable result without consuming its elements twice', () => {
+  const source = `fun main() {
+    println(listOf(1, 2, 3).iterator().asSequence().reduceOrNull { a, b -> a + b })
+    println(emptySequence<Int>().reduceOrNull { a, b -> a + b })
+    println(sequenceOf<String?>(null, "a", "b").reduceOrNull { a, b -> (a ?: "_") + (b ?: "_") })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\nnull\n_ab\n' });
+});
+
+test('maps Kotlin sequence indices before discarding null results', () => {
+  const source = `fun main() {
+    val values = sequenceOf("a", "b", "c").mapIndexedNotNull { index, value ->
+        println("map " + index)
+        (value + index).takeIf { index != 0 }
+    }
+    println(values.first())
+    println(values.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'map 0\nmap 1\nb1\nmap 0\nmap 1\nmap 2\n[b1, c2]\n',
+  });
+});
+
+test('stops Kotlin nullable sequence queries at a second element or match', () => {
+  const source = `fun main() {
+    val lines = "user=1\\nuser=2\\nadmin=7".lineSequence()
+    println(lines.filter { it.startsWith("admin=") }.singleOrNull())
+    println(lines.singleOrNull { it.startsWith("user=") })
+    val multiple = sequence { yield(1); yield(2); error("past second") }
+    println(multiple.singleOrNull())
+    println(multiple.singleOrNull { it > 0 })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'admin=7\nnull\nnull\nnull\n',
+  });
+});
+
+test('selects Kotlin sequence extrema with the matching floating-point overload', () => {
+  const source = `fun main() {
+    println(sequenceOf("a", "kotlin").maxOf { it.length })
+    println(emptySequence<Int>().minOfOrNull { it.toDouble() })
+    println(sequenceOf(1f, Float.NaN, 2f).minOf { it })
+    println(sequenceOf(0.0, -0.0).minOfOrNull { it })
+    println(sequenceOf("b", "a").maxOfOrNull { it })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '6\nnull\nNaN\n-0.0\nb\n',
+  });
+});
+
+test('finds Kotlin sequence indices by predicate with early exit for the first match', () => {
+  const source = `fun main() {
+    val values = sequenceOf(5, 8, 11)
+    println(values.indexOfFirst { if (it == 11) error("past match") else it > 6 })
+    println(values.indexOfLast { it > 6 })
+    println(values.indexOfLast { it < 0 })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n-1\n' });
+});
+
+test('imports Kotlin sequence producers from their standard library packages', () => {
+  const source = `import kotlin.collections.asSequence as entries
+import kotlin.text.asSequence as characters
+import kotlin.text.lineSequence as lines
+import kotlin.text.splitToSequence as tokens
+fun main() {
+    println(listOf(1, 2).entries().toList())
+    println(mapOf("a" to 3).entries().map { it.value }.toList())
+    println("hi".characters().toList())
+    println("a\\nb".lines().toList())
+    println("a,b".tokens(',').toList())
+    println("a::b".tokens("::").toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2]\n[3]\n[h, i]\n[a, b]\n[a, b]\n[a, b]\n',
+  });
+});
+
+test('keeps Kotlin sequence searches and running reductions lazy', () => {
+  const source = `fun main() {
+    val values = sequence { yield("bad"); yield("42"); error("past match") }
+    println(values.firstNotNullOfOrNull { it.toIntOrNull() })
+    try { println(sequenceOf("bad").firstNotNullOf { it.toIntOrNull() }) }
+    catch (e: NoSuchElementException) { println(e.message) }
+    val totals = sequenceOf(1, 2, 3).runningReduce { a, b -> println("add"); a + b }
+    println(totals.first())
+    println(totals.toList())
+    println(sequenceOf(1, 2, 3).findLast { it % 2 == 1 })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '42\nNo element of the sequence was transformed to a non-null value.\n1\nadd\nadd\n[1, 3, 6]\n3\n',
+  });
+});
+
+test('advances Kotlin sequence indices before an upstream read can fail', () => {
+  const source = `fun readings() = sequenceOf("bad", "10", "20").map { it.toInt() }
+fun recover(rows: Iterator<*>) {
+    try { rows.next() } catch (e: NumberFormatException) { println("bad") }
+    println(rows.next())
+}
+fun main() {
+    recover(readings().mapIndexed { index, value -> index.toString() + ":" + value }.iterator())
+    recover(readings().withIndex().map { it.index }.iterator())
+    recover(readings().mapIndexedNotNull { index, value -> value.takeIf { index == 1 } }.iterator())
+    val filtered = readings().filterIndexed { index, _ -> index == 1 }.iterator()
+    try { filtered.hasNext() } catch (e: NumberFormatException) { println("bad") }
+    println(filtered.hasNext())
+    println(filtered.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'bad\n1:10\nbad\n1\nbad\n10\nbad\ntrue\n10\n',
+  });
+});
+
+test('releases discarded components of consumed Kotlin sequence windows', () => {
+  const source = `fun main() {
+    val windows = sequence { yield(Turtle(0, 1)); yield(Turtle(2, 0)); yield(Turtle(3, 0)) }.OPERATION.iterator()
+    println(windows.hasNext())
+    println(windows.next())
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(windows.next())
+}`;
+  for (const operation of ['windowed(2).map', 'windowed(2)']) {
+    const counted = source.replace('OPERATION', `${operation} { print("count "); it.size }`);
+    expect(executeProgram('kotlin', counted)).toMatchObject({
+      kind: 'executed',
+      stdout: 'true\ncount 2\ntrue\ncount 2\n',
+    });
+  }
+  const overlapping = source
+    .replace('OPERATION', 'windowed(2) { it.size }')
+    .replace('yield(Turtle(0, 1)); yield(Turtle(2, 0))', 'yield(Turtle(2, 0)); yield(Turtle(0, 1))');
+  expect(executeProgram('kotlin', overlapping)).toMatchObject({ kind: 'executed', stdout: 'true\n2\nfalse\n2\n' });
+});
+
+test.each([
+  ['3', 2, '2, 3, 4'],
+  ['3, 2, true', 3, '3, 4'],
+])('looks ahead from a Kotlin sequence window transform with arguments %s', (args, last, nextView) => {
+  const source = `fun main() {
+    lateinit var windows: Iterator<Int>
+    windows = (1..4).asSequence().windowed(${args}) {
+        val first = it.first()
+        println(windows.hasNext())
+        println(it.joinToString())
+        first
+    }.iterator()
+    repeat(2) { println(windows.next()) }
+    println(windows.hasNext())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: `true\n${nextView}\n1\nfalse\n3, 4\n${last}\nfalse\n`,
+  });
+});
+
+test('keeps a Kotlin sequence window readable after a nested transform consumes the last window', () => {
+  const source = `fun main() {
+    lateinit var windows: Iterator<Int>
+    var outer = true
+    windows = (1..5).asSequence().windowed(3, 2, true) { window ->
+        val first = window.first()
+        if (outer) {
+            outer = false
+            repeat(2) { println(windows.next()) }
+            println(windows.hasNext())
+            println(window.joinToString())
+        }
+        first
+    }.iterator()
+    println(windows.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n5\nfalse\n5\n1\n' });
+});
+
+test('releases a Kotlin sequence window when its upstream iterator throws during lookahead', () => {
+  const source = `fun main() {
+    lateinit var windows: Iterator<Int>
+    val source = Sequence {
+        object : Iterator<Turtle> {
+            var count = 0
+            override fun hasNext() = true
+            override fun next(): Turtle = when (count++) {
+                0 -> Turtle(2, 1)
+                1 -> Turtle(0, 1)
+                else -> error("upstream")
+            }
+        }
+    }
+    windows = source.windowed(2) { window ->
+        println(windows.hasNext())
+        window.size
+    }.iterator()
+    try { windows.next() } catch (e: IllegalStateException) { println(e.message) }
+    try { windows.hasNext() } catch (e: IllegalStateException) { println(e.message) }
+    println(Turtle(0, 0).canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'upstream\nIterator has failed.\ntrue\n',
+  });
+});
+
+test('releases the abandoned lookahead buffer while a Kotlin chunk transform reads its snapshot', () => {
+  const source = `fun main() {
+    lateinit var chunks: Iterator<Int>
+    val source = Sequence {
+        object : Iterator<Turtle> {
+            var count = 0
+            override fun hasNext() = true
+            override fun next(): Turtle = when (count++) {
+                0 -> Turtle(2, 1)
+                1 -> Turtle(3, 1)
+                2 -> Turtle(0, 1)
+                else -> error("upstream")
+            }
+        }
+    }
+    chunks = source.chunked(2) { snapshot ->
+        try { chunks.hasNext() } catch (e: IllegalStateException) { println(e.message) }
+        println(Turtle(0, 0).canMoveForward())
+        snapshot.size
+    }.iterator()
+    println(chunks.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'upstream\ntrue\n2\n' });
+});
+
+test.each(['List', 'Set'])('constructs short read-only Kotlin sequence %ss and keeps mutable conversion', (kind) => {
+  const source = `fun main() {
+    for (count in 0..2) {
+        val sequence = (1..count).asSequence()
+        val result = sequence.to${kind}()
+        try { (result as Mutable${kind}<Int>).add(3); println(result) }
+        catch (e: Exception) { println(e::class.simpleName) }
+        val mutable = sequence.toMutable${kind}()
+        mutable.add(3)
+        println(mutable)
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'ClassCastException\n[3]\nUnsupportedOperationException\n[1, 3]\n[1, 2, 3]\n[1, 2, 3]\n',
+  });
+});
+
+test.each(['List', 'Set'])('checks iterator availability before collecting a Kotlin sequence into a %s', (kind) => {
+  const source = `fun main() {
+    val source = Sequence { object : Iterator<Int> {
+        var n = 0
+        override fun hasNext(): Boolean { print("h$n "); return n < 2 }
+        override fun next(): Int { print("n$n "); return n++ }
+    } }
+    println(source.to${kind}())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'h0 n0 h1 h1 n1 h2 [0, 1]\n' });
+});
+
+test('keeps a linked set when a Kotlin sequence has duplicate elements', () => {
+  const source = `fun main() {
+    val result = listOf(1, 1).iterator().asSequence().toSet()
+    println(result is LinkedHashSet<Int>)
+    (result as MutableSet<Int>).add(2)
+    println(result)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n[1, 2]\n' });
+});
+
+test('probes filtered Kotlin windows and chunks when opening their iterators', () => {
+  const source = `fun main() {
+    for (chunked in listOf(false, true)) {
+        val source = sequenceOf(1, 2, 3).filter { println("checked $it"); true }
+        val batches = if (chunked) source.chunked(2) else source.windowed(2)
+        val iterator = batches.iterator()
+        println("opened")
+        println(iterator.next())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'checked 1\nopened\nchecked 2\n[1, 2]\n'.repeat(2),
+  });
+});
+
+test('keeps failed Kotlin sequence folds and adjacent-pair transforms terminal', () => {
+  const source = `fun main() {
+    val adjacent = sequenceOf(1, 2, 3).zipWithNext { a, b ->
+        require(b != 2) { "invalid pair" }
+        a + b
+    }.iterator()
+    val folded = sequenceOf(1, 2).runningFold(0) { acc, value ->
+        require(value != 1) { "invalid value" }
+        acc + value
+    }.iterator()
+    println(folded.next())
+    for (iterator in listOf(adjacent, folded)) {
+        try { println(iterator.hasNext()) } catch (e: Exception) { println(e.message) }
+        try { println(iterator.next()) } catch (e: Exception) { println(e.message) }
+    }
+    val filtered = sequenceOf(1, 2).filter { require(it != 1); true }.iterator()
+    try { filtered.hasNext() } catch (e: IllegalArgumentException) { println(filtered.next()) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '0\ninvalid pair\nIterator has failed.\ninvalid value\nIterator has failed.\n2\n',
+  });
+});
+
+test('joins Kotlin collections, sequences, and arrays into standard streams and a buffered file', () => {
+  const source = `import java.io.File
+fun main() {
+    val output = listOf(1, 2).joinTo(System.out)
+    println()
+    println(output === System.out)
+    intArrayOf(5, 6).joinTo(System.out, separator = "-")
+    println()
+    sequenceOf(3, 4).joinTo(System.err, separator = "/")
+    val file = File("output.txt")
+    file.bufferedWriter().use { arrayOf("a", "b").joinTo(it, separator = "|") }
+    println(file.readText())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '1, 2\ntrue\n5-6\na|b\n',
+    stderr: '3/4',
+  });
+});
+
+test('passes null values through Kotlin joinTo to a custom Appendable', () => {
+  const source = `class Sink : Appendable {
+    override fun append(value: CharSequence?): Appendable {
+        print(if (value == null) "NULL;" else "TEXT($value);")
+        return this
+    }
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): Appendable =
+        append(value?.subSequence(startIndex, endIndex))
+    override fun append(value: Char): Appendable = append(value.toString())
+}
+fun main() {
+    listOf(null).joinTo(Sink(), prefix = "[", postfix = "]")
+    println()
+    sequenceOf(null).joinTo(Sink(), prefix = "(", postfix = ")")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'TEXT([);NULL;TEXT(]);\nTEXT(();NULL;TEXT());',
+  });
+});
+
+test('decodes Kotlin PrintStream bytes across writes and keeps text in byte order', () => {
+  const source = `fun main() {
+    System.out.write(0xC3)
+    System.out.write(0xA9)
+    println()
+    System.err.write(0xE3)
+    System.err.write(0x81)
+    System.err.write(0x82)
+    System.err.write(0xC3)
+    System.err.print("!")
+    System.err.write(0xA9)
+    System.out.write(0xE3)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'é\n�',
+    stderr: 'あ�!�',
+  });
+});
+
+test('opens a Kotlin zipWithNext source on the first request for a pair', () => {
+  const source = `fun main() {
+    val once = listOf(1, 2, 3).iterator().asSequence()
+    once.zipWithNext().iterator()
+    println(once.first())
+    val traced = Sequence {
+        println("opened")
+        listOf(2, 3, 4).iterator()
+    }
+    val pairs = traced.zipWithNext { a, b -> a + b }.iterator()
+    println("ready")
+    println(pairs.hasNext())
+    println(pairs.next())
+    println(pairs.next())
+    println(pairs.hasNext())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '1\nready\nopened\ntrue\n5\n7\nfalse\n',
+  });
+});
+
+test('uses Kotlin numeric sequence aggregation overloads and floating-point extrema', () => {
+  const source = `fun main() {
+    val shorts: Int = sequenceOf(1.toShort(), 2.toShort()).sum()
+    val bytes: Int = sequenceOf(1.toByte(), 2.toByte()).sum()
+    println(sequenceOf(1L, 2L).average())
+    println(sequenceOf(1f, 2f).average())
+    println(sequenceOf(1f, 2f).sum())
+    println(shorts + bytes)
+    println(sequenceOf(1.0, Double.NaN, 0.0).min())
+    println(sequenceOf(1f, Float.NaN, 0f).minOrNull())
+    println(1.0 / sequenceOf(0.0, -0.0).min())
+    println(emptySequence<Double>().maxOrNull())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '1.5\n1.5\n3.0\n6\nNaN\nNaN\n-Infinity\nnull\n',
+  });
+});
+
+test('keeps Kotlin sequence availability checks from pulling retained elements', () => {
+  const source = `fun main() {
+    val base = sequenceOf(1, 2, 3).onEach { print("read $it ") }
+    val dropped = base.drop(1).iterator()
+    println(dropped.hasNext())
+    println(dropped.next())
+    val conditional = base.dropWhile { it < 2 }.iterator()
+    println(conditional.hasNext())
+    println(conditional.next())
+    println(conditional.hasNext())
+    println(conditional.next())
+    val joined = sequenceOf(base).flatten().iterator()
+    println(joined.hasNext())
+    println(joined.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'read 1 true\nread 2 2\nread 1 read 2 true\n2\ntrue\nread 3 3\ntrue\nread 1 1\n',
+  });
+});
+
+test('defers both Kotlin sequence zip overloads until next', () => {
+  const source = `fun main() {
+    val first = sequenceOf(1).onEach { print("a$it ") }
+    val second = sequenceOf(2).onEach { print("b$it ") }
+    val combined = first.zip(second) { a, b -> print("transform "); a + b }.iterator()
+    println(combined.hasNext())
+    println(combined.next())
+    println(combined.hasNext())
+    val pairs = first.zip(second).iterator()
+    println(pairs.hasNext())
+    println(pairs.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\na1 b2 transform 3\nfalse\ntrue\na1 b2 (1, 2)\n',
+  });
+});
+
+test('keeps a filtered sequence turtle until the iterator hands it out', () => {
+  const source = `fun main() {
+    val it = sequence { yield(Turtle(0, 1)) }.filter { true }.iterator()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(it.hasNext())
+    println(probe.canMoveForward())
+    it.next()
+    println(probe.canMoveForward())
+    println(it.hasNext())
+    println(probe.canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\nfalse\ntrue\nfalse\ntrue\n',
+    finalTurtles: [{ x: 0, y: 0 }],
+  });
+});
+
+test('keeps an inline Kotlin lambda synchronous when its resolved invoke is ordinary', () => {
+  const source = `suspend fun main() {
+    run {
+        val callback = { println("called") }
+        callback.invoke()
+        return
+    }
+    println("unreachable")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'called\n' });
+});
+
+test('resolves a suspend invoke declared inside an inline Kotlin lambda', () => {
+  const source = `suspend fun main() {
+    val result = run {
+        val callback: suspend () -> Int = { println("called"); 4 }
+        callback.invoke()
+    }
+    println(result)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'called\n4\n' });
+});
+
+test.each([
+  'if (true) { tick(); return 1 }',
+  'if (!false) { tick(); return 1 }',
+  'when { true -> { tick(); return 1 } }',
+])('requires an explicit return after a Kotlin suspend branch in %s', (branch) => {
+  const source = `suspend fun tick() {}\nsuspend fun value(): Int { ${branch} }\nfun main() {}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('preserves constructor spreads in Kotlin enum entries and superclass calls', () => {
+  const source = `enum class Entry {
+    SUM(*intArrayOf(1, 2));
+    val sum: Int
+    constructor(vararg values: Int) { sum = values.sum() }
+}
+open class Base(vararg values: Int) { val sum = values.sum() }
+class Child : Base(*intArrayOf(3, 4))
+class Generic<T>(val value: T?) { constructor() : this(null) }
+fun main() { println(listOf(Entry.SUM.sum, Child().sum, Generic<String>().value)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[3, 7, null]\n' });
+});
+
+test('uses the delegate returned by provideDelegate for Kotlin property reads and writes', () => {
+  const source = `import kotlin.reflect.KProperty
+class Provider(val initial: Int) {
+    operator fun provideDelegate(thisRef: Host?, property: KProperty<*>): Delegate {
+        println("provide $initial for \${thisRef?.base ?: -1}")
+        return Delegate(initial)
+    }
+}
+class Delegate(var stored: Int) {
+    operator fun getValue(thisRef: Host?, property: KProperty<*>): Int = stored + (thisRef?.base ?: 0)
+    operator fun setValue(thisRef: Host?, property: KProperty<*>, next: Int) {
+        stored = next - (thisRef?.base ?: 0)
+    }
+}
+class Host(val base: Int) { var member by Provider(3) }
+val top by Provider(1)
+val Host.extra by Provider(2)
+fun main() {
+    val host = Host(10)
+    var local by Provider(4)
+    println(listOf(top, host.extra, host.member, local))
+    host.member = 5
+    local = 6
+    println(listOf(host.member, local))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'provide 1 for -1\nprovide 2 for -1\nprovide 3 for 10\nprovide 4 for -1\n[1, 12, 13, 4]\n[5, 6]\n',
+  });
+});
+
+test('uses an ordinary Kotlin delegate when its provider does not apply', () => {
+  const source = `import kotlin.reflect.KProperty
+class Delegate {
+    operator fun provideDelegate(thisRef: String, property: KProperty<*>): Delegate = error("wrong provider")
+    operator fun getValue(thisRef: Any?, property: KProperty<*>) = 5
+}
+fun main() { val local by Delegate(); println(local) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '5\n' });
+});
+
+test('checks erased Kotlin delegate results when they become concrete values', () => {
+  const source = `val size: Int by mapOf<String, Any>("size" to 3L)
+class Profile(entries: Map<String, Any>) { val name: String by entries }
+fun main() {
+    println(size + 1)
+    val age: Int by mapOf<String, Any>("age" to "text")
+    try { println(age + 1) } catch (error: ClassCastException) { println("local cast") }
+    try { println(Profile(mapOf("name" to 1)).name.length) }
+    catch (error: ClassCastException) { println("member cast") }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\nlocal cast\nmember cast\n' });
+});
+
+test('rejects Kotlin properties incompatible with the delegated map value type', () => {
+  const source = `fun main() { val data = mapOf("age" to "twenty"); val age: Int by data; println(age) }`;
+  expect(executeProgram('kotlin', source).kind).toBe('compileError');
+});
+
+test('checks an erased Kotlin function result stored as a concrete type', () => {
+  const source = `fun <T> unchecked(value: Any): T = value as T
+fun main() {
+    val text: String = unchecked(1)
+    println(text.length)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('java.lang.ClassCastException'),
+  });
+});
+
+test('casts Kotlin objects implementing a function type by their arity', () => {
+  const source = `class Twice : (Int) -> Int { override fun invoke(value: Int) = value * 2 }
+fun main() {
+    val value: Any = Twice()
+    val callable = value as (Int) -> Int
+    println(callable(3))
+    println(value is Function<*>)
+    println(value as? () -> Int)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\ntrue\nnull\n' });
+});
+
+test('retains Kotlin smart casts through short-circuit conditions that suspend', () => {
+  const source = `suspend fun SequenceScope<Int>.tick(n: Int): Boolean {
+    yield(n)
+    return true
+}
+
+fun main() {
+    val s: String? = "word"
+    val missing: String? = null
+    println(sequence<Int> {
+        if (s != null && tick(1)) yield(s.length)
+        if (!(s == null || !tick(2))) yield(s.length)
+        var once = true
+        while (once && s != null && tick(3)) { yield(s.length); once = false }
+        when {
+            missing != null && tick(100) -> yield(missing.length)
+            s != null && tick(4) -> yield(s.length)
+        }
+    }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 4, 2, 4, 3, 4, 4, 4]\n' });
+});
+
+test.each([
+  'fun builder(flag: Boolean) = sequence<Int> { when (flag) { true -> yield(1) } }',
+  `sealed interface Flag
+object Yes : Flag
+object No : Flag
+fun builder(flag: Flag) = sequence<Int> { when (flag) { Yes -> yield(1) } }`,
+])('checks exhaustiveness of a Kotlin when statement with a suspending branch in %s', (builder) => {
+  expect(executeProgram('kotlin', `${builder}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
+test('settles explicit suspend invocations and safe primitive calls in Kotlin', () => {
+  const source = `val callback: suspend () -> Int get() = { println("callback"); 42 }
+val nullable: (suspend () -> Int)? = callback
+class Receiver {
+    val callback: suspend () -> Int = { 1 }
+    suspend fun count(): Int { println("member"); return 2 }
+    suspend fun use() = callback.invoke()
+}
+suspend fun main() {
+    val receiver: Receiver? = Receiver()
+    val missing: Receiver? = null
+    println(callback.invoke())
+    println((callback).invoke())
+    println(nullable?.invoke())
+    println(receiver?.count())
+    println(receiver?.use())
+    println(missing?.count())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'callback\n42\ncallback\n42\ncallback\n42\nmember\n2\n1\nnull\n',
+  });
+});
+
+test('reads a Kotlin callback before evaluating arguments that suspend', () => {
+  const source = `var global: (Int) -> Int = { it + 1 }
+class Holder {
+    val callback: suspend (Int) -> Int
+        get() { println("getter"); return { it } }
+}
+suspend fun arg(): Int { global = { it + 10 }; println("arg"); return 7 }
+suspend fun main() {
+    println(Holder().callback(arg()))
+    global = { it + 1 }
+    println(global(arg()))
+    var local: (Int) -> Int = { it * 2 }
+    suspend fun change(): Int { local = { it * 3 }; return 7 }
+    println(local(change()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'getter\narg\n7\narg\n8\n14\n' });
+});
+
+test('checks Kotlin class deprecation after resolving a factory or a constructor', () => {
+  const source = `@Deprecated("old", level = DeprecationLevel.ERROR) class Old
+fun Old(n: Int) = n * 2
+
+@Deprecated("old", level = DeprecationLevel.ERROR) class WithFactory {
+    companion object { operator fun invoke(n: Int) = n * 3 }
+}
+
+@Deprecated("old", level = DeprecationLevel.ERROR) fun interface Action { fun run(): Int }
+
+fun main() {
+    println(Old(5))
+    println(WithFactory(2))
+    println(Action { 3 }.run())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '10\n6\n3\n' });
+  expect(executeProgram('kotlin', source.replace('println(Old(5))', 'Old()'))).toMatchObject({ kind: 'compileError' });
+});
+
+test.each(['out CharSequence', 'in String', '*'])(
+  'reports an explicit projection %s supplied to a Kotlin type alias as unavailable',
+  (projection) => {
+    const source = `typealias Items<T> = MutableList<T>
+fun main() { val items: Items<${projection}> = mutableListOf("one") }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません。') })],
+    });
+  }
+);
+
+test('infers a Kotlin comparator input from mixed types, a single candidate and spread arguments', () => {
+  const source = `open class Animal(val name: String)
+class Dog(n: String) : Animal(n)
+fun <T> pick(c: Comparator<T>, a: T, b: T): T = if (c.compare(a, b) >= 0) a else b
+fun <T> choose(c: Comparator<in T>, vararg xs: T): T = xs[0]
+
+fun main() {
+    println(sortedSetOf(compareBy { it.name }, Dog("d"), Animal("c")).map { it.name })
+    val maybe: String? = "aa"
+    println(sortedSetOf(compareBy { it?.length ?: 0 }, "b", maybe, null))
+    println(pick(compareBy { it.length }, "aa", "b"))
+    println(choose(compareBy { it.length }, "aa"))
+    val words = arrayOf("aa", "b", "ccc")
+    println(sortedSetOf(compareBy { it.length }, *words))
+    println(sortedSetOf(compareBy { it % 3 }, 1, 2, 3))
+    println(sortedSetOf(compareBy { it.toDouble() }, 1, 2.5))
+    println(sortedSetOf(compareBy { val n: Long = it; n }, 1, 2L))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[c, d]\n[null, b, aa]\naa\naa\n[b, aa, ccc]\n[3, 1, 2]\n[1, 2.5]\n[1, 2]\n',
+  });
+});
+
+test('keeps expression-local Kotlin opt-ins around hoisted suspend calls', () => {
+  const source = `@RequiresOptIn annotation class Experimental
+@Experimental fun greet() = "hi"
+@Experimental suspend fun later() = "bye"
+fun show(value: String, n: Int) { println(value + n) }
+suspend fun count() = 1
+suspend fun main() {
+    show(@OptIn(Experimental::class) (later() + greet()), count())
+    println(@OptIn(Experimental::class) (later() + greet()) + count())
+    println("value=\${@OptIn(Experimental::class) (later() + greet())}")
+    println((@OptIn(Experimental::class) (later() + greet())) as CharSequence)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'byehi1\nbyehi1\nvalue=byehi\nbyehi\n',
+  });
+});
+
+test('validates Kotlin annotations on trailing lambda expressions', () => {
+  const source = `@Target(AnnotationTarget.CLASS) annotation class OnlyClass
+fun main() { run @Missing { println("ran") } }`;
+  for (const annotation of ['Missing', 'OnlyClass']) {
+    expect(executeProgram('kotlin', source.replace('@Missing', '@' + annotation))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('resolves Kotlin expression and lambda annotations in the enclosing class', () => {
+  const source = `@Target(AnnotationTarget.CLASS) annotation class Mark
+class Owner {
+    @Target(AnnotationTarget.EXPRESSION)
+    @Retention(AnnotationRetention.SOURCE)
+    annotation class Mark(val n: Int)
+    @RequiresOptIn annotation class Experimental
+    @Experimental suspend fun later() = "bye"
+
+    fun plain() = @Mark(2) "ok"
+    fun trailing() = run @Mark(1) { "hi" }
+    suspend fun optedIn() = run @OptIn(Experimental::class) { later() }
+}
+suspend fun main() { val owner = Owner(); println(owner.plain() + owner.trailing() + owner.optedIn()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'okhibye\n' });
+  expect(executeProgram('kotlin', source.replace('@Mark(1)', '@Mark("wrong")'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('applies Kotlin opt-ins only inside the annotated expression or trailing lambda', () => {
+  const source = `@RequiresOptIn annotation class Experimental
+@Experimental fun greet() = "hi"
+@Experimental suspend fun later() = "bye"
+suspend fun main() {
+    val plain = @OptIn(Experimental::class) greet()
+    val lambda = run @OptIn(Experimental::class) { greet() }
+    val suspended = @OptIn(Experimental::class) later()
+    println(plain + lambda + suspended)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'hihibye\n' });
+  expect(executeProgram('kotlin', source.replace('println(plain', 'greet(); println(plain'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('requires opt-in when Kotlin functions and properties override experimental members', () => {
+  const source = `@RequiresOptIn annotation class Experimental
+interface Library {
+    @Experimental fun process(): Int
+    @Experimental val count: Int
+}
+class Adapter : Library {
+    override fun process() = count
+    override val count = 42
+}
+fun main() { println(Adapter().process()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  const acknowledgedFunction = source.replace('override fun', '@OptIn(Experimental::class) override fun');
+  expect(executeProgram('kotlin', acknowledgedFunction)).toMatchObject({ kind: 'compileError' });
+  const acknowledgedClass = source.replace('class Adapter', '@OptIn(Experimental::class) class Adapter');
+  expect(executeProgram('kotlin', acknowledgedClass)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  const acknowledgedMembers = acknowledgedFunction.replace('override val', '@OptIn(Experimental::class) override val');
+  expect(executeProgram('kotlin', acknowledgedMembers)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  const specialized = acknowledgedMembers
+    .replace('class Adapter', 'open class Adapter')
+    .replace('fun main()', 'class Specialized : Adapter() { override fun process() = 43 }\nfun main()')
+    .replace('println(Adapter()', 'println(Specialized()');
+  expect(executeProgram('kotlin', specialized)).toMatchObject({ kind: 'executed', stdout: '43\n' });
+});
+
+test('honors a warning-level Kotlin opt-in marker through its scoped enum name', () => {
+  const source = `@RequiresOptIn(level = RequiresOptIn.Level.WARNING) annotation class Experimental
+@Experimental fun greeting() = "hi"
+fun main() { println(greeting()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'hi\n' });
+  expect(executeProgram('kotlin', source.replace('Level.WARNING', 'Level.ERROR'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('requires Kotlin opt-in for exposed experimental types and initialization checks', () => {
+  const declarations = `@RequiresOptIn annotation class Experimental
+@Experimental class Model
+@Experimental lateinit var setting: String
+@OptIn(Experimental::class) fun model() = Model()
+@OptIn(Experimental::class) fun models() = listOf(Model())
+@OptIn(Experimental::class) fun internalUse(): Int { Model(); return 7 }`;
+  for (const use of ['model()', 'models()', 'println(::setting.isInitialized)']) {
+    expect(executeProgram('kotlin', `${declarations}\nfun main() { ${use} }`)).toMatchObject({ kind: 'compileError' });
+  }
+  const source = `${declarations}
+fun main() { println(internalUse()); @OptIn(Experimental::class) println(::setting.isInitialized) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\nfalse\n' });
+});
+
+test('applies Kotlin opt-ins in accessor and constructor declarations', () => {
+  const source = `@RequiresOptIn annotation class Experimental
+@Experimental class Model
+@Experimental fun experimental() = 7
+val inferred @OptIn(Experimental::class) get() = experimental()
+var setting: Int
+    @OptIn(Experimental::class) get() { return experimental() }
+    @OptIn(Experimental::class) set(value) { println(experimental() + value) }
+class Primary @OptIn(Experimental::class) constructor(model: Model)
+class Secondary {
+    @OptIn(Experimental::class) constructor(value: Int = experimental()) { println(value + experimental()) }
+    @OptIn(Experimental::class) constructor(model: Model) : this(2)
+}
+fun main() { println(inferred); println(setting); setting = 3; Secondary() }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n7\n10\n14\n' });
+  expect(executeProgram('kotlin', source.replace('@OptIn(Experimental::class) set', 'set'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('keeps property use-site opt-ins in the targeted Kotlin accessor', () => {
+  const source = `@RequiresOptIn annotation class Risk
+@Risk fun risky() = 4
+@get:OptIn(Risk::class) @set:OptIn(Risk::class)
+var answer: Int
+    get() { return risky() }
+    set(value) { println(risky() + value) }
+fun main() { println(answer); answer = 3 }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n7\n' });
+  for (const target of ['get', 'set']) {
+    expect(executeProgram('kotlin', source.replace(`@${target}:OptIn(Risk::class)`, ''))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('requires Kotlin setter opt-in for direct and compound writes', () => {
+  const declarations = `@RequiresOptIn annotation class Risk
+@set:Risk var value = 1`;
+  expect(executeProgram('kotlin', `${declarations}\nfun main() { println(value) }`)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+  });
+  for (const write of ['value = 2', 'value += 1', 'value++']) {
+    expect(executeProgram('kotlin', `${declarations}\nfun main() { ${write} }`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  expect(
+    executeProgram('kotlin', `${declarations}\n@OptIn(Risk::class) fun main() { value += 1; println(value) }`)
+  ).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
+test('keeps Kotlin setter parameter opt-ins out of the property initializer and accessor bodies', () => {
+  const declarations = `@RequiresOptIn annotation class Risk
+@Risk fun risky() = 4`;
+  for (const property of [
+    'var value = risky()',
+    'var value: Int\n    get() { return risky() }\n    set(x) { println(x) }',
+    'var value: Int = 1\n    set(x) { field = risky() + x }',
+  ]) {
+    const source = `${declarations}\n@setparam:OptIn(Risk::class)\n${property}\nfun main() { println(value) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('checks Kotlin annotation defaults and confines collection literals to annotation values', () => {
+  const source = `const val DEFAULT = "load"
+enum class Color { RED }
+annotation class Part(val label: String = DEFAULT)
+annotation class Tag(
+    val nested: Part = Part(),
+    val labels: Array<String> = ["a", "b"],
+    val colors: Array<Color> = arrayOf(Color.RED),
+    val type: kotlin.reflect.KClass<*> = String::class
+)
+fun main() {
+    val tag = Tag()
+    println(tag.nested.label)
+    println(tag.labels.joinToString("-"))
+    println(tag.colors[0])
+    println(tag.type.simpleName)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'load\na-b\nRED\nString\n' });
+  for (const declaration of [
+    'fun load() = "runtime"\nannotation class Tag(val label: String = load())',
+    'annotation class Tag(val first: String, val second: String = first)',
+    'annotation class Tag { companion object { val labels: Array<String> = ["outside"] } }',
+    'annotation class Tag { companion object { fun labels(): Array<String> = ["outside"] } }',
+  ]) {
+    expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('checks that nested Kotlin annotation calls resolve to constructors', () => {
+  const declarations = `annotation class Part(vararg val labels: String)
+fun Part(label: String): Part = Part(*arrayOf(label))`;
+  for (const tag of [
+    'annotation class Tag(val part: Part = Part("runtime"))',
+    'annotation class Tag(val part: Part)\n@Tag(Part("runtime"))',
+  ]) {
+    const source = `${declarations}\n${tag}\nfun main() {}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: 'アノテーションの引数には、定数を書いてください。' }],
+    });
+  }
+  const source = `${declarations}
+annotation class Tag(val part: Part = Part(labels = ["constant"]))
+@Tag(Part(labels = ["annotation"]))
+fun main() { println(Tag().part.labels[0]) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'constant\n' });
+});
+
+test('resolves Kotlin annotation array arguments across constructor and function overloads', () => {
+  const source = `annotation class Part(val labels: Array<String>)
+fun Part(labels: IntArray): Part = Part(arrayOf("runtime"))
+annotation class Tag(val part: Part = Part(["constant"]))
+@Tag(Part(labels = ["annotation"]))
+fun main() { println(Tag().part.labels[0]) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'constant\n' });
+});
+
+test('resolves Kotlin annotation array literals using the entire call', () => {
+  const source = `annotation class Part(val numbers: LongArray, val labels: Array<String>, val title: String)
+fun Part(numbers: IntArray, labels: Array<out String>, title: Boolean): Part = Part(longArrayOf(), arrayOf("wrong"), "wrong")
+fun Part(numbers: IntArray, labels: IntArray, title: String): Part = Part(longArrayOf(), arrayOf("wrong"), "wrong")
+fun Part(numbers: IntArray, labels: Array<String>, title: String): Part = Part(longArrayOf(), arrayOf("wrong"), "wrong")
+annotation class Tag(val part: Part = Part([1], ["label"], "title"))
+@Tag(Part(numbers = [], labels = ["annotation"], title = "tag"))
+fun main() {
+    val part = Tag().part
+    println(part.numbers[0])
+    println(part.labels[0])
+    println(part.title)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\nlabel\ntitle\n' });
+  expect(executeProgram('kotlin', source.replace('Part([1]', 'Part(intArrayOf(1)'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'アノテーションの引数には、定数を書いてください。' }],
+  });
+});
+
+test('keeps Kotlin annotation overloads that accept the contextual array through a supertype', () => {
+  const declarations = `import kotlin.reflect.KClass
+annotation class Part(val numbers: LongArray, val kind: KClass<*>)
+fun Part(numbers: Any, kind: KClass<String>): Part = error("function")`;
+  for (const tag of [
+    'annotation class Tag(val part: Part = Part([1], String::class))',
+    'annotation class Tag(val part: Part)\n@Tag(Part(numbers = [1], kind = String::class))',
+  ]) {
+    expect(executeProgram('kotlin', `${declarations}\n${tag}\nfun main() {}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: 'Part の呼び出しが、どの関数のことか決められません。' }],
+    });
+  }
+});
+
+test('prefers the nongeneric Kotlin annotation constructor over a generic fallback', () => {
+  const source = `import kotlin.reflect.KClass
+annotation class Part(vararg val numbers: Long, val kind: KClass<*>)
+fun <T> Part(numbers: T, kind: KClass<String>): Part = error("function")
+annotation class Tag(val part: Part = Part(numbers = [1], kind = String::class))
+@Tag(Part(kind = String::class, numbers = []))
+fun main() { println(Tag().part.numbers[0]) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('ranks Kotlin named varargs as packed arrays in annotation calls', () => {
+  const source = `annotation class Part(val labels: Array<String>)
+fun Part(vararg labels: String): Part = Part(arrayOf("runtime"))
+annotation class Tag(val part: Part = Part(labels = ["constant"]))
+@Tag(Part(labels = arrayOf("annotation")))
+fun main() { println(Tag().part.labels[0]) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'constant\n' });
+});
+
+test('uses Kotlin primitive array literal context at annotation constructors', () => {
+  const declarations = `annotation class Part(vararg val values: Long)
+annotation class Tag(val part: Part = Part(*[1]), val words: Array<String> = arrayOf(*["hello"]))`;
+  const source = `${declarations}\nfun main() { println(Tag().part.values[0]); println(Tag().words[0]) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\nhello\n' });
+  for (const argument of ['*[1]', 'elements = [1L]', '*[]']) {
+    const invalid = `annotation class Tag(val values: LongArray = longArrayOf(${argument}))\nfun main() {}`;
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('keeps nested Kotlin annotation array literals in their enclosing context', () => {
+  const part = 'annotation class Part(vararg val values: Long)';
+  for (const value of ['arrayOf(*[Part(*[1])])', 'arrayOf(elements = [Part(values = [1])])']) {
+    const invalid = `${part}\nannotation class Tag(val parts: Array<Part> = ${value})\nfun main() {}`;
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+  const source = `${part}
+annotation class Tag(
+    val literal: Array<Part> = [Part(*[1])],
+    val factory: Array<Part> = arrayOf(Part(*[2]))
+)
+fun main() {
+    println(Tag().literal[0].values[0])
+    println(Tag().factory[0].values[0])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n' });
+  const overloaded = `import kotlin.reflect.KClass
+annotation class Leaf(val numbers: LongArray, val kind: KClass<*>)
+fun Leaf(numbers: LongArray, kind: KClass<String>): Leaf = error("factory")
+annotation class Outer(val value: Array<Leaf> = arrayOf(*[Leaf([1], Int::class)]))
+fun main() { println(Outer().value[0].numbers[0]) }`;
+  for (const candidate of [
+    overloaded,
+    overloaded.replace('Leaf([1], Int::class)', 'Leaf(numbers = [1], kind = Int::class)'),
+  ]) {
+    expect(executeProgram('kotlin', candidate)).toMatchObject({ kind: 'compileError' });
+  }
+  expect(
+    executeProgram('kotlin', overloaded.replace('arrayOf(*[Leaf([1], Int::class)])', '[Leaf([1], Int::class)]'))
+  ).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('prefers an equally specific Kotlin fixed overload before counting omitted defaults', () => {
+  const source = `fun pick(vararg words: String): String = "variadic"
+fun pick(words: Array<out String>, first: Int = 0, second: Int = 1): String = "fixed"
+fun narrow(vararg words: String): String = "narrow"
+fun narrow(words: Array<out CharSequence>, first: Int = 0): String = "wide"
+fun main() {
+    val words = arrayOf("yes")
+    println(pick(words = words))
+    println(narrow(words = words))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'fixed\nnarrow\n' });
+});
+
+test('validates the retention and targets of Kotlin opt-in marker declarations', () => {
+  const source = `import kotlin.annotation.AnnotationRetention.SOURCE as SourceRetention
+@RequiresOptIn(level = RequiresOptIn.Level.WARNING)
+@Retention(value = SourceRetention)
+annotation class Risk
+fun main() { println("ran") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('SOURCE') })],
+  });
+  const binary = source.replace('value = SourceRetention', 'AnnotationRetention.BINARY');
+  for (const target of ['TYPE', 'TYPE_PARAMETER', 'EXPRESSION', 'FILE']) {
+    const invalidTarget = binary.replace(
+      'annotation class Risk',
+      `@Target(AnnotationTarget.${target}) annotation class Risk`
+    );
+    expect(executeProgram('kotlin', invalidTarget)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(target) })],
+    });
+  }
+  expect(
+    executeProgram(
+      'kotlin',
+      binary.replace('annotation class Risk', '@Target(AnnotationTarget.FUNCTION) annotation class Risk')
+    )
+  ).toMatchObject({ kind: 'executed', stdout: 'ran\n' });
+});
+
+test('requires source retention for Kotlin expression annotations', () => {
+  const source = `import kotlin.annotation.AnnotationRetention.SOURCE as SourceRetention
+@Target(AnnotationTarget.EXPRESSION)
+annotation class Mark(val label: String)
+fun main() { println(@Mark("sample") 1 + 2) }`;
+  for (const retention of ['', '@Retention(AnnotationRetention.BINARY) ']) {
+    expect(executeProgram('kotlin', source.replace('annotation class', `${retention}annotation class`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('SOURCE') })],
+    });
+  }
+  expect(
+    executeProgram('kotlin', source.replace('annotation class', '@Retention(SourceRetention) annotation class'))
+  ).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test('requires mutable properties for Kotlin Volatile annotations', () => {
+  const source = `import kotlin.concurrent.Volatile as ConcurrentVolatile
+class Counter(@field:Volatile var a: Int) {
+    @ConcurrentVolatile var b = 2
+}
+fun main() { val counter = Counter(1); println(counter.a + counter.b) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  for (const declaration of ['var a', 'var b']) {
+    expect(executeProgram('kotlin', source.replace(declaration, declaration.replace('var', 'val')))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('@Volatile') })],
+    });
+  }
+  const custom = `@Target(AnnotationTarget.FIELD) annotation class Volatile
+class Counter(@field:Volatile val value: Int)
+fun main() { println(Counter(1).value) }`;
+  expect(executeProgram('kotlin', custom)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('rejects Kotlin opt-in requirement markers on a getter', () => {
+  for (const requirement of ['@RequiresOptIn', '@RequiresOptIn(level = RequiresOptIn.Level.WARNING)']) {
+    for (const property of ['@get:Risk val value = 1', 'val value: Int\n    @Risk get() = 1']) {
+      const source = `${requirement} annotation class Risk\n${property}\nfun main() { println(value) }`;
+      expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+    }
+  }
+});
+
+test('rejects Kotlin opt-in requirement markers on fields and value parameters', () => {
+  const marker = '@RequiresOptIn annotation class Risk';
+  for (const declaration of [
+    '@field:Risk var value = 1',
+    '@setparam:Risk var value = 1',
+    'class Box(@param:Risk var value: Int = 1)',
+    'class Box(@Risk var value: Int = 1)',
+    'class Box(@field:Risk var value: Int = 1)',
+    'class Box(@setparam:Risk var value: Int = 1)',
+  ]) {
+    expect(executeProgram('kotlin', `${marker}\n${declaration}\nfun main() { println("ran") }`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  const properties = `${marker}
+@RequiresOptIn @Target(AnnotationTarget.PROPERTY) annotation class PropertyRisk
+class Box(@property:Risk var a: Int = 1, @PropertyRisk val b: Int = 2)
+@OptIn(Risk::class, PropertyRisk::class)
+fun main() { val box = Box(); println(box.a + box.b) }`;
+  expect(executeProgram('kotlin', properties)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test('checks Kotlin declaration opt-ins in the declaration scope during inference', () => {
+  const marker = `@RequiresOptIn annotation class Risk
+@Risk fun risky() = 1`;
+  for (const [caller, helper, output] of [
+    ['fun caller() = helper()', 'fun helper() = risky()', 'caller()'],
+    ['val caller = Box().helper', 'class Box { val helper = risky() }', 'caller'],
+  ]) {
+    const source = `${marker}\n@OptIn(Risk::class) ${caller}\n${helper}\nfun main() { println(${output}) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Risk へのオプトイン') })],
+    });
+    expect(executeProgram('kotlin', source.replace(helper, `@OptIn(Risk::class) ${helper}`))).toMatchObject({
+      kind: 'executed',
+      stdout: '1\n',
+    });
+  }
+  const lexical = `${marker}
+@OptIn(Risk::class)
+fun main() {
+    class Local {
+        fun method() = risky()
+        val value = risky()
+    }
+    println(Local().method() + Local().value)
+}`;
+  expect(executeProgram('kotlin', lexical)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
+test('reports the resolved nested Kotlin opt-in marker at the call site', () => {
+  const input = {
+    kotlinSources: {
+      common: [],
+      jvm: [
+        `package \`lesson plans\`
+class \`Outer API\` { @RequiresOptIn annotation class \`when\` }
+@\`Outer API\`.\`when\` fun greeting() = "hi"`,
+      ],
+    },
+  };
+  const imports = 'import `lesson plans`.greeting\nimport `lesson plans`.`Outer API`.`when` as Risk';
+  const main = 'fun main() { println(greeting()) }';
+  expect(executeProgram('kotlin', `${imports}\n${main}`, input)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 2, message: expect.stringContaining('lesson plans.Outer API.when') })],
+  });
+  expect(executeProgram('kotlin', `${imports}\n@OptIn(Risk::class) ${main}`, input)).toMatchObject({
+    kind: 'executed',
+    stdout: 'hi\n',
+  });
+});
+
+test('keeps Kotlin loop opt-ins scoped across suspension', () => {
+  const source = `@RequiresOptIn annotation class Risk
+@Risk fun step() = 1
+@Risk fun choices() = listOf(1)
+@Risk suspend fun suspendedChoices() = listOf(2)
+suspend fun main() {
+    @OptIn(Risk::class) for (choice in choices()) println(choice + step())
+    var first = 0
+    @OptIn(Risk::class) while (first < step()) println(++first)
+    var second = 0
+    @OptIn(Risk::class) do { println(++second) } while (second < step())
+    @OptIn(Risk::class) for (choice in suspendedChoices()) println(choice + step())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n1\n1\n3\n' });
+  expect(executeProgram('kotlin', source.replace(/}$/, '    println(step())\n}'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Risk へのオプトイン') })],
+  });
+});
+
+test('requires each Kotlin opt-in marker at the annotated source site', () => {
+  const definitions = `@RequiresOptIn annotation class First
+@RequiresOptIn annotation class Second
+@First fun first() = "first"
+@Second fun second() = "second"
+`;
+  const suspended = definitions.replace('fun second()', 'suspend fun second()');
+  const cases = [
+    `${definitions}
+class Example { val text @OptIn(First::class) get() = first() + second() }
+fun main() { println(Example().text) }`,
+    `import kotlin.OptIn as Permit
+${definitions}
+@Permit(markerClass = [First::class])
+fun main() { println(first() + second()) }`,
+    `${definitions}fun main() { println(@OptIn(First::class) (first() + second())) }`,
+    `${definitions}class Example {
+    @OptIn(First::class) constructor() { println(first() + second()) }
+}
+fun main() { Example() }`,
+    `${suspended}suspend fun main() {
+    @OptIn(First::class) val text = first() + second()
+    println(text)
+}`,
+    `${suspended}suspend fun main() { println(@OptIn(First::class) (first() + second())) }`,
+    `${definitions}class PairLike {
+    @Second operator fun component1() = "first"
+    @Second operator fun component2() = "second"
+}
+@Second suspend fun two() = PairLike()
+suspend fun main() {
+    @OptIn(First::class) val (a, b) = two()
+    println(a + b)
+}`,
+  ];
+  for (const source of cases) {
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Second へのオプトイン') })],
+    });
+    expect(executeProgram('kotlin', source.replace('First::class', 'First::class, Second::class'))).toMatchObject({
+      kind: 'executed',
+      stdout: 'firstsecond\n',
+    });
+  }
+});
+
+test('requires property-level Kotlin opt-in for overriding constructor properties', () => {
+  const definitions = `@RequiresOptIn annotation class First
+@RequiresOptIn annotation class Second
+interface Base { @Second val text: String }
+`;
+  const declaration = 'class Child(@param:OptIn(First::class) override val text: String) : Base';
+  const source = `${definitions}${declaration}\nfun main() { println(Child("ok").text) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Second へのオプトイン') })],
+  });
+  const opted = source.replace('override val', '@property:OptIn(Second::class) override val');
+  expect(executeProgram('kotlin', opted)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+});
+
+test('checks Kotlin classifier opt-ins when using members, types, and annotations', () => {
+  const definitions = `@RequiresOptIn annotation class Risk
+@Risk object Experimental {
+    var score = 6
+    fun value() = 7
+}
+@Risk class Model {
+    class Nested(val value: Int)
+    annotation class Tag
+    companion object { fun size() = 8 }
+}
+@Risk enum class Color { RED }
+`;
+  for (const [importPath, body, stdout] of [
+    ['', 'println(Experimental.value())', '7\n'],
+    ['', 'println(lesson.Experimental.score)', '6\n'],
+    ['', 'println(Color.RED.name)', 'RED\n'],
+    ['', 'println(Experimental === lesson.Experimental)', 'true\n'],
+    ['Experimental.value', 'println(value())', '7\n'],
+    ['Experimental.score', 'println(score)', '6\n'],
+    ['Experimental.score', 'score += 2; println("wrote")', 'wrote\n'],
+    ['Model.Companion.size', 'println(size())', '8\n'],
+    ['Model.Nested', 'println(Nested(42).value)', '42\n'],
+    ['Model.Nested as Item', 'println(Item(42).value)', '42\n'],
+    ['Model.Nested', 'val factory = ::Nested; println(factory(42).value)', '42\n'],
+    ['', 'val nested: Model.Nested? = null; println(nested)', 'null\n'],
+    ['', '@Model.Tag fun tag() = "annotation"\nprintln(tag())', 'annotation\n'],
+    ['Color.RED', 'println(RED.name)', 'RED\n'],
+    ['Color.*', 'println(RED.name)', 'RED\n'],
+  ]) {
+    const imports = importPath ? `import lesson.${importPath}\n` : '';
+    const source = `package lesson\n${imports}${definitions}`;
+    const main = `fun main() { ${body} }`;
+    expect(executeProgram('kotlin', source + main)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('lesson.Risk へのオプトイン') })],
+    });
+    expect(executeProgram('kotlin', `${source}@OptIn(Risk::class) ${main}`)).toMatchObject({
+      kind: 'executed',
+      stdout,
+    });
+  }
+});
+
+test('checks enclosing Kotlin classifier opt-ins in signatures', () => {
+  const declarations = `@RequiresOptIn annotation class Experimental
+@Experimental class API { class Result(val code: Int) }
+@OptIn(Experimental::class)
+fun result(): API.Result = API.Result(42)
+@OptIn(Experimental::class)
+fun use(value: API.Result? = null) = value == null`;
+  for (const [call, stdout] of [
+    ['result().code', '42\n'],
+    ['use()', 'true\n'],
+  ]) {
+    const main = `fun main() { println(${call}) }`;
+    expect(executeProgram('kotlin', `${declarations}\n${main}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Experimental へのオプトイン') })],
+    });
+    expect(executeProgram('kotlin', `${declarations}\n@OptIn(Experimental::class) ${main}`)).toMatchObject({
+      kind: 'executed',
+      stdout,
+    });
+  }
+});
+
+test('identifies private Kotlin opt-in markers at their use sites', () => {
+  const sources = [
+    {
+      source: `class Library {
+    @RequiresOptIn private annotation class Internal
+    @Internal fun unstable() = "ok"
+}
+fun main() { println(Library().unstable()) }`,
+      input: undefined,
+      marker: 'Library.Internal',
+    },
+    {
+      source: 'import lesson.unstable\nfun main() { println(unstable()) }',
+      input: {
+        kotlinSources: {
+          common: [],
+          jvm: [
+            `package lesson
+@RequiresOptIn private annotation class Internal
+@Internal fun unstable() = "ok"`,
+          ],
+        },
+      },
+      marker: 'lesson.Internal',
+    },
+  ];
+  for (const { source, input, marker } of sources) {
+    expect(executeProgram('kotlin', source, input)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(`${marker} へのオプトイン`) })],
+    });
+  }
+});
+
+test('checks Kotlin setter opt-in only when a resolved source operation writes a property', () => {
+  const marker = '@RequiresOptIn annotation class Risk';
+  const reference = `${marker}
+@set:Risk var value = 1
+fun main() { val p = ::value; p.set(2); println(p.get()) }`;
+  expect(executeProgram('kotlin', reference)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+  const initializers = ['init { v = 1; this.v = 2 }', 'constructor() { v = 1 }'];
+  for (const initializer of initializers) {
+    const source = `${marker}\nclass Box { @set:Risk var v: Int; ${initializer} }\nfun main() { println(Box().v) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const operators = `${marker}
+class Bag(var n: Int) {
+    operator fun plusAssign(other: Int) { n += other }
+    operator fun plus(other: Int) = Bag(n + other)
+}
+@set:Risk var value = Bag(1)
+fun main() { value += 2; println(value.n) }`;
+  expect(executeProgram('kotlin', operators)).toMatchObject({ kind: 'compileError' });
+  expect(
+    executeProgram('kotlin', operators.replace('operator fun plus(other: Int) = Bag(n + other)', ''))
+  ).toMatchObject({
+    kind: 'executed',
+    stdout: '3\n',
+  });
+  for (const name of ['plus', 'plusAssign']) {
+    const experimentalOperator = operators.replace(`operator fun ${name}(`, `@Risk operator fun ${name}(`);
+    expect(executeProgram('kotlin', experimentalOperator)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('plusAssign と plus') })],
+    });
+  }
+  const loneExperimentalOperator = operators
+    .replace('operator fun plus(other: Int) = Bag(n + other)', '')
+    .replace('operator fun plusAssign', '@Risk operator fun plusAssign');
+  expect(executeProgram('kotlin', loneExperimentalOperator)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Risk へのオプトイン') })],
+  });
+});
+
+test('preserves Kotlin compound assignment candidates when an operand lambda needs opt-in', () => {
+  const source = `@RequiresOptIn annotation class Risk
+class A { @Risk operator fun unaryPlus() = 1 }
+class B { operator fun unaryPlus() = 2 }
+class Bag(var n: Int) {
+    operator fun plus(f: (A) -> Int) = Bag(f(A()))
+    operator fun plusAssign(f: (B) -> Int) { n = f(B()) }
+}
+fun main() { var value = Bag(0); value += { +it }; println(value.n) }`;
+  const markB = source.replace('A { @Risk operator', 'A { operator').replace('B { operator', 'B { @Risk operator');
+  for (const program of [source, markB]) {
+    expect(executeProgram('kotlin', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('plusAssign と plus') })],
+    });
+  }
+  const mutationOnly = markB.replace('operator fun plus(f: (A) -> Int) = Bag(f(A()))', '');
+  expect(executeProgram('kotlin', mutationOnly)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Risk へのオプトイン') })],
+  });
+  const separateDeclaration = `${mutationOnly.replace('B { @Risk operator', 'B { operator').replace('{ +it }', '{ later() }')}
+@Risk fun risky() = 1
+fun later() = risky()`;
+  expect(executeProgram('kotlin', separateDeclaration)).toMatchObject({ kind: 'compileError' });
+});
+
+test('applies Kotlin nested opt-in markers and the annotations of local functions', () => {
+  const source = `class Outer { @RequiresOptIn annotation class Experimental }
+@Outer.Experimental fun greeting() = "hi"
+fun main() {
+    @OptIn(Outer.Experimental::class) fun helper() = greeting()
+    println(helper())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'hi\n' });
+  expect(
+    executeProgram('kotlin', source.replace('@OptIn(Outer.Experimental::class)', '@Outer.Experimental'))
+  ).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('requires type literals for Kotlin class-valued annotation arguments', () => {
+  const source = `import kotlin.reflect.KClass
+annotation class Mark(val type: KClass<*>)
+class Cat
+@Mark(Cat::class) fun main() { println("ok") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  for (const expression of ['Cat()::class', '"x"::class']) {
+    expect(executeProgram('kotlin', source.replace('Cat::class', expression))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('requires a non-null generic value for a Kotlin class reference', () => {
+  const source = `fun <T : Any> className(value: T) = value::class.simpleName
+fun main() { println(className("value")) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'String\n' });
+  expect(executeProgram('kotlin', source.replace('T : Any', 'T'))).toMatchObject({ kind: 'compileError' });
+});
+
+test('binds Kotlin annotation arguments in declaration order and checks spreads', () => {
+  const source = `annotation class Mark(val n: Int, val text: String, vararg val rest: String)
+@Mark(n = 1, "ok", *arrayOf("a", "b"))
+fun main() { println("ok") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  expect(executeProgram('kotlin', source.replace('n = 1, "ok"', 'text = "ok", 1'))).toMatchObject({
+    kind: 'compileError',
+  });
+  for (const [type, value] of [
+    ['String', '"x"'],
+    ['Array<String>', 'arrayOf("x")'],
+  ]) {
+    const ordinary = `annotation class Mark(val text: ${type})\n@Mark(${value}) fun main() {}`;
+    expect(executeProgram('kotlin', ordinary)).toMatchObject({ kind: 'executed' });
+    expect(executeProgram('kotlin', ordinary.replace('@Mark(', '@Mark(*'))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('treats explicit and implicit enum field annotations as the same Kotlin use site', () => {
+  const source = `@Target(AnnotationTarget.FIELD) annotation class Rank(val n: Int)
+enum class Color { @field:Rank(1) @Rank(2) RED }
+fun main() { println(Color.RED) }`;
+  for (const input of [source, source.replace('@field:Rank(1) @Rank(2)', '@Rank(2) @field:Rank(1)')]) {
+    expect(executeProgram('kotlin', input)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('2回') })],
+    });
+  }
+  expect(executeProgram('kotlin', '@Repeatable ' + source)).toMatchObject({ kind: 'executed', stdout: 'RED\n' });
+});
+
+test.each([
+  '@get:Deprecated("old") val value = 1',
+  '@set:Deprecated("old") var value = 1',
+  'val value: Int @Deprecated("old") get() = 1',
+])('reports Kotlin accessor deprecation as unavailable in %s', (declaration) => {
+  expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません。') })],
+  });
+});
+
+test.each([
+  '@Suppress("DEPRECATION_ERROR") fun main() {}',
+  '@Suppress("deprecation_error") fun main() {}',
+  '@Suppress("Deprecation_Error") fun main() {}',
+  'const val IGNORE = "DEPRECATION_ERROR"\n@Suppress(IGNORE) fun main() {}',
+  '@Suppress("DEPRECATION_" + "ERROR") fun main() {}',
+  '@Suppress(*arrayOf("DEPRECATION_ERROR")) fun main() {}',
+  '@file:Suppress("DEPRECATION_ERROR")\nfun main() {}',
+  'fun main() { @Suppress("DEPRECATION_ERROR") val value = 1 }',
+  'suspend fun one(): Int = 1\nsuspend fun main() { @Suppress("DEPRECATION_ERROR") val value = one() }',
+])('reports unsupported Kotlin suppression arguments in %s', (source) => {
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません。') })],
+  });
+});
+
+test('resolves Kotlin Suppress before interpreting its arguments', () => {
+  const source = `package sample
+annotation class Suppress(val name: String)
+@Suppress("DEPRECATION_ERROR") fun main() { println("ok") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  expect(executeProgram('kotlin', '@Suppress("UNCHECKED_CAST") fun main() {}')).toMatchObject({ kind: 'executed' });
+});
+
+test('checks a deprecated Kotlin lateinit property before reading its initialization state', () => {
+  const source = `@Deprecated("old", level = DeprecationLevel.ERROR) lateinit var old: String
+fun main() { println(::old.isInitialized) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  'inline val count: Int get() = 1',
+  'val count: Int inline get() = 1',
+  'var count: Int = 1 inline set(value) { field = value }',
+])('reports a Kotlin inline property form as unavailable in %s', (declaration) => {
+  expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません。') })],
+  });
+});
+
+test('binds spread and named array arguments of Kotlin OptIn', () => {
+  const source = `import kotlin.contracts.ExperimentalExtendedContracts
+@RequiresOptIn annotation class Experiments
+@Experiments fun experimental() = 3
+
+@OptIn(*arrayOf(*arrayOf(Experiments::class, ExperimentalExtendedContracts::class)))
+fun spread() = experimental()
+
+@OptIn(markerClass = arrayOf(Experiments::class))
+fun named() = experimental()
+
+fun main() { println(spread() + named()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\n' });
+});
+
+test('validates the elements of named Kotlin varargs passed to annotation array factories', () => {
+  const definitions = `annotation class Values(val numbers: IntArray, val words: Array<String>)
+fun number() = 2
+fun word() = "b"`;
+  const source = `${definitions}
+@Values(intArrayOf(elements = intArrayOf(1, 2)), arrayOf(elements = arrayOf("a", "b")))
+fun main() { println("ran") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ran\n' });
+  for (const invalid of [source.replace('1, 2', '1, number()'), source.replace('"a", "b"', '"a", word()')]) {
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test.each([
+  'elements = arrayOf(A::class), elements = arrayOf(B::class)',
+  'A::class, elements = arrayOf(B::class)',
+  'elements = arrayOf(A::class), B::class',
+])('rejects multiple Kotlin annotation array bindings with %s', (args) => {
+  const source = `@RequiresOptIn annotation class A
+@RequiresOptIn annotation class B
+@OptIn(markerClass = arrayOf(${args})) fun main() { println("ran") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  '@Target(AnnotationTarget.FUNCTION) annotation class Note(val x: Int)\n@Note(ExperimentalExtendedContracts::class)',
+  '@OptIn(*arrayOf<Int>(ExperimentalExtendedContracts::class))',
+])('checks the parameter type of an undeclared Kotlin library marker in %s', (annotation) => {
+  const source = `import kotlin.contracts.ExperimentalExtendedContracts\n${annotation}\nfun main() {}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  'context(prefix: String)\nval title: String get() = prefix\nfun main() {}',
+  'context(a: String) fun greet() = a\nfun main() {}',
+  'fun title(block: context(String) () -> String) {}\nfun main() {}',
+  'fun main() { println(contextOf<String>()) }',
+])('reports Kotlin context syntax and context-only APIs as unavailable in %s', (source) => {
+  const result = executeProgram('kotlin', source);
+  expect(result).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
+});
+
+test('reuses Kotlin property initializers containing local classes and delegates with captured state', () => {
+  const source = `import kotlin.reflect.KProperty
+interface Readable { fun read(): Int }
+private val create = { class Local(val value: Int); Local(4) }
+
+class Holder(input: Int) {
+    val values = listOf(input, input + 1).map { n -> object : Readable { override fun read() = n } }
+    val later by lazy { object : Readable { override fun read() = values[0].read() } }
+    val direct: Int by object {
+        operator fun getValue(holder: Holder, property: KProperty<*>): Int = input
+    }
+}
+
+fun main() {
+    val holder = Holder(3)
+    println(holder.values.map { it.read() })
+    println(holder.later.read() + holder.direct + create().value)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[3, 4]\n10\n' });
+});
+
+test('preserves definite assignment across an inferred Kotlin property initializer', () => {
+  const source = `class Holder(flag: Boolean) {
+    val before: Int
+    init { before = 3 }
+    val after: Int
+    val field = if (flag) { after = before + 1; after } else { after = before; after }
+    init { println(after) }
+}
+fun main() { println(Holder(true).field) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n4\n' });
+});
+
+test.each([
+  'val first = second\nval second: Int = 3',
+  'val earlier: Int\ninit { earlier = 1 }\nval repeated = if (true) { earlier = 2; 1 } else 0',
+])('keeps initializer order checks for inferred Kotlin properties in %s', (members) => {
+  const source = `class Order {\n${members}\n}\nfun main() {}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('compiles a Kotlin common source against JVM implementations in their packages and class scopes', () => {
+  const source = `import sample.*
+fun main() { println(common()) }`;
+  const common = `package sample
+import kotlin.String as Text
+expect fun <T> pair(value: T): Pair<Text, T>
+expect val platform: Text
+expect class Box<T>(nominal: T) { fun value(): T }
+expect class Token
+fun common() = platform + pair(Box(3).value()).second`;
+  const jvm = `package sample
+actual fun <T> pair(value: T) = Pair("JVM", value)
+actual val platform = "jvm-"
+actual class Box<T> actual constructor(private val nominal: T) { actual fun value(): T = nominal }
+class JvmToken
+actual typealias Token = JvmToken`;
+  const result = executeProgram('kotlin', source, { kotlinSources: { common: [common], jvm: [jvm] } });
+  expect(result).toMatchObject({ kind: 'executed', stdout: 'jvm-3\n' });
+});
+
+test('uses Kotlin common inline functions with suspending lambdas from JVM source', () => {
+  const common = `inline fun twice(block: () -> Unit) { block(); block() }
+inline fun <T> evaluate(block: () -> T): T = block()`;
+  const source = `suspend fun emit() { println("hello") }
+suspend fun label() = "world"
+suspend fun main() {
+    twice { emit() }
+    println(evaluate { label() })
+}`;
+  expect(executeProgram('kotlin', source, { kotlinSources: { common: [common] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'hello\nhello\nworld\n',
+  });
+});
+
+test('applies annotations on Kotlin expect declarations in their common source', () => {
+  const deprecated = '@Deprecated("Use new", level = DeprecationLevel.ERROR)';
+  const expected = 'expect fun old(): Int';
+  const actual = 'actual fun old(): Int = 1';
+  const commonCall = 'fun readOld() = old()';
+  const jvmCall = 'fun main() { println(old()) }';
+  const sharedCall = 'fun main() { println(readOld()) }';
+  const execute = (common: string, jvm = `${actual}\n${jvmCall}`): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } });
+  expect(execute(`${deprecated}\n${expected}\n${commonCall}`, `${actual}\n${sharedCall}`)).toMatchObject({
+    kind: 'compileError',
+  });
+  expect(execute(`${deprecated}\n${expected}`)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+  });
+  expect(execute(`${expected}\n${commonCall}`, `${deprecated}\n${actual}\n${sharedCall}`)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+  });
+  expect(execute(`@Missing\n${expected}`)).toMatchObject({ kind: 'compileError' });
+  expect(
+    execute(`${deprecated}\nexpect class Old\nfun takesOld(value: Old) = Unit`, 'actual class Old\nfun main() {}')
+  ).toMatchObject({ kind: 'compileError' });
+});
+
+test('checks nonlocal returns against the common Kotlin inline parameter declaration', () => {
+  const common = `expect inline fun one(crossinline f: () -> Unit)
+fun sample(): Int { one { return 2 }; return 1 }`;
+  const actual = `actual inline fun one(f: () -> Unit) { f() }
+fun main() { println(sample()) }`;
+  const run = (source: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', actual, { kotlinSources: { common: [source] } });
+  expect(run(common)).toMatchObject({ kind: 'compileError' });
+  expect(run(common.replace('crossinline ', ''))).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
+test.each([
+  ['operator', 'plus', 'Child() + 2'],
+  ['infix', 'add', 'Child() add 2'],
+])('matches Kotlin expect functions against inherited %s modifiers', (modifier, name, call) => {
+  const common = `open class Base { open ${modifier} fun ${name}(n: Int): Int = n }
+expect class Child : Base { override ${modifier} fun ${name}(n: Int): Int }`;
+  const actual = `actual class Child : Base() { actual override fun ${name}(n: Int): Int = n + 1 }`;
+  expect(
+    executeProgram('kotlin', `${actual}\nfun main() { println(${call}) }`, { kotlinSources: { common: [common] } })
+  ).toMatchObject({
+    kind: 'executed',
+    stdout: '3\n',
+  });
+  expect(
+    executeProgram('kotlin', `${actual}\nfun main() {}`, {
+      kotlinSources: { common: [common.replace(`open ${modifier} fun`, 'open fun')] },
+    })
+  ).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  ['operator', 'plus', 'x + 3'],
+  ['infix', 'add', 'x add 3'],
+])('inherits %s modifiers through Kotlin common override chains', (modifier, name, call) => {
+  const common = `open class Base { open ${modifier} fun ${name}(n: Int): Int = n }
+open class Middle : Base() { override fun ${name}(n: Int): Int = n }
+expect class C : Middle { override fun ${name}(n: Int): Int }
+fun use(x: C) = ${call}`;
+  const jvm = `actual class C : Middle() { actual override fun ${name}(n: Int): Int = n + 1 }
+fun main() { println(use(C())) }`;
+  expect(executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } })).toMatchObject({
+    kind: 'executed',
+    stdout: '4\n',
+  });
+  const commonWithoutModifier = common.replace(`open ${modifier} fun`, 'open fun');
+  const jvmWithModifier = jvm.replace('actual override fun', `actual override ${modifier} fun`);
+  expect(
+    executeProgram('kotlin', jvmWithModifier, { kotlinSources: { common: [commonWithoutModifier] } })
+  ).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('applies Kotlin enum entry annotation effects in the declaration source set', () => {
+  const expected = `@RequiresOptIn annotation class Experimental
+expect enum class Legacy {
+    @Deprecated("Use NEW", level = DeprecationLevel.ERROR) OLD,
+    @Experimental BETA,
+    NEW
+}`;
+  const actual = 'actual enum class Legacy { OLD, BETA, NEW }';
+  for (const name of ['OLD', 'BETA']) {
+    const common = `import Legacy.${name}\n${expected}\nfun read() = ${name}`;
+    const jvm = `${actual}\nfun main() { println(read()) }`;
+    expect(executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } })).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  const common = `${expected}\n@OptIn(Experimental::class) fun read() = Legacy.BETA`;
+  const jvm = `${actual}\nfun main() { println(Legacy.OLD); println(read()) }`;
+  expect(executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'OLD\nBETA\n',
+  });
+});
+
+test('accepts a Kotlin Suppress annotation on type parameters', () => {
+  const source = `class Box<@Suppress("UNUSED") T>(val value: T)
+fun <@Suppress("UNUSED") T> box(value: T) = Box(value)
+fun main() { println(box(1).value) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('validates every entry in a bracketed Kotlin use-site annotation group', () => {
+  const source = `@Target(AnnotationTarget.FIELD) annotation class Mark
+@Target(AnnotationTarget.FIELD) annotation class Extra(val value: Int)
+class Member(@field:[Mark Extra(3)] val id: Int)
+fun main() { println(Member(2).id) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+  for (const entry of ['Missing', 'Mark', 'Extra("wrong")']) {
+    expect(executeProgram('kotlin', source.replace('Extra(3)', entry))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('checks Kotlin field annotation targets against the actual property storage', () => {
+  const target = '@Target(AnnotationTarget.FIELD) annotation class Flag';
+  const stored = `${target}
+class Holder(@field:Flag val count: Int) {
+    @field:Flag val physical = 3
+    @field:Flag val custom = 4
+        get() = field
+    @delegate:Flag val computed by lazy { 5 }
+}
+fun main() { val holder = Holder(2); println(holder.count + holder.physical + holder.custom + holder.computed) }`;
+  expect(executeProgram('kotlin', stored)).toMatchObject({ kind: 'executed', stdout: '14\n' });
+  for (const declaration of [
+    '@field:Flag val result: Int get() = 4',
+    '@field:Flag val result: Int by lazy { 4 }',
+    '@Flag val result: Int get() = 4',
+  ]) {
+    const source = `${target}\n${declaration}\nfun main() { println(result) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test.each([
+  ['DslMarker', '@DslMarker annotation class Domain'],
+  ['JvmName', 'import kotlin.jvm.JvmName as Renamed\n@Renamed("renamed") fun learner() = 1'],
+  ['JvmField', '@field:kotlin.jvm.JvmField val learner: Int get() = 1'],
+  ['JvmOverloads', 'class Learner @JvmOverloads constructor(val n: Int = 0)'],
+  ['JvmRecord', 'import kotlin.jvm.JvmRecord as Record\n@Record data class Learner(val value: Int)'],
+  [
+    'SubclassOptInRequired',
+    '@RequiresOptIn annotation class Experimental\n@SubclassOptInRequired(Experimental::class) open class Learner',
+  ],
+])('reports a resolved Kotlin @%s annotation as unavailable', (name, declarations) => {
+  const source = `${declarations}\nfun main() {}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      expect.objectContaining({ message: expect.stringContaining(`@${name} は、この採点環境では使えません。`) }),
+    ],
+  });
+});
+
+test('resolves user annotations with the same name as unavailable Kotlin annotations', () => {
+  const source = `annotation class JvmName(val value: String)
+@JvmName("learner") fun answer() = 1
+fun main() { println(answer()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('checks Kotlin lambda and loop binding annotations at their declaration sites', () => {
+  const definitions = `@Target(AnnotationTarget.VALUE_PARAMETER) annotation class Parameter
+@Target(AnnotationTarget.LOCAL_VARIABLE) annotation class Local`;
+  const source = `${definitions}
+fun main() {
+    for (@Parameter x in listOf(1)) println(x)
+    for ((@Local x, y) in listOf(2 to 3)) println(x + y)
+    println(listOf(3 to 4).map { (@Local x, y) -> x + y })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n5\n[7]\n' });
+  for (const invalid of [
+    'for (@Local x in listOf(1)) println(x)',
+    'for ((@Parameter x, y) in listOf(2 to 3)) println(x + y)',
+    'println(listOf(1).map { @Local x -> x })',
+    'listOf(1).forEach { @Parameter x -> println(x) }',
+  ]) {
+    expect(executeProgram('kotlin', `${definitions}\nfun main() { ${invalid} }`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test.each(['inline', 'private', 'const'])('rejects %s on a local Kotlin destructuring declaration', (modifier) => {
+  const source = `fun main() { ${modifier} val (a, b) = Pair(1, 2); println(a + b) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('requires a written result type for direct returns from Kotlin anonymous expression bodies', () => {
+  const source = `fun main() {
+    val f = fun() = if (true) return 1 else 2
+    println(f())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('fun() =', 'fun(): Int ='))).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+  });
+});
+
+test('rejects inline-only modifiers on Kotlin anonymous function parameters', () => {
+  for (const modifier of ['noinline', 'crossinline']) {
+    const source = `fun main() {
+    val apply = fun(${modifier} action: () -> Unit) { action() }
+    apply { println("unexpected") }
+}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('allows one scalar vararg modifier on a Kotlin anonymous function', () => {
+  const source = `fun main() {
+    val add = fun(vararg a: Int, b: Int) { println(a + b) }
+    add(7, 8)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '15\n' });
+  expect(executeProgram('kotlin', source.replace('b: Int', 'vararg b: Int'))).toMatchObject({ kind: 'compileError' });
+});
+
+test('validates annotations on Kotlin anonymous function parameters', () => {
+  const source = `@Target(AnnotationTarget.VALUE_PARAMETER) annotation class Mark
+fun main() {
+    val f = fun(@Mark x: Int) = x + 1
+    println(f(2))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  expect(executeProgram('kotlin', source.replace('@Mark x', '@Missing x'))).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('VALUE_PARAMETER', 'CLASS'))).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  ['package sample', 'hidden()'],
+  ['package sample', 'secret'],
+  ['package sample', 'Hidden()'],
+  ['', 'sample.hidden()'],
+  ['import sample.hidden as other', 'other()'],
+])('keeps Kotlin file-private declarations in their declaring file: %s %s', (header, expression) => {
+  const jvm = 'package sample\nprivate fun hidden() = 1\nprivate val secret = 2\nprivate class Hidden';
+  const input = { kotlinSources: { common: [], jvm: [jvm] } };
+  expect(executeProgram('kotlin', `${header}\nfun main() { println(${expression}) }`, input)).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('lets different Kotlin files declare and use their own private functions', () => {
+  const source = 'package sample\nprivate fun hidden() = 1\nfun main() { println(hidden() + value()) }';
+  const jvm = 'package sample\nprivate fun hidden() = 2\nfun value() = hidden()';
+  const input = { kotlinSources: { common: [], jvm: [jvm] } };
+  expect(executeProgram('kotlin', source, input)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test('selects the Kotlin main function from the primary file before additional files', () => {
+  const source = 'package sample\nfun main() { println("primary") }';
+  for (const parameters of ['', 'args: Array<String>']) {
+    const jvm = [`package sample\nfun main(${parameters}) { println("additional") }`];
+    expect(executeProgram('kotlin', source, { kotlinSources: { common: [], jvm } })).toMatchObject({
+      kind: 'executed',
+      stdout: 'primary\n',
+    });
+    expect(executeProgram('kotlin', 'package sample', { kotlinSources: { common: [], jvm } })).toMatchObject({
+      kind: 'executed',
+      stdout: 'additional\n',
+    });
+  }
+  const conflicting = { kotlinSources: { common: [], jvm: ['package sample\nfun main() = 2'] } };
+  expect(executeProgram('kotlin', 'package sample\nfun main() = 1', conflicting)).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test.each(['class', 'interface'])('allows direct Kotlin sealed %s cases only in its package', (kind) => {
+  const source = `package model\nsealed ${kind} Shape\nfun main() { println("ran") }`;
+  const child = `class Circle : Shape${kind === 'class' ? '()' : ''}`;
+  const jvm = [`package model\n${child}`];
+  expect(executeProgram('kotlin', source, { kotlinSources: { common: [], jvm } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'ran\n',
+  });
+  expect(
+    executeProgram('kotlin', source, {
+      kotlinSources: { common: [], jvm: [`package extra\nimport model.Shape\n${child}`] },
+    })
+  ).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', `sealed ${kind} Shape\nfun main() { ${child}; println(Circle()) }`)).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('keeps ordinary Kotlin sealed subclasses in the declaring source set', () => {
+  const source = `package shapes\nobject Square : Shape\nfun main() { println(Square is Shape) }`;
+  const common = ['package shapes\nsealed interface Shape\nobject Circle : Shape'];
+  expect(executeProgram('kotlin', source, { kotlinSources: { common } })).toMatchObject({ kind: 'compileError' });
+  const expected = ['package shapes\nexpect sealed interface Shape\nobject Circle : Shape'];
+  const actual = source.replace('object Square', 'actual sealed interface Shape\nobject Square');
+  expect(executeProgram('kotlin', actual, { kotlinSources: { common: expected } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n',
+  });
+});
+
+test.each(['import Owner.Status.READY', 'import Owner.Status.*'])(
+  'checks visibility of the Kotlin enum owning an imported entry through %s',
+  (import_) => {
+    const source = `${import_}
+class Owner { enum class Status { READY } }
+fun main() { println(READY) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'READY\n' });
+    expect(executeProgram('kotlin', source.replace('enum class', 'private enum class'))).toMatchObject({
+      kind: 'compileError',
+    });
+    const inside = `${import_}
+class Owner {
+    private enum class Status { READY }
+    fun status() = READY.name
+}
+fun main() { println(Owner().status()) }`;
+    expect(executeProgram('kotlin', inside)).toMatchObject({ kind: 'executed', stdout: 'READY\n' });
+  }
+);
+
+test('rejects ambiguous imported Kotlin classifiers and keeps repeated and nearer imports', () => {
+  const input = {
+    kotlinSources: {
+      common: [],
+      jvm: [
+        'package a\nclass Item { override fun toString() = "a" }',
+        'package b\nclass Item { override fun toString() = "b" }',
+      ],
+    },
+  };
+  for (const imports of ['import a.*\nimport b.*', 'import a.Item\nimport b.Item', 'import a.Item\nimport a.Item']) {
+    expect(executeProgram('kotlin', `${imports}\nfun main() { println(Item()) }`, input)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  const aliases = 'import a.Item as Chosen\nimport b.Item as Chosen';
+  expect(executeProgram('kotlin', `${aliases}\nfun main() {}`, input)).toMatchObject({ kind: 'compileError' });
+  const explicit = 'import a.*\nimport a.*\nimport b.*\nimport b.Item';
+  expect(executeProgram('kotlin', `${explicit}\nfun main() { println(Item()) }`, input)).toMatchObject({
+    kind: 'executed',
+    stdout: 'b\n',
+  });
+});
+
+test('checks wildcard ambiguity across Kotlin classes and type aliases', () => {
+  const source = 'import a.*\nimport b.*\nfun show(x: Item) = println(x)\nfun main() {}';
+  for (const first of ['class Item', 'typealias Item = String']) {
+    const input = { kotlinSources: { common: [], jvm: [`package a\n${first}`, 'package b\ntypealias Item = Int'] } };
+    expect(executeProgram('kotlin', source, input)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('prioritizes explicit Kotlin enum entry imports and rejects same-level ambiguity', () => {
+  const declarations = `enum class A { X }
+enum class B { X }
+fun main() { println(X::class.simpleName) }`;
+  for (const imports of ['import A.X\nimport B.*', 'import B.*\nimport A.X\nimport A.X']) {
+    expect(executeProgram('kotlin', `${imports}\n${declarations}`)).toMatchObject({ kind: 'executed', stdout: 'A\n' });
+  }
+  for (const imports of ['import A.X\nimport B.X', 'import A.*\nimport B.*']) {
+    expect(executeProgram('kotlin', `${imports}\n${declarations}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('skips hidden Kotlin enum entries before choosing between explicit and wildcard imports', () => {
+  const entry = '@Deprecated("old", level = DeprecationLevel.HIDDEN) X';
+  const platform = `actual enum class Old { X }
+fun main() { println(selected()) }`;
+  for (const oldImport of ['Old.X', 'Old.*']) {
+    const imports = `import ${oldImport}\nimport Current.*`;
+    const selection = `enum class Current { X; override fun toString() = "current" }
+fun selected() = X`;
+    const common = `${imports}\nexpect enum class Old { ${entry} }\n${selection}`;
+    const jvm = `${imports}\nenum class Old { ${entry} }\n${selection}\nfun main() { println(selected()) }`;
+    const expected = { kind: 'executed', stdout: 'current\n' };
+    expect(executeProgram('kotlin', jvm)).toMatchObject(expected);
+    expect(executeProgram('kotlin', platform, { kotlinSources: { common: [common] } })).toMatchObject(expected);
+  }
+});
+
+test('rejects defaults written on Kotlin actual functions and constructors', () => {
+  const common = `expect fun platform(name: String): String
+expect class Item(value: Int)`;
+  const jvm = `actual fun platform(name: String) = name
+actual class Item actual constructor(value: Int)
+fun ordinary(value: Int = 7) = value
+fun main() { Item(1); println(platform("ok")); println(ordinary()) }`;
+  const input = { kotlinSources: { common: [common] } };
+  expect(executeProgram('kotlin', jvm, input)).toMatchObject({ kind: 'executed', stdout: 'ok\n7\n' });
+  for (const [before, after] of [
+    ['name: String', 'name: String = "default"'],
+    ['value: Int)', 'value: Int = 0)'],
+  ]) {
+    expect(executeProgram('kotlin', jvm.replace(before, after), input)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('allows a visible import to replace a hidden entry inside an enclosing Kotlin enum', () => {
+  const source = `import Visible.*
+enum class Visible { X; override fun toString() = "visible" }
+enum class Old {
+    @Deprecated("old", level = DeprecationLevel.HIDDEN) X;
+    class Reader { fun read() = X }
+}
+fun main() { println(Old.Reader().read()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'visible\n' });
+});
+
+test('uses common Kotlin contracts for qualified object and companion assignments', () => {
+  const common = `package demo
+expect object Settings { var shared: Int }
+expect class Config { companion object { var shared: Int } }
+fun update() { ASSIGNMENT }`;
+  const jvm = `package demo
+actual object Settings { var secret = 0; actual var shared = 0 }
+actual class Config { actual companion object { var secret = 0; actual var shared = 0 } }
+fun main() { update(); println(Settings.shared); println(Config.shared) }`;
+  const run = (assignment: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', jvm, { kotlinSources: { common: [common.replace('ASSIGNMENT', assignment)] } });
+  expect(run('demo.Settings.shared = 3; Config.shared += 4')).toMatchObject({ kind: 'executed', stdout: '3\n4\n' });
+  for (const assignment of ['demo.Settings.secret = 3', 'Config.secret += 4']) {
+    expect(run(assignment)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('resolves Kotlin nested annotations through package scope and classifier imports', () => {
+  const source = `package sample
+import sample.Markers as Alias
+class Markers { annotation class Mark }
+@sample.Markers.Mark fun first() = 1
+@Alias.Mark fun second() = 2
+fun main() { println(first() + second()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test('checks duplicate Kotlin annotations on the elements selected by default targeting', () => {
+  const source = `@Target(AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
+annotation class Tag
+class Sample(@Tag @field:Tag val value: Int)
+fun main() { println(Sample(42).value) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  for (const target of ['param', 'property']) {
+    expect(executeProgram('kotlin', source.replace('@field:', `@${target}:`))).toMatchObject({ kind: 'compileError' });
+  }
+  const fieldOnly = `@Target(AnnotationTarget.FIELD)
+annotation class Tag
+class Sample { @Tag @field:Tag val value: Int = 42 }
+fun main() { println(Sample().value) }`;
+  expect(executeProgram('kotlin', fieldOnly)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', fieldOnly.replace('annotation class', '@Repeatable annotation class'))).toMatchObject(
+    {
+      kind: 'executed',
+      stdout: '42\n',
+    }
+  );
+});
+
+test('checks Kotlin accessor annotations alongside property use-site annotations', () => {
+  const header = `@Target(AnnotationTarget.PROPERTY_GETTER, AnnotationTarget.PROPERTY_SETTER, AnnotationTarget.VALUE_PARAMETER)
+annotation class Tag`;
+  for (const property of [
+    '@get:Tag val value: Int @Tag get() = 1',
+    '@set:Tag var value: Int = 1; @Tag set',
+    '@setparam:Tag var value: Int = 1; set(@Tag v) { field = v }',
+  ]) {
+    const source = `${header}\nclass C { ${property} }\nfun main() { println(C().value) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const distinct = `${header}
+class C { @get:Tag var value: Int = 1; @Tag set }
+fun main() { println(C().value) }`;
+  expect(executeProgram('kotlin', distinct)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('checks JvmStatic on Kotlin object overrides, including property accessors', () => {
+  const functionOverride = `import kotlin.jvm.JvmStatic as Static
+interface Resettable { fun reset() }
+object Counter : Resettable { @Static override fun reset() { println("reset") } }
+fun main() { Counter.reset() }`;
+  const propertyOverride = `interface Resettable { var count: Int }
+object Counter : Resettable { @set:JvmStatic override var count = 4 }
+fun main() { println(Counter.count) }`;
+  for (const source of [functionOverride, propertyOverride, propertyOverride.replace('@set:', '@')]) {
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const companion = functionOverride
+    .replace('object Counter :', 'class Counter { companion object :')
+    .replace('\nfun main()', ' }\nfun main()');
+  expect(executeProgram('kotlin', companion)).toMatchObject({ kind: 'executed', stdout: 'reset\n' });
+});
+
+test('ignores inaccessible Kotlin nested classifiers when resolving class wildcard imports', () => {
+  const source = `import A.*
+import B.*
+class A {
+    private class Item { override fun toString() = "private" }
+    fun own(): String = Item().toString()
+}
+class B { class Item { override fun toString() = "visible" } }
+fun main() {
+    println(Item())
+    println(A().own())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'visible\nprivate\n' });
+  expect(executeProgram('kotlin', source.replace('private class Item', 'class Item'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('rejects Kotlin data class primary constructor varargs', () => {
+  const source = `class Bag(vararg val items: Int)
+fun main() { println(Bag(1, 2).items.toList()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 2]\n' });
+  expect(executeProgram('kotlin', `data ${source}`)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', `data ${source.replace('vararg val', 'vararg var')}`)).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('honors Kotlin data class copy visibility annotations by their resolved symbol', () => {
+  const declaration = `data class C private constructor(val x: Int) {
+    companion object { fun make() = C(1) }
+    fun copyInside() = copy(x = 3)
+}`;
+  const outside = `${declaration}\nfun main() { println(C.make().copy(x = 2)) }`;
+  const inside = `${declaration}\nfun main() { println(C.make().copyInside()) }`;
+  const imported = 'import kotlin.ConsistentCopyVisibility as Consistent\n@Consistent\n';
+  expect(executeProgram('kotlin', imported + outside)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', imported + inside)).toMatchObject({ kind: 'executed', stdout: 'C(x=3)\n' });
+  expect(executeProgram('kotlin', '@ExposedCopyVisibility\n' + outside)).toMatchObject({
+    kind: 'executed',
+    stdout: 'C(x=2)\n',
+  });
+  for (const invalid of [
+    '@ConsistentCopyVisibility class C\nfun main() {}',
+    '@ExposedCopyVisibility class C\nfun main() {}',
+    '@ConsistentCopyVisibility @ExposedCopyVisibility\n' + outside,
+  ]) {
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('resolves Kotlin type and binding annotations in the scope where they are written', () => {
+  const source = `@Target(AnnotationTarget.CLASS) annotation class Note
+class Demo {
+    @Target(AnnotationTarget.TYPE, AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.LOCAL_VARIABLE)
+    annotation class Note
+    fun show() {
+        val x: @Note Int = 1
+        val next: @Note () -> Int = { x + 1 }
+        for (@Note n in listOf(next())) println(n)
+        try { throw IllegalArgumentException("caught") }
+        catch (@Note error: IllegalArgumentException) { println(error.message) }
+        println(when (@Note val n = x) { 1 -> n; else -> 0 })
+    }
+}
+fun main() { Demo().show() }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\ncaught\n1\n' });
+});
+
+test.each([
+  ['Mark', 'annotation class Mark'],
+  ['Middle.Mark', 'class Middle { annotation class Mark }'],
+])('looks past inaccessible Kotlin annotation qualifier Markers.%s', (path, declaration) => {
+  const owner = `class Owner {
+    class Markers { private ${declaration} }
+    @Markers.${path} fun marked() = 1
+}
+fun main() { println(Owner().marked()) }`;
+  const source = `package sample
+class Markers { ${declaration} }
+${owner}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+  expect(executeProgram('kotlin', owner)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('private') })],
+  });
+});
+
+test('looks past an inaccessible Kotlin annotation to an imported classifier alias', () => {
+  const source = `package sample
+import sample.Markers as Alias
+class Markers { annotation class Mark }
+class Owner {
+    class Alias { private annotation class Mark }
+    @Alias.Mark fun marked() = 2
+}
+fun main() { println(Owner().marked()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
+test('looks up a complete Kotlin annotation qualifier before choosing its classifier', () => {
+  const source = `package sample
+class Markers { annotation class Mark }
+class Owner {
+    class sample
+    class Markers
+
+    @sample.Markers.Mark fun fullyQualified() = 1
+    @Markers.Mark fun relative() = 2
+}
+fun main() { val owner = Owner(); println(owner.fullyQualified() + owner.relative()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test('places Kotlin functional-interface constructors after applicable local functions', () => {
+  const source = `fun interface Task { fun value(): Int }
+fun fallback(): Int {
+    fun Task(value: Int): String = "other " + value
+    return Task { 5 }.value()
+}
+fun main() {
+    fun Task(block: () -> Int): String = "local " + block()
+    println(Task { 3 })
+    println(fallback())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'local 3\n5\n' });
+});
+
+test.each([
+  ['fun Job(value: Any)', true],
+  ['fun <T> Job(value: T)', true],
+  ['fun Job(value: () -> Int)', false],
+])('compares a Kotlin SAM constructor against the same-scope overload %s', (declaration, usesSam) => {
+  const source = `fun interface Job { fun run(): Int }
+${declaration}: String = "function"
+fun main() { val result: Any = Job { 3 }; println(result is Job) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: `${usesSam}\n` });
+});
+
+test('calls Kotlin singleton invoke operators through simple, package and nested names', () => {
+  const source = `package sample
+object Square { operator fun invoke(value: Int) = value * value }
+object Extension
+operator fun Extension.invoke(value: Int) = value * 2
+class Container { object Cube { operator fun invoke(value: Int) = value * value * value } }
+fun main() {
+    println(Square(4))
+    println(sample.Square(5))
+    println(Container.Cube(2))
+    println(Extension(3))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '16\n25\n8\n6\n' });
+});
+
+test('reports nested Kotlin type aliases as unavailable', () => {
+  const source = 'class Owner { typealias Hidden = String }\nfun main() {}';
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      expect.objectContaining({ message: 'クラス内の型の別名（typealias）は、この採点環境では使えません。' }),
+    ],
+  });
+});
+
+test('calls matching Kotlin local functions even when their names also denote nonconstructible types', () => {
+  const source = `interface Task
+abstract class Job
+enum class Token { NONE }
+fun main() {
+    fun Task() = 42
+    fun Job() = 43
+    fun Token() = 44
+    println(Task())
+    println(Job())
+    println(Token())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n43\n44\n' });
+  expect(executeProgram('kotlin', source.replace('    fun Task() = 42\n', ''))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('インターフェース') })],
+  });
+});
+
+test('requires a value receiver in Kotlin safe navigation', () => {
+  const declarations = `package school.exercise
+class Outer { class Item(val n: Int) }
+var number = 7
+object Singleton { fun value() = 4 }
+class Holder { companion object { var value = 2 } }
+`;
+  for (const body of [
+    'println(Outer?.Item(3)?.n)',
+    'println(school.exercise?.number)',
+    'school.exercise?.number = 9',
+  ]) {
+    expect(executeProgram('kotlin', `${declarations}fun main() { ${body} }`).kind).toBe('compileError');
+  }
+  const valid = `${declarations}fun main() {
+    Holder?.value = 5
+    println(Outer.Item(3).n)
+    println(school.exercise.number)
+    println(Singleton?.value())
+    println(Holder?.value)
+}`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: '3\n7\n4\n5\n' });
+});
+
+test('resolves qualified Kotlin companion invoke before an outer factory', () => {
+  const source = `class Names {
+    class Tag private constructor(val key: String) {
+        companion object { operator fun invoke(key: Int) = "invoke: " + key }
+    }
+    companion object { fun Tag(key: Any) = "factory: " + key }
+}
+fun main() {
+    println(Names.Tag(42))
+    println(Names.Tag("outer"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'invoke: 42\nfactory: outer\n',
+  });
+});
+
+test('enforces Kotlin type alias deprecation and opt-in at use sites', () => {
+  const deprecated = `class Box
+@Deprecated("old", level = DeprecationLevel.ERROR) typealias Legacy = Box`;
+  for (const use of ['val x: Legacy? = null', 'Legacy()', 'println(Legacy::class.simpleName)']) {
+    expect(executeProgram('kotlin', `${deprecated}\nfun main() { ${use} }`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('@Deprecated') })],
+    });
+  }
+  const definitions = `@Target(AnnotationTarget.TYPEALIAS) @RequiresOptIn annotation class Experimental
+@Experimental typealias Word = String`;
+  const main = 'fun main() { val word: Word = "hi"; println(word) }';
+  expect(executeProgram('kotlin', `${definitions}\n${main}`)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', `${definitions}\n@OptIn(Experimental::class) ${main}`)).toMatchObject({
+    kind: 'executed',
+    stdout: 'hi\n',
+  });
+});
+
+test('checks Kotlin experimental alias types in their declaring and consuming files', () => {
+  const file = `@file:OptIn(Experimental::class)
+@RequiresOptIn annotation class Experimental
+@Experimental class Item
+typealias Entry = Item
+typealias Entries = List<Item>`;
+  const input = { kotlinSources: { common: [], jvm: [file] } };
+  const main = 'fun main() { val entry: Entry? = null; println(entry) }';
+  expect(executeProgram('kotlin', main, input)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', `@OptIn(Experimental::class) ${main}`, input)).toMatchObject({
+    kind: 'executed',
+    stdout: 'null\n',
+  });
+  expect(executeProgram('kotlin', 'fun main() { val entries: Entries? = null }', input)).toMatchObject({
+    kind: 'executed',
+  });
+  expect(
+    executeProgram('kotlin', 'fun main() { val entries: Entries = emptyList(); println(entries.size) }', input)
+  ).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  'package other\nactual fun platform(): Int = 2',
+  'package sample\nactual fun platform(): String = "wrong"',
+  'package sample\nfun platform(): Int = 2',
+])('requires a matching Kotlin actual declaration for %s', (implementation) => {
+  const common = 'package sample\nexpect fun platform(): Int';
+  const input = { kotlinSources: { common: [common], jvm: [implementation] } };
+  expect(executeProgram('kotlin', 'fun main() {}', input)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  ['expect fun greet(): String', 'private actual fun greet() = "hi"'],
+  ['expect val label: String', 'private actual val label = "hi"'],
+  ['expect val label: String', 'actual var label = "hi"'],
+  ['expect class Marker', 'internal actual class Marker'],
+  ['expect open class Marker { open fun get(): Int }', 'actual class Marker { actual fun get() = 1 }'],
+  [
+    'expect abstract class Marker { abstract fun get(): Int }',
+    'actual abstract class Marker { actual open fun get() = 1 }',
+  ],
+  ['expect interface Marker { fun get(): Int }', 'actual interface Marker { actual fun get() = 1 }'],
+  ['expect class Marker { var value: Int }', 'actual class Marker { actual var value = 1; private set }'],
+  ['expect class Marker { val value: Int }', 'actual class Marker { actual var value = 1 }'],
+  ['expect class Marker()', 'actual class Marker private actual constructor()'],
+  [
+    'expect class Counter { operator fun plus(amount: Int): Int }',
+    'actual class Counter { actual fun plus(amount: Int) = amount }',
+  ],
+  ['expect class Container { inner class Entry }', 'actual class Container { actual class Entry }'],
+])('rejects a Kotlin actual declaration with incompatible attributes for %s', (expected, actual) => {
+  const input = { kotlinSources: { common: [expected], jvm: [actual] } };
+  expect(executeProgram('kotlin', 'fun main() {}', input)).toMatchObject({ kind: 'compileError' });
+});
+
+test('allows a matching Kotlin actual declaration to be public and open', () => {
+  const common = 'internal expect class Marker() { fun get(): Int }';
+  const jvm = 'actual open class Marker actual constructor() { actual open fun get() = 4 }';
+  const input = { kotlinSources: { common: [common], jvm: [jvm] } };
+  expect(executeProgram('kotlin', 'fun main() { println(Marker().get()) }', input)).toMatchObject({
+    kind: 'executed',
+    stdout: '4\n',
+  });
+});
+
+test('binds common Kotlin calls to the matching expected declaration', () => {
+  const contract = `package sample
+expect fun platform(value: String): String
+expect val prefix: String`;
+  const jvm = `package sample
+actual fun platform(value: String) = value.uppercase()
+actual val prefix = "common"
+fun platform(value: Int) = value.toString()
+fun jvmOnly() = "jvm"`;
+  const main = 'import sample.readCommon\nfun main() { println(readCommon()) }';
+  const run = (body: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', main, {
+      kotlinSources: { common: [`${contract}\nfun readCommon() = ${body}`], jvm: [jvm] },
+    });
+  expect(run('sample.platform(prefix)')).toMatchObject({ kind: 'executed', stdout: 'COMMON\n' });
+  for (const body of ['prefix + jvmOnly()', 'sample.jvmOnly()', 'sample.platform(1)']) {
+    expect(run(body)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('restricts class imports in common Kotlin sources to the expected declarations', () => {
+  const jvm = `package sample
+actual object Library {
+    actual fun shared() = "shared"
+    fun platformOnly() = "jvm"
+}
+actual enum class Token { Visible, Hidden }
+actual class Outer {
+    actual class Shared actual constructor() { actual fun value() = "nested" }
+    class Hidden { fun value() = "jvm" }
+}
+fun main() { println(readCommon()) }`;
+  const contract = `expect object Library { fun shared(): String }
+expect enum class Token { Visible }
+expect class Outer {
+    class Shared() { fun value(): String }
+}`;
+  const run = (imports: string, body: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', jvm, {
+      kotlinSources: { common: [`package sample\n${imports}\n${contract}\nfun readCommon() = ${body}`] },
+    });
+  expect(
+    run(
+      'import sample.Library.shared\nimport sample.Token.Visible\nimport sample.Outer.*',
+      'shared() + Visible + Shared().value()'
+    )
+  ).toMatchObject({ kind: 'executed', stdout: 'sharedVisiblenested\n' });
+  for (const importer of ['Library.platformOnly', 'Token.Hidden', 'Outer.Hidden', 'Outer.Hidden.*']) {
+    expect(run(`import sample.${importer}`, '"unused"')).toMatchObject({ kind: 'compileError' });
+  }
+  expect(run('import sample.Token.*', 'Hidden')).toMatchObject({ kind: 'compileError' });
+  expect(run('import sample.Outer.*', 'Hidden().value()')).toMatchObject({ kind: 'compileError' });
+});
+
+test('preserves expected enum and nested classifier imports backed by Kotlin actual aliases', () => {
+  const jvm = `package sample
+enum class Host { Visible, Hidden }
+actual typealias Token = Host
+class Implementation<T> {
+    class Nested { fun shared() = "nested"; fun platformOnly() = "jvm" }
+}
+actual typealias Outer<T> = Implementation<T>
+fun main() { println(readCommon()) }`;
+  const contract = `expect enum class Token { Visible }
+expect class Outer<T> { class Nested() { fun shared(): String } }`;
+  const run = (imports: string, body: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', jvm, {
+      kotlinSources: { common: [`package sample\n${imports}\n${contract}\nfun readCommon() = ${body}`] },
+    });
+  for (const imports of [
+    'import sample.Token.Visible\nimport sample.Outer.Nested',
+    'import sample.Token.*\nimport sample.Outer.*',
+  ]) {
+    expect(run(imports, 'Visible.name + Visible.compareTo(Token.Visible) + Nested().shared()')).toMatchObject({
+      kind: 'executed',
+      stdout: 'Visible0nested\n',
+    });
+    expect(run(imports, 'Nested().platformOnly()')).toMatchObject({ kind: 'compileError' });
+  }
+  expect(run('import sample.Token.Hidden', '"unused"')).toMatchObject({ kind: 'compileError' });
+});
+
+test('rejects ordinary Kotlin aliases as qualifiers for importing nested classes and enum entries', () => {
+  const declarations = `enum class Token { First }
+typealias TokenAlias = Token
+class Outer { class Nested }
+typealias OuterAlias = Outer`;
+  for (const [path, value] of [
+    ['sample.TokenAlias.First', 'First.name'],
+    ['sample.OuterAlias.Nested', 'Nested()'],
+    ['sample.OuterAlias.Nested as Item', 'Item()'],
+    ['sample.OuterAlias.*', 'Nested()'],
+  ]) {
+    const source = `package sample\nimport ${path}\n${declarations}\nfun main() { println(${value}) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('validates qualified Kotlin annotation constructors inside annotation values', () => {
+  const source = `package sample
+class Holder { annotation class Nested(val value: String) }
+annotation class Local(val value: String)
+annotation class Mark(val nested: Holder.Nested, val local: Local)
+@Mark(Holder.Nested("x"), sample.Local("y"))
+fun main() { println("ok") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  expect(executeProgram('kotlin', source.replace('Holder.Nested("x")', 'Holder.Nested(1)'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('inherits the language-defined supertypes of expected Kotlin enums and annotations', () => {
+  const common = `expect enum class Box { A }
+expect annotation class Marker()
+fun fromCommon() = Box.A.name + Box.A.ordinal + Box.A.compareTo(Box.A)
+fun marker(): Annotation = Marker()`;
+  const jvm = `actual enum class Box { A, B }
+actual annotation class Marker actual constructor()
+fun main() {
+    println(fromCommon())
+    println(marker() is Marker)
+}`;
+  expect(executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'A00\ntrue\n',
+  });
+  for (const declaration of [
+    'actual class Marker actual constructor()',
+    'class Host\nactual typealias Marker = Host',
+  ]) {
+    const mismatched = jvm.replace('actual annotation class Marker actual constructor()', declaration);
+    expect(executeProgram('kotlin', mismatched, { kotlinSources: { common: [common] } })).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('initializes additional Kotlin source files on first top-level access', () => {
+  const used = `package used
+const val MAGIC = 7
+class Helper
+fun start(): Int { println("init"); return 40 }
+var current = start()
+val later = run { println("later"); current + 2 }
+fun next() = ++current`;
+  const unused = 'package unused\nval ignored = run { println("unused"); 0 }';
+  const main = `import used.*
+fun main() {
+    Helper()
+    println(MAGIC)
+    println("before")
+    println(FIRST_ACCESS)
+    println(later)
+    println(current)
+}`;
+  const input = { kotlinSources: { common: [], jvm: [unused, used] } };
+  expect(executeProgram('kotlin', main.replace('FIRST_ACCESS', 'current'), input)).toMatchObject({
+    kind: 'executed',
+    stdout: '7\nbefore\ninit\nlater\n40\n42\n40\n',
+  });
+  expect(executeProgram('kotlin', main.replace('FIRST_ACCESS', 'next()'), input)).toMatchObject({
+    kind: 'executed',
+    stdout: '7\nbefore\ninit\nlater\n41\n42\n41\n',
+  });
+});
+
+test('initializes the primary Kotlin file on first use from an additional main', () => {
+  const source = 'val value = run { println("init"); 42 }';
+  const main = 'fun main() { println("main") }';
+  const read = 'fun main() { println("before"); println(value) }';
+  expect(executeProgram('kotlin', source, { kotlinSources: { common: [], jvm: [main] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'main\n',
+  });
+  expect(executeProgram('kotlin', source, { kotlinSources: { common: [], jvm: [read] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'before\ninit\n42\n',
+  });
+});
+
+test('remembers a failed initialization of an additional Kotlin source file', () => {
+  const jvm = `package failing
+val failure: Int = error("init")
+fun work() = failure`;
+  const main = `import failing.work
+fun main() {
+    println("main")
+    repeat(2) {
+        try { println(work()) } catch (error: Throwable) { println(error::class.simpleName) }
+    }
+}`;
+  expect(executeProgram('kotlin', main, { kotlinSources: { common: [], jvm: [jvm] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'main\nExceptionInInitializerError\nNoClassDefFoundError\n',
+  });
+});
+
+test('keeps the common Kotlin APIs of actual aliases distinct', () => {
+  const common = `package example
+interface Shared
+expect class A() { fun a(): Int }
+expect class B() { fun b(): Int }
+expect class NoCtor
+fun value() = A().a() + B().b()
+fun pass(value: A): A = value`;
+  const jvm = `package example
+class Token : Shared {
+    fun a() = 1
+    fun b() = 2
+}
+class ActualNoCtor
+actual typealias A = Token
+actual typealias B = Token
+actual typealias NoCtor = ActualNoCtor`;
+  const main = 'package example\nfun main() { println(value()); println(pass(Token()).b()) }';
+  const run = (extra: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', main, { kotlinSources: { common: [`${common}\n${extra}`], jvm: [jvm] } });
+  expect(run('')).toMatchObject({ kind: 'executed', stdout: '3\n2\n' });
+  for (const declaration of [
+    'fun extra() = A().b()',
+    'fun extra(): Shared = A()',
+    'fun extra() = NoCtor()',
+    'fun extra() = Token()',
+    'fun extra(): B = A()',
+  ]) {
+    expect(run(declaration)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('preserves the common Kotlin types of contracts implemented by library aliases', () => {
+  const common = `package example
+expect class Word { val length: Int }
+expect fun sample(): Word
+fun passthrough(word: Word): Word = word
+fun output(): Int = sample().length`;
+  const jvm = 'package example\nactual typealias Word = String\nactual fun sample() = "word"';
+  const main = 'package example\nfun main() { println(output()); println(passthrough("hi").first()) }';
+  const run = (extra: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', main, { kotlinSources: { common: [`${common}\n${extra}`], jvm: [jvm] } });
+  expect(run('')).toMatchObject({ kind: 'executed', stdout: '4\nh\n' });
+  for (const declaration of [
+    'fun extra(): String = sample()',
+    'fun extra(): Word = "word"',
+    'fun extra() = sample().first()',
+  ]) {
+    expect(run(declaration)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('binds generic Kotlin expect constructors and members through an actual alias', () => {
+  const common = `expect class Box<T>(value: T) { fun value(): T }
+fun runBox(): Int = Box(12).value()`;
+  const jvm = `class Token<T>(private val value: T) { fun value(): T = value }
+actual typealias Box<T> = Token<T>`;
+  expect(
+    executeProgram('kotlin', 'fun main() { println(runBox()) }', { kotlinSources: { common: [common], jvm: [jvm] } })
+  ).toMatchObject({ kind: 'executed', stdout: '12\n' });
+});
+
+test('preserves Kotlin expected superclass overrides and their JVM call sites', () => {
+  const common = `expect open class Base() { open fun matched(): Int }
+class Derived : Base() { override fun matched() = 7 }
+fun show(): Int = Derived().matched()`;
+  const jvm = `actual open class Base actual constructor() {
+    actual open fun matched() = 2
+    open fun jvmOnly() = 8
+}`;
+  const main = `fun main() {
+    println(show())
+    val base: Base = Derived()
+    println(base.jvmOnly() + base.matched())
+}`;
+  const run = (extra: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', main, { kotlinSources: { common: [`${common}\n${extra}`], jvm: [jvm] } });
+  expect(run('')).toMatchObject({ kind: 'executed', stdout: '7\n15\n' });
+  expect(run('class Leaking : Base() { override fun jvmOnly() = 3 }')).toMatchObject({ kind: 'compileError' });
+});
+
+test('uses Kotlin expect contracts for singleton calls, callable references, and inner constructors', () => {
+  const common = `expect object Service { fun normal(): String }
+expect class Factory { companion object { operator fun invoke(n: Int): Int } }
+expect class Box() { inner class Visible() { fun value(): Int } }
+fun useCommon(): String = (Service::normal)() + Factory(2) + Box().Visible().value()`;
+  const jvm = `actual object Service {
+    actual fun normal() = "ok"
+    fun hidden() = "jvm"
+    operator fun invoke() = "jvm"
+}
+actual class Factory {
+    actual companion object {
+        actual operator fun invoke(n: Int) = n + 1
+        fun hidden() = "jvm"
+    }
+}
+actual class Box actual constructor() {
+    actual inner class Visible actual constructor() { actual fun value() = 4 }
+    inner class Hidden { fun value() = 5 }
+}`;
+  const main = 'fun main() { println(useCommon()) }';
+  const run = (extra: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', main, { kotlinSources: { common: [`${common}\n${extra}`], jvm: [jvm] } });
+  expect(run('')).toMatchObject({ kind: 'executed', stdout: 'ok34\n' });
+  for (const call of ['(Service::hidden)()', '(Factory::hidden)()', 'Service()', 'Box().Hidden().value()']) {
+    expect(run(`fun unsupported() = ${call}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('resolves qualified Kotlin aliases and infers constructor arguments through their expansion', () => {
+  const source = `package sample
+typealias Items<T> = MutableList<T>
+typealias Nested<T> = List<Items<T>>
+typealias Entry<T> = Pair<String, T>
+typealias Repeated<T> = Pair<List<T>, T>
+
+fun main() {
+    val items: sample.Items<Int> = mutableListOf(1, 2)
+    val nested: Nested<Number> = listOf(mutableListOf<Number>(3))
+    val entry: sample.Entry<Int>? = sample.Entry("mark", 4)
+    val repeated: Repeated<String> = Repeated(listOf("a"), "b")
+    println(items.size + nested.first().first().toInt() + (entry?.second ?: 0))
+    println(repeated.first.single() + repeated.second)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '9\nab\n' });
+});
+
+test('checks Kotlin generic alias bounds at their uses in types and constructor calls', () => {
+  const definitions = `class Box<T : Number>(val value: T)
+typealias B<T> = Box<T>
+typealias Nested<T> = List<B<T>>
+typealias Factory<T> = () -> B<T>
+enum class Color { RED }
+typealias EnumType<T> = Enum<T>`;
+  const main = `fun main() {
+    val x: B<Int> = B(1)
+    val y: Nested<Int> = listOf(B<Int>(2))
+    val z: Factory<Int> = { B(3) }
+    val color: EnumType<Color> = Color.RED
+    println(listOf(x.value, y[0].value, z().value, color.name))
+}`;
+  expect(executeProgram('kotlin', `${definitions}\n${main}`)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2, 3, RED]\n',
+  });
+  for (const invalid of [
+    'typealias Bad = Box<String>',
+    'typealias Bad<T> = Pair<T, Box<String>>',
+    'fun invalid(x: B<String>) = x',
+    'fun invalid(x: Nested<String>) = x',
+    'fun invalid(x: Factory<String>) = x',
+    'fun invalid() = B("bad")',
+    'fun invalid() = B<String>("bad")',
+  ]) {
+    expect(executeProgram('kotlin', `${definitions}\n${invalid}\nfun main() {}`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('ranks package-qualified Kotlin constructors with visible functions', () => {
+  const source = `package lesson.sample
+class Choice(val value: String) {
+    override fun toString() = "constructor"
+}
+fun Choice(value: Any) = "function"
+class Defaulted(val value: String) {
+    override fun toString() = "default constructor"
+}
+fun Defaulted(value: String, tail: String = "") = "default function"
+class Inaccessible private constructor(val value: String)
+fun Inaccessible(value: Any) = "visible function"
+fun main() {
+    println(Choice("text"))
+    println(lesson.sample.Choice("text"))
+    println(lesson.sample.Defaulted("text"))
+    println(lesson.sample.Inaccessible("text"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'constructor\nconstructor\ndefault constructor\nvisible function\n',
+  });
+});
+
+test('compares a package-qualified Kotlin alias constructor with functions in the same package', () => {
+  const source = `package demo
+class Box(val value: Int)
+typealias B = Box
+fun B(value: Number) = "function"
+fun main() { println(listOf(B(1).value, demo.B(2).value, demo.B(3.5))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 2, function]\n' });
+});
+
+test('uses the receiver arguments in Kotlin projected property and function return bounds', () => {
+  const source = `class Picker<A, B : A>(val value: B) { fun pick(): B = value }
+typealias Choice<T> = Picker<T, *>
+fun main() {
+    val text: Choice<String> = Picker<String, String>("text")
+    val number: Choice<Int> = Picker<Int, Int>(2)
+    val lower: Picker<String, in String> = Picker<String, String>("lower")
+    println(text.value.length)
+    println(text.pick().length)
+    println(number.pick() + 1)
+    println(lower.value.length)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n4\n3\n5\n' });
+});
+
+test('smart-casts stable Kotlin type-parameter values after checking for null', () => {
+  const source = `fun <T> unwrap(value: T): T & Any {
+    if (value != null) return value
+    error("null")
+}
+class Node<T>(val value: T) {
+    fun valueOr(default: Any): Any = if (value != null) value else default
+}
+fun main() {
+    println(unwrap<Int?>(3))
+    println(Node<Int?>(4).valueOr("fallback"))
+    println(Node<Int?>(null).valueOr("fallback"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n4\nfallback\n' });
+});
+
+test('resolves the right side of Kotlin definitely non-null types in scope', () => {
+  const qualified = `fun <T> echo(value: T & kotlin.Any): T & kotlin.Any = value
+fun main() { println(echo(42)) }`;
+  for (const form of [
+    qualified,
+    'import kotlin.Any as NonNull\n' + qualified.replaceAll('kotlin.Any', 'NonNull'),
+    'typealias NonNull = kotlin.Any\n' + qualified.replaceAll('kotlin.Any', 'NonNull'),
+  ]) {
+    expect(executeProgram('kotlin', form)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  }
+  for (const form of [
+    'class Any\n' + qualified.replaceAll('kotlin.Any', 'Any'),
+    qualified.replace('<T>', '<T : kotlin.Any>'),
+    qualified.replaceAll('T &', 'T? &'),
+  ]) {
+    expect(executeProgram('kotlin', form)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('keeps a fixed class argument when resolving a Kotlin alias constructor without type arguments', () => {
+  const source = `typealias Entry<T> = Pair<String, T>
+fun main() { println(Entry(7, 2)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('passes packed primitive and generic varargs to Kotlin SAM lambdas', () => {
+  const source = `fun interface Sum { fun apply(vararg values: Int): Int }
+fun interface Join<T> { fun apply(vararg values: T): String }
+fun main() {
+    val sum = Sum { values -> values.sum() }
+    val join = Join<String> { values -> values.joinToString("-") }
+    val plain = Join<Int> { values -> values.joinToString("+") }
+    println(sum.apply(1, 2))
+    println(join.apply("a", "b"))
+    println(plain.apply(4, 5))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\na-b\n4+5\n' });
+});
+
+test('dispatches a Kotlin SAM lambda through both inherited abstract contracts', () => {
+  const source = `interface Left<T> { fun value(x: T): Number }
+interface Right { fun value(x: Int): Int }
+interface WithDefault { fun value(x: Int = 2): Number }
+fun interface First : Left<Int>, Right, WithDefault
+fun interface Second : Right
+fun left(x: Left<Int>): Number = x.value(4)
+fun right(x: Right): Int = x.value(5)
+
+fun main() {
+    val first = First { it * 2 }
+    val second = Second { it + 1 }
+    println(first.value())
+    println(left(first))
+    println(right(first))
+    println(right(second))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n8\n10\n6\n' });
+});
+
+test.each([
+  'fun interface F { fun first(); fun second() }',
+  'fun interface F { val count: Int; fun first() }',
+  'fun interface F {}',
+  'fun interface F { fun <T> first(x: T): T }',
+  'interface Base { fun first(x: Int = 1) }; fun interface F : Base',
+])('rejects an invalid Kotlin functional interface declaration %s', (declaration) => {
+  expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
+test('rejects immediate projections and nullable Kotlin supertypes after resolving aliases', () => {
+  const declarations = `open class Box<T>(val value: T)
+interface Printable
+typealias MaybePrintable = Printable?
+typealias Projected = Box<out String>
+typealias ProjectedFunction<T> = Function1<T, out T>
+`;
+  for (const parent of ['Box<out String>("hi")', 'Box<*>(null)', 'Projected("hi")', 'MaybePrintable']) {
+    const source = `${declarations}class Parcel : ${parent}\nfun main() {}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const nested = `${declarations}class Parcel : Box<List<out String>>(listOf("hi"))
+fun main() { println(Parcel().value) }`;
+  expect(executeProgram('kotlin', nested)).toMatchObject({ kind: 'executed', stdout: '[hi]\n' });
+  const functionParent = (parent: string): string => `${declarations}class Identity : ${parent} {
+    override fun invoke(value: Int) = value
+}
+fun main() { println(Identity()(3)) }`;
+  for (const parent of ['Function1<in Int, Int>', 'ProjectedFunction<Int>']) {
+    expect(executeProgram('kotlin', functionParent(parent))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('親の型引数') })],
+    });
+  }
+  for (const parent of ['Function1<Int, Int>', '(((Int) -> Int))']) {
+    expect(executeProgram('kotlin', functionParent(parent))).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  }
+});
+
+test('reports suspend function inheritance consistently through Kotlin type parentheses', () => {
+  const declaration = `class Runner : (suspend () -> Unit) { override suspend fun invoke() {} }`;
+  for (const source of [
+    declaration,
+    declaration.replace('(suspend () -> Unit)', 'suspend () -> Unit'),
+    declaration.replace('(suspend () -> Unit)', '((suspend () -> Unit))'),
+    'class Runner(task: suspend () -> Unit) : (suspend () -> Unit) by task',
+  ]) {
+    expect(executeProgram('kotlin', `${source}\nfun main() {}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: 'suspend 関数型の継承は、この採点環境では使えません。' })],
+    });
+  }
+});
+
+test('checks Kotlin function supertypes across delegation and type aliases', () => {
+  const delegated = `typealias Task = () -> Unit
+class Runner(task: Task) : Task by task
+fun main() { Runner { println("ok") }() }`;
+  for (const parent of ['Task', '() -> Unit', '(() -> Unit)']) {
+    expect(executeProgram('kotlin', delegated.replace(': Task by', `: ${parent} by`))).toMatchObject({
+      kind: 'executed',
+      stdout: 'ok\n',
+    });
+    const invalid = `typealias Task = () -> Unit
+val task: Task = {}
+interface Runner : ${parent} by task
+fun main() {}`;
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+  const extension = `typealias Repeat = String.(Int) -> String
+class Runner : Repeat { override fun invoke(text: String, count: Int) = text.repeat(count) }
+fun main() { println(Runner()("ok", 2)) }`;
+  for (const parent of ['Repeat', '(String.(Int) -> String)', '((String.(Int) -> String))']) {
+    expect(executeProgram('kotlin', extension.replace(': Repeat', `: ${parent}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: '拡張関数型は、親に書けません。' })],
+    });
+  }
+});
+
+test('infers parameters from Kotlin function types of delegated lambdas', () => {
+  const source = `typealias Increment = (Int) -> Int
+class Implicit : ((Int) -> Int) by ({ it + 1 })
+class Named : Increment by ({ number -> number + 2 })
+class Pairwise : ((Int, Int) -> Int) by ({ left, right -> left + right })
+fun main() {
+    println(Implicit()(2))
+    println(Named()(3))
+    println(Pairwise()(4, 5))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n5\n9\n' });
+});
+
+test('rejects Kotlin type projections that conflict with declared variance', () => {
+  const source = `fun show(names: List<out String>) = println(names.size)
+fun compare(value: Comparable<in String>) = println(value.compareTo("hello"))
+fun main() { show(listOf("hello")); compare("hello") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n0\n' });
+  for (const [type, conflicting] of [
+    ['List<out String>', 'List<in String>'],
+    ['Comparable<in String>', 'Comparable<out String>'],
+  ]) {
+    expect(executeProgram('kotlin', source.replace(type, conflicting))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('checks Kotlin variance through function types, while allowing private storage and UnsafeVariance', () => {
+  const source = `import kotlin.UnsafeVariance as AllowVariance
+class Producer<out T>(private var element: T) {
+    fun read(): T = element
+    fun visit(block: (T) -> Unit) { block(element) }
+    fun replace(value: @AllowVariance T) { element = value }
+}
+fun main() {
+    val words = Producer("first")
+    words.replace("second")
+    val values: Producer<Any> = words
+    values.visit { println(it) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'second\n' });
+});
+
+test.each([
+  'class Box<out T>(var value: T)',
+  'interface Consumer<in T> { fun value(): T }',
+  'interface Producer<out T> { fun set(value: Array<out T>) }',
+  'class Producer<out T>(private val element: T) { fun expose() = arrayListOf(element) }',
+])('rejects conflicting Kotlin declaration variance in %s', (declaration) => {
+  expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
+test('resolves Kotlin calls past hidden top-level and member overloads', () => {
+  const source = `package sample
+@Deprecated("old", level = DeprecationLevel.HIDDEN)
+fun show(x: Int) = "hidden"
+fun show(x: Number) = "top-level"
+
+class Printer {
+    @Deprecated("old", level = DeprecationLevel.HIDDEN)
+    fun show(x: Int) = "hidden"
+    fun show(x: Number) = "member"
+}
+
+fun main() {
+    println(show(1))
+    println(sample.show(2))
+    println(Printer().show(3))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'top-level\ntop-level\nmember\n',
+  });
+});
+
+test.each([
+  ['@Deprecated("old", level = DeprecationLevel.ERROR) var old = 1', 'old = 2'],
+  ['@Deprecated("old", level = DeprecationLevel.ERROR) val old = 1', 'println(sample.old)'],
+  ['class Box { @Deprecated("old", level = DeprecationLevel.ERROR) val old = 1 }', 'println(Box().old)'],
+  ['@Deprecated("old", level = DeprecationLevel.ERROR) class Old', 'sample.Old()'],
+  ['@Deprecated("old", level = DeprecationLevel.ERROR) class Old', 'val x: Old? = null'],
+])('rejects use of error-deprecated Kotlin declarations in %s', (declaration, use) => {
+  const source = `package sample\n${declaration}\nfun main() { ${use} }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('checks Kotlin property setter visibility in public inline functions', () => {
+  const source = `class Counter {
+    var count = 0
+        private set
+    inline fun read() = count
+    inline fun change() { count++ }
+}
+fun main() { val counter = Counter(); counter.change(); println(counter.read()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  const internal = source.replace('private set', 'internal set').replace('count++', 'count = 5');
+  expect(executeProgram('kotlin', internal)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('inline fun change', 'fun change'))).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+  });
+  expect(executeProgram('kotlin', internal.replace('var count', '@PublishedApi internal var count'))).toMatchObject({
+    kind: 'executed',
+    stdout: '5\n',
+  });
+});
+
+test('lets a public Kotlin inline function use an internal PublishedApi declaration', () => {
+  const source = `import kotlin.PublishedApi as Share
+@Share internal fun detail() = 3
+inline fun result(): Int = detail()
+fun main() { println(result()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  for (const declaration of [
+    '@PublishedApi fun label() = "sample"',
+    '@PublishedApi private val label = "sample"',
+    'internal class Box @PublishedApi constructor()',
+    '@get:PublishedApi internal val label = "sample"',
+  ]) {
+    expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+  }
+  const custom = `annotation class PublishedApi
+@PublishedApi fun label() = "sample"
+fun main() { println(label()) }`;
+  expect(executeProgram('kotlin', custom)).toMatchObject({ kind: 'executed', stdout: 'sample\n' });
+});
+
+test('accepts Nothing in labeled Kotlin returns from Unit callbacks', () => {
+  const source = `suspend fun fail(): Nothing = error("suspend stop")
+suspend fun main() {
+    try {
+        listOf(1).forEach { return@forEach error("stop") }
+    } catch (e: IllegalStateException) {
+        println(e.message)
+    }
+    val pause: suspend () -> Unit = block@ { return@block fail() }
+    try {
+        pause()
+    } catch (e: IllegalStateException) {
+        println(e.message)
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'stop\nsuspend stop\n' });
+  expect(executeProgram('kotlin', source.replace('return@forEach error("stop")', 'return@forEach 1'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('rejects Kotlin spreads for function values and permits vararg invoke operators', () => {
+  const source = `class Head { operator fun invoke(vararg nums: Int) = nums[0] }
+fun main() {
+    val head: (IntArray) -> Int = { it[0] }
+    println(head(intArrayOf(7)))
+    println(Head()(*intArrayOf(9)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n9\n' });
+  for (const call of ['head(*intArrayOf(7))', 'head.invoke(*intArrayOf(7))']) {
+    expect(executeProgram('kotlin', source.replace('head(intArrayOf(7))', call))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('checks Kotlin getters against the visibility inherited by the property', () => {
+  const declarations = `open class Parent {
+    protected open val value: Int = 1
+    internal open val count = 2
+}
+open class Child : Parent() {
+    override val value: Int protected get() = 3
+    @PublishedApi override val count: Int internal get() = 4
+    fun show() = value + count
+}
+class Grandchild : Child() { override val value: Int get() = 5 }
+class Exposed : Parent() { public override val value: Int get() = 6 }`;
+  const source = `${declarations}\nfun main() { println(Child().show() + Grandchild().show() + Exposed().value) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '22\n' });
+  expect(executeProgram('kotlin', `${declarations}\nfun main() { println(Grandchild().value) }`)).toMatchObject({
+    kind: 'compileError',
+  });
+  expect(executeProgram('kotlin', source.replace('protected get()', 'public get()'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('checks Kotlin protected receiver classes across generic arguments and bounds', () => {
+  const source = `open class Base(protected val number: Int)
+class Child<T>(number: Int) : Base(number) {
+    fun read(other: Child<Int>) = other.number
+    fun star(other: Child<*>) = other.number
+    fun <U : Child<*>> bound(other: U) = other.number
+}
+fun main() {
+    val reader = Child<String>(9)
+    val value = Child<Int>(42)
+    println(reader.read(value) + reader.star(value) + reader.bound(value))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '126\n' });
+  expect(executeProgram('kotlin', source.replace('other: Child<Int>', 'other: Base'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('checks protected access from Kotlin inline declarations by effective visibility', () => {
+  for (const expression of ['count', 'value()']) {
+    const source = `open class Parent {
+    protected val count = 42
+    protected fun value() = count
+    @PublishedApi internal inline fun wrapped() = ${expression}
+    fun show() = wrapped()
+}
+fun main() { println(Parent().show()) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+    for (const visibility of ['internal', 'protected']) {
+      const permitted = source.replace('@PublishedApi internal inline', `${visibility} inline`);
+      expect(executeProgram('kotlin', permitted)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+    }
+  }
+});
+
+test.each([
+  'class Box { private val item = 1; inline fun read() = item }',
+  'private val item = 1\ninline fun read() = item',
+  'inline fun repeat(n: Int): Int = if (n == 0) 0 else repeat(n - 1)',
+  'inline fun a(): Int = b()\ninline fun b(): Int = a()',
+  'open class Base { open inline fun read() = 3 }',
+])('rejects invalid Kotlin inline declarations in %s', (declarations) => {
+  expect(executeProgram('kotlin', `${declarations}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
 test.each([
   ['list', 'val items = mutableListOf<Ranked>()\n    for (i in 0 until 40) items.add(ranked(i))'],
   ['array', 'val items = Array(40) { ranked(it) }'],
@@ -104,6 +4221,229 @@ test.each(['==', '==='])('keeps both Kotlin %s operands reachable while evaluati
 }
 fun main() { println(Turtle(0, 1) ${operator} rhs()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\nfalse\n' });
+});
+
+test('keeps a postfix result alive while its property setter runs', () => {
+  const source = `class Piece(val turtle: Turtle) {
+    operator fun inc() = Piece(Turtle(2, 1))
+}
+class Holder {
+    var piece = Piece(Turtle(0, 1))
+        set(value) {
+            field = value
+            val probe = Turtle(0, 0)
+            println(probe.canMoveForward())
+        }
+}
+fun main() {
+    val holder = Holder()
+    val old = holder.piece++
+    println(old.turtle.canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
+test('reads back the value stored by a Kotlin prefix update through an accessor', () => {
+  const source = `class Counter {
+    var n = 10
+        get() { print("get "); return field }
+        set(value) { print("set "); field = value * 2 }
+}
+class IndexedCounter {
+    var n = 10
+    operator fun get(i: Int): Int { print("get "); return n + i }
+    operator fun set(i: Int, value: Int) { print("set "); n = value * 2 - i }
+}
+open class Count { operator fun inc(): Better = Better() }
+class Better : Count()
+class Box(var n: Count = Count())
+fun classify(value: Count) = "Count"
+fun classify(value: Better) = "Better"
+fun index(): Int { print("index "); return 0 }
+fun main() {
+    val counter = Counter()
+    println(++counter.n)
+    println(counter.n++)
+    println(counter.n)
+    val indexed = IndexedCounter()
+    println(++indexed[index()])
+    val missing: Counter? = null
+    println(--missing?.n)
+    println(classify(++Box().n))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'get set get 22\nget set 22\nget 46\nindex get set get 22\nnull\nCount\n',
+  });
+});
+
+test('smart-casts Kotlin locals to the value stored by overloaded increment and decrement', () => {
+  const source = `open class Count(val number: Int = 0) {
+    operator fun inc(): Better = Better(number + 1)
+    operator fun dec(): Better = Better(number - 1)
+}
+class Better(number: Int) : Count(number) { fun announce() = "better" }
+fun choose(value: Count) = "base"
+fun choose(value: Better) = "subtype"
+fun main() {
+    var value: Count = Count()
+    val previous = value++
+    println(choose(previous))
+    println(previous.number)
+    println(value.announce())
+    println(value.number)
+    var other: Count = Count()
+    println((--other).announce())
+    println(other.announce())
+    println(other.number)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'base\n0\nbetter\n1\nbetter\nbetter\n-1\n',
+  });
+});
+
+test('selects a Kotlin indexed setter using the overloaded increment result', () => {
+  const source = `open class Count(val n: Int) { operator fun inc(): Better = Better(n + 1) }
+class Better(n: Int) : Count(n)
+class Bag {
+    private var v: Count = Count(10)
+    operator fun get(i: Int): Count { print("get "); return v }
+    operator fun set(i: Int, value: Better) { print("set "); v = Count(value.n * 2) }
+    operator fun set(i: Int, value: Any) { print("wrong ") }
+}
+fun main() {
+    val bag = Bag()
+    println((++bag[0]).n)
+    println((bag[0]++).n)
+}`;
+  for (const program of [
+    source,
+    source.replace('    operator fun set(i: Int, value: Any) { print("wrong ") }\n', ''),
+  ]) {
+    expect(executeProgram('kotlin', program)).toMatchObject({
+      kind: 'executed',
+      stdout: 'get set get 22\nget set 22\n',
+    });
+  }
+});
+
+test('allows overloaded increments to store a wider value in a smart-cast Kotlin local', () => {
+  const source = `open class Count(val number: Int) {
+    operator fun inc(): Count = Count(number + 1)
+}
+class Initial : Count(0) {
+    fun announce() = "initial"
+}
+fun main() {
+    var value: Count = Initial()
+    value = Initial()
+    val previous = value++
+    println(previous.announce())
+    println(value.number)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'initial\n1\n' });
+  const invalid = source.replace('println(value.number)', 'println(value.announce())');
+  expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+});
+
+test('smart-casts values after a Kotlin when guard fails', () => {
+  const source = `fun size(mode: String, text: String?): Int = when (mode) {
+    "skip" -> 0
+    else if text == null -> -1
+    else -> text.length
+}
+fun main() { println(listOf(size("skip", null), size("count", null), size("count", "abc"))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[0, -1, 3]\n' });
+  const skippable = source.replace('else if text == null', '"count" if text == null');
+  expect(executeProgram('kotlin', skippable)).toMatchObject({ kind: 'compileError' });
+});
+
+test('keeps earlier arguments of suspend function values alive while evaluating later ones', () => {
+  const source = `fun probe(): Int {
+    val turtle = Turtle(0, 0)
+    println(turtle.canMoveForward())
+    return 0
+}
+suspend fun main() {
+    val visit: suspend (Turtle, Int) -> Unit = { turtle, _ -> println(turtle.canMoveForward()) }
+    visit(Turtle(0, 1), probe())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
+test('runs Kotlin suspend calls through function-valued and callable-object properties', () => {
+  const source = `open class Holder<T>(val task: T)
+class Runner(callback: suspend () -> Int) : Holder<suspend () -> Int>(callback) {
+    suspend fun inherited() = task()
+}
+suspend fun Holder<suspend () -> Int>.extension() = task()
+
+class Work(val value: Int) {
+    suspend operator fun invoke() = value
+}
+suspend fun main() {
+    val callback: suspend () -> Int = { println("called"); 4 }
+    println(Holder(callback).task())
+    println(Holder(Work(5)).task())
+    val missing: Holder<suspend () -> Int>? = null
+    println(missing?.task())
+    println(Runner(callback).inherited())
+    println(Holder(callback).extension())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'called\n4\n5\nnull\ncalled\n4\ncalled\n4\n',
+  });
+  const inheritedLibraryProperties = `suspend fun Pair<suspend () -> Int, Int>.runPair() { println(first()) }
+suspend fun Map.Entry<String, suspend () -> Int>.runEntry() { println(value()) }
+suspend fun Triple<Int, Int, suspend () -> Int>.runTriple() { println(third()) }
+suspend fun main() {
+    val callback: suspend () -> Int = { println("called"); 4 }
+    (callback to 0).runPair()
+    mapOf("job" to callback).entries.first().runEntry()
+    Triple(1, 2, callback).runTriple()
+}`;
+  expect(executeProgram('kotlin', inheritedLibraryProperties)).toMatchObject({
+    kind: 'executed',
+    stdout: 'called\n4\ncalled\n4\ncalled\n4\n',
+  });
+});
+
+test('runs Kotlin suspend calls through import aliases', () => {
+  const primary = `import callbacks.remote as renamed
+suspend fun main() { println(renamed()) }`;
+  const callbacks = `package callbacks
+suspend fun remote(): Int { println("called"); return 4 }`;
+  expect(executeProgram('kotlin', primary, { kotlinSources: { common: [], jvm: [callbacks] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'called\n4\n',
+  });
+});
+
+test('keeps pending exceptions alive through a suspending finally block', () => {
+  const source = `class Stop(val turtle: Turtle) : RuntimeException()
+
+suspend fun pause() {}
+
+fun checkNeighbor() {
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+}
+
+suspend fun stop() {
+    try {
+        throw Stop(Turtle(0, 1))
+    } finally {
+        pause()
+        checkNeighbor()
+    }
+}
+
+suspend fun main() {
+    try { stop() } catch (error: Stop) { println(error.turtle.canMoveForward()) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
 });
 
 test('keeps Kotlin try completions reachable while finally runs', () => {
@@ -5593,6 +9933,45 @@ fun main() {
     'fun point(x: Int, y: Int) {}\nfun main() { point(y = 2, 1) }',
   ],
   [
+    'noinline on an ordinary Kotlin parameter',
+    false,
+    'inline fun value(noinline x: Int) = x\nfun main() { println(value(1)) }',
+  ],
+  [
+    'crossinline on an ordinary Kotlin parameter',
+    false,
+    'inline fun value(crossinline x: Int) = x\nfun main() { println(value(1)) }',
+  ],
+  [
+    'crossinline on a nullable Kotlin function type',
+    false,
+    'typealias Action = (() -> Int)?\ninline fun value(crossinline x: Action) = x?.invoke() ?: 0\nfun main() {}',
+  ],
+  [
+    'noinline on a nullable Kotlin function type',
+    true,
+    'typealias Action = (() -> Int)?\ninline fun value(noinline x: Action) = x?.invoke() ?: 0\nfun main() { println(value(null)) }',
+  ],
+  [
+    'a Kotlin override that changes suspend status',
+    false,
+    'open class Base { open fun value(): Int = 1 }\nclass Child : Base() { override suspend fun value(): Int = 2 }\nfun main() {}',
+  ],
+  [
+    'a Kotlin override with incompatible generic bounds',
+    false,
+    `open class Base { open fun <T : Number> value(x: T): String = "base" }
+class Child : Base() { override fun <U : CharSequence> value(x: U): String = "child" }
+fun main() { val value: Base = Child(); println(value.value(42)) }`,
+  ],
+  [
+    'a Kotlin override with equivalent substituted generic bounds',
+    true,
+    `open class Base<T> { open fun <U : T> value(x: U): String = "base" }
+class Child : Base<String>() { override fun <V : String> value(x: V): String = x }
+fun main() { val value: Base<String> = Child(); println(value.value("child")) }`,
+  ],
+  [
     'a return from a crossinline comparator selector',
     false,
     'fun main() { listOf(3, 1).sortedBy { if (it == 3) return; it } }',
@@ -5919,6 +10298,22 @@ fun main() { println("started"); property = 2 }`,
 fun main() { println(A().n) }`,
   ],
   [
+    'a class val reassigned in a secondary constructor after an init block',
+    false,
+    'class A { val n: Int; init { n = 1 }; constructor(start: Int) { n = start } }\nfun main() { println(A(2).n) }',
+  ],
+  [
+    'a class val possibly assigned by an init block before a secondary constructor writes it',
+    false,
+    `fun matches() = true
+class A {
+    val n: Int
+    init { if (matches()) n = 1 }
+    constructor(start: Int) { n = start }
+}
+fun main() { println(A(2).n) }`,
+  ],
+  [
     'a class val reassigned after finally writes it',
     false,
     `class A {
@@ -6160,34 +10555,14 @@ test.each([
     'String の chunkedSequenceは、この採点環境では使えません。',
   ],
   [
-    'the Result companion',
-    'fun main() { println(Result.success(1)) }',
-    'kotlin.Resultは、この採点環境では使えません。',
-  ],
-  [
     'a JVM class implicitly imported by Kotlin',
     'fun main() { println(StringBuffer()) }',
     'Java のクラスの直接の利用（java.lang.StringBuffer）は、この採点環境では使えません。',
   ],
   [
-    'a recognized static System method',
-    'fun main() { println(System.currentTimeMillis()) }',
-    'System.currentTimeMillisは、この採点環境では使えません。',
-  ],
-  [
-    'an imported standard time function',
-    'import kotlin.system.measureTimeMillis\nfun main() { println(measureTimeMillis { }) }',
-    'kotlin.system.measureTimeMillisは、この採点環境では使えません。',
-  ],
-  [
-    'an omitted collection factory',
-    'fun main() { println(sortedMapOf(1 to 2)) }',
-    'kotlin.collections.sortedMapOfは、この採点環境では使えません。',
-  ],
-  [
     'a Java method mapped to a mutable Kotlin collection',
-    'fun main() { mutableMapOf("a" to 1).putIfAbsent("b", 2) }',
-    'MutableMap<String, Int> の putIfAbsentは、この採点環境では使えません。',
+    'fun main() { mutableListOf(1).parallelStream() }',
+    'MutableList<Int> の parallelStreamは、この採点環境では使えません。',
   ],
   [
     'a Java method inherited by read-only Kotlin collections',
@@ -6210,19 +10585,9 @@ test.each([
     'Map<Int, String> の maxWithOrNullは、この採点環境では使えません。',
   ],
   [
-    'filterIsInstance',
-    'fun main() { println(listOf(1, "a").filterIsInstance<Int>()) }',
-    '型で要素を絞り込む filterIsInstanceは、この採点環境では使えません。',
-  ],
-  [
-    'standard input',
-    'fun main() {\n    val s = readln()\n    println(s)\n}',
-    '標準入力（readln）は、この採点環境では使えません。',
-  ],
-  [
     'standard input through a wildcard import',
     'import java.util.*\nfun main() { println(Scanner(System.`in`).nextInt()) }',
-    '標準入力は、この採点環境では使えません。',
+    'Java の Scanner（readln() を使ってください）は、この採点環境では使えません。',
   ],
   [
     'a Java class through a wildcard import',
@@ -6237,27 +10602,12 @@ test.each([
   [
     'standard input through a qualified class name',
     'fun main() { println(java.util.Scanner(System.`in`).nextInt()) }',
-    '標準入力は、この採点環境では使えません。',
-  ],
-  [
-    'a qualified file constructor',
-    'fun main() { println(java.io.File("a.txt").readText()) }',
-    'ファイルの読み書きは、この採点環境では使えません。',
-  ],
-  [
-    'a qualified file type',
-    'fun main() { val file: java.io.File? = null; println(file) }',
-    'ファイルの読み書きは、この採点環境では使えません。',
+    'Java の Scanner（readln() を使ってください）は、この採点環境では使えません。',
   ],
   [
     'standard input through System',
     'fun main() { println(System.`in`.read()) }',
-    '標準入力は、この採点環境では使えません。',
-  ],
-  [
-    'files',
-    'import java.io.File\nfun main() {\n    println(File("a.txt").readText())\n}',
-    'ファイルの読み書きは、この採点環境では使えません。',
+    'Java の System.in（readln() を使ってください）は、この採点環境では使えません。',
   ],
 ])('rejects %s as unavailable', (_name, source, message) => {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ message }] });
@@ -6299,6 +10649,18 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'Index(value=2)\n' });
 });
 
+test('resolves a custom OptIn annotation before checking its arguments', () => {
+  const source = `package example
+annotation class OptIn(val reason: String)
+
+@OptIn("demo")
+fun answer() = 42
+
+@example.OptIn(reason = "demo")
+fun main() { println(answer()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+});
+
 test.each([
   '@OptIn(MissingMarker::class) fun main() {}',
   '@OptIn(123) fun main() {}',
@@ -6308,11 +10670,114 @@ test.each([
   'class ExperimentalUnsignedTypes\n@OptIn(ExperimentalUnsignedTypes::class) fun main() {}',
   '@OptIn(markerClass = [kotlin.MissingMarker::class]) fun main() {}',
   'fun main() { @OptIn(MissingMarker::class) val answer = 42; println(answer) }',
+  'annotation class Mark(val value: Int)\n@Mark(value = 1, value = 2) fun main() {}',
+  'annotation class Mark(val value: Int)\n@Mark(1, value = 2) fun main() {}',
+  `enum class Choice { A, B }
+val choice = Choice.A
+annotation class Mark(val value: Choice)
+@Mark(choice)
+fun main() {}`,
+  `annotation class Mark(val values: IntArray)
+fun calculate() = 42
+@Mark(intArrayOf(1, *intArrayOf(calculate())))
+fun main() {}`,
+  'fun main() { @Missing val (a, b) = Pair(1, 2); println(a + b) }',
+  'fun main() { @Missing for (i in 1..1) println(i) }',
+  'fun main() { @Missing while (false) println(1) }',
+  'fun main() { @Missing do { println(1) } while (false) }',
   '@JvmInline class Index(val value: Int)\nfun main() {}',
   '@JvmInline fun main() {}',
   '@JvmInline(1) value class Index(val value: Int)\nfun main() {}',
 ])('rejects invalid compile-time annotations in %s', (source) => {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  'fun <@Missing T> same(value: T) = value',
+  'class Holder<@Missing T>(val value: T)',
+  'typealias Holder<@Missing T> = List<T>',
+  'var value = 0\n    set(@Missing next) { field = next }',
+])('checks annotations on the parameters of %s', (declaration) => {
+  const source = `${declaration}
+fun main() { println("ran") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('validates annotations once referenced signatures and constants are available', () => {
+  const source = `@Mark(TITLE)
+class Example @Mark("constructor") constructor(@Mark(TITLE) val value: Int) {
+    @Mark(TITLE)
+    fun read() = value
+}
+annotation class Mark(val text: String)
+const val TITLE = "label"
+fun main() { println(Example(42).read()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+});
+
+test('resolves package-qualified constants in Kotlin annotations and constant initializers', () => {
+  const source = `package lesson
+const val length = "chapter"
+const val TITLE = lesson.length + " one"
+annotation class Heading(val name: String)
+@Heading(lesson.TITLE)
+fun main() { println(TITLE) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'chapter one\n' });
+});
+
+test('uses instance member precedence for Kotlin annotation arguments', () => {
+  const source = `package lesson
+const val NAME = "top-level"
+annotation class Mark(val value: String)
+@Mark(NAME)
+class Owner(val NAME: String) {
+    @Mark(NAME)
+    fun show() = NAME
+}
+fun main() { println(Owner("instance").show()) }`;
+  const qualified = source.replace('    @Mark(NAME)', '    @Mark(lesson.NAME)');
+  expect(executeProgram('kotlin', qualified)).toMatchObject({ kind: 'executed', stdout: 'instance\n' });
+  for (const declaration of ['class Owner(val NAME: String) {', 'class Owner(name: String) {\n    val NAME = name']) {
+    const shadowed = source.replace('class Owner(val NAME: String) {', declaration);
+    expect(executeProgram('kotlin', shadowed)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('uses the Kotlin class header scope for class type-parameter annotations', () => {
+  const source = `const val NAME = "top"
+@Target(AnnotationTarget.TYPE_PARAMETER)
+annotation class Mark(val value: String)
+class Box<@Mark(NAME) T>(val NAME: T)
+fun main() { println(Box("box").NAME) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'box\n' });
+  const member = source.replace(
+    '(val NAME: T)',
+    '(val NAME: T) {\n    fun <@Mark(NAME) U> tagged(value: U) = value\n}'
+  );
+  expect(executeProgram('kotlin', member)).toMatchObject({ kind: 'compileError' });
+});
+
+test('validates enum-entry annotations against constructors declared later', () => {
+  const source = `enum class Color {
+    @Label("red") RED,
+    @Label("blue") BLUE
+}
+annotation class Label(val name: String)
+fun main() { println(Color.RED) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'RED\n' });
+  for (const target of ['PROPERTY', 'FIELD']) {
+    const targeted = source.replace(
+      'annotation class Label',
+      `@Target(AnnotationTarget.${target}) annotation class Label`
+    );
+    expect(executeProgram('kotlin', targeted)).toMatchObject({ kind: 'executed', stdout: 'RED\n' });
+  }
+  const classOnly = source.replace('annotation class Label', '@Target(AnnotationTarget.CLASS) annotation class Label');
+  expect(executeProgram('kotlin', classOnly)).toMatchObject({ kind: 'compileError' });
+  const explicit = source
+    .replaceAll('@Label(', '@field:Label(')
+    .replace('annotation class Label', '@Target(AnnotationTarget.FIELD) annotation class Label');
+  expect(executeProgram('kotlin', explicit)).toMatchObject({ kind: 'executed', stdout: 'RED\n' });
 });
 
 test('only object arrays support mapNotNull', () => {
@@ -6344,5 +10809,4533 @@ test.each([
   expect(executeProgram('kotlin', program)).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ message }],
+  });
+});
+
+test('preserves a type parameter in inferred generic return types', () => {
+  const source = `fun <T> wrap(value: T) = listOf(value)
+fun <T> pick(first: Boolean, left: T, right: T) = if (first) left else right
+fun main() {
+    println(wrap("one")[0].length)
+    println(pick(true, "four", "two").length)
+    println(wrap<String?>(null)[0])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n4\nnull\n' });
+});
+
+test('requires a nonnull merge operand for a nullable map value', () => {
+  const source = `fun main() {
+    val values = mutableMapOf<String, Int?>("key" to 5)
+    println(values.merge("key", 1) { old, new -> old + new })
+    values.merge("key", 1) { _, _ -> null }
+    println(values.containsKey("key"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\nfalse\n' });
+  const nullableOperand = source.replace('merge("key", 1)', 'merge("key", null)');
+  expect(executeProgram('kotlin', nullableOperand)).toMatchObject({ kind: 'compileError' });
+});
+
+test("runs Java's default map methods with its null rules, and a map's default for getValue", () => {
+  const source = `fun main() {
+    val counts = mutableMapOf<String, Int>()
+    for (w in "a b a c".split(" ")) counts.merge(w, 1, Int::plus)
+    println(counts.merge("c", 1) { _, _ -> null })
+    val groups = mutableMapOf<Int, MutableList<String>>()
+    for (s in listOf("aa", "b", "cc")) groups.computeIfAbsent(s.length) { mutableListOf() }.add(s)
+    println(listOf(counts, groups, counts.putIfAbsent("a", 9), groups.computeIfPresent(9) { _, v -> v }))
+    val nullableCounts = mutableMapOf<String, Int?>("red" to 2, "blue" to null)
+    println(nullableCounts.computeIfPresent("red") { _, count -> count + 1 })
+    println(nullableCounts.computeIfPresent("blue") { _, count -> count + 1 })
+    val withDefault = mutableMapOf<String, Int>().withDefault { 0 }
+    withDefault["k"] = withDefault.getValue("k") + 1
+    println(listOf(withDefault, withDefault["q"], withDefault.getValue("q")))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'null\n[{a=2, b=1}, {2=[aa, cc], 1=[b]}, 2, null]\n3\nnull\n[{k=1}, null, 0]\n',
+  });
+});
+
+test('checks structural Kotlin map changes before applying compute and merge results', () => {
+  const source = `class Custom(private val contents: MutableMap<String, Int>) : MutableMap<String, Int> by contents
+fun main() {
+    val maps = listOf<MutableMap<String, Int>>(mutableMapOf(), sortedMapOf())
+    for (map in maps) {
+        map["a"] = 1
+        try { map.compute("a") { _, _ -> map["b"] = 2; 3 } }
+        catch (error: ConcurrentModificationException) { println(listOf(map["a"], map["b"])) }
+        try { map.merge("a", 2) { _, _ -> map.remove("b"); 4 } }
+        catch (error: ConcurrentModificationException) { println(listOf(map["a"], map["b"])) }
+        try { map.computeIfAbsent("c") { map["d"] = 4; 5 } }
+        catch (error: ConcurrentModificationException) { println(listOf(map["c"], map["d"])) }
+        try { map.computeIfPresent("a") { _, _ -> map.remove("d"); null } }
+        catch (error: ConcurrentModificationException) { println(listOf(map["a"], map["d"])) }
+        println(map.compute("a") { _, old -> map["a"] = 9; return@compute old!! + 5 })
+    }
+    val custom = Custom(mutableMapOf("a" to 1))
+    custom.compute("a") { _, _ -> custom["b"] = 2; 3 }
+    println(listOf(custom["a"], custom["b"]))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2]\n[1, null]\n[null, 4]\n[1, null]\n6\n[1, 2]\n[1, null]\n[null, 4]\n[1, null]\n6\n[3, 2]\n',
+  });
+});
+
+test.each([
+  'map.computeIfAbsent("b") { return }',
+  'map.merge("a", 2) { _, _ -> return }',
+  'map.replaceAll { _, _ -> return }',
+  'list.replaceAll { return }',
+])('disallows non-local returns from the Java callback in %s', (call) => {
+  const source = `fun main() {
+    val map = mutableMapOf("a" to 1)
+    val list = mutableListOf(1)
+    ${call}
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('detects structural changes in the last Kotlin map replacement callback', () => {
+  const source = `fun main() {
+    for (map in listOf(mutableMapOf(1 to 1), hashMapOf(1 to 1), sortedMapOf(1 to 1))) {
+        map.replaceAll { key, value -> map[key] = 5; value + 1 }
+        println(map[1])
+        try {
+            map.replaceAll { _, value -> map.clear(); value }
+            println("missed")
+        } catch (error: ConcurrentModificationException) {
+            println(map.size)
+        }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n0\n2\n0\n2\n0\n' });
+});
+
+test.each(['/dev/stdin', '/dev/fd/0'])('preserves Kotlin console read-ahead across readText on %s', (path) => {
+  const source = `import java.io.File
+fun main() {
+    println(readln())
+    println("file=" + File("${path}").readText())
+    println(readlnOrNull())
+}`;
+  expect(executeProgram('kotlin', source, { stdin: 'head\ntail\n' })).toMatchObject({
+    kind: 'executed',
+    stdout: 'head\nfile=\ntail\n',
+  });
+});
+
+test('preserves standalone carriage returns when reading Kotlin standard input', () => {
+  const source = `fun main() {
+    println(readln().map { it.code })
+    println(readLine()?.map { it.code })
+    println(readlnOrNull()?.map { it.code })
+}`;
+  expect(executeProgram('kotlin', source, { stdin: 'a\rb\rc\r\nd\r' })).toMatchObject({
+    kind: 'executed',
+    stdout: '[97, 13, 98, 13, 99]\n[100, 13]\nnull\n',
+  });
+});
+
+test('reads standard input and the files of a run, and leaves the files it writes', () => {
+  const source = `import java.io.File
+fun main() {
+    val count = readln().toInt()
+    File("out.txt").writeText("x".repeat(count))
+    File("out.txt").appendText("!")
+    println(File("in.txt").readLines() + readlnOrNull())
+}`;
+  expect(executeProgram('kotlin', source, { stdin: '3\n', files: { 'in.txt': 'a\nb\n' } })).toMatchObject({
+    kind: 'executed',
+    stdout: '[a, b, null]\n',
+    finalFiles: { 'in.txt': 'a\nb\n', 'out.txt': 'xxx!' },
+  });
+});
+
+test('preserves Kotlin buffered file read-ahead across writes', () => {
+  const source = String.raw`import java.io.File
+fun main() {
+    val file = File("scratch-file")
+    file.writeText("a\nb")
+    file.bufferedReader().use { reader ->
+        println(reader.readLine())
+        file.writeText("x\ny")
+        println(reader.readLine())
+    }
+    file.writeText("a".repeat(8192) + "old")
+    file.bufferedReader().use { reader ->
+        println(reader.read().toChar())
+        file.writeText("x".repeat(8192) + "new")
+        val rest = reader.readText()
+        println(rest.length)
+        println(rest.take(3) + rest.takeLast(3))
+        println(reader.read())
+    }
+    file.writeText("before")
+    file.bufferedReader().use { reader ->
+        println(reader.ready())
+        file.writeText("after")
+        println(reader.readText())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'a\nb\na\n8194\naaanew\n-1\ntrue\nafter\n',
+  });
+});
+
+test('reads remaining Kotlin buffered text within the operation budget', () => {
+  const source = `import java.io.File
+fun main() {
+    File("input.txt").bufferedReader().use {
+        println(it.read().toChar())
+        println(it.readText().length)
+        println(it.read())
+    }
+}`;
+  expect(executeProgram('kotlin', source, { files: { 'input.txt': 'x'.repeat(500_000) } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'x\n499999\n-1\n',
+  });
+});
+
+test('keeps what writers write until they flush or close, and loses what an unclosed writer holds', () => {
+  const source = `import java.io.File
+fun main() {
+    val printed = File("printed.txt")
+    val writer = printed.printWriter()
+    writer.print("x🙂".toCharArray())
+    writer.println(charArrayOf('y', '!'))
+    println(printed.readText().length)
+    writer.close()
+    writer.println("after close")
+    val buffered = File("buffered.txt").bufferedWriter()
+    buffered.write("hello")
+    buffered.close()
+    try { buffered.write("!") } catch (e: java.io.IOException) { println(e.message) }
+    File("lost.txt").bufferedWriter().write("never flushed")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '0\nStream closed\n',
+    finalFiles: { 'printed.txt': 'x🙂y!\n', 'buffered.txt': 'hello', 'lost.txt': '' },
+  });
+});
+
+test.each(['', 'suspend '])('ends a Kotlin run immediately from a %smain function', (modifier) => {
+  const source = `import java.io.File
+import kotlin.system.exitProcess
+${modifier}fun beforeExit() { println("before") }
+${modifier}fun main() {
+    try {
+        beforeExit()
+        File("scratch-file").bufferedWriter().use {
+            it.write("abc")
+            exitProcess(0)
+        }
+    } finally {
+        println("finally")
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'before\n',
+    finalFiles: { 'scratch-file': '' },
+  });
+});
+
+test('renders objects passed to a closed Kotlin PrintWriter without writing them', () => {
+  const source = `import java.io.File
+class Report(private val name: String) {
+    override fun toString(): String {
+        println("render " + name)
+        return name
+    }
+}
+class Broken {
+    override fun toString(): String = error("broken report")
+}
+fun main() {
+    val file = File("result.txt")
+    val writer = file.printWriter()
+    writer.print(Report("open"))
+    writer.close()
+    writer.print(Report("print"))
+    writer.println(Report("println"))
+    try { writer.println(Broken()) }
+    catch (e: IllegalStateException) { println(e.message) }
+    println(file.readText())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'render open\nrender print\nrender println\nbroken report\nopen\n',
+    finalFiles: { 'result.txt': 'open' },
+  });
+});
+
+test('prints nullable Kotlin character arrays through the PrintWriter array overloads', () => {
+  const source = `import java.io.File
+fun sample(): CharArray? = charArrayOf('x', 'y')
+fun main() {
+    val printed = File("chars.txt")
+    val chars = sample()
+    val noChars: CharArray? = null
+    val noString: String? = null
+    printed.printWriter().use { writer ->
+        writer.print(chars)
+        writer.println(chars)
+        writer.println(noString)
+        try { writer.print(noChars) } catch (error: NullPointerException) { println("print") }
+        try { writer.println(noChars) } catch (error: NullPointerException) { println("println") }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'print\nprintln\n',
+    finalFiles: { 'chars.txt': 'xyxy\nnull\n' },
+  });
+});
+
+test.each([
+  ['a local function', 'fun main() {\n  fun local(x: Int) = x + 100; println(local(1))\n}', false],
+  ['an anonymous function', 'fun main() {\n  val f = fun(x: Int) = x + 1; println(f(1))\n}', false],
+  ['a block body', 'fun main() {\n  fun local(x: Int): Int { return x }; println(local(1))\n}', true],
+  ['a semicolon at the end of the row', 'fun main() {\n  fun local(x: Int) = x;\n  println(local(1))\n}', true],
+  ['top-level functions', 'fun top() = 1; fun main() { println(top()) }', true],
+])('compiles a statement after %s on the row of its semicolon only when kotlinc does', (_name, source, compiles) => {
+  expect(executeProgram('kotlin', source).kind === 'compileError').toBe(!compiles);
+});
+
+const SUSPEND_LOG = `var log = ""
+suspend fun f(x: Int): Int { log += "f$x "; return x }
+fun g(x: Int): Int { log += "g$x "; return x }
+`;
+
+test.each([
+  ['an operand before a suspend call', 'println(g(1) + f(2))', '3\ng1 f2 \n'],
+  ['a variable read before a suspend call changes it', 'println(log.length + f(1))', '1\nf1 \n'],
+  ['a destructuring declaration', 'val (a, b) = Pair(f(1), f(2))\n    println(a + b)', '3\nf1 f2 \n'],
+  [
+    'indexed and compound assignments',
+    'val a = intArrayOf(0, 0)\n    a[g(1)] = f(5)\n    a[0] += f(3)\n    println(a.toList())',
+    '[3, 5]\ng1 f5 f3 \n',
+  ],
+  ['short-circuit operators', 'println(f(1) > 0 && f(2) > 5 || f(3) == 3)', 'true\nf1 f2 f3 \n'],
+  [
+    'when with a subject variable and a value',
+    'when (val r = f(2)) { 2 -> println("two $r") else -> println("other") }\n    println(when (f(3)) { 3 -> f(30) else -> 0 })',
+    'two 2\n30\nf2 f3 f30 \n',
+  ],
+  [
+    'when whose type tests smart-cast its subject',
+    'val v: Any = "abc"\n    println(when (v) { is Int -> f(v + 1); is String -> f(v.length); else -> 0 })',
+    '3\nf3 \n',
+  ],
+  [
+    'when whose every branch returns',
+    'suspend fun sign(x: Int): Int { when (x) { 0 -> return f(0); else -> return f(x / kotlin.math.abs(x)) } }\n    println(sign(-3))',
+    '-1\nf-1 \n',
+  ],
+  [
+    'try as a value',
+    'val x = try { f(1) / 0 } catch (e: ArithmeticException) { f(7) } finally { g(9) }\n    println(x)',
+    '7\nf1 f7 g9 \n',
+  ],
+  [
+    'loop conditions',
+    'var i = 0\n    while (f(i) < 2) i++\n    do { i-- } while (f(i) > 0)\n    println(i)',
+    '0\nf0 f1 f2 f1 f0 \n',
+  ],
+  [
+    'inline lambdas with labeled returns',
+    'println(listOf(1, 2, 3).map { if (it == 2) return@map 0; it + f(it) })',
+    '[2, 0, 6]\nf1 f3 \n',
+  ],
+  [
+    'inline lambdas chosen by their result type',
+    'println(listOf(1, 2, 3).filter { f(it) % 2 == 1 }.sumOf { f(it * 10) })',
+    '40\nf1 f2 f3 f10 f30 \n',
+  ],
+  [
+    'safe calls and assignments',
+    `val b: StringBuilder? = null
+    println(b?.append(f(1)))
+    val c: StringBuilder? = StringBuilder()
+    println(c?.append(f(2)))
+    class Counter(var count: Int)
+    val absent: Counter? = null
+    absent?.count = f(3)
+    val present = if (g(4) == 4) Counter(0) else null
+    present?.count = f(5)
+    println(present?.count)`,
+    'null\n2\n5\nf2 g4 f5 \n',
+  ],
+])("runs suspend calls in %s in kotlinc's order", (_name, body, stdout) => {
+  const source = `${SUSPEND_LOG}suspend fun main() {
+    ${body}
+    print(log)
+    println()
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout });
+});
+
+test('releases skipped components of suspending Kotlin destructuring declarations', () => {
+  const source = `suspend fun create() = Turtle(0, 1) to 4
+suspend fun main() {
+    val (_, n) = create()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(n)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n4\n' });
+});
+
+test("reads the variables of the enclosing function in local classes' initializers and constructors", () => {
+  const source = `fun main() {
+    val seed = 7
+    val o = object { val v = seed }
+    class C(val x: Int) { val v = seed + x; constructor() : this(seed) }
+    println(listOf(o.v, C(1).v, C().v))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[7, 8, 14]\n' });
+});
+
+test('chooses overloads and infers result types from the callable references calls pass', () => {
+  const source = `fun len(s: String) = s.length
+fun main() {
+    println(listOf("a", "bb").map(String::length))
+    println(listOf("a", "bb").map(::len))
+    println(" x ".let(String::trim))
+    println(listOf("ab", "c").sumOf(String::length))
+    println(pick(String::length))
+    println(doubled(4))
+    val five = 5
+    println(listOf((five::toString)(), (five::inc)()))
+}
+val doubled = ::twiceOf
+fun twiceOf(x: Int) = x * 2
+fun pick(f: (String) -> Int) = 1
+fun pick(f: (String, Int) -> Int) = 2`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2]\n[1, 2]\nx\n3\n1\n8\n[5, 6]\n',
+  });
+});
+
+test('resolves Kotlin extensions when a same-name member is inaccessible', () => {
+  const source = `class Payload {
+    private fun label() = "private"
+    fun inside(): String {
+        fun Payload.label() = "inside extension"
+        return this.label()
+    }
+}
+class Formatting { fun Payload.label() = "member extension" }
+fun viaMember() = with(Formatting()) { Payload().label() }
+fun main() {
+    fun Payload.label() = "local extension"
+    println(Payload().label())
+    println(Payload().inside())
+    println(viaMember())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'local extension\nprivate\nmember extension\n',
+  });
+  expect(executeProgram('kotlin', source.replace('fun Payload.label() = "local extension"', ''))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('releases a Kotlin callable reference receiver when the reference is discarded', () => {
+  const source = `fun main() {
+    var move: (() -> Boolean)? = Turtle(0, 1)::canMoveForward
+    println(move?.invoke())
+    move = null
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n' });
+});
+
+test('resolves bound and unbound Kotlin callable references to local extensions', () => {
+  const source = `fun twice() = "top-level"
+fun main() {
+    fun Int.twice() = this * 2
+    val unbound = Int::twice
+    val bound = 3::twice
+    val typed: (Int) -> Int = Int::twice
+    println(listOf(unbound(2), bound(), typed(4), listOf(5, 6).map(Int::twice)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[4, 6, 8, [10, 12]]\n' });
+});
+
+test('compares Kotlin callable references by their declaration, receiver, and adaptation', () => {
+  const source = `fun length(x: Int = 0) = x
+fun length(x: String) = x.length
+val label = "ready"
+data class Owner(val n: Int) {
+    fun add(x: Int) = n + x
+    fun reference(): (Int) -> Int = ::add
+}
+fun main() {
+    val first: (Int) -> Int = ::length
+    val second: (Int) -> Int = ::length
+    val other: (String) -> Int = ::length
+    val adapted: () -> Int = ::length
+    val receiver = Owner(2)
+    val property: () -> String = ::label
+    println(listOf(first == second, first.hashCode() == second.hashCode(), first == other, first == adapted))
+    println(listOf(receiver::add == Owner(2)::add, receiver::add == Owner(3)::add, receiver.reference() == receiver::add))
+    println(listOf(property == ::label, setOf(property, ::label).size, mapOf(receiver::add to "key")[Owner(2)::add]))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, true, false, false]\n[true, false, true]\n[true, 1, key]\n',
+  });
+});
+
+test('prefers Kotlin reflection overloads applicable to function and property references', () => {
+  const source = `import kotlin.reflect.KFunction
+import kotlin.reflect.KProperty
+val title = "ready"
+fun size() = title.length
+fun kind(ref: Any) = "any"
+fun kind(ref: KProperty<*>) = "property"
+fun kind(ref: KFunction<Int>) = "function"
+fun main() { println(listOf(kind(::title), kind(::size))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[property, function]\n' });
+});
+
+test('selects overloaded Kotlin function references using an expected reflective signature', () => {
+  const source = `import kotlin.reflect.KFunction1
+fun show(ref: KFunction1<Int, Int>) = ref(3)
+fun show(other: Any) = -1
+fun f(n: Int) = n + 1
+fun f(n: String) = n.length
+fun main() { println(show(::f)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n' });
+});
+
+test('preserves Kotlin suspend callable identity and distinguishes adaptation', () => {
+  const source = `suspend fun value() = 1
+fun ordinary() = 2
+data class Owner(val n: Int) { suspend fun read() = n }
+suspend fun main() {
+    val a: suspend () -> Int = ::value
+    val b: suspend () -> Int = ::value
+    val inferred = ::value
+    val owner = Owner(3)
+    val bound: suspend () -> Int = owner::read
+    val other: suspend () -> Int = Owner(3)::read
+    val adapted: suspend () -> Int = ::ordinary
+    val adaptedAgain: suspend () -> Int = ::ordinary
+    val plain = ::ordinary
+    println(listOf(a == b, a == inferred, bound == other, adapted == adaptedAgain, adapted.equals(plain)))
+    println(listOf(a(), b(), inferred(), bound(), adapted()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, true, true, true, false]\n[1, 1, 1, 3, 2]\n',
+  });
+});
+
+test('distinguishes whole-array and element adaptations of Kotlin vararg references', () => {
+  const source = `fun count(vararg values: Any): Int = values.size
+fun countInts(vararg values: Int): Int = values.size
+fun main() {
+    val inferred = ::count
+    val array: (Array<out Any>) -> Int = ::count
+    val item: (Any) -> Int = ::count
+    val integers: (IntArray) -> Int = ::countInts
+    println(listOf(inferred(arrayOf("a", "b")), array(arrayOf("a", "b")), item(arrayOf("a", "b")), integers(intArrayOf(1, 2))))
+    println(listOf(array == inferred, array.equals(item)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[2, 2, 1, 2]\n[true, false]\n' });
+});
+
+test('keeps a Kotlin property reference bound when a local shadows the file property', () => {
+  const source = `var value = "file"
+fun readFileValue() = value
+fun main() {
+    var value = "local"
+    val ref = ::value
+    ref.set("changed")
+    println(listOf(ref(), value, readFileValue()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[changed, local, changed]\n' });
+});
+
+test('lets Kotlin property references write through setters visible at their creation site', () => {
+  const source = `import kotlin.reflect.KMutableProperty0
+import kotlin.reflect.KMutableProperty1
+open class Counter {
+    var value = 0
+        private set
+    var count = 0
+        protected set
+    fun bound(): KMutableProperty0<Int> = this::value
+    fun unbound(): KMutableProperty1<Counter, Int> = Counter::value
+}
+class Sub : Counter() {
+    fun own(): KMutableProperty0<Int> = this::count
+}
+fun main() {
+    val item = Sub()
+    val another = Counter()
+    item.bound().set(2)
+    item.unbound().set(another, 3)
+    item.own().set(4)
+    val outside: Any = item::value
+    val outsideProtected: Any = item::count
+    println(listOf(item.value, another.value, item.count, outside is KMutableProperty0<*>, outsideProtected is KMutableProperty0<*>))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[2, 3, 4, false, false]\n' });
+  expect(executeProgram('kotlin', source.replace('item.own().set(4)', 'item.count = 4'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('initializes an enum entry with a body once, with the arguments it passes', () => {
+  const source = `enum class P(val n: Int) {
+    X(1) { override fun d() = "x$n" };
+    init { println("init $n") }
+    abstract fun d(): String
+}
+fun main() { println(P.X.d()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'init 1\nx1\n' });
+});
+
+test.each([
+  ['fun read() = 1', 'read()'],
+  ['class Local { fun read() = 1 }', 'Local().read()'],
+])('releases turtles unrelated to a captured Kotlin local declaration %s', (declaration, call) => {
+  const source = `fun make(): () -> Int {
+    val forgotten = Turtle(0, 1)
+    ${declaration}
+    return { ${call} }
+}
+fun main() {
+    val read = make()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(read())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n1\n' });
+});
+
+test('retains turtles actually captured by a Kotlin local declaration', () => {
+  const source = `fun make(): () -> Turtle {
+    val saved = Turtle(0, 1)
+    fun read() = saved
+    return { read() }
+}
+fun main() {
+    val read = make()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(read() === read())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
+test('keeps what local functions and classes captured in lambdas that outlive the block declaring them', () => {
+  const source = `fun main() {
+    val xs = mutableListOf<() -> Int>()
+    for (i in 1..2) {
+        class K { fun v() = i }
+        fun fact(k: Int): Int {
+            return if (k <= 1) i else k * fact(k - 1)
+        }
+        xs.add { K().v() * 100 + fact(3) }
+    }
+    println(xs.map { it() })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[106, 212]\n' });
+});
+
+test.each([
+  ['String::length', true],
+  ['String::uppercase', false],
+])('checks the function type of %s passed for a fun interface', (reference, compiles) => {
+  const source = `fun interface S { fun m(s: String): Int }
+fun use(s: S) = s.m("abc")
+fun main() { println(use(${reference})) }`;
+  expect(executeProgram('kotlin', source).kind).toBe(compiles ? 'executed' : 'compileError');
+});
+
+test.each([
+  'foo() = 1',
+  'plus(a: Value, b: Value) = this',
+  'get() = 1',
+  'inc() = 1',
+  'contains(value: Int) = 1',
+  'compareTo(other: Value) = "wrong"',
+])('rejects an invalid operator declaration %s before it can be used', (declaration) => {
+  const source = `class Value { operator fun ${declaration} }
+fun main() { println("ran") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('uses only operator overloads for implicit invoke syntax', () => {
+  const source = `class Format {
+    operator fun invoke(text: String) = "text: " + text
+    fun invoke(number: Int) = "number: " + number
+}
+fun main() {
+    val format = Format()
+    println(format("x"))
+    println(format.invoke(3))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'text: x\nnumber: 3\n' });
+  expect(executeProgram('kotlin', source.replace('format.invoke(3)', 'format(3)'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('calls values through invoke operators declared as extensions', () => {
+  const source = `class A(val n: Int)
+operator fun A.invoke(x: Int): Int = n + x
+operator fun String.invoke(k: Int) = repeat(k)
+fun main() {
+    val a = A(1)
+    println(a(2))
+    println("ab"(2))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\nabab\n' });
+});
+
+test('resolves implicit invoke on Kotlin nullable receivers through extensions', () => {
+  const source = `data class Task(val result: String) { operator fun invoke() = result }
+operator fun Task?.invoke(fallback: String = "none") = this?.result ?: fallback
+fun main() {
+    val task: Task? = null
+    println(task())
+    println(task("missing"))
+    println(Task("ready")())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'none\nmissing\nready\n' });
+  expect(executeProgram('kotlin', source.replace(/^operator fun Task\?\.invoke[^\n]+\n/m, ''))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('resolves Kotlin invoke extensions through nullable type parameter bounds', () => {
+  const source = `open class Task(val n: Int)
+class Holder<T>(val value: T)
+operator fun Task?.invoke(fallback: Int = 4) = this?.n ?: fallback
+fun <T : Task?> perform(task: T): List<Int> = listOf(task(), (task)(), Holder(task).value(), task(8))
+fun main() { println(perform(null as Task?)); println(perform(Task(3))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[4, 4, 4, 8]\n[3, 3, 3, 3]\n',
+  });
+  expect(executeProgram('kotlin', source.replace('Task?.invoke', 'Task.invoke'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('finds and merges the elements of sorted sets and maps by their order, as java.util.TreeSet and TreeMap do', () => {
+  const source = `fun main() {
+    val t = sortedSetOf(5, 2, 9, 7)
+    println(listOf(t.ceiling(3), t.floor(3), t.higher(7), t.lower(2)))
+    println(t.descendingSet())
+    println(listOf(t.pollFirst(), t.pollLast()))
+    println(t)
+    val parity = Comparator<Int> { a, b -> a % 2 - b % 2 }
+    val odd = sortedSetOf(parity, 1, 3)
+    println(listOf(odd, odd.add(5), odd.contains(7)))
+    val m = sortedMapOf(parity, 1 to "a", 3 to "b")
+    println(listOf(m, 5 in m.keys, odd == setOf(7)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[5, 2, 9, null]\n[9, 7, 5, 2]\n[2, 9]\n[5, 7]\n[[1], false, true]\n[{1=b}, true, true]\n',
+  });
+});
+
+test('keeps the descending set and map collection views live', () => {
+  const source = `fun main() {
+    val set = sortedSetOf(3, 1, 2)
+    val descending = set.descendingSet()
+    descending.add(7)
+    set.add(0)
+    descending.remove(2)
+    println(listOf(descending, set))
+    val map = sortedMapOf(1 to "a", 2 to "b")
+    val keys = map.keys
+    val values = map.values
+    val entries = map.entries
+    map[0] = "z"
+    values.remove("a")
+    println(listOf(keys, values, entries))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[[7, 3, 1, 0], [0, 1, 3, 7]]\n[[0, 2], [z, b], [0=z, 2=b]]\n',
+  });
+});
+
+test.each([
+  ['sortedSetOf(1, 2)', 'headSet(2)'],
+  ['sortedSetOf(1, 2)', 'tailSet(1)'],
+  ['sortedSetOf(1, 2)', 'subSet(1, false, 2, true)'],
+  ['sortedMapOf(1 to 1, 2 to 2)', 'headMap(2)'],
+  ['sortedMapOf(1 to 1, 2 to 2)', 'tailMap(1)'],
+  ['sortedMapOf(1 to 1, 2 to 2)', 'subMap(1, 2)'],
+])('reports bounded Kotlin sorted views as unavailable for %s.%s', (collection, view) => {
+  const source = `fun main() { val collection = ${collection}; println(collection.${view}) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
+});
+
+test('inserts and removes thousands of Kotlin sorted entries within the operation limit', () => {
+  const source = `fun main() {
+    val sorted = sortedSetOf<Int>()
+    for (i in 0 until 3001) sorted.add(i * 1669 % 3001)
+    var sum = 0
+    while (sorted.isNotEmpty()) sum += sorted.pollFirst() ?: -1
+    println(sum)
+}`;
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4501500\n' });
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test('removes elements of sorted sets by their order after their hash codes change', () => {
+  const source = `data class P(val name: String, var score: Int)
+fun main() {
+    val s = sortedSetOf(compareBy<P> { it.name }, P("a", 1), P("b", 2))
+    s.first().score = 9
+    println(listOf(s.pollFirst(), s.size))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[P(name=a, score=9), 1]\n' });
+});
+
+test('checks natural Kotlin sorted sets when elements are inserted and renders self references', () => {
+  const source = `fun main() {
+    println(sortedSetOf<Any>("b", "a"))
+    println(sortedSetOf<Any>())
+    try { println(sortedSetOf<Any>(Any())) }
+    catch (error: ClassCastException) { println("not comparable") }
+    val map = sortedMapOf<String, Any>()
+    map["self"] = map
+    println(map)
+    val set = sortedSetOf<Any>(compareBy { 0 })
+    set.add(set)
+    println(set)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[a, b]\n[]\nnot comparable\n{self=(this Map)}\n[(this Collection)]\n',
+  });
+});
+
+test('checks runtime Comparable argument types in natural Kotlin sorted collections', () => {
+  const source = `class Rank(val n: Int) : Comparable<Rank> {
+    override fun compareTo(other: Rank): Int = n.compareTo(other.n)
+}
+fun main() {
+    println(sortedSetOf<Any>(Rank(2), Rank(1)).map { (it as Rank).n })
+    for (mixed in listOf(arrayOf<Any>("a", 1), arrayOf<Any>(1, "a"), arrayOf<Any>(true, "a"), arrayOf<Any>(1, 2L), arrayOf<Any>(Rank(1), "a"), arrayOf<Any>(1, Any()))) {
+        try { println(sortedSetOf<Any>(*mixed)) }
+        catch (error: ClassCastException) { println("incompatible") }
+    }
+    try { println(sortedSetOf<Any?>(null)) }
+    catch (error: NullPointerException) { println("null") }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2]\nincompatible\nincompatible\nincompatible\nincompatible\nincompatible\nincompatible\nnull\n',
+  });
+});
+
+test('checks natural Kotlin comparisons against their implementation parameter erasure', () => {
+  const source = `open class Rank<T> : Comparable<T> {
+    override fun compareTo(other: T) = 1
+    override fun toString() = "rank"
+}
+class Inherited : Rank<String>()
+class Concrete : Rank<String>() { override fun compareTo(other: String) = 1 }
+open class Bounded<T : CharSequence> : Comparable<T> {
+    override fun compareTo(other: T) = 1
+    override fun toString() = "bounded"
+}
+class InheritedBound : Bounded<StringBuilder>()
+class NeedsFunction : Rank<() -> Int>() {
+    override fun compareTo(other: () -> Int) = 0
+}
+class CallableRank : Rank<() -> Int>(), () -> Int {
+    override fun invoke() = 1
+    override fun compareTo(other: () -> Int) = 0
+}
+class SuspendRank : Comparable<suspend () -> Int>, (Any?) -> Any? {
+    override fun invoke(value: Any?) = value
+    override fun compareTo(other: suspend () -> Int) = 0
+    override fun toString() = "suspend"
+}
+class SuspendRankWithArgument : Comparable<suspend (Int) -> Int>, (Any?, Any?) -> Any? {
+    override fun invoke(first: Any?, second: Any?) = first
+    override fun compareTo(other: suspend (Int) -> Int) = 0
+    override fun toString() = "suspend with argument"
+}
+fun show(check: () -> Any) {
+    try { println(check()) } catch (error: ClassCastException) { println("incompatible") }
+}
+fun main() {
+    show { sortedSetOf<Any>(1, Inherited()) }
+    show { sortedSetOf<Any>(1, Concrete()) }
+    show { sortedSetOf<Any>("a", InheritedBound()) }
+    show { sortedSetOf<Any>(1, InheritedBound()) }
+    show { sortedSetOf(NeedsFunction()) }
+    show { sortedSetOf(CallableRank()) }
+    show { sortedSetOf(SuspendRank()) }
+    show { sortedSetOf(SuspendRankWithArgument()) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '[1, rank]\nincompatible\n[a, bounded]\nincompatible\nincompatible\n[rank]\n[suspend]\n[suspend with argument]\n',
+  });
+});
+
+test('checks natural-order keys before looking in an empty Kotlin sorted collection', () => {
+  const source = `fun show(check: () -> Any?) {
+    try { println(check()) } catch (error: Exception) { println(error::class.simpleName) }
+}
+fun main() {
+    val set = sortedSetOf<Any?>()
+    show { set.contains(Any()) }
+    show { set.remove(Any()) }
+    show { set.contains(null) }
+    show { set.contains(1) }
+    val map = sortedMapOf<Int, String>() as MutableMap<Any?, String>
+    show { map[Any()] }
+    show { map.remove(Any()) }
+    val custom = sortedSetOf<Any?>(Comparator { _, _ -> error("unneeded") })
+    show { custom.contains(Any()) }
+    show { custom.remove(null) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'ClassCastException\nClassCastException\nNullPointerException\nfalse\nClassCastException\nClassCastException\nfalse\nfalse\n',
+  });
+});
+
+test('treats incompatible Kotlin sorted map keys as unequal', () => {
+  const source = `fun compare(left: Map<*, *>, right: Map<*, *>) { println(left == right) }
+fun main() {
+    compare(sortedMapOf("x" to 1), sortedMapOf(1 to 1))
+    compare(sortedMapOf("x" to null), sortedMapOf(1 to null))
+    compare(sortedMapOf(compareBy<String?> { it }, null to null), sortedMapOf(1 to null))
+    compare(sortedMapOf("x" to null), sortedMapOf("x" to null))
+    compare(sortedMapOf("x" to null), sortedMapOf("y" to null))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false\nfalse\nfalse\ntrue\nfalse\n',
+  });
+});
+
+test('preserves the identity and self references of Kotlin sorted map views', () => {
+  const source = `fun main() {
+    val map = sortedMapOf<String, Any>()
+    val values = map.values
+    map["self"] = values
+    println(listOf(values === map.values, map.entries === map.entries))
+    println(map.values)
+    println(map)
+    val other = sortedMapOf<Any, Int>(compareBy { 0 })
+    val keys = other.keys
+    other[keys] = 1
+    println(listOf(keys === other.keys, other.keys.toString()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, true]\n[(this Collection)]\n{self=[(this Collection)]}\n[true, [(this Collection)]]\n',
+  });
+});
+
+test('uses the cached availability of Kotlin sorted iterators before checking for modification', () => {
+  const source = `fun main() {
+    val map = sortedMapOf(1 to "a")
+    val exhausted = map.entries.iterator()
+    exhausted.next()
+    val invalidated = map.entries.iterator()
+    map[2] = "b"
+    println(listOf(exhausted.hasNext(), invalidated.hasNext()))
+    for (iterator in listOf(exhausted, invalidated)) {
+        try { iterator.next() }
+        catch (error: Exception) { println(error::class.simpleName) }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[false, true]\nNoSuchElementException\nConcurrentModificationException\n',
+  });
+});
+
+test('looks keys up in sorted sets and maps within the operation limit', () => {
+  const source = `fun main() {
+    val s = sortedSetOf<Int>()
+    val m = sortedMapOf<Int, Int>()
+    for (i in 0 until 100) { s.add(i); m[i] = i }
+    var count = 0
+    for (i in 0 until 5000) if (i % 100 in s && m[i % 100] == i % 100) count++
+    println(count)
+}`;
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '5000\n' });
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test.each([
+  ['initializer', 'suspend fun main() { val n: Int = value(); println(n) }'],
+  ['assignment', 'suspend fun main() { var n = 0; n = value(); println(n) }'],
+  ['return', 'suspend fun result(): Int { return value() }\nsuspend fun main() { println(result()) }'],
+])('checks the destination type of a suspend call in a %s', (_destination, program) => {
+  const source = `suspend fun value() = "text"
+${program}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  ['an invalid catch type', 'try { work() } catch (error: Int) { println(error) }'],
+  ['an uninitialized val', 'val value: Int; try { work() } catch (error: Exception) { value = 5 }; println(value)'],
+])('rejects %s in a suspending try statement', (_invalid, body) => {
+  const source = `suspend fun work() {}
+suspend fun main() { ${body} }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('reads compound assignment targets before evaluating suspending operands', () => {
+  const source = `class Counter(var value: Int)
+val counter = Counter(1)
+val values = intArrayOf(2)
+
+suspend fun change(): Int {
+    counter.value = 100
+    values[0] = 200
+    return 3
+}
+
+suspend fun main() {
+    counter.value += change()
+    println(counter.value)
+    values[0] = 2
+    values[0] += change()
+    println(values[0])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n5\n' });
+});
+
+test.each([
+  ['var held = Piece(Turtle(0, 1))', 'held'],
+  ['val holder = Holder(Piece(Turtle(0, 1)))', 'holder.value'],
+])('releases old Kotlin compound assignment values after updating %s', (declaration, place) => {
+  const source = `class Piece(val turtle: Turtle) { operator fun plus(n: Int) = Piece(Turtle(2, 1)) }
+class Holder(var value: Piece)
+suspend fun zero() = 0
+suspend fun main() {
+    ${declaration}
+    ${place} += zero()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+}`;
+  const suspended = executeProgram('kotlin', source);
+  const ordinary = executeProgram('kotlin', source.replaceAll('suspend ', ''));
+  expect(suspended).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+  expect(suspended).toEqual(ordinary);
+});
+
+test('uses the explicit Kotlin when-subject type to infer its initializer before and after suspension', () => {
+  const source = `suspend fun pause() {}
+suspend fun main() {
+    when (val words: List<String> = emptyList()) { else -> println(words.size) }
+    when (val counts: Map<String, Int> = emptyMap()) {
+        else -> { pause(); println(counts.size) }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\n0\n' });
+});
+
+test('keeps Kotlin sequence exclusions live and indexes safe snapshots within the operation budget', () => {
+  const source = `class Match {
+    override fun equals(other: Any?): Boolean = other == 1400
+    override fun hashCode(): Int = error("unexpected hash")
+}
+fun main() {
+    val set = mutableSetOf(1)
+    val fromSet = (sequenceOf(1, 2, 3) - set).iterator()
+    set.add(2)
+    println(fromSet.asSequence().toList())
+    val list = mutableListOf(1)
+    val fromList = (sequenceOf(1, 2, 3) - list).iterator()
+    list[0] = 2
+    println(fromList.asSequence().toList())
+    val empty = mutableSetOf<Int>()
+    val fromEmpty = (sequenceOf(1, 2, 3) - empty).iterator()
+    empty.add(2)
+    println(fromEmpty.asSequence().toList())
+    val large = (1..1500).toMutableList()
+    val later = (sequenceOf(1499, 1500, 1501) - large).iterator()
+    large[1499] = 1501
+    println(later.asSequence().toList())
+    val values = (1..3000).asSequence()
+    println((values - large).count())
+    println((values - (1..1500).asSequence()).count())
+    println((values - (1..1500)).count())
+    println((sequenceOf<Any>(Match()) - (1..1500).asSequence()).count())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[3]\n[1, 3]\n[1, 2, 3]\n[1500]\n1500\n1500\n1500\n0\n',
+  });
+});
+
+test('slides overlapping Kotlin sequence windows within the operation budget', () => {
+  const source = `fun main() {
+    println((1..2000).asSequence().windowed(1000) { it.last() - it.first() }.take(1000).sum())
+    println((1..6).asSequence().windowed(3, 2, true).toList())
+    println((1..9).asSequence().windowed(2, 3, true).toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '999000\n[[1, 2, 3], [3, 4, 5], [5, 6]]\n[[1, 2], [4, 5], [7, 8]]\n',
+  });
+});
+
+test('reads the initial Kotlin runningFold value before opening its source', () => {
+  const source = `fun main() {
+    val values = listOf(2, 3).iterator().asSequence()
+    println(values.runningFold(0) { sum, item -> sum + item }.first())
+    println(values.toList())
+    val scan = listOf(2, 3).iterator().asSequence().scan(10) { sum, item -> sum + item }
+    println(scan.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '0\n[2, 3]\n[10, 12, 15]\n',
+  });
+});
+
+test('defers Kotlin Sequence.ifEmpty source probing and fallback until consumption', () => {
+  const source = `fun main() {
+    val empty = emptySequence<Int>().ifEmpty { print("fallback "); sequenceOf(1) }
+    val nonempty = sequenceOf(2).filter { print("filter "); true }.ifEmpty { error("unexpected fallback") }
+    print("before ")
+    val first = empty.iterator()
+    val second = nonempty.iterator()
+    print("after ")
+    println(first.next())
+    println(second.hasNext())
+    println(second.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'before after fallback 1\nfilter true\n2\n',
+  });
+});
+
+test.each([
+  ['zipWithNext()', 'yield(Turtle(2, 1)); yield(Turtle(0, 1))', 'iter.next()'],
+  ['windowed(2)', 'yield(Turtle(0, 1))', ''],
+])('releases unowned turtles after a Kotlin sequence %s finishes', (adapter, body, consume) => {
+  const source = `fun main() {
+    val iter = sequence { ${body} }.${adapter}.iterator()
+    ${consume}
+    println(iter.hasNext())
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
+test('applies ordinary assignment rules to Kotlin locals whose value suspends', () => {
+  const source = `suspend fun seed(): Int = 4
+suspend fun main() {
+    val values = mutableMapOf("answer" to 1)
+    var answer: Int by values
+    answer = seed()
+    println(values["answer"])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n' });
+  const rejected = `suspend fun seed(): Int = 4
+suspend fun main() {
+    val value: Int
+    val assign: suspend () -> Unit = { value = seed() }
+    assign()
+}`;
+  expect(executeProgram('kotlin', rejected)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each(['lateinit var value: String', 'const val value: String'])(
+  'rejects %s with a suspending local initializer',
+  (declaration) => {
+    const source = `suspend fun seed() = "text"
+suspend fun main() { ${declaration} = seed(); println(value) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+);
+
+test('normalizes source line endings inside Kotlin raw string templates', () => {
+  const source = 'fun main() { val n = 2; println("""one\r\n$n\\r""") }';
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'one\n2\\r\n' });
+});
+
+test('renders Kotlin string template fragments before evaluating the next suspending fragment', () => {
+  const source = `class Thing(var name: String) {
+    override fun toString(): String { println("render " + name); return name }
+}
+suspend fun change(thing: Thing): Int { println("change"); thing.name = "new"; return 2 }
+suspend fun main() {
+    val thing = Thing("old")
+    println("\${thing} + \${change(thing)} + \${thing}")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'render old\nchange\nrender new\nold + 2 + new\n',
+  });
+});
+
+test('settles a Kotlin suspend call selected over a same-named noncallable local', () => {
+  const source = `suspend fun label(value: String) = value.uppercase()
+suspend fun main() {
+    val label = "text"
+    println(label(label))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'TEXT\n' });
+});
+
+test('releases Kotlin when subjects and suspending block locals at scope exit', () => {
+  const source = `suspend fun pause() {}
+suspend fun main() {
+    when (val turtle = Turtle(0, 1)) { else -> println(turtle.canMoveForward()) }
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    if (true) {
+        val turtle = Turtle(0, 1)
+        pause()
+        println(turtle.canMoveForward())
+    }
+    println(probe.canMoveForward())
+    try {
+        val turtle = Turtle(0, 1)
+        pause()
+        println(probe.canMoveForward())
+        error("exit")
+    } catch (error: IllegalStateException) { println(probe.canMoveForward()) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\ntrue\nfalse\ntrue\n',
+  });
+});
+
+test('rejects reassigning an outer val on a suspending loop back edge', () => {
+  const source = `suspend fun readValue() = 42
+suspend fun main() {
+    val value: Int
+    for (i in 1..2) {
+        value = readValue()
+        if (i == 1) continue
+        println(value)
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('reads mutable text at the time a split sequence is consumed', () => {
+  const source = `fun main() {
+    val text = StringBuilder("a,b")
+    val parts = text.splitToSequence(",")
+    text[0] = 'x'
+    println(parts.first())
+    val iterator = text.splitToSequence(',').iterator()
+    println(iterator.hasNext())
+    text[0] = 'y'
+    println(iterator.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'x\ntrue\ny\n' });
+});
+
+test('checks a mapped prefix for availability without consuming elements', () => {
+  const source = `fun main() {
+    val source = listOf(7).iterator().asSequence()
+    val mapped = source.map { println("mapping"); it * 2 }
+    println(mapped.take(0).toList())
+    val items = mapped.take(1).iterator()
+    println(items.hasNext())
+    println(items.next())
+    println(items.hasNext())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[]\ntrue\nmapping\n14\nfalse\n',
+  });
+});
+
+test('applies sequence selectors in iteration order', () => {
+  const source = `fun main() {
+    val values = sequenceOf(1, 2, 3).onEach { print("s$it ") }
+    println(values.associateBy({ it % 2 }, { print("t$it "); it * 2 }))
+    println(values.groupBy({ it % 2 }, { print("t$it "); it * 2 }))
+    println(values.lastOrNull { print("t$it "); it < 3 })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 's1 t1 s2 t2 s3 t3 {1=6, 0=4}\ns1 t1 s2 t2 s3 t3 {1=[2, 6], 0=[4]}\ns1 t1 s2 t2 s3 t3 2\n',
+  });
+});
+
+test('buffers encoded file writes by bytes without splitting a character', () => {
+  const source = `import java.io.File
+
+fun main() {
+    val file = File("output.txt")
+    val writer = file.bufferedWriter()
+    writer.write("あ".repeat(8192))
+    println(file.length())
+    writer.close()
+    println(file.length())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '24570\n24576\n' });
+});
+
+test('queries virtual file paths with the same rules as Java', () => {
+  const source = `import java.io.File
+
+fun main() {
+    val directory = File("d")
+    directory.mkdir()
+    File(directory, "a").writeText("é")
+    val absent = File("")
+    println(listOf(absent.exists(), absent.isDirectory, absent.list() == null, absent.length()))
+    println(listOf(directory.length(), File(directory, "a").length()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[false, false, true, 0]\n[4096, 2]\n',
+  });
+});
+
+test('queries Kotlin file byte lengths repeatedly and after changing the file', () => {
+  const source = String.raw`import java.io.File
+
+fun main() {
+    val file = File("rows.txt")
+    file.writeText(("x".repeat(499) + "\n").repeat(1000))
+    var offset = 0L
+    file.bufferedReader().use { reader ->
+        while (offset < file.length()) offset += reader.readLine()!!.length + 1
+    }
+    println(offset)
+    file.writeText("é")
+    println(file.length())
+    file.appendText("🙂")
+    println(file.length())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '500000\n2\n6\n' });
+});
+
+test('checks byte quotas while appending to Kotlin files within the operation limit', () => {
+  const source = String.raw`import java.io.File
+fun main() {
+    val file = File("rows.txt")
+    file.writeText("")
+    val row = "é".repeat(249) + "x\n"
+    var written = 0
+    repeat(900) {
+        if (file.length() < 450000L) {
+            file.appendText(row)
+            written++
+        }
+    }
+    println(written)
+    println(file.length())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '900\n450000\n' });
+});
+
+test('keeps Kotlin buffered file offsets in bytes across rewrites', () => {
+  const source = `import java.io.File
+fun main() {
+    val file = File("input.txt")
+    file.bufferedWriter().use { writer ->
+        writer.write("é")
+        writer.flush()
+        file.writeText("abc")
+        writer.write("z")
+    }
+    println(file.readText())
+    file.writeText("é".repeat(8192) + "old")
+    file.bufferedReader().use { reader ->
+        println(reader.read().toChar())
+        file.writeText("a".repeat(16384) + "new")
+        val remaining = reader.readText()
+        println(remaining.length)
+        println(remaining.takeLast(5))
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'abz\né\n8194\néénew\n' });
+});
+
+test('consumes only requested lines from a virtual file', () => {
+  const source = String.raw`import java.io.File
+
+fun main() {
+    val file = File("input.txt")
+    file.writeText("first\n" + "line\n".repeat(150000))
+    println(file.useLines { it.first() })
+    try {
+        file.forEachLine { error(it) }
+    } catch (error: IllegalStateException) {
+        println(error.message)
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'first\nfirst\n' });
+});
+
+test('defers refilling a Kotlin buffered file after a carriage return ends the buffer', () => {
+  const source = String.raw`import java.io.File
+
+fun main() {
+    val file = File("input.txt")
+    for (poll in listOf(false, true)) {
+        file.writeText("a".repeat(8191) + "\r\nold")
+        file.bufferedReader().use { reader ->
+            println(reader.readLine()?.length)
+            if (poll) println(reader.ready())
+            file.writeText("b".repeat(8191) + "\r\nnew")
+            println(reader.read())
+            println(reader.readText())
+        }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '8191\n110\new\n8191\ntrue\n111\nld\n',
+  });
+});
+
+test.each(['/dev/stdin', '/dev/fd/0'])('reads Kotlin stdin through a buffered reader opened at %s', (path) => {
+  const source = `import java.io.File
+fun main() {
+    File("${path}").bufferedReader().use { reader ->
+        println(reader.readLine())
+        println(reader.readText())
+    }
+}`;
+  expect(executeProgram('kotlin', source, { stdin: 'é\ntail' })).toMatchObject({
+    kind: 'executed',
+    stdout: 'é\ntail\n',
+  });
+});
+
+test('keeps Kotlin console read-ahead separate from standard input file readers', () => {
+  const source = `import java.io.File
+fun main() {
+    println(readln())
+    File("/dev/stdin").bufferedReader().use { reader ->
+        println(reader.readLine())
+        println(reader.ready())
+    }
+    println("file=" + File("/dev/fd/0").readText())
+    println(readlnOrNull())
+    println(readlnOrNull())
+}`;
+  expect(executeProgram('kotlin', source, { stdin: 'first\nsecond\nthird\n' })).toMatchObject({
+    kind: 'executed',
+    stdout: 'first\nnull\nfalse\nfile=\nsecond\nthird\n',
+  });
+});
+
+test('decodes Kotlin console lines spanning the input read-ahead boundary', () => {
+  const source = `fun main() {
+    val line = readln()
+    println(line.length)
+    println(line.last())
+    println(readln())
+}`;
+  const stdin = 'x'.repeat(8191) + 'é\r\ntail';
+  expect(executeProgram('kotlin', source, { stdin })).toMatchObject({ kind: 'executed', stdout: '8192\né\ntail\n' });
+});
+
+test('reserves partial UTF-8 bytes in the Kotlin buffered reader before refilling shared input', () => {
+  const source = `import java.io.File
+fun main() {
+    val reader = File("/dev/stdin").bufferedReader()
+    println(reader.readLine())
+    val line = readlnOrNull()
+    println(line?.length)
+    println(line?.first()?.code)
+    println(reader.readLine()?.length)
+}`;
+  const stdin = `a\n${'😀'.repeat(5000)}\ntail\n`;
+  expect(executeProgram('kotlin', source, { stdin })).toMatchObject({
+    kind: 'executed',
+    stdout: 'a\n1810\n55357\n8190\n',
+  });
+});
+
+test('reports malformed Kotlin console input when a file reader took the continuation bytes', () => {
+  const source = `import java.io.File
+import java.io.IOException
+fun main() {
+    println(readln().length)
+    println(File("/dev/fd/0").readText().length)
+    try { println(readlnOrNull()?.length) }
+    catch (e: IOException) { println(e::class.simpleName) }
+    println(readlnOrNull())
+}`;
+  const stdin = `a\n${'😀'.repeat(5000)}\ntail\n`;
+  expect(executeProgram('kotlin', source, { stdin })).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n5912\nMalformedInputException\nnull\n',
+  });
+});
+
+test('reports the malformed UTF-8 prefix length after interleaved Kotlin console reads', () => {
+  const source = `import java.io.File
+import java.nio.charset.MalformedInputException
+fun main() {
+    println(readln())
+    val reader = File("/dev/fd/0").bufferedReader()
+    println(reader.read())
+    try { println(readlnOrNull()?.length) }
+    catch (e: MalformedInputException) { println(e.message) }
+}`;
+  const encode = new TextEncoder();
+  for (const [padding, boundary, last] of [
+    [8188, 24_575, 'z'],
+    [8189, 24_574, 'ß'],
+  ] as const) {
+    let stdin = `h\n${'x'.repeat(padding)}🙂`;
+    stdin += `${'x'.repeat(16_383 - encode.encode(stdin).length)}é`;
+    stdin += `${'y'.repeat(boundary - encode.encode(stdin).length)}${last}\ntail\n`;
+    expect(executeProgram('kotlin', source, { stdin })).toMatchObject({
+      kind: 'executed',
+      stdout: 'h\n65533\nInput length = 2\n',
+    });
+  }
+});
+
+test('uses JVM constructors for Kotlin charset decoding exceptions', () => {
+  const source = `import java.nio.charset.MalformedInputException
+import java.nio.charset.CharacterCodingException
+fun main() {
+    println(CharacterCodingException().message)
+    println(MalformedInputException(3).message)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'null\nInput length = 3\n' });
+  for (const call of [
+    'MalformedInputException()',
+    'MalformedInputException("bad")',
+    'MalformedInputException(inputLength = 3)',
+    'CharacterCodingException("bad")',
+  ]) {
+    const program = source.replace('MalformedInputException(3).message', `${call}.message`);
+    expect(executeProgram('kotlin', program)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('retains unread Kotlin console data after malformed input', () => {
+  const source = `import java.io.File
+fun main() {
+    val reader = File("/dev/stdin").bufferedReader()
+    println(reader.readLine())
+    try { println(readlnOrNull()?.length) } catch (e: Exception) { println("invalid") }
+    try { println(readlnOrNull()) } catch (e: Exception) { println("invalid again") }
+    println(reader.readLine()?.length)
+}`;
+  const stdin = `x\n${'あ'.repeat(10_000)}\ntail\n`;
+  expect(executeProgram('kotlin', source, { stdin })).toMatchObject({
+    kind: 'executed',
+    stdout: 'x\ninvalid\ninvalid again\n8191\n',
+  });
+});
+
+test('rejects reads after a buffered reader is closed by use', () => {
+  const source = `import java.io.File
+import java.io.IOException
+
+fun main() {
+    val file = File("input.txt")
+    file.writeText("first\\nsecond")
+    val reader = file.bufferedReader()
+    reader.use { println(it.readLine()) }
+    try {
+        println(reader.readLine())
+    } catch (error: IOException) {
+        println("closed")
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'first\nclosed\n' });
+});
+
+test.each([
+  ['a++', /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/],
+  ['(?>a)', /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/],
+  [String.raw`\\X`, /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/],
+  [String.raw`\\G`, /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/],
+  [
+    String.raw`\\N{LATIN CAPITAL LETTER A}`,
+    /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/,
+  ],
+  [String.raw`\\q`, /^java\.util\.regex\.PatternSyntaxException: Illegal\/unsupported escape sequence near index 1\n/],
+  [
+    String.raw`🙂\\q`,
+    /^java\.util\.regex\.PatternSyntaxException: Illegal\/unsupported escape sequence near index 2\n/,
+  ],
+  [
+    String.raw`[🙂\\j]`,
+    /^java\.util\.regex\.PatternSyntaxException: Illegal\/unsupported escape sequence near index 3\n/,
+  ],
+  ['[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class/],
+  ['🙂[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 1\n🙂\[\n \^$/],
+  [String.raw`[🙂\\`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 3\n/],
+  [String.raw`[a-\\`, /^java\.util\.regex\.PatternSyntaxException: Illegal character range near index 4\n/],
+  [String.raw`\\Q[🙂]\\E[`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 5\n/],
+  [String.raw`\\Q12\\E[`, /^java\.util\.regex\.PatternSyntaxException: Unclosed character class near index 5\n/],
+  [
+    '(?<word>cat)|(?<word>dog)',
+    /^java\.util\.regex\.PatternSyntaxException: Named capturing group <word> is already defined near index 20\n/,
+  ],
+  [
+    '🙂(?<word>cat)|(?<word>dog)',
+    /^java\.util\.regex\.PatternSyntaxException: Named capturing group <word> is already defined near index 21\n/,
+  ],
+])('distinguishes unsupported Kotlin regex constructs from malformed syntax for %s', (pattern, exception) => {
+  expect(executeProgram('kotlin', `fun main() { Regex("${pattern}") }`)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringMatching(exception),
+  });
+});
+
+test('folds dotted and dotless I with Kotlin regex Unicode case matching', () => {
+  const source = String.raw`fun main() {
+    val variants = listOf("i", "I", "ı", "İ")
+    for (pattern in listOf("İ", "[^i]", "[a-z]", "[A-Z]", "[İ-İ]", "\\Qi\\E")) {
+        val regex = Regex(pattern, RegexOption.IGNORE_CASE)
+        println(variants.map { regex.matches(it) })
+    }
+    for (pattern in listOf("(i)\\1", "(?i-u)(i)\\1")) {
+        val regex = Regex(pattern, RegexOption.IGNORE_CASE)
+        println(variants.map { regex.matches("i" + it) })
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '[true, true, true, true]\n[false, false, false, false]\n[true, true, true, true]\n' +
+      '[true, true, true, false]\n[false, false, false, true]\n[true, true, true, true]\n' +
+      '[true, true, true, true]\n[true, true, false, false]\n',
+  });
+});
+
+test('uses ASCII word classes and boundaries in case-insensitive Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    val samples = listOf("K", "ſ", "K", "_", "-")
+    for (pattern in listOf("\\w", "\\W", "[\\w-]", "[^\\w]", "[\\w&&[^K]]", "\\bK\\b", "\\BK\\B")) {
+        val regex = Regex(pattern, RegexOption.IGNORE_CASE)
+        println(samples.map { regex.matches(it) })
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '[false, false, true, true, false]\n[true, true, false, false, true]\n[false, false, true, true, true]\n' +
+      '[true, true, false, false, true]\n[false, false, false, true, false]\n' +
+      '[false, false, true, false, false]\n[true, false, false, false, false]\n',
+  });
+});
+
+test('keeps POSIX classes ASCII when Kotlin regexes fold Unicode case', () => {
+  const source = String.raw`fun main() {
+    val samples = listOf("K", "s", "K", "ſ", "é", "1")
+    for (pattern in listOf("\\p{Lower}", "\\p{Alpha}", "\\P{ASCII}", "[\\p{Alpha}K]", "[\\p{Alpha}&&[^K]]", "[^\\P{Alpha}]", "[[\\p{Lower}]\\p{Nd}]", "\\p{IsASCII}", "\\P{IsASCII}", "[\\p{IsASCII}]")) {
+        println(samples.filter { Regex(pattern, RegexOption.IGNORE_CASE).matches(it) }.joinToString(""))
+    }
+    println(Regex("(?<=[\\p{Alpha}K])!", RegexOption.IGNORE_CASE).findAll("K!K!ſ!s!").map { it.range.first }.toList())
+    println(Regex("(?i)\\p{Upper}").matches("a"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'Ks\nKs\nKſé\nKsK\ns\nKs\nKs1\nKs1\nKſé\nKs1\n[1, 3, 7]\ntrue\n',
+  });
+});
+
+test('matches Java cased letter categories exactly in Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    val samples = listOf("a", "Α", "ǅ", "\u0345", "Ⅰ", "1")
+    for (pattern in listOf(
+        """(?i)\p{Lu}""",
+        """(?i)\p{gc=Ll}""",
+        """(?i)\p{IsLt}""",
+        """(?i)[\p{Lu}\d]""",
+        """(?iu)\P{Lu}""",
+        """(?iu)[\p{Lu}\u0345]""",
+        """(?iu)[\p{Lu}\p{IsASCII}]""",
+        """\p{Lu}"""
+    )) println(samples.filter { Regex(pattern).matches(it) }.joinToString(""))
+    val iota = listOf("Ι", "ι", "ι", "\u0345", "A", "a")
+    for (pattern in listOf(
+        """(?iu)[\p{Lu}&&[^\p{M}]]""",
+        """(?iu)[\p{Ll}&&\P{Mn}]""",
+        """(?iu)[\p{Lt}\p{M}&&[^\p{M}]]"""
+    )) println(iota.filter { Regex(pattern).matches(it) }.joinToString(""))
+    println(Regex("""(?iu)[\p{Lu}&&\p{M}]""").matches("ι"))
+    println(Regex("""(?iu)[\p{Lu}&&\p{sc=Inherited}]""").matches("Ι"))
+    println(Regex("""(?iu)[\P{Lu}&&\p{IsGreek}]""").matches("\u0345"))
+    println(Regex("""(?iu)[\P{Lu}&&\p{javaLetterOrDigit}]""").matches("\u0345"))
+    println(Regex("""(?i)\p{javaLowerCase}""").matches("Ι"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'aΑǅ\naΑǅ\naΑǅ\naΑǅ1\n\u0345Ⅰ1\naΑǅ\u0345\naΑǅ1\nΑ\nΙιιAa\nΙιιAa\nΙιιAa\nfalse\nfalse\nfalse\nfalse\ntrue\n',
+  });
+});
+
+test('matches Unicode POSIX aliases and complements in Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    println(Regex("\\p{IsAlpha}+").matches("日本é"))
+    println(Regex("\\p{Alpha}+").matches("日本é"))
+    println(Regex("[\\p{IsDigit}\\p{IsPunct}]+").matches("٣。"))
+    println(Regex("\\P{IsAlpha}").matches("é"))
+    println(Regex("(?i)\\p{IsLower}").matches("É"))
+    println(Regex("\\p{IsXDigit}").matches("٣"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\nfalse\ntrue\nfalse\ntrue\ntrue\n',
+  });
+});
+
+test('treats an initial closing bracket as a member of a Kotlin regex class', () => {
+  const source = `fun main() {
+    val text = "x)]}a"
+    for (pattern in listOf("[])}]", "[^])}]", "(?x)[^ ] ) }]", "[]-a]")) {
+        println(Regex(pattern).findAll(text).map { it.value }.toList())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[), ], }]\n[x, a]\n[x, a]\n[], a]\n',
+  });
+});
+
+test('uses quoted characters as endpoints of Kotlin regex ranges', () => {
+  const source = `fun main() {
+    val a = Regex.escape("a")
+    val z = Regex.escape("z")
+    val literal = Regex.escape("a-z")
+    for (pattern in listOf("[$a-z]", "[a-$z]", "[$literal]")) {
+        val regex = Regex(pattern)
+        println(listOf("m", "-").map { regex.matches(it) })
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, false]\n[true, false]\n[false, true]\n',
+  });
+});
+
+test('keeps Unicode script membership exact inside case-insensitive Kotlin regex classes', () => {
+  const source = String.raw`fun main() {
+    val letters = listOf("µ", "μ", "Μ", "\u0345", "Ι", "a")
+    for (pattern in listOf(
+        """\p{IsGreek}""",
+        """\P{sc=Greek}""",
+        """[\p{IsGreek}µ]""",
+        """[\p{IsGreek}&&[^Μ]]""",
+        """[^\P{script=Greek}]""",
+        """[\p{IsGreek}\p{sc=Inherited}]"""
+    )) println(letters.filter { Regex(pattern, RegexOption.IGNORE_CASE).matches(it) }.joinToString(""))
+    println(Regex("""(?<=[\p{IsGreek}&&[^Μ]])!""", RegexOption.IGNORE_CASE).findAll("µ!μ!Μ!Ι!a!").map { it.range.first }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'μΜΙ\nµ\u0345a\nµμΜΙ\nΙ\nμΜΙ\nμΜ\u0345Ι\n[7]\n',
+  });
+});
+
+test('reports Kotlin regex syntax positions in the learner pattern even with options', () => {
+  const source = `fun main() {
+    for (pattern in listOf("[", "*", "(x", "a{3,2}")) {
+        try { Regex(pattern, RegexOption.IGNORE_CASE) }
+        catch (e: Exception) { println(e.message) }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      "Unclosed character class near index 0\n[\n^\nDangling meta character '*' near index 0\n*\n^\nUnclosed group near index 2\n(x\nIllegal repetition range near index 5\na{3,2}\n     ^\n",
+  });
+});
+
+test('reads counted and lazy quantifiers in Kotlin regex comments mode', () => {
+  const source = String.raw`fun main() {
+    for (pattern in listOf("a{2, 3}", "a+ # lazy\n ?", "a{2 # lower\n, 3} ?")) {
+        println(Regex(pattern, RegexOption.COMMENTS).find("aaaa")?.value)
+    }
+    for (pattern in listOf("a{ 2}", "a{2, x}")) {
+        try { Regex(pattern, RegexOption.COMMENTS) }
+        catch (error: IllegalArgumentException) { println(error.message?.lineSequence()?.first()) }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'aaa\na\naa\nIllegal repetition near index 2\nUnclosed counted closure near index 5\n',
+  });
+});
+
+test('reads hexadecimal, octal, and control escapes in Kotlin regex comments mode', () => {
+  const source = String.raw`fun main() {
+    for ((pattern, text) in listOf(
+        """(?x)\x 41""" to "A",
+        """(?x)[\x4# hex
+        1]""" to "A",
+        """(?x)\x {1F# smile
+        642}""" to "🙂",
+        """(?x)\0 101""" to "A",
+        """(?x)\01 01""" to "A",
+        """(?x)\0 401""" to " 1",
+        """(?x)\c# SOH
+        A""" to "\u0001"
+    )) println(Regex(pattern).matches(text))
+    for (pattern in listOf("\\c", "(?x)\\c ", "(?x)😀\\c # tail", "(?x)[\\c ")) {
+        try {
+            println(Regex(pattern).matches("@"))
+        } catch (e: IllegalArgumentException) {
+            println(e.message?.lineSequence()?.first())
+        }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'true\n'.repeat(7) +
+      'Illegal control escape sequence near index 1\nUnexpected internal error near index 7\n' +
+      'Unexpected internal error near index 14\nUnclosed character class near index 8\n',
+  });
+});
+
+test('reports Kotlin regex range errors after octal escape lookahead', () => {
+  const source = String.raw`fun main() {
+    for (endpoint in listOf("""\07""", """\077""", """\012""", """\0141""")) {
+        val pattern = "(?x)[z-" + endpoint + " # end\n ]"
+        try {
+            Regex(pattern)
+            println("accepted")
+        } catch (error: IllegalArgumentException) {
+            println(error.message?.substringBefore('\n'))
+        }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: [17, 18, 18, 11].map((index) => `Illegal character range near index ${index}\n`).join(''),
+  });
+});
+
+test('reads Kotlin regex group headers under the active comments flag', () => {
+  const source = String.raw`fun main() {
+    val capture = Regex("(?x)(?< word > [a-z]+)").matchEntire("abc")
+    println(capture!!.groups["word"]!!.value)
+    val backref = Regex("(?x)(?< wo # part of the header\nrd > [a-z]+)\\k < word >")
+    println(backref.matches("abcabc"))
+    println(Regex("(?x)(?i : a)").matches("A"))
+    println(Regex("(?x)(?i # enable case folding\n -x:a b) c").matches("A Bc"))
+    try {
+        Regex("(?x)(?-x : a)")
+    } catch (e: IllegalArgumentException) {
+        println(e.message?.lineSequence()?.first())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'abc\ntrue\ntrue\ntrue\nUnknown inline modifier near index 8\n',
+  });
+});
+
+test('keeps Kotlin regex alternatives at their source nesting after standalone flags', () => {
+  const source = `fun main() {
+    for ((pattern, text) in listOf(
+        "one(?iu)two|three" to "THREE",
+        "one(?iu)two|three" to "oneTHREE",
+        "(cat(?iu)nap|dog)!" to "DOG!",
+        "(cat(?iu)nap|dog)B" to "DOGb",
+        "(?iu)a(?-i)b|c" to "C",
+        "(?iu)a(?-i)b|c" to "c"
+    )) println(Regex(pattern).matches(text))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\nfalse\ntrue\nfalse\nfalse\ntrue\n',
+  });
+});
+
+test('keeps standalone lowercase sharp S exact in case-insensitive Kotlin regexes', () => {
+  const source = `fun main() {
+    for ((pattern, text) in listOf(
+        "ß+" to "ẞ",
+        "ẞ+" to "ß",
+        "ßx+" to "ẞx",
+        "straße" to "STRAẞE",
+        "[ßa]" to "ẞ",
+        "[ßa]" to "A",
+        "[ß-ß]" to "ẞ",
+        "[^ß]" to "ẞ"
+    )) println(Regex(pattern, RegexOption.IGNORE_CASE).matches(text))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\n',
+  });
+});
+
+test('matches JVM Unicode word and emoji properties in Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    println(Regex("""\p{IsWord}+""").matches("café_42\u0301\u200c"))
+    println(Regex("""\p{IsJoin_Control}""").matches("\u200c"))
+    println(Regex("""\p{IsJoinControl}""").matches("\u200d"))
+    println(Regex("""\p{IsEmoji}""").matches("🙂"))
+    println(Regex("""\p{IsEmoji_Modifier}""").matches("🏽"))
+    println(Regex("""\p{IsWord}""").matches("🙂"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\ntrue\ntrue\nfalse\n',
+  });
+});
+
+test('recognizes Kotlin regex class intersections across comments-mode trivia', () => {
+  const source = `fun main() {
+    val patterns = listOf(
+        """(?x)[a-z& &[^aeiou]]""",
+        """(?x)[a-z& # non-vowels
+           &[^aeiou]]""",
+        """(?x)[a& # single ampersand
+           b]""",
+        """(?x)[a& b]""",
+        """(?x)[a&b]"""
+    )
+    for (pattern in patterns) println(listOf("a", "b", "&").map { Regex(pattern).matches(it) })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '[false, true, false]\n[false, true, false]\n[true, true, false]\n[true, true, false]\n[true, true, true]\n',
+  });
+});
+
+test('reads ampersand endpoints before class intersections in Kotlin regexes', () => {
+  const source = `fun main() {
+    for (end in listOf("&&a", "& &a", "& # split\\n &a")) {
+        println(listOf("a", "!", "&").map { Regex("(?x)[!-" + end + "]").matches(it) })
+        try {
+            Regex("(?x)[a-" + end + "]")
+            println("accepted")
+        } catch (error: IllegalArgumentException) {
+            println(error.message?.substringBefore('\\n'))
+        }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: [7, 8, 17].map((index) => `[true, true, true]\nIllegal character range near index ${index}\n`).join(''),
+  });
+});
+
+test('reads Kotlin regex property delimiters in comments mode', () => {
+  const source = String.raw`fun main() {
+    println(Regex("(?x)\\p {L}+").matches("abc"))
+    println(Regex("(?x)[\\P{# letters\n L}]+").matches("123"))
+    println(Regex("(?x)\\p L+").matches("abc"))
+    try {
+        println(Regex("(?x)\\p{L }").matches("a"))
+    } catch (e: IllegalArgumentException) {
+        println(e.message?.lineSequence()?.first())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\nUnknown character property name {L } near index 9\n',
+  });
+});
+
+test('uses JVM whitespace and line endings for Kotlin regex comments', () => {
+  const source = String.raw`fun main() {
+    val flags = setOf(RegexOption.COMMENTS)
+    for (space in listOf("　", "\u00A0", " ", "\t", "\u000B")) {
+        val regex = Regex("a" + space + "b", flags)
+        println(regex.matches("a" + space + "b") to regex.matches("ab"))
+    }
+    for (line in listOf("\r", "\n", "\r\n", "\u0085", "\u2028", "\u2029")) {
+        val regex = Regex("a#comment" + line + " b", flags)
+        println(listOf(regex.matches("a" + line + "b"), regex.matches("ab"), regex.matches("a")))
+    }
+    val unix = Regex("a#comment\r b\n d", setOf(RegexOption.COMMENTS, RegexOption.UNIX_LINES))
+    println(unix.matches("ad"))
+    println(Regex("[a b]", flags).matches(" "))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '(true, false)\n(true, false)\n(false, true)\n(false, true)\n(false, true)\n[false, true, false]\n[false, true, false]\n[false, true, false]\n[true, false, false]\n[true, false, false]\n[true, false, false]\ntrue\nfalse\n',
+  });
+});
+
+test('reports the effective Kotlin regex options without leaking scoped flags', () => {
+  const source = `fun main() {
+    println(Regex("(?i)foo").options)
+    println(Regex("(?-i)foo", RegexOption.IGNORE_CASE).options)
+    println(Regex("foo(?m)").options)
+    println(Regex("(?i:foo)").options)
+    println(Regex("(?ms)foo(?-m)bar").options)
+    println(Regex("(?m)", setOf(RegexOption.LITERAL, RegexOption.IGNORE_CASE)).options)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[IGNORE_CASE]\n[]\n[MULTILINE]\n[]\n[DOT_MATCHES_ALL]\n[IGNORE_CASE, LITERAL]\n',
+  });
+});
+
+test('does not run the Kotlin regex matcher when a split can return only the original input', () => {
+  const source = `fun main() {
+    val regex = Regex("(a+)+b")
+    val input = "a".repeat(30)
+    println(regex.split(input, limit = 1).single() == input)
+    println(input.split(regex, limit = 1).single() == input)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n' });
+});
+
+test('retains Kotlin regex captures between iterations for groups, replacements, and backreferences', () => {
+  const source = String.raw`fun main() {
+    val regex = Regex("(a(b)?)+")
+    println(regex.matchEntire("aba")!!.groupValues)
+    println(regex.replace("aba", "<$2>"))
+    println(Regex("(a(b)?)+\\2").matches("abab"))
+    println(Regex("(a|b\\1)+").matchEntire("aba")!!.groupValues)
+    println(Regex("(a)?b\\1").matches("b"))
+    println(Regex("(?<x>a)?b\\k<x>").matches("b"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[aba, a, b]\n<b>\ntrue\n[aba, ba]\nfalse\nfalse\n',
+  });
+});
+
+test('keeps the final successful empty Kotlin regex repetition', () => {
+  const source = String.raw`fun main() {
+    println(Regex("(a?)*").matchEntire("")!!.groups[1]?.range)
+    println(Regex("(a?)*").matchEntire("a")!!.groups[1]?.range)
+    println(Regex("(a?)*?").matchEntire("")!!.groups[1]?.range)
+    println(Regex("(a?)*?\\1").matchEntire("")!!.groups[1]?.range)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0..-1\n1..0\nnull\n0..-1\n' });
+});
+
+test('matches quantified lookarounds in Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    println(Regex("(?=a)?a").find("a")?.value)
+    println(Regex("(?<!b)+a").find("ba a")?.range?.first)
+    println(Regex("(?=(a))*\\1").find("a")?.value)
+    println(Regex("(?<=.)+!").find("🙂!")?.range?.first)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'a\n3\na\n2\n' });
+});
+
+test('matches quantified boundary escapes in Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    for (pattern in listOf("\\b?a", "\\B?a", "\\A?a", "a\\z?", "a\\Z?")) {
+        println(Regex(pattern).matches("a"))
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\ntrue\ntrue\n',
+  });
+});
+
+test('checks Kotlin regex lookbehind candidates from the nearest possible start', () => {
+  const source = `fun main() {
+    val text = "aaab"
+    for (pattern in listOf("(?<=(a+))b", "(?<=(a{1,3}))b", "(?<=(aa|a))b")) {
+        println(Regex(pattern).find(text)!!.groupValues)
+    }
+    println(Regex("(?<!(aa?))b").containsMatchIn(text))
+    println(Regex("(?<!(aa?))b").containsMatchIn("cb"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[b, a]\n[b, a]\n[b, a]\nfalse\ntrue\n',
+  });
+});
+
+test('uses the raw Kotlin regex pattern to select UTF-16 lookbehind candidates', () => {
+  const source = String.raw`fun main() {
+    val text = "🙂b🙂"
+    for (pattern in listOf("(?<=(.{1,2}))b", "(?<=(.))b", "(?<=(.{1,2}))b🙂", "(?<=(.{1,2}))b\\x{1F642}")) {
+        val capture = Regex(pattern).find(text)!!.groups[1]!!
+        println(capture.range)
+        println(capture.value.map { it.code.toString(16) })
+    }
+    val captures = Regex("(?<=(.))b🙂(?<=(.))").find(text)!!.groups
+    println(listOf(captures[1]!!.range, captures[2]!!.range))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '1..1\n[de42]\n1..1\n[de42]\n0..1\n[d83d, de42]\n1..1\n[de42]\n[0..1, 4..4]\n',
+  });
+});
+
+test('applies Kotlin regex case flags to numeric and named backreferences', () => {
+  const source = String.raw`fun main() {
+    println(Regex("(?i)(abc)\\1").matches("abcABC"))
+    println(Regex("(?i)(?<id>abc)\\k<id>").find("ZabcABC")?.value)
+    println(Regex("(AbC)(?i:\\1)").matches("AbCABC"))
+    println(Regex("(?i)(abc)(?-i:\\1)").matches("abcABC"))
+    println(Regex("(?i)(é)\\1").matches("éÉ"))
+    println(Regex("(?iu)(é)\\1").matches("éÉ"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\nabcABC\ntrue\nfalse\nfalse\ntrue\n',
+  });
+});
+
+test('reads Kotlin regex group views and later matches from the current mutable input', () => {
+  const source = `fun main() {
+    val text = StringBuilder("a b")
+    val first = Regex("(?<word>[a-z])").find(text)!!
+    val values = first.groupValues
+    val sublist = first.destructured.toList()
+    val groups = first.groups
+    text[0] = 'x'
+    text[2] = 'y'
+    println(first.value)
+    println(values[1])
+    println(values.listIterator(1).next())
+    println(sublist.single())
+    println(groups["word"]?.value)
+    println(first.next()?.value)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'x\nx\nx\nx\nx\ny\n' });
+});
+
+test('reports a missing Kotlin regex group when it is accessed through groupValues', () => {
+  const source = 'fun main() { println(Regex("(a)").find("a")!!.groupValues[3]) }';
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'java.lang.IndexOutOfBoundsException: No group 3',
+  });
+});
+
+test('matches supplementary characters expressed as UTF-16 surrogate escapes in Kotlin regex', () => {
+  const source = String.raw`fun main() {
+    for (pattern in listOf(
+        """\uD83D\uDE42""",
+        """[\uD83D\uDE42]""",
+        """[\uD83D\uDE42-\uD83D\uDE43]""",
+        """(?x)\uD83D \uDE42""",
+        """(?x)\u D8 3D\u D E4 2""",
+        """(?x)[\uD83D\uDE# low
+        42]""",
+        """(?x)\uD83D\ uDE42""",
+        """\uD83D""",
+        """\uDE42""",
+        """(?x)\uD83D\u 0041"""
+    )) println(Regex(pattern).matches("🙂"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\n',
+  });
+});
+
+test('advances zero-width regex matches by UTF-16 offsets', () => {
+  const source = `fun main() {
+    println(Regex("").findAll("🙂").take(5).map { it.range.first }.toList())
+    println(Regex("^|$").split("🙂"))
+    println(Regex(".").find("🙂", 1)?.range)
+    println(Regex("(?<!.)").findAll("🙂").map { it.range.first }.toList())
+    println(Regex("(?<=.)").find("🙂", 1)?.range)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[0, 1, 2]\n[, 🙂, ]\n1..1\n[0, 1]\n2..1\n',
+  });
+});
+
+test('uses the JVM search stride for Unicode-case literals and character classes', () => {
+  const source = `fun main() {
+    val alternatives = listOf("END", "ÉTÉ", "ß", "[a]", "[ab]", "[é]", "(?i:END)", "[0-0]", "A", "[K]", "A0?", "END?", "ᾀ", "[ᾳ]", "ῳ+", "\\\\x45ND")
+    for (alt in alternatives) {
+        println(Regex("(?iu)(?<!.)|" + alt).findAll("🙂🙂").map { it.range.first }.toList())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[0, 1, 3]\n'.repeat(7) + '[0, 1]\n'.repeat(8) + '[0, 1, 3]\n',
+  });
+});
+
+test.each(['regex.containsMatchIn(input)', 'regex.replace(input, "x")'])(
+  'charges backtracking to the execution budget for %s',
+  (expression) => {
+    const source = `fun main() {
+    val regex = Regex("(a+)+b")
+    val input = "a".repeat(18)
+    println(${expression})
+}`;
+    expect(executeProgram('kotlin', source)).toEqual({ kind: 'limitExceeded', limit: 'operations' });
+  }
+);
+
+test("gives regexes Kotlin/JVM's options, escapes, and errors", () => {
+  const source = `fun main() {
+    println(Regex("É", RegexOption.IGNORE_CASE).matches("é"))
+    println(Regex("b", RegexOption.IGNORE_CASE).options.size)
+    println(Regex(Regex.escape("a\\\\Eb")).matches("a\\\\Eb"))
+    try { Regex("a").find("aaa", 9) } catch (e: Exception) { println(e) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n1\ntrue\njava.lang.IndexOutOfBoundsException: Illegal start index\n',
+  });
+});
+
+test.each([
+  ["the library's constants", 'const val M = Int.MAX_VALUE + 0L\nfun main() { println(M) }', true],
+  [
+    'the types of constants',
+    "const val B: Boolean = true\nconst val C: Char = 'x'\nfun main() { println(listOf(B, C)) }",
+    true,
+  ],
+  ['a type that may be null', 'const val Y: Int? = 1\nfun main() { println(Y) }', false],
+  ['a lateinit Boolean', 'class A { lateinit var b: Boolean }\nfun main() { println(1) }', false],
+  [
+    'an override whose extension receiver differs',
+    'open class B { open fun String.f() = "b" }\nclass S : B() { override fun Int.f() = "s" }\nfun main() { println(1) }',
+    false,
+  ],
+  ['a type that is not primitive', 'const val X: Any = 1\nfun main() { println(X) }', false],
+])('compiles const vals of %s only as kotlinc does', (_name, source, compiles) => {
+  expect(executeProgram('kotlin', source).kind).toBe(compiles ? 'executed' : 'compileError');
+});
+
+test.each([
+  ['a modifier of classes on a function', 'sealed fun f() = 1\nfun main() { println(f()) }', false],
+  ['a modifier of functions on a class', 'suspend class A\nfun main() { println(1) }', false],
+  ['a getter less visible than its property', 'class A { var x = 0; private get }\nfun main() { println(1) }', false],
+  [
+    'modifiers on the declarations they apply to',
+    'data object O\nclass D { companion object { const val K = 1 } }\nfun main() { println(listOf(O, D.K)) }',
+    true,
+  ],
+  [
+    'an annotation with arguments on a class',
+    'annotation class A(val s: String)\n@A("x") class C\nfun main() { println(1) }',
+    true,
+  ],
+  [
+    'an annotation missing its argument on a class',
+    'annotation class A(val s: String)\n@A class C\nfun main() { println(1) }',
+    false,
+  ],
+  [
+    'an interface declared in a function body',
+    'fun main() {\n  interface I { fun f() = 1 }\n  class C : I\n  println(C().f())\n}',
+    false,
+  ],
+  [
+    'a spread argument for a parameter that is not vararg',
+    'fun f(x: Int) = x\nfun main() { println(f(*intArrayOf(1))) }',
+    false,
+  ],
+  [
+    'a spread argument for a vararg',
+    'fun g(vararg x: Int) = x.sum()\nfun main() { println(g(*intArrayOf(1, 2), 3)) }',
+    true,
+  ],
+  [
+    "an integer literal for an annotation's String",
+    'annotation class A(val s: String)\n@A(1) fun f() = 1\nfun main() { println(f()) }',
+    false,
+  ],
+  [
+    "integer literals for an annotation's Long and Byte",
+    'annotation class N(val n: Long, val b: Byte)\n@N(1, 2) fun f() = 1\nfun main() { println(f()) }',
+    true,
+  ],
+])('compiles %s only as kotlinc does', (_name, source, compiles) => {
+  expect(executeProgram('kotlin', source).kind).toBe(compiles ? 'executed' : 'compileError');
+});
+
+test('keeps the anonymous types of private properties that object expressions initialize', () => {
+  const source = `interface Greeter { fun hi(): String }
+class Service(val name: String) {
+    private val greeter = object : Greeter { override fun hi() = "hello " + name }
+    private val counter = object { var n = 0 }
+    fun run(): String { counter.n++; return greeter.hi() + counter.n }
+}
+private val shared = object { fun twice(x: Int) = x * 2 }
+fun main() { println(Service("u").run()); println(shared.twice(3)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'hello u1\n6\n' });
+});
+
+test('reads FunctionN types as the function types kotlinc reads them as', () => {
+  const source = `fun apply(f: Function1<Int, Int>, x: Int) = f(x)
+class Doubler : Function1<Int, Int> { override fun invoke(p1: Int) = p1 * 2 }
+fun main() { println(listOf(apply({ it * 2 }, 3), Doubler()(4))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[6, 8]\n' });
+});
+
+test.each([
+  [
+    'a local function',
+    'fun main() {\n    tailrec fun loop(n: Int): Int = if (n == 0) 0 else loop(n - 1)\n    println(loop(100000))\n}',
+    '0\n',
+  ],
+  [
+    'a member extension',
+    'class C(val base: Int) {\n    tailrec fun Int.up(acc: Int): Int = if (acc >= this) acc + base else up(acc + 1)\n    fun run() = 5.up(0)\n}\nfun main() { println(C(100).run()) }',
+    '105\n',
+  ],
+  [
+    'a suspend function',
+    'tailrec suspend fun loop(n: Int): Int = if (n == 0) 0 else loop(n - 1)\nsuspend fun main() { println(loop(1000)) }',
+    '0\n',
+  ],
+])('runs a tailrec %s', (_kind, source, stdout) => {
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout });
+});
+
+test.each(['', 'suspend '])('runs labeled returns in Kotlin %stailrec functions', (modifier) => {
+  const source = `tailrec ${modifier}fun count(n: Int): Int {
+    if (n == 0) return 0
+    return@count count(n - 1)
+}
+${modifier}fun main() { println(count(1000)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\n' });
+});
+
+test('restarts Kotlin tail calls on the right of short-circuit operators', () => {
+  const source = `tailrec fun countDown(n: Int): Int = n.takeIf { it == 0 } ?: countDown(n - 1)
+tailrec fun atZero(n: Int): Boolean = n == 0 || atZero(n - 1)
+suspend fun previous(n: Int): Int = n - 1
+tailrec suspend fun positive(n: Int): Boolean = n == 0 || (n > 0 && positive(previous(n)))
+suspend fun main() {
+    tailrec fun local(n: Int): Boolean { return n == 0 || (n > 0 && local(n - 1)) }
+    println(countDown(1000))
+    println(atZero(1000))
+    println(local(1000))
+    println(positive(1000))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '0\ntrue\ntrue\ntrue\n',
+  });
+});
+
+test('restarts Kotlin tail calls returned nonlocally from inline lambdas', () => {
+  const source = `tailrec fun runCount(n: Int): Int {
+    if (n == 0) return 7
+    run { return runCount(n - 1) }
+}
+tailrec fun loopCount(n: Int): Int {
+    if (n == 0) return 5
+    listOf(n).forEach { return loopCount(it - 1) }
+    return 0
+}
+suspend fun previous(n: Int) = n - 1
+tailrec suspend fun pauseCount(n: Int): Int {
+    if (n == 0) return 3
+    run { return pauseCount(previous(n)) }
+}
+suspend fun main() {
+    println(runCount(1000))
+    println(loopCount(1000))
+    println(pauseCount(1000))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n5\n3\n' });
+});
+
+test('keeps an explicit Kotlin tailrec receiver when another argument suspends', () => {
+  const source = `suspend fun smaller(n: Int) = n - 1
+tailrec suspend fun Int.total(n: Int): Int = if (n == 0) this else this.total(smaller(n))
+tailrec fun Int.count(n: Int): Int {
+    if (n == 0) return this
+    with(this) { run { return count(n - 1) } }
+}
+tailrec suspend fun Int.pause(n: Int): Int {
+    if (n == 0) return this
+    run { let { return this.pause(smaller(n)) } }
+}
+suspend fun main() {
+    println(7.total(1500))
+    println(8.count(1500))
+    println(9.pause(1500))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n8\n9\n' });
+});
+
+test.each(['', 'suspend '])('reports Kotlin %stailrec calls on a different receiver as unavailable', (modifier) => {
+  const direct = `tailrec ${modifier}fun Int.total(n: Int): Int =
+    if (n == 0) this else (this + 1).total(n - 1)
+${modifier}fun main() { println(7.total(1500)) }`;
+  for (const source of [
+    direct,
+    ...['with(this@Label) { return walk(n - 1) }', 'with(this) { return this@walk.walk(n - 1) }'].map(
+      (recursiveCall) => `class Label(val text: String) {
+    tailrec ${modifier}fun Label.walk(n: Int): String {
+        if (n == 0) return this.text + "/" + this@Label.text
+        ${recursiveCall}
+    }
+    ${modifier}fun start(other: Label) = other.walk(3)
+}
+${modifier}fun main() { println(Label("dispatch").start(Label("extension"))) }`
+    ),
+  ]) {
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: 'レシーバーを変える末尾再帰は、この採点環境では使えません。' }],
+    });
+  }
+});
+
+test('invokes and forwards Kotlin inline parameters by their selected binding', () => {
+  const source = `inline fun call(f: () -> Int) = f()
+inline fun twice(g: () -> Int) = call((g)) + g.invoke()
+inline fun later(crossinline g: () -> Int): () -> Int = { call(g) }
+inline fun keep(noinline g: () -> Int) = g
+inline fun combine(f: () -> Int, n: Int) = f() + n
+suspend fun count() = 2
+suspend inline fun forward(f: () -> Int) = combine(f, count())
+suspend fun main() { println(listOf(twice { 3 }, later { 5 }(), keep { 8 }(), forward { 10 })) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[6, 5, 8, 12]\n' });
+});
+
+test.each([
+  'inline fun trial(g: () -> Int) { val stored = g; stored() }',
+  'inline fun trial(g: () -> Int): () -> Int { return g }',
+  'inline fun trial(g: () -> Int) = listOf(g)',
+  'inline fun trial(g: () -> Int) = consume(g)',
+  'inline fun trial(g: () -> Int) = noInline(g)',
+  'inline fun trial(g: () -> Int) = cross(g)',
+  'inline fun trial(g: () -> Int): () -> Int = { g() }',
+  'inline fun trial(crossinline g: () -> Int) = (g) is Function0<*>',
+  'suspend inline fun trial(g: () -> Int) = consumeLater(g, count())',
+])('rejects an illegal Kotlin inline parameter use in %s', (declaration) => {
+  const source = `fun consume(f: () -> Int) = f()
+fun consumeLater(f: () -> Int, n: Int) = f() + n
+inline fun noInline(noinline f: () -> Int) = f()
+inline fun cross(crossinline f: () -> Int) = f()
+suspend fun count() = 2
+${declaration}
+fun main() {}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('checks reified type arguments in both the ordinary and the suspend version of an inline function', () => {
+  const source = `inline fun <reified T> isOf(x: Any, f: (Int) -> Unit): Boolean { f(1); return x is T }
+fun main() {
+    println(listOf(isOf<String>("a") { }, isOf<String>(5) { }))
+    println(sequence { yield(if (isOf<String>(5) { yield(8) }) 1 else 0) }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[true, false]\n[8, 0]\n' });
+});
+
+test('normalizes the paths of files as java.io.File does', () => {
+  const source = `import java.io.File
+fun main() { println(listOf(File("a/b/").name, File("a", "/b").path, File("a") == File("a/"))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[b, a/b, true]\n' });
+});
+
+test('finds operators and infix functions where a call of them finds them', () => {
+  const source = `data class V(val x: Int)
+class Ops { operator fun V.times(k: Int) = V(x * k) }
+fun main() {
+    operator fun V.div(k: Int) = V(x / k)
+    infix fun Int.pow(e: Int): Int { var r = 1; repeat(e) { r *= this }; return r }
+    println(listOf(V(6) / 3, 2 pow 3, with(Ops()) { V(2) * 5 }))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[V(x=2), 8, V(x=10)]\n' });
+});
+
+test('requires runtime type parameters for invariant components of Kotlin reified arrays', () => {
+  const source = `inline fun <reified X> matches(value: Any) = value is X
+fun <T> matchesArray(value: Any, exemplar: T) = matches<COMPONENT>(value)
+fun main() { println(matchesArray(arrayOf(listOf("a")), 3)) }`;
+  for (const type of ['Array<T>', 'Array<Array<T>>']) {
+    expect(executeProgram('kotlin', source.replace('COMPONENT', type))).toMatchObject({ kind: 'compileError' });
+  }
+  for (const type of ['Array<out T>', 'Array<List<T>>']) {
+    expect(executeProgram('kotlin', source.replace('COMPONENT', type))).toMatchObject({
+      kind: 'executed',
+      stdout: 'true\n',
+    });
+  }
+});
+
+test('checks specialized Kotlin array results only where the JVM requires their component type', () => {
+  const source = `inline fun <reified T> array(value: Any): Array<T>? = value as? Array<T>
+inline fun <reified T> nonNullArray(value: Any): Array<T> = value as Array<T>
+fun typed(value: Array<String>?) = value?.size
+fun <T> generic(value: Array<T>?) = value?.size
+fun Array<String>.label() = "extension"
+var Array<String>.text: String
+    get() = "property"
+    set(value) { println(value) }
+fun main() {
+    val wrong = arrayOf(42)
+    println(array<String>(wrong) == null)
+    val erased: Any? = array<String>(wrong)
+    println(erased == null)
+    println(generic(array<String>(wrong)))
+    println(array<String>(arrayOf("ok"))?.size)
+    try { println(array<String>(wrong)?.size) } catch (e: ClassCastException) { println("receiver") }
+    try { println(typed(array<String>(wrong))) } catch (e: ClassCastException) { println("argument") }
+    try { val local = array<String>(wrong); println(local == null) } catch (e: ClassCastException) { println("local") }
+    try { println(array<Array<String>>(arrayOf(wrong))?.size) } catch (e: ClassCastException) { println("nested") }
+    println(nonNullArray<String>(wrong).size)
+    println(nonNullArray<String>(wrong).contentToString())
+    try { println(nonNullArray<String>(wrong).label()) } catch (e: ClassCastException) { println("extension") }
+    try { println(nonNullArray<String>(wrong).text) } catch (e: ClassCastException) { println("getter") }
+    try { nonNullArray<String>(wrong).text = "setter ran" } catch (e: ClassCastException) { println("setter") }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false\nfalse\n1\n1\nreceiver\nargument\nlocal\nnested\n1\n[42]\nextension\ngetter\nsetter\n',
+  });
+});
+
+test('checks indexed Kotlin array receivers before evaluating assignment operands', () => {
+  const source = `inline fun <reified T> cast(value: Any): Array<T> = value as Array<T>
+fun index(): Int { print("index "); return 0 }
+fun value(): String { print("value "); return "x" }
+suspend fun delayed(): String { print("delayed "); return "y" }
+suspend fun main() {
+    val strings = arrayOf("")
+    cast<String>(strings)[index()] = value()
+    println(strings[0])
+    val wrong: Any = arrayOf(3)
+    try { cast<String>(wrong)[index()] = value() } catch (e: ClassCastException) { println("indexed") }
+    try { cast<String>(wrong)[index()] += value() } catch (e: ClassCastException) { println("compound") }
+    try { cast<String>(wrong)[index()] = delayed() } catch (e: ClassCastException) { println("suspended") }
+    try { cast<String>(wrong).set(index(), value()) } catch (e: ClassCastException) { println("explicit") }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'index value x\nindexed\ncompound\nsuspended\nexplicit\n',
+  });
+});
+
+test('checks Kotlin reified array types against their JVM component types', () => {
+  const source = `inline fun <reified T> matches(value: Any) = value is T
+fun <T> pack(vararg values: T): Any = values
+fun <T> erased(value: T): Any = pack(value)
+inline fun <reified T> forwarded(value: T): Any = pack(value)
+fun main() {
+    val words = arrayOf("a")
+    println(listOf<Any>(arrayOf(1), words).filterIsInstance<Array<String>>().size)
+    println(matches<Array<String>>(arrayOf<Any>("a")))
+    println(matches<Array<String>>(emptyArray<String>()))
+    println(matches<Array<String?>>(arrayOfNulls<String>(0)))
+    println(matches<Array<CharSequence>>(Array(2) { "a" }))
+    println(matches<Array<String>>(listOf("a").toTypedArray().copyOf()))
+    println(matches<Array<Array<String>>>(arrayOf(words)))
+    println(matches<Array<Array<Any>>>(arrayOf(intArrayOf(1))))
+    println(matches<Array<String>>(pack<Any>(*words)))
+    println(matches<Array<String>>(pack<Any>("a", *words)))
+    println(matches<Array<String>>(erased("a")))
+    println(matches<Array<String>>(forwarded("a")))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\nfalse\ntrue\n',
+  });
+});
+
+test("catches only the exceptions of a reified type parameter's type", () => {
+  const source = `inline fun <reified E : Throwable> caught(block: () -> Unit): String {
+    try { block(); return "none" } catch (e: E) { return "caught" }
+}
+fun main() {
+    println(caught<IllegalStateException> { throw IllegalStateException("x") })
+    println(caught<IllegalArgumentException> { throw IllegalStateException("y") })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'caught\n',
+    uncaughtException: 'java.lang.IllegalStateException: y',
+  });
+});
+
+test.each([
+  [
+    "an inner class's header reading the class around it",
+    'open class Base(val t: String)\nclass Outer(val s: String) { inner class In : Base(s + "?") }\nfun main() { println(Outer("a").In().t) }',
+    'a?\n',
+  ],
+  [
+    'a lateinit property read in an init block',
+    'class L { lateinit var s: String; init { s = "x"; println(s) } }\nfun main() { L() }',
+    'x\n',
+  ],
+  [
+    'a file at the root',
+    'import java.io.File\nfun main() { println(listOf(File("/").parent, File("/a").parent)) }',
+    '[null, /]\n',
+  ],
+  [
+    'a regex group the pattern lacks',
+    'fun main() { try { Regex("(a)").find("a")!!.groups[5] } catch (e: Exception) { println(e) } }',
+    'java.lang.IndexOutOfBoundsException: No group 5\n',
+  ],
+  [
+    'an iterator of a sorted map after its last element',
+    'fun main() { val m = sortedMapOf(1 to "a", 2 to "b"); for (k in m.keys) if (k == 2) m[3] = "c"; println(m) }',
+    '{1=a, 2=b, 3=c}\n',
+  ],
+])('runs %s as kotlinc does', (_name, source, stdout) => {
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout });
+});
+
+test.each([
+  [
+    'a member extension on an explicit receiver',
+    'class Ctx(val name: String) { fun Ctx.label() = this.name + this@Ctx.name }\nfun main() { with(Ctx("A")) { println(Ctx("B").label()) } }',
+    'BA\n',
+  ],
+  [
+    'a member property called through its invoke operator',
+    'class Adder(val base: Int) { operator fun invoke(x: Int) = base + x }\nclass Holder { val adder = Adder(100) }\nfun main() { println(Holder().adder(1)) }',
+    '101\n',
+  ],
+  [
+    'an override of a generic function',
+    'interface Mapper { fun <T> map(x: T): String }\nclass M : Mapper { override fun <T> map(x: T): String = "m$x" }\nfun main() { println(M().map(1)) }',
+    'm1\n',
+  ],
+  [
+    'a not operator',
+    'class Money(val cents: Int) { operator fun not() = cents == 0 }\nfun main() { println(!Money(5)) }',
+    'false\n',
+  ],
+])('calls %s as kotlinc does', (_name, source, stdout) => {
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout });
+});
+
+test("runs sequences' indexed filters and overloads chosen by their lambdas' results as kotlinc does", () => {
+  const source = `fun main() {
+    val even = sequenceOf(1, 2, 3).filterIndexed { i, _ -> i % 2 == 0 }
+    println(listOf(even.toList(), even.toList()))
+    println(sequenceOf(1, 2).flatMap { listOf(it, it) }.toList())
+    println(sequenceOf(1.5, 2.25).sumOf { it })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[[1, 3], [1, 3]]\n[1, 1, 2, 2]\n3.75\n',
+  });
+});
+
+test('rejects Kotlin lateinit properties and locals with a value class type', () => {
+  const valueClass = '@JvmInline value class User(val name: String)';
+  const declarations = [
+    'class Person { lateinit var user: User }\nfun main() { val p = Person(); p.user = User("Ada"); println(p.user.name) }',
+    'fun main() { lateinit var user: User; user = User("Ada"); println(user.name) }',
+  ];
+  for (const source of declarations) {
+    expect(executeProgram('kotlin', `${valueClass}\n${source}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('checks lateinit initialization only where the backing field is accessible', () => {
+  const source = `lateinit var global: String
+open class Config {
+    lateinit var name: String
+    fun ready(): Boolean = ::name.isInitialized
+    class Nested { fun ready(config: Config): Boolean = config::name.isInitialized }
+}
+fun main() {
+    val config = Config()
+    println(listOf(config.ready(), ::global.isInitialized))
+    config.name = "set"
+    println(Config.Nested().ready(config))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[false, false]\ntrue\n' });
+  for (const client of [
+    'fun main() { println(Config()::name.isInitialized) }',
+    'class Other : Config() { fun check() = this::name.isInitialized }\nfun main() {}',
+    'fun main() { with(Config()) { println(::name.isInitialized) } }',
+  ]) {
+    expect(executeProgram('kotlin', source.slice(0, source.indexOf('fun main()')) + client)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: 'ここからは name のバッキングフィールドを参照できません。' }],
+    });
+  }
+});
+
+test("runs initializers with their own locals and objects before a secondary constructor's body", () => {
+  const source = `interface R { fun run2(): Int }
+class K {
+    val a: Int
+    val r = object : R { override fun run2() = 7 }
+    init { val t = 40; a = t + 2 }
+    constructor(z: Int) { println(z + a + r.run2()) }
+}
+fun main() { K(1) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '50\n' });
+});
+
+test('reports coroutine and thread functions written without their imports as unavailable', () => {
+  for (const name of ['runBlocking', 'launch', 'thread']) {
+    expect(executeProgram('kotlin', `fun main() { ${name} { println(1) } }`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+});
+
+test('gives suspending lambdas their primitive receivers as values', () => {
+  const source =
+    'fun main() { println(sequence { with(3) { yield(this * 2) }; with(8L) { yield(this + 1) } }.toList()) }';
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[6, 9]\n' });
+});
+
+test('runs safe forEach calls whose lambdas suspend only on receivers that are not null', () => {
+  const source = `fun main() {
+    val xs: List<Int>? = listOf(4)
+    val ys: List<Int>? = null
+    println(sequence { xs?.forEach { yield(it) }; ys?.forEach { yield(it) }; yield(99) }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[4, 99]\n' });
+});
+
+test('converts arguments and results of generic Kotlin suspend overrides', () => {
+  const source = `interface Transform<T> { suspend fun apply(value: T): T }
+interface Source<T> { suspend fun next(): T }
+suspend fun echo(value: Int) = value
+class Doubler : Transform<Int> {
+    override suspend fun apply(value: Int): Int = echo(value) + value
+}
+class Counter : Source<Int> {
+    override suspend fun next(): Int = echo(40)
+}
+suspend fun main() {
+    val transform: Transform<Int> = Doubler()
+    val source: Source<Int> = Counter()
+    println(transform.apply(21))
+    println(source.next() + 2)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n42\n' });
+});
+
+test('suspends on suspend function values called with a receiver, through invoke, or as properties', () => {
+  const source = `class H { val g: suspend (Int) -> Int = { it * 2 } }
+suspend fun main() {
+    val f: suspend Int.() -> Int = { this * 2 }
+    println(listOf(3.f(), f.invoke(4), H().g(5)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[6, 8, 10]\n' });
+});
+
+test('reflects the JVM class names for reified function types', () => {
+  const many = Array.from({ length: 23 }, () => 'Int').join(', ');
+  const source = `inline fun <reified T> names() = "\${T::class.simpleName}/\${T::class.qualifiedName}"
+fun main() {
+    println(names<() -> Unit>())
+    println(names<(Int) -> String>())
+    println(names<String.(Int) -> Unit>())
+    println(names<suspend () -> Unit>())
+    println(names<(${many}) -> Unit>())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'Function0/kotlin.Function0\nFunction1/kotlin.Function1\nFunction2/kotlin.Function2\nFunction1/kotlin.Function1\nFunctionN/kotlin.jvm.functions.FunctionN\n',
+  });
+});
+
+test('keeps simple names and omits qualified names inside local Kotlin classes', () => {
+  const source = `package demo
+class Global { inner class Nested }
+fun main() {
+    class Local { inner class Nested { inner class Deeper } }
+    val nested = Local().Nested()
+    println(nested::class.simpleName)
+    println(nested::class.qualifiedName)
+    println(nested.Deeper()::class.qualifiedName)
+    println(Global().Nested()::class.qualifiedName)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'Nested\nnull\nnull\ndemo.Global.Nested\n',
+  });
+});
+
+test('preserves JVM object-array class identity and Kotlin reflection names', () => {
+  const source = `inline fun <reified T : Any> type() = T::class
+fun main() {
+    val words = arrayOf("a")
+    val numbers = arrayOf(1)
+    val nested = arrayOf(arrayOf(1))
+    val primitive = arrayOf(intArrayOf(1))
+    val list = arrayOf<List<String>>(listOf("a"))
+    val mutable = arrayOf<MutableList<Int>>(mutableListOf(1))
+    println(words::class == numbers::class)
+    println(Array<String>::class == words::class)
+    println(type<Array<Int>>() == numbers::class)
+    println(type<Array<Array<Int>>>() == nested::class)
+    println(primitive::class == nested::class)
+    println(list::class == mutable::class)
+    println(Array<String>::class.hashCode() == words::class.hashCode())
+    println(words::class.simpleName)
+    println(words::class.qualifiedName)
+    println(words::class.toString())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'false\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nArray\nkotlin.Array\nclass [Ljava.lang.String; (Kotlin reflection is not available)\n',
+  });
+});
+
+test('distinguishes Kotlin array class components with the same generated name', () => {
+  const source = `fun first(): Any { class Local; return arrayOf(Local())::class }
+fun second(): Any { class Local; return arrayOf(Local())::class }
+fun nestedFirst(): Any { class Local; return arrayOf(arrayOf(Local()))::class }
+fun nestedSecond(): Any { class Local; return arrayOf(arrayOf(Local()))::class }
+fun anonymousFirst(): Any = arrayOf(object {})::class
+fun anonymousSecond(): Any = arrayOf(object {})::class
+fun main() {
+    println(first() == second())
+    println(nestedFirst() == nestedSecond())
+    println(anonymousFirst() == anonymousSecond())
+    println(first() == first() && first().hashCode() == first().hashCode())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false\nfalse\nfalse\ntrue\n',
+  });
+});
+
+test('requires reifiable Kotlin class literals when type arguments are written', () => {
+  const innerTypes = `class Outer<T> { inner class Inner }
+typealias InnerAlias<T> = Outer<T>.Inner
+typealias StringInner = InnerAlias<String>`;
+  for (const type of [
+    'List<String>',
+    'Map<*, *>',
+    'Array<*>',
+    'Array<List<String>>',
+    'Outer<String>.Inner',
+    'InnerAlias<String>',
+    'Array<Outer<String>.Inner>',
+  ]) {
+    const source = `${innerTypes}\nfun main() { println(${type}::class.simpleName) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const source = `${innerTypes}
+typealias Words = List<String>
+fun main() {
+    println(List::class.simpleName)
+    println(Words::class.simpleName)
+    println(Array<String>::class.simpleName)
+    println(Outer.Inner::class.simpleName)
+    println(StringInner::class.simpleName)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'List\nList\nArray\nInner\nInner\n',
+  });
+});
+
+test('uses the same JVM class for read-only and mutable collection class literals', () => {
+  const source = `fun main() {
+    val list = MutableList::class
+    val entry = MutableMap.MutableEntry::class
+    println(list == List::class && list.hashCode() == List::class.hashCode())
+    println(entry == Map.Entry::class)
+    println(list.simpleName)
+    println(entry.qualifiedName)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\nList\nkotlin.collections.Map.Entry\n',
+  });
+});
+
+test('rejects an ordinary callable instance used as a suspend function', () => {
+  const source = `class Doubler : (Int) -> Int { override fun invoke(x: Int): Int = x * 2 }
+suspend fun main() {
+    val f: suspend (Int) -> Int = Doubler()
+    println(f(2))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('val f: suspend', 'val f:'))).toMatchObject({
+    kind: 'executed',
+    stdout: '4\n',
+  });
+});
+
+test('settles suspend function values returned by expressions', () => {
+  const source = `fun makeCounter(): suspend () -> Int = { 42 }
+fun makeAdder(): suspend (Int) -> Int { print("factory "); return { it + 40 } }
+suspend fun argument(): Int { print("argument "); return 2 }
+suspend fun main() {
+    val callback = makeCounter()
+    println(makeCounter()())
+    println((callback)())
+    println(makeCounter().invoke())
+    println(makeAdder()(argument()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '42\n42\n42\nfactory argument 42\n',
+  });
+});
+
+test('preserves expected argument types across a later suspension', () => {
+  const source = `suspend fun SequenceScope<Int>.next(): Int { yield(-1); return 1 }
+fun text(xs: List<String>, n: Int) = xs.size + n
+fun longs(xs: List<Long>, n: Int) = xs.sum().toInt() + n
+fun number(x: Long, n: Int) = x.toInt() + n
+fun order(c: Comparator<String>, n: Int) = c.compare("a", "bb") + n
+fun main() {
+    println(sequence<Int> {
+        yield(text(emptyList(), next()))
+        yield(longs(listOf(1, 2), next()))
+        yield(number(1 + 2, next()))
+        yield(order(compareBy { it.length }, next()))
+    }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[-1, 1, -1, 4, -1, 4, -1, 0]\n',
+  });
+});
+
+test('reports unsupported suspend operator notation and allows explicit calls', () => {
+  const header = `import kotlin.sequences.SequenceScope
+suspend infix fun SequenceScope<Int>.twice(n: Int): Int { yield(n); return n * 2 }
+suspend operator fun SequenceScope<Int>.plusAssign(n: Int) { yield(n) }
+suspend operator fun SequenceScope<Int>.get(n: Int): Int { yield(n); return n * 2 }
+suspend operator fun SequenceScope<Int>.invoke(n: Int) { yield(n) }
+`;
+  for (const notation of ['yield(this twice 3)', 'this += 3', 'yield(this[3])']) {
+    const result = executeProgram('kotlin', `${header}fun main() { println(sequence<Int> { ${notation} }.toList()) }`);
+    expect(result).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+  const explicit =
+    'fun main() { println(sequence<Int> { yield(this.twice(3)); this.plusAssign(4); yield(this.get(5)); this(6) }.toList()) }';
+  expect(executeProgram('kotlin', header + explicit)).toMatchObject({
+    kind: 'executed',
+    stdout: '[3, 6, 4, 5, 10, 6]\n',
+  });
+});
+
+test('validates the active restricted receiver and the syntax for invoking sequence callbacks', () => {
+  const declarations = `import kotlin.sequences.SequenceScope
+suspend fun SequenceScope<Int>.helper(n: Int) { yield(n) }
+fun main() {
+    val f: suspend SequenceScope<Int>.(Int) -> Unit = { yield(it) }
+`;
+  const valid = `${declarations}
+    println(sequence<Int> {
+        val alias = this
+        f(1)
+        this.f(2)
+        f(this, 3)
+        f(alias, 4)
+        with("nested") { this@sequence.helper(5) }
+    }.toList())
+}`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: '[1, 2, 3, 4, 5]\n' });
+  for (const call of ['alias.f(1)', 'f.invoke(this, 1)', 'f.invoke(alias, 1)', 'alias.yield(1)', 'alias.helper(1)']) {
+    const invalid = `${declarations} println(sequence<Int> { val alias = this; ${call} }.toList()) }`;
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('ranks Kotlin array and vararg declarations together in typed callable references', () => {
+  const source = `fun fixed(vararg values: Any) = "vararg " + values.size
+fun fixed(values: Array<String>) = "array " + values.size
+fun generic(vararg values: Any) = "vararg " + values.size
+fun <T : CharSequence> generic(values: Array<T>) = "generic " + values.size
+fun narrower(vararg values: String) = "vararg " + values.size
+fun narrower(values: Array<out CharSequence>) = "array " + values.size
+fun main() {
+    val fixedReference: (Array<String>) -> String = ::fixed
+    val genericReference: (Array<String>) -> String = ::generic
+    val narrowerReference: (Array<String>) -> String = ::narrower
+    println(fixedReference(arrayOf("a", "b")))
+    println(genericReference(arrayOf("a", "b")))
+    println(narrowerReference(arrayOf("a", "b")))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'array 2\ngeneric 2\nvararg 2\n',
+  });
+});
+
+test('resolves Kotlin reflective references with projected or inferred input types', () => {
+  const source = `import kotlin.reflect.KFunction1
+fun overloaded(n: Int) = n + 1
+fun overloaded(n: Int, m: Int) = n + m
+fun byResult(n: Int) = n + 1
+fun byResult(n: String) = n + "!"
+fun <T, R> runWith(f: KFunction1<T, R>, x: T): R = f(x)
+fun main() {
+    val star: KFunction1<*, Int> = ::overloaded
+    val intReference: KFunction1<Int, Int> = ::overloaded
+    val returned: KFunction1<*, Int> = ::byResult
+    val expected: KFunction1<Int, Int> = ::byResult
+    println(star == intReference)
+    println(returned == expected)
+    println(runWith(::byResult, 3))
+    println(runWith(::byResult, "str"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n4\nstr!\n' });
+});
+
+test.each(['*values', 'values = values'])(
+  'keeps Kotlin spread elements alive while evaluating later arguments (%s)',
+  (spread) => {
+    const source = `fun replace(values: Array<Turtle>): Boolean {
+    values[0] = Turtle(2, 1)
+    val probe = Turtle(0, 0)
+    return probe.canMoveForward()
+}
+fun check(vararg values: Turtle, clear: Boolean) { println(values.size to clear) }
+fun main() {
+    val values = arrayOf(Turtle(0, 1))
+    check(${spread}, clear = replace(values))
+}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '(1, false)\n' });
+  }
+);
+
+test.each(['*values', 'values = values'])(
+  'packs Kotlin primitive spreads in order across suspending arguments (%s)',
+  (spread) => {
+    const source = `suspend fun change(values: IntArray): Int { values[0] = 9; return 0 }
+fun consume(vararg values: Int, ignored: Int) { println(values[0]) }
+suspend fun main() {
+    val values = intArrayOf(1)
+    consume(${spread}, ignored = change(values))
+    println(values[0])
+    values[0] = 1
+    consume(*values, change(values), ignored = 0)
+}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n9\n9\n' });
+  }
+);
+
+test('copies Kotlin spreads before suspension in a superclass call', () => {
+  const source = `open class Parent {
+    protected fun consume(vararg values: Int, marker: Int) { println(values[0]) }
+}
+class Child : Parent() {
+    suspend fun run() {
+        val values = intArrayOf(1)
+        super.consume(*values, marker = change(values))
+        println(values[0])
+    }
+}
+suspend fun change(values: IntArray): Int { values[0] = 9; return 0 }
+suspend fun main() { Child().run() }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n9\n' });
+});
+
+test('passes the original vararg array through genuine Kotlin callable references', () => {
+  const source = `fun update(vararg values: Int) { values[0] *= 2 }
+fun withDefault(vararg values: Int, extra: Int = 5) { values[0] += extra }
+fun pack(vararg values: Any): Any = values
+fun main() {
+    val values = intArrayOf(3)
+    val typed: (IntArray) -> Unit = ::update
+    val inferred = ::update
+    val adapted: (IntArray) -> Unit = ::withDefault
+    typed(values)
+    println(values[0])
+    inferred(values)
+    println(values[0])
+    adapted(values)
+    update(*values)
+    println(values[0])
+    val words = arrayOf("a")
+    val packWords: (Array<String>) -> Any = ::pack
+    println(packWords(words) === words)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\n12\n12\ntrue\n' });
+});
+
+test('binds invoke references to ordinary and suspending Kotlin function values', () => {
+  const source = `import kotlin.reflect.KFunction1
+operator fun ((Int) -> Int).invoke(text: String): Int = this(text.toInt()) + 10
+operator fun ((Int) -> Int).invoke(): Int = this(2) + 20
+operator fun ((Int) -> Int).invoke(n: Int): String = "extension" + n
+suspend fun main() {
+    val inc: (Int) -> Int = { it + 1 }
+    val ref = inc::invoke
+    println(ref(4))
+    println(listOf(1, 2).map(inc::invoke))
+    val typed: KFunction1<Int, Int> = inc::invoke
+    println(typed == ref)
+    val stringInput: (String) -> Int = inc::invoke
+    val noInput: () -> Int = inc::invoke
+    val stringResult: (Int) -> String = inc::invoke
+    println(stringInput("4"))
+    println(noInput())
+    println(stringResult(4))
+    println(listOf("4").map(inc::invoke))
+    val other: (Int) -> Int = { it + 1 }
+    println(other::invoke == ref)
+    val extension: String.(Int) -> String = { repeat(it) }
+    val apply = extension::invoke
+    println(apply("a", 3))
+    val pause: suspend (Int) -> Int = { it + 1 }
+    val invoke = pause::invoke
+    println(invoke(6))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '5\n[2, 3]\ntrue\n15\n23\nextension4\n[15]\nfalse\naaa\n7\n',
+  });
+});
+
+test('uses Kotlin invoke extensions when the intrinsic violates inferred type bounds', () => {
+  const source = `operator fun ((Int) -> Int).invoke(n: Int): String = "extension " + n
+operator fun ((Int) -> Int).invoke(text: CharSequence): Int = this(text.length)
+fun <R : CharSequence> chooseResult(f: (Int) -> R): R = f(4)
+fun <T : CharSequence> chooseInput(f: (T) -> Int): (T) -> Int = f
+fun main() {
+    val inc: (Int) -> Int = { it + 1 }
+    println(chooseResult(inc::invoke))
+    val byLength = chooseInput(inc::invoke)
+    println(byLength("abcd"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'extension 4\n5\n' });
+});
+
+test('preserves Kotlin vararg array signatures in projected and inferred callable references', () => {
+  const source = `import kotlin.reflect.KFunction1
+fun total(vararg n: Int) = n.sum()
+class Box { fun words(vararg text: String) = text.size }
+class Counter<T> { fun count(vararg values: T) = values.size }
+fun main() {
+    val projected: KFunction1<*, Int> = ::total
+    val typed: KFunction1<IntArray, Int> = ::total
+    println(projected == typed)
+    println(typed(intArrayOf(2, 3)))
+    val receiver = Box()
+    val projectedBound: KFunction1<*, Int> = receiver::words
+    val typedBound: KFunction1<Array<out String>, Int> = receiver::words
+    println(projectedBound == typedBound)
+    println(typedBound(arrayOf("a", "b")))
+    val inferred = Counter<Int>()::count
+    println(inferred(arrayOf(1, 2, 3)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n5\ntrue\n2\n3\n' });
+});
+
+test('ranks Kotlin callable references without treating projected inputs as array constraints', () => {
+  const source = `import kotlin.reflect.KFunction1
+import kotlin.reflect.KFunction2
+fun pick(vararg values: String) = values.size
+fun pick(values: Any) = 0
+fun pair(first: String, vararg rest: CharSequence) = 1
+fun pair(first: Any, rest: Array<out CharSequence>) = 0
+class Box<T>(vararg values: T) {
+    val count = values.size
+    fun pick(vararg values: Int) = values.size
+    fun pick(values: Any) = 0
+}
+fun <T : CharSequence> generic(first: T, second: Int) = first.length + second
+fun main() {
+    val projected: KFunction1<*, Int> = ::pick
+    val fixed: KFunction1<Any, Int> = ::pick
+    val varargArray: KFunction1<Array<out String>, Int> = ::pick
+    println(listOf(projected == fixed, projected == varargArray))
+    val member: KFunction2<*, *, Int> = Box<String>::pick
+    val memberFixed: KFunction2<Box<String>, Any, Int> = Box<String>::pick
+    val memberArray: KFunction2<Box<String>, IntArray, Int> = Box<String>::pick
+    println(listOf(member == memberFixed, member == memberArray))
+    val projectedPair: KFunction2<String, *, Int> = ::pair
+    val fixedPair: KFunction2<Any, Array<out CharSequence>, Int> = ::pair
+    val concretePair: KFunction2<String, Array<out CharSequence>, Int> = ::pair
+    println(listOf(projectedPair == fixedPair, concretePair == fixedPair))
+    val function: KFunction2<String, *, Int> = ::generic
+    val typed: KFunction2<String, Int, Int> = ::generic
+    println(function == typed)
+    val constructor: KFunction1<Array<out String>, Box<String>> = ::Box
+    println(constructor(arrayOf("a")).count)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, false]\n[true, false]\n[true, false]\ntrue\n1\n',
+  });
+  const genericVararg = `import kotlin.reflect.KFunction2
+fun <T : CharSequence> pick(first: T, vararg values: T) = first.length + values.size
+fun main() { val projected: KFunction2<String, *, Int> = ::pick }`;
+  expect(executeProgram('kotlin', genericVararg)).toMatchObject({ kind: 'compileError' });
+  const projectedConstructor = `import kotlin.reflect.KFunction1
+class Box<T>(vararg values: T)
+fun main() { val constructor: KFunction1<*, Box<String>> = ::Box }`;
+  expect(executeProgram('kotlin', projectedConstructor)).toMatchObject({ kind: 'compileError' });
+});
+
+test('selects Kotlin reflective references among overloads with the requested signature', () => {
+  const source = `import kotlin.reflect.KFunction1
+fun optional(value: String, count: Int = 0): Int = 1
+fun optional(value: Any): Int = 2
+fun variadic(vararg value: String): Int = 3
+fun variadic(value: Any): Int = 4
+fun write(value: String): Int = 5
+fun write(value: Any) { println("wide") }
+suspend fun lookup(value: String): Int = 5
+fun lookup(value: Any): Int = 10
+fun main() {
+    val projected: KFunction1<*, Int> = ::optional
+    val reflective: KFunction1<String, Int> = ::optional
+    val expected: KFunction1<Any, Int> = ::optional
+    val plain: (String) -> Int = ::optional
+    println(listOf(projected == expected, reflective == expected, plain("value")))
+    val array: KFunction1<Array<out String>, Int> = ::variadic
+    val single: KFunction1<String, Int> = ::variadic
+    val plainVararg: (String) -> Int = ::variadic
+    println(listOf(array(arrayOf("value")), single("value"), plainVararg("value")))
+    val writes: KFunction1<String, Unit> = ::write
+    writes("value")
+    val reads: KFunction1<String, Int> = ::lookup
+    println(reads("value"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, true, 1]\n[3, 4, 3]\nwide\n10\n',
+  });
+});
+
+test('preserves KFunction identity for genuine Kotlin suspend references', () => {
+  const source = `import kotlin.reflect.KFunction
+suspend fun f(): Int = 1
+fun normal(): Int = 2
+suspend fun main() {
+    val a: Any = ::f
+    val b: suspend () -> Int = ::f
+    val c: KFunction<Int> = ::f
+    val adapted: suspend () -> Int = ::normal
+    println(a is KFunction<*>)
+    println(b is KFunction<*>)
+    println(a == b && a == c)
+    println(b())
+    println(adapted is KFunction<*>)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\n1\nfalse\n',
+  });
+});
+
+test('checks JVM signatures of Kotlin suspend declarations after lowering them', () => {
+  const source = `fun pick(values: List<Int>): String = "numbers"
+suspend fun pick(values: List<String>): String = "words"
+suspend fun main() { println(pick(listOf(1))); println(pick(listOf("a"))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'numbers\nwords\n' });
+  const conflicting = source.replace(
+    'fun pick(values: List<Int>): String = "numbers"',
+    'suspend fun pick(values: List<Int>): Int = 42'
+  );
+  expect(executeProgram('kotlin', conflicting)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      { message: expect.stringContaining('pick(Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;') },
+    ],
+  });
+});
+
+test('counts continuations in the erased signatures of Kotlin suspend function parameters', () => {
+  const source = `fun pick(f: () -> Unit) = "ordinary"
+fun pick(f: suspend () -> Unit) = "suspend"
+fun main() {
+    val a: () -> Unit = {}
+    val b: suspend () -> Unit = {}
+    println(pick(a))
+    println(pick(b))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ordinary\nsuspend\n' });
+  const conflicting = `fun pick(f: (Int) -> Unit) = "ordinary"
+fun pick(f: suspend () -> Unit) = "suspend"
+fun main() {}`;
+  expect(executeProgram('kotlin', conflicting)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('pick(Lkotlin/jvm/functions/Function1;)Ljava/lang/String;') }],
+  });
+});
+
+test('preserves Kotlin reference argument bindings alongside default and suspend adaptations', () => {
+  const source = `fun count(vararg values: Any, extra: Int = 0): Int = values.size + extra
+fun writes(vararg values: Any): Int { println(values.size); return 1 }
+suspend fun main() {
+    val values = arrayOf("a", "b")
+    val array: (Array<out Any>) -> Int = ::count
+    val single: (Any) -> Int = ::count
+    println(listOf(array(values), single(values), array == single, setOf(array, single).size))
+    val arraySuspend: suspend (Array<out Any>) -> Int = ::count
+    val singleSuspend: suspend (Any) -> Int = ::count
+    println(listOf(arraySuspend(values), singleSuspend(values), arraySuspend == singleSuspend))
+    val arrayUnit: (Array<out Any>) -> Unit = ::writes
+    val singleUnit: (Any) -> Unit = ::writes
+    arrayUnit(values)
+    singleUnit(values)
+    println(arrayUnit == singleUnit)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[2, 1, false, 2]\n[2, 1, false]\n2\n1\nfalse\n',
+  });
+});
+
+test('rejects a suspend function value without a sequence-scope receiver in a builder', () => {
+  const source = `fun main() {
+    val f: suspend (Int) -> Int = { it * 2 }
+    println(sequence { yield(f(3)) }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('constructs enum constants with the secondary constructors their arguments fit', () => {
+  const source = `enum class Level(val n: Int) {
+    LOW(1), MID("abc");
+    constructor(s: String) : this(s.length)
+}
+enum class Size { S(1), L("xl"); val n: Int
+    constructor(i: Int) { n = i }
+    constructor(s: String) { n = s.length + 10 }
+}
+fun main() { println(listOf(Level.MID.n, Level.LOW.n, Size.S.n, Size.L.n)); println(Size.L.name + Size.L.ordinal) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[3, 1, 1, 12]\nL1\n' });
+});
+
+test('resolves a custom inline repeat with a suspending callback', () => {
+  const source = `inline fun repeat(count: Int, action: (Int) -> Unit) {
+    if (count > 0) action(10)
+}
+suspend fun show(value: Int) { println(value) }
+suspend fun main() { repeat(2) { show(it) } }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '10\n' });
+});
+
+test('runs declarations inside forEach and repeat lambdas that suspend', () => {
+  const source = `fun main() {
+    println(sequence {
+        listOf(1, 2, 3).forEach { if (it == 2) return@forEach; val sq = it * it; yield(sq) }
+        repeat(2) { val next = it + 4; yield(next) }
+    }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 9, 4, 5]\n' });
+});
+
+test('narrows and scopes suspending loops as other loops', () => {
+  const source = `class Node(val value: Int, val next: Node?)
+fun main() {
+    val head = Node(1, Node(2, null))
+    println(sequence { var node: Node? = head; while (node != null) { yield(node.value); node = node.next } }.toList())
+    println(sequence { var i = 0; do { val v = i++; yield(v) } while (v < 2) }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 2]\n[0, 1, 2]\n' });
+});
+
+test('rejects runtime parsing in Kotlin constant initializers and annotation arguments', () => {
+  const declaration = `annotation class Capacity(val size: Int)
+fun main() { println("ran") }`;
+  for (const use of ['const val SIZE = "12".toInt()', '@Capacity("12".toInt()) fun run() {}']) {
+    expect(executeProgram('kotlin', `${declaration}\n${use}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('rejects user-defined operations in Kotlin constants and annotation arguments', () => {
+  const extensions = `annotation class Capacity(val size: Int)
+val Int.length: Int get() = this + 1
+infix fun String.shl(bits: Int): Int = bits + 1
+operator fun String.unaryMinus(): Int = 4
+operator fun String.times(n: Int): Int = n
+fun main() { println("ran") }`;
+  for (const expression of ['3.length', '"x" shl 3', '-"x"', '"x" * 4']) {
+    for (const declaration of [`const val SIZE = ${expression}`, `@Capacity(${expression}) fun fixture() {}`]) {
+      expect(executeProgram('kotlin', `${extensions}\n${declaration}`)).toMatchObject({ kind: 'compileError' });
+    }
+  }
+});
+
+test('constructs Kotlin annotation array literals regardless of functions in scope', () => {
+  const source = `fun intArrayOf(vararg values: Int) = IntArray(1) { 9 }
+fun arrayOf(vararg values: String): Array<String> = Array(1) { "shadowed" }
+annotation class Values(val numbers: IntArray = [1, 2], val names: Array<String> = ["one", "two"])
+fun main() {
+    println(Values().numbers.toList())
+    println(Values().names.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 2]\n[one, two]\n' });
+});
+
+test('initializes dependent Kotlin constants before use regardless of file order', () => {
+  const library = `package lesson
+const val BASE = 40 + 1
+val announced = println("initialized")`;
+  for (const reference of ['BASE', 'lesson.BASE']) {
+    const main = `package lesson
+const val ANSWER = ${reference} + 1
+fun main() { println(ANSWER) }`;
+    expect(executeProgram('kotlin', main, { kotlinSources: { common: [], jvm: [library] } })).toMatchObject({
+      kind: 'executed',
+      stdout: '42\n',
+    });
+    expect(executeProgram('kotlin', `${main}\nconst val BASE = 40 + 1`)).toMatchObject({ kind: 'compileError' });
+  }
+  const cyclic = `const val A: Int = B + 1\nconst val B: Int = A + 1\nfun main() { println(A) }`;
+  expect(executeProgram('kotlin', cyclic)).toMatchObject({ kind: 'compileError' });
+});
+
+test('splits regex matches when a sequence is consumed', () => {
+  const source = `fun main() {
+    val input = StringBuilder("a,,b")
+    val parts = Regex(",+").splitToSequence(input)
+    input.append(",c")
+    println(parts.toList())
+    println(Regex("").splitToSequence("ab", 2).toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[a, b, c]\n[, ab]\n' });
+});
+
+test('closes learner-defined resources on successful and failing use blocks', () => {
+  const source = `class Resource(val name: String) : AutoCloseable {
+    override fun close() { println("close $name") }
+}
+fun main() {
+    Resource("one").use { println("body") }
+    try { Resource("two").use { throw IllegalStateException("failure") } }
+    catch (e: IllegalStateException) { println(e.message) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'body\nclose one\nclose two\nfailure\n',
+  });
+});
+
+test('reads constants before ordinary initializers without initializing their object', () => {
+  const source = `val answer = Settings.FINISH
+object Settings {
+    init { println("initialized") }
+    const val START = 40
+    const val FINISH = START + 2
+}
+fun main() { println(answer) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+});
+
+test('folds the conversions of constants into const vals as kotlinc does', () => {
+  const source = `const val INF = 1e18.toLong()
+const val MOD = 1e9.toInt() + 7
+const val A = 'a'.code
+const val SIZE = "text".length
+const val SHIFTED = 1 shl 2
+const val SORTED = "a" < "b"
+fun main() { println(listOf(INF, MOD, A, SIZE, SHIFTED, SORTED)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1000000000000000000, 1000000007, 97, 4, 4, true]\n',
+  });
+});
+
+test('delegates properties to maps by their names', () => {
+  const source = `class User(val map: MutableMap<String, Any?>) {
+    val name: String by map
+    var age: Int by map
+}
+fun main() { val u = User(mutableMapOf("name" to "Ann", "age" to 3)); u.age = 4; println("\${u.name} \${u.age} \${u.map}") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'Ann 4 {name=Ann, age=4}\n' });
+});
+
+test('gives vararg parameters of constructors and their properties array types', () => {
+  const source = `class Names(vararg val names: String)
+class Total(vararg items: Int) { val total = items.sum() }
+fun main() { println(listOf(Names("z", "y").names.size, Total(1, 2).total)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[2, 3]\n' });
+});
+
+test.each([
+  'class C(vararg a: Int, vararg b: Int)',
+  'class C { constructor(vararg a: Int, vararg b: Int) }',
+  'annotation class C(vararg val a: Int, vararg val b: Int)',
+])('rejects multiple constructor varargs in %s', (decl) => {
+  expect(executeProgram('kotlin', `${decl}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
+test('checks for a Kotlin constructor delegation cycle after overload resolution', () => {
+  const source = `class C {
+    constructor(x: Int) : this(x) { println("int") }
+    constructor(x: Number) { println("number") }
+}
+fun main() { C(1) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('this(x)', 'this(x as Number)'))).toMatchObject({
+    kind: 'executed',
+    stdout: 'number\nint\n',
+  });
+});
+
+test('preserves valid Kotlin enum and sealed constructor visibility and rejects illegal access', () => {
+  const valid = `sealed class S private constructor() { class Leaf : S() }
+sealed class WithSecondary { private constructor(x: Int); class Leaf : WithSecondary(1) }
+enum class E private constructor() { A }
+enum class WithEnumSecondary { A; private constructor() }
+fun main() {
+    println(S.Leaf() is S && WithSecondary.Leaf() is WithSecondary)
+    println(E.A.name + WithEnumSecondary.A.name)
+}`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: 'true\nAA\n' });
+  for (const declaration of [
+    'sealed class A private constructor()\nclass B : A()',
+    'sealed class A { private constructor(x: Int) }\nclass B : A(1)',
+    'sealed class A internal constructor()',
+    'enum class A internal constructor() { First }',
+    'enum class A { First; public constructor() }',
+  ]) {
+    expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test.each(['noinline', 'crossinline'])('rejects %s on a secondary constructor parameter', (modifier) => {
+  const source = `class C { constructor(${modifier} action: () -> Unit) { action() } }
+fun main() { C { println("ran") } }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  'println(value); value = n',
+  'if (n < 0) return; value = n',
+  'run { if (n < 0) return }; value = n',
+  'try { if (n < 0) return; value = n } finally { println(n) }',
+])('checks Kotlin secondary constructor initialization along %s', (body) => {
+  const source = `class Item { val value: Int; constructor(n: Int) { ${body} } }
+fun main() { println(Item(1).value) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('keeps Kotlin secondary constructor assignments across returns and finally blocks', () => {
+  const source = `class Value {
+    val early: Int
+    val late: Int
+    init { early = 1 }
+    constructor(n: Int) {
+        try { if (n < 0) return }
+        finally { late = early + n }
+    }
+    constructor(flag: Boolean) : this(1) { if (flag) return }
+}
+class Last {
+    val value: Int
+    constructor(n: Int) {
+        try { value = n }
+        finally { return }
+    }
+}
+fun main() { println(listOf(Value(-1).late, Value(2).late, Value(true).late, Last(4).value)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[0, 3, 2, 4]\n' });
+});
+
+test('binds a free Kotlin property reference to a visible declaration behind a hidden member', () => {
+  const source = `var name = "top"
+class Sample {
+    @Deprecated("old", level = DeprecationLevel.HIDDEN) val name = 42
+    fun run() { println(::name.get()); ::name.set("changed") }
+}
+fun main() { Sample().run(); println(name) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'top\nchanged\n',
+    uncaughtException: undefined,
+  });
+});
+
+test('binds references to members of objects and companion objects', () => {
+  const source = `object Util { fun sq(x: Int) = x * x }
+class A {
+    companion object { fun parse(s: String) = s.toInt() * 2 }
+    fun all(xs: List<String>) = xs.map(::parse)
+}
+fun main() { println(listOf(listOf(1, 2).map(Util::sq), A().all(listOf("1")), listOf("3").map(A::parse))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[[1, 4], [2], [6]]\n' });
+});
+
+test('lets the last expression of a suspending lambda see its earlier declarations', () => {
+  const source = `suspend fun d(x: Int) = x * 2
+suspend fun main() { println(listOf(1).map { val y = it + 1; d(y) } + mapOf(1 to 2).map { (k, v) -> d(k) + v }) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[4, 4]\n' });
+});
+
+test('reads the enum of a reified type parameter for enumValues and enumValueOf', () => {
+  const source = `inline fun <reified T : Enum<T>> names() = enumValues<T>().joinToString { it.name }
+inline fun <reified T : Enum<T>> parse(s: String): T = enumValueOf<T>(s)
+enum class E { X, Y }
+fun main() { println(names<E>() + " " + parse<E>("Y")) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'X, Y Y\n' });
+});
+
+test('searches outer Kotlin local function levels when nearer overloads do not apply', () => {
+  const source = `fun main() {
+    fun describe(x: Number) = "outer $x"
+    fun Int.tag(x: Int) = "outer-tag \${this + x}"
+    run {
+        fun describe(x: String) = "inner $x"
+        fun Int.tag(x: String) = "inner-tag $x"
+        println(listOf(describe(1), describe("a"), 2.tag(3), 4.tag("b")))
+    }
+    run {
+        fun describe(x: Any) = "nearer $x"
+        println(describe(2))
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[outer 1, inner a, outer-tag 5, inner-tag b]\nnearer 2\n',
+  });
+});
+
+test('selects Kotlin functions sharing an imported inner class name when its owner is unavailable', () => {
+  const source = `import Outer.Inner
+class Outer(val tag: String) {
+    inner class Inner { fun read() = tag }
+}
+fun Inner(x: Int) = "package $x"
+fun main() {
+    println(Inner(1))
+    fun Inner(x: Int) = "local $x"
+    println(Inner(2))
+    println(with(Outer("instance")) { Inner().read() })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'package 1\nlocal 2\ninstance\n',
+  });
+});
+
+test.each(['inner class Leaf : Base()', 'fun leaf() = object : Base() {}'])(
+  'reports Kotlin inner class inheritance as unavailable in %s',
+  (declaration) => {
+    const source = `class Owner(val n: Int) {
+    open inner class Base { fun value() = n }
+    ${declaration}
+}
+fun main() {}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: 'inner クラスの継承は、この採点環境では使えません。' }],
+    });
+  }
+);
+
+test('compares explicitly called Kotlin inner constructors with member functions and extensions', () => {
+  const source = `class A {
+    inner class Item(val n: Int)
+    fun Item(n: Number) = "member " + n
+}
+class B {
+    inner class Item(val n: Number)
+}
+fun B.Item(n: Int) = "extension " + n
+fun B.Item(n: String) = "extension " + n
+fun B?.Item(n: CharSequence) = "nullable " + n
+fun fallback(b: B?) = b.Item("nullable")
+fun main() {
+    println(A().Item(3).n)
+    println(A().Item(2.5))
+    println(B().Item(7).n)
+    println(B().Item("hi"))
+    println(fallback(null))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '3\nmember 2.5\n7\nextension hi\nnullable nullable\n',
+  });
+});
+
+test('resolves Kotlin enum entry and property imports at the same priority', () => {
+  const source = `import Color.RED
+import Color.RED as selected
+enum class Color { RED }
+val RED = "top-level"
+val selected = "name"
+fun main() {
+    println(RED)
+    println(selected)
+    val RED = "local"
+    println(RED)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'RED\nRED\nlocal\n' });
+  const ambiguous = `import Color.RED
+import Palette.RED
+enum class Color { RED }
+object Palette { val RED = "palette" }
+fun main() { println(RED) }`;
+  expect(executeProgram('kotlin', ambiguous)).toMatchObject({ kind: 'compileError' });
+});
+
+test('reads enum entries imported under an alias', () => {
+  const source = `package demo
+import demo.Color.GREEN as G
+enum class Color { RED, GREEN }
+fun main() { println(listOf(G, G == Color.GREEN)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[GREEN, true]\n' });
+});
+
+test('searches UTF-16 offsets according to the compiled Kotlin/JVM regex', () => {
+  const source = `fun main() {
+    val input = "🙂🙂"
+    for (pattern in listOf("(?<!.)", "(?<!.)|$", "(?<![a-z])", "(?<![^a-z])")) {
+        println(Regex(pattern).findAll(input).map { it.range.first }.toList())
+    }
+    println(Regex("(?<!.)").replace(input, "#").map { it.code })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[0, 1, 3]\n[0, 1, 3, 4]\n[0, 1, 2, 3, 4]\n[0, 1]\n[35, 55357, 35, 56898, 55357, 35, 56898]\n',
+  });
+});
+
+test('reads regex groups by name, as Kotlin/JVM does', () => {
+  const source = `fun main() {
+    val m = Regex("(?<year>\\\\d{4})-(\\\\d{2})").find("on 2024-05")!!
+    println(m.groups["year"]?.value)
+    println(m.groups.get("year")?.range)
+    println(runCatching { m.groups["month"] }.exceptionOrNull())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '2024\n3..6\njava.lang.IllegalArgumentException: No group with name <month>\n',
+  });
+});
+
+/**
+ * The forms a call takes, each of which chooses its receivers, its target, and whether it suspends on its own path:
+ * the declarations, with `S` where `suspend` goes, and a call of them that gives 42.
+ */
+const CALL_FORMS: [string, string, string][] = [
+  ['a function', 'S fun f(x: Int): Int = x + 1', 'f(41)'],
+  ['a member', 'class C { S fun f(x: Int): Int = x + 1 }', 'C().f(41)'],
+  ['a member extension', 'class C { S fun Int.f(): Int = this + 1 }', 'with(C()) { 41.f() }'],
+  [
+    'a member through super',
+    'open class A { open S fun f(x: Int): Int = x }\nclass B : A() { override S fun f(x: Int): Int = super.f(x) + 1 }',
+    'B().f(41)',
+  ],
+  ['an invoke operator', 'class C { S operator fun invoke(x: Int): Int = x + 1 }', 'C().let { c -> c(41) }'],
+  ['an extension invoke operator', 'class C\nS operator fun C.invoke(x: Int): Int = x + 1', 'C().let { c -> c(41) }'],
+];
+
+test.each(
+  CALL_FORMS.flatMap(([form, declarations, call]) =>
+    ['', 'suspend '].flatMap((modifier) =>
+      [false, true].map((isLocal) => [form, modifier, isLocal, declarations.replaceAll('S ', modifier), call] as const)
+    )
+  )
+)('calls %s %sdeclared locally: %s', (_form, modifier, isLocal, declarations, call) => {
+  const source = isLocal
+    ? `${modifier}fun main() {
+    var g: ${modifier}() -> Int = { 0 }
+    run {
+        ${declarations.replaceAll('\n', '\n        ')}
+        g = { ${call} }
+    }
+    println(g())
+}`
+    : `${declarations}
+${modifier}fun main() { println(${call}) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+});
+
+test('calls suspend functions through super, but not member extensions, which super cannot receive', () => {
+  const source = `open class A {
+    open suspend fun f(x: Int): Int = x
+    open fun g(): Int = 1
+    open fun Int.g(): Int = this + 1
+}
+class B : A() {
+    override suspend fun f(x: Int): Int = super.f(x) * 2
+    fun h(): Int = with(10) { super.g() }
+}
+suspend fun main() { println(B().f(5)); println(B().h()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '10\n1\n' });
+  const extension = `open class A { open fun Int.f(): Int = this }
+class B : A() { override fun Int.f(): Int = super.f() + 1 }
+fun main() { with(B()) { println(41.f()) } }`;
+  expect(executeProgram('kotlin', extension).kind).toBe('compileError');
+});
+
+test('calls suspend member extensions, dispatching on the value of their class', () => {
+  const source = `open class A { open suspend fun Int.tag(): String = "A$this" }
+class C : A() { override suspend fun Int.tag(): String = "C$this" }
+suspend fun main() {
+    with(A()) { println(1.tag()) }
+    with(C() as A) { println(listOf(2, 3).map { it.tag() }) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'A1\n[C2, C3]\n' });
+});
+
+test('dispatches member extensions on the owning instance when both receivers inherit the declaration', () => {
+  const source = `open class Node : Ops()
+open class Ops {
+    open fun Node.tag(n: Int = 2): String = "base$n"
+    open suspend fun Node.suspendTag(): String = "base"
+}
+class Derived : Ops() {
+    override fun Node.tag(n: Int): String = "derived$n"
+    override suspend fun Node.suspendTag(): String = "derived"
+}
+suspend fun main() {
+    val ops: Ops = Derived()
+    with(ops) {
+        println(Node().tag())
+        println(Node().suspendTag())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
+});
+
+test('applies JVM annotation rules to their resolved declarations', () => {
+  const valid = `import kotlin.jvm.JvmInline as Inline
+annotation class JvmStatic
+annotation class JvmInline
+@JvmStatic fun greet() = "ok"
+@JvmInline class Ordinary
+@Inline value class Index(val value: Int)
+fun main() { println(greet()); println(Index(42)) }`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: 'ok\nIndex(value=42)\n' });
+  for (const invalid of [
+    'import kotlin.jvm.JvmStatic as Static\n@Static fun greet() = "ok"\nfun main() {}',
+    'annotation class JvmInline\n@JvmInline value class Index(val value: Int)\nfun main() {}',
+    'import kotlin.jvm.JvmInline as Inline\n@Inline class Ordinary\nfun main() {}',
+  ]) {
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('resolves annotation metadata and its enum entries including imported aliases', () => {
+  const valid = `import kotlin.annotation.Target as Targets
+import kotlin.annotation.AnnotationTarget.FUNCTION as F
+import kotlin.annotation.Repeatable as Repeated
+import kotlin.RequiresOptIn.Level.WARNING as W
+@Targets(F)
+@Repeated
+annotation class Mark(val n: Int)
+@RequiresOptIn(level = W) annotation class Warning
+@Warning fun value() = 42
+@Mark(1) @Mark(2) fun main() { println(value()) }`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  const custom = `annotation class Repeatable
+annotation class RequiresOptIn
+@Repeatable annotation class Mark(val n: Int)
+@RequiresOptIn annotation class Ordinary
+@Ordinary fun value() = 42
+@Mark(1) fun main() { println(value()) }`;
+  expect(executeProgram('kotlin', custom)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  expect(executeProgram('kotlin', custom.replace('@Mark(1) fun main', '@Mark(1) @Mark(2) fun main'))).toMatchObject({
+    kind: 'compileError',
+  });
+  const deprecated = `import kotlin.DeprecationLevel.ERROR as E
+@Deprecated("Use a replacement", level = E) fun obsolete() = 1
+fun main() { println(obsolete()) }`;
+  expect(executeProgram('kotlin', deprecated)).toMatchObject({ kind: 'compileError' });
+});
+
+test('infers comparator callback types from later arguments of overloaded calls', () => {
+  const source = `fun main() {
+    println(sortedSetOf(compareByDescending { it.length }, "aa", "b", "ccc"))
+    println(sortedMapOf(compareBy { it.length }, "bb" to 2, "a" to 1))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[ccc, aa, b]\n{a=1, bb=2}\n' });
+});
+
+test('rejects Kotlin value classes that capture an enclosing instance', () => {
+  const source = `class Outer { inner class Item(val name: String) }
+fun main() { println(Outer().Item("x").name) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'x\n' });
+  for (const modifiers of ['@JvmInline inner value', 'inner inline']) {
+    expect(executeProgram('kotlin', source.replace('inner class', `${modifiers} class`))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('accepts Kotlin legacy inline classes as value classes', () => {
+  const source = `inline class Measure(val number: Int)
+fun main() { println(Measure(1)); println(Measure(1) == Measure(1)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'Measure(number=1)\ntrue\n' });
+});
+
+test('accepts open as a redundant modifier on abstract declarations', () => {
+  const source = `abstract open class Base { abstract open fun result(): Int }
+class Derived : Base() { override fun result(): Int = 1 }
+fun main() { println(Derived().result()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('restricts annotation member types at declaration', () => {
+  for (const type of ['List<Int>', 'Int?', 'Any', 'Number', 'Array<Int>', 'Array<String?>', 'Array<out String>']) {
+    const source = `annotation class Example(val member: ${type})\nfun main() { println(1) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const valid = `import kotlin.reflect.KClass
+enum class Color { RED }
+annotation class Valid(val names: Array<String>, val n: IntArray, val keys: Array<KClass<*>>, val color: Color)
+fun main() { println(1) }`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('reports member extension properties as unavailable at their declaration', () => {
+  const source = `class Node(val label: String)
+class Impl(val prefix: String) {
+    val Node.tag: String get() = prefix + label
+    fun show(n: Node) = n.tag
+}
+fun main() { println(Impl("!").show(Node("ok"))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: 'クラスの中での拡張プロパティの宣言は、この採点環境では使えません。' }],
+  });
+});
+
+test('initializes imported Kotlin extension owners in evaluation order across safe and suspend calls', () => {
+  const source = `import Config.describe
+import SafeConfig.safe
+import AsyncConfig.describeAsync
+
+object Config {
+    init { print("init ") }
+    val suffix = "!"
+    fun String.describe(tail: String) = this + suffix + tail
+}
+object SafeConfig {
+    init { print("safe-init ") }
+    fun String.safe(tail: String) = this + tail
+}
+object AsyncConfig {
+    init { print("async-init ") }
+    val suffix = "?"
+    fun String.describeAsync(tail: String) = this + suffix + tail
+}
+fun receiver(): String { print("receiver "); return "hello" }
+fun nullableReceiver(present: Boolean): String? { print("nullable "); return if (present) "safe" else null }
+fun argument(): String { print("argument "); return "world" }
+suspend fun asyncArgument(): String = argument()
+suspend fun main() {
+    println(receiver().describe(argument()))
+    println(nullableReceiver(false)?.safe(argument()))
+    println(nullableReceiver(true)?.safe(argument()))
+    println(receiver().describeAsync(asyncArgument()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'init receiver argument hello!world\nnullable null\nnullable safe-init argument safeworld\nasync-init receiver argument hello?world\n',
+  });
+});
+
+test('calls companion member extensions from the class and its nested scopes', () => {
+  const source = `class Example {
+    companion object {
+        private val factor = 4
+        fun Int.scale(): Int = this * factor
+        fun base(): Int = factor
+    }
+    class Nested { fun compute(): Int = 3.scale() }
+    fun compute(): Int = 2.scale() + base()
+}
+fun main() { println(listOf(Example().compute(), Example.Nested().compute(), with(Example) { 5.scale() })) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[12, 12, 20]\n' });
+});
+
+test('follows the owning inner instance to outer receivers in member extensions', () => {
+  const source = `class Outer(val factor: Int) {
+    inner class Middle(val add: Int) {
+        inner class Inner {
+            fun Int.scale(): Int = this * factor + add
+            fun Int.reader(): () -> Int = { this@reader * this@Outer.factor + this@Middle.add }
+            fun compute(): List<Int> = listOf(5.scale(), 5.reader()())
+        }
+    }
+}
+fun main() { println(Outer(3).Middle(2).Inner().compute()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[17, 17]\n' });
+});
+
+test('forwards regular and suspend member extensions through an interface delegate', () => {
+  const source = `class Node(val label: String)
+interface View {
+    fun Node.read(): String
+    suspend fun Node.readSuspend(): String
+}
+class Impl(val prefix: String) : View {
+    override fun Node.read(): String = prefix + label
+    override suspend fun Node.readSuspend(): String = label + prefix
+}
+class Delegator(view: View) : View by view
+suspend fun main() {
+    val view: View = Delegator(Delegator(Impl("!")))
+    with(view) { println(listOf(Node("ok").read(), Node("ok").readSuspend())) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[!ok, ok!]\n' });
+});
+
+test.each(['iterator', 'hasNext', 'next'])('requires operator %s in ordinary and suspending for loops', (missing) => {
+  const types = `class Items { operator fun iterator(): Cursor = Cursor() }
+class Cursor {
+    private var remaining = 1
+    operator fun hasNext(): Boolean = remaining > 0
+    operator fun next(): Int = remaining--
+}`;
+  for (const main of [
+    'fun main() { for (x in Items()) println(x) }',
+    'suspend fun work() {}\nsuspend fun main() { for (x in Items()) { work(); println(x) } }',
+  ]) {
+    expect(executeProgram('kotlin', `${types}\n${main}`)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+    const missingOperator = types.replace(`operator fun ${missing}(`, `fun ${missing}(`);
+    expect(executeProgram('kotlin', `${missingOperator}\n${main}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('releases a suspend delegate provider after installing the delegate', () => {
+  const source = `import kotlin.reflect.KProperty
+class Provider(private val turtle: Turtle) {
+    operator fun provideDelegate(owner: Any?, property: KProperty<*>): Delegate {
+        println(turtle.canMoveForward())
+        return Delegate()
+    }
+}
+class Delegate {
+    operator fun getValue(owner: Any?, property: KProperty<*>) = 7
+}
+suspend fun provider() = Provider(Turtle(0, 1))
+suspend fun main() {
+    val value by provider()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(value)
+}`;
+  const result = executeProgram('kotlin', source);
+  expect(result).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n7\n' });
+  if (result.kind === 'executed') expect(result.finalTurtles).toHaveLength(1);
+});
+
+test('restores local captures for delegated Kotlin property accessors', () => {
+  const source = `import kotlin.reflect.KProperty
+class Provider
+fun main() {
+    var local = "hello"
+    operator fun Provider.getValue(owner: Any?, property: KProperty<*>) = local
+    operator fun Provider.setValue(owner: Any?, property: KProperty<*>, value: String) { local = value }
+    class Holder { var value by Provider() }
+    val holder = Holder()
+    println(holder.value)
+    holder.value = "goodbye"
+    println(local)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'hello\ngoodbye\n' });
+});
+
+test('accepts suspend Kotlin callbacks with nullable generic receivers', () => {
+  const source = `suspend fun run(block: suspend List<Int>?.() -> Int): Int = block(null) + block(listOf(1, 2))
+suspend fun value() = 7
+suspend fun main() { println(run { this?.size ?: value() }) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '9\n' });
+});
+
+test.each(['', 'suspend '])('keeps the dispatch receiver in %smember extension defaults', (modifier) => {
+  const source = `open class Base(val suffix: String) {
+    open ${modifier}fun String.extend(prefix: String, tail: String = prefix + suffix): String = this + tail
+    ${modifier}fun run(): String = "a".extend("b")
+}
+class Child : Base("c") {
+    override ${modifier}fun String.extend(prefix: String, tail: String): String = this + tail + "d"
+}
+${modifier}fun main() { println(Child().run()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'abcd\n' });
+});
+
+test('evaluates the container before the element in suspend membership tests', () => {
+  const source = `var needle = 1
+fun element(): Int { println("element $needle"); return needle }
+suspend fun container(): List<Int> { println("container"); needle = 2; return listOf(2) }
+suspend fun main() {
+    println(element() in container())
+    needle = 1
+    println(element() !in container())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'container\nelement 2\ntrue\ncontainer\nelement 2\nfalse\n',
+  });
+});
+
+test('smart-casts Kotlin receivers after safe conditions with suspending arguments', () => {
+  const source = `class Box(val n: Int) {
+    fun valid(i: Int) = i > 0
+    fun text(i: Int): String? = if (i > 0) "yes" else null
+}
+suspend fun one() = 1
+suspend fun show(box: Box?) {
+    if (box?.valid(one()) == true) println(box.n)
+    if (box?.text(one()) != null) println(box.n + 1)
+    if (box?.valid(one()) != true) return
+    println(box.n + 2)
+}
+suspend fun main() { show(Box(7)); show(null) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n8\n9\n' });
+});
+
+test('uses the implicit Kotlin Unit for suspend branches ending in declarations', () => {
+  const source = `data class Unit(val name: String)
+suspend fun ready() = true
+suspend fun main() {
+    val result = if (ready()) { val left = Unit("left") } else { val right = Unit("right") }
+    println(result)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'kotlin.Unit\n' });
+});
+
+test('looks up Kotlin callable references on the written receiver and dispatches overrides', () => {
+  const source = `open class Base {
+    fun pick(n: Number) = "base"
+    open fun render(n: Number) = "base render"
+}
+class Child : Base() {
+    fun pick(n: Int) = "child"
+    override fun render(n: Number) = "override"
+    fun render(n: Int) = "unrelated overload"
+}
+open class Box<T>(val value: T) { fun read(n: Int): T = value }
+class TextBox : Box<String>("generic")
+fun main() {
+    val ref: (Child, Int) -> String = Base::pick
+    val virtual: (Child, Int) -> String = Base::render
+    val generic: (TextBox, Int) -> String = Box<String>::read
+    println(ref(Child(), 1))
+    println(virtual(Child(), 1))
+    println(generic(TextBox(), 1))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'base\noverride\ngeneric\n' });
+});
+
+test('captures a bound callable reference before a later argument suspends', () => {
+  const source = `class Holder(val n: String) {
+    fun get(): String = n
+    fun get(i: Int): String = n + i
+}
+var current = Holder("old")
+fun holder(): Holder { print("receiver "); return current }
+suspend fun change(): Int { print("change "); current = Holder("new"); return 0 }
+suspend fun latest(): Holder = current
+fun call(f: () -> String, i: Int) { println(f()) }
+suspend fun main() {
+    call((holder()::get), change())
+    call(latest()::get, 0)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'receiver change old\nnew\n' });
+});
+
+test('preserves class and package qualifiers across suspending arguments', () => {
+  const source = `enum class Color { RED, GREEN }
+class Outer { class Nested(val n: Int); companion object }
+suspend fun SequenceScope<Int>.id(x: Int): Int { yield(x); return x }
+fun main() {
+    println(sequence<Int> {
+        yield(Color.valueOf(if (id(1) == 1) "RED" else "GREEN").ordinal)
+        yield(kotlin.math.max(1, id(2)))
+        yield(Outer.Nested(id(3)).n)
+    }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 0, 2, 2, 3, 3]\n' });
+});
+
+test('infers the value type of suspending Kotlin property and indexed assignments', () => {
+  const source = `class Box(var words: List<String> = listOf("word"))
+class Store {
+    operator fun set(index: Int, value: List<String>) { println("set " + index + ": " + value) }
+}
+suspend fun <T> cleared(): List<T> { println("clear"); return emptyList() }
+fun box(value: Box?): Box? { println("box"); return value }
+fun store(): Store { println("store"); return Store() }
+suspend fun index(): Int { println("index"); return 3 }
+suspend fun main() {
+    val value = Box()
+    value.words = cleared()
+    println(value.words)
+    box(null)?.words = cleared()
+    box(value)?.words = cleared()
+    store()[index()] = cleared()
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'clear\n[]\nbox\nbox\nclear\nstore\nindex\nclear\nset 3: []\n',
+  });
+});
+
+test('keeps Kotlin package qualifiers in direct and compound suspending assignments', () => {
+  const source = `package lesson.unit.exercise
+var count = 0
+suspend fun one() = 1
+suspend fun main() {
+    lesson.unit.exercise.count = one()
+    println(count)
+    lesson.unit.exercise.count += one()
+    println(count)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n2\n' });
+});
+
+test('resolves Kotlin indexed writes from their actual operands and computed values', () => {
+  const source = `class Sink {
+    operator fun set(index: Int, value: String) { println("text " + value) }
+    operator fun set(index: Int, value: Int) { println("int " + value) }
+}
+class Totals {
+    operator fun get(index: Long): Int { println("get " + index); return 1 }
+    operator fun set(index: Long, value: Long) { println("long " + value) }
+    operator fun set(index: Long, value: Int) { println("int " + value) }
+}
+class Keyed {
+    operator fun get(index: List<Int>): Int { println("key get"); return 1 }
+    operator fun set(index: List<Int>, value: String) { println("key data " + value) }
+    operator fun set(index: List<Int>, value: Int) { println("key int " + value) }
+}
+suspend fun <T> keys(): List<T> { println("index"); return emptyList() }
+suspend fun word(): String { println("operand"); return "world" }
+suspend fun amount(): Long { println("operand long"); return 2L }
+fun sink(): Sink { println("receiver"); return Sink() }
+suspend fun main() {
+    val data = Sink()
+    data[0] = "hello"
+    data[1] = 3
+    sink()[0] = word()
+    val totals = Totals()
+    totals[0] += amount()
+    totals[1] += 3
+    Keyed()[keys()] = word()
+    Keyed()[keys()] += 2
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'text hello\nint 3\nreceiver\noperand\ntext world\nget 0\noperand long\nlong 3\nget 1\nint 4\n' +
+      'index\noperand\nkey data world\nindex\nkey get\nkey int 3\n',
+  });
+});
+
+test('finishes Kotlin operators and getters before later suspending arguments', () => {
+  const source = `class Score {
+    operator fun plus(points: Int): Int { println("add"); return points }
+}
+class Box {
+    val points: Int get() { println("get"); return 1 }
+}
+suspend fun first(): Int { println("first"); return 1 }
+suspend fun box(): Box { println("box"); return Box() }
+suspend fun second(): Int { println("second"); return 2 }
+fun show(a: Int, b: Int) { println(a + b) }
+suspend fun main() {
+    show(Score() + first(), second())
+    show(box().points, second())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'first\nadd\nsecond\n3\nbox\nget\nsecond\n3\n',
+  });
+});
+
+test('infers Kotlin index arguments before suspending reads', () => {
+  const source = `class Store {
+    operator fun get(key: List<Int>, position: Long): Int { println("get " + position); return 42 }
+}
+class Generic {
+    operator fun <T> get(key: List<T>): T? = key.firstOrNull()
+}
+suspend fun <T> key(): List<T> { println("key"); return emptyList() }
+fun store(): Store { println("store"); return Store() }
+suspend fun main() {
+    val labels = mapOf(emptyList<Int>() to "found")
+    println(labels[key()])
+    println(store()[key(), 2])
+    val item: String? = Generic()[key()]
+    println(item)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'key\nfound\nstore\nkey\nget 2\n42\nkey\nnull\n',
+  });
+});
+
+test('rejects suspend calls in local Kotlin default parameters before invocation', () => {
+  const source = `suspend fun loaded(): String = "loaded"
+suspend fun main() {
+    suspend fun use(value: String = loaded()) { println(value) }
+    use()
+}`;
+  for (const program of [source, source.replace('    use()', '    use("explicit")')]) {
+    expect(executeProgram('kotlin', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('suspend 関数 loaded') })],
+    });
+  }
+  const valid = source.replace('value: String = loaded()', 'value: String = "default"');
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: 'default\n' });
+});
+
+test('propagates Kotlin assignments made before cleanup throws on abrupt paths', () => {
+  for (const completion of ['return', 'error("body")', 'println("body")']) {
+    const source = `fun run(flag: Boolean) {
+    val value: Int
+    try {
+        if (flag) { try { ${completion} } finally { value = 1; error("cleanup") } }
+    } catch (exception: IllegalStateException) {
+        value = 2
+        println(value)
+    }
+}
+fun main() { run(true) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('value には、再び代入できません') })],
+    });
+  }
+});
+
+test('infers Kotlin compound operator arguments across suspension', () => {
+  const source = `suspend fun <T> cleared(): List<T> {
+    println("operand")
+    return emptyList()
+}
+class Mutating {
+    operator fun plusAssign(items: List<String>) { println("mutate \${items.size}") }
+}
+class Replaced(val size: Int) {
+    operator fun plus(items: List<String>) = Replaced(size + items.size)
+}
+class Callback {
+    operator fun plusAssign(function: (String) -> String) { println(function("it")) }
+}
+class Target {
+    val bucket: Mutating get() {
+        println("getter")
+        return Mutating()
+    }
+}
+suspend fun receiver(): Target {
+    println("receiver")
+    return Target()
+}
+suspend fun yes(): Boolean {
+    println("choose callback")
+    return true
+}
+suspend fun main() {
+    val words = mutableListOf("one")
+    words += cleared()
+    println(words)
+    receiver().bucket += cleared()
+    var stored = Replaced(3)
+    stored += cleared()
+    println(stored.size)
+    val callback = Callback()
+    callback += if (yes()) ({ it + " works" }) else ({ it + " fails" })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'operand\n[one]\nreceiver\ngetter\noperand\nmutate 0\noperand\n3\nchoose callback\nit works\n',
+  });
+});
+
+test('initializes a selected Kotlin companion before its suspending arguments', () => {
+  const source = `class Names {
+    class Tag private constructor() {
+        companion object {
+            init { println("receiver") }
+            operator fun invoke(value: String): String { println("invoke"); return value }
+        }
+    }
+    companion object { fun Tag(value: Any) = "outer: " + value }
+}
+suspend fun argument(fails: Boolean): String {
+    println("argument")
+    if (fails) error("bad")
+    return "value"
+}
+suspend fun main() {
+    try { println(Names.Tag(argument(false))) }
+    catch (error: IllegalStateException) { println("caught") }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'receiver\nargument\ninvoke\nvalue\n',
+  });
+  expect(executeProgram('kotlin', source.replace('argument(false)', 'argument(true)'))).toMatchObject({
+    kind: 'executed',
+    stdout: 'receiver\nargument\ncaught\n',
+  });
+});
+
+test('suspends a sequence builder inside the inline lambdas and branches its block runs', () => {
+  const source = `fun main() {
+    val filtered = sequence { listOf(1, 2, 3).filter { yield(it); it > 1 }.forEach { yield(it * 10) } }
+    println(filtered.toList())
+    val branches = iterator { for (i in 1..3) { val v = if (i % 2 == 0) { yield(i); i * 10 } else -i; yield(v) } }
+    for (x in branches) print("$x ")
+    println()
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2, 3, 20, 30]\n-1 2 20 -3 \n',
+  });
+});
+
+test.each([
+  ['a local function', 'fun main() {\n  inline fun twice(b: () -> Int) = b() + b()\n  println(twice { 1 })\n}', false],
+  [
+    'a local class member',
+    'fun main() {\n  class L { inline fun twice(b: () -> Int) = b() + b() }\n  println(L().twice { 1 })\n}',
+    true,
+  ],
+])('accepts inline on %s only where kotlinc does', (_name, source, compiles) => {
+  const expected = compiles
+    ? { kind: 'executed', stdout: '2\n', uncaughtException: undefined }
+    : { kind: 'compileError' };
+  expect(executeProgram('kotlin', source)).toMatchObject(expected);
+});
+
+test('increments through a safe call and infers a fun interface from its lambda', () => {
+  const source = `class C { var n = 1 }
+fun interface Mapper<A, B> { fun map(a: A): B }
+fun main() {
+    var c: C? = C()
+    println(c?.n++)
+    println(++c?.n)
+    c = null
+    println(c?.n++)
+    println(listOf(3, 1, 2).sortedWith(Comparator { a: Int, b: Int -> b - a }))
+    println(Mapper { s: String -> s.length }.map("abc"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n3\nnull\n[3, 2, 1]\n3\n' });
+  expect(executeProgram('kotlin', 'fun main() { println(Comparator { a, b -> 0 }) }')).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test("fails a sequence builder's iterator after its block throws or is resumed from inside, as kotlinc does", () => {
+  const source = `fun main() {
+    val it = sequence { yield(1); throw IllegalStateException("boom") }.iterator()
+    println(it.next())
+    try { it.hasNext() } catch (e: Exception) { println(e) }
+    try { it.hasNext() } catch (e: Exception) { println(e) }
+    lateinit var inner: Iterator<Int>
+    inner = iterator { yield(1); inner.hasNext() }
+    inner.next()
+    try { inner.next() } catch (e: Exception) { println(e) }
+    println(sequence { println(yield(1)) }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '1\njava.lang.IllegalStateException: boom\njava.lang.IllegalStateException: Iterator has failed.\n' +
+      'java.lang.IllegalStateException: Iterator has failed.\nkotlin.Unit\n[1]\n',
+  });
+});
+
+test('returns from the lambdas of repeat and forEach that suspend by their implicit labels', () => {
+  const source = `fun main() {
+    val s = sequence {
+        repeat(4) { if (it == 1) return@repeat; if (it == 3) return@sequence; yield(it) }
+        yield(99)
+    }
+    println(s.toList())
+    println(sequence { listOf(1, 2, 3).forEach { if (it == 2) return@forEach; yield(it) } }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[0, 2]\n[1, 3]\n' });
+});
+
+test.each(['::call.name', '::value.name', 'property.name'])(
+  'reports callable name reflection %s as unavailable',
+  (name) => {
+    const source = `fun call() = 1
+val value = 2
+fun main() {
+    val property: kotlin.reflect.KCallable<Int> = ::value
+    println(${name})
+}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: '呼び出し可能な参照の名前は、この採点環境では使えません。' }],
+    });
+  }
+);
+
+test.each(['listOf', 'arrayOf', 'sequenceOf'])('appends to the joinTo destination between %s transforms', (factory) => {
+  const source = `fun main() {
+    val buffer = StringBuilder()
+    val result = ${factory}(1, 2).joinTo(buffer, prefix = "[", postfix = "]") { buffer.length.toString() }
+    println(result === buffer)
+    println(buffer)
+    val partial = StringBuilder()
+    try {
+        ${factory}(1, 2).joinTo(partial, prefix = "[") { if (it == 2) error("stop") else it.toString() }
+    } catch (e: IllegalStateException) {
+        println(partial)
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n[1, 4]\n[1, \n' });
+});
+
+test('stops single and joinToString on infinite sequences where kotlinc does', () => {
+  const source = `fun main() {
+    val naturals = generateSequence(1) { it + 1 }
+    try { naturals.single() } catch (e: Exception) { println(e) }
+    println(naturals.joinToString(limit = 3))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'java.lang.IllegalArgumentException: Sequence has more than one element.\n1, 2, 3, ...\n',
+  });
+});
+
+test('runs a sequence builder only as far as its consumer asks, suspending at each yield', () => {
+  const source = `suspend fun SequenceScope<Int>.countTo(n: Int) { for (i in 1..n) yield(i) }
+fun main() {
+    val numbers = sequence {
+        println("start")
+        countTo(2)
+        var n = 10
+        while (true) yield(n++)
+    }
+    for (x in numbers.take(4)) println("got $x")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'start\ngot 1\ngot 2\ngot 10\ngot 11\n',
   });
 });

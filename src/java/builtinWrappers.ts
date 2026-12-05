@@ -1,3 +1,4 @@
+import { countOneBits32, countTrailingZeroBits32 } from '../interpreter/integerBits';
 import {
   addAbstractMethod,
   addConstant,
@@ -492,11 +493,11 @@ function decodeInt(frame: Frame, text: string): number {
 }
 
 const INT_BIT_OPERATIONS: Record<string, (value: number) => number> = {
-  bitCount: (value) => (value >>> 0).toString(2).replaceAll('0', '').length,
+  bitCount: countOneBits32,
   highestOneBit: (value) => (value === 0 ? 0 : toInt32(2 ** (31 - Math.clz32(value)))),
   lowestOneBit: (value) => value & -value,
   numberOfLeadingZeros: (value) => Math.clz32(value),
-  numberOfTrailingZeros: (value) => (value === 0 ? 32 : 31 - Math.clz32(value & -value)),
+  numberOfTrailingZeros: countTrailingZeroBits32,
   reverse: (value) => {
     let reversed = 0;
     for (let bit = 0; bit < 32; bit++) reversed = (reversed << 1) | ((value >>> bit) & 1);

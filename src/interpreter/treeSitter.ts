@@ -201,11 +201,9 @@ export function isExplainedError(node: Node, isBenignError: (node: Node) => bool
 /** The error a node is itself: a token the parser inserted, or text it could not parse. */
 function ownError(node: Node, missingTokenNames: Record<string, string>): SourceDiagnostic | undefined {
   if (node.isMissing) {
-    return sourceDiagnostic(
-      rowBeforeMissing(node),
-      node.startIndex,
-      `「${missingTokenNames[node.type] ?? node.type}」が足りません。`
-    );
+    // An own name only, as a token type such as `constructor` would otherwise find Object.prototype's.
+    const name = Object.hasOwn(missingTokenNames, node.type) ? missingTokenNames[node.type] : node.type;
+    return sourceDiagnostic(rowBeforeMissing(node), node.startIndex, `「${name}」が足りません。`);
   }
   return node.isError
     ? sourceDiagnostic(node.startPosition.row, node.startIndex, '書き方に誤りがあります。')

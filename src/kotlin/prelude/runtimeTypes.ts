@@ -1,12 +1,109 @@
 import { kotlin } from './source';
 
+export const AUTO_CLOSEABLE_SOURCE = kotlin`
+package kotlin
+
+interface AutoCloseable {
+    fun close()
+}
+
+inline fun AutoCloseable(crossinline closeAction: () -> Unit): AutoCloseable = object : AutoCloseable {
+    override fun close() = closeAction()
+}
+
+external fun Throwable.addSuppressed(exception: Throwable)
+internal external fun Throwable.suppressedSnapshot(): List<Throwable>
+val Throwable.suppressedExceptions: List<Throwable> get() = suppressedSnapshot()
+
+internal inline fun <T : AutoCloseable?, R> useResource(resource: T, block: (T) -> R): R {
+    var closed = false
+    try {
+        return block(resource)
+    } catch (e: Throwable) {
+        closed = true
+        try {
+            resource?.close()
+        } catch (closeFailure: Throwable) {
+            e.addSuppressed(closeFailure)
+        }
+        throw e
+    } finally {
+        if (!closed) resource?.close()
+    }
+}
+
+inline fun <T : AutoCloseable?, R> T.use(block: (T) -> R): R = useResource(this, block)
+`;
+
 /** Small packages of the prelude: output, reflection's property references, and trace-dojo's Turtle. */
 export const IO_SOURCE = kotlin`
 package kotlin.io
 
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.Closeable
+import java.io.File
+import java.io.PrintWriter
+
 external fun println(message: Any?)
 external fun println()
 external fun print(message: Any?)
+
+external fun readLine(): String?
+external fun readln(): String
+external fun readlnOrNull(): String?
+
+external fun File.readText(): String
+external fun File.writeText(text: String)
+external fun File.appendText(text: String)
+const val DEFAULT_BUFFER_SIZE = 8192
+external fun File.bufferedReader(charset: java.nio.charset.Charset = Charsets.UTF_8, bufferSize: Int = DEFAULT_BUFFER_SIZE): BufferedReader
+external fun File.bufferedWriter(charset: java.nio.charset.Charset = Charsets.UTF_8, bufferSize: Int = DEFAULT_BUFFER_SIZE): BufferedWriter
+external fun File.printWriter(): PrintWriter
+
+fun File.readLines(): List<String> {
+    val lines = ArrayList<String>()
+    bufferedReader().use { reader ->
+        while (true) lines.add(reader.readLine() ?: break)
+    }
+    return lines
+}
+
+fun File.forEachLine(action: (line: String) -> Unit) = bufferedReader().forEachLine(action)
+
+inline fun <T> File.useLines(block: (Sequence<String>) -> T): T = bufferedReader().useLines(block)
+
+// The forms that name a charset, which can only be UTF-8 here, as Charsets.UTF_8 is.
+fun File.readText(charset: java.nio.charset.Charset): String = readText()
+fun File.writeText(text: String, charset: java.nio.charset.Charset) { writeText(text) }
+fun File.appendText(text: String, charset: java.nio.charset.Charset) { appendText(text) }
+fun File.readLines(charset: java.nio.charset.Charset): List<String> = readLines()
+fun File.printWriter(charset: java.nio.charset.Charset): PrintWriter = printWriter()
+fun File.forEachLine(charset: java.nio.charset.Charset, action: (line: String) -> Unit) = forEachLine(action)
+inline fun <T> File.useLines(charset: java.nio.charset.Charset, block: (Sequence<String>) -> T): T = useLines(block)
+
+// A reader's lines and text, as Kotlin's extensions of java.io.Reader and BufferedReader read them.
+fun BufferedReader.lineSequence(): Sequence<String> = generateSequence { readLine() }.constrainOnce()
+
+fun BufferedReader.readLines(): List<String> {
+    val lines = ArrayList<String>()
+    forEachLine { lines.add(it) }
+    return lines
+}
+
+inline fun <T> BufferedReader.useLines(block: (Sequence<String>) -> T): T = use { block(it.lineSequence()) }
+
+fun BufferedReader.forEachLine(action: (line: String) -> Unit): Unit = useLines { it.forEach(action) }
+
+external fun BufferedReader.readText(): String
+
+val File.extension: String
+    get() = name.substringAfterLast('.', "")
+
+val File.nameWithoutExtension: String
+    get() = name.substringBeforeLast(".")
+
+inline fun <T : Closeable?, R> T.use(block: (T) -> R): R = kotlin.useResource(this, block)
 
 // The overloads that kotlin.io declares on the JVM, so that resolving a call chooses among them as kotlinc does.
 fun println(message: Boolean) = println(message as Any?)
@@ -29,13 +126,101 @@ fun println(message: CharArray) = println(message.concatToString())
 fun print(message: CharArray) = print(message.concatToString())
 `;
 
+/** \`java.io\`: the files of a run's file system and the readers and writers of their text, as Java provides them. */
+export const JAVA_IO_SOURCE = kotlin`
+package java.io
+
+interface Closeable : AutoCloseable
+
+external class File {
+    external constructor(pathname: String)
+    external constructor(parent: String?, child: String)
+    external constructor(parent: File?, child: String)
+    external val name: String
+    external val path: String
+    external val absolutePath: String
+    external val parent: String?
+    external val parentFile: File?
+    external val isFile: Boolean
+    external val isDirectory: Boolean
+    external fun exists(): Boolean
+    external fun length(): Long
+    external fun delete(): Boolean
+    external fun mkdir(): Boolean
+    external fun mkdirs(): Boolean
+    external fun createNewFile(): Boolean
+    external fun renameTo(dest: File): Boolean
+    external fun list(): Array<String>?
+    external fun listFiles(): Array<File>?
+    external override fun equals(other: Any?): Boolean
+    external override fun hashCode(): Int
+    external override fun toString(): String
+}
+
+external class BufferedReader : Closeable {
+    external fun readLine(): String?
+    external fun read(): Int
+    external fun ready(): Boolean
+    external override fun close()
+}
+
+abstract class Writer : Closeable, kotlin.text.Appendable {
+    abstract fun write(chars: CharArray, off: Int, len: Int)
+    open fun write(text: String) { write(text.toCharArray()) }
+    open fun write(c: Int) { write(c.toChar().toString()) }
+    open fun write(chars: CharArray) { write(chars, 0, chars.size) }
+    open fun write(text: String, off: Int, len: Int) { write(text.substring(off, off + len)) }
+    override fun append(value: CharSequence?): Writer {
+        write(value.toString())
+        return this
+    }
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): Writer =
+        append((value ?: "null").subSequence(startIndex, endIndex))
+    override fun append(value: Char): Writer = append(value.toString())
+    abstract fun flush()
+}
+
+external class BufferedWriter : Writer() {
+    external override fun write(text: String)
+    override fun write(chars: CharArray, off: Int, len: Int) = writeChars(chars.concatToString(off, off + len))
+    private external fun writeChars(text: String)
+    external fun newLine()
+    external override fun flush()
+    external override fun close()
+}
+
+external class PrintWriter : Writer() {
+    override fun write(text: String) = print(text)
+    override fun write(chars: CharArray, off: Int, len: Int) = writeChars(chars.concatToString(off, off + len))
+    private external fun writeChars(text: String)
+    external fun print(value: Any?)
+    fun print(value: String?) = print(value as Any?)
+    fun print(value: CharArray?) = writeChars(renderChars(value))
+    override fun append(value: CharSequence?): PrintWriter { print(value.toString()); return this }
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): PrintWriter =
+        append((value ?: "null").subSequence(startIndex, endIndex))
+    override fun append(value: Char): PrintWriter = append(value.toString())
+    external fun println(value: Any?)
+    fun println(value: String?) = println(value as Any?)
+    fun println(value: CharArray?) { print(value); println() }
+    external fun println()
+    external override fun flush()
+    external override fun close()
+
+    private fun renderChars(value: CharArray?): String {
+        if (value == null) throw NullPointerException("Cannot read the array length because \\"buf\\" is null")
+        return value.concatToString()
+    }
+}
+`;
+
 /** `System.out` and `System.err`, which Kotlin programs reach through Java's `java.lang`. */
 export const SYSTEM_SOURCE = kotlin`
 package java.lang
 
 import java.util.Locale
 
-class PrintStream internal constructor(private val isError: Boolean) {
+class PrintStream internal constructor(private val isError: Boolean) : kotlin.text.Appendable {
     fun println(message: CharArray?) { println(renderChars(message)) }
     fun println(message: String?) { writeStream(isError, message.toString() + "\\n") }
     fun println(message: Any?) { println(message.toString()) }
@@ -45,15 +230,17 @@ class PrintStream internal constructor(private val isError: Boolean) {
     fun print(message: Any?) { print(message.toString()) }
     // The output is a buffer the grader reads at the end, so flushing it changes nothing.
     fun flush() {}
-    fun append(value: CharSequence?): PrintStream {
+    override fun append(value: CharSequence?): PrintStream {
         print(value.toString())
         return this
     }
-    fun append(value: Char): PrintStream {
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): PrintStream =
+        append((value ?: "null").subSequence(startIndex, endIndex))
+    override fun append(value: Char): PrintStream {
         print(value.toString())
         return this
     }
-    fun write(byte: Int) { writeStream(isError, (byte and 0xFF).toChar().toString()) }
+    fun write(byte: Int) { writeStreamByte(isError, byte) }
 
     private fun renderChars(message: CharArray?): String {
         if (message == null) throw NullPointerException("Cannot read the array length because \\"cbuf\\" is null")
@@ -77,6 +264,9 @@ object System {
     val err: PrintStream = PrintStream(true)
 
     fun lineSeparator(): String = "\\n"
+
+    external fun currentTimeMillis(): Long
+    external fun nanoTime(): Long
 
     /** Checks its arrays and range in HotSpot's order, with its messages, as the Java interpreter's does. */
     fun arraycopy(src: Any?, srcPos: Int, dest: Any?, destPos: Int, length: Int) {
@@ -138,20 +328,123 @@ object System {
 }
 
 internal external fun writeStream(isError: Boolean, text: String)
+internal external fun writeStreamByte(isError: Boolean, byte: Int)
 internal external fun runtimeClassName(value: Any): String
 internal external fun formatStream(isError: Boolean, pattern: String, args: Array<out Any?>)
 `;
 
-export const REFLECT_SOURCE = kotlin`
-package kotlin.reflect
+/** The number of `FunctionN` interfaces, from `Function0` to `Function22`, as on the JVM. */
+export const FUNCTION_INTERFACE_COUNT = 23;
 
-interface KProperty<out V> {
+/** `kotlin.jvm.functions`: the interfaces of function types, which classes implement as `class C : (Int) -> Int`. */
+export const FUNCTIONS_SOURCE = `package kotlin.jvm.functions
+
+${Array.from({ length: FUNCTION_INTERFACE_COUNT }, (_, arity) => {
+  const params = Array.from({ length: arity }, (_, index) => `in P${index + 1}`);
+  const values = Array.from({ length: arity }, (_, index) => `p${index + 1}: P${index + 1}`);
+  return `interface Function${arity}<${[...params, 'out R'].join(', ')}> : Function<R> {
+    operator fun invoke(${values.join(', ')}): R
+}`;
+}).join('\n\n')}
+`;
+
+/** The number of `KFunctionN` interfaces, which references of functions with that many parameters implement. */
+export const REFERENCE_ARITY_COUNT = 23;
+
+function functionReferenceSource(arity: number): string {
+  const typeParams = Array.from({ length: arity }, (_, index) => `P${index + 1}`);
+  const values = typeParams.map((type, index) => `p${index + 1}: ${type}`);
+  const names = typeParams.map((_, index) => `p${index + 1}`);
+  const variance = [...typeParams.map((type) => `in ${type}`), 'out R'].join(', ');
+  const args = [...typeParams, 'R'].join(', ');
+  return `interface KFunction${arity}<${variance}> : KFunction<R>, kotlin.jvm.functions.Function${arity}<${args}>
+
+internal class FunctionReference${arity}<${args}>(override val name: String, private val target: kotlin.jvm.functions.Function${arity}<${args}>) : KFunction${arity}<${args}> {
+    override fun invoke(${values.join(', ')}): R = target.invoke(${names.join(', ')})
+    override fun toString(): String = "function " + name + REFLECTION_UNAVAILABLE
+}`;
+}
+
+/**
+ * The library needs the names of callable references for property delegation and their string representations.
+ */
+export const REFLECT_SOURCE = `package kotlin.reflect
+
+internal const val REFLECTION_UNAVAILABLE = " (Kotlin reflection is not available)"
+
+interface KClassifier
+
+interface KCallable<out R> {
     val name: String
+}
+
+interface KFunction<out R> : KCallable<R>, Function<R>
+
+internal class SuspendFunctionReference<out R>(override val name: String) : KFunction<R> {
+    override fun toString(): String = "function " + name + REFLECTION_UNAVAILABLE
+}
+
+interface KProperty<out V> : KCallable<V> {
+    override val name: String
+}
+
+interface KMutableProperty<V> : KProperty<V>
+
+interface KProperty0<out V> : KProperty<V>, () -> V {
+    fun get(): V
+}
+
+interface KMutableProperty0<V> : KProperty0<V>, KMutableProperty<V> {
+    fun set(value: V)
+}
+
+interface KProperty1<T, out V> : KProperty<V>, (T) -> V {
+    fun get(receiver: T): V
+}
+
+interface KMutableProperty1<T, V> : KProperty1<T, V>, KMutableProperty<V> {
+    fun set(receiver: T, value: V)
 }
 
 external class PropertyReference : KProperty<Any?> {
     external override val name: String
 }
+
+internal class PropertyReference0<V>(override val name: String, private val getter: () -> V) : KProperty0<V> {
+    override fun get(): V = getter()
+    override fun invoke(): V = getter()
+    override fun toString(): String = "property " + name + REFLECTION_UNAVAILABLE
+}
+
+internal class MutablePropertyReference0<V>(override val name: String, private val getter: () -> V, private val setter: (V) -> Unit) : KMutableProperty0<V> {
+    override fun get(): V = getter()
+    override fun set(value: V) = setter(value)
+    override fun invoke(): V = getter()
+    override fun toString(): String = "property " + name + REFLECTION_UNAVAILABLE
+}
+
+internal class PropertyReference1<T, V>(override val name: String, private val getter: (T) -> V) : KProperty1<T, V> {
+    override fun get(receiver: T): V = getter(receiver)
+    override fun invoke(p1: T): V = getter(p1)
+    override fun toString(): String = "property " + name + REFLECTION_UNAVAILABLE
+}
+
+internal class MutablePropertyReference1<T, V>(override val name: String, private val getter: (T) -> V, private val setter: (T, V) -> Unit) : KMutableProperty1<T, V> {
+    override fun get(receiver: T): V = getter(receiver)
+    override fun set(receiver: T, value: V) = setter(receiver, value)
+    override fun invoke(p1: T): V = getter(p1)
+    override fun toString(): String = "property " + name + REFLECTION_UNAVAILABLE
+}
+
+external class KClass<T : Any> : KClassifier {
+    external val simpleName: String?
+    external val qualifiedName: String?
+    external override fun equals(other: Any?): Boolean
+    external override fun hashCode(): Int
+    external override fun toString(): String
+}
+
+${Array.from({ length: REFERENCE_ARITY_COUNT }, (_, arity) => functionReferenceSource(arity)).join('\n\n')}
 `;
 
 export const TURTLE_SOURCE = kotlin`
@@ -177,7 +470,15 @@ external class Turtle {
 `;
 
 /** The exceptions of the JVM and of Kotlin that the library throws and programs catch, with their JVM names. */
-export const EXCEPTIONS: [kotlinPackage: string, name: string, parent: string, jvmName: string][] = [
+type ExceptionConstructors = 'empty' | 'inputLength';
+
+export const EXCEPTIONS: [
+  kotlinPackage: string,
+  name: string,
+  parent: string,
+  jvmName: string,
+  constructors?: ExceptionConstructors,
+][] = [
   ['kotlin', 'Exception', 'Throwable', 'java.lang.Exception'],
   ['kotlin', 'Error', 'Throwable', 'java.lang.Error'],
   ['kotlin', 'RuntimeException', 'Exception', 'java.lang.RuntimeException'],
@@ -205,6 +506,24 @@ export const EXCEPTIONS: [kotlinPackage: string, name: string, parent: string, j
   ['kotlin', 'OutOfMemoryError', 'Error', 'java.lang.OutOfMemoryError'],
   ['kotlin', 'InstantiationError', 'Error', 'java.lang.InstantiationError'],
   ['java.lang', 'LinkageError', 'Error', 'java.lang.LinkageError'],
+  ['java.io', 'IOException', 'Exception', 'java.io.IOException'],
+  [
+    'java.nio.charset',
+    'CharacterCodingException',
+    'java.io.IOException',
+    'java.nio.charset.CharacterCodingException',
+    'empty',
+  ],
+  [
+    'java.nio.charset',
+    'MalformedInputException',
+    'CharacterCodingException',
+    'java.nio.charset.MalformedInputException',
+    'inputLength',
+  ],
+  ['java.util.regex', 'PatternSyntaxException', 'IllegalArgumentException', 'java.util.regex.PatternSyntaxException'],
+  ['java.io', 'FileNotFoundException', 'IOException', 'java.io.FileNotFoundException'],
+  ['kotlin.io', 'ReadAfterEOFException', 'RuntimeException', 'kotlin.io.ReadAfterEOFException'],
   ['java.lang', 'ExceptionInInitializerError', 'LinkageError', 'java.lang.ExceptionInInitializerError'],
   ['java.lang', 'NoClassDefFoundError', 'LinkageError', 'java.lang.NoClassDefFoundError'],
   ['java.lang', 'NegativeArraySizeException', 'RuntimeException', 'java.lang.NegativeArraySizeException'],
@@ -225,7 +544,7 @@ export const EXCEPTIONS: [kotlinPackage: string, name: string, parent: string, j
   ].map((name): [string, string, string, string] => ['java.util', name, 'IllegalFormatException', `java.util.${name}`]),
 ];
 
-/** The exception classes of the prelude, each with Throwable's four constructors, as one source per package. */
+/** The prelude's exception classes and their constructors, as one source per package. */
 export function exceptionSources(): string[] {
   const packages = Map.groupBy(EXCEPTIONS, ([packageName]) => packageName);
   return [...packages].map(([packageName, exceptions]) => {
@@ -234,13 +553,22 @@ export function exceptionSources(): string[] {
         ,
         name,
         parent,
+        ,
+        constructors,
       ]) => `${name === 'IllegalFormatArgumentIndexException' ? 'internal ' : ''}open external class ${name} : ${parent} {
-    external constructor()
-    external constructor(message: String?)
-    external constructor(message: String?, cause: Throwable?)
-    external constructor(cause: Throwable?)
+${exceptionConstructorSource(constructors)}
 }`
     );
     return `package ${packageName}\n\n${classes.join('\n\n')}\n`;
   });
+}
+
+function exceptionConstructorSource(constructors: ExceptionConstructors | undefined): string {
+  if (constructors === 'inputLength') return '    external constructor(inputLength: Int)';
+  const empty = '    external constructor()';
+  if (constructors === 'empty') return empty;
+  return `${empty}
+    external constructor(message: String?)
+    external constructor(message: String?, cause: Throwable?)
+    external constructor(cause: Throwable?)`;
 }

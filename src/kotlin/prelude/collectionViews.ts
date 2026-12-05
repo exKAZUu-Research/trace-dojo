@@ -15,7 +15,29 @@ private class IndexingIterator<T>(private val backing: Iterator<T>) : Iterator<I
 
 fun <T> Iterable<T>.withIndex(): Iterable<IndexedValue<T>> = IndexingIterable(this)
 
-internal class MovingWindow<T>(private val backing: List<T>) : List<T>, RandomAccess {
+internal abstract class IndexedList<T> : List<T> {
+    override fun isEmpty(): Boolean = size == 0
+    override fun contains(element: T): Boolean = indexOf(element) >= 0
+    override fun containsAll(elements: Collection<T>): Boolean = elements.all { contains(it) }
+    override fun indexOf(element: T): Int = indexOfFirst { it == element }
+    override fun lastIndexOf(element: T): Int = indexOfLast { it == element }
+    override fun iterator(): Iterator<T> = listIterator()
+    override fun listIterator(): ListIterator<T> = listIterator(0)
+    override fun listIterator(index: Int): ListIterator<T> {
+        if (index < 0 || index > size) throw IndexOutOfBoundsException("index: $index, size: $size")
+        return IndexedListIterator(this, index)
+    }
+    open override fun subList(fromIndex: Int, toIndex: Int): List<T> {
+        val window = MovingWindow(this)
+        window.move(fromIndex, toIndex)
+        return window
+    }
+    override fun equals(other: Any?): Boolean = sameListContents(other)
+    override fun hashCode(): Int = listContentHash()
+    override fun toString(): String = renderListContents()
+}
+
+internal class MovingWindow<T>(private val backing: List<T>) : IndexedList<T>(), RandomAccess {
     private var start = 0
     override var size = 0
         private set
@@ -29,20 +51,9 @@ internal class MovingWindow<T>(private val backing: List<T>) : List<T>, RandomAc
         size = toIndex - fromIndex
     }
 
-    override fun isEmpty(): Boolean = size == 0
     override fun get(index: Int): T {
         if (index !in 0 until size) throw IndexOutOfBoundsException("index: $index, size: $size")
         return backing[start + index]
-    }
-    override fun contains(element: T): Boolean = indexOf(element) >= 0
-    override fun containsAll(elements: Collection<T>): Boolean = elements.all { contains(it) }
-    override fun indexOf(element: T): Int = indexOfFirst { it == element }
-    override fun lastIndexOf(element: T): Int = indexOfLast { it == element }
-    override fun iterator(): Iterator<T> = listIterator()
-    override fun listIterator(): ListIterator<T> = listIterator(0)
-    override fun listIterator(index: Int): ListIterator<T> {
-        if (index < 0 || index > size) throw IndexOutOfBoundsException("index: $index, size: $size")
-        return MovingWindowIterator(this, index)
     }
     override fun subList(fromIndex: Int, toIndex: Int): List<T> {
         if (fromIndex < 0 || toIndex > size)
@@ -51,23 +62,20 @@ internal class MovingWindow<T>(private val backing: List<T>) : List<T>, RandomAc
         window.move(start + fromIndex, start + toIndex)
         return window
     }
-    override fun equals(other: Any?): Boolean = sameListContents(other)
-    override fun hashCode(): Int = listContentHash()
-    override fun toString(): String = renderListContents()
 }
 
-private class MovingWindowIterator<T>(private val window: MovingWindow<T>, private var index: Int) : ListIterator<T> {
-    override fun hasNext(): Boolean = index < window.size
+private class IndexedListIterator<T>(private val list: List<T>, private var index: Int) : ListIterator<T> {
+    override fun hasNext(): Boolean = index < list.size
     override fun hasPrevious(): Boolean = index > 0
     override fun nextIndex(): Int = index
     override fun previousIndex(): Int = index - 1
     override fun next(): T {
         if (!hasNext()) throw NoSuchElementException()
-        return window[index++]
+        return list[index++]
     }
     override fun previous(): T {
         if (!hasPrevious()) throw NoSuchElementException()
-        return window[--index]
+        return list[--index]
     }
 }
 
