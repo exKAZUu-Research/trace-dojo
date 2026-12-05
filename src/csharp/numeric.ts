@@ -129,8 +129,9 @@ function decimalToIntegral(value: CsDecimal, to: SpecialType): number | bigint {
 function floatToIntegral(value: number, to: SpecialType, checked: boolean): number | bigint {
   if (checked) {
     const [min, max] = integerRange(to);
-    if (Number.isNaN(value) || Math.trunc(value) < Number(min) - 1 || Math.trunc(value) > Number(max))
-      throw ARITHMETIC_OVERFLOW();
+    // The bounds compare exactly, as a long's or ulong's maximum has no double of its own.
+    const truncated = Math.trunc(value);
+    if (!Number.isFinite(truncated) || BigInt(truncated) < min || BigInt(truncated) > max) throw ARITHMETIC_OVERFLOW();
   }
   if (to === 'long' || to === 'ulong' || to === 'int' || to === 'uint') {
     if (Number.isNaN(value)) return isBigIntKind(to) ? 0n : 0;
