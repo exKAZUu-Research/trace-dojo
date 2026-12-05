@@ -1,7 +1,6 @@
 import { annotationDeclarationIssue } from './annotationSites';
 import type {
   ClassDecl,
-  ClassParameterDecl,
   Declaration,
   FunctionDecl,
   MemberDecl,
@@ -32,13 +31,7 @@ export interface ExpectedDeclarationBindings {
   classifier: (declaration: ClassDecl, symbol: ClassSymbol | TypeAliasSymbol, type: ClassType, scope: Scope) => void;
   supertype: (type: ClassType, scope: Scope) => void;
   function: (declaration: FunctionDecl, symbol: FunctionSymbol, scope: Scope) => void;
-  property: (
-    declaration: PropertyDecl,
-    symbol: PropertySymbol,
-    scope: Scope,
-    expectedType?: KType,
-    primaryParameter?: ClassParameterDecl
-  ) => void;
+  property: (declaration: PropertyDecl, symbol: PropertySymbol, scope: Scope) => void;
   constructor: (
     declaration: { params: ParameterDecl[]; modifiers: Modifiers },
     symbol: FunctionSymbol,
@@ -50,7 +43,6 @@ interface ContractResolver {
   isActual: (declaration: ActualDeclaration) => boolean;
   commonClassType: (type: ClassType, classifier: ClassSymbol | TypeAliasSymbol) => ClassType;
   resolveType: (scope: Scope, type: TypeRef) => KType;
-  varargType: (element: KType) => KType;
   expandAlias: (alias: TypeAliasSymbol, row: number) => KType;
   unit: KType;
   defaultBound: KType;
@@ -224,42 +216,11 @@ function matchClassContract(
   }
   if (declaration.primaryConstructor) {
     if (type.cls.isAnnotation || type.cls.isValue) {
-      for (const parameter of declaration.primaryConstructor.params) {
+      const parameter = declaration.primaryConstructor.params[0];
+      if (parameter) {
         if (parameter.binding !== 'val')
           throw compileError(parameter.row, 'アノテーションクラスの引数には val を書いてください。');
-        const properties = (type.cls.members.get(parameter.name) ?? []).filter(
-          (member): member is PropertySymbol => member.kind === 'property'
-        );
-        matchProperty(
-          {
-            kind: 'property',
-            name: parameter.name,
-            row: parameter.row,
-            modifiers: {
-              ...parameter.modifiers,
-              keywords: new Set([...parameter.modifiers.keywords].filter((keyword) => keyword !== 'vararg')),
-            },
-            isVar: false,
-            type: parameter.type,
-            receiver: undefined,
-            typeParameters: [],
-            initializer: undefined,
-            delegate: undefined,
-            getter: undefined,
-            setter: undefined,
-          },
-          properties,
-          scope,
-          substitution,
-          matched,
-          resolver,
-          markerRequired,
-          [],
-          parameter.type && parameter.modifiers.keywords.has('vararg')
-            ? resolver.varargType(resolver.resolveType(scope, parameter.type))
-            : undefined,
-          parameter
-        );
+        throw compileError(parameter.row, unavailableMessage('expect の主コンストラクタのプロパティ宣言'));
       }
     } else if (declaration.primaryConstructor.params.some((parameter) => parameter.binding))
       throw compileError(declaration.primaryConstructor.row, 'expect の主コンストラクタには val・var を書けません。');
@@ -385,9 +346,7 @@ function matchProperty(
   matched: Set<ActualDeclaration>,
   resolver: ContractResolver,
   markerRequired = true,
-  inherited: MemberRef<PropertySymbol>[] = [],
-  expectedType?: KType,
-  primaryParameter?: ClassParameterDecl
+  inherited: MemberRef<PropertySymbol>[] = []
 ): void {
   if (
     !declaration.type ||
@@ -418,12 +377,10 @@ function matchProperty(
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
       ((!symbol.type && resolver.beforeLinking) ||
-        (expectedType && symbol.type
-          ? samePhysicalType(expectedType, substitute(symbol.type, substitution))
-          : matchesType(declaration.type, symbol.type, scope, substitution, resolver)))
+        matchesType(declaration.type, symbol.type, scope, substitution, resolver))
     ) {
       if (markerRequired && !candidate.inherited) markMatched(declaration, symbol, matched);
-      resolver.bind?.property(declaration, symbol, scope, expectedType, primaryParameter);
+      resolver.bind?.property(declaration, symbol, scope);
       return;
     }
   }

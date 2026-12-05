@@ -388,8 +388,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): void {
     if (this.actualDeclarations.size === 0 && files.every(({ expected }) => expected.length === 0)) return;
     const matched = new Set<ActualDeclaration>();
-    const primaryOverrideChecks: (() => void)[] = [];
-    const bind = beforeLinking ? this.commonDeclarationBindings(primaryOverrideChecks) : undefined;
+    const bind = beforeLinking ? this.commonDeclarationBindings() : undefined;
     for (const { context, expected } of files) {
       if (expected.length === 0) continue;
       this.file = context;
@@ -397,7 +396,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         isActual: (declaration) => this.actualDeclarations.has(declaration),
         commonClassType: (type, classifier) => this.withCommonContract(type, classifier),
         resolveType: (scope, type) => this.resolveType(scope, type),
-        varargType: (element) => this.varargType(element),
         expandAlias: (alias, row) => this.typeAliasExpansion(alias, row),
         unit: this.core.unit.type,
         defaultBound: { ...this.core.any.type, nullable: true },
@@ -406,7 +404,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         bind,
       });
     }
-    for (const check of primaryOverrideChecks) check();
     for (const actual of this.actualDeclarations) {
       if (!matched.has(actual)) this.error(actual.row, `actual ${actual.name} に対応する expect 宣言がありません。`);
     }
@@ -415,7 +412,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   // code-gauge-allow functionCognitiveComplexity -- Expected signature binding shares the scope and alias substitution across all declarations.
   // code-gauge-allow functionNcss -- Expected signature binding shares the scope and alias substitution across all declarations.
-  private commonDeclarationBindings(primaryOverrideChecks: (() => void)[]): ExpectedDeclarationBindings {
+  private commonDeclarationBindings(): ExpectedDeclarationBindings {
     const scopes = new WeakMap<Scope, { contract: CommonClassContract; aliasParameters: Substitution }>();
     const enclosing = (scope: Scope): CommonClassContract | undefined =>
       scope.parent && scopes.get(scope.parent)?.contract;
@@ -435,8 +432,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const declaration = declared[index];
         const type = receiverType(scope, declaration.type) ?? param.type;
         const expected = { ...param, type, hasDefault: false, ...inlineParameterFlags(declaration, type, isInline) };
-        if (!('binding' in declaration && declaration.binding))
-          this.checkFunctionParameterModifiers(declaration, expected, isInline, symbol.isSuspend);
+        this.checkFunctionParameterModifiers(declaration, expected, isInline, symbol.isSuspend);
         return expected;
       });
     return {
@@ -492,39 +488,19 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           contract
         );
       },
-      property: (declaration, symbol, scope, expectedType, primaryParameter) => {
+      property: (declaration, symbol, scope) => {
         const { keywords } = declaration.modifiers;
-        if (primaryParameter && keywords.has('override')) {
-          const file = this.file;
-          primaryOverrideChecks.push(() => {
-            const saved = this.file;
-            this.file = file;
-            try {
-              if (
-                !enclosing(scope)?.supertypes?.some((parent) =>
-                  this.membersOf<PropertySymbol>(parent, symbol.name, 'property').some(
-                    ({ symbol: base }) => base.isOpen
-                  )
-                )
-              )
-                this.error(declaration.row, `${symbol.name} は上書きするプロパティがありません。`);
-            } finally {
-              this.file = saved;
-            }
-          });
-        }
         const visibility = visibilityOfKeywords(keywords);
         const annotationKeys = new Set<string>();
-        if (!primaryParameter)
-          this.validateAnnotations(
-            scope,
-            declaration.modifiers,
-            {
-              ...annotationSite(['PROPERTY'], ['property', 'get', ...(declaration.isVar ? ['set', 'setparam'] : [])]),
-              synchronizedRestriction: synchronizedRestriction(declaration.modifiers, symbol.owner?.isInterface),
-            },
-            annotationKeys
-          );
+        this.validateAnnotations(
+          scope,
+          declaration.modifiers,
+          {
+            ...annotationSite(['PROPERTY'], ['property', 'get', ...(declaration.isVar ? ['set', 'setparam'] : [])]),
+            synchronizedRestriction: synchronizedRestriction(declaration.modifiers, symbol.owner?.isInterface),
+          },
+          annotationKeys
+        );
         this.validateAccessorAnnotations(scope, declaration, annotationKeys, symbol.owner?.isInterface);
         this.validateExpectedTypeParameters(scope, declaration.typeParameters);
         this.bindCommonMember(
@@ -532,7 +508,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           {
             ...this.expectedMemberAnnotationEffects(scope, propertyModifiers(declaration.modifiers)),
             setterOptInMarkers: this.setterOptInMarkers(scope, declaration),
-            type: expectedType ? scopeType(scope, expectedType) : receiverType(scope, declaration.type),
+            type: receiverType(scope, declaration.type),
             extensionReceiver: receiverType(scope, declaration.receiver),
             visibility,
             setterVisibility:
