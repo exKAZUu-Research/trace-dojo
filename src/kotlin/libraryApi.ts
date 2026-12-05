@@ -68,7 +68,7 @@ function hasLibraryMember(
   visited.add(cls);
   return (
     knownLibraryMember(cls, name) ||
-    (getterName !== undefined && cls.kotlinName === 'java.io.File' && knownLibraryMember(cls, getterName)) ||
+    (getterName !== undefined && knownLibraryMember(cls, getterName)) ||
     cls.supertypes.some((parent) => hasLibraryMember(parent, name, getterName, visited))
   );
 }
