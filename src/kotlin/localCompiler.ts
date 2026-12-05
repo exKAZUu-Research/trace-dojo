@@ -1188,7 +1188,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         return this.error(row, `${receiver.kind === 'type' ? '型引数' : '関数の型'} には ::class を使えません。`);
       this.checkWrittenClassLiteralType(receiver, type, row);
       const value = classReference(arrayComponentOf(this.core, type));
-      return { type: typed(type, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
+      const staticType =
+        qualifier?.kind === 'class' && qualifier.alias ? this.projectAliasClassLiteralType(type) : type;
+      return { type: typed(staticType, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
     }
     const compiled = this.compileExpression(scope, context, receiver.expression);
     if (isNullable(resolved(compiled.type))) this.error(row, 'null かもしれない値には ::class を使えません。');
@@ -1198,6 +1200,19 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       type: typed(compiled.type, 'out'),
       repr: 'ref',
       eval: (frame) => this.classReferenceOfValue(value(frame), boxed),
+    };
+  }
+
+  private projectAliasClassLiteralType(type: ClassType): ClassType {
+    return {
+      ...type,
+      outer: type.outer && this.projectAliasClassLiteralType(type.outer),
+      args: type.args.map((argument) => {
+        if (argument.variance === 'star') return argument;
+        const actual = resolved(argument.type);
+        if (actual.kind === 'param') return { variance: 'star' };
+        return actual.kind === 'class' ? { ...argument, type: this.projectAliasClassLiteralType(actual) } : argument;
+      }),
     };
   }
 
