@@ -136,9 +136,16 @@ function extensionMemberErrors(root: Node): SourceDiagnostic[] {
   return root
     .descendantsOfType('extension_body')
     .flatMap((body) => body?.namedChildren ?? [])
-    .flatMap((member) =>
-      member ? extensionMemberMessages(member).map((message) => ({ row: member.startPosition.row, message })) : []
-    );
+    .flatMap((member) => {
+      if (!member) return [];
+      const own = extensionMemberMessages(member).map((message) => ({ row: member.startPosition.row, message }));
+      // A member the grammar cannot read before another one becomes an ERROR inside the next member's declaration.
+      const absorbed = member.type === 'ERROR' ? [] : member.namedChildren.filter((child) => child?.type === 'ERROR');
+      return [
+        ...absorbed.map((error) => ({ row: (error as Node).startPosition.row, message: NOT_IN_EXTENSION })),
+        ...own,
+      ];
+    });
 }
 
 function extensionMemberMessages(member: Node): string[] {
