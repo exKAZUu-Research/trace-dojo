@@ -202,7 +202,14 @@ export abstract class StatementBinder extends PatternBinder {
       return true;
     }
     if (!local.isReadonly) return false;
-    this.error(position, 'CS1654', `'${local.name}' のメンバーは '${local.readonlyReason}' であるため変更できません`);
+    if (use === 'ref' || use === 'out')
+      this.error(
+        position,
+        'CS1655',
+        `'${local.name}' は '${local.readonlyReason}' であるため、そのフィールドを ref 値または out 値として使用することはできません`
+      );
+    else
+      this.error(position, 'CS1654', `'${local.name}' のメンバーは '${local.readonlyReason}' であるため変更できません`);
     return true;
   }
 
