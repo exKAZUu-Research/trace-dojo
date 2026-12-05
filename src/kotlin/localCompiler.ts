@@ -348,7 +348,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private extensionReceiverAccepts(symbol: FunctionSymbol | PropertySymbol, declared: KType, source: KType): boolean {
     if (symbol.typeParameters.length === 0) return isSubtype(source, declared);
     const opened = openCallArgument(source);
-    const substitution = matchExtensionReceiver(symbol.typeParameters, declared, opened, this.boundsInSource);
+    const substitution = matchExtensionReceiver(symbol.typeParameters, declared, opened, this.boundsInSource, {
+      compareDeclarations: true,
+    });
     return substitution !== undefined && isSubtype(opened, substitute(declared, substitution));
   }
 
