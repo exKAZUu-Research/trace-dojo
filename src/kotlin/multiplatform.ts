@@ -1,3 +1,4 @@
+import { annotationModifierIssue } from './annotationSites';
 import type {
   ClassDecl,
   ClassParameterDecl,
@@ -109,6 +110,10 @@ function validateExpectedModifiers(declaration: Declaration | MemberDecl, owner?
     for (const modifier of ['lateinit', 'const'])
       if (keywords.has(modifier))
         throw compileError(declaration.row, `expect プロパティには ${modifier} を付けられません。`);
+  }
+  if (declaration.kind === 'class' && keywords.has('annotation')) {
+    const issue = annotationModifierIssue(declaration);
+    if (issue) throw compileError(issue.row, issue.message);
   }
   if (declaration.kind === 'class' && keywords.has('expect') && keywords.has('data'))
     throw compileError(declaration.row, 'expect と data は一緒に使えません。');

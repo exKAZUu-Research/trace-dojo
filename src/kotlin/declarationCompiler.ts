@@ -2,6 +2,7 @@
 import { misplacedAtomicMessage } from '../interpreter/traceAnnotations';
 import {
   accessorAnnotationSite,
+  annotationModifierIssue,
   type AnnotationSite,
   annotationSite,
   functionAnnotationSite,
@@ -1205,10 +1206,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private declareAnnotationSupertype(entry: ClassEntry): void {
     const { symbol, decl } = entry;
     if (decl.classKind !== 'class') this.error(decl.row, 'annotation 修飾子は、クラスにだけ付けられます。');
-    const modifier = ['abstract', 'open', 'final', 'sealed', 'data', 'inner', 'value'].find((keyword) =>
-      decl.modifiers.keywords.has(keyword)
-    );
-    if (modifier) this.error(decl.row, `アノテーションクラスには ${modifier} 修飾子を付けられません。`);
+    const issue = annotationModifierIssue(decl);
+    if (issue) this.error(issue.row, issue.message);
     if (decl.supers.length > 0) this.error(decl.supers[0].row, 'アノテーションクラスは、ほかの型を継承できません。');
     if (decl.typeParameters.length > 0 && !entry.file.isLibrary)
       this.unavailable(decl.row, '型引数を持つアノテーションクラス');
@@ -1218,8 +1217,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     for (const param of decl.primaryConstructor?.params ?? []) {
       if (param.binding !== 'val') this.error(param.row, 'アノテーションクラスの引数には val を付けてください。');
-      if (visibilityOf(param.modifiers) !== 'public')
-        this.error(param.row, 'アノテーションの引数には public を付けてください。');
     }
     const annotation = this.annotationSupertype();
     if (annotation) symbol.interfaces.push(annotation);
@@ -1388,8 +1385,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   private constructorVisibility(cls: ClassSymbol, modifiers: Modifiers | undefined, row: number): Visibility {
     const written = modifiers && writtenVisibility(modifiers.keywords);
-    if (cls.isAnnotation && written && written !== 'public')
-      this.error(row, 'アノテーションクラスのコンストラクタは public にしてください。');
     if (cls.kind === 'enum') {
       if (written && written !== 'private') this.error(row, 'enum のコンストラクタは private にしてください。');
       return 'private';

@@ -1,4 +1,5 @@
-import type { ClassParameterDecl, FunctionDecl, Modifiers, ParameterDecl, PropertyDecl } from './ast';
+import { visibilityOfKeywords } from './ast';
+import type { ClassDecl, ClassParameterDecl, FunctionDecl, Modifiers, ParameterDecl, PropertyDecl } from './ast';
 
 /** Where an annotation is written, as the targets of `@Target` and the use-site targets such as `@get:` name it. */
 export interface AnnotationSite {
@@ -64,4 +65,17 @@ export function annotationSite(
   defaultUseSite?: string
 ): AnnotationSite {
   return { targets, useSites: new Set(useSites), defaultUseSite };
+}
+
+export function annotationModifierIssue(decl: ClassDecl): { row: number; message: string } | undefined {
+  const modifier = ['abstract', 'open', 'final', 'sealed', 'data', 'inner', 'value'].find((keyword) =>
+    decl.modifiers.keywords.has(keyword)
+  );
+  if (modifier) return { row: decl.row, message: `アノテーションクラスには ${modifier} 修飾子を付けられません。` };
+  const ctor = decl.primaryConstructor;
+  if (ctor && visibilityOfKeywords(ctor.modifiers.keywords) !== 'public')
+    return { row: ctor.row, message: 'アノテーションクラスのコンストラクタは public にしてください。' };
+  const param = ctor?.params.find((param) => visibilityOfKeywords(param.modifiers.keywords) !== 'public');
+  if (param) return { row: param.row, message: 'アノテーションの引数には public を付けてください。' };
+  return undefined;
 }
