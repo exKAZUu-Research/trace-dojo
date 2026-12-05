@@ -217,6 +217,19 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (!property || !this.isVisible(scope, property.symbol, receiverType)) return false;
     const visibleFunctions = options.functions.filter(({ symbol }) => this.isVisible(scope, symbol, receiverType));
     if (visibleFunctions.length === 0) return true;
+    const expected = options.expected && resolved(options.expected);
+    const propertyClass = this.findQualifiedClass(['kotlin', 'reflect', 'KProperty']);
+    if (expected?.kind === 'class' && propertyClass && expected.cls.isSubclassOf(propertyClass)) return true;
+    const signature: FunctionType = {
+      kind: 'function',
+      receiver: undefined,
+      params: target.kind === 'unbound' ? [target.type] : [],
+      returnType: substitute(this.ensurePropertyType(property.symbol, row), property.substitution),
+      nullable: false,
+    };
+    const { expectedFunction, reflective } = options;
+    const propertyFits = !expectedFunction || this.referenceSignatureFits(expression, signature, expectedFunction);
+    if ('higherPriority' in property && property.higherPriority) return propertyFits;
     if (
       !visibleFunctions.some(({ symbol }) => {
         const functionOwner = symbol.owner;
@@ -233,18 +246,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       })
     )
       return false;
-    const expected = options.expected && resolved(options.expected);
-    const propertyClass = this.findQualifiedClass(['kotlin', 'reflect', 'KProperty']);
-    if (expected?.kind === 'class' && propertyClass && expected.cls.isSubclassOf(propertyClass)) return true;
-    const signature: FunctionType = {
-      kind: 'function',
-      receiver: undefined,
-      params: target.kind === 'unbound' ? [target.type] : [],
-      returnType: substitute(this.ensurePropertyType(property.symbol, row), property.substitution),
-      nullable: false,
-    };
-    const { expectedFunction, reflective } = options;
-    const propertyFits = !expectedFunction || this.referenceSignatureFits(expression, signature, expectedFunction);
     if (expectedFunction && propertyFits && visibleFunctions.every(({ symbol }) => symbol.params.length > 0))
       return true;
     let usesValueArguments = false;
@@ -270,15 +271,21 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       expectedFunction,
       reflective,
     }: { functions: Candidate[]; expectedFunction?: FunctionType; reflective?: ClassType }
-  ): MemberRef<PropertySymbol> | undefined {
+  ): (MemberRef<PropertySymbol> & { higherPriority?: boolean }) | undefined {
     if (expectedFunction && (expectedFunction.params.length > 0 || expectedFunction.receiver)) return undefined;
     const { name, row } = expression;
     const propertyLevels = this.topLevelProperties(name, true);
     const propertyLevel = propertyLevels.findIndex((level) => level.some((symbol) => !symbol.extensionReceiver));
     if (propertyLevel === -1) return this.freeProperty(scope, name, row);
     const functionLevels = this.topLevelFunctions(name, true);
+    const property = this.freeProperty(scope, name, row);
+    if (
+      property &&
+      functions.every(({ symbol }) => functionLevels.slice(propertyLevel + 1).some((level) => level.includes(symbol)))
+    )
+      return { ...property, higherPriority: true };
     if (!functionLevels.slice(0, propertyLevel).some((level) => functions.some(({ symbol }) => level.includes(symbol))))
-      return this.freeProperty(scope, name, row);
+      return property;
     let selected: FunctionSymbol | undefined = functions[0]?.symbol;
     if (expectedFunction) {
       selected = undefined;
@@ -298,7 +305,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     }
     const functionLevel = selected && functionLevels.findIndex((level) => level.includes(selected!));
     if (functionLevel !== undefined && functionLevel >= 0 && functionLevel < propertyLevel) return undefined;
-    return this.freeProperty(scope, name, row);
+    return property;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- The intrinsic signature and its adaptations determine both applicability and the reference object.
