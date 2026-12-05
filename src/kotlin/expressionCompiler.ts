@@ -25,6 +25,7 @@ import {
   type InlineParameterUse,
   nonNullFacts,
   nullableReceiverMessage,
+  OverloadAmbiguity,
   type PackageScope,
   ReceiverSymbol,
   type Repr,
@@ -136,6 +137,16 @@ export interface InitializerReads {
 export interface FreeProperty extends MemberRef<PropertySymbol> {
   receiver?: ReceiverSymbol;
   singleton?: ClassSymbol;
+}
+
+export class ExtensionPropertyAmbiguity extends OverloadAmbiguity {
+  constructor(
+    row: number,
+    name: string,
+    readonly candidates: MemberRef<PropertySymbol>[]
+  ) {
+    super(row, `${name} が、どの拡張プロパティか決められません。`);
+  }
 }
 
 export abstract class ExpressionCompiler extends CallCompiler {
@@ -859,7 +870,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const matches = this.extensionPropertyCandidates(level.filter(visible), receiverType);
       if (matches.length === 0) continue;
       const best = mostSpecificReceivers(matches, extensionPropertySpecificity);
-      if (best.length > 1) this.error(row, `${name} が、どの拡張プロパティか決められません。`);
+      if (best.length > 1) throw new ExtensionPropertyAmbiguity(row, name, best);
       return best[0];
     }
     return member;

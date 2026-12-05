@@ -20,7 +20,7 @@ import {
 import type { ClassBinding, MemberRef } from './compilerCore';
 import type { ClassEntry } from './declarationCompiler';
 import { returnRepr, runtimeClassOf } from './dispatch';
-import type { FreeProperty } from './expressionCompiler';
+import { ExtensionPropertyAmbiguity, type FreeProperty } from './expressionCompiler';
 import { lambdaValue } from './lambdaValue';
 import { classReference } from './natives/reflection';
 import { mentionsReified, runtimeType } from './reified';
@@ -574,14 +574,38 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const { name, row } = expression;
     const unbound: ReferenceTarget = { kind: 'unbound', type, inferReceiverArguments };
     if (type.kind !== 'class') return unbound;
-    const fits = (candidate: ReferenceTarget, required: KType): boolean =>
-      this.referenceIsApplicable(context, (probe) => {
-        this.expectType(
-          this.compileReferenceTarget(new Scope(scope, probe), probe, candidate, expression, required),
-          required,
-          row
-        );
-      });
+    const fits = (candidate: ReferenceTarget, required: KType): boolean => {
+      try {
+        return this.referenceIsApplicable(context, (probe) => {
+          this.expectType(
+            this.compileReferenceTarget(new Scope(scope, probe), probe, candidate, expression, required),
+            required,
+            row
+          );
+        });
+      } catch (error) {
+        if (!(error instanceof ExtensionPropertyAmbiguity)) throw error;
+        const signature = this.expectedFunctionType(required, !!this.reflectiveFunctionSignature(required));
+        if (
+          signature &&
+          !error.candidates.some(({ symbol, substitution }) =>
+            this.referenceSignatureFits(
+              expression,
+              {
+                kind: 'function',
+                receiver: undefined,
+                nullable: false,
+                params: candidate.kind === 'unbound' ? [candidate.type] : [],
+                returnType: substitute(this.ensurePropertyType(symbol, row), substitution),
+              },
+              signature
+            )
+          )
+        )
+          return false;
+        throw error;
+      }
+    };
     if (type.cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
       const staticName = `${type.cls.kotlinName}.${name}`;
       scope.functions.set(staticName, [this.enumFunction(type.cls, name)]);
