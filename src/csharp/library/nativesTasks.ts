@@ -623,10 +623,12 @@ const createTask: NativeMethod = (call, receiver, args) => {
   state.token = source;
   const evaluator = evaluatorOf(call);
   const frame = call.frame;
-  unstartedWork.set(state, () =>
-    evaluator.invokeDelegate(frame, work, takesState ? [state.asyncState] : [], undefined)
-  );
-  whenCanceled(source, () => state.cancel(source));
+  const id = whenCanceled(source, () => state.cancel(source));
+  // Once the work runs, cancellation is cooperative: canceling the token no longer cancels the task.
+  unstartedWork.set(state, () => {
+    unregister(source, id);
+    return evaluator.invokeDelegate(frame, work, takesState ? [state.asyncState] : [], undefined);
+  });
 };
 
 function takeUnstartedWork(state: TaskState): () => Value {

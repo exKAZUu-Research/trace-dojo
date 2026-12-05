@@ -539,6 +539,8 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
   const kind = files.kindOf(source);
   if (kind === 'directory') unsupportedCall(call, 'ディレクトリの File.Move');
   if (kind !== 'file') failFileSystem(call, new FileSystemError('ENOENT', source));
+  // A move onto the file's own path leaves the file as it is, as .NET's rename does.
+  if (resolvePath(source) === resolvePath(target)) return;
   const existing = files.kindOf(target);
   if (existing === 'directory' || (existing === 'file' && !overwrite))
     failFileSystem(call, new FileSystemError('EEXIST', target));
