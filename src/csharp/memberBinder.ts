@@ -1111,10 +1111,10 @@ export abstract class MemberBinder extends CallBinder {
     return this.memberAccessOn(receiver, found, position, context);
   }
 
-  /** Binds the arguments of a call to their natural types, leaving lambdas and `out var` for overload resolution. */
   /** Whether the fixed-size buffer being bound may be movable: one indexed, or one a `fixed` statement fixes. */
   protected allowsMovableFixedBuffer = false;
 
+  /** Binds the arguments of a call to their natural types, leaving lambdas and `out var` for overload resolution. */
   bindArguments(args: Argument[], context: BindContext): ArgumentInfo[] {
     return args.map((arg) => {
       if (arg.modifier === 'out' && arg.value.kind === 'declaration') return this.outDeclaration(arg, context);
