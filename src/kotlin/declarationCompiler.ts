@@ -1382,6 +1382,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   private constructorVisibility(cls: ClassSymbol, modifiers: Modifiers | undefined, row: number): Visibility {
     const written = modifiers && writtenVisibility(modifiers.keywords);
+    if (cls.isAnnotation && written && written !== 'public')
+      this.error(row, 'アノテーションクラスのコンストラクタは public にしてください。');
     if (cls.kind === 'enum') {
       if (written && written !== 'private') this.error(row, 'enum のコンストラクタは private にしてください。');
       return 'private';
