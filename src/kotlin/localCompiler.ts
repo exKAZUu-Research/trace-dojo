@@ -1186,7 +1186,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         ? { kind: 'param', param: typeParameter, nullable: false }
         : receiver.kind === 'type'
           ? resolved(this.resolveType(scope, receiver.type, true))
-          : this.starredClassType((qualifier as { cls: ClassSymbol }).cls);
+          : qualifier?.kind === 'class' && qualifier.alias && qualifier.alias.typeParameters.length === 0
+            ? resolved(this.checkTypeAliasUse(qualifier.alias, row))
+            : this.starredClassType((qualifier as { cls: ClassSymbol }).cls);
       if (type.kind === 'param' && !type.param.isReified)
         this.error(row, `型引数 ${type.param.name} は reified ではないので、::class を使えません。`);
       if (type.nullable) this.error(row, '::class の前には、null かもしれない型を書けません。');
