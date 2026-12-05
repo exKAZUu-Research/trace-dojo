@@ -607,7 +607,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     );
   }
 
-  protected referenceClassType({ cls, contract, alias }: ClassBinding, row: number): ClassType {
+  private referenceClassType({ cls, contract, alias }: ClassBinding, row: number): ClassType {
     if (alias) {
       const type = resolved(this.checkTypeAliasUse(alias, row));
       if (alias.typeParameters.length > 0) this.error(row, `型の別名 ${alias.name} の型引数の数が違います。`);
@@ -618,15 +618,17 @@ export abstract class LocalCompiler extends AnnotationCompiler {
 
   protected bindsClassReference(
     scope: Scope,
-    type: ClassType,
+    qualifier: ClassBinding,
     reference: Extract<Expression, { kind: 'reference' }>,
     expected?: KType
   ): boolean {
     if (!scope.context) return false;
     let bound = false;
     this.probeApplicability(scope.context, (probe) => {
+      const type = this.referenceClassType(qualifier, reference.row);
       bound =
-        this.typeReferenceTarget(new Scope(scope, probe), probe, type, reference, expected, true).kind === 'bound';
+        this.typeReferenceTarget(new Scope(scope, probe), probe, type, reference, expected, !qualifier.alias).kind ===
+        'bound';
     });
     return bound;
   }
