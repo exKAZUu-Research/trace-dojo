@@ -1167,7 +1167,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         ? { kind: 'param', param: typeParameter, nullable: false }
         : receiver.kind === 'type'
           ? resolved(this.resolveType(scope, receiver.type, true))
-          : qualifier?.kind === 'class' && qualifier.alias && qualifier.alias.typeParameters.length === 0
+          : qualifier?.kind === 'class' && qualifier.alias
             ? resolved(this.checkTypeAliasUse(qualifier.alias, row))
             : this.starredClassType((qualifier as { cls: ClassSymbol }).cls);
       if (type.kind === 'param' && !type.param.isReified)
