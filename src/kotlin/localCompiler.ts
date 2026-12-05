@@ -233,9 +233,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     } catch (error) {
       if (!(error instanceof ExtensionPropertyAmbiguity)) throw error;
       const outranksGetters = (symbol: FunctionSymbol): boolean =>
-        error.candidates.every(
-          (getter) => this.extensionReferencePriority(name, symbol, getter, receiverType) === 'function'
-        );
+        error.candidates.every((getter) => this.extensionReferencePriority(name, symbol, getter) === 'function');
       const { expectedFunction, reflective } = options;
       if (!expectedFunction) {
         if (options.functions.some(({ symbol }) => outranksGetters(symbol))) return false;
@@ -270,7 +268,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (!propertyFits) return false;
       const getter = property;
       const competesWithGetter = (symbol: FunctionSymbol): boolean => {
-        const priority = this.extensionReferencePriority(name, symbol, getter, receiverType);
+        const priority = this.extensionReferencePriority(name, symbol, getter);
         return priority !== 'property' && (priority !== 'equal' || symbol.params.length === 0);
       };
       if (expectedFunction) {
@@ -283,7 +281,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
             expectedFunction,
             reflective,
             (symbol) => {
-              if (this.extensionReferencePriority(name, symbol, getter, receiverType) !== 'function')
+              if (this.extensionReferencePriority(name, symbol, getter) !== 'function')
                 throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
             },
             competesWithGetter
@@ -293,7 +291,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         options.functionFilter = competesWithGetter;
         return false;
       }
-      const priority = this.extensionReferencePriority(name, visibleFunctions[0].symbol, property, receiverType);
+      const priority = this.extensionReferencePriority(name, visibleFunctions[0].symbol, property);
       if (priority === 'function') return false;
       if (priority === 'property') return property;
       throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
@@ -333,24 +331,25 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private extensionReferencePriority(
     name: string,
     symbol: FunctionSymbol,
-    getter: MemberRef<PropertySymbol>,
-    receiverType: KType | undefined
+    getter: MemberRef<PropertySymbol>
   ): 'function' | 'property' | 'equal' | 'incomparable' {
     const receiver = symbol.extensionReceiver;
     if (!receiver) return 'function';
     const functionLevel = this.topLevelFunctions(name, true).findIndex((level) => level.includes(symbol));
     const propertyLevel = this.topLevelProperties(name, true).findIndex((level) => level.includes(getter.symbol));
     if (functionLevel !== propertyLevel) return functionLevel < propertyLevel ? 'function' : 'property';
-    const other = substitute(getter.symbol.extensionReceiver!, getter.substitution);
-    const substitution =
-      receiverType && symbol.typeParameters.length > 0
-        ? matchExtensionReceiver(symbol.typeParameters, receiver, openCallArgument(receiverType), this.boundsInSource)
-        : undefined;
-    const functionReceiver = substitution ? substitute(receiver, substitution) : receiver;
-    const functionIsNarrower = isSubtype(functionReceiver, other);
-    const getterIsNarrower = isSubtype(other, functionReceiver);
+    const other = getter.symbol.extensionReceiver!;
+    const functionIsNarrower = this.extensionReceiverAccepts(getter.symbol, other, receiver);
+    const getterIsNarrower = this.extensionReceiverAccepts(symbol, receiver, other);
     if (functionIsNarrower) return getterIsNarrower ? 'equal' : 'function';
     return getterIsNarrower ? 'property' : 'incomparable';
+  }
+
+  private extensionReceiverAccepts(symbol: FunctionSymbol | PropertySymbol, declared: KType, source: KType): boolean {
+    if (symbol.typeParameters.length === 0) return isSubtype(source, declared);
+    const opened = openCallArgument(source);
+    const substitution = matchExtensionReceiver(symbol.typeParameters, declared, opened, this.boundsInSource);
+    return substitution !== undefined && isSubtype(opened, substitute(declared, substitution));
   }
 
   private competingFreeProperty(
