@@ -300,11 +300,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   protected validateLocalProperty(scope: Scope, statement: PropertyDecl): KType | undefined {
-    this.validateAnnotations(
-      scope,
-      statement.modifiers,
-      annotationSite(['LOCAL_VARIABLE'], statement.delegate ? ['delegate'] : [])
-    );
+    this.validateAnnotations(scope, statement.modifiers, annotationSite(['LOCAL_VARIABLE']));
     const { row } = statement;
     if (statement.getter || statement.setter) this.error(row, 'ローカル変数には get・set を書けません。');
     const misplaced = [...statement.modifiers.keywords].find((keyword) => keyword !== 'lateinit');
