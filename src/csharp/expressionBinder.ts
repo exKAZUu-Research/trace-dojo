@@ -791,9 +791,13 @@ export abstract class ExpressionBinder extends LambdaBinder {
       operand.kind === 'unbound' ||
       operand.type.kind === 'error' ||
       this.implicitConversionOf(operand, this.boolType) !== undefined;
-    if (!isBool(leftValue) || !isBool(rightValue)) {
+    // A user-defined `&` or `|` of an operand's type comes before the predefined operator that a conversion to bool
+    // would reach, as overload resolution takes user-defined candidates first.
+    if (isUserTyped(leftValue) || isUserTyped(rightValue) || !isBool(leftValue) || !isBool(rightValue)) {
       const userDefined = this.bindUserLogical(operator, leftValue, rightValue, node.row);
       if (userDefined) return userDefined;
+    }
+    if (!isBool(leftValue) || !isBool(rightValue)) {
       this.reportBinary(operator, leftValue, rightValue, row);
       return { kind: 'default', type: this.boolType, row: node.row };
     }
@@ -845,7 +849,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       this.error(
         row,
         'CS0218',
-        `型 ('${displayType(type)}') には、演算子 true および演算子 false の宣言が含まれていなければなりません`
+        `'${displayMethod(method)}' が short circuit 演算子として適用されるためには、宣言する型 '${displayType(method.owner.declaredType)}' で true 演算子と false 演算子を定義する必要があります`
       );
       return { kind: 'default', type: ERROR_TYPE, row };
     }
@@ -2684,7 +2688,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     target: BoundExpression,
     node: Extract<Expression, { kind: 'elementAccess' }>,
     context: BindContext
-  ): { value: BoundExpression; isRange: boolean } | undefined {
+  ): { value: BoundExpression; isRange: boolean; isFaulty: boolean } | undefined {
     const [arg] = node.args;
     if (node.args.length !== 1 || arg.name || arg.modifier || target.type.kind === 'error') return undefined;
     const syntax = arg.value;
@@ -2698,7 +2702,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
       if (!peeked || !isIndexOrRange(peeked.type)) return undefined;
       isRangeSyntax = sameType(peeked.type, rangeType);
     }
-    // Without a slice method, or an int indexer, the access binds as written, which reports the argument's type.
+    // Without a slice method, or a length and an int indexer, the access binds as written, which reports the argument's
+    // type.
     const isSliceable =
       target.type.kind === 'array' ||
       specialOf(target.type) === 'string' ||
@@ -2707,6 +2712,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
         : this.lookupIndexers(target.type, context.fn.typeContext).some(
             (indexer) =>
               indexer.property.parameters.length === 1 && specialOf(indexer.property.parameters[0].type) === 'int'
+          ) &&
+          ['Length', 'Count'].some(
+            (name) => this.lookupMember(target.type, name, context.fn.typeContext).found?.kind === 'property'
           ));
     if (!isSliceable) return undefined;
     // A type whose own indexer takes the Index or the Range uses it.
@@ -2717,9 +2725,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
       )
     )
       return undefined;
+    const reported = this.diagnostics.length;
     const value = this.bindValue(syntax, context);
     if (!isIndexOrRange(value.type)) return undefined;
-    return { value, isRange: sameType(value.type, rangeType) };
+    return { value, isRange: sameType(value.type, rangeType), isFaulty: this.diagnostics.length > reported };
   }
 
   protected override bindIndexInitializerTarget(
@@ -2756,6 +2765,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const argument = this.implicitIndexArgument(target, node, context);
     if (!argument) return undefined;
     const { value, isRange } = argument;
+    // The lowering binds a written range's ends again, which would report the argument's errors twice.
+    if (argument.isFaulty) return { kind: 'default', type: ERROR_TYPE, row: node.row };
     const scope = new LocalScope(context.scope, context.fn);
     const inner: BindContext = { scope, fn: context.fn };
     const locals: LocalSymbol[] = [];
@@ -2838,7 +2849,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
         index === undefined
           ? minus(
               member(receiver, lengthName),
-              hold('index', this.bindValue((written as { operand: Expression }).operand, inner))
+              // The operand as `^e` bound it, the first argument of its Index.
+              hold('index', (value as Extract<BoundExpression, { kind: 'new' }>).args[0] as BoundExpression)
             )
           : call(member(index, 'GetOffset'), [member(receiver, lengthName)]);
       access = this.bindValue(
@@ -3602,5 +3614,15 @@ function isConstructible(target: NamedType): boolean {
     (face) =>
       face.symbol.fullName === 'System.Collections.Generic.IEnumerable`1' ||
       face.symbol.fullName === 'System.Collections.IEnumerable'
+  );
+}
+
+/** Whether an operand has a type the program declares, whose own operators come before predefined ones. */
+function isUserTyped(operand: BoundExpression): boolean {
+  return (
+    operand.kind !== 'unbound' &&
+    operand.type.kind === 'named' &&
+    !operand.type.symbol.isLibrary &&
+    !isDynamicType(operand.type)
   );
 }

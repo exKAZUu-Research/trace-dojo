@@ -36,7 +36,7 @@ import { operandsOf } from './operands';
 import { PatternBinder } from './patternBinder';
 import type { Space } from './patternSpace';
 import { TRANSPARENT_PREFIX } from './queries';
-import { FunctionScope, LocalScope, type PendingSwitch } from './scopes';
+import { depthOf, FunctionScope, LocalScope, type PendingSwitch } from './scopes';
 // code-gauge-allow-file fileNcss -- The statementBinder module keeps one stage of the C# interpreter together.
 import { anyStatement, isStatementSyntax } from './statementSearch';
 import { markSuspends } from './suspension';
@@ -3122,6 +3122,8 @@ export abstract class StatementBinder extends PatternBinder {
     local.isParameter = true;
     local.refKind = parameter.refKind;
     local.isScoped = parameter.isScoped === true;
+    // A parameter lives as the locals of the body's block, which shares the parameters' scope.
+    local.scopeDepth = depthOf(context.scope);
     if (context.scope.isDeclaredOutside(parameter.name)) {
       this.error(
         parameter.position ?? 0,
@@ -3452,11 +3454,4 @@ function displayParameters(parameters: readonly ParameterSymbol[]): string {
   return parameters
     .map((parameter) => `${parameter.refKind ? `${refKeyword(parameter)} ` : ''}${displayType(parameter.type)}`)
     .join(', ');
-}
-
-/** How many blocks of a function enclose a scope, counting the scope itself. */
-function depthOf(scope: LocalScope): number {
-  let depth = 0;
-  for (let current: LocalScope | undefined = scope; current?.owner === scope.owner; current = current.parent) depth++;
-  return depth;
 }

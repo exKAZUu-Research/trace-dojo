@@ -371,17 +371,24 @@ export abstract class OperatorBinder extends ConversionBinder {
       return targets.length > 0 ? targets.map((target) => this.convert(operand, target, row)) : [operand];
     });
     if (options.every((choices, index) => choices[0] === operands[index])) return undefined;
-    const bound: { expression: BoundExpression; types: Type[] }[] = [];
+    const bound: { expression: BoundExpression; types: Type[]; choice: BoundExpression[] }[] = [];
     for (const choice of combinations(options)) {
       const expression = this.withoutErrors(() => bind(choice));
       if (!expression) continue;
       const types = this.parameterTypesOf(expression, choice);
-      // Two conversions reaching the same operator are one candidate, through the conversion to its parameter type
-      // itself, as the most specific user-defined conversion is (C# spec §10.5.5).
+      // Two conversions reaching the same operator are one candidate, through the most specific user-defined
+      // conversion to its parameter type (C# spec §10.5.5): the one to that type itself, or else to the most
+      // encompassing target.
       const same = bound.findIndex((other) => other.types.every((type, index) => sameType(type, types[index])));
-      if (same === -1) bound.push({ expression, types });
-      else if (choice.every((operand, index) => sameType(operand.type, types[index])))
-        bound[same] = { expression, types };
+      if (same === -1) bound.push({ expression, types, choice });
+      else if (
+        choice.every((operand, index) => sameType(operand.type, types[index])) ||
+        (!bound[same].choice.every((operand, index) => sameType(operand.type, types[index])) &&
+          choice.every(
+            (operand, index) => this.conversions.implicit(bound[same].choice[index].type, operand.type) !== undefined
+          ))
+      )
+        bound[same] = { expression, types, choice };
     }
     const originals = operands.map((operand) => operand.type);
     const best = bound.find((candidate) =>
@@ -420,7 +427,11 @@ export abstract class OperatorBinder extends ConversionBinder {
     if (sameType(from, b)) return -1;
     const aToB = this.conversions.implicit(a, b) !== undefined;
     const bToA = this.conversions.implicit(b, a) !== undefined;
-    return aToB === bToA ? 0 : aToB ? 1 : -1;
+    if (aToB !== bToA) return aToB ? 1 : -1;
+    // Of a signed and an unsigned integral type that neither converts to, the signed one is better (C# spec §12.6.4.7).
+    if (isSigned(a) && isUnsigned(b)) return 1;
+    if (isUnsigned(a) && isSigned(b)) return -1;
+    return 0;
   }
 
   /**
@@ -911,4 +922,12 @@ function ownImplicitTargets(type: NamedType): Type[] {
     .filter((method) => sameType(substitute(method.parameters[0].type, substitution), type))
     .map((method) => substitute(method.returnType, substitution))
     .filter(isLibraryType);
+}
+
+function isSigned(type: Type): boolean {
+  return ['sbyte', 'short', 'int', 'long'].includes(specialOf(type) ?? '');
+}
+
+function isUnsigned(type: Type): boolean {
+  return ['byte', 'ushort', 'uint', 'ulong'].includes(specialOf(type) ?? '');
 }

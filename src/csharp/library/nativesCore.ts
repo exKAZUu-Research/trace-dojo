@@ -523,13 +523,6 @@ for (const [name, special] of INTEGRAL) {
           fail('System.OverflowException', 'Negating the minimum value of a twos complement number is invalid.');
         return fromBig(integer < 0n ? -integer : integer);
       },
-      [`${prefix}.CopySign`]: (_call: NativeCall, _receiver: Value, [value, sign]: Value[]) => {
-        const magnitude = toBig(value) < 0n ? -toBig(value) : toBig(value);
-        const result = toBig(sign) < 0n ? -magnitude : magnitude;
-        if (result > max)
-          fail('System.OverflowException', 'Negating the minimum value of a twos complement number is invalid.');
-        return fromBig(result);
-      },
       [`${prefix}.IsNegative`]: (_call: NativeCall, _receiver: Value, [value]: Value[]) => toBig(value) < 0n,
       [`${prefix}.IsPositive`]: (_call: NativeCall, _receiver: Value, [value]: Value[]) => toBig(value) >= 0n,
     });

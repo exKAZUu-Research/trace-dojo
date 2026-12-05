@@ -8,7 +8,7 @@ import { FlowAnalyzer } from './flow';
 import { MemberBinder, type NonValue } from './memberBinder';
 import { paramsCollectionOf } from './paramsCollections';
 import { TRANSPARENT_PREFIX } from './queries';
-import { FunctionScope, LocalScope, ScopeMap } from './scopes';
+import { depthOf, FunctionScope, LocalScope, ScopeMap } from './scopes';
 import { isStatementSyntax } from './statementSearch';
 import { markSuspends } from './suspension';
 import {
@@ -717,6 +717,7 @@ export abstract class LambdaBinder extends MemberBinder {
     local.isParameter = true;
     local.refKind = parameter.modifier;
     local.isScoped = parameter.isScoped === true;
+    local.scopeDepth = depthOf(context.scope);
     local.isTransparent = parameter.name.startsWith(TRANSPARENT_PREFIX);
     local.isHidden = local.isTransparent;
     context.fn.addLocal(local);

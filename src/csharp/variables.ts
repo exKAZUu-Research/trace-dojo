@@ -77,13 +77,21 @@ export function isFixedBufferAccess(expression: BindResult): boolean {
 
 /**
  * The block depth of what a reference refers to, by the shapes `refContextOf` follows: a local's own, the deeper of a
- * ref conditional's two, a value-type receiver's for its field, and 0 for a parameter, an element, or a heap field.
+ * ref conditional's two, a value-type receiver's for its field, a call's narrowest `ref` argument's, a value
+ * parameter's outermost block's, and 0 for a parameter passed by reference, an element, or a heap field.
  */
 export function referentDepth(target: BoundLValue): number {
   switch (target.kind) {
     case 'local': {
-      if (target.local.isParameter) return 0;
+      // A parameter passed by reference outlives the method's blocks; one passed by value lives as its outermost
+      // block's locals do.
+      if (target.local.isParameter) return target.local.refKind ? 0 : target.local.scopeDepth;
       return target.local.isRefLocal ? target.local.refScopeDepth : target.local.scopeDepth;
+    }
+    case 'call':
+    case 'invokeDelegate': {
+      // A reference a call returns lives as long as the narrowest variable it was passed by reference.
+      return Math.max(0, ...target.args.map((arg) => (arg.kind === 'refArgument' ? referentDepth(arg.target) : 0)));
     }
     case 'refConditional': {
       return Math.max(referentDepth(target.whenTrue), referentDepth(target.whenFalse));

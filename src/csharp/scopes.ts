@@ -226,3 +226,10 @@ export function typeParameterNamed(name: string, typeContext: TypeContext): Type
   }
   return undefined;
 }
+
+/** How many blocks of a function enclose a scope, counting the scope itself. */
+export function depthOf(scope: LocalScope): number {
+  let depth = 0;
+  for (let current: LocalScope | undefined = scope; current?.owner === scope.owner; current = current.parent) depth++;
+  return depth;
+}

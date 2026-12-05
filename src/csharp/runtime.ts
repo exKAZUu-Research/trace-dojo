@@ -706,6 +706,12 @@ function referencesOf(value: object): unknown[] {
 
 function nativeReferencesOf(value: CsObject | CsStruct): Iterable<unknown> {
   const native = value.native as NativeState | undefined;
+  // An iterator that has not started, or an enumerable that starts again, holds the arguments its frame took. One
+  // suspended at a `yield return` is never collected over, as no turtle is while a body is suspended.
+  if (native && 'frame' in native && native.frame instanceof Frame) {
+    const { status, restart } = native as { status?: string; restart?: unknown };
+    return status === 'before' || restart !== undefined ? frameValues(native.frame) : [];
+  }
   return native && typeof native.references === 'function' ? native.references() : [];
 }
 
