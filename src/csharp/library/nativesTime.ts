@@ -339,13 +339,16 @@ function customDate(parts: FormattedParts, pattern: string, culture: Culture, re
   let index = 0;
   // Where the run of equal characters at the index ends, kept while a literal consumes the run in parts.
   let runEnd = 0;
+  // A `%` makes the one character after it a specifier alone, as `%dd` is `d` and then `d`.
+  let isAlone = false;
   while (index < pattern.length) {
     const char = pattern[index];
-    if (index >= runEnd || pattern[runEnd - 1] !== char) {
+    if (isAlone || index >= runEnd || pattern[runEnd - 1] !== char) {
       runEnd = index + 1;
-      while (pattern[runEnd] === char) runEnd++;
+      if (!isAlone) while (pattern[runEnd] === char) runEnd++;
       result.read(runEnd - index);
     }
+    isAlone = char === '%';
     const count = runEnd - index;
     const field = fieldAt(parts, pattern, index, count, culture);
     if (field === undefined) {

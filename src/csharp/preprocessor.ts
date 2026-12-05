@@ -126,6 +126,23 @@ export function preprocess(source: string): PreprocessedSource {
   return new Preprocessor(source).run();
 }
 
+/** The directives C# knows, of which those that an inactive region skips still need a known name there. */
+const KNOWN_DIRECTIVES = new Set([
+  'if',
+  'elif',
+  'else',
+  'endif',
+  'define',
+  'undef',
+  'region',
+  'endregion',
+  'error',
+  'warning',
+  'line',
+  'pragma',
+  'nullable',
+]);
+
 /** The state of one run of `preprocess`: the symbols, the open `#if`s and `#region`s, and the errors so far. */
 class Preprocessor {
   private readonly lines: string[];
@@ -192,8 +209,9 @@ class Preprocessor {
       return;
     }
     // `#define` and `#undef` report their syntax errors in an inactive region too, where only their effect is skipped.
+    // An unknown name is an error in an inactive region too, as Roslyn reads the name of every directive (CS1024).
     const parsedWhenInactive = ['if', 'elif', 'else', 'endif', 'region', 'endregion', 'define', 'undef'];
-    if (!this.isActive() && !parsedWhenInactive.includes(name)) return;
+    if (!this.isActive() && !parsedWhenInactive.includes(name) && KNOWN_DIRECTIVES.has(name)) return;
     switch (name) {
       case 'define':
       case 'undef': {

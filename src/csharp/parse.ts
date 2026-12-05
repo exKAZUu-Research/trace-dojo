@@ -107,7 +107,30 @@ function syntaxErrorsOutside(
   const diagnostics = missingTokenErrors(root, outside(all));
   for (const error of outermostErrors(root))
     if (!inExtension(error.startPosition.row)) diagnostics.push(...roslynErrorsOf(root, error));
-  return diagnostics.toSorted((a, b) => a.row - b.row);
+  // A misplaced statement's error is at the statement's start, before any other on its row.
+  const statements = diagnostics.length > 0 ? misplacedTopLevelStatements(root) : [];
+  return [...statements, ...diagnostics].toSorted((a, b) => a.row - b.row);
+}
+
+/**
+ * The top-level statements after a type or namespace declaration, which Roslyn's parser reports (CS8803) beside the
+ * file's other syntax errors; the converter reports them for a file without any.
+ */
+function misplacedTopLevelStatements(root: Node): SourceDiagnostic[] {
+  const members = root.namedChildren.filter((child): child is Node => child !== null);
+  const firstDeclaration = members.findIndex(
+    (member) => member.type !== 'global_statement' && member.type !== 'using_directive' && member.type !== 'comment'
+  );
+  if (firstDeclaration === -1) return [];
+  const statement = members.slice(firstDeclaration).find((member) => member.type === 'global_statement');
+  return statement
+    ? [
+        {
+          row: statement.startPosition.row,
+          message: 'CS8803: トップレベルのステートメントは、名前空間および型の宣言の前にある必要があります。',
+        },
+      ]
+    : [];
 }
 
 /** Roslyn's errors for the tokens tree-sitter found missing, as `; が必要です`. */
@@ -140,7 +163,15 @@ function extensionMemberErrors(root: Node): SourceDiagnostic[] {
       if (!member) return [];
       const own = extensionMemberMessages(member).map((message) => ({ row: member.startPosition.row, message }));
       // A member the grammar cannot read before another one becomes an ERROR inside the next member's declaration.
-      const absorbed = member.type === 'ERROR' ? [] : member.namedChildren.filter((child) => child?.type === 'ERROR');
+      // It comes before the member's own name, where an ERROR after the name is a part of the member itself, as an
+      // indexer's parameters or a method's unclosed parameter list.
+      const name = member.childForFieldName('name');
+      const absorbed =
+        member.type === 'ERROR'
+          ? []
+          : member.namedChildren.filter(
+              (child) => child?.type === 'ERROR' && (!name || child.startIndex < name.startIndex)
+            );
       return [
         ...absorbed.map((error) => ({ row: (error as Node).startPosition.row, message: NOT_IN_EXTENSION })),
         ...own,
@@ -244,8 +275,10 @@ function namespaceModifierErrors(root: Node): SourceDiagnostic[] {
       leaves
         .slice(0, index)
         .reduce((depth, token) => depth + (token.type === '{' ? 1 : token.type === '}' ? -1 : 0), 0) > 0;
+    // Roslyn reports a nested one once, at its modifier when it has one, and a top-level one's modifiers each.
+    const reported = isNested ? [modifier ?? attribute].filter((token): token is Node => token !== undefined) : found;
     const message = isNested ? NAMESPACE_MEMBER : NAMESPACE_MODIFIERS;
-    diagnostics.push(...found.map((token) => ({ row: token.startPosition.row, message })));
+    diagnostics.push(...reported.map((token) => ({ row: token.startPosition.row, message })));
   }
   return diagnostics;
 }
@@ -281,8 +314,23 @@ function endsDeclarationBeforeMore(root: Node, row: number): boolean {
   if (missing?.parent?.type !== 'local_declaration_statement' || missing.parent.parent?.type !== 'global_statement')
     return false;
   const next = nextLeafOf(root, missing);
-  return next !== undefined && next.type !== '}';
+  // A type, namespace, or modified member after it ends the declaration, which Roslyn reports as a missing `;`.
+  return next !== undefined && next.type !== '}' && !DECLARATION_STARTS.has(next.text);
 }
+
+/** The tokens that begin a declaration after a top-level statement, before which Roslyn expects the `;` itself. */
+const DECLARATION_STARTS = new Set([
+  'class',
+  'struct',
+  'interface',
+  'enum',
+  'record',
+  'delegate',
+  'namespace',
+  'using',
+  'extern',
+  ...MODIFIERS,
+]);
 
 /**
  * The errors after a top-level declaration without its `;`, which Roslyn reads on as declarators to skip: up to the

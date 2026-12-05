@@ -10,7 +10,7 @@ export type CultureDatePattern = 'd' | 'D' | 'f' | 'F' | 'g' | 'G' | 'm' | 'M' |
 export interface NumberSymbols {
   decimalSeparator: string;
   groupSeparator: string;
-  /** The sizes of the digit groups from the decimal point leftward, the last repeating, such as `[3]` for every group of three, as both cultures here haveN. */
+  /** The sizes of the digit groups from the decimal point leftward, the last repeating: `[3]` for groups of three. */
   groupSizes: readonly number[];
   negativeSign: string;
   positiveSign: string;
