@@ -351,6 +351,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   ): Compiled {
     const { name, row } = expression;
     const fitted = this.fitReferenceParameters(target, expected);
+    if (target.kind === 'unbound' && fitted.params.length === 0)
+      this.error(row, `${name} の参照には、レシーバーを受け取る引数が必要です。`);
     const referenceCall: ReferenceCall = { typed: true, source: expression };
     if (target.kind === 'unbound')
       this.referenceReceiverTypes.set(referenceCall, this.referenceLookupType(target, fitted.params[0]));
@@ -586,8 +588,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const singleton = this.singletonType(type.cls, type.commonContract);
     if (!singleton || this.inaccessibleNestedClass(scope, singleton.cls, singleton.commonContract)) return unbound;
     if (!type.cls.isObject) {
-      if (!this.hasQualifiedReference(scope, singleton, name, row)) return unbound;
       if (expected ? fits(unbound, expected) : this.hasQualifiedReference(scope, type, name, row)) return unbound;
+      if (!this.hasQualifiedReference(scope, singleton, name, row)) return unbound;
     }
     return this.boundTarget(scope, context, this.singletonValue(singleton), row);
   }
