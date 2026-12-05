@@ -133,7 +133,7 @@ function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 }
 
-export function daysInMonth(year: number, month: number): number {
+function daysInMonth(year: number, month: number): number {
   return [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
 }
 
@@ -210,7 +210,7 @@ function utcNowTicks(call: NativeCall): bigint {
   return BigInt(unixMillisecondsNow(call)) * TICKS_PER_MILLISECOND + UNIX_EPOCH_TICKS;
 }
 
-export function nowTicks(call: NativeCall): bigint {
+function nowTicks(call: NativeCall): bigint {
   return utcNowTicks(call) + LOCAL_OFFSET_TICKS;
 }
 

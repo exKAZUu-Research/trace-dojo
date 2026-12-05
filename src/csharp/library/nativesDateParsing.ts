@@ -1,27 +1,17 @@
-import { type Culture, JA_JP, providerCulture } from '../cultures';
+import { type Culture, JA_JP } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
-import { CsArray, type CsStruct, plainString, stringText, type Value } from '../values';
+import { type CsStruct, stringText, type Value } from '../values';
 import { cultureDateText, dateParseArguments, dateTimeParseError, isUnreadDateForm } from './cultureDates';
 import {
-  type ExactDateFields,
-  exactFailureMessage,
-  isUniversalStandardFormat,
-  parseExactDate,
-  type WhiteSpaceStyles,
-} from './exactDateParsing';
-import {
   dateTime,
-  daysInMonth,
   LOCAL,
   LOCAL_OFFSET_TICKS,
   localOffsetAt,
   MAX_DATE_TICKS,
-  nowTicks,
   partsOf,
   TICKS_PER_HOUR,
   TICKS_PER_MINUTE,
   ticksFromParts,
-  WHITE_SPACE_STYLES,
 } from './nativesTime';
 import { fail, failNull, refOf, unsupportedCall } from './support';
 
@@ -58,7 +48,7 @@ function inRange(result: ZonedTicks | string, text: Value): ZonedTicks | string 
     : result;
 }
 
-/** `Parse`, `TryParse`, `ParseExact`, and `TryParseExact` of DateTime, a default DateTime for a failed `Try` call. */
+/** `Parse` and `TryParse` of DateTime, a default DateTime for a failed `TryParse`. */
 function dateParsing(): Record<string, NativeMethod> {
   const make = parsedDateTime;
   const type = 'System.DateTime';
@@ -72,10 +62,8 @@ function dateParsing(): Record<string, NativeMethod> {
   const lenient =
     (parse: typeof parsedDate): NativeMethod =>
     (call, _receiver, args) => {
-      const [text, format] = args as Value[];
-      const isExact = call.method.name === 'TryParseExact';
-      const result =
-        text === undefined || (isExact && format === undefined) ? '' : inRange(parse(call, args as Value[]), text);
+      const [text] = args as Value[];
+      const result = text === undefined ? '' : inRange(parse(call, args as Value[]), text);
       const date = typeof result === 'string' ? undefined : result;
       refOf(args.at(-1) as Value).set(make(call, date));
       return date !== undefined;
@@ -83,8 +71,6 @@ function dateParsing(): Record<string, NativeMethod> {
   return {
     [`${type}.Parse`]: strict(parsedDate),
     [`${type}.TryParse`]: lenient(parsedDate),
-    [`${type}.ParseExact`]: strict(parsedExactDate),
-    [`${type}.TryParseExact`]: lenient(parsedExactDate),
   };
 }
 
@@ -98,107 +84,11 @@ function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
   return date === undefined ? dateTimeParseError(text) : zoneChecked(text, date);
 }
 
-/** The date of a `ParseExact` or `TryParseExact` call's string, or the message of the FormatException for it. */
-function parsedExactDate(call: NativeCall, args: Value[]): ZonedTicks | string {
-  const { text, formats, culture, styles } = exactParseArguments(call, args);
-  if (text === undefined) failNull(call.method.parameters[0].name);
-  if (formats === undefined) {
-    const name = call.method.parameters[1].name;
-    if (name === 'format') failNull(name);
-    fail('System.ArgumentNullException', 'String reference not set to an instance of a String.', name);
-  }
-  return parseExact(call, text, formats, culture, styles);
-}
-
 /** A date whose offset .NET accepts, or the message of the FormatException for one beyond 14 hours. */
 function zoneChecked(text: string, date: ZonedTicks): ZonedTicks | string {
   if (date.offset !== undefined && (date.offset > MAX_OFFSET_TICKS || date.offset < -MAX_OFFSET_TICKS))
     return `The time zone offset of string '${text}' must be within plus or minus 14 hours.`;
   return date;
-}
-
-/** The string, the formats, the culture, and the white space styles of a `ParseExact` or `TryParseExact` call. */
-function exactParseArguments(
-  call: NativeCall,
-  args: Value[]
-): {
-  text: string | undefined;
-  formats: (string | undefined)[] | undefined;
-  culture: Culture;
-  styles: WhiteSpaceStyles;
-} {
-  const [text, formats, provider, style] = args as [string | undefined, Value, Value, number | undefined];
-  const styles = style ?? 0;
-  if ((styles & ~WHITE_SPACE_STYLES) !== 0) unsupportedCall(call, 'DateTimeStyles の AllowWhiteSpaces 以外の指定');
-  return {
-    text,
-    formats:
-      formats instanceof CsArray
-        ? formats.values.map((format) => plainString(format) as string | undefined)
-        : formats === undefined
-          ? undefined
-          : [formats as string],
-    culture: providerCulture(call.frame.runtime, provider, 'dateTime'),
-    styles: { leading: (styles & 1) !== 0, trailing: (styles & 2) !== 0, inner: (styles & 4) !== 0 },
-  };
-}
-
-/**
- * The date of a string that one of the formats reads, or the message of .NET's FormatException for it: that of the
- * one format's failure, or a general one when several formats were given.
- */
-function parseExact(
-  call: NativeCall,
-  text: string,
-  formats: (string | undefined)[],
-  culture: Culture,
-  styles: WhiteSpaceStyles
-): ZonedTicks | string {
-  if (formats.length === 0) return 'No format specifiers were provided.';
-  for (const format of formats) {
-    if (format !== undefined && isUniversalStandardFormat(format))
-      unsupportedCall(call, `${call.method.owner.name}.ParseExact の標準書式 "${format}"`);
-    const result =
-      format === undefined ? ({ kind: 'badFormatSpecifier' } as const) : parseExactDate(text, format, culture, styles);
-    if ('kind' in result && result.kind === 'unknownStandardFormat')
-      fail('System.FormatException', exactFailureMessage(text, result));
-    const date = 'kind' in result ? exactFailureMessage(text, result) : exactDate(call, text, result);
-    if (typeof date !== 'string' || formats.length === 1 || ('kind' in result && result.kind === 'badFormatSpecifier'))
-      return date;
-  }
-  return `String '${text}' was not recognized as a valid DateTime.`;
-}
-
-/**
- * The date of the fields that a format read, defaulting a date without a year, month, or day to today and the others
- * to the current year and January 1, as .NET's `CheckDefaultDateTime` does; or the message of the FormatException for
- * a date that does not exist, a weekday that is not the date's, or an offset beyond 14 hours.
- */
-function exactDate(call: NativeCall, text: string, fields: ExactDateFields): ZonedTicks | string {
-  const today = partsOf(nowTicks(call));
-  let { year, month, day } = fields;
-  if (year === undefined && month === undefined && day === undefined) ({ year, month, day } = today);
-  else year ??= today.year;
-  month ??= 1;
-  day ??= 1;
-  const { hour = 0, minute = 0, second = 0 } = fields;
-  if (
-    year < 1 ||
-    year > 9999 ||
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > daysInMonth(year, month) ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59
-  )
-    return `The DateTime represented by the string '${text}' is not supported in calendar 'System.Globalization.GregorianCalendar'.`;
-  const ticks = ticksFromParts(year, month, day, hour, minute, second) + BigInt(fields.fraction);
-  if (fields.dayOfWeek !== undefined && partsOf(ticks).dayOfWeek !== fields.dayOfWeek)
-    return `String '${text}' was not recognized as a valid DateTime because the day of week was incorrect.`;
-  if (fields.offsetMinutes === undefined) return { ticks };
-  return zoneChecked(text, { ticks, offset: BigInt(fields.offsetMinutes) * TICKS_PER_MINUTE });
 }
 
 /**
