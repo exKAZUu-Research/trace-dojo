@@ -152,6 +152,12 @@ export function delayMilliseconds(call: NativeCall, span: Value, paramName: stri
   return Number(milliseconds);
 }
 
+/** A new source's delay: .NET's constructor cancels at once for no delay, where `CancelAfter(0)` waits for a timer. */
+function cancelFrom(call: NativeCall, source: CsObject, milliseconds: number, paramName: string): void {
+  if (milliseconds === 0) cancel(call, source);
+  else cancelAfter(call, source, milliseconds, paramName);
+}
+
 function cancelAfter(call: NativeCall, receiver: Value, milliseconds: number, paramName: string): void {
   const state = liveState(receiver);
   if (milliseconds < -1) failOutOfRange(call, paramName, 'Specified argument was out of the range of valid values.');
@@ -198,11 +204,11 @@ defineNatives({
   },
   [`${SOURCE}..ctor(int)`]: (call, receiver, [milliseconds]) => {
     (receiver as CsObject).native = new CancellationState();
-    cancelAfter(call, receiver, milliseconds as number, 'millisecondsDelay');
+    cancelFrom(call, receiver as CsObject, milliseconds as number, 'millisecondsDelay');
   },
   [`${SOURCE}..ctor(TimeSpan)`]: (call, receiver, [span]) => {
     (receiver as CsObject).native = new CancellationState();
-    cancelAfter(call, receiver, delayMilliseconds(call, span as Value, 'delay'), 'delay');
+    cancelFrom(call, receiver as CsObject, delayMilliseconds(call, span as Value, 'delay'), 'delay');
   },
   [`${SOURCE}.get_IsCancellationRequested`]: (_call, receiver) => stateOf(receiver as CsObject).isCanceled,
   [`${SOURCE}.get_Token`]: (call, receiver) => {

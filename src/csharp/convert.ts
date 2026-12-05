@@ -1154,6 +1154,9 @@ export class Converter extends ExpressionConverter {
     const invalidModifiers = modifiers.filter((text) => text !== 'const');
     const declarationNode = namedChildren(node).find((child) => child.type === 'variable_declaration') as Node;
     const deconstruction = this.convertDeconstruction(declarationNode, node);
+    // Roslyn rejects a deconstruction in a `using` declaration with a cascade of syntax errors this grader does not
+    // reproduce.
+    if (deconstruction && using) unsupported(node, '`using` 宣言での分解');
     if (deconstruction) return deconstruction;
     const { type, declarators } = this.convertVariableDeclaration(declarationNode);
     if (modifiers.includes('const')) rejectConstantsWithoutValues(declarators);

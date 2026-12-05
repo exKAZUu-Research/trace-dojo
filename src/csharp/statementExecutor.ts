@@ -280,6 +280,7 @@ export abstract class StatementExecutor extends PatternMatcher {
     try {
       return this.inScope(frame, [statement.variable, ...statement.locals], [], () => {
         const cursor = this.elementsOf(statement, collection, frame);
+        let isExiting = false;
         try {
           for (let element = cursor.next(); element; element = cursor.next()) {
             this.bindIteration(statement, frame, element.value);
@@ -288,9 +289,11 @@ export abstract class StatementExecutor extends PatternMatcher {
           }
           return;
         } catch (error) {
+          // `Environment.Exit` ends the process without disposing the enumerator, as it skips finally blocks.
+          isExiting = endsProcess(error);
           throw this.beforeFinally(error);
         } finally {
-          cursor.close();
+          if (!isExiting) cursor.close();
         }
       });
     } finally {
