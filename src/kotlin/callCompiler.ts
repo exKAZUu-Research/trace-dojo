@@ -592,6 +592,7 @@ export abstract class CallCompiler extends CompilerCore {
     if (conflict) this.error(row, `${symbol.name} は、このインスタンスからだけ使えます。`);
   }
 
+  protected readonly referenceFunctionFilters = new WeakMap<ReferenceCall, (symbol: FunctionSymbol) => boolean>();
   protected readonly referenceCalls = new WeakMap<ArgumentSyntax[], ReferenceCall>();
   protected readonly referenceReceiverTypes = new WeakMap<ReferenceCall, KType>();
   protected readonly reflectiveReferenceResults = new WeakMap<ReferenceCall, KType>();
@@ -759,8 +760,10 @@ export abstract class CallCompiler extends CompilerCore {
     const referenceCall = this.referenceCalls.get(call.args);
     const projected = referenceCall && this.projectedReferenceCalls.get(referenceCall);
     const selection = projected?.selection;
+    const filter = referenceCall && this.referenceFunctionFilters.get(referenceCall);
     for (const level of levels) {
       const applicable = level.flatMap((candidate) => {
+        if (filter && !filter(candidate.symbol)) return [];
         if (selection && !this.sameReferenceCandidate(selection.candidate, candidate)) return [];
         const attempt = this.referenceAttempt(
           candidate,

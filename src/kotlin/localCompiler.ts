@@ -60,6 +60,14 @@ interface ReferencedSignature {
   freeProperty?: FreeProperty;
 }
 
+interface ReferenceCompetition {
+  functions: Candidate[];
+  expected: KType | undefined;
+  expectedFunction: FunctionType | undefined;
+  reflective: ClassType | undefined;
+  functionFilter?: (symbol: FunctionSymbol) => boolean;
+}
+
 interface ReferenceSpread {
   index: number;
   names: string[];
@@ -101,12 +109,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const reflective = this.reflectiveFunctionSignature(expected);
     const expectedFunction = this.expectedFunctionType(expected, reflective !== undefined);
     const functions = this.referenceFunctions(referenceScope, target, name, row);
-    const preferProperty = this.preferReferenceProperty(referenceScope, context, target, expression, {
+    const competition: ReferenceCompetition = {
       functions,
       expected,
       expectedFunction,
       reflective,
-    });
+    };
+    const preferProperty = this.preferReferenceProperty(referenceScope, context, target, expression, competition);
     const invokeReference = this.compileFunctionValueReference(referenceScope, context, target, expression, {
       expected: expectedFunction,
       reflective: reflective !== undefined,
@@ -119,7 +128,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         target,
         expression,
         expectedFunction,
-        reflective
+        reflective,
+        undefined,
+        competition.functionFilter
       );
     const signature = this.referencedSignature(
       referenceScope,
@@ -205,12 +216,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     context: FunctionContext,
     target: ReferenceTarget,
     expression: Extract<Expression, { kind: 'reference' }>,
-    options: {
-      functions: Candidate[];
-      expected: KType | undefined;
-      expectedFunction: FunctionType | undefined;
-      reflective: ClassType | undefined;
-    }
+    options: ReferenceCompetition
   ): FreeProperty | false {
     const { name, row } = expression;
     if (options.functions.length === 0 && target.kind !== 'free') return false;
@@ -259,10 +265,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (property.higherPriority) return propertyFits && property;
     if (property.symbol.extensionReceiver && target.kind !== 'free') {
       if (!propertyFits) return false;
-      let selected = visibleFunctions[0].symbol;
-      if (
-        expectedFunction &&
-        !this.referenceIsApplicable(context, (probe) => {
+      const getter = property;
+      const competesWithGetter = (symbol: FunctionSymbol): boolean => {
+        const priority = this.extensionReferencePriority(name, symbol, getter);
+        return priority < 0 || (priority === 0 && (!expectedFunction || symbol.params.length === 0));
+      };
+      if (expectedFunction) {
+        const fits = this.referenceIsApplicable(context, (probe) => {
           this.compileTypedFunctionReference(
             scope,
             probe,
@@ -271,15 +280,19 @@ export abstract class LocalCompiler extends AnnotationCompiler {
             expectedFunction,
             reflective,
             (symbol) => {
-              selected = symbol;
-            }
+              if (this.extensionReferencePriority(name, symbol, getter) === 0)
+                throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
+            },
+            competesWithGetter
           );
-        })
-      )
-        return property;
-      const priority = this.extensionReferencePriority(name, selected, property);
+        });
+        if (!fits) return property;
+        options.functionFilter = competesWithGetter;
+        return false;
+      }
+      const priority = this.extensionReferencePriority(name, visibleFunctions[0].symbol, property);
       if (priority < 0) return false;
-      if (priority > 0 || (expectedFunction && selected.params.length > 0)) return property;
+      if (priority > 0) return property;
       throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
     }
     if (
@@ -454,13 +467,15 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     expression: Extract<Expression, { kind: 'reference' }>,
     expected: FunctionType,
     reflective: ClassType | undefined,
-    selected?: (symbol: FunctionSymbol) => void
+    selected?: (symbol: FunctionSymbol) => void,
+    functionFilter?: (symbol: FunctionSymbol) => boolean
   ): Compiled {
     const { name, row } = expression;
     const fitted = this.fitReferenceParameters(target, expected);
     if (target.kind === 'unbound' && fitted.params.length === 0)
       this.error(row, `${name} の参照には、レシーバーを受け取る引数が必要です。`);
     const referenceCall: ReferenceCall = { typed: true, source: expression };
+    if (functionFilter) this.referenceFunctionFilters.set(referenceCall, functionFilter);
     if (target.kind === 'unbound')
       this.referenceReceiverTypes.set(referenceCall, this.referenceLookupType(target, fitted.params[0]));
     if (reflective) this.reflectiveReferenceResults.set(referenceCall, fitted.returnType);
