@@ -121,7 +121,14 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         expectedFunction,
         reflective
       );
-    const signature = this.referencedSignature(referenceScope, target, name, row, preferProperty ? [] : functions);
+    const signature = this.referencedSignature(
+      referenceScope,
+      target,
+      name,
+      row,
+      preferProperty ? [] : functions,
+      preferProperty || undefined
+    );
     const params = target.kind === 'unbound' ? [target.type, ...signature.params] : signature.params;
     const suspendReference = signature.symbol.kind === 'function' && signature.symbol.isSuspend;
     const propertyAccess = signature.kind === 'property' ? referenceAccess(target, name, row) : undefined;
@@ -204,7 +211,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       expectedFunction: FunctionType | undefined;
       reflective: ClassType | undefined;
     }
-  ): boolean {
+  ): FreeProperty | false {
     const { name, row } = expression;
     if (options.functions.length === 0) return false;
     if (target.kind === 'free' && (target.staticName || this.localFunctionLevels(scope, name).length > 0)) return false;
@@ -231,10 +238,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       target.kind === 'free' ? undefined : target.kind === 'unbound' ? target.type : target.receiver.type;
     if (!property || !this.isVisible(scope, property.symbol, receiverType)) return false;
     const visibleFunctions = options.functions.filter(({ symbol }) => this.isVisible(scope, symbol, receiverType));
-    if (visibleFunctions.length === 0) return true;
+    if (visibleFunctions.length === 0) return property;
     const expected = options.expected && resolved(options.expected);
     const propertyClass = this.findQualifiedClass(['kotlin', 'reflect', 'KProperty']);
-    if (expected?.kind === 'class' && propertyClass && expected.cls.isSubclassOf(propertyClass)) return true;
+    if (expected?.kind === 'class' && propertyClass && expected.cls.isSubclassOf(propertyClass)) return property;
     const signature: FunctionType = {
       kind: 'function',
       receiver: undefined,
@@ -244,7 +251,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     };
     const { expectedFunction, reflective } = options;
     const propertyFits = !expectedFunction || this.referenceSignatureFits(expression, signature, expectedFunction);
-    if (property.higherPriority) return propertyFits;
+    if (property.higherPriority) return propertyFits && property;
     if (
       !visibleFunctions.some(({ symbol }) => {
         const functionOwner = symbol.owner;
@@ -262,7 +269,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     )
       return false;
     if (expectedFunction && propertyFits && visibleFunctions.every(({ symbol }) => symbol.params.length > 0))
-      return true;
+      return property;
     let usesValueArguments = false;
     const functionFits =
       !expectedFunction ||
@@ -271,10 +278,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
           usesValueArguments = symbol.params.length > 0;
         });
       });
-    if (propertyFits && usesValueArguments) return true;
+    if (propertyFits && usesValueArguments) return property;
     if (propertyFits && functionFits)
       throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
-    return propertyFits && !functionFits;
+    return propertyFits && !functionFits && property;
   }
 
   private competingFreeProperty(
@@ -289,36 +296,68 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   ): (MemberRef<PropertySymbol> & { higherPriority?: boolean }) | undefined {
     if (expectedFunction && (expectedFunction.params.length > 0 || expectedFunction.receiver)) return undefined;
     const { name, row } = expression;
-    const propertyLevels = this.topLevelProperties(name, true);
-    const propertyLevel = propertyLevels.findIndex((level) => level.some((symbol) => !symbol.extensionReceiver));
-    if (propertyLevel === -1) return this.freeProperty(scope, name, row);
-    const functionLevels = this.topLevelFunctions(name, true);
-    let selected: FunctionSymbol | undefined = functions[0]?.symbol;
+    const properties = this.topLevelProperties(name, true);
+    const levels = this.topLevelFunctions(name, true);
     if (
-      expectedFunction &&
-      functionLevels.slice(0, propertyLevel).some((level) => functions.some(({ symbol }) => level.includes(symbol)))
-    ) {
-      selected = undefined;
-      this.referenceIsApplicable(context, (probe) => {
-        this.compileTypedFunctionReference(
-          scope,
-          probe,
-          { kind: 'free' },
+      functions.some(({ symbol }) => symbol.owner) ||
+      !properties.some((level) => level.some((symbol) => !symbol.extensionReceiver))
+    )
+      return this.freeProperty(scope, name, row);
+    for (const [index, level] of levels.entries()) {
+      const candidates = level.filter(
+        (symbol) => !symbol.extensionReceiver && this.isVisible(scope, symbol, undefined)
+      );
+      const getters =
+        properties[index]?.filter((symbol) => !symbol.extensionReceiver && this.isVisible(scope, symbol, undefined)) ??
+        [];
+      const signatureFits = (symbol: PropertySymbol): boolean =>
+        !expectedFunction ||
+        this.referenceSignatureFits(
           expression,
-          expectedFunction,
-          reflective,
-          (symbol) => {
-            selected = symbol;
-          }
+          {
+            kind: 'function',
+            receiver: undefined,
+            params: [],
+            nullable: false,
+            returnType: this.ensurePropertyType(symbol, row),
+          },
+          expectedFunction
         );
-      });
+      const matches = getters.filter(signatureFits);
+      if (matches.length > 1) throw new OverloadAmbiguity(row, `${name} が、どの宣言を指すか決められません。`);
+      const [getter] = matches;
+      if (getter) {
+        const direct = candidates.filter((symbol) => symbol.params.length === 0 || !expectedFunction);
+        const competing =
+          direct.length > 0 &&
+          this.freeReferenceFunctionsFit(scope, context, direct, expression, expectedFunction, reflective);
+        if (competing) throw new OverloadAmbiguity(row, `${name} の参照が、関数かプロパティか決められません。`);
+        return { symbol: getter, substitution: new Map(), higherPriority: true };
+      }
+      if (
+        candidates.length > 0 &&
+        this.freeReferenceFunctionsFit(scope, context, candidates, expression, expectedFunction, reflective)
+      )
+        return undefined;
     }
-    const functionLevel = selected && functionLevels.findIndex((level) => level.includes(selected!));
-    if (functionLevel !== undefined && functionLevel >= 0 && functionLevel < propertyLevel) return undefined;
-    const property = this.freeProperty(scope, name, row);
-    return property && functionLevel !== undefined && functionLevel > propertyLevel
-      ? { ...property, higherPriority: true }
-      : property;
+    return undefined;
+  }
+
+  private freeReferenceFunctionsFit(
+    scope: Scope,
+    context: FunctionContext,
+    functions: FunctionSymbol[],
+    expression: Extract<Expression, { kind: 'reference' }>,
+    expected: FunctionType | undefined,
+    reflective: ClassType | undefined
+  ): boolean {
+    if (!expected) return true;
+    return this.referenceIsApplicable(context, (probe) => {
+      const local = new Scope(scope, probe);
+      const staticName = `\0reference:${expression.name}`;
+      local.functions.set(staticName, functions);
+      this.compileTypedFunctionReference(local, probe, { kind: 'free', staticName }, expression, expected, reflective);
+    });
   }
 
   // code-gauge-allow functionCognitiveComplexity -- The intrinsic signature and its adaptations determine both applicability and the reference object.
@@ -874,7 +913,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     target: ReferenceTarget,
     name: string,
     row: number,
-    candidates: Candidate[]
+    candidates: Candidate[],
+    selectedProperty?: FreeProperty
   ): ReferencedSignature {
     const receiverType =
       target.kind === 'free' ? undefined : target.kind === 'unbound' ? target.type : target.receiver.type;
@@ -906,7 +946,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         spread: referenceSpread(symbol),
       };
     }
-    const freeProperty = receiverType ? undefined : this.freeProperty(scope, name, row);
+    const freeProperty = receiverType ? undefined : (selectedProperty ?? this.freeProperty(scope, name, row));
     const property = receiverType ? this.findQualifiedProperty(receiverType, name, row, scope) : freeProperty;
     if (!property) {
       if (!receiverType && this.findVariable(scope, name)) this.error(row, 'ローカル変数は :: で参照できません。');
