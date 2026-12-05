@@ -17,7 +17,7 @@ import { CsDecimal } from './decimal';
 import { isDelegateType } from './declarations';
 import { deconstructExtensions, missingDeconstruct } from './deconstructionErrors';
 import { bindFormattable, type InterpolationParts, type InterpolationSource } from './interpolatedConversions';
-import { LambdaBinder, typeIdentityKey } from './lambdaBinder';
+import { discardResult, LambdaBinder, typeIdentityKey } from './lambdaBinder';
 import type { MethodCandidate } from './lookup';
 import { type BindResult, isNonValue, type NonValue } from './memberBinder';
 import { ASSIGNMENT_OPERATOR_NAMES, checkedOperatorName } from './natives';
@@ -2265,8 +2265,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const target = this.bindLValue(node.target, context, 'assign');
     const value = this.bindValue(node.value, context);
     if (target.kind === 'discard') {
-      // The discard drops a call's value, as a statement of the call does.
-      if (value.kind === 'call') value.isDiscarded = true;
+      discardResult(value, false);
       if (value.kind === 'unbound') return this.convert(value, this.naturalTypeOf(value) ?? ERROR_TYPE, node);
       return { kind: 'assign', target: { ...target, type: value.type }, value, type: value.type, row: node.row };
     }

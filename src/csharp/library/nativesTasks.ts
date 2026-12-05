@@ -444,7 +444,9 @@ for (const prefix of ['System.Threading.Tasks.TaskCompletionSource', 'System.Thr
   defineNatives({
     [`${prefix}..ctor`]: (call, receiver) => {
       const resultType = isGeneric ? ((receiver as CsObject).type as NamedType).args[0] : undefined;
-      (receiver as CsObject).native = newTask(call, resultType).object;
+      const { state, object } = newTask(call, resultType);
+      state.isPromise = true;
+      (receiver as CsObject).native = object;
     },
     [`${prefix}.get_Task`]: (_call, receiver) => (receiver as CsObject).native as CsObject,
     [`${prefix}.SetResult`]: (_call, receiver, [result]) => {

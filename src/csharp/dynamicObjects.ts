@@ -71,9 +71,11 @@ export function dynamicObjectCall(
   };
   // The arguments go as one object[] that the call builds, so that neither an array nor a null argument is taken for
   // the params array itself.
-  const elements = binder
-    .bindArguments(node.args, context)
-    .map((arg) => binder.convert(arg.expression, binder.objectType, arg.row));
+  const args = binder.bindArguments(node.args, context);
+  // TryInvokeMember's array would have to be copied back into the variables, which this grader does not do.
+  const byReference = args.find((arg) => arg.refKind === 'ref' || arg.refKind === 'out');
+  if (byReference) binder.unsupported(byReference.row, 'DynamicObject の動的なメソッドへの ref と out の引数');
+  const elements = args.map((arg) => binder.convert(arg.expression, binder.objectType, arg.row));
   const array = arrayType(binder.objectType);
   const argsArg: ArgumentInfo = {
     expression: {

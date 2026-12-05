@@ -792,11 +792,17 @@ function withParameters(
   return { ...node, parameters };
 }
 
-/** Marks the late-bound operation whose value a statement drops, which the runtime binder lets return `void`. */
-export function discardResult(expression: BoundExpression): void {
-  if (expression.kind === 'late' || expression.kind === 'call') expression.isDiscarded = true;
-  else if (expression.kind === 'await') discardResult(expression.getResult);
-  else if (expression.kind === 'conditionalAccess') discardResult(expression.access);
+/**
+ * Marks the call or late-bound operation whose value a statement drops, which the runtime binder lets return `void`.
+ * A discard `_ = x` drops the value too, though it needs one (`asStatement` false).
+ */
+export function discardResult(expression: BoundExpression, asStatement = true): void {
+  if (expression.kind === 'call') expression.isDiscarded = true;
+  else if (expression.kind === 'late') {
+    if (asStatement) expression.isDiscarded = true;
+    else expression.dropsValue = true;
+  } else if (expression.kind === 'await') discardResult(expression.getResult, asStatement);
+  else if (expression.kind === 'conditionalAccess') discardResult(expression.access, asStatement);
 }
 
 function returnsValueType(type: Type | undefined): boolean {

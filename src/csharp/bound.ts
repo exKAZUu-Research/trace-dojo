@@ -254,6 +254,8 @@ export type BoundExpression =
       isStatement: boolean;
       /** Whether a statement drops the value, which lets a call bind to a method returning `void`. */
       isDiscarded?: boolean;
+      /** Whether a discard `_ = x` drops the value, which still must not be `void`. */
+      dropsValue?: boolean;
       /** The operator the runtime binder's message names, as `+=` for a compound assignment's `+`. */
       shownOperator?: string;
       /** The `checked` or `unchecked` context the site is written in, if any, which the operation binds in. */

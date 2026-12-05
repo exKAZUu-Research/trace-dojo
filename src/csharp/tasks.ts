@@ -70,6 +70,8 @@ export class TaskState {
   runContinuation: ((run: () => void) => void) | undefined;
   private continuations: (() => void)[] = [];
 
+  /** Whether a TaskCompletionSource completes the task, which then completes only while that source is reachable. */
+  isPromise = false;
   /** The number that `Id` gives, which .NET assigns on its first read. */
   id: number | undefined;
 

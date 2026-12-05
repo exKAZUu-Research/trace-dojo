@@ -347,7 +347,7 @@ export class Compiler extends AttributeBinder {
   private bindLateSyntax(node: LateNode, context: BindContext): BoundExpression {
     const bound = this.bindValue(node.syntax, context);
     // An operation that binds to another late one drops its value too.
-    if (node.isDiscarded) discardResult(bound);
+    if (node.isDiscarded || node.dropsValue) discardResult(bound, node.isDiscarded);
     return bound;
   }
 
