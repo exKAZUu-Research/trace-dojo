@@ -590,6 +590,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (expected ? fits(unbound, expected) : this.hasQualifiedReference(scope, type, name, row)) return unbound;
       if (!this.hasQualifiedReference(scope, singleton, name, row)) return unbound;
     }
+    this.checkNestedAccessible(scope, singleton.cls, row, singleton.commonContract, true);
     return this.boundTarget(scope, context, this.singletonValue(singleton), row);
   }
 
