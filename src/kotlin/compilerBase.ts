@@ -344,23 +344,21 @@ export class Flow {
   ) {}
 
   bindSubject(subject: string, source: string): void {
-    this.boundSubjects.set(subject, this.boundSubjects.get(source) ?? source);
+    const snapshot = [...this.boundSubjects].find(([, original]) => isKeyOf(source, original));
+    this.boundSubjects.set(subject, snapshot ? snapshot[0] + source.slice(snapshot[1].length) : source);
     for (const [key, type] of this.narrowed) {
       if (isKeyOf(key, source)) this.narrowed.set(subject + key.slice(source.length), type);
     }
   }
 
   narrow(key: string, type: KType): void {
-    this.narrowed.set(key, type);
-    for (const [subject, source] of this.boundSubjects) {
-      if (isKeyOf(key, subject)) {
-        key = source + key.slice(subject.length);
-        this.narrowed.set(key, type);
-        break;
+    const related = new Set([key]);
+    for (const current of related) {
+      this.narrowed.set(current, type);
+      for (const [subject, source] of this.boundSubjects) {
+        if (isKeyOf(current, subject)) related.add(source + current.slice(subject.length));
+        if (isKeyOf(current, source)) related.add(subject + current.slice(source.length));
       }
-    }
-    for (const [subject, source] of this.boundSubjects) {
-      if (isKeyOf(key, source)) this.narrowed.set(subject + key.slice(source.length), type);
     }
   }
 
