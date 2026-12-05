@@ -23,8 +23,6 @@ export interface BuildOptions {
   implicitUsings: boolean;
   /** `InvariantGlobalization`, which makes the invariant culture the only one and the current one. */
   invariantGlobalization: boolean;
-  /** The symbols defined at the end of the file, which `[Conditional]` methods test. */
-  symbols: string[];
 }
 
 export interface PreprocessedSource {
@@ -137,7 +135,6 @@ class Preprocessor {
     checkOverflow: false,
     implicitUsings: true,
     invariantGlobalization: false,
-    symbols: [],
   };
   private readonly diagnostics: SourceDiagnostic[] = [];
   private readonly blocks: OpenBlock[] = [];
@@ -164,7 +161,6 @@ class Preprocessor {
     }
     const innermost = this.blocks.at(-1);
     if (innermost) this.unexpected(lines.length - 1);
-    this.options.symbols = [...this.symbols];
     return { text: lines.join('\n'), options: this.options, lineMap: this.lineMap, diagnostics };
   }
 

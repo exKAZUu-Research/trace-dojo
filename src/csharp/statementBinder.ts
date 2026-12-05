@@ -1885,7 +1885,7 @@ export abstract class StatementBinder extends PatternBinder {
         // A field of an object lives on the heap; a field of a struct lives where the struct does.
         if (!isValueType(target.receiver.type)) return 'caller';
         const receiver = target.receiver;
-        return ['local', 'field', 'staticField', 'element', 'call', 'property'].includes(receiver.kind)
+        return ['local', 'field', 'staticField', 'element', 'implicitIndex', 'call', 'property'].includes(receiver.kind)
           ? this.refContextOf(receiver as BoundLValue, fn)
           : 'local';
       }
@@ -1897,6 +1897,9 @@ export abstract class StatementBinder extends PatternBinder {
       }
       case 'refConditional': {
         return narrowerContext(this.refContextOf(target.whenTrue, fn), this.refContextOf(target.whenFalse, fn));
+      }
+      case 'implicitIndex': {
+        return this.refContextOf(target.access as BoundLValue, fn);
       }
       case 'call':
       case 'invokeDelegate':
@@ -3336,6 +3339,8 @@ function extensionReceiverValue(
 
 /** Whether an expression is a variable that a reference may refer to. */
 function isReferable(bound: BoundExpression): boolean {
+  // `x[^i]` refers to the element its lowered access does.
+  if (bound.kind === 'implicitIndex') return isReferable(bound.access);
   return (
     ['local', 'field', 'staticField', 'element', 'deref', 'refValue', 'refConditional'].includes(bound.kind) ||
     (bound.kind === 'call' && bound.method.returnsByRef !== undefined) ||

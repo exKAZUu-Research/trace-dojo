@@ -71,8 +71,6 @@ export interface CompiledProgram {
   checkOverflow: boolean;
   /** Whether `InvariantGlobalization` makes the invariant culture the current one and the only one. */
   invariantGlobalization: boolean;
-  /** The preprocessing symbols defined, whose absence removes the calls of the library's `[Conditional]` methods. */
-  definedSymbols: ReadonlySet<string>;
   /**
    * Binds an operation on `dynamic` values to its operands' types when it runs, as the runtime binder does; `target` is
    * the type a conversion converts to, with the type arguments of the code that runs it.
@@ -150,8 +148,6 @@ export function compileProgram(unit: CompilationUnit, options: CompileOptions = 
 }
 
 export class Compiler extends AttributeBinder {
-  /** The program's defined preprocessing symbols, which the library's `[Conditional]` methods test. */
-  private definedSymbols: ReadonlySet<string> = new Set();
   /** The rows whose `// atomic` annotations a declaration claimed. */
   private readonly claimedAtomicRows = new Set<number>();
   private readonly constantsInProgress = new Set<FieldSymbol>();
@@ -181,7 +177,6 @@ export class Compiler extends AttributeBinder {
       assembly: undefined,
       module: undefined,
     });
-    this.definedSymbols = new Set(unit.options?.symbols);
     this.bindPendingAttributes();
     return program;
   }
@@ -220,7 +215,6 @@ export class Compiler extends AttributeBinder {
       isTopLevel,
       checkOverflow: unit.options?.checkOverflow ?? false,
       invariantGlobalization: unit.options?.invariantGlobalization ?? false,
-      definedSymbols: this.definedSymbols,
       bindLate: (node, operandTypes, target) => this.bindLate(node, operandTypes, target),
     };
   }
