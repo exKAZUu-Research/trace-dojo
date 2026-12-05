@@ -186,6 +186,7 @@ function whenAny(call: NativeCall, tasks: Value, resultType: Type): CsObject {
 function runWork(evaluator: Evaluator, state: TaskState, invoke: () => Value, unwraps: boolean): void {
   if (state.isDone) return;
   state.pendingStatus = TASK_STATUS.running;
+  state.work = undefined;
   let result: Value;
   try {
     result = invoke();
@@ -212,16 +213,25 @@ function runWork(evaluator: Evaluator, state: TaskState, invoke: () => Value, un
  * Queues a task's work, as `Task.Run` and `StartNew` do: canceling its token before the work starts cancels the task,
  * and a token canceled already cancels it at once.
  */
-function queueWork(call: NativeCall, state: TaskState, token: Value, invoke: () => Value, unwraps: boolean): void {
+function queueWork(
+  call: NativeCall,
+  state: TaskState,
+  token: Value,
+  work: Value,
+  args: Value[],
+  unwraps: boolean
+): void {
   const evaluator = evaluatorOf(call);
+  const frame = call.frame;
   const source = token === undefined ? undefined : tokenSource(token);
   state.token = source;
   state.pendingStatus = TASK_STATUS.waitingToRun;
   const id = whenCanceled(source, () => state.cancel(source));
   if (state.isDone) return;
-  call.frame.runtime.scheduler.queue(() => {
+  frame.runtime.scheduler.schedule(state, work);
+  frame.runtime.scheduler.queue(() => {
     unregister(source, id);
-    runWork(evaluator, state, invoke, unwraps);
+    runWork(evaluator, state, () => evaluator.invokeDelegate(frame, work, args, undefined), unwraps);
   });
 }
 
@@ -230,9 +240,7 @@ function run(call: NativeCall, work: Value, resultType: Type | undefined, unwrap
   if (work === undefined)
     fail('System.ArgumentNullException', 'Value cannot be null.', unwraps ? 'function' : 'action');
   const { state, object } = newTask(call, resultType);
-  const evaluator = evaluatorOf(call);
-  const frame = call.frame;
-  queueWork(call, state, token, () => evaluator.invokeDelegate(frame, work, [], undefined), unwraps);
+  queueWork(call, state, token, work, [], unwraps);
   return object;
 }
 
@@ -514,6 +522,7 @@ function continueWith(
   const id = whenCanceled(source, () => state.cancel(source));
   const evaluator = evaluatorOf(call);
   const frame = call.frame;
+  frame.runtime.scheduler.schedule(state, continuation);
   antecedent.whenDone(() => {
     if (state.isDone) return;
     if (!continuationRuns(options, antecedent)) {
@@ -570,11 +579,8 @@ function startNew(
   if (work === undefined)
     fail('System.ArgumentNullException', 'Value cannot be null.', resultType ? 'function' : 'action');
   const { state: task, object } = newTask(call, resultType);
-  const evaluator = evaluatorOf(call);
-  const frame = call.frame;
   task.asyncState = state?.value;
-  const args = state ? [state.value] : [];
-  queueWork(call, task, token, () => evaluator.invokeDelegate(frame, work, args, undefined), false);
+  queueWork(call, task, token, work, state ? [state.value] : [], false);
   return object;
 }
 
@@ -617,6 +623,7 @@ const createTask: NativeMethod = (call, receiver, args) => {
   if (work === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', call.method.parameters[0].name);
   const takesState = call.method.parameters[1]?.name === 'state';
   state.asyncState = takesState ? (args[1] as Value) : undefined;
+  state.work = work;
   const evaluator = evaluatorOf(call);
   const frame = call.frame;
   unstartedWork.set(state, () =>
@@ -668,6 +675,7 @@ defineNatives({
     const state = stateOf(receiver);
     const work = takeUnstartedWork(state);
     state.pendingStatus = TASK_STATUS.waitingToRun;
+    call.frame.runtime.scheduler.schedule(state, state.work);
     const evaluator = evaluatorOf(call);
     call.frame.runtime.scheduler.queue(() => runWork(evaluator, state, work, false));
   },

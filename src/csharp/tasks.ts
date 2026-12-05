@@ -76,13 +76,16 @@ export class TaskState {
    * queues those of a `Task.Delay` that its token cancels.
    */
   runContinuation: ((run: () => void) => void) | undefined;
+  /** The delegate the task will run, from when it is created or queued until it starts. */
+  work: Value;
   private continuations: (() => void)[] = [];
 
-  /** What the task holds of the program's values: its result, its state, and its exceptions. */
+  /** What the task holds of the program's values: its result, its state, its work, and its exceptions. */
   references(): Value[] {
     return [
       this.result,
       this.asyncState,
+      this.work,
       ...this.exceptions.map((thrown) => thrown.exception),
       this.cancellation?.exception,
       this.token,
@@ -222,6 +225,8 @@ export class TaskScheduler {
   private isAfterMain = false;
   /** The conditions of the blocking waits in progress, each nested in the ones before it. */
   private readonly waits: (() => boolean)[] = [];
+  /** The tasks whose work is queued or waits for another task, which hold their delegates until they start. */
+  private readonly scheduled = new Set<TaskState>();
 
   constructor(private readonly spend: () => void) {}
 
@@ -231,6 +236,18 @@ export class TaskScheduler {
 
   queue(run: () => void): void {
     this.ready.push(run);
+  }
+
+  /** Keeps a task's work reachable until it starts, as .NET's queue and the task it continues hold it. */
+  schedule(task: TaskState, work: Value): void {
+    task.work = work;
+    this.scheduled.add(task);
+  }
+
+  /** What the scheduled tasks hold of the program's values, which no program value may reach. */
+  references(): Value[] {
+    for (const task of this.scheduled) if (task.isDone || task.work === undefined) this.scheduled.delete(task);
+    return [...this.scheduled].flatMap((task) => task.references());
   }
 
   delay(milliseconds: number, run: () => void): Timer {

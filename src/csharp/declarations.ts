@@ -797,6 +797,23 @@ export class DeclarationBinder extends BinderBase {
     this.declareImplicitConstructors(type);
   }
 
+  /**
+   * A struct member marked `readonly`, whose `this` is read-only and whose calls of other members work on a copy, is
+   * unavailable; another type's member may not have the modifier (CS0106).
+   */
+  private checkReadonlyMember(
+    type: DeclaredType,
+    member: Exclude<MemberDeclaration, { kind: 'type' | 'destructor' | 'field' }>
+  ): void {
+    const accessors = member.kind === 'property' || member.kind === 'indexer' ? member.accessors : [];
+    const position =
+      member.modifiers.positions.get('readonly') ??
+      accessors.find((accessor) => accessor.modifiers.set.has('readonly'));
+    if (!position) return;
+    if (type.symbol.isValueType) this.unsupported(position, 'readonly を付けた構造体のメンバー');
+    this.error(position, 'CS0106', "修飾子 'readonly' がこの項目に対して有効ではありません");
+  }
+
   /** A type as the part that declares a member sees it, whose usings may be its own. */
   private partOf(type: DeclaredType, member: MemberDeclaration): DeclaredType {
     const context = this.partContexts.get(writtenDeclarationOf(member));
@@ -808,6 +825,8 @@ export class DeclarationBinder extends BinderBase {
     const { symbol } = type;
     // A nested type's modifiers are checked with its declaration.
     if (member.kind !== 'type' && member.kind !== 'destructor') this.dropInvalidModifiers(member);
+    if (member.kind !== 'type' && member.kind !== 'destructor' && member.kind !== 'field')
+      this.checkReadonlyMember(type, member);
     switch (member.kind) {
       case 'field': {
         for (const declarator of member.declarators) this.declareField(type, member, declarator);

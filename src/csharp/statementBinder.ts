@@ -268,14 +268,10 @@ export abstract class StatementBinder extends PatternBinder {
         return this.checkPropertyAssignable(target, position, context, use);
       }
       case 'this': {
-        // A struct's `this` is a variable in its constructors, and in its other members unless the struct is readonly.
-        if (
-          target.type.kind === 'named' &&
-          target.type.symbol.kind === 'struct' &&
-          (context.fn.method.kind === 'constructor' || !target.type.symbol.isReadonly)
-        )
-          return target;
-        this.error(position, 'CS1604', "読み取り専用であるため 'this' に割り当てできません");
+        if (this.isWritableThis(target.type, context)) return target;
+        if (use === 'ref' || use === 'out')
+          this.error(position, 'CS1605', "'this' は読み取り専用なので、ref 値または out 値として使用できません");
+        else this.error(position, 'CS1604', "読み取り専用であるため 'this' に割り当てできません");
         return { kind: 'discard', type: ERROR_TYPE, row: position.row };
       }
       default: {
@@ -283,6 +279,15 @@ export abstract class StatementBinder extends PatternBinder {
         return { kind: 'discard', type: ERROR_TYPE, row: position.row };
       }
     }
+  }
+
+  /** Whether `this` is a variable: a struct's in its constructors, and in its other members unless it is readonly. */
+  private isWritableThis(type: Type, context: BindContext): boolean {
+    return (
+      type.kind === 'named' &&
+      type.symbol.kind === 'struct' &&
+      (context.fn.method.kind === 'constructor' || !type.symbol.isReadonly)
+    );
   }
 
   /** `c ? ref a : ref b`, either side of which may be the variable, so each must be one the use may write. */
@@ -1746,17 +1751,19 @@ export abstract class StatementBinder extends PatternBinder {
     const bound = this.toValue(this.bindExpression(operand, context), operand);
     const isVariable = isReferable(bound);
     if (bound.type.kind === 'error') return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
-    // A struct's `this` is a variable of its member, which no reference returns; a class's is a value.
+    // A struct's `this` is a variable of its member, which no reference returns; a class's is a value, and so is a
+    // readonly struct's outside its constructors, which only a `ref readonly` refers to.
     if (bound.kind === 'this') {
       const isStruct = isValueType(bound.type);
-      if (use === 'return' && isStruct)
+      const isWritable = isStruct && (isReadonly || this.isWritableThis(bound.type, context));
+      if (use === 'return' && isWritable)
         this.refSafetyError(
           operand,
           'CS8170',
           "構造体メンバーは 'this' または他のインスタンス メンバーを参照渡しで返すことができません"
         );
       else if (use === 'return') this.refSafetyError(operand, 'CS8354', "参照渡しで 'this' を返すことはできません。");
-      else if (!isStruct)
+      else if (!isWritable)
         this.error(operand, 'CS1605', "'this' は読み取り専用なので、ref 値または out 値として使用できません");
       else return bound as BoundLValue;
       return { kind: 'discard', type: ERROR_TYPE, row: operand.row };

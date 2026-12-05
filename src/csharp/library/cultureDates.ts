@@ -48,6 +48,31 @@ function numericDate(text: string, culture: Culture): RegExpExecArray | null {
   return new RegExp(`^\\s*(\\d{1,4})${separator}(\\d{1,2})${separator}(\\d{1,4})\\.?`).exec(text);
 }
 
+/**
+ * A text with its day name taken out, as .NET reads `2024/1/2(火)`, `火曜日 2024/1/2`, or `2024/1/2 Tue`: a whole word,
+ * or one in parentheses, of the culture's or the invariant culture's day names, with the weekday (0 for Sunday) that
+ * the date must fall on; undefined for a text without one.
+ */
+export function withoutDayName(text: string, culture: Culture): { text: string; weekday: number } | undefined {
+  const names = [culture, INVARIANT].flatMap((each) =>
+    [each.dayNames, each.abbreviatedDayNames].flatMap((list) => list.map((name, weekday) => ({ name, weekday })))
+  );
+  const alternatives = names
+    .map(({ name }) => escapeRegExp(name))
+    .toSorted((a, b) => b.length - a.length)
+    .join('|');
+  // A bare name follows no digit, so ja-JP's `月` and `日` in `1月2日` are marks of the date.
+  const match = new RegExp(
+    `\\(\\s*(${alternatives})\\s*\\)(?!\\p{L})|(?<![\\p{L}\\d])(${alternatives})(?!\\p{L})`,
+    'iu'
+  ).exec(text);
+  if (!match) return undefined;
+  const name = (match[1] ?? match[2]).toLowerCase();
+  const weekday = names.find((each) => each.name.toLowerCase() === name)?.weekday ?? 0;
+  const rest = `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`;
+  return { text: rest.replaceAll(/\s+/g, ' ').trim(), weekday };
+}
+
 /** The order of a numeric date's fields: year first when it leads with four digits, else the culture's short date's. */
 function dateOrder(date: RegExpExecArray, culture: Culture): string {
   if (date[1].length === 4) return 'yMd';
@@ -76,7 +101,7 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     if (yearAt !== undefined && order[yearAt - 1] !== 'y') return true;
     if (order !== 'yMd' || !isValidDay(date)) return false;
     // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`, or a zone,
-    // or a time with a comma before its fraction; a day name after it is found by the name check below.
+    // or a time with a comma before its fraction.
     const time = text.slice(date[0].length).trim();
     if (time !== '' && (isTimeText(time, culture) || isZonedOrCommaTime(time))) return true;
   }

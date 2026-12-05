@@ -1,7 +1,13 @@
 import { type Culture, JA_JP } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { type CsStruct, stringText, type Value } from '../values';
-import { cultureDateText, dateParseArguments, dateTimeParseError, isUnreadDateForm } from './cultureDates';
+import {
+  cultureDateText,
+  dateParseArguments,
+  dateTimeParseError,
+  isUnreadDateForm,
+  withoutDayName,
+} from './cultureDates';
 import {
   dateTime,
   LOCAL,
@@ -78,10 +84,14 @@ function dateParsing(): Record<string, NativeMethod> {
 function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
   const { text, culture } = dateParseArguments(call, args);
   if (text === undefined) failNull(call.method.parameters[0].name);
-  const date = parseZonedDate(text, culture);
-  if (date === undefined && isUnreadDateForm(text, culture))
+  const named = withoutDayName(text, culture);
+  const read = named?.text ?? text;
+  const date = parseZonedDate(read, culture);
+  if (date === undefined && isUnreadDateForm(read, culture))
     unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
-  return date === undefined ? dateTimeParseError(text) : zoneChecked(text, date);
+  // A day name must be the date's own, as `2024/1/2(火)`; .NET reads no date for another.
+  if (date === undefined || (named && partsOf(date.ticks).dayOfWeek !== named.weekday)) return dateTimeParseError(text);
+  return zoneChecked(text, date);
 }
 
 /** A date whose offset .NET accepts, or the message of the FormatException for one beyond 14 hours. */
