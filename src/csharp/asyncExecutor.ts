@@ -484,7 +484,11 @@ export abstract class AsyncExecutor extends IteratorExecutor {
         frame.isSuspended = true;
         // The task an `await` waits for resumes the body; a `yield` leaves it to the iterator that holds it.
         const suspension = result.value as Suspension;
-        if ('awaiting' in suspension) this.runtime.suspendedFrames.set(frame, suspension.awaiting);
+        if ('awaiting' in suspension) {
+          this.runtime.suspendedFrames.set(frame, suspension.awaiting);
+          const { awaiting } = suspension;
+          if (typeof awaiting === 'object' && 'awaiter' in awaiting) frame.awaiters.push(awaiting.awaiter);
+        }
       }
       return result;
     } finally {

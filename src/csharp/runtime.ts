@@ -105,6 +105,8 @@ export class Frame {
   memo: Map<BoundExpression, Value> | undefined;
   /** Whether the function is suspended at an `await` or a `yield return`, which leaves its frame for now. */
   isSuspended = false;
+  /** The program's awaiters the body awaited, which stay reachable until the body ends, as .NET's state machine keeps them. */
+  readonly awaiters: Value[] = [];
   /**
    * The row of the statement the function runs, where a rejection without a row of its own points: the call's row
    * until a statement runs, as in a constructor's field initializers.
@@ -665,7 +667,6 @@ export class Runtime {
           continue;
         resumed.add(frame);
         pending.push(...frameValues(frame));
-        if (typeof awaiting === 'object' && 'awaiter' in awaiting) pending.push(awaiting.awaiter);
         grew = true;
       }
     }
@@ -727,7 +728,14 @@ function nativeReferencesOf(value: CsObject | CsStruct): Iterable<unknown> {
 
 /** The values a frame keeps: its receiver, locals, temporaries, operands, and captured variables. */
 function frameValues(frame: Frame): unknown[] {
-  return [frame.thisValue, ...frame.slots, ...frame.temporaries, ...frame.operands, ...frame.captured.values()];
+  return [
+    frame.thisValue,
+    ...frame.slots,
+    ...frame.temporaries,
+    ...frame.operands,
+    ...frame.captured.values(),
+    ...frame.awaiters,
+  ];
 }
 
 /** The struct fields made per operation charged, so a run makes at most this many times its operations of them. */
