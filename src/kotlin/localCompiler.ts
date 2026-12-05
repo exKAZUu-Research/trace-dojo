@@ -225,13 +225,16 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (!(error instanceof ExtensionPropertyAmbiguity)) throw error;
       const outranksGetters = (symbol: FunctionSymbol): boolean => {
         const receiver = symbol.extensionReceiver;
-        return (
-          !receiver ||
-          error.candidates.every((getter) => {
-            const other = substitute(getter.symbol.extensionReceiver!, getter.substitution);
-            return isSubtype(receiver, other) && !isSubtype(other, receiver);
-          })
+        if (!receiver) return true;
+        const functionLevel = this.topLevelFunctions(name, true).findIndex((level) => level.includes(symbol));
+        const propertyLevel = this.topLevelProperties(name, true).findIndex((level) =>
+          level.includes(error.candidates[0].symbol)
         );
+        if (functionLevel !== propertyLevel) return functionLevel < propertyLevel;
+        return error.candidates.every((getter) => {
+          const other = substitute(getter.symbol.extensionReceiver!, getter.substitution);
+          return isSubtype(receiver, other) && !isSubtype(other, receiver);
+        });
       };
       const { expectedFunction, reflective } = options;
       if (!expectedFunction) {
