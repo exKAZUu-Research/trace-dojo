@@ -94,7 +94,8 @@ export function joinPartialMembers(
   const joined: MemberDeclaration[] = [];
   for (const member of owner.members) {
     if (isLaterPartialMember(member)) {
-      for (const part of splitEvents(member)) addLaterPartial(owner, part, isPartialType, laterGroups, joined, report);
+      for (const part of splitEvents(member))
+        addLaterPartial(owner, part, isPartialType, laterGroups, joined, report, parameterKey);
       continue;
     }
     if (
@@ -168,7 +169,8 @@ function addLaterPartial(
   isPartialType: boolean,
   groups: Map<string, LaterPartialMember[]>,
   joined: MemberDeclaration[],
-  report: Report
+  report: Report,
+  parameterKey: ParameterKey
 ): void {
   const display = laterDisplay(owner, member);
   if (member.kind === 'event' && member.declarators[0].initializer)
@@ -182,8 +184,11 @@ function addLaterPartial(
     joined.push(member);
     return;
   }
+  // Constructors join by their parameters' types as each part's usings resolve them, as methods do.
   const key =
-    member.kind === 'constructor' ? `constructor(${parameterText(member.parameters)})` : `event ${laterName(member)}`;
+    member.kind === 'constructor'
+      ? `constructor(${parametersKey(member, parameterKey)})`
+      : `event ${laterName(member)}`;
   addToGroup(groups, key, member, joined);
 }
 
@@ -483,20 +488,28 @@ function isVoid(type: TypeNode): boolean {
  * How a partial method's parameter type tells parts apart: by default as written; the declaration binder passes its
  * resolved type, so that parts spelling one type differently join and different types of one name do not.
  */
-export type ParameterKey = (member: PartialMember, type: TypeNode | undefined) => string;
+export type ParameterKey = (member: PartialMember | ConstructorDeclaration, type: TypeNode | undefined) => string;
 
 /** What tells partial members apart: a property's name, or a method's or indexer's parameters, `params` aside. */
 function memberKey(member: PartialMember, parameterKey: ParameterKey): string {
   if (member.kind === 'property') return `property ${member.name}`;
-  const parameters = member.parameters
+  const parameters = parametersKey(member, parameterKey);
+  return member.kind === 'indexer'
+    ? `indexer(${parameters})`
+    : `method ${member.name}\`${member.typeParameters.length}(${parameters})`;
+}
+
+/** The parameters' types, resolved, and their ref kinds, which tell overloads apart. */
+function parametersKey(
+  member: MethodDeclaration | IndexerDeclaration | ConstructorDeclaration,
+  parameterKey: ParameterKey
+): string {
+  return member.parameters
     .map(
       (parameter) =>
         `${parameter.modifier === 'params' ? '' : (parameter.modifier ?? '')} ${parameterKey(member, parameter.type)}`
     )
     .join(',');
-  return member.kind === 'indexer'
-    ? `indexer(${parameters})`
-    : `method ${member.name}\`${member.typeParameters.length}(${parameters})`;
 }
 
 /** A partial member's name as Roslyn shows it, `this` for an indexer. */

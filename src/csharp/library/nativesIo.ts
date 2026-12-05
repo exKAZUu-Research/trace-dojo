@@ -505,7 +505,10 @@ function readFile(call: NativeCall, path: Value, args: readonly unknown[] = []):
   const files = call.frame.runtime.io.files;
   const target = pathArgument(path);
   encodingArgument(call, args, 1);
-  const text = withFiles(call, () => files.readFile(target));
+  // `/dev/stdin` reads what remains of standard input, as a StreamReader on it does.
+  const text = withFiles(call, () =>
+    files.resolveStreamPath(target) === 'stdin' ? call.frame.runtime.io.stdin.reader.readRest() : files.readFile(target)
+  );
   return text.startsWith(BYTE_ORDER_MARK) ? text.slice(1) : text;
 }
 
@@ -556,10 +559,17 @@ function fileLines(call: NativeCall, args: unknown[]): () => Value[] {
 }
 
 defineNatives({
-  'System.IO.File.Exists': (call, _receiver, [path]) =>
-    isString(path as Value) &&
-    valueText(path as Value) !== '' &&
-    call.frame.runtime.io.files.kindOf(valueText(path as Value)) === 'file',
+  'System.IO.File.Exists': (call, _receiver, [path]) => {
+    if (!isString(path as Value) || valueText(path as Value) === '') return false;
+    const { files } = call.frame.runtime.io;
+    const text = valueText(path as Value);
+    try {
+      if (files.resolveStreamPath(text) !== undefined) return true;
+    } catch {
+      return false;
+    }
+    return files.kindOf(text) === 'file';
+  },
   'System.IO.File.ReadAllText': (call, _receiver, args) => readFile(call, args[0] as Value, args),
   'System.IO.File.ReadAllLines': (call, _receiver, args) =>
     stringArray(call, linesOf(call, readFile(call, args[0] as Value, args))),

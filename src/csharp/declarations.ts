@@ -4,6 +4,7 @@ import type {
   AttributeNode,
   CompilationUnit,
   ConstraintClause,
+  ConstructorDeclaration,
   DestructorDeclaration,
   EventAccessorDeclaration,
   EventFieldDeclaration,
@@ -340,7 +341,7 @@ export class DeclarationBinder extends BinderBase {
 
   /**
    * Adds a declaration to an earlier part of the same partial type, telling whether it did; a type declared twice
-   * without `partial` on both is left to the duplicate checks, which report CS0260 for the part that lacks it.
+   * without `partial` on both or on one is left to the duplicate checks, which report CS0101 or CS0260.
    */
   private joinsPartialType(
     declaration: TypeDeclaration,
@@ -854,11 +855,12 @@ export class DeclarationBinder extends BinderBase {
    */
   private partialParameterKey(
     type: DeclaredType,
-    member: MethodDeclaration | PropertyDeclaration | IndexerDeclaration,
+    member: MethodDeclaration | PropertyDeclaration | IndexerDeclaration | ConstructorDeclaration,
     node: TypeNode | undefined
   ): string {
     if (!node) return '';
-    const method = new MethodSymbol(member.kind === 'indexer' ? 'this' : member.name, type.symbol, 'method');
+    const name = member.kind === 'indexer' ? 'this' : member.kind === 'constructor' ? '.ctor' : member.name;
+    const method = new MethodSymbol(name, type.symbol, 'method');
     const own = (member.kind === 'method' ? member.typeParameters : []).map(
       (parameter, index) => new TypeParameterSymbol(parameter.name, method, index, undefined)
     );
@@ -1134,15 +1136,25 @@ export class DeclarationBinder extends BinderBase {
     field.row = declarator.row;
     field.column = declarator.column;
     this.declareFieldEventAccessors(symbol, field, member.modifiers.set);
-    if (field.type.kind !== 'error' && !(field.type.kind === 'named' && field.type.symbol.kind === 'delegate')) {
-      this.error(
-        declarator,
-        'CS0066',
-        `'${displayTypeSymbol(symbol)}.${declarator.name}': イベントはデリゲート型である必要があります`
-      );
-    }
+    this.checkEvent(field, member.modifiers.set, declarator);
     this.addMember(symbol, field, declarator);
     symbol.fields.push(field);
+  }
+
+  /**
+   * Reports an event whose type is no delegate (CS0066), a private virtual or abstract one (CS0621), and a sealed one
+   * that overrides nothing (CS0238), in either form.
+   */
+  private checkEvent(field: FieldSymbol, modifiers: ReadonlySet<Modifier>, position: Position): void {
+    const name = `${displayTypeSymbol(field.owner)}.${field.name}`;
+    if (field.type.kind !== 'error' && !(field.type.kind === 'named' && field.type.symbol.kind === 'delegate'))
+      this.error(position, 'CS0066', `'${name}': イベントはデリゲート型である必要があります`);
+    if (this.isLibraryUnit || field.owner.kind === 'interface') return;
+    const isVirtual = modifiers.has('virtual') || modifiers.has('abstract') || modifiers.has('override');
+    if (isVirtual && field.access === 'private')
+      this.error(position, 'CS0621', `'${name}': 仮想または抽象メンバーには、private を指定できません`);
+    if (modifiers.has('sealed') && !modifiers.has('override'))
+      this.error(position, 'CS0238', `'override ではないため、'${name}' をシールすることはできません`);
   }
 
   /** Reports an explicit implementation of a member that its interface lacks (CS0539). */
@@ -1278,6 +1290,7 @@ export class DeclarationBinder extends BinderBase {
       ? this.explicitInterfaceOf(type, member, member.explicitInterface, () => member.name)
       : undefined;
     if (explicitInterface) field.access = 'private';
+    else this.checkEvent(field, member.modifiers.set, member);
     if (member.modifiers.set.has('abstract'))
       this.error(
         member,
@@ -1596,7 +1609,7 @@ export class DeclarationBinder extends BinderBase {
       this.error(
         member,
         'CS0238',
-        `'${displayTypeSymbol(symbol)}.${shownName}' はオーバーライドではないため、シールドにできません`
+        `'override ではないため、'${displayTypeSymbol(symbol)}.${shownName}' をシールすることはできません`
       );
   }
 
@@ -2033,7 +2046,8 @@ export class DeclarationBinder extends BinderBase {
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private checkMethodModifiers(method: MethodSymbol, modifiers: Modifiers, position: Position): void {
     const display = (): string => displayMethod(method);
-    if (method.isAbstract && !method.owner.isAbstract && method.owner.kind === 'class') {
+    // A private abstract method reports CS0621 alone.
+    if (method.isAbstract && !method.owner.isAbstract && method.owner.kind === 'class' && method.access !== 'private') {
       this.error(
         position,
         'CS0513',
@@ -2059,7 +2073,7 @@ export class DeclarationBinder extends BinderBase {
     if (method.isStatic && method.isOverride && method.owner.kind === 'interface')
       this.error(position, 'CS0106', "修飾子 'override' がこの項目に対して有効ではありません");
     if (method.isSealed && !method.isOverride && method.owner.kind !== 'interface')
-      this.error(position, 'CS0238', `'${display()}' はオーバーライドではないため、シールドにできません`);
+      this.error(position, 'CS0238', `'override ではないため、'${display()}' をシールすることはできません`);
     if (method.isVirtual && method.isOverride)
       this.error(
         position,
@@ -2769,7 +2783,9 @@ export class DeclarationBinder extends BinderBase {
 
   /** Reports the abstract members of a class that is not abstract: its own events (CS0513), inherited ones (CS0534). */
   private reportAbstractMembers(symbol: TypeSymbol): void {
-    for (const field of symbol.fields.filter((member) => member.virtualEventAccessors?.add.isAbstract))
+    for (const field of symbol.fields.filter(
+      (member) => member.virtualEventAccessors?.add.isAbstract && member.access !== 'private'
+    ))
       this.error(
         field.row,
         'CS0513',
