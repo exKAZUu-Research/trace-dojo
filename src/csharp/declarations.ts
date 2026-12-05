@@ -48,6 +48,7 @@ import {
   ERROR_TYPE,
   FieldSymbol,
   interfacesOf,
+  isDynamicType,
   isReferenceType,
   isRefLikeType,
   isRestrictedType,
@@ -567,6 +568,10 @@ export class DeclarationBinder extends BinderBase {
       );
       return true;
     }
+    if (isDynamicType(baseType)) {
+      this.error(node, 'CS1965', `'${displayTypeSymbol(symbol)}': 動的な型から派生することはできません`);
+      return true;
+    }
     if (baseType.symbol.isSealed) {
       this.error(
         node,
@@ -670,7 +675,8 @@ export class DeclarationBinder extends BinderBase {
     context: TypeContext
   ): void {
     const constraintType = this.resolveType(constraint.type, context);
-    if (
+    if (isDynamicType(constraintType)) this.error(constraint, 'CS1967', '制約を動的な型にすることはできません');
+    else if (
       constraintType.kind === 'named' &&
       constraintType.symbol.isSealed &&
       constraintType.symbol.kind !== 'interface' &&

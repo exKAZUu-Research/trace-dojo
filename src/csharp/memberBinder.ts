@@ -1500,7 +1500,7 @@ export abstract class MemberBinder extends CallBinder {
 
   /**
    * Reports what a late-bound call cannot take: an extension method, which the runtime binder does not find (CS1973),
-   * or a lambda argument (CS1977).
+   * or an argument without a type of its own, as a lambda (CS1977), a method group (CS1976), or `default` (CS8716).
    */
   private rejectsLateCall(target: BindResult, args: ArgumentInfo[], node: Position): boolean {
     if (target.kind === 'methodGroup' && target.candidates.length === 0 && target.receiver) {
@@ -1511,13 +1511,26 @@ export abstract class MemberBinder extends CallBinder {
       );
       return true;
     }
-    const lambda = args.find((arg) => arg.expression.kind === 'unbound');
-    if (!lambda) return false;
-    this.error(
-      lambda.row,
-      'CS1977',
-      '最初にデリゲートまたは式ツリー型にキャストしていない場合は、ラムダ式を、動的ディスパッチされる操作の引数として使用することはできません。'
-    );
+    const typeless = args.find((arg) => arg.expression.kind === 'unbound');
+    if (typeless?.expression.kind !== 'unbound') return false;
+    // An argument without a type of its own gives the runtime binder nothing to bind by, which Roslyn words by its kind.
+    const { expression } = typeless;
+    const [code, message] = expression.methodGroup
+      ? [
+          'CS1976',
+          'メソッドのグループを動的ディスパッチされる操作の引数として使用することはできません。このメソッドを呼び出しますか?',
+        ]
+      : expression.node.kind === 'default'
+        ? ['CS8716', '既定のリテラルのターゲット型がありません。']
+        : expression.node.kind === 'collection'
+          ? ['CS9176', 'コレクション式のターゲット型がありません。']
+          : expression.node.kind === 'implicitNew'
+            ? ['CS8754', "'new()' のターゲット型がありません"]
+            : [
+                'CS1977',
+                '最初にデリゲートまたは式ツリー型にキャストしていない場合は、ラムダ式を、動的ディスパッチされる操作の引数として使用することはできません。',
+              ];
+    this.error(typeless.row, code, message);
     return true;
   }
 
@@ -1578,6 +1591,10 @@ export abstract class MemberBinder extends CallBinder {
           : value.kind === 'predefinedTypeName'
             ? undefined
             : undefined;
+    if (value.kind === 'aliasQualified') {
+      this.error(arg, 'CS8083', 'エイリアスで修飾された名前は式ではありません。');
+      return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    }
     if (!name) {
       this.error(arg, 'CS8081', '式に名前がありません。');
       return { kind: 'default', type: ERROR_TYPE, row: node.row };

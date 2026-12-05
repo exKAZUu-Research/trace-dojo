@@ -327,6 +327,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
     switch (node.kind) {
       case 'new': {
         const type = this.resolveType(node.type, context.fn.typeContext);
+        if (isDynamicType(type)) {
+          this.error(node, 'CS8386', '無効なオブジェクト作成');
+          return { kind: 'default', type: ERROR_TYPE, row };
+        }
         if (
           node.type.kind === 'nullableType' &&
           type.kind === 'named' &&
@@ -2189,16 +2193,24 @@ export abstract class ExpressionBinder extends LambdaBinder {
     node: Position,
     context: BindContext
   ): void {
-    const localScope = local.isRefLocal && local.refContext === 'local' ? 'local' : 'return';
+    const required = local.isRefLocal ? local.refContext : 'return';
+    const targetContext = this.refContextOf(target, context.fn);
     // A local of a block inside the one the ref local's initializer refers to dies before the ref local does.
     const isInnerLocal = referentDepth(target) > local.refScopeDepth;
-    if (!isInnerLocal && (localScope !== 'return' || this.refScopeOf(target, context.fn) === 'return')) return;
+    if (!isInnerLocal && outlives(targetContext, required)) return;
     const name = targetText;
-    this.refSafetyError(
-      node,
-      'CS8374',
-      `'${name}' を '${local.name}' に ref 割り当てすることはできません。'${name}' のエスケープ スコープが '${local.name}' より狭いためです。`
-    );
+    if (!isInnerLocal && targetContext === 'return')
+      this.refSafetyError(
+        node,
+        'CS9079',
+        `'${name}' は return ステートメントを介してのみ現在のメソッドをエスケープできるため、'${name}' を '${local.name}' に ref 割り当てすることはできません。`
+      );
+    else
+      this.refSafetyError(
+        node,
+        'CS8374',
+        `'${name}' を '${local.name}' に ref 割り当てすることはできません。'${name}' のエスケープ スコープが '${local.name}' より狭いためです。`
+      );
   }
 
   /** Reports `x = ref y` of a foreach variable, which refers to its element throughout the iteration. */
@@ -2464,7 +2476,13 @@ export abstract class ExpressionBinder extends LambdaBinder {
 
   /** The type of `typeof`, where an unbound generic type (`List<>`) stands for its definition. */
   private typeofTarget(node: TypeNode, context: BindContext): Type {
-    return this.unboundDefinition(node, context.fn.typeContext) ?? this.resolveType(node, context.fn.typeContext);
+    const type = this.unboundDefinition(node, context.fn.typeContext) ?? this.resolveType(node, context.fn.typeContext);
+    // `dynamic` is `object` to the runtime, whose Type no `typeof` gives it (CS1962).
+    if (isDynamicType(type)) {
+      this.error(node, 'CS1962', '動的な型では typeof 演算子を使用できません');
+      return ERROR_TYPE;
+    }
+    return type;
   }
 
   /**
