@@ -1,4 +1,4 @@
-import { type Culture, INVARIANT, providerCulture } from '../cultures';
+import { type Culture, INVARIANT, JA_JP, providerCulture } from '../cultures';
 import type { NativeCall } from '../natives';
 import type { Value } from '../values';
 import { WHITE_SPACE_STYLES } from './nativesTime';
@@ -49,11 +49,15 @@ function numericDate(text: string, culture: Culture): RegExpExecArray | null {
 }
 
 /**
- * A text with its day name taken out, as .NET reads `2024/1/2(火)`, `火曜日 2024/1/2`, or `2024/1/2 Tue`: a whole word,
- * or one in parentheses, of the culture's or the invariant culture's day names, with the weekday (0 for Sunday) that
- * the date must fall on; undefined for a text without one.
+ * A text with its day name taken out, as .NET reads `2024/1/2(火)`, `火曜日 2024/1/2`, or `2024/1/2 Tue`, with the
+ * weekday (0 for Sunday) that the date must fall on; undefined for a text without one. A bare name is a whole word of
+ * the culture's or the invariant culture's day names; in parentheses .NET reads only ja-JP's abbreviated ones, and
+ * reads no date for another name there, as `(Tue)` or `(火曜日)`, which gives no weekday.
  */
-export function withoutDayName(text: string, culture: Culture): { text: string; weekday: number } | undefined {
+export function withoutDayName(
+  text: string,
+  culture: Culture
+): { text: string; weekday: number | undefined } | undefined {
   const names = [culture, INVARIANT].flatMap((each) =>
     [each.dayNames, each.abbreviatedDayNames].flatMap((list) => list.map((name, weekday) => ({ name, weekday })))
   );
@@ -67,8 +71,12 @@ export function withoutDayName(text: string, culture: Culture): { text: string; 
     'iu'
   ).exec(text);
   if (!match) return undefined;
-  const name = (match[1] ?? match[2]).toLowerCase();
-  const weekday = names.find((each) => each.name.toLowerCase() === name)?.weekday ?? 0;
+  const [, enclosed, bare] = match;
+  const readable =
+    enclosed === undefined
+      ? names
+      : names.filter(({ name }) => culture === JA_JP && JA_JP.abbreviatedDayNames.includes(name));
+  const weekday = readable.find((each) => each.name.toLowerCase() === (enclosed ?? bare).toLowerCase())?.weekday;
   const rest = `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`;
   return { text: rest.replaceAll(/\s+/g, ' ').trim(), weekday };
 }
