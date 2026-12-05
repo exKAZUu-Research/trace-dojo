@@ -208,10 +208,25 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const { name, row } = expression;
     if (options.functions.length === 0) return false;
     if (target.kind === 'free' && (target.staticName || this.localFunctionLevels(scope, name).length > 0)) return false;
-    const property =
-      target.kind === 'free'
-        ? this.competingFreeProperty(scope, context, expression, options)
-        : this.referenceProperty(scope, target, name, row);
+    let property: (MemberRef<PropertySymbol> & { higherPriority?: boolean }) | undefined;
+    try {
+      property =
+        target.kind === 'free'
+          ? this.competingFreeProperty(scope, context, expression, options)
+          : this.referenceProperty(scope, target, name, row);
+    } catch (error) {
+      if (!(error instanceof ExtensionPropertyAmbiguity) || !options.functions.some(({ kind }) => kind === 'member'))
+        throw error;
+      const { expectedFunction, reflective } = options;
+      if (
+        !expectedFunction ||
+        this.referenceIsApplicable(context, (probe) => {
+          this.compileTypedFunctionReference(scope, probe, target, expression, expectedFunction, reflective);
+        })
+      )
+        return false;
+      throw error;
+    }
     const receiverType =
       target.kind === 'free' ? undefined : target.kind === 'unbound' ? target.type : target.receiver.type;
     if (!property || !this.isVisible(scope, property.symbol, receiverType)) return false;
@@ -229,7 +244,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     };
     const { expectedFunction, reflective } = options;
     const propertyFits = !expectedFunction || this.referenceSignatureFits(expression, signature, expectedFunction);
-    if ('higherPriority' in property && property.higherPriority) return propertyFits;
+    if (property.higherPriority) return propertyFits;
     if (
       !visibleFunctions.some(({ symbol }) => {
         const functionOwner = symbol.owner;
