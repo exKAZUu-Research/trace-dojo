@@ -3,7 +3,7 @@ import { CsThrow, type Runtime } from '../runtime';
 import { type CancellationExceptionState, type TaskState } from '../tasks';
 import { CsBox, CsObject, CsStruct, type Value } from '../values';
 import { exceptionConstructor } from './nativesCore';
-import { evaluatorOf, fail, failOutOfRange, libraryType } from './support';
+import { evaluatorOf, fail, libraryType } from './support';
 
 const SOURCE = 'System.Threading.CancellationTokenSource';
 const TOKEN = 'System.Threading.CancellationToken';
@@ -133,15 +133,6 @@ function liveState(receiver: Value): CancellationState {
   const state = stateOf(receiver as CsObject);
   if (state.isDisposed) fail('System.ObjectDisposedException', DISPOSED);
   return state;
-}
-
-/** The milliseconds of a delay that .NET takes as a timeout: -1 for none, otherwise not negative. */
-export function delayMilliseconds(call: NativeCall, span: Value, paramName: string): number {
-  const ticks = ((span instanceof CsBox ? span.value : span) as CsStruct).fields[0] as bigint;
-  const milliseconds = ticks / 10_000n;
-  if (milliseconds < -1n || milliseconds > 4_294_967_294n)
-    failOutOfRange(call, paramName, 'Specified argument was out of the range of valid values.');
-  return Number(milliseconds);
 }
 
 /** A source canceled when any of the tokens' sources is, or at once when one already is. */
