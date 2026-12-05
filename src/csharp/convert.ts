@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The convert module keeps one stage of the C# interpreter together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError } from '../interpreter/diagnostics';
+import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import type {
   Accessor,
   Argument,
@@ -176,8 +176,12 @@ function unsafeRowsIn(root: Node): number[] {
     .toSorted((a, b) => a - b);
 }
 
-/** Rejects a using directive after another element of its namespace or compilation unit (CS1529). */
-function rejectLateUsings(root: Node): void {
+/**
+ * The using directives after another element of their namespace or compilation unit (CS1529), which Roslyn's parser
+ * reports beside the file's other syntax errors.
+ */
+export function lateUsingErrors(root: Node): SourceDiagnostic[] {
+  const errors: SourceDiagnostic[] = [];
   for (const using of root.descendantsOfType('using_directive')) {
     const parent = using?.parent;
     if (!using || !parent) continue;
@@ -194,21 +198,21 @@ function rejectLateUsings(root: Node): void {
           !child.type.startsWith('preproc_')
       );
     if (isLate)
-      throw new CompileError([
-        {
-          row: using.startPosition.row,
-          message:
-            'CS1529: using 句は、extern エイリアス宣言以外の、名前空間で定義された他のすべての要素の前に使用しなければなりません',
-        },
-      ]);
+      errors.push({
+        row: using.startPosition.row,
+        message:
+          'CS1529: using 句は、extern エイリアス宣言以外の、名前空間で定義された他のすべての要素の前に使用しなければなりません',
+      });
   }
+  return errors;
 }
 
 /** Converts tree-sitter's C# tree into the program's syntax tree. */
 export class Converter extends ExpressionConverter {
   convertCompilationUnit(root: Node): CompilationUnit {
     if (!this.isLibrary) rejectKeywordIdentifiers(root);
-    if (!this.isLibrary) rejectLateUsings(root);
+    const lateUsings = this.isLibrary ? [] : lateUsingErrors(root);
+    if (lateUsings.length > 0) throw new CompileError(lateUsings);
     const unit: CompilationUnit = { usings: [], statements: [], members: [], sourceRows: root.endPosition.row + 1 };
     if (!this.isLibrary && !this.allowsUnsafe) unit.unsafeRows = unsafeRowsIn(root);
     for (const child of namedChildren(root)) {

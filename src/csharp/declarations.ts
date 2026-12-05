@@ -2983,14 +2983,15 @@ export class DeclarationBinder extends BinderBase {
           isSameProperty(property, substitution, member, substitutionOf(face))
       );
       if (!candidate) continue;
-      if (candidate.isStatic !== member.isStatic) {
-        const closeText = `${displayTypeSymbol(current.symbol, current.args)}.${candidate.isIndexer ? 'this[]' : candidate.name}`;
+      // An indexer cannot be static (CS0106), so it implements as the instance indexer it is taken for.
+      if (candidate.isStatic !== member.isStatic && !candidate.isIndexer) {
+        const closeText = propertyNameIn(displayTypeSymbol(current.symbol, current.args), candidate, substitution);
         this.reportStaticImplementation(symbol, memberName, closeText);
         return;
       }
       const expected = substitute(member.type, substitutionOf(face));
       if (!sameType(substitute(candidate.type, substitution), expected)) {
-        const closeText = `${displayTypeSymbol(current.symbol, current.args)}.${candidate.isIndexer ? 'this[]' : candidate.name}`;
+        const closeText = propertyNameIn(displayTypeSymbol(current.symbol, current.args), candidate, substitution);
         this.error(
           symbol.row,
           'CS0738',
@@ -3000,7 +3001,7 @@ export class DeclarationBinder extends BinderBase {
       }
       // A property that is not public implements nothing, which Roslyn reports for the property as a whole (CS0737).
       if (candidate.access !== 'public' && !current.symbol.isLibrary) {
-        const closeText = `${displayTypeSymbol(current.symbol, current.args)}.${candidate.isIndexer ? 'this[]' : candidate.name}`;
+        const closeText = propertyNameIn(displayTypeSymbol(current.symbol, current.args), candidate, substitution);
         this.error(
           symbol.row,
           'CS0737',
@@ -3085,7 +3086,11 @@ export class DeclarationBinder extends BinderBase {
     ] as const) {
       if (!member[kind]) continue;
       const accessor = candidate[kind];
-      const candidateName = `${displayTypeSymbol(current.symbol, current.args)}.${candidate.isIndexer ? 'this[]' : candidate.name}`;
+      const candidateName = propertyNameIn(
+        displayTypeSymbol(current.symbol, current.args),
+        candidate,
+        substitutionOf(current)
+      );
       if (!accessor)
         this.error(
           symbol.row,
@@ -3103,7 +3108,7 @@ export class DeclarationBinder extends BinderBase {
         this.error(
           symbol.row,
           'CS0277',
-          `'${displayTypeSymbol(symbol)}' はインターフェイス メンバー '${memberName}.${keyword}' を実装しません。'${displayTypeSymbol(current.symbol, current.args)}.${candidate.isIndexer ? 'this[]' : candidate.name}.${keyword}' は public ではありません。`
+          `'${displayTypeSymbol(symbol)}' はインターフェイス メンバー '${memberName}.${keyword}' を実装しません。'${propertyNameIn(displayTypeSymbol(current.symbol, current.args), candidate, substitutionOf(current))}.${keyword}' は public ではありません。`
         );
     }
   }

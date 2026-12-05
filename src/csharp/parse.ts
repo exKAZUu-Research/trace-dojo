@@ -4,7 +4,7 @@ import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics'
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
-import { Converter } from './convert';
+import { Converter, lateUsingErrors } from './convert';
 import { preprocess } from './preprocessor';
 
 const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
@@ -108,7 +108,7 @@ function syntaxErrorsOutside(
   for (const error of outermostErrors(root))
     if (!inExtension(error.startPosition.row)) diagnostics.push(...roslynErrorsOf(root, error));
   // A misplaced statement's error is at the statement's start, before any other on its row.
-  const statements = diagnostics.length > 0 ? misplacedTopLevelStatements(root) : [];
+  const statements = diagnostics.length > 0 ? [...misplacedTopLevelStatements(root), ...lateUsingErrors(root)] : [];
   return [...statements, ...diagnostics].toSorted((a, b) => a.row - b.row);
 }
 
