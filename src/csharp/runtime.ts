@@ -3,10 +3,14 @@ import { type ProgramInput, ProgramIO } from '../interpreter/programIo';
 import { StepTracker } from '../interpreter/stepTracker';
 import { type TurtleState, TurtleWorld } from '../interpreter/turtleWorld';
 import type { Library } from './binderBase';
+import type { BoundExpression } from './bound';
 import type { Evaluator } from './evaluator';
 import type { NativeCall } from './natives';
 import { PendingException } from './numeric';
+import { PointerMemory } from './pointers';
+import { TaskScheduler } from './tasks';
 import {
+  allInterfacesOf,
   baseTypeOf,
   type FieldSymbol,
   type LocalSymbol,
@@ -15,6 +19,7 @@ import {
   namedType,
   sameType,
   substitute,
+  type Substitution,
   substitutionOf,
   type Type,
   typeKey,
@@ -47,7 +52,10 @@ export interface NativeState {
   displayText?(): string;
 }
 
-/** A C# exception in flight. */
+/**
+ * A C# exception in flight, one throw of it: a library that keeps an exception and throws it again, as a task's
+ * `GetResult` or a failed Lazy does, throws a new one of the same exception, which looks for its catch anew.
+ */
 export class CsThrow {
   constructor(readonly exception: CsObject) {}
 }
@@ -63,6 +71,10 @@ export interface ExceptionState {
   /** The string object of the message, which `Message` returns each time .NET returns the stored message. */
   messageString?: string | CsString;
   inner: CsObject | undefined;
+  /** An AggregateException's inner exceptions, the first of which is `inner`. */
+  innerExceptions?: CsObject[];
+  /** An AggregateException's message as given, before the messages of its inner exceptions are added to it. */
+  aggregateBaseMessage?: string;
   paramName?: string | undefined;
   /** The program's string object of the parameter name; the library's names are literals, so interned. */
   paramNameString?: string | CsString;
@@ -70,6 +82,8 @@ export interface ExceptionState {
   actualValue?: Value;
   /** The actual value itself, which `ActualValue` returns. */
   actualObject?: Value;
+  /** The file that a FileNotFoundException names, which its `ToString()` shows after its message. */
+  fileName?: string;
   /** Whether a `throw` threw the exception, after which `ToString()` would print a stack trace. */
   wasThrown: boolean;
   data?: undefined;
@@ -83,6 +97,18 @@ export class Frame {
   readonly temporaries: Value[] = [];
   /** The current values of compound assignments' targets and of initialized objects, innermost last. */
   readonly operands: Value[] = [];
+  /**
+   * The values of an expression's operands that an async function's `await` evaluation has already evaluated, which
+   * evaluating the expression then takes in place of evaluating them again.
+   */
+  memo: Map<BoundExpression, Value> | undefined;
+  /** Whether the function is suspended at an `await` or a `yield return`, which leaves its frame for now. */
+  isSuspended = false;
+  /**
+   * The row of the statement the function runs, where a rejection without a row of its own points: the call's row
+   * until a statement runs, as in a constructor's field initializers.
+   */
+  statementRow: number;
 
   constructor(
     readonly runtime: Runtime,
@@ -95,9 +121,10 @@ export class Frame {
     slotCount: number
   ) {
     this.slots = Array.from({ length: slotCount }, () => UNASSIGNED);
+    this.statementRow = callRow ?? 0;
   }
 
-  /** Substitutes the frame's type arguments into a type, as generic code needs at run time. */
+  /** A type as it is at run time: with the frame's type arguments substituted, and `dynamic` as `object`. */
   resolve(type: Type): Type {
     return this.typeEnvironment.size === 0 ? type : substitute(type, this.typeEnvironment);
   }
@@ -111,6 +138,14 @@ export class Runtime {
   readonly frames: Frame[] = [];
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
+  readonly scheduler = new TaskScheduler(() => this.spend());
+  /**
+   * Whether `Environment.Exit` is ending the process, which disposes nothing on the way out: the library's own queries,
+   * which dispose from JavaScript finally blocks that see no error, read it.
+   */
+  isExiting = false;
+  /** The storage that pointers point into, with the virtual addresses that unsafe code sees. */
+  readonly memory = new PointerMemory();
   readonly budget = new ExecutionBudget();
   readonly io: ProgramIO;
   /** The static fields of each constructed type, keyed by the type's identity. */
@@ -350,12 +385,7 @@ export class Runtime {
     return namedType(symbol);
   }
 
-  createException(
-    fullName: string,
-    message: string | undefined,
-    inner: CsObject | undefined = undefined,
-    paramName?: string
-  ): CsObject {
+  createException(fullName: string, message: string | undefined, inner?: CsObject, paramName?: string): CsObject {
     const type = this.exceptionType(fullName);
     const exception = new CsObject(type, Array.from({ length: type.symbol.instanceFieldCount }));
     const state: ExceptionState = {
@@ -373,8 +403,13 @@ export class Runtime {
     return this.createException(pending.typeName, pending.exceptionMessage, undefined, pending.paramName);
   }
 
-  /** The implementation that a virtual call of a method runs for a receiver's runtime type. */
-  dispatch(method: MethodSymbol, receiver: Value, staticType?: Type): MethodSymbol {
+  /**
+   * The implementation that a virtual call of a method runs for a receiver's runtime type.
+   *
+   * @param owner The type whose member the call names, as member lookup found it: for an interface's member, the
+   *   constructed interface, whichever derived interface or constrained type parameter the call goes through.
+   */
+  dispatch(method: MethodSymbol, receiver: Value, staticType?: Type, owner?: NamedType): MethodSymbol {
     // A primitive carries no type, which its static type with the frame's type arguments gives instead.
     let type = this.runtimeTypeOf(receiver) ?? staticType;
     // The generic collection interfaces of an array map to the helper; its other members to System.Array.
@@ -392,10 +427,10 @@ export class Runtime {
       this.dispatchCache.set(method, byType);
     }
     // A class may implement one generic interface for several type arguments, which the call's static type picks.
-    const face =
-      method.owner.kind === 'interface' && staticType?.kind === 'named' && staticType.symbol === method.owner
-        ? staticType
-        : undefined;
+    const face = [owner, staticType].find(
+      (candidate): candidate is NamedType =>
+        method.owner.kind === 'interface' && candidate?.kind === 'named' && candidate.symbol === method.owner
+    );
     const key = face ? `${typeKey(type)} as ${typeKey(face)}` : typeKey(type);
     let found = byType.get(key);
     if (!found) {
@@ -408,15 +443,22 @@ export class Runtime {
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private findImplementation(type: NamedType, method: MethodSymbol, face?: NamedType): MethodSymbol | undefined {
     const isInterface = method.owner.kind === 'interface';
+    if (isInterface) {
+      const explicit = this.findExplicitImplementation(type, method, face);
+      if (explicit) return explicit;
+    }
     // Without the call's interface type, the interface's own suits a non-generic interface, whose overloads (such as
     // indexers) then map by their parameter types.
     const exact = isInterface
       ? this.findExactImplementation(type, method, face ?? method.owner.declaredType)
       : undefined;
     if (exact) return exact;
+    // An explicit implementation (`R I.M()`) implements only its own interface's member, which the search above found.
     const implementsMethod = (candidate: MethodSymbol): boolean =>
       candidate.name === method.name &&
-      (isInterface ? this.implementsByName(candidate, method) : this.overrides(candidate, method));
+      (isInterface
+        ? !candidate.explicitInterface && this.implementsByName(candidate, method)
+        : this.overrides(candidate, method));
     // An interface's members map to those of the most derived class that lists the interface, searching up from it
     // (C# spec §19.6.5), so a `new` member of a class below does not implement it; virtual ones then dispatch.
     const start = isInterface ? (this.declaringClass(type, method.owner) ?? type) : type;
@@ -434,7 +476,94 @@ export class Runtime {
     return undefined;
   }
 
+  /**
+   * The explicit implementation (`void I.M()`) of an interface method in a type's chain, which maps before any public
+   * method does (C# spec §19.6.5), or else the default body that an interface the type implements gives it.
+   */
+  private findExplicitImplementation(
+    type: NamedType,
+    method: MethodSymbol,
+    face?: NamedType
+  ): MethodSymbol | undefined {
+    const isFor = (candidate: MethodSymbol, holder: NamedType): boolean =>
+      candidate.explicitInterface?.symbol === method.owner &&
+      candidate.name === method.name &&
+      candidate.isStatic === method.isStatic &&
+      takesParametersOf(
+        candidate,
+        substitutionOf(holder),
+        method,
+        substitute(candidate.explicitInterface, substitutionOf(holder)) as NamedType
+      );
+    // With the interface type a call goes through, an explicit implementation must be for those type arguments, as
+    // `IConv<string>.Go` does not implement `IConv<int>.Go`.
+    const isForFace = (candidate: MethodSymbol, owner: NamedType): boolean =>
+      !face || sameType(substitute(candidate.explicitInterface as NamedType, substitutionOf(owner)), face);
+    // The interface maps class by class from the most derived one that lists it (C# spec §19.6.5), so a class that
+    // re-implements it with a public member takes that member before a base class's explicit one.
+    const start = method.owner.kind === 'interface' ? (this.declaringClass(type, method.owner) ?? type) : type;
+    for (let current: NamedType | undefined = start; current; current = baseTypeOf(current)) {
+      const owner = current;
+      const accessors = current.symbol.properties.flatMap((property) => [property.getter, property.setter]);
+      const members = [...current.symbol.methods, ...accessors].filter(
+        (candidate): candidate is MethodSymbol => candidate !== undefined
+      );
+      const found = members.find((candidate) => isFor(candidate, owner) && isForFace(candidate, owner));
+      if (found) return found;
+      const implicit = members.some(
+        (candidate) =>
+          !candidate.explicitInterface &&
+          candidate.name === method.name &&
+          candidate.isStatic === method.isStatic &&
+          candidate.access === 'public' &&
+          this.implementsByName(candidate, method)
+      );
+      if (implicit) return undefined;
+    }
+    // An interface below the method's may override its body with an explicit one, as `void I.M() { }` in `J : I`; one
+    // of an interface deriving from another's is the more specific.
+    const bodies: MethodSymbol[] = [];
+    for (const face of allInterfacesOf(type, () => [])) {
+      const accessors = face.symbol.properties.flatMap((property) => [property.getter, property.setter]);
+      const found = [...face.symbol.methods, ...accessors].find(
+        (candidate): candidate is MethodSymbol =>
+          candidate !== undefined && isFor(candidate, face) && !candidate.isAbstract
+      );
+      if (found) bodies.push(found);
+    }
+    return bodies.find((body) => !bodies.some((other) => isMoreSpecificBody(other, body)));
+  }
+
+  /** The static method of a type argument that implements an interface's static abstract or virtual method. */
+  staticImplementation(type: NamedType, method: MethodSymbol, called?: NamedType): MethodSymbol {
+    // The call's constructed interface picks the instantiation, as `IConv<string>` for `T = string` where a type
+    // implements several.
+    const face =
+      called?.symbol === method.owner
+        ? called
+        : allInterfacesOf(type, () => []).find((candidate) => candidate.symbol === method.owner);
+    const explicit = this.findExplicitImplementation(type, method, face);
+    if (explicit) return explicit;
+    for (let current: NamedType | undefined = type; current; current = baseTypeOf(current)) {
+      const holder = current;
+      const accessors = current.symbol.properties.flatMap((property) => [property.getter, property.setter]);
+      const found = [...current.symbol.methods, ...accessors].find(
+        (candidate): candidate is MethodSymbol =>
+          candidate !== undefined &&
+          candidate.isStatic &&
+          candidate.name === method.name &&
+          candidate.access === 'public' &&
+          (face
+            ? takesParametersOf(candidate, substitutionOf(holder), method, face)
+            : candidate.parameters.length === method.parameters.length)
+      );
+      if (found) return found;
+    }
+    return method;
+  }
+
   /** The method whose parameter types are those of an interface method for the interface's type arguments. */
+  // code-gauge-allow duplicateLines -- The copies follow the same rule at compile time and at run time, which run on different symbols.
   private findExactImplementation(type: NamedType, method: MethodSymbol, face: NamedType): MethodSymbol | undefined {
     const wanted = method.parameters.map((parameter) => substitute(parameter.type, substitutionOf(face)));
     const start = this.declaringClass(type, method.owner) ?? type;
@@ -446,6 +575,7 @@ export class Runtime {
           candidate !== undefined &&
           candidate.name === method.name &&
           !candidate.isStatic &&
+          !candidate.explicitInterface &&
           candidate.typeParameters.length === method.typeParameters.length &&
           candidate.parameters.length === wanted.length &&
           candidate.parameters.every((parameter, index) =>
@@ -501,12 +631,14 @@ export class Runtime {
     return undefined;
   }
 
-  /** Removes the turtles that no frame, static field, or pending value can reach any more. */
+  /** Removes the turtles that no frame, static field, or task waiting to start can reach any more. */
   collectGarbage(): void {
     if (!this.world.hasTurtles) return;
     const reached = new Set<TurtleState>();
     const seen = new Set<object>();
-    const pending = this.garbageRoots();
+    const pending: unknown[] = [...this.scheduler.references()];
+    for (const frame of this.frames) pending.push(...frameValues(frame));
+    for (const storage of this.statics.values()) pending.push(...storage.values);
     // Every entry the traversal visits is charged, primitives and repeated references included, so that a program
     // cannot repeat collections over a large array for free.
     let scanned = 0;
@@ -519,17 +651,6 @@ export class Runtime {
       for (const reference of referencesOf(value)) pending.push(reference);
     }
     this.world.retain((turtle) => reached.has(turtle));
-  }
-
-  private garbageRoots(): unknown[] {
-    const roots: unknown[] = [];
-    for (const frame of this.frames) {
-      roots.push(frame.thisValue);
-      for (const values of [frame.slots, frame.temporaries, frame.operands, frame.captured.values()])
-        for (const value of values) roots.push(value);
-    }
-    for (const storage of this.statics.values()) for (const value of storage.values) roots.push(value);
-    return roots;
   }
 
   /** Synthesized record and anonymous type members, which compare and print the object's fields. */
@@ -583,5 +704,36 @@ function nativeReferencesOf(value: CsObject | CsStruct): Iterable<unknown> {
   return native && typeof native.references === 'function' ? native.references() : [];
 }
 
+/** The values a frame keeps: its receiver, locals, temporaries, operands, and captured variables. */
+function frameValues(frame: Frame): unknown[] {
+  return [frame.thisValue, ...frame.slots, ...frame.temporaries, ...frame.operands, ...frame.captured.values()];
+}
+
 /** The struct fields made per operation charged, so a run makes at most this many times its operations of them. */
 const STRUCT_FIELDS_PER_OPERATION = 16;
+
+/** Whether one interface's default body overrides another's, as an interface deriving from the other's gives it. */
+function isMoreSpecificBody(derived: MethodSymbol, base: MethodSymbol): boolean {
+  return (
+    derived.owner !== base.owner &&
+    allInterfacesOf(derived.owner.declaredType, () => []).some((other) => other.symbol === base.owner)
+  );
+}
+
+/**
+ * Whether a method takes the parameters of an interface's method, for the interface's type arguments: the same
+ * types, which tell overloads of one arity apart; a generic method's, whose type parameters are its own, by count.
+ */
+function takesParametersOf(
+  candidate: MethodSymbol,
+  substitution: Substitution,
+  method: MethodSymbol,
+  face: NamedType
+): boolean {
+  if (candidate.parameters.length !== method.parameters.length) return false;
+  if (method.typeParameters.length > 0) return candidate.typeParameters.length === method.typeParameters.length;
+  const faceSubstitution = substitutionOf(face);
+  return candidate.parameters.every((parameter, index) =>
+    sameType(substitute(parameter.type, substitution), substitute(method.parameters[index].type, faceSubstitution))
+  );
+}

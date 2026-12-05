@@ -1,0 +1,306 @@
+import { type Culture, INVARIANT, JA_JP, providerCulture } from '../cultures';
+import type { NativeCall } from '../natives';
+import type { Value } from '../values';
+import { WHITE_SPACE_STYLES } from './nativesTime';
+import { escapeRegExp, unsupportedCall } from './support';
+
+/**
+ * What reading and writing a culture's dates needs beyond the patterns that `nativesTime.ts` formats and parses by:
+ * the arguments of `DateTime.Parse`, its numeric dates, its error, and the names of months.
+ */
+
+/** The name of a month for `MMM` or `MMMM`, which neither culture this grader has inflects. */
+export function monthName(month: number, count: number, culture: Culture): string {
+  return (count === 3 ? culture.abbreviatedMonthNames : culture.monthNames)[month - 1];
+}
+
+/**
+ * A culture's numeric date as the `yyyy/M/d H:m:s` that `DateTime.Parse` reads: a date in the order of the culture's
+ * short date pattern, with `/`, `-`, `.`, or its own separator between the numbers, and a time with `:` or its own
+ * separator, with its AM or PM designator before or after.
+ */
+export function cultureDateText(text: string, culture: Culture): string | undefined {
+  const date = numericDate(text, culture);
+  const order = date && dateOrder(date, culture);
+  if (!date || order?.length !== 3) return undefined;
+  const field = (letter: string): string => date[order.indexOf(letter) + 1];
+  const rest = text.slice(date[0].length);
+  const time = timeOfDay(rest, culture);
+  if (time === undefined) return undefined;
+  return `${fullYear(field('y'))}/${field('M')}/${field('d')}${time}`;
+}
+
+/**
+ * A date's year as four digits: one of one or two digits within the Gregorian calendar's century ending at its
+ * `TwoDigitYearMax` of 2049, as .NET reads `5/3/24` as 2024 and `5/3/50` as 1950, and a longer one as it is.
+ */
+function fullYear(year: string): string {
+  if (year.length > 2) return year.padStart(4, '0');
+  const short = Number(year);
+  return String(short <= TWO_DIGIT_YEAR_MAX % 100 ? 2000 + short : 1900 + short);
+}
+
+const TWO_DIGIT_YEAR_MAX = 2049;
+
+/** The three numbers of a numeric date at the start of a text, with `/`, `-`, `.`, or the culture's separator. */
+function numericDate(text: string, culture: Culture): RegExpExecArray | null {
+  const separator = `(?:[/.-]|${escapeRegExp(culture.dateSeparator.trim() || '/')})\\s*`;
+  return new RegExp(`^\\s*(\\d{1,4})${separator}(\\d{1,2})${separator}(\\d{1,4})\\.?`).exec(text);
+}
+
+/**
+ * A text with its day name taken out, as .NET reads `2024/1/2(火)`, `火曜日 2024/1/2`, or `2024/1/2 Tue`, with the
+ * weekday (0 for Sunday) that the date must fall on; undefined for a text without one. A bare name is a whole word of
+ * the culture's or the invariant culture's day names; in parentheses .NET reads only ja-JP's abbreviated ones, and
+ * reads no date for another name there, as `(Tue)` or `(火曜日)`, which gives no weekday.
+ */
+export function withoutDayName(
+  text: string,
+  culture: Culture
+): { text: string; weekday: number | undefined } | undefined {
+  const names = [culture, INVARIANT].flatMap((each) =>
+    [each.dayNames, each.abbreviatedDayNames].flatMap((list) => list.map((name, weekday) => ({ name, weekday })))
+  );
+  const alternatives = names
+    .map(({ name }) => escapeRegExp(name))
+    .toSorted((a, b) => b.length - a.length)
+    .join('|');
+  // A bare name follows no digit, so ja-JP's `月` and `日` in `1月2日` are marks of the date.
+  const match = new RegExp(
+    `\\(\\s*(${alternatives})\\s*\\)(?!\\p{L})|(?<![\\p{L}\\d])(${alternatives})(?!\\p{L})`,
+    'iu'
+  ).exec(text);
+  if (!match) return undefined;
+  const [, enclosed, bare] = match;
+  const readable =
+    enclosed === undefined
+      ? names
+      : names.filter(({ name }) => culture === JA_JP && JA_JP.abbreviatedDayNames.includes(name));
+  const weekday = readable.find((each) => each.name.toLowerCase() === (enclosed ?? bare).toLowerCase())?.weekday;
+  const rest = `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`;
+  return { text: rest.replaceAll(/\s+/g, ' ').trim(), weekday };
+}
+
+/** The order of a numeric date's fields: year first when it leads with four digits, else the culture's short date's. */
+function dateOrder(date: RegExpExecArray, culture: Culture): string {
+  if (date[1].length === 4) return 'yMd';
+  return culture.datePatterns.d.replaceAll(/[^dMy]/g, '').replaceAll(/(.)\1+/g, '$1');
+}
+
+/**
+ * Whether a string that `DateTime.Parse` did not read is a date in a form that .NET reads but this parser does not:
+ * a month or day name or an AM/PM designator of the culture or the invariant culture, a numeric date whose four-digit
+ * year is not where the culture's order puts it, or another text of numbers and date or time marks, such as a month
+ * and day, a year and month, or a time alone. Forms whose numbers .NET checks, such as `2024/13` and `25:00`, are left
+ * unread when a number is out of range, as .NET leaves them.
+ */
+export function isUnreadDateForm(text: string, culture: Culture): boolean {
+  // .NET reads no date from a text without a digit, whatever names it has, as `明日` or `Monday`.
+  if (!/\d/.test(text)) return false;
+  const trimmed = text.trim();
+  const checked = checkedPartialDate(trimmed) ?? checkedTime(trimmed);
+  if (checked !== undefined) return checked;
+  const date = numericDate(text, culture);
+  if (date) {
+    const order = dateOrder(date, culture);
+    const yearAt = [1, 2, 3].find((group) => date[group].length === 4);
+    // .NET reads a year at the end as month, day, and year, which it does only for a day that exists.
+    if (yearAt === 3 && order[2] !== 'y') return isExistingDay(Number(date[3]), Number(date[1]), Number(date[2]));
+    if (yearAt !== undefined && order[yearAt - 1] !== 'y') return true;
+    if (order !== 'yMd' || !isValidDay(date)) return false;
+    // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`, or a zone,
+    // or a time with a comma before its fraction.
+    const time = text.slice(date[0].length).trim();
+    if (time !== '' && (isTimeText(time, culture) || isZonedOrCommaTime(time))) return true;
+  }
+  if (isNumbersAndMarks(trimmed)) return true;
+  // A number with a mark is no name, though ja-JP's abbreviated day names include `月` and `日`.
+  const lower = text.toLowerCase().replaceAll(/\d+\s*[年月日時分秒]/gu, ' ');
+  return [culture, INVARIANT]
+    .flatMap((each) => [
+      ...each.monthNames,
+      ...each.abbreviatedMonthNames,
+      ...each.dayNames,
+      ...each.abbreviatedDayNames,
+      each.amDesignator,
+      each.pmDesignator,
+    ])
+    .some((name) => name !== '' && containsName(lower, name.toLowerCase()));
+}
+
+/** Whether a text after a date is a time or zone .NET reads there: an offset, `Z`, `GMT`, or a comma fraction. */
+function isZonedOrCommaTime(text: string): boolean {
+  return (
+    /^T?(?:\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*)?(?:[+-]\d{1,2}(?::?\d{2})?|Z|GMT|UTC)$/iu.test(text) ||
+    /^T?\d{1,2}:\d{2}:\d{2},\d+$/u.test(text)
+  );
+}
+
+/**
+ * Whether .NET reads a year and a month (in either order, or with `年` and `月`) or a year, month, and day separated
+ * by spaces, which it does only with each number in range; undefined for a text of another form.
+ */
+function checkedPartialDate(text: string): boolean | undefined {
+  const yearFirst = /^(\d{4})\s*[/.\s-]\s*(\d{1,2})$/.exec(text) ?? /^(\d{4})\s*年\s*(\d{1,2})\s*月$/.exec(text);
+  if (yearFirst) return isMonth(Number(yearFirst[2]));
+  const monthFirst = /^(\d{1,2})\s*[/.\s-]\s*\d{4}$/.exec(text);
+  if (monthFirst) return isMonth(Number(monthFirst[1]));
+  const spaced = /^(\d{4})\s+(\d{1,2})\s+(\d{1,2})$/.exec(text);
+  if (!spaced) return undefined;
+  const [year, month, day] = spaced.slice(1).map(Number);
+  return isExistingDay(year, month, day);
+}
+
+function isMonth(month: number): boolean {
+  return month >= 1 && month <= 12;
+}
+
+/**
+ * Whether .NET reads a time of day alone written with colons or with `時`, `分`, and `秒`, which it does only with each
+ * number in range; undefined for a text of another form.
+ */
+function checkedTime(text: string): boolean | undefined {
+  const time =
+    /^(\d{1,2})\s*:\s*(\d{1,2})(?:\s*:\s*(\d{1,2})(?:\.\d+)?)?$/.exec(text) ??
+    /^(\d{1,2})\s*時\s*(\d{1,2})\s*分(?:\s*(\d{1,2})\s*秒)?$/.exec(text);
+  if (!time) return undefined;
+  const [hour, minute, second = 0] = time
+    .slice(1)
+    .filter((part) => part !== undefined)
+    .map(Number);
+  return hour < 24 && minute < 60 && second < 60;
+}
+
+/**
+ * Whether a text is numbers with date or time marks between them that .NET reads: not a single number, and with each
+ * number in the range its mark allows.
+ */
+function isNumbersAndMarks(text: string): boolean {
+  if (!/^[\d\s/.:年月日時分秒-]+$/.test(text) || !/\d/.test(text)) return false;
+  const count = (text.match(/\d+/g) ?? []).length;
+  if (!/[年月日時分秒]/.test(text) && count < 2) return false;
+  if (!/[:年月日時分秒]/.test(text) && count > 3) return false;
+  // A time before a date, which .NET does not read.
+  if (/[:時].*[/年]/.test(text)) return false;
+  // A whole date written with `年`, `月`, and `日` is read only for a day that exists.
+  const written = /^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/u.exec(text);
+  if (written && !isExistingDay(Number(written[1]), Number(written[2]), Number(written[3]))) return false;
+  const monthDay = /^(\d{1,2})\s*[/.-]\s*(\d{1,2})(?!\d|\s*[/.-]\s*\d)/.exec(text);
+  // A month and day without a year, which .NET reads only alone.
+  if (monthDay && (text !== monthDay[0] || !isMonth(Number(monthDay[1])) || !isDayNumber(Number(monthDay[2]))))
+    return false;
+  return isInMarkRanges(text);
+}
+
+/** Whether every number of a text is in the range of the date or time mark after it, as .NET checks them. */
+function isInMarkRanges(text: string): boolean {
+  const numbersBefore = (pattern: RegExp): number[] => [...text.matchAll(pattern)].map((match) => Number(match[1]));
+  const colonTimes = text.match(/\d+(?:\s*:\s*\d+)+/g) ?? [];
+  return (
+    numbersBefore(/(\d+)\s*時/g).every((hour) => hour < 24) &&
+    numbersBefore(/(\d+)\s*[分秒]/g).every((value) => value < 60) &&
+    numbersBefore(/(\d+)\s*月/g).every(isMonth) &&
+    numbersBefore(/(\d+)\s*日/g).every(isDayNumber) &&
+    numbersBefore(/年\s*(\d+)(?!\s*(?:\d|月))/g).every(isDayNumber) &&
+    colonTimes.every((time) => {
+      const [hour, ...rest] = time.split(':').map(Number);
+      return rest.length <= 2 && hour < 24 && rest.every((value) => value < 60);
+    })
+  );
+}
+
+function isDayNumber(day: number): boolean {
+  return day >= 1 && day <= 31;
+}
+
+/** Whether a year-first numeric date names a day that exists. */
+function isValidDay(date: RegExpExecArray): boolean {
+  return isExistingDay(Number(date[1]), Number(date[2]), Number(date[3]));
+}
+
+function isExistingDay(year: number, month: number, day: number): boolean {
+  return isMonth(month) && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** Whether a text after a date is a time .NET reads: numbers and time marks in range, or an AM/PM designator. */
+function isTimeText(text: string, culture: Culture): boolean {
+  let bare = text;
+  // .NET reads a designator in any case, as `pm` for `PM`.
+  for (const each of [culture, INVARIANT])
+    for (const designator of [each.amDesignator, each.pmDesignator])
+      if (designator) bare = bare.replace(new RegExp(escapeRegExp(designator), 'iu'), '');
+  bare = bare.trim();
+  if (!/^[\d\s:.時分秒]+$/.test(bare) || !/[:時]/.test(bare)) return false;
+  return isInMarkRanges(bare);
+}
+
+/**
+ * Whether a text has a name as .NET's tokenizer reads one: a whole word, not part of a longer one, as `日` in `今日` is
+ * not the day name.
+ */
+function containsName(text: string, name: string): boolean {
+  // A name that starts with a digit, as ja-JP's `3月`, is not the end of a longer number, as in `13月`.
+  if (/^\d/.test(name)) return new RegExp(`(?<!\\d)${escapeRegExp(name)}`).test(text);
+  return new RegExp(`(?<!\\p{L})${escapeRegExp(name)}(?!\\p{L})`, 'u').test(text);
+}
+
+/** A culture's time of day after a date, as `parseDateParts` reads it: ` H:mm:ss`, or empty for none. */
+function timeOfDay(text: string, culture: Culture): string | undefined {
+  if (text.trim() === '') return '';
+  const { text: rest, isPm } = withoutDesignator(text.trim(), culture);
+  const separator = `(?:[:.]|${escapeRegExp(culture.timeSeparator)})`;
+  const match = new RegExp(`^(\\d{1,2})${separator}(\\d{1,2})(?:${separator}(\\d{1,2}))?$`).exec(rest);
+  if (!match) return undefined;
+  let hour = Number(match[1]);
+  if (isPm !== undefined && hour > 12) return undefined;
+  if (isPm === true && hour < 12) hour += 12;
+  if (isPm === false && hour === 12) hour = 0;
+  return ` ${hour}:${match[2]}${match[3] === undefined ? '' : `:${match[3]}`}`;
+}
+
+/** A time without the culture's AM or PM designator before or after it, and which one it had. */
+function withoutDesignator(text: string, culture: Culture): { text: string; isPm: boolean | undefined } {
+  for (const [designator, isPm] of [
+    [culture.amDesignator, false],
+    [culture.pmDesignator, true],
+  ] as const) {
+    if (designator === '') continue;
+    if (text.startsWith(designator)) return { text: text.slice(designator.length).trim(), isPm };
+    if (text.endsWith(designator)) return { text: text.slice(0, -designator.length).trim(), isPm };
+  }
+  return { text, isPm: undefined };
+}
+
+/** The string and the culture of a `Parse` or `TryParse` call of DateTime, whose string comes first. */
+export function dateParseArguments(call: NativeCall, args: Value[]): { text: string | undefined; culture: Culture } {
+  const argument = (...names: string[]): Value =>
+    args[call.method.parameters.findIndex((parameter) => names.includes(parameter.name))];
+  const styles = (argument('styles') as number | undefined) ?? 0;
+  if ((styles & ~WHITE_SPACE_STYLES) !== 0) unsupportedCall(call, 'DateTimeStyles の AllowWhiteSpaces 以外の指定');
+  return {
+    text: args[0] as string | undefined,
+    culture: providerCulture(call.frame.runtime, argument('provider', 'formatProvider'), 'dateTime'),
+  };
+}
+
+/** .NET's message for a string that DateTime.Parse rejects, which points at the first word it does not know. */
+export function dateTimeParseError(text: string): string {
+  if (isOutOfCalendar(text))
+    return `The DateTime represented by the string '${text}' is not supported in calendar 'System.Globalization.GregorianCalendar'.`;
+  // A word starts the text or follows a space; a letter right after a number, as the ISO `T`, starts none.
+  const word = /(?<!\S)\p{L}/u.exec(text);
+  if (!word) return `String '${text}' was not recognized as a valid DateTime.`;
+  return `The string '${text}' was not recognized as a valid DateTime. There is an unknown word starting at index '${word.index}'.`;
+}
+
+/**
+ * Whether a text is a year-first date and a time that .NET reads but finds outside the calendar: a day the month
+ * lacks, or an hour, minute, or second out of range. A date alone with such a day is merely not recognized.
+ */
+function isOutOfCalendar(text: string): boolean {
+  const match = /^\s*(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:T|\s+)(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?\s*$/u.exec(text);
+  if (!match) return false;
+  const [year, month, day, hour, minute, second = 0] = match.slice(1).map((part) => Number(part ?? 0));
+  if (!isMonth(month)) return false;
+  return !isExistingDay(year, month, day) || hour > 23 || minute > 59 || second > 59;
+}

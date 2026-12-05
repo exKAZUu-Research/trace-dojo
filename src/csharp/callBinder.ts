@@ -1,8 +1,12 @@
 // code-gauge-allow-file fileNcss -- The callBinder module keeps one stage of the C# interpreter together.
 import type { BoundArgument, BoundArguments, BoundExpression, BoundLValue } from './bound';
-import { displayMethodIn } from './declarations';
+import type { ConversionKind } from './conversions';
+import { displayExtensionBlock, displayExtensionMember, displayMethodIn } from './declarations';
+import { liftedCandidates, liftKindOf } from './liftedOperators';
 import type { MethodCandidate } from './lookup';
 import { OperatorBinder } from './operatorBinder';
+import { isBetterParamsCollection, type ParamsCollection, paramsCollectionOf } from './paramsCollections';
+import type { LineMap } from './preprocessor';
 import {
   allInterfacesOf,
   arrayType,
@@ -11,9 +15,13 @@ import {
   displayType,
   displayTypeSymbol,
   ERROR_TYPE,
+  hasDynamicArgument,
+  isDynamicType,
   isReferenceType,
+  isRefLikeType,
   type MethodSymbol,
   type NamedType,
+  namedType,
   nullableUnderlying,
   type ParameterSymbol,
   sameType,
@@ -21,10 +29,14 @@ import {
   substitute,
   substitutionOf,
   type Type,
+  typeKey,
   type TypeParameterSymbol,
   type TypeSymbol,
 } from './types';
 import { type DotnetOverload, dotnetOverloadsOf } from './unavailable';
+
+/** The path that `[CallerFilePath]` gives, which stands for the program's file, whose real path no run has. */
+const CALLER_FILE_PATH = '/Program.cs';
 
 /** An argument as written, bound to its natural type or left unbound until its parameter's type is known. */
 export interface ArgumentInfo {
@@ -40,6 +52,8 @@ export interface ArgumentInfo {
   isOutVar?: boolean;
   /** The argument's source text. */
   text?: string;
+  /** Whether the argument is the receiver of an extension method call, which a `ref this` parameter takes by reference. */
+  isReceiver?: boolean;
 }
 
 /** A candidate that the arguments fit, with how each argument maps to its parameters. */
@@ -68,6 +82,8 @@ export interface CallDescription {
   typeName?: string;
   /** Whether the candidates are extension methods, whose first argument is the receiver. */
   isExtension?: boolean;
+  /** Whether the call is a collection initializer's `Add`, whose bad arguments Roslyn introduces with CS1950. */
+  isCollectionInitializerAdd?: boolean;
 }
 
 interface Bounds {
@@ -102,7 +118,27 @@ export abstract class CallBinder extends OperatorBinder {
     expression: Extract<BoundExpression, { kind: 'unbound' }>
   ): Type[] | undefined;
 
+  /**
+   * The params collection of a class or struct, or the `List<T>` of an interface, that the parameterless constructor
+   * creates and an `Add` call for each element fills, whose accessibility the method's declaring type decides.
+   */
+  protected abstract createParamsCollection(
+    collection: Extract<ParamsCollection, { kind: 'constructible' | 'list' }>,
+    elements: BoundExpression[],
+    declaringType: TypeSymbol,
+    row: number
+  ): BoundExpression;
+
+  /**
+   * Whether any candidate can take the arguments, a `dynamic` one converting to any parameter, as Roslyn checks a call
+   * it binds at run time before it compiles it (C# spec §12.6.5).
+   */
+  protected hasApplicable(candidates: MethodCandidate[], args: ArgumentInfo[], typeArgs: Type[] | undefined): boolean {
+    return candidates.some((candidate) => this.applicability(candidate, args, typeArgs) !== undefined);
+  }
+
   /** Resolves a call among candidates, reporting Roslyn's error when none applies or several tie. */
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   resolveCall(
     candidates: MethodCandidate[],
     args: ArgumentInfo[],
@@ -175,7 +211,7 @@ export abstract class CallBinder extends OperatorBinder {
   ): Applicable | undefined {
     const { method } = candidate;
     for (const form of [false, true]) {
-      if (form && !method.parameters.at(-1)?.isParams) break;
+      if (form && !this.hasExpandedForm(method)) break;
       const mapping = this.mapArguments(method, args, form);
       if (!mapping) continue;
       let typeArgs: Type[];
@@ -194,6 +230,7 @@ export abstract class CallBinder extends OperatorBinder {
         typeArgs = [];
       }
       const substitution = this.callSubstitution(candidate, typeArgs);
+      if (!this.staticReceiverFits(candidate, substitution)) continue;
       const argumentTypes = args.map((_arg, index) =>
         this.parameterType(method, mapping.parameterOf[index], form, substitution)
       );
@@ -215,6 +252,98 @@ export abstract class CallBinder extends OperatorBinder {
     return undefined;
   }
 
+  /**
+   * Whether the type that a static member of an extension block is accessed through converts to the block's receiver
+   * type by identity, reference, or boxing, as an extension method's receiver does.
+   */
+  private staticReceiverFits(candidate: MethodCandidate, substitution: Map<TypeParameterSymbol, Type>): boolean {
+    const { staticReceiver } = candidate;
+    const extended = candidate.method.staticExtensionOf;
+    if (!staticReceiver || !extended) return true;
+    const kind = this.conversions.implicit(staticReceiver, substitute(extended, substitution));
+    return kind === 'identity' || kind === 'reference' || kind === 'boxing' || kind === 'typeParameterBox';
+  }
+
+  /**
+   * Binds a user-defined operator call among candidates, if one applies: overload resolution chooses among the
+   * operators as declared and their lifted forms, which take nullable operands, together, as Roslyn does.
+   */
+  protected bindOperatorCall(
+    candidates: MethodCandidate[],
+    operands: BoundExpression[],
+    row: number
+  ): BoundExpression | undefined {
+    const args: ArgumentInfo[] = operands.map((operand) => ({
+      expression: operand,
+      name: undefined,
+      refKind: undefined,
+      row,
+      target: undefined,
+    }));
+    const forms = liftedCandidates(candidates, (type) => this.nullableOf(type));
+    const applicable = this.applicableOperators([...candidates, ...forms.candidates], operands, args);
+    if (applicable.length === 0) return undefined;
+    return this.operatorCall(applicable, candidates, operands, args, row, forms.originals);
+  }
+
+  private applicableOperators(
+    candidates: MethodCandidate[],
+    operands: BoundExpression[],
+    args: ArgumentInfo[]
+  ): MethodCandidate[] {
+    return candidates.filter((candidate) => {
+      if (candidate.method.parameters.length !== operands.length) return false;
+      // A generic extension block's operator applies once its type arguments are inferred from the operands.
+      const { typeParameters } = candidate.method;
+      const typeArgs =
+        typeParameters.length > 0 ? this.inferTypeArguments(candidate, args, operands.keys().toArray(), false) : [];
+      if (!typeArgs) return false;
+      const substitution = this.callSubstitution(candidate, typeArgs);
+      return operands.every(
+        (operand, index) =>
+          this.implicitConversionOf(operand, substitute(candidate.method.parameters[index].type, substitution)) !==
+          undefined
+      );
+    });
+  }
+
+  /** The call of the operator that overload resolution picks, with the declared operator of a lifted form. */
+  private operatorCall(
+    applicable: MethodCandidate[],
+    candidates: MethodCandidate[],
+    operands: BoundExpression[],
+    args: ArgumentInfo[],
+    row: number,
+    originals?: Map<MethodSymbol, MethodSymbol>
+  ): BoundExpression {
+    const resolved = this.resolveCall(applicable, args, undefined, row, {
+      name: candidates[0].method.name,
+      kind: 'operator',
+    });
+    if (!resolved) return { kind: 'default', type: ERROR_TYPE, row };
+    const signature = resolved.candidate.method;
+    const method = originals?.get(signature) ?? signature;
+    // An interface's static abstract operator runs the one that the operand's type argument implements.
+    const constrainedType =
+      method.owner.kind === 'interface'
+        ? operands.find((operand) => operand.type.kind === 'typeParameter')?.type
+        : undefined;
+    const lifted = originals ? liftKindOf(method.name) : undefined;
+    return {
+      kind: 'call',
+      method,
+      receiver: undefined,
+      args: resolved.args,
+      typeArgs: resolved.typeArgs,
+      owner: resolved.candidate.owner,
+      isVirtual: false,
+      type: substitute(signature.returnType, this.callSubstitution(resolved.candidate, resolved.typeArgs)),
+      ...(constrainedType ? { constrainedType } : {}),
+      ...(lifted ? { lifted } : {}),
+      row,
+    };
+  }
+
   protected callSubstitution(candidate: MethodCandidate, typeArgs: Type[]): Map<TypeParameterSymbol, Type> {
     const substitution = substitutionOf(candidate.owner);
     for (const [index, parameter] of candidate.method.typeParameters.entries())
@@ -231,8 +360,22 @@ export abstract class CallBinder extends OperatorBinder {
   ): Type {
     const parameter = method.parameters[index];
     const type = substitute(parameter.type, substitution);
-    if (expanded && parameter.isParams && type.kind === 'array') return type.element;
-    return type;
+    return expanded && parameter.isParams ? this.paramsElementType(type) : type;
+  }
+
+  /** The element type that a `params` parameter of the type takes in expanded form, or the type when it takes none. */
+  private paramsElementType(type: Type): Type {
+    return paramsCollectionOf(type, this.objectType)?.element ?? type;
+  }
+
+  /**
+   * Whether a method has an expanded form: its last parameter is `params` of a collection type, or of a type parameter
+   * of an anonymous delegate, which its type argument makes one.
+   */
+  private hasExpandedForm(method: MethodSymbol): boolean {
+    const last = method.parameters.at(-1);
+    if (!last?.isParams) return false;
+    return last.type.kind === 'typeParameter' || paramsCollectionOf(last.type, this.objectType) !== undefined;
   }
 
   private mapArguments(
@@ -240,6 +383,7 @@ export abstract class CallBinder extends OperatorBinder {
     args: ArgumentInfo[],
     expanded: boolean
   ): { parameterOf: number[]; defaultsUsed: number } | undefined {
+    if (expanded && !this.hasExpandedForm(method)) return undefined;
     const parameters = method.parameters;
     const parameterOf: number[] = [];
     const filled = new Set<number>();
@@ -255,7 +399,6 @@ export abstract class CallBinder extends OperatorBinder {
     }
     const defaultsUsed = this.countDefaultsUsed(parameters, filled, expanded);
     if (defaultsUsed === undefined) return undefined;
-    if (expanded && !filled.has(paramsIndex) && args.length < parameters.length - 1) return undefined;
     return { parameterOf, defaultsUsed };
   }
 
@@ -308,13 +451,15 @@ export abstract class CallBinder extends OperatorBinder {
   }
 
   private argumentFits(arg: ArgumentInfo, type: Type, refKind: 'ref' | 'out' | 'in' | undefined): boolean {
-    if (refKind === 'ref' || refKind === 'out') {
-      if (arg.refKind !== refKind) return false;
-      if (arg.isOutVar) return true;
-      return sameType(arg.expression.type, type) || arg.expression.type.kind === 'error';
-    }
+    // A receiver that is no variable still fits a `ref` receiver, which then reports it (CS1510).
+    if (arg.isReceiver && refKind === 'ref') return hasExactType(arg, type);
+    // A `ref` argument may stand for an `in` or `ref readonly` parameter (C# 12), which Roslyn only warns of for `in`.
+    if (refKind === 'in' && arg.refKind === 'ref') return hasExactType(arg, type);
+    if (refKind === 'ref' || refKind === 'out')
+      return arg.refKind === refKind && (arg.isOutVar || hasExactType(arg, type));
     if (arg.refKind === 'ref' || arg.refKind === 'out') return false;
-    return this.implicitConversionOf(arg.expression, type) !== undefined;
+    const conversion = this.implicitConversionOf(arg.expression, type);
+    return arg.isReceiver ? conversion !== undefined && receiverConverts(conversion, type) : conversion !== undefined;
   }
 
   /** Infers a generic method's type arguments from its arguments in C#'s two phases. */
@@ -336,22 +481,52 @@ export abstract class CallBinder extends OperatorBinder {
       formals: args.map((_arg, index) => {
         const parameter = method.parameters[parameterOf[index]];
         const type = substitute(parameter.type, ownerSubstitution);
-        return expanded && parameter.isParams && type.kind === 'array' ? type.element : type;
+        return expanded && parameter.isParams ? this.paramsElementType(type) : type;
       }),
       pending: new Set(),
     };
+    this.inferenceMetDynamic = false;
+    this.inferFromStaticReceiver(candidate, inference);
     this.inferFromArguments(inference, method, parameterOf);
     for (let round = 0; round <= parameters.length + args.length; round++) {
       this.inferLambdaReturnTypes(inference);
       const unfixed = parameters.filter((parameter) => !inference.fixed.has(parameter));
       if (unfixed.length === 0) break;
       const progress = this.fixBoundedParameters(inference, unfixed);
-      if (progress === 'failed') return undefined;
+      if (progress === 'failed') return this.withoutDynamic(inference, undefined);
       if (!progress && inference.pending.size === 0) break;
       if (!progress && this.lambdasAwaitUnfixed(inference)) break;
     }
-    if (parameters.some((parameter) => !inference.fixed.has(parameter))) return undefined;
-    return parameters.map((parameter) => inference.fixed.get(parameter) as Type);
+    if (parameters.some((parameter) => !inference.fixed.has(parameter)))
+      return this.withoutDynamic(inference, undefined);
+    return this.withoutDynamic(
+      inference,
+      parameters.map((parameter) => inference.fixed.get(parameter) as Type)
+    );
+  }
+
+  /** Whether the last inference met `dynamic` in a bound or a type argument, which the grader does not support. */
+  private inferenceMetDynamic = false;
+
+  /** Inferred type arguments, or none when a bound or one of them has `dynamic` in it, noting that it did. */
+  private withoutDynamic(inference: Inference, inferred: Type[] | undefined): Type[] | undefined {
+    const types = [
+      ...[...inference.bounds.values()].flatMap((bound) => [...bound.exact, ...bound.lower, ...bound.upper]),
+      ...inference.fixed.values(),
+    ];
+    this.inferenceMetDynamic = types.some((type) => isDynamicType(type) || hasDynamicArgument(type));
+    return this.inferenceMetDynamic ? undefined : inferred;
+  }
+
+  /** The type that a static member of an extension block is accessed through infers the block's type arguments. */
+  private inferFromStaticReceiver(candidate: MethodCandidate, inference: Inference): void {
+    const extended = candidate.method.staticExtensionOf;
+    if (candidate.staticReceiver && extended)
+      this.lowerBoundInference(
+        candidate.staticReceiver,
+        substitute(extended, inference.ownerSubstitution),
+        inference.bounds
+      );
   }
 
   /** The first phase: bounds from the arguments with types, and from the explicit parameter types of lambdas. */
@@ -549,21 +724,29 @@ export abstract class CallBinder extends OperatorBinder {
   private fix(bounds: Bounds): Type | undefined {
     if (bounds.exact.length > 0) {
       const [first] = bounds.exact;
-      return bounds.exact.every((type) => sameType(type, first)) ? first : undefined;
+      const fits =
+        bounds.exact.every((type) => sameType(type, first)) &&
+        bounds.lower.every((lower) => this.conversions.implicit(lower, first) !== undefined) &&
+        bounds.upper.every((upper) => this.converts(first, upper));
+      return fits ? first : undefined;
     }
     const candidates = [...bounds.lower, ...bounds.upper].filter(
       (type, index, list) => list.findIndex((other) => sameType(other, type)) === index
     );
     const viable = candidates.filter(
       (candidate) =>
-        bounds.lower.every((lower) => this.conversions.implicit(lower, candidate) !== undefined) &&
-        bounds.upper.every((upper) => this.conversions.implicit(candidate, upper) !== undefined)
+        bounds.lower.every((lower) => this.converts(lower, candidate)) &&
+        bounds.upper.every((upper) => this.converts(candidate, upper))
     );
     if (viable.length === 1) return viable[0];
     const best = viable.filter((candidate) =>
-      viable.every((other) => other === candidate || this.conversions.implicit(other, candidate) !== undefined)
+      viable.every((other) => other === candidate || this.converts(other, candidate))
     );
     return best.length === 1 ? best[0] : undefined;
+  }
+
+  private converts(from: Type, to: Type): boolean {
+    return this.conversions.implicit(from, to) !== undefined;
   }
 
   private bestOf(applicable: Applicable[], args: ArgumentInfo[]): Applicable | undefined {
@@ -588,12 +771,33 @@ export abstract class CallBinder extends OperatorBinder {
     const bGeneric = b.candidate.method.typeParameters.length > 0;
     if (!aGeneric && bGeneric) return true;
     if (aGeneric && !bGeneric) return false;
-    if (!a.isExpanded && b.isExpanded) return true;
-    if (a.isExpanded && !b.isExpanded) return false;
+    if (a.isExpanded !== b.isExpanded) return b.isExpanded;
+    const collectionOrder = a.isExpanded ? this.compareParamsCollections(a, b) : 0;
+    if (collectionOrder !== 0) return collectionOrder > 0;
     if (a.defaultsUsed < b.defaultsUsed) return true;
     if (a.defaultsUsed > b.defaultsUsed) return false;
     const aSpecific = this.moreSpecific(a, b);
     return aSpecific === 1;
+  }
+
+  /** Compares the params collections of two candidates in expanded form (C# 13): 1 when the first is better. */
+  private compareParamsCollections(a: Applicable, b: Applicable): number {
+    const aCollection = this.expandedCollection(a);
+    const bCollection = this.expandedCollection(b);
+    if (!aCollection || !bCollection || sameType(aCollection.type, bCollection.type)) return 0;
+    const converts = (from: Type, to: Type): boolean => this.conversions.implicit(from, to) !== undefined;
+    if (isBetterParamsCollection(aCollection, bCollection, converts)) return 1;
+    return isBetterParamsCollection(bCollection, aCollection, converts) ? -1 : 0;
+  }
+
+  /** The collection that a candidate in expanded form passes its `params` arguments in. */
+  private expandedCollection(applicable: Applicable): ParamsCollection | undefined {
+    const { method } = applicable.candidate;
+    const type = method.parameters.at(-1)?.type ?? ERROR_TYPE;
+    return paramsCollectionOf(
+      substitute(type, this.callSubstitution(applicable.candidate, applicable.typeArgs)),
+      this.objectType
+    );
   }
 
   /** Compares declared parameter types, where a type parameter is less specific than any other type. */
@@ -633,15 +837,41 @@ export abstract class CallBinder extends OperatorBinder {
   protected compareConversions(arg: ArgumentInfo, a: Type, b: Type): number {
     if (sameType(a, b)) return 0;
     const expression = arg.expression;
-    if (expression.kind === 'unbound')
+    if (expression.kind === 'unbound') {
+      if (expression.node.kind === 'collection') return this.compareCollectionConversions(expression, a, b);
       return this.compareLambdaConversions(expression, a, b) ?? this.betterTarget(a, b);
-    if (!arg.isOutVar) {
-      const aExact = sameType(expression.type, a);
-      const bExact = sameType(expression.type, b);
-      if (aExact && !bExact) return 1;
-      if (bExact && !aExact) return -1;
     }
-    return this.betterTarget(a, b);
+    return compareExactConversions(arg, a, b) ?? this.betterTarget(a, b);
+  }
+
+  /**
+   * Compares a collection expression's conversions to two collection types (C# 13): by its elements' conversions to
+   * the element types where those differ, and otherwise by the types themselves.
+   */
+  private compareCollectionConversions(
+    expression: Extract<BoundExpression, { kind: 'unbound' }>,
+    a: Type,
+    b: Type
+  ): number {
+    const aElement = collectionExpressionElement(a) ?? this.collectionElementType(a);
+    const bElement = collectionExpressionElement(b) ?? this.collectionElementType(b);
+    if (!aElement || !bElement) return this.betterTarget(a, b);
+    if (sameType(aElement, bElement)) {
+      if (isBetterCollectionType(a, b, (from, to) => this.conversions.implicit(from, to) !== undefined)) return 1;
+      return isBetterCollectionType(b, a, (from, to) => this.conversions.implicit(from, to) !== undefined) ? -1 : 0;
+    }
+    // Each element must convert to one element type at least as well as to the other, and one better.
+    let result = 0;
+    for (const element of this.collectionElementValues(expression)) {
+      const order = this.compareConversions(
+        { expression: element, name: undefined, refKind: undefined, row: element.row, target: undefined },
+        aElement,
+        bElement
+      );
+      if (order !== 0 && result !== 0 && order !== result) return 0;
+      if (order !== 0) result = order;
+    }
+    return result;
   }
 
   /** Compares a lambda's conversions to delegate types of the same parameter types by its inferred return type. */
@@ -659,11 +889,13 @@ export abstract class CallBinder extends OperatorBinder {
       !aInvoke.parameterTypes.every((type, index) => sameType(type, bInvoke.parameterTypes[index]))
     )
       return undefined;
-    const inferred = this.inferReturnType(expression, aInvoke.parameterTypes);
-    if (!inferred) return undefined;
+    // A delegate with a return type is better than a void one when the lambda converts to both (C# spec
+    // §12.6.4.5), as `() => throw e` for `Func<Task>` over `Action`.
     const aReturns = aInvoke.returnType.kind !== 'void';
     const bReturns = bInvoke.returnType.kind !== 'void';
-    if (inferred.kind !== 'void' && aReturns !== bReturns) return aReturns ? 1 : -1;
+    if (aReturns !== bReturns) return aReturns ? 1 : -1;
+    const inferred = this.inferReturnType(expression, aInvoke.parameterTypes);
+    if (!inferred) return undefined;
     if (sameType(inferred, aInvoke.returnType) && !sameType(inferred, bInvoke.returnType)) return 1;
     if (sameType(inferred, bInvoke.returnType) && !sameType(inferred, aInvoke.returnType)) return -1;
     return this.betterTarget(aInvoke.returnType, bInvoke.returnType);
@@ -671,8 +903,8 @@ export abstract class CallBinder extends OperatorBinder {
 
   /** Whether one type is a better conversion target than another: 1 for the first, -1 for the second. */
   protected betterTarget(a: Type, b: Type): number {
-    const aToB = this.conversions.implicit(a, b) !== undefined;
-    const bToA = this.conversions.implicit(b, a) !== undefined;
+    const aToB = this.convertsImplicitly(a, b);
+    const bToA = this.convertsImplicitly(b, a);
     if (aToB && !bToA) return 1;
     if (bToA && !aToB) return -1;
     const signedOver: Record<string, string[]> = {
@@ -688,6 +920,14 @@ export abstract class CallBinder extends OperatorBinder {
     return 0;
   }
 
+  /** Whether a type converts implicitly to another, by a user-defined conversion too. */
+  private convertsImplicitly(source: Type, target: Type): boolean {
+    if (this.conversions.implicit(source, target) !== undefined) return true;
+    if (source.kind !== 'named' || target.kind !== 'named') return false;
+    const user = this.userConversion({ kind: 'default', type: source, row: 0 }, target, false);
+    return user !== undefined && !('ambiguous' in user);
+  }
+
   private checkConstraints(applicable: Applicable, row: number): boolean {
     const { method } = applicable.candidate;
     for (const [index, parameter] of method.typeParameters.entries()) {
@@ -698,7 +938,7 @@ export abstract class CallBinder extends OperatorBinder {
           parameter,
           this.callSubstitution(applicable.candidate, applicable.typeArgs),
           row,
-          displayMethod(method)
+          constraintOwner(method, index)
         )
       )
         return false;
@@ -716,6 +956,7 @@ export abstract class CallBinder extends OperatorBinder {
     owner: string
   ): boolean {
     if (arg.kind === 'error') return true;
+    if (!this.checkTypeArgumentKind(arg, parameter.name, owner, row, parameter.allowsRefStruct)) return false;
     if (
       parameter.hasReferenceConstraint &&
       !this.isReference(arg) &&
@@ -725,6 +966,14 @@ export abstract class CallBinder extends OperatorBinder {
         row,
         'CS0452',
         `型 '${displayType(arg)}' は、ジェネリック型のパラメーター '${parameter.name}'、またはメソッド '${owner}' として使用するために、参照型でなければなりません`
+      );
+      return false;
+    }
+    if (parameter.hasUnmanagedConstraint && !isUnmanagedType(arg)) {
+      this.error(
+        row,
+        'CS8377',
+        `型 '${displayType(arg)}' と、入れ子になっているあらゆるレベルのすべてのフィールドは、ジェネリック型またはメソッド '${owner}' のパラメーター '${parameter.name}' として使用するために、Null 非許容の値型でなければなりません`
       );
       return false;
     }
@@ -740,26 +989,13 @@ export abstract class CallBinder extends OperatorBinder {
       );
       return false;
     }
-    if (
-      parameter.hasConstructorConstraint &&
-      arg.kind === 'named' &&
-      (arg.symbol.isAbstract ||
-        (arg.symbol.kind === 'class' &&
-          !arg.symbol.constructors.some(
-            (constructor) => constructor.parameters.length === 0 && constructor.access === 'public'
-          )))
-    ) {
-      this.error(
-        row,
-        'CS0310',
-        `'${displayType(arg)}' は、ジェネリック型またはメソッド '${owner}' 内でパラメーター '${parameter.name}' として使用するために、パブリック パラメーターなしのコンストラクターを持つ非抽象型でなければなりません`
-      );
+    if (parameter.hasConstructorConstraint && arg.kind === 'named' && !this.satisfiesNew(arg, parameter, row, owner))
       return false;
-    }
     for (const constraint of parameter.constraintTypes) {
       const target = substitute(constraint, substitution);
       if (
         !this.conversions.implicit(arg, target) &&
+        !this.refStructImplements(arg, target) &&
         !(
           arg.kind === 'named' &&
           target.kind === 'named' &&
@@ -783,42 +1019,106 @@ export abstract class CallBinder extends OperatorBinder {
     return true;
   }
 
+  /** Checks a type argument against a `new()` constraint, which needs `new T()` to create it with nothing unset. */
+  private satisfiesNew(arg: NamedType, parameter: TypeParameterSymbol, row: number, owner: string): boolean {
+    if (
+      arg.symbol.isAbstract ||
+      (arg.symbol.kind === 'class' &&
+        !arg.symbol.constructors.some(
+          (constructor) => constructor.parameters.length === 0 && constructor.access === 'public'
+        ))
+    ) {
+      this.error(
+        row,
+        'CS0310',
+        `'${displayType(arg)}' は、ジェネリック型またはメソッド '${owner}' 内でパラメーター '${parameter.name}' として使用するために、パブリック パラメーターなしのコンストラクターを持つ非抽象型でなければなりません`
+      );
+      return false;
+    }
+    if (leavesRequiredMembers(arg)) {
+      this.error(
+        row,
+        'CS9040',
+        `'${displayType(arg)}'に必要なメンバーがあるため、'${displayType(arg)}' は、ジェネリック型またはメソッド '${owner}'のパラメーター '${parameter.name}' の 'new()' 制約を満たすことができません。`
+      );
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Whether a ref struct implements an interface, which satisfies an interface constraint of a parameter with `allows
+   * ref struct` (C# 13) although it has no boxing conversion to it.
+   */
+  private refStructImplements(arg: Type, target: Type): boolean {
+    return (
+      arg.kind === 'named' &&
+      isRefLikeType(arg) &&
+      target.kind === 'named' &&
+      this.allInterfaces(arg).some((face) => sameType(face, target))
+    );
+  }
+
+  /** The variable of a `ref` or `out` argument, reporting a receiver that is none for a `ref` receiver (CS1510). */
+  private refArgumentTarget(arg: ArgumentInfo, type: Type, row: number): BoundLValue {
+    if (arg.declareOut) return arg.declareOut(type);
+    if (arg.target) return arg.target;
+    if (arg.isReceiver) this.error(row, 'CS1510', 'ref または out 値は、割り当て可能な変数でなければなりません');
+    return { kind: 'discard', type: ERROR_TYPE, row: arg.row };
+  }
+
   /** Converts the arguments to their parameters' types and orders them as the parameters, filling defaults and packing `params`. */
   private finishArguments(applicable: Applicable, args: ArgumentInfo[], row: number): BoundArguments {
     const { method } = applicable.candidate;
     const substitution = this.callSubstitution(applicable.candidate, applicable.typeArgs);
     const result: (BoundArgument | undefined)[] = Array.from({ length: method.parameters.length });
     const paramsElements: BoundExpression[] = [];
+    const paramsArguments: BoundExpression[] = [];
     for (const [index, arg] of args.entries()) {
       const parameterIndex = applicable.parameterOf[index];
       const parameter = method.parameters[parameterIndex];
       const type = applicable.argumentTypes[index];
       if (parameter.refKind === 'ref' || parameter.refKind === 'out') {
-        const target = arg.declareOut ? arg.declareOut(type) : (arg.target as BoundLValue);
+        const target = this.refArgumentTarget(arg, type, row);
         result[parameterIndex] = { kind: 'refArgument', target, refKind: parameter.refKind, type, row: arg.row };
         continue;
       }
+      const isParamsElement = applicable.isExpanded && parameterIndex === method.parameters.length - 1;
+      // A params collection's `Add` takes each argument as written, as a collection expression's elements are.
+      if (isParamsElement) paramsArguments.push(arg.expression);
       const converted = this.convert(arg.expression, type, arg.row);
-      if (applicable.isExpanded && parameterIndex === method.parameters.length - 1) paramsElements.push(converted);
+      if (isParamsElement) paramsElements.push(converted);
       else result[parameterIndex] = converted;
     }
-    if (applicable.isExpanded) {
-      const arrayType = substitute(method.parameters.at(-1)?.type ?? ERROR_TYPE, substitution);
-      if (arrayType.kind === 'array') {
-        result[method.parameters.length - 1] = {
-          kind: 'newArray',
-          arrayType,
-          sizes: [this.constant(paramsElements.length, this.intType, row)],
-          elements: paramsElements,
-          type: arrayType,
-          row,
-        };
-      }
-    }
+    const collection = applicable.isExpanded ? this.expandedCollection(applicable) : undefined;
+    if (collection)
+      result[method.parameters.length - 1] = this.packParams(collection, paramsElements, paramsArguments, method, row);
     for (const [index, parameter] of method.parameters.entries()) {
       result[index] ??= this.omittedArgument(method, parameter, substitution, args, applicable.parameterOf, row);
     }
     return withSourceOrder(result as BoundArgument[], applicable.parameterOf);
+  }
+
+  /** The `params` collection of the arguments of the expanded form, created as a collection expression of them is. */
+  private packParams(
+    collection: ParamsCollection,
+    elements: BoundExpression[],
+    written: BoundExpression[],
+    method: MethodSymbol,
+    row: number
+  ): BoundExpression {
+    if (collection.kind === 'constructible') return this.createParamsCollection(collection, written, method.owner, row);
+    if (collection.kind === 'list') return this.createParamsCollection(collection, elements, method.owner, row);
+    const array = arrayType(collection.element);
+    const created: BoundExpression = {
+      kind: 'newArray',
+      arrayType: array,
+      sizes: [this.constant(elements.length, this.intType, row)],
+      elements,
+      type: array,
+      row,
+    };
+    return collection.kind === 'span' ? this.convert(created, collection.type, row) : created;
   }
 
   /** The value of an omitted optional argument, or the source text of another argument that it names. */
@@ -831,6 +1131,27 @@ export abstract class CallBinder extends OperatorBinder {
     row: number
   ): BoundExpression {
     const type = substitute(parameter.type, substitution);
+    const info = parameter.callerInfo;
+    if (info && parameter.defaultSyntax) {
+      switch (info.kind) {
+        case 'MemberName': {
+          return this.constant(this.callerMember, type, row);
+        }
+        case 'LineNumber': {
+          const line = (this.lineMap?.map(row) ?? row) + 1;
+          return this.convert(this.constant(line, this.intType, row), type, row);
+        }
+        case 'FilePath': {
+          return this.constant(CALLER_FILE_PATH, type, row);
+        }
+        case 'ArgumentExpression': {
+          const index = method.parameters.findIndex((other) => other.name === info.parameterName);
+          const text = index === -1 ? undefined : args[parameterOf.indexOf(index)]?.text;
+          if (text !== undefined) return this.constant(text, type, row);
+          break;
+        }
+      }
+    }
     const callerArgument = this.callerArgumentExpression(method, parameter, args, parameterOf);
     return callerArgument === undefined
       ? this.defaultArgument(parameter, type, row)
@@ -851,6 +1172,11 @@ export abstract class CallBinder extends OperatorBinder {
       return undefined;
     return args[parameterOf.indexOf(0)]?.text;
   }
+
+  /** The name of the member whose body is being bound, which `[CallerMemberName]` gives. */
+  protected callerMember = '';
+  /** The rows that `#line` directives give `[CallerLineNumber]`. */
+  protected lineMap: LineMap | undefined;
 
   /** The value of an omitted optional argument. */
   protected abstract defaultArgument(
@@ -877,6 +1203,8 @@ export abstract class CallBinder extends OperatorBinder {
 
   /** Whether a type derives from a base class or extends or implements an interface. */
   private isMoreDerived(type: TypeSymbol, base: TypeSymbol): boolean {
+    // An interface's own members are of no type more derived than it, which allInterfacesOf lists it among.
+    if (type === base) return false;
     if (this.derivesFrom(type, base)) return true;
     return allInterfacesOf(type.declaredType, (element) => this.wellKnown.arrayInterfaces(element)).some(
       (face) => face.symbol === base
@@ -897,6 +1225,11 @@ export abstract class CallBinder extends OperatorBinder {
   ): void {
     const method = candidates[0]?.method;
     if (!method?.owner.isLibrary || method.kind === 'operator') return;
+    // The overload list has no parameter names, so an argument named as no declared parameter is the usual CS1739.
+    const isUnknownName = (arg: ArgumentInfo): boolean =>
+      arg.name !== undefined &&
+      !candidates.some((candidate) => candidate.method.parameters.some((parameter) => parameter.name === arg.name));
+    if (args.some(isUnknownName)) return;
     const isConstructor = method.kind === 'constructor';
     const name = isConstructor ? '.ctor' : method.name;
     const overloads = dotnetOverloadsOf(method.owner.fullName, name).filter(
@@ -926,19 +1259,51 @@ export abstract class CallBinder extends OperatorBinder {
     });
   }
 
-  private dotnetParameterTakes(typeText: string, arg: ArgumentInfo): boolean {
+  private dotnetParameterTakes(parameterText: string, arg: ArgumentInfo): boolean {
+    // A `ref` or `out` parameter takes only an argument passed so, and another parameter only one passed by value.
+    const passing = parameterText.startsWith('&') ? 'ref' : parameterText.startsWith('^') ? 'out' : undefined;
+    if (passing !== (arg.refKind === 'in' ? undefined : arg.refKind)) return false;
+    if (arg.isOutVar) return true;
+    const typeText = passing ? parameterText.slice(1) : parameterText;
     const { expression } = arg;
-    if (typeText === '*' || expression.kind === 'unbound' || expression.type.kind === 'error') return true;
-    const type = this.dotnetType(typeText);
+    // Of the types involving generics, only a delegate type (`@`) takes a lambda or a method group.
+    const isFunction = expression.kind === 'unbound' && (expression.methodGroup || expression.node.kind === 'lambda');
+    if (typeText === '@') return true;
+    if (typeText === '*') return !isFunction;
+    // A typeless argument, such as a lambda, a tuple with a null, or a collection expression, takes the parameter it
+    // converts to; a method group or a lambda converts to object or Delegate through its natural type.
+    if (expression.kind === 'unbound') {
+      if (
+        (expression.methodGroup || expression.node.kind === 'lambda') &&
+        ['System.Object', 'System.Delegate', 'System.MulticastDelegate'].includes(typeText)
+      )
+        return this.naturalTypeOf(expression) !== undefined;
+    } else if (expression.type.kind === 'error') return true;
+    // A span takes an array of its elements, and a span of chars a string, as they convert to one.
+    const spanElement = typeText.endsWith('~') ? typeText.slice(0, -1) : undefined;
+    if (spanElement === 'System.Char' && this.implicitConversionOf(expression, this.stringType) !== undefined)
+      return true;
+    const type = this.dotnetType(spanElement === undefined ? typeText : `${spanElement}[]`);
     return type !== undefined && this.implicitConversionOf(expression, type) !== undefined;
   }
 
-  /** The library's type of a .NET metadata name, such as `System.Int32[]`, or undefined when the library lacks it. */
+  /**
+   * The library's type of a .NET metadata name, such as `System.Int32[]` or the pointer `System.Char*`, or undefined
+   * when the library lacks it.
+   */
   private dotnetType(typeText: string): Type | undefined {
     const array = /^(.*)\[(,*)\]$/.exec(typeText);
     if (array) {
       const element = this.dotnetType(array[1]);
       return element && arrayType(element, array[2].length + 1);
+    }
+    if (typeText.endsWith('*')) {
+      const elementText = typeText.slice(0, -1);
+      const element =
+        elementText === 'System.Void'
+          ? namedType(this.library.typeNamed('System.Runtime.CompilerServices.__Void'))
+          : this.dotnetType(elementText);
+      return element && namedType(this.library.typeNamed('System.Runtime.CompilerServices.__Pointer', 1), [element]);
     }
     try {
       return this.library.typeNamed(typeText).declaredType;
@@ -960,7 +1325,7 @@ export abstract class CallBinder extends OperatorBinder {
     const byArity = candidates.filter(
       (candidate) =>
         this.mapArguments(candidate.method, args, false) !== undefined ||
-        (candidate.method.parameters.at(-1)?.isParams && this.mapArguments(candidate.method, args, true))
+        this.mapArguments(candidate.method, args, true) !== undefined
     );
     this.rejectUnavailableOverload(candidates, args, byArity.length, row);
     if (byArity.length === 0) {
@@ -978,8 +1343,13 @@ export abstract class CallBinder extends OperatorBinder {
         ? []
         : this.reportedTypeArguments(candidate, args, explicitTypeArgs, mapping.parameterOf, expanded);
     const substitution = this.callSubstitution(candidate, typeArgs);
+    if (!this.staticReceiverFits(candidate, substitution)) {
+      this.reportStaticReceiverMismatch(candidate, typeArgs, substitution, row);
+      return;
+    }
     // Roslyn reports each argument that does not fit, but only the receiver of an extension method that does not.
     let hasBadArgument = false;
+    let isIntroduced = !description.isCollectionInitializerAdd;
     for (const [index, arg] of args.entries()) {
       const parameter = method.parameters[mapping.parameterOf[index]];
       const type = this.parameterType(method, mapping.parameterOf[index], expanded, substitution);
@@ -987,14 +1357,34 @@ export abstract class CallBinder extends OperatorBinder {
       if (this.reportRefKindMismatch(arg, parameter, position)) {
         hasBadArgument = true;
       } else if (!this.argumentFits(arg, type, parameter.refKind)) {
-        this.reportInconvertible(candidate, arg, position, type, row, description);
-        if (description.isExtension && position === 0) return;
+        if (description.isExtension && position === 0) {
+          this.reportReceiverMismatch(candidate, arg, type, row, description, typeArgs);
+          return;
+        }
+        // A lambda's own errors explain why it does not fit, which Roslyn does not introduce.
+        if (!isIntroduced && (arg.expression.kind !== 'unbound' || arg.expression.methodGroup)) {
+          this.error(
+            row,
+            'CS1950',
+            `コレクション初期化子に最も適しているオーバーロード Add メソッド '${displayMethodIn(method, candidate.owner)}' には無効な引数がいくつか含まれています`
+          );
+          isIntroduced = true;
+        }
+        this.reportInconvertible(arg, position, type);
         hasBadArgument = true;
       }
     }
     if (hasBadArgument) return;
     for (const [index, typeArg] of typeArgs.entries()) {
-      if (!this.satisfiesConstraints(typeArg, method.typeParameters[index], substitution, row, displayMethod(method)))
+      if (
+        !this.satisfiesConstraints(
+          typeArg,
+          method.typeParameters[index],
+          substitution,
+          row,
+          constraintOwner(method, index)
+        )
+      )
         return;
     }
   }
@@ -1011,7 +1401,7 @@ export abstract class CallBinder extends OperatorBinder {
     const { method } = candidate;
     const normal = this.mapArguments(method, args, false);
     if (!normal) return true;
-    const expanded = method.parameters.at(-1)?.isParams ? this.mapArguments(method, args, true) : undefined;
+    const expanded = this.mapArguments(method, args, true);
     if (!expanded) return false;
     const badCount = (form: boolean, parameterOf: number[]): number => {
       const typeArgs =
@@ -1067,15 +1457,25 @@ export abstract class CallBinder extends OperatorBinder {
         !candidates[0].method.parameters.some((parameter) => parameter.name === arg.name)
     );
     if (named && candidates.length === 1) {
-      this.error(
-        named.row,
-        'CS1739',
-        `'${description.name}' に最も適しているオーバーロードには '${named.name}' という名前のパラメーターがありません`
-      );
+      if (description.kind === 'delegate')
+        this.error(
+          named.row,
+          'CS1746',
+          `デリゲート '${description.name}' には '${named.name}' という名前のパラメーターがありません`
+        );
+      else
+        this.error(
+          named.row,
+          'CS1739',
+          `'${description.name}' に最も適しているオーバーロードには '${named.name}' という名前のパラメーターがありません`
+        );
       return;
     }
-    if (candidates.length === 1 && args.length < candidates[0].method.parameters.length) {
-      const method = candidates[0].method;
+    // The one candidate that takes more arguments than given, the others fewer, is the one Roslyn names.
+    const longer = candidates.filter((candidate) => args.length < candidate.method.parameters.length);
+    if (longer.length === 1) {
+      const [candidate] = longer;
+      const method = candidate.method;
       const positional = args.filter((arg) => arg.name === undefined).length;
       const isGiven = (name: string, index: number): boolean =>
         index < positional || args.some((arg) => arg.name === name);
@@ -1088,7 +1488,7 @@ export abstract class CallBinder extends OperatorBinder {
       this.error(
         row,
         'CS7036',
-        `'${missing.name}' の必要なパラメーター '${displayMethodIn(method, candidates[0].owner)}' に対応する特定の引数がありません`
+        `'${missing.name}' の必要なパラメーター '${displayMethodIn(method, candidate.owner)}' に対応する特定の引数がありません`
       );
       return;
     }
@@ -1112,6 +1512,22 @@ export abstract class CallBinder extends OperatorBinder {
     }
   }
 
+  private reportStaticReceiverMismatch(
+    candidate: MethodCandidate,
+    typeArgs: Type[],
+    substitution: Map<TypeParameterSymbol, Type>,
+    row: number
+  ): void {
+    const { method } = candidate;
+    const receiver = displayType(candidate.staticReceiver as Type);
+    const extended = displayType(substitute(method.staticExtensionOf as Type, substitution), true);
+    this.error(
+      row,
+      'CS1929',
+      `'${receiver}' に '${method.extensionProperty ?? method.name}' の定義が含まれておらず、最も適している拡張メソッド オーバーロード '${displayExtensionMember(method, typeArgs)}' には '${extended}' 型のレシーバーが必要です`
+    );
+  }
+
   /** Reports a generic candidate whose type arguments cannot be inferred, telling whether it did. */
   private reportUninferable(
     candidate: MethodCandidate,
@@ -1127,10 +1543,26 @@ export abstract class CallBinder extends OperatorBinder {
       this.inferTypeArguments(candidate, args, mapping.parameterOf, !this.mapArguments(method, args, false))
     )
       return false;
+    // A dynamic argument that gave no bound is bound at run time by .NET, which this grader does not infer from.
+    if (this.inferenceMetDynamic || args.some((arg) => isDynamicType(arg.expression.type)))
+      this.unsupported(row, 'dynamic からの型引数の推論');
+    if (candidate.staticReceiver && method.extensionProperty) {
+      // An extension property takes no type arguments, so Roslyn finds none that the type can access.
+      const receiver = displayType(candidate.staticReceiver);
+      this.error(
+        row,
+        'CS1061',
+        `'${receiver}' に '${method.extensionProperty}' の定義が含まれておらず、型 '${receiver}' の最初の引数を受け付けるアクセス可能な拡張メソッド '${method.extensionProperty}' が見つかりませんでした。using ディレクティブまたはアセンブリ参照が不足していないことを確認してください`
+      );
+      return true;
+    }
+    const shown = method.isExtensionBlockMember
+      ? displayExtensionMember(method)
+      : displayMethodIn(method, candidate.owner);
     this.error(
       row,
       'CS0411',
-      `メソッド '${displayMethodIn(method, candidate.owner)}' の型引数を使い方から推論することはできません。型引数を明示的に指定してください。`
+      `メソッド '${shown}' の型引数を使い方から推論することはできません。型引数を明示的に指定してください。`
     );
     return true;
   }
@@ -1142,7 +1574,9 @@ export abstract class CallBinder extends OperatorBinder {
     position: number
   ): boolean {
     if (
+      arg.isReceiver ||
       parameter.refKind === arg.refKind ||
+      (parameter.refKind === 'in' && arg.refKind === 'ref') ||
       (parameter.refKind !== 'ref' && parameter.refKind !== 'out' && arg.refKind !== 'ref' && arg.refKind !== 'out')
     )
       return false;
@@ -1152,16 +1586,55 @@ export abstract class CallBinder extends OperatorBinder {
     return true;
   }
 
-  /** Reports an argument that does not convert to its parameter's type. */
-  private reportInconvertible(
+  protected abstract rejectUnknownLibraryMember(type: Type, name: string, position: number): void;
+
+  /** The element type of a collection expression that creates a type, or undefined for a type it cannot create. */
+  protected abstract collectionElementType(target: Type): Type | undefined;
+
+  /**
+   * The elements of a collection expression bound without a target type, a spread as a value of its elements' type,
+   * leaving out those without a type of their own.
+   */
+  protected abstract collectionElementValues(
+    expression: Extract<BoundExpression, { kind: 'unbound' }>
+  ): BoundExpression[];
+
+  /** Reports the receiver of an extension method that does not convert to the type that the method extends. */
+  private reportReceiverMismatch(
     candidate: MethodCandidate,
     arg: ArgumentInfo,
-    position: number,
     type: Type,
     row: number,
-    description: CallDescription
+    description: CallDescription,
+    typeArgs: Type[]
   ): void {
+    // An extension method of .NET's that the library lacks, such as a span's, is unavailable rather than a mismatch.
+    this.rejectUnknownLibraryMember(arg.expression.type, description.name, row);
+    const { method } = candidate;
+    const shown = method.isExtensionBlockMember
+      ? displayExtensionMember(method, typeArgs)
+      : displayMethodIn(method, candidate.owner);
+    this.error(
+      row,
+      'CS1929',
+      `'${displayType(arg.expression.type)}' に '${method.extensionProperty ?? description.name}' の定義が含まれておらず、最も適している拡張メソッド オーバーロード '${shown}' には '${displayType(type, method.isExtensionBlockMember)}' 型のレシーバーが必要です`
+    );
+  }
+
+  /** Reports an argument that does not convert to its parameter's type. */
+  private reportInconvertible(arg: ArgumentInfo, position: number, type: Type): void {
     if (arg.expression.kind === 'unbound' && arg.expression.methodGroup) {
+      // A method of the delegate's parameters but another return type is CS0407, as when assigning the group.
+      const expression = arg.expression;
+      const saved = this.diagnostics.length;
+      const reported = this.quietly(() => {
+        this.convert(expression, type, arg.row);
+        return this.diagnostics.slice(saved);
+      });
+      if (reported?.length === 1 && reported[0].message.startsWith('CS0407:')) {
+        this.diagnostics.push(reported[0]);
+        return;
+      }
       this.error(
         arg.row,
         'CS1503',
@@ -1170,12 +1643,6 @@ export abstract class CallBinder extends OperatorBinder {
     } else if (arg.expression.kind === 'unbound') {
       // Converting reports why the lambda does not fit, as Roslyn reports the body's errors.
       this.convert(arg.expression, type, arg.row);
-    } else if (description.isExtension && position === 0) {
-      this.error(
-        row,
-        'CS1929',
-        `'${displayType(arg.expression.type)}' に '${description.name}' の定義が含まれておらず、最も適している拡張メソッド オーバーロード '${displayMethodIn(candidate.method, candidate.owner)}' には '${displayType(type)}' 型のレシーバーが必要です`
-      );
     } else {
       this.error(
         arg.row,
@@ -1195,4 +1662,101 @@ function withSourceOrder(args: BoundArgument[], parameterOf: number[]): BoundArg
   const sourceOrder = [...new Set(parameterOf)];
   const isReordered = sourceOrder.some((parameterIndex, index) => index > 0 && parameterIndex < sourceOrder[index - 1]);
   return isReordered ? Object.assign(args, { sourceOrder }) : args;
+}
+
+/**
+ * Whether a type is unmanaged: a value type whose fields, at every level, are. A nullable value type is unmanaged as a
+ * field or a tuple's element, though not as a type argument itself, which the constraint's `struct` part excludes.
+ */
+export function isUnmanagedType(type: Type, seen = new Set<string>(), isNested = false): boolean {
+  if (type.kind === 'typeParameter') return type.symbol.hasUnmanagedConstraint;
+  if (type.kind !== 'named' || !type.symbol.isValueType) return false;
+  const underlying = nullableUnderlying(type);
+  if (underlying) return isNested && isUnmanagedType(underlying, seen, true);
+  // A tuple's elements are its fields, which must be unmanaged as a struct's are.
+  if (type.symbol.special === 'valueTuple') return type.args.every((arg) => isUnmanagedType(arg, seen, true));
+  if (type.symbol.kind === 'enum' || type.symbol.special !== undefined) return true;
+  // Each constructed type is checked once, as `W<W<string>>` holds a `W<string>` whose field is not unmanaged.
+  const key = typeKey(type);
+  if (seen.has(key)) return true;
+  seen.add(key);
+  const substitution = substitutionOf(type);
+  return type.symbol.fields
+    .filter((field) => !field.isStatic && !field.isConst)
+    .every((field) => isUnmanagedType(substitute(field.type, substitution), seen, true));
+}
+
+/** The name of the generic method or extension block whose type parameter a type argument breaks a constraint of. */
+function constraintOwner(method: MethodSymbol, typeParameterIndex: number): string {
+  return method.isExtensionBlockMember && typeParameterIndex < method.extensionBlockArity
+    ? displayExtensionBlock(method)
+    : displayMethod(method);
+}
+
+/** The element type of a span, which a collection expression creates over an array of its elements. */
+function collectionExpressionElement(type: Type): Type | undefined {
+  if (type.kind !== 'named') return undefined;
+  const name = type.symbol.fullName;
+  return name === 'System.ReadOnlySpan`1' || name === 'System.Span`1' ? type.args[0] : undefined;
+}
+
+const ARRAY_INTERFACES = new Set([
+  'System.Collections.Generic.IEnumerable`1',
+  'System.Collections.Generic.IReadOnlyCollection`1',
+  'System.Collections.Generic.IReadOnlyList`1',
+  'System.Collections.Generic.ICollection`1',
+  'System.Collections.Generic.IList`1',
+]);
+
+function spanName(type: Type): string | undefined {
+  return collectionExpressionElement(type) && type.kind === 'named' ? type.symbol.fullName : undefined;
+}
+
+/**
+ * Whether a collection expression converts better to the first of two collection types of the same element type:
+ * a `ReadOnlySpan<T>` over a `Span<T>`, a span over an array or an interface that one implements, and otherwise a
+ * type that converts implicitly to the other.
+ */
+function isBetterCollectionType(a: Type, b: Type, converts: (from: Type, to: Type) => boolean): boolean {
+  const aSpan = spanName(a);
+  const bSpan = spanName(b);
+  if (aSpan === 'System.ReadOnlySpan`1' && bSpan === 'System.Span`1') return true;
+  if (aSpan) return b.kind === 'array' || (b.kind === 'named' && !bSpan && ARRAY_INTERFACES.has(b.symbol.fullName));
+  return !bSpan && converts(a, b);
+}
+
+/**
+ * Whether an argument has exactly a by-reference parameter's type, as passing it by reference needs, or an error type;
+ * whether it is a variable at all is checked where it is passed.
+ */
+function hasExactType(arg: ArgumentInfo, type: Type): boolean {
+  return sameType(arg.expression.type, type) || arg.expression.type.kind === 'error';
+}
+
+/** A conversion to the argument's own type is better than one to another type. */
+function compareExactConversions(arg: ArgumentInfo, a: Type, b: Type): number | undefined {
+  if (arg.isOutVar) return undefined;
+  const aExact = sameType(arg.expression.type, a);
+  const bExact = sameType(arg.expression.type, b);
+  if (aExact === bExact) return undefined;
+  return aExact ? 1 : -1;
+}
+
+/**
+ * Whether an extension method's receiver may take a conversion (C# spec §12.8.10.3): an identity, implicit reference,
+ * or boxing one, or the implicit span conversion of C# 14, which the library declares as a user-defined one.
+ */
+function receiverConverts(conversion: ConversionKind, type: Type): boolean {
+  if (conversion === 'userDefined')
+    return type.kind === 'named' && ['System.Span`1', 'System.ReadOnlySpan`1'].includes(type.symbol.fullName);
+  return ['identity', 'reference', 'boxing', 'typeParameterBox'].includes(conversion);
+}
+
+/** Whether `new T()` of a type leaves `required` members unset: its parameterless constructor sets none of them. */
+function leavesRequiredMembers(type: NamedType): boolean {
+  const constructor = type.symbol.constructors.find((candidate) => candidate.parameters.length === 0);
+  if (constructor?.setsRequiredMembers) return false;
+  for (let current: NamedType | undefined = type; current; current = current.symbol.baseType)
+    if ([...current.symbol.fields, ...current.symbol.properties].some((member) => member.isRequired)) return true;
+  return false;
 }

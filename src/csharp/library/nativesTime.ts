@@ -1,28 +1,56 @@
+import { type Culture, INVARIANT, providerCulture } from '../cultures';
 import { MeteredText, type TextBudget } from '../meteredText';
-import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
+import { defineNatives, type NativeCall, type NativeMethod, UnavailableHere } from '../natives';
 import { PendingException } from '../numeric';
 import { CsBox, CsStruct, type Value } from '../values';
-import { fail, failNull, failOutOfRange, libraryType, refOf } from './support';
+import { monthName } from './cultureDates';
+import { fail, failOutOfRange, libraryType } from './support';
 
-/** DateTime and TimeSpan keep their ticks (100 ns) in their one field. */
-const TICKS_PER_MILLISECOND = 10_000n;
-const TICKS_PER_SECOND = 10_000_000n;
-const TICKS_PER_MINUTE = 600_000_000n;
-const TICKS_PER_HOUR = 36_000_000_000n;
-const TICKS_PER_DAY = 864_000_000_000n;
-const MAX_DATE_TICKS = 3_155_378_975_999_999_999n;
-/** The offset of the reference machine's time zone (Japan), where `DateTime.Now` is local time. */
-const LOCAL_OFFSET_TICKS = 9n * TICKS_PER_HOUR;
+/**
+ * DateTime and TimeSpan keep their ticks (100 ns) in their first field, and DateTime its `DateTimeKind` in its second,
+ * which .NET keeps in the two top bits of its ticks.
+ */
+export const TICKS_PER_MILLISECOND = 10_000n;
+export const TICKS_PER_MICROSECOND = 10n;
+export const TICKS_PER_SECOND = 10_000_000n;
+export const TICKS_PER_MINUTE = 600_000_000n;
+export const TICKS_PER_HOUR = 36_000_000_000n;
+export const TICKS_PER_DAY = 864_000_000_000n;
+export const MAX_DATE_TICKS = 3_155_378_975_999_999_999n;
+/**
+ * The offset of the reference machine's time zone (Japan), where `DateTime.Now` is local time. .NET reads the zone's
+ * history, which differs only before 1888 (local mean time) and in the summer times of 1948 to 1951.
+ */
+export const LOCAL_OFFSET_TICKS = 9n * TICKS_PER_HOUR;
+
+/** 1888-01-01, from which Japan's standard time has been 9 hours ahead of UTC. */
+const STANDARD_TIME_START_TICKS = 595_479_168_000_000_000n;
+
+/**
+ * The local offset at a local or UTC time: Japan's, 9 hours. Before 1888 Japan kept local mean time (+09:18:59) and in
+ * the summers of 1948 to 1951 it kept summer time, which only the time zone database knows, so those times are
+ * rejected rather than converted at a different offset.
+ */
+export function localOffsetAt(ticks: bigint): bigint {
+  const { year, month } = partsOf(ticks);
+  if (ticks < STANDARD_TIME_START_TICKS || (year >= 1948 && year <= 1951 && month >= 4 && month <= 9))
+    throw new UnavailableHere('1888 年より前と 1948〜1951 年の夏の日本時間と UTC の変換');
+  return LOCAL_OFFSET_TICKS;
+}
 /** The ticks of 1970-01-01, where JavaScript's clock starts. */
 const UNIX_EPOCH_TICKS = 621_355_968_000_000_000n;
 
-const DAY_NAMES = ['日曜日', '月曜日', '火曜日', '水曜日', '木曜日', '金曜日', '土曜日'];
-const SHORT_DAY_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
-const ENGLISH_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const ENGLISH_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** The values of `DateTimeKind`. */
+const UNSPECIFIED = 0;
+export const UTC = 1;
+export const LOCAL = 2;
 
-function ticksOf(value: Value): bigint {
+export function ticksOf(value: Value): bigint {
   return (unboxedTime(value) as CsStruct).fields[0] as bigint;
+}
+
+export function kindOf(value: Value): number {
+  return (unboxedTime(value) as CsStruct).fields[1] as number;
 }
 
 /** A DateTime or TimeSpan, unboxed when an `object` overload receives it. */
@@ -50,17 +78,27 @@ function timeCompare(receiver: Value, other: Value): number {
   return compareTicks(ticksOf(receiver), ticksOf(value));
 }
 
-function dateTime(call: NativeCall, ticks: bigint): CsStruct {
+/** A DateTime of ticks that arithmetic gave, which .NET rejects past either end, naming the operand's parameter. */
+export function dateTime(call: NativeCall, ticks: bigint, kind = UNSPECIFIED, paramName = 'value'): CsStruct {
+  return new CsStruct(libraryType(call, 'System.DateTime'), [checkedDateTicks(ticks, paramName), kind]);
+}
+
+function checkedDateTicks(ticks: bigint, paramName = 'value'): bigint {
   if (ticks < 0n || ticks > MAX_DATE_TICKS)
     fail(
       'System.ArgumentOutOfRangeException',
       'The added or subtracted value results in an un-representable DateTime.',
-      'value'
+      paramName
     );
-  return new CsStruct(libraryType(call, 'System.DateTime'), [ticks]);
+  return ticks;
 }
 
-function timeSpan(call: NativeCall, ticks: bigint): CsStruct {
+/** Ticks moved by a time zone's offset, which .NET's conversions stop at either end instead of rejecting. */
+function clampedDateTicks(ticks: bigint): bigint {
+  return ticks < 0n ? 0n : ticks > MAX_DATE_TICKS ? MAX_DATE_TICKS : ticks;
+}
+
+export function timeSpan(call: NativeCall, ticks: bigint): CsStruct {
   if (ticks > 9_223_372_036_854_775_807n || ticks < -9_223_372_036_854_775_808n)
     fail('System.OverflowException', 'TimeSpan overflowed because the duration is too long.');
   return new CsStruct(libraryType(call, 'System.TimeSpan'), [ticks]);
@@ -77,11 +115,7 @@ function daysFromCivil(year: number, month: number, day: number): number {
   return era * 146_097 + dayOfEra - 719_468 + 719_162;
 }
 
-function civilFromDays(days: number): {
-  year: number;
-  month: number;
-  day: number;
-} {
+function civilFromDays(days: number): { year: number; month: number; day: number } {
   const z = days + 719_468 - 719_162;
   const era = Math.floor(z / 146_097);
   const dayOfEra = z - era * 146_097;
@@ -116,7 +150,7 @@ interface DateParts {
   dayOfYear: number;
 }
 
-function partsOf(ticks: bigint): DateParts {
+export function partsOf(ticks: bigint): DateParts {
   const days = Number(ticks / TICKS_PER_DAY);
   const rest = ticks % TICKS_PER_DAY;
   const { year, month, day } = civilFromDays(days);
@@ -135,7 +169,7 @@ function partsOf(ticks: bigint): DateParts {
 }
 
 // code-gauge-allow functionParameterCount -- The values that the operation needs, which share no object.
-function ticksFromParts(
+export function ticksFromParts(
   year: number,
   month: number,
   day: number,
@@ -166,12 +200,22 @@ function ticksFromParts(
   );
 }
 
-function nowTicks(): bigint {
-  return BigInt(Date.now()) * TICKS_PER_MILLISECOND + UNIX_EPOCH_TICKS + LOCAL_OFFSET_TICKS;
+/** The milliseconds since 1970-01-01 UTC now, which the virtual time that timers skipped moves forward. */
+function unixMillisecondsNow(call: NativeCall): number {
+  return Date.now() + Math.round(call.frame.runtime.scheduler.now);
+}
+
+/** The UTC time now, which the virtual time that timers skipped moves forward as they would. */
+function utcNowTicks(call: NativeCall): bigint {
+  return BigInt(unixMillisecondsNow(call)) * TICKS_PER_MILLISECOND + UNIX_EPOCH_TICKS;
+}
+
+function nowTicks(call: NativeCall): bigint {
+  return utcNowTicks(call) + LOCAL_OFFSET_TICKS;
 }
 
 /** Truncates a double number of a unit to ticks as .NET's `TimeSpan.From*` and `DateTime.Add*` do. */
-function ticksFromDouble(
+export function ticksFromDouble(
   value: number,
   unit: bigint,
   /** How .NET truncates: TimeSpan's factories the whole product, DateTime's Add* the whole units and fraction apart. */
@@ -188,9 +232,14 @@ function ticksFromDouble(
 }
 
 /** TimeSpan's `*` and `/` by a double: .NET rejects a NaN operand, and a NaN or infinite result as an overflow. */
-function scaledTicks(ticks: number, operand: number, scale: (ticks: number, by: number) => number): bigint {
+export function scaledTicks(
+  ticks: number,
+  operand: number,
+  scale: (ticks: number, by: number) => number,
+  paramName?: string
+): bigint {
   if (Number.isNaN(operand))
-    fail('System.ArgumentException', 'TimeSpan does not accept floating point Not-a-Number values.');
+    fail('System.ArgumentException', 'TimeSpan does not accept floating point Not-a-Number values.', paramName);
   const result = scale(ticks, operand);
   if (!Number.isFinite(result) || Math.abs(result) > 9.223372036854776e18)
     fail('System.OverflowException', 'TimeSpan overflowed because the duration is too long.');
@@ -207,62 +256,102 @@ function pad(value: number, width: number): string {
   return String(value).padStart(width, '0');
 }
 
-const STANDARD_DATE_FORMATS: Record<string, string> = {
-  d: 'yyyy/MM/dd',
-  D: 'yyyy年M月d日 dddd',
-  t: 'H:mm',
-  T: 'H:mm:ss',
-  f: 'yyyy年M月d日 dddd H:mm',
-  F: 'yyyy年M月d日 dddd H:mm:ss',
-  g: 'yyyy/MM/dd H:mm',
-  G: 'yyyy/MM/dd H:mm:ss',
-  M: 'M月d日',
-  m: 'M月d日',
-  Y: 'yyyy年M月',
-  y: 'yyyy年M月',
+/** The standard formats that every culture writes alike. */
+const INVARIANT_DATE_FORMATS: Record<string, string> = {
   s: "yyyy'-'MM'-'dd'T'HH':'mm':'ss",
   u: "yyyy'-'MM'-'dd HH':'mm':'ss'Z'",
-  o: "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffff",
-  O: "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffff",
+  o: "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffffK",
+  O: "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffffK",
 };
 
-/** Formats a DateTime with a standard or custom format string, with the ja-JP culture's names. */
-export function formatDateTime(budget: TextBudget, value: CsStruct, format: string | undefined): string {
-  // "U" writes the value converted from local time to UTC, which stops at DateTime.MinValue, with the full date and
-  // time pattern.
-  if (format === 'U') {
-    const universal = ticksOf(value) - LOCAL_OFFSET_TICKS;
-    return customDate(partsOf(universal < 0n ? 0n : universal), STANDARD_DATE_FORMATS.F, new MeteredText(budget));
-  }
-  const parts = partsOf(ticksOf(value));
-  const pattern =
-    format === undefined || format === ''
-      ? STANDARD_DATE_FORMATS.G
-      : format.length === 1
-        ? STANDARD_DATE_FORMATS[format]
-        : format;
-  if (format === 'r' || format === 'R')
-    return `${ENGLISH_DAYS[parts.dayOfWeek].slice(0, 3)}, ${pad(parts.day, 2)} ${ENGLISH_MONTHS[parts.month - 1]} ${pad(parts.year, 4)} ${pad(parts.hour, 2)}:${pad(parts.minute, 2)}:${pad(parts.second, 2)} GMT`;
-  if (pattern === undefined)
-    throw new PendingException('System.FormatException', 'Input string was not in a correct format.');
-  return customDate(parts, pattern, new MeteredText(budget));
+/** A date's parts with the texts of its zone. */
+interface FormattedParts extends DateParts {
+  /** The UTC offset that `z`, `zz`, and `zzz` write. */
+  offset: bigint;
+  /** What `K` writes: nothing for an unspecified kind, `Z` for UTC, and the offset otherwise. */
+  roundTripZone: string;
 }
 
-function customDate(parts: DateParts, pattern: string, result: MeteredText): string {
+/** Formats a DateTime with a standard or custom format string, with a culture's patterns and names. */
+export function formatDateTime(
+  budget: TextBudget,
+  value: CsStruct,
+  format: string | undefined,
+  culture: Culture
+): string {
+  return formatDate(budget, ticksOf(value), kindOf(value), format, culture);
+}
+
+/**
+ * Formats the ticks of a DateTime of a kind with a standard or custom format string. The standard format `U` writes the
+ * UTC time of a DateTime of local time, and `o` its kind's zone.
+ */
+function formatDate(
+  budget: TextBudget,
+  ticks: bigint,
+  kind: number,
+  format: string | undefined,
+  culture: Culture
+): string {
+  const patterns: Record<string, string | undefined> = { ...INVARIANT_DATE_FORMATS, ...culture.datePatterns };
+  if (format === 'U') {
+    // "U" writes the full date and time pattern of the value converted from local time to UTC.
+    const universal = kind === UTC ? ticks : universalTicks(ticks);
+    return customDate(zonedParts(universal, kind), culture.datePatterns.F, culture, new MeteredText(budget));
+  }
+  const parts = zonedParts(ticks, kind);
+  const pattern =
+    format === undefined || format === '' ? culture.datePatterns.G : format.length === 1 ? patterns[format] : format;
+  if (format === 'r' || format === 'R') {
+    const day = INVARIANT.abbreviatedDayNames[parts.dayOfWeek];
+    const month = INVARIANT.abbreviatedMonthNames[parts.month - 1];
+    return `${day}, ${pad(parts.day, 2)} ${month} ${pad(parts.year, 4)} ${pad(parts.hour, 2)}:${pad(parts.minute, 2)}:${pad(parts.second, 2)} GMT`;
+  }
+  if (pattern === undefined) throw badFormat();
+  return customDate(parts, pattern, culture, new MeteredText(budget));
+}
+
+function zonedParts(ticks: bigint, kind: number): FormattedParts {
+  // A DateTime of an unspecified kind writes the local offset, as one of local time does. The offset is read only by
+  // the specifiers that write it, so that a time whose offset is unknown formats without them.
+  return {
+    ...partsOf(ticks),
+    get offset() {
+      return kind === UTC ? 0n : localOffsetAt(ticks);
+    },
+    get roundTripZone() {
+      return kind === UTC ? 'Z' : kind === LOCAL ? offsetText(localOffsetAt(ticks), 3) : '';
+    },
+  };
+}
+
+/** A UTC offset as `z` writes it (`+9`), as `zz` does (`+09`), or as `zzz` does (`+09:00`). */
+function offsetText(offset: bigint, count: number): string {
+  const totalMinutes = Number((offset < 0n ? -offset : offset) / TICKS_PER_MINUTE);
+  const sign = offset < 0n ? '-' : '+';
+  const hours = Math.floor(totalMinutes / 60);
+  if (count === 1) return `${sign}${hours}`;
+  return count === 2 ? `${sign}${pad(hours, 2)}` : `${sign}${pad(hours, 2)}:${pad(totalMinutes % 60, 2)}`;
+}
+
+function customDate(parts: FormattedParts, pattern: string, culture: Culture, result: MeteredText): string {
   let index = 0;
   // Where the run of equal characters at the index ends, kept while a literal consumes the run in parts.
   let runEnd = 0;
+  // A `%` makes the one character after it a specifier alone, as `%dd` is `d` and then `d`.
+  let isAlone = false;
   while (index < pattern.length) {
     const char = pattern[index];
-    if (index >= runEnd || pattern[runEnd - 1] !== char) {
+    if (isAlone || index >= runEnd || pattern[runEnd - 1] !== char) {
       runEnd = index + 1;
-      while (pattern[runEnd] === char) runEnd++;
+      if (!isAlone) while (pattern[runEnd] === char) runEnd++;
       result.read(runEnd - index);
     }
+    isAlone = char === '%';
     const count = runEnd - index;
-    const field = dateField(parts, char, count);
+    const field = fieldAt(parts, pattern, index, count, culture);
     if (field === undefined) {
-      const literal = dateLiteral(pattern, index, count);
+      const literal = dateLiteral(pattern, index, count, culture);
       result.read(literal.length);
       // .NET drops a `.` before `F` digits that all come out as zeros, so a whole second shows no point.
       if (!(literal.text === '.' && isEmptyOptionalFraction(parts, pattern, index + literal.length)))
@@ -276,27 +365,40 @@ function customDate(parts: DateParts, pattern: string, result: MeteredText): str
   return result.toString();
 }
 
+/** The text of the run of a specifier at an index of a pattern, where a month's name may depend on the pattern. */
+function fieldAt(
+  parts: FormattedParts,
+  pattern: string,
+  index: number,
+  count: number,
+  culture: Culture
+): string | undefined {
+  const char = pattern[index];
+  if (char === 'M' && count >= 3) return monthName(parts.month, count, culture);
+  return dateField(parts, char, count, culture);
+}
+
 /** Whether the pattern has a run of `F` at the index whose digits are all zeros for the date. */
-function isEmptyOptionalFraction(parts: DateParts, pattern: string, index: number): boolean {
+function isEmptyOptionalFraction(parts: FormattedParts, pattern: string, index: number): boolean {
   let end = index;
   while (pattern[end] === 'F') end++;
-  return end > index && dateField(parts, 'F', end - index) === '';
+  return end > index && dateField(parts, 'F', end - index, INVARIANT) === '';
 }
 
 /** The text of a run of `count` copies of a custom date format specifier, or undefined for a literal character. */
-// code-gauge-allow functionCognitiveComplexity -- One case per custom date format specifier.
 // code-gauge-allow functionNcss -- One case per custom date format specifier.
-function dateField(parts: DateParts, char: string, count: number): string | undefined {
+function dateField(parts: FormattedParts, char: string, count: number, culture: Culture): string | undefined {
   switch (char) {
     case 'y': {
       return count <= 2 ? pad(parts.year % 100, count) : pad(parts.year, count);
     }
     case 'M': {
-      return count <= 2 ? pad(parts.month, count) : `${parts.month}月`;
+      // `MMM` and `MMMM` take their names from `monthName`, which reads the pattern around them.
+      return pad(parts.month, count);
     }
     case 'd': {
       if (count <= 2) return pad(parts.day, count);
-      return count === 3 ? SHORT_DAY_NAMES[parts.dayOfWeek] : DAY_NAMES[parts.dayOfWeek];
+      return (count === 3 ? culture.abbreviatedDayNames : culture.dayNames)[parts.dayOfWeek];
     }
     case 'H': {
       return pad(parts.hour, Math.min(count, 2));
@@ -316,18 +418,17 @@ function dateField(parts: DateParts, char: string, count: number): string | unde
       return char === 'F' ? digits.replace(/0+$/, '') : digits;
     }
     case 't': {
-      const designator = parts.hour < 12 ? '午前' : '午後';
+      const designator = parts.hour < 12 ? culture.amDesignator : culture.pmDesignator;
       return count === 1 ? designator.charAt(0) : designator;
     }
     case 'K': {
-      return '';
+      return parts.roundTripZone;
     }
     case 'g': {
-      return '西暦';
+      return culture.era;
     }
     case 'z': {
-      if (count === 1) return '+9';
-      return count === 2 ? '+09' : '+09:00';
+      return offsetText(parts.offset, Math.min(count, 3));
     }
     default: {
       return undefined;
@@ -336,22 +437,43 @@ function dateField(parts: DateParts, char: string, count: number): string | unde
 }
 
 /** The text of the literal at an index of a custom date format and the length of the pattern it takes. */
-function dateLiteral(pattern: string, index: number, count: number): { text: string; length: number } {
+function dateLiteral(
+  pattern: string,
+  index: number,
+  count: number,
+  culture: Culture
+): { text: string; length: number } {
   const char = pattern[index];
-  if (char === '/' || char === ':') return { text: char, length: 1 };
+  if (char === '/') return { text: culture.dateSeparator, length: 1 };
+  if (char === ':') return { text: culture.timeSeparator, length: 1 };
   if (char === "'" || char === '"') {
     const end = pattern.indexOf(char, index + 1);
-    const close = end === -1 ? pattern.length : end;
-    return { text: pattern.slice(index + 1, close), length: close - index + 1 };
+    if (end === -1) throw unmatchedQuote(char);
+    return { text: pattern.slice(index + 1, end), length: end - index + 1 };
   }
-  if (char === '\\') return { text: pattern[index + 1] ?? '', length: 2 };
-  // `%` marks the next character as a custom specifier, as in `%d`, which would otherwise be a standard format.
-  if (char === '%') return { text: '', length: 1 };
+  if (char === '\\') {
+    if (index + 1 >= pattern.length) throw badFormat();
+    return { text: pattern[index + 1], length: 2 };
+  }
+  // `%` marks the next character as a custom specifier, as in `%d`, which would otherwise be a standard format; .NET
+  // formats that character alone, so a `%` with none, or with a `%` or `\` that cannot stand alone, is malformed.
+  if (char === '%') {
+    if (index + 1 >= pattern.length || pattern[index + 1] === '%' || pattern[index + 1] === '\\') throw badFormat();
+    return { text: '', length: 1 };
+  }
   return { text: char.repeat(count), length: count };
 }
 
-/** Formats a TimeSpan: `[-][d.]hh:mm:ss[.fffffff]`, or with a custom format. */
-export function formatTimeSpan(budget: TextBudget, value: CsStruct, format: string | undefined): string {
+/**
+ * Formats a TimeSpan: `[-][d.]hh:mm:ss[.fffffff]`, or with a custom format; `g` and `G` take the culture's decimal
+ * separator, `c` and custom formats none of their own.
+ */
+export function formatTimeSpan(
+  budget: TextBudget,
+  value: CsStruct,
+  format: string | undefined,
+  culture: Culture
+): string {
   const ticks = ticksOf(value);
   const negative = ticks < 0n;
   const magnitude = negative ? -ticks : ticks;
@@ -369,11 +491,12 @@ export function formatTimeSpan(budget: TextBudget, value: CsStruct, format: stri
   }
   if (format === 'g') {
     const { sign, days, hours, minutes, seconds, fraction } = span;
-    return `${sign}${days > 0n ? `${days}:` : ''}${hours}:${pad(minutes, 2)}:${pad(seconds, 2)}${fraction > 0n ? `.${fraction.toString().padStart(7, '0').replace(/0+$/, '')}` : ''}`;
+    const decimal = culture.symbols.decimalSeparator;
+    return `${sign}${days > 0n ? `${days}:` : ''}${hours}:${pad(minutes, 2)}:${pad(seconds, 2)}${fraction > 0n ? `${decimal}${fraction.toString().padStart(7, '0').replace(/0+$/, '')}` : ''}`;
   }
   if (format === 'G') {
     const { sign, days, hours, minutes, seconds, fraction } = span;
-    return `${sign}${days}:${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}.${fraction.toString().padStart(7, '0')}`;
+    return `${sign}${days}:${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}${culture.symbols.decimalSeparator}${fraction.toString().padStart(7, '0')}`;
   }
   return customTimeSpan(span, format, new MeteredText(budget));
 }
@@ -405,17 +528,18 @@ function customTimeSpan(span: TimeSpanParts, format: string, result: MeteredText
       result.append(field);
       index += count - 1;
     } else if (char === '\\') {
-      result.append(format[index + 1] ?? '');
+      if (index + 1 >= format.length) throw badFormat();
+      result.append(format[index + 1]);
       index++;
-    } else if (char === '%' && index + 1 < format.length) {
+    } else if (char === '%' && index + 1 < format.length && format[index + 1] !== '\\') {
       // `%` marks the next character as a custom specifier, as in `%d`.
     } else if (char === "'") {
       const end = format.indexOf("'", index + 1);
-      if (end === -1) throw new PendingException('System.FormatException', 'Input string was not in a correct format.');
+      if (end === -1) throw unmatchedQuote("'");
       result.read(end - index);
       result.append(format.slice(index + 1, end));
       index = end;
-    } else throw new PendingException('System.FormatException', 'Input string was not in a correct format.');
+    } else throw badFormat();
   }
   return result.toString();
 }
@@ -433,7 +557,7 @@ function timeSpanField(span: TimeSpanParts, char: string, count: number): string
 
 // ---- Natives ----
 
-const fromUnit =
+export const fromUnit =
   (unit: bigint): NativeMethod =>
   (call, _receiver, [value]) =>
     timeSpan(call, ticksFromDouble(value as number, unit, 'product'));
@@ -486,8 +610,13 @@ defineNatives({
   'System.TimeSpan.Equals': (_call, receiver, [other]) => timeEquals(receiver, other as Value),
   'System.TimeSpan.GetHashCode': (_call, receiver) =>
     Number(BigInt.asIntN(32, ticksOf(receiver) ^ (ticksOf(receiver) >> 32n))),
-  'System.TimeSpan.ToString': (call, receiver, [format]) =>
-    formatTimeSpan(call.frame.runtime, receiver as CsStruct, (format as string | undefined) ?? undefined),
+  'System.TimeSpan.ToString': (call, receiver, [format, provider]) =>
+    formatTimeSpan(
+      call.frame.runtime,
+      receiver as CsStruct,
+      (format as string | undefined) ?? undefined,
+      providerCulture(call.frame.runtime, provider as Value, 'dateTime')
+    ),
   'System.TimeSpan.FromDays': fromUnit(TICKS_PER_DAY),
   'System.TimeSpan.FromHours': fromUnit(TICKS_PER_HOUR),
   'System.TimeSpan.FromMinutes': fromUnit(TICKS_PER_MINUTE),
@@ -498,15 +627,21 @@ defineNatives({
   'System.TimeSpan.op_Subtraction': (call, _receiver, [a, b]) =>
     timeSpan(call, ticksOf(a as Value) - ticksOf(b as Value)),
   'System.TimeSpan.op_UnaryNegation': (call, _receiver, [a]) => timeSpan(call, -ticksOf(a as Value)),
-  'System.TimeSpan.op_Multiply': (call, _receiver, [a, factor]) =>
+  'System.TimeSpan.op_UnaryPlus': (_call, _receiver, [a]) => a as Value,
+  'System.TimeSpan.op_Multiply(TimeSpan, double)': (call, _receiver, [a, factor]) =>
     timeSpan(
       call,
-      scaledTicks(Number(ticksOf(a as Value)), factor as number, (ticks, by) => ticks * by)
+      scaledTicks(Number(ticksOf(a as Value)), factor as number, (ticks, by) => ticks * by, 'factor')
+    ),
+  'System.TimeSpan.op_Multiply(double, TimeSpan)': (call, _receiver, [factor, a]) =>
+    timeSpan(
+      call,
+      scaledTicks(Number(ticksOf(a as Value)), factor as number, (ticks, by) => ticks * by, 'factor')
     ),
   'System.TimeSpan.op_Division(TimeSpan, double)': (call, _receiver, [a, divisor]) =>
     timeSpan(
       call,
-      scaledTicks(Number(ticksOf(a as Value)), divisor as number, (ticks, by) => ticks / by)
+      scaledTicks(Number(ticksOf(a as Value)), divisor as number, (ticks, by) => ticks / by, 'divisor')
     ),
   'System.TimeSpan.op_Division(TimeSpan, TimeSpan)': (_call, _receiver, [a, b]) =>
     Number(ticksOf(a as Value)) / Number(ticksOf(b as Value)),
@@ -522,7 +657,7 @@ function compareTicks(a: bigint, b: bigint): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function comparisons(type: string): Record<string, NativeMethod> {
+export function comparisons(type: string): Record<string, NativeMethod> {
   const operators: [string, (order: number) => boolean][] = [
     ['op_Equality', (order) => order === 0],
     ['op_Inequality', (order) => order !== 0],
@@ -539,30 +674,126 @@ function comparisons(type: string): Record<string, NativeMethod> {
   );
 }
 
+/** A DateTime of its kind, its ticks moved by a span, as the methods and operators that add to it give it. */
+export function shifted(call: NativeCall, receiver: Value, delta: bigint, paramName?: string): CsStruct {
+  return dateTime(call, ticksOf(receiver) + delta, kindOf(receiver), paramName);
+}
+
+/**
+ * `DateTime.Add*` of a double number of a unit: .NET adds nothing for NaN, which it does not compare as too large, and
+ * rejects a count beyond the whole range of dates in the unit, an infinity included, as out of range.
+ */
 const addUnit =
   (unit: bigint): NativeMethod =>
-  (call, receiver, [value]) =>
-    dateTime(call, ticksOf(receiver) + ticksFromDouble(value as number, unit, 'parts'));
+  (call, receiver, [value]) => {
+    if (Number.isNaN(value)) return shifted(call, receiver, 0n);
+    if (Math.abs(value as number) > Number(MAX_DATE_TICKS / unit))
+      failOutOfRange(call, 'value', 'Value to add was out of range.');
+    return shifted(call, receiver, ticksFromDouble(value as number, unit, 'parts'));
+  };
+
+export function setDate(receiver: Value, ticks: bigint, kind = UNSPECIFIED): Value {
+  const fields = (receiver as CsStruct).fields;
+  fields[0] = ticks;
+  fields[1] = kind;
+  return undefined;
+}
+
+function checkedTicks(call: NativeCall, ticks: bigint): bigint {
+  if (ticks < 0n || ticks > MAX_DATE_TICKS)
+    failOutOfRange(call, 'ticks', 'Ticks must be between DateTime.MinValue.Ticks and DateTime.MaxValue.Ticks.');
+  return ticks;
+}
+
+export function checkedKind(kind: Value): number {
+  const value = kind as number;
+  if (value !== UNSPECIFIED && value !== UTC && value !== LOCAL)
+    fail('System.ArgumentException', 'Invalid DateTimeKind value.', 'kind');
+  return value;
+}
+
+/** The ticks of a constructor's year, month, day, and optionally hour, minute, second, and millisecond. */
+export function ticksOfParts(parts: Value[]): bigint {
+  return ticksFromParts(...(parts as [number, number, number, number?, number?, number?, number?]));
+}
+
+/** A local time's ticks in UTC, which stop at DateTime.MinValue. */
+function universalTicks(ticks: bigint): bigint {
+  // A time less than the offset after DateTime.MinValue stops there at any offset of Japan's history.
+  return ticks < LOCAL_OFFSET_TICKS ? 0n : clampedDateTicks(ticks - localOffsetAt(ticks));
+}
+
+/** A DateTime converted between local time and UTC, which a DateTime of the target kind already is. */
+function converted(call: NativeCall, receiver: Value, kind: number): CsStruct {
+  if (kindOf(receiver) === kind) return dateTime(call, ticksOf(receiver), kind);
+  const ticks = ticksOf(receiver);
+  if (kind === UTC) return dateTime(call, universalTicks(ticks), kind);
+  const local = clampedDateTicks(ticks + LOCAL_OFFSET_TICKS);
+  return dateTime(call, clampedDateTicks(ticks + localOffsetAt(local)), kind);
+}
+
+/** `ToBinary`'s bit for local time, whose ticks it stores as UTC, which .NET keeps apart from the kind's bits. */
+const LOCAL_BINARY = 1n << 63n;
+const TICKS_MASK = (1n << 62n) - 1n;
+const TICKS_CEILING = 1n << 62n;
+
+function toBinary(receiver: Value): bigint {
+  const ticks = ticksOf(receiver);
+  const kind = kindOf(receiver);
+  if (kind !== LOCAL) return BigInt.asIntN(64, ticks | (BigInt(kind) << 62n));
+  const stored = ticks - localOffsetAt(ticks);
+  return BigInt.asIntN(64, (stored < 0n ? TICKS_CEILING + stored : stored) | LOCAL_BINARY);
+}
+
+function fromBinary(call: NativeCall, data: bigint): CsStruct {
+  const bits = BigInt.asUintN(64, data);
+  let ticks = bits & TICKS_MASK;
+  if ((bits & LOCAL_BINARY) !== 0n) {
+    if (ticks > TICKS_CEILING - TICKS_PER_DAY) ticks -= TICKS_CEILING;
+    ticks += localOffsetAt(ticks + LOCAL_OFFSET_TICKS);
+    if (ticks < 0n) ticks += TICKS_PER_DAY;
+  }
+  if (ticks < 0n || ticks > MAX_DATE_TICKS)
+    fail(
+      'System.ArgumentException',
+      'The binary data must result in a DateTime with ticks between DateTime.MinValue.Ticks and DateTime.MaxValue.Ticks.',
+      'dateData'
+    );
+  return dateTime(call, ticks, (bits & LOCAL_BINARY) === 0n ? Number(bits >> 62n) : LOCAL);
+}
 
 defineNatives({
-  'System.DateTime..ctor(long)': (call, receiver, [ticks]) => {
-    if ((ticks as bigint) < 0n || (ticks as bigint) > MAX_DATE_TICKS)
-      failOutOfRange(call, 'ticks', 'Ticks must be between DateTime.MinValue.Ticks and DateTime.MaxValue.Ticks.');
-    return setTicks(receiver, ticks as bigint);
+  'System.DateTime..ctor(long)': (call, receiver, [ticks]) => setDate(receiver, checkedTicks(call, ticks as bigint)),
+  'System.DateTime..ctor(long, DateTimeKind)': (call, receiver, [ticks, kind]) => {
+    const checked = checkedTicks(call, ticks as bigint);
+    return setDate(receiver, checked, checkedKind(kind as Value));
   },
-  'System.DateTime..ctor(int, int, int)': (_call, receiver, [y, m, d]) =>
-    setTicks(receiver, ticksFromParts(y as number, m as number, d as number)),
-  'System.DateTime..ctor(int, int, int, int, int, int)': (_call, receiver, [y, mo, d, h, mi, s]) =>
-    setTicks(receiver, ticksFromParts(y as number, mo as number, d as number, h as number, mi as number, s as number)),
-  'System.DateTime..ctor(int, int, int, int, int, int, int)': (_call, receiver, [y, mo, d, h, mi, s, ms]) =>
-    setTicks(
-      receiver,
-      ticksFromParts(y as number, mo as number, d as number, h as number, mi as number, s as number, ms as number)
-    ),
-  'System.DateTime.get_Now': (call) => dateTime(call, nowTicks()),
-  'System.DateTime.get_UtcNow': (call) => dateTime(call, nowTicks() - LOCAL_OFFSET_TICKS),
-  'System.DateTime.get_Today': (call) => dateTime(call, (nowTicks() / TICKS_PER_DAY) * TICKS_PER_DAY),
-  'System.DateTime.get_Date': (call, receiver) => dateTime(call, (ticksOf(receiver) / TICKS_PER_DAY) * TICKS_PER_DAY),
+  'System.DateTime..ctor(int, int, int)': (_call, receiver, parts) => setDate(receiver, ticksOfParts(parts as Value[])),
+  'System.DateTime..ctor(int, int, int, int, int, int)': (_call, receiver, parts) =>
+    setDate(receiver, ticksOfParts(parts as Value[])),
+  'System.DateTime..ctor(int, int, int, int, int, int, int)': (_call, receiver, parts) =>
+    setDate(receiver, ticksOfParts(parts as Value[])),
+  // .NET checks the kind before the date and time.
+  'System.DateTime..ctor(int, int, int, int, int, int, DateTimeKind)': (_call, receiver, args) => {
+    const kind = checkedKind(args[6] as Value);
+    return setDate(receiver, ticksOfParts(args.slice(0, 6) as Value[]), kind);
+  },
+  'System.DateTime..ctor(int, int, int, int, int, int, int, DateTimeKind)': (_call, receiver, args) => {
+    const kind = checkedKind(args[7] as Value);
+    return setDate(receiver, ticksOfParts(args.slice(0, 7) as Value[]), kind);
+  },
+  'System.DateTime.get_Now': (call) => dateTime(call, nowTicks(call), LOCAL),
+  'System.DateTime.get_UtcNow': (call) => dateTime(call, utcNowTicks(call), UTC),
+  'System.DateTime.get_Today': (call) => dateTime(call, (nowTicks(call) / TICKS_PER_DAY) * TICKS_PER_DAY, LOCAL),
+  'System.DateTime.get_Kind': (_call, receiver) => kindOf(receiver),
+  'System.DateTime.SpecifyKind': (call, _receiver, [value, kind]) =>
+    dateTime(call, ticksOf(value as Value), checkedKind(kind as Value)),
+  'System.DateTime.ToUniversalTime': (call, receiver) => converted(call, receiver, UTC),
+  'System.DateTime.ToLocalTime': (call, receiver) => converted(call, receiver, LOCAL),
+  'System.DateTime.ToBinary': (_call, receiver) => toBinary(receiver),
+  'System.DateTime.FromBinary': (call, _receiver, [data]) => fromBinary(call, data as bigint),
+  'System.DateTime.get_Date': (call, receiver) =>
+    dateTime(call, (ticksOf(receiver) / TICKS_PER_DAY) * TICKS_PER_DAY, kindOf(receiver)),
   'System.DateTime.get_Year': (_call, receiver) => partsOf(ticksOf(receiver)).year,
   'System.DateTime.get_Month': (_call, receiver) => partsOf(ticksOf(receiver)).month,
   'System.DateTime.get_Day': (_call, receiver) => partsOf(ticksOf(receiver)).day,
@@ -574,59 +805,68 @@ defineNatives({
   'System.DateTime.get_DayOfWeek': (_call, receiver) => partsOf(ticksOf(receiver)).dayOfWeek,
   'System.DateTime.get_DayOfYear': (_call, receiver) => partsOf(ticksOf(receiver)).dayOfYear,
   'System.DateTime.get_TimeOfDay': (call, receiver) => timeSpan(call, ticksOf(receiver) % TICKS_PER_DAY),
-  'System.DateTime.Add': (call, receiver, [span]) => dateTime(call, ticksOf(receiver) + ticksOf(span as Value)),
+  'System.DateTime.Add': (call, receiver, [span]) => shifted(call, receiver, ticksOf(span as Value)),
   'System.DateTime.AddDays': addUnit(TICKS_PER_DAY),
   'System.DateTime.AddHours': addUnit(TICKS_PER_HOUR),
   'System.DateTime.AddMinutes': addUnit(TICKS_PER_MINUTE),
   'System.DateTime.AddSeconds': addUnit(TICKS_PER_SECOND),
   'System.DateTime.AddMilliseconds': addUnit(TICKS_PER_MILLISECOND),
-  'System.DateTime.AddTicks': (call, receiver, [ticks]) => dateTime(call, ticksOf(receiver) + (ticks as bigint)),
-  'System.DateTime.AddMonths': (call, receiver, [months]) => addMonths(call, receiver, months as number),
-  'System.DateTime.AddYears': (call, receiver, [years]) => addMonths(call, receiver, (years as number) * 12),
+  'System.DateTime.AddMicroseconds': addUnit(TICKS_PER_MICROSECOND),
+  'System.DateTime.AddTicks': (call, receiver, [ticks]) => shifted(call, receiver, ticks as bigint),
+  // .NET checks the count before the date it makes, each method with its own message.
+  'System.DateTime.AddMonths': (call, receiver, [months]) => {
+    if (Math.abs(months as number) > 120_000)
+      fail('System.ArgumentOutOfRangeException', 'Months value must be between +/-120000.', 'months');
+    return dateTime(call, addedMonths(ticksOf(receiver), months as number, 'months'), kindOf(receiver));
+  },
+  'System.DateTime.AddYears': (call, receiver, [years]) => {
+    if (Math.abs(years as number) > 10_000)
+      fail('System.ArgumentOutOfRangeException', 'Years value must be between +/-10000.', 'value');
+    return dateTime(call, addedMonths(ticksOf(receiver), (years as number) * 12, 'value'), kindOf(receiver));
+  },
   'System.DateTime.Subtract(DateTime)': (call, receiver, [other]) =>
     timeSpan(call, ticksOf(receiver) - ticksOf(other as Value)),
-  'System.DateTime.Subtract(TimeSpan)': (call, receiver, [span]) =>
-    dateTime(call, ticksOf(receiver) - ticksOf(span as Value)),
+  'System.DateTime.Subtract(TimeSpan)': (call, receiver, [span]) => shifted(call, receiver, -ticksOf(span as Value)),
   'System.DateTime.CompareTo': (_call, receiver, [other]) => timeCompare(receiver, other as Value),
   'System.DateTime.Compare': (_call, _receiver, [a, b]) => compareTicks(ticksOf(a as Value), ticksOf(b as Value)),
   'System.DateTime.Equals': (_call, receiver, [other]) => timeEquals(receiver, other as Value),
   'System.DateTime.GetHashCode': (_call, receiver) =>
     Number(BigInt.asIntN(32, ticksOf(receiver) ^ (ticksOf(receiver) >> 32n))),
-  'System.DateTime.ToString': (call, receiver, [format]) =>
-    formatDateTime(call.frame.runtime, receiver as CsStruct, (format as string | undefined) ?? undefined),
-  'System.DateTime.ToShortDateString': (call, receiver) =>
-    formatDateTime(call.frame.runtime, receiver as CsStruct, 'd'),
-  'System.DateTime.ToLongDateString': (call, receiver) => formatDateTime(call.frame.runtime, receiver as CsStruct, 'D'),
-  'System.DateTime.ToShortTimeString': (call, receiver) =>
-    formatDateTime(call.frame.runtime, receiver as CsStruct, 't'),
-  'System.DateTime.ToLongTimeString': (call, receiver) => formatDateTime(call.frame.runtime, receiver as CsStruct, 'T'),
+  'System.DateTime.ToString()': (call, receiver) => dateText(call, receiver, undefined),
+  'System.DateTime.ToString(string?)': (call, receiver, [format]) => dateText(call, receiver, format as Value),
+  'System.DateTime.ToString(IFormatProvider?)': (call, receiver, [provider]) =>
+    dateText(call, receiver, undefined, provider as Value),
+  'System.DateTime.ToString(string?, IFormatProvider?)': (call, receiver, [format, provider]) =>
+    dateText(call, receiver, format as Value, provider as Value),
+  'System.DateTime.ToShortDateString': (call, receiver) => dateText(call, receiver, 'd'),
+  'System.DateTime.ToLongDateString': (call, receiver) => dateText(call, receiver, 'D'),
+  'System.DateTime.ToShortTimeString': (call, receiver) => dateText(call, receiver, 't'),
+  'System.DateTime.ToLongTimeString': (call, receiver) => dateText(call, receiver, 'T'),
   'System.DateTime.DaysInMonth': (_call, _receiver, [year, month]) => {
     if ((month as number) < 1 || (month as number) > 12)
       fail('System.ArgumentOutOfRangeException', 'Month must be between one and twelve.', 'month');
     return daysInMonth(year as number, month as number);
   },
   'System.DateTime.IsLeapYear': (_call, _receiver, [year]) => isLeapYear(year as number),
-  'System.DateTime.Parse': (call, _receiver, [text]) => {
-    if (text === undefined) failNull('s');
-    const ticks = parseDate(text as string);
-    if (ticks === undefined) fail('System.FormatException', dateTimeParseError(text as string));
-    return dateTime(call, ticks);
-  },
-  'System.DateTime.TryParse': (call, _receiver, [text, result]) => {
-    const ticks = text === undefined ? undefined : parseDate(text as string);
-    refOf(result).set(dateTime(call, ticks ?? 0n));
-    return ticks !== undefined;
-  },
-  'System.DateTime.op_Addition': (call, _receiver, [d, t]) => dateTime(call, ticksOf(d as Value) + ticksOf(t as Value)),
+  'System.DateTime.op_Addition': (call, _receiver, [d, t]) => shifted(call, d as Value, ticksOf(t as Value), 't'),
   'System.DateTime.op_Subtraction(DateTime, TimeSpan)': (call, _receiver, [d, t]) =>
-    dateTime(call, ticksOf(d as Value) - ticksOf(t as Value)),
+    shifted(call, d as Value, -ticksOf(t as Value), 't'),
   'System.DateTime.op_Subtraction(DateTime, DateTime)': (call, _receiver, [a, b]) =>
     timeSpan(call, ticksOf(a as Value) - ticksOf(b as Value)),
   ...comparisons('System.DateTime'),
 });
 
-function addMonths(call: NativeCall, receiver: Value, months: number): Value {
-  const ticks = ticksOf(receiver);
+/** A DateTime's text in a format, with the culture of a format provider, the current culture's for null. */
+function dateText(call: NativeCall, receiver: Value, format: Value, provider?: Value): string {
+  const culture = providerCulture(call.frame.runtime, provider, 'dateTime');
+  return formatDateTime(call.frame.runtime, receiver as CsStruct, (format as string | undefined) ?? undefined, culture);
+}
+
+/** The white space that `DateTimeStyles` may allow, which `Parse` skips anyway. */
+export const WHITE_SPACE_STYLES = 7;
+
+/** The ticks of a date some months later, on the same day or the month's last, which .NET rejects past either end. */
+function addedMonths(ticks: bigint, months: number, paramName: string): bigint {
   const parts = partsOf(ticks);
   const total = parts.year * 12 + (parts.month - 1) + months;
   const year = Math.floor(total / 12);
@@ -635,71 +875,19 @@ function addMonths(call: NativeCall, receiver: Value, months: number): Value {
     fail(
       'System.ArgumentOutOfRangeException',
       'The added or subtracted value results in an un-representable DateTime.',
-      'months'
+      paramName
     );
   const day = Math.min(parts.day, daysInMonth(year, month));
-  return dateTime(call, BigInt(daysFromCivil(year, month, day)) * TICKS_PER_DAY + (ticks % TICKS_PER_DAY));
+  return BigInt(daysFromCivil(year, month, day)) * TICKS_PER_DAY + (ticks % TICKS_PER_DAY);
 }
 
-/**
- * The one grammar of `DateTime.Parse` and `TryParse`: a date `2024/3/5`, `2024-03-05`, or ja-JP's `2024年3月5日`; then
- * optionally a time `H:m[:s[.fffffff]]` (or `10時20分[30秒]`) after a space or `T`; then optionally `Z` or a UTC offset
- * (`+09`, `+0900`, `+09:00`), converted to local time. A string outside it throws the FormatException .NET throws for a
- * string it cannot read, though .NET reads some such strings, such as `5/6/2024`, a time alone, and English month names.
- */
-function parseDate(text: string): bigint | undefined {
-  // ja-JP also reads the long date, as `2024年3月5日 10時20分`, with the weekday that the D and F formats write, which
-  // must be the date's.
-  let weekday: number | undefined;
-  const normalized = text
-    .replace(
-      /^(\s*\d{4})年(\d{1,2})月(\d{1,2})日(?:\s*([日月火水木金土])曜日)?/,
-      (_match, year: string, month: string, day: string, name?: string) => {
-        if (name !== undefined) weekday = '日月火水木金土'.indexOf(name);
-        return `${year}/${month}/${day}`;
-      }
-    )
-    .replace(
-      /(\d{1,2})時(\d{1,2})分(?:(\d{1,2})秒)?(\s*)$/,
-      (_match, hour: string, minute: string, second: string | undefined, rest: string) =>
-        `${hour}:${minute.padStart(2, '0')}${second === undefined ? '' : `:${second.padStart(2, '0')}`}${rest}`
-    );
-  const match =
-    /^\s*(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ Tt](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,7}))?)?([Zz]|[+-]\d{2}(?::?\d{2})?)?)?\s*$/.exec(
-      normalized
-    );
-  if (!match) return undefined;
-  const [, year, month, day, hour = '0', minute = '0', second = '0', fraction = '', zone] = match;
-  // A time with `Z` or an offset is converted to local time (ja-JP's +09:00), as .NET's Parse does.
-  const zoneTicks = zone === undefined ? undefined : zone.toUpperCase() === 'Z' ? 0n : offsetTicks(zone);
-  try {
-    const whole = ticksFromParts(
-      Number(year),
-      Number(month),
-      Number(day),
-      Number(hour),
-      Number(minute),
-      Number(second)
-    );
-    // A fraction of a second has up to seven digits, one per tick (100 ns).
-    const ticks = whole + BigInt(fraction.padEnd(7, '0') || '0');
-    if (weekday !== undefined && partsOf(ticks).dayOfWeek !== weekday) return undefined;
-    return zoneTicks === undefined ? ticks : ticks - zoneTicks + LOCAL_OFFSET_TICKS;
-  } catch {
-    return undefined;
-  }
+function unmatchedQuote(quote: string): PendingException {
+  return new PendingException(
+    'System.FormatException',
+    `Cannot find a matching quote character for the character '${quote}'.`
+  );
 }
 
-/** The ticks of a `+09:00`, `-0530`, `+09`, or similar UTC offset, whose minutes may be left out. */
-function offsetTicks(zone: string): bigint {
-  const sign = zone.startsWith('-') ? -1n : 1n;
-  const digits = zone.slice(1).replace(':', '');
-  return sign * (BigInt(digits.slice(0, 2)) * TICKS_PER_HOUR + BigInt(digits.slice(2) || '0') * TICKS_PER_MINUTE);
-}
-
-/** .NET's message for a string that DateTime.Parse rejects, which points at the first word it does not know. */
-function dateTimeParseError(text: string): string {
-  const word = /\p{L}/u.exec(text);
-  if (!word) return `String '${text}' was not recognized as a valid DateTime.`;
-  return `The string '${text}' was not recognized as a valid DateTime. There is an unknown word starting at index '${word.index}'.`;
+function badFormat(): PendingException {
+  return new PendingException('System.FormatException', 'Input string was not in a correct format.');
 }

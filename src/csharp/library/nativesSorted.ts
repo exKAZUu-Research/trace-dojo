@@ -6,7 +6,15 @@ import type { NativeState } from '../runtime';
 import type { Type } from '../types';
 import { CsObject, CsStruct, type Value } from '../values';
 import { collectionModifiedAfterStart, type EnumerableState, iterate, LibraryEnumerator } from './iteration';
-import { type Comparison, comparisonOf, equalityOf, ListState, pairCollectionNatives } from './nativesCollections';
+import {
+  type Comparison,
+  comparisonOf,
+  defaultComparer,
+  equalityOf,
+  indexOfValue,
+  ListState,
+  pairCollectionNatives,
+} from './nativesCollections';
 import {
   bufferedElements,
   copyToArray,
@@ -19,15 +27,11 @@ import {
   libraryType,
   newArray,
   refOf,
+  setNative,
   stepMeter,
   textOf,
   typeArgument,
 } from './support';
-
-function setNative(receiver: Value, state: unknown): Value {
-  (receiver as CsObject).native = state;
-  return undefined;
-}
 
 function enumeratorOf(call: NativeCall, elementType: Type, enumerate: () => Iterator<Value>, holds: Value[]): CsObject {
   const enumerator = new CsObject(libraryType(call, 'System.Linq.Internal.Enumerator', [elementType]), []);
@@ -45,6 +49,10 @@ class SortedState implements EnumerableState {
   keys: Value[] = [];
   values: Value[] = [];
   version = 0;
+  /** The comparer object the program passed, which `Comparer` returns. */
+  comparer: Value;
+  /** For a `SortedList`, the length of .NET's arrays, which `Capacity` shows: 4 at first, doubling when full. */
+  capacity = 0;
 
   constructor(
     readonly compare: Comparison,
@@ -93,6 +101,8 @@ class SortedState implements EnumerableState {
       return true;
     }
     this.retain(1, [key, value]);
+    if (this.keys.length === this.capacity)
+      this.capacity = Math.max(this.capacity === 0 ? 4 : this.capacity * 2, this.keys.length + 1);
     this.keys.splice(index, 0, key);
     this.values.splice(index, 0, value);
     this.version++;
@@ -147,19 +157,71 @@ function newSorted(call: NativeCall, comparer: Value, keyType: Type, valueType: 
   );
   state.retain = (baseSlots, values) => call.frame.runtime.retainSlots(baseSlots, values);
   state.store = (previous, next) => call.frame.runtime.chargeStore(previous, next);
+  state.comparer = comparer;
   return state;
 }
 
 /** An empty sorted state ordered as another is, for looking up a sequence's elements by the set's own comparer. */
 function lookupWithComparer(state: SortedState): SortedState {
-  return new SortedState(state.compare, state.keyType, undefined, undefined, state.keyText);
+  const lookup = new SortedState(state.compare, state.keyType, undefined, undefined, state.keyText);
+  lookup.comparer = state.comparer;
+  return lookup;
 }
+
+/** Another sequence's distinct elements by a set's comparer, as the set relations compare them. */
+function distinctElements(call: NativeCall, state: SortedState, other: Value): SortedState {
+  const others = lookupWithComparer(state);
+  for (const item of setElements(call, other)) others.insert(item, undefined, false);
+  return others;
+}
+
+/** The `Comparer` of a sorted collection: the program's, or the default when it passed none. */
+const sortedComparer: NativeMethod = (call, receiver) => {
+  const state = sortedOf(receiver);
+  return state.comparer ?? defaultComparer(call, state.keyType);
+};
 
 function keyNotFound(call: NativeCall, key: Value): never {
   throw new PendingException(
     'System.Collections.Generic.KeyNotFoundException',
     `The given key '${textOf(call, key, typeArgument(call, 0))}' was not present in the dictionary.`
   );
+}
+
+/**
+ * Adds a pair, or throws as .NET does for a key already there: SortedDictionary's tree reports the pair, and
+ * SortedList the key, as the parameter from `Add` and without one from a constructor.
+ */
+function addOrFail(
+  call: NativeCall,
+  prefix: string,
+  state: SortedState,
+  key: Value,
+  value: Value,
+  paramName?: string
+): void {
+  if (state.insert(key, value, false)) return;
+  const message = 'An item with the same key has already been added. Key: ';
+  if (prefix.includes('SortedDictionary')) {
+    const pairType = libraryType(call, 'System.Collections.Generic.KeyValuePair', [
+      state.keyType,
+      state.valueType as Type,
+    ]);
+    const pair = (state.pairOf as (key: Value, value: Value) => Value)(key, value);
+    fail('System.ArgumentException', `${message}${textOf(call, pair, pairType)}`);
+  }
+  fail('System.ArgumentException', `${message}${textOf(call, key, typeArgument(call, 0))}`, paramName);
+}
+
+/** A sorted dictionary of a dictionary's pairs, ordered by a comparer, as the constructors that take both make it. */
+function sortedFrom(call: NativeCall, prefix: string, source: Value, comparer: Value): SortedState {
+  if (source === undefined) failNull('dictionary');
+  const state = newSorted(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
+  const pairs = [...iterate(call, source, 'dictionary')] as CsStruct[];
+  // SortedList's constructor allocates the source's count, where SortedDictionary has no capacity.
+  if (prefix.includes('SortedList')) state.capacity = pairs.length;
+  for (const pair of pairs) addOrFail(call, prefix, state, pair.fields[0], pair.fields[1]);
+  return state;
 }
 
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
@@ -170,12 +232,10 @@ function sortedDictionaryNatives(prefix: string): Record<string, NativeMethod> {
       setNative(receiver, newSorted(call, undefined, typeArgument(call, 0), typeArgument(call, 1))),
     [`${prefix}..ctor(IComparer<TKey>?)`]: (call, receiver, [comparer]) =>
       setNative(receiver, newSorted(call, comparer as Value, typeArgument(call, 0), typeArgument(call, 1))),
-    [`${prefix}..ctor(IDictionary<TKey, TValue>)`]: (call, receiver, [source]) => {
-      const state = newSorted(call, undefined, typeArgument(call, 0), typeArgument(call, 1));
-      for (const pair of iterate(call, source as Value, 'dictionary'))
-        state.insert((pair as CsStruct).fields[0], (pair as CsStruct).fields[1], false);
-      return setNative(receiver, state);
-    },
+    [`${prefix}..ctor(IDictionary<TKey, TValue>)`]: (call, receiver, [source]) =>
+      setNative(receiver, sortedFrom(call, prefix, source as Value, undefined)),
+    [`${prefix}..ctor(IDictionary<TKey, TValue>, IComparer<TKey>?)`]: (call, receiver, [source, comparer]) =>
+      setNative(receiver, sortedFrom(call, prefix, source as Value, comparer as Value)),
     [`${prefix}.get_Count`]: (_call, receiver) => sortedOf(receiver).keys.length,
     [`${prefix}.get_IsReadOnly`]: () => false,
     [`${prefix}.get_Item`]: (call, receiver, [key]) => {
@@ -208,25 +268,7 @@ function sortedDictionaryNatives(prefix: string): Record<string, NativeMethod> {
     },
     [`${prefix}.Add`]: (call, receiver, [key, value]) => {
       if (key === undefined) failNull('key');
-      const state = sortedOf(receiver);
-      if (state.insert(key as Value, value as Value, false)) return;
-      // SortedDictionary's tree reports the pair it failed to add, and SortedList the key as the parameter.
-      if (prefix.includes('SortedDictionary')) {
-        const pairType = libraryType(call, 'System.Collections.Generic.KeyValuePair', [
-          state.keyType,
-          state.valueType as Type,
-        ]);
-        const pair = (state.pairOf as (key: Value, value: Value) => Value)(key as Value, value as Value);
-        fail(
-          'System.ArgumentException',
-          `An item with the same key has already been added. Key: ${textOf(call, pair, pairType)}`
-        );
-      }
-      fail(
-        'System.ArgumentException',
-        `An item with the same key has already been added. Key: ${textOf(call, key as Value, typeArgument(call, 0))}`,
-        'key'
-      );
+      addOrFail(call, prefix, sortedOf(receiver), key as Value, value as Value, 'key');
     },
     [`${prefix}.Clear`]: (_call, receiver) => {
       const state = sortedOf(receiver);
@@ -272,6 +314,7 @@ function sortedDictionaryNatives(prefix: string): Record<string, NativeMethod> {
     },
     [`${prefix}.TryAdd`]: (_call, receiver, [key, value]) =>
       sortedOf(receiver).insert(key as Value, value as Value, false),
+    [`${prefix}.get_Comparer`]: sortedComparer,
     [`${prefix}.TryGetValue`]: (call, receiver, [key, value]) => {
       const state = sortedOf(receiver);
       const { index, isFound } = state.position(key as Value);
@@ -283,6 +326,70 @@ function sortedDictionaryNatives(prefix: string): Record<string, NativeMethod> {
 }
 defineNatives(sortedDictionaryNatives('System.Collections.Generic.SortedDictionary`2'));
 defineNatives(sortedDictionaryNatives('System.Collections.Generic.SortedList`2'));
+
+const SORTED_LIST = 'System.Collections.Generic.SortedList`2';
+
+function checkListIndex(call: NativeCall, state: SortedState, index: number): void {
+  if (index < 0 || index >= state.keys.length)
+    failOutOfRange(
+      call,
+      'index',
+      'Index was out of range. Must be non-negative and less than the size of the collection.',
+      String(index)
+    );
+}
+
+function setListCapacity(call: NativeCall, state: SortedState, capacity: number): void {
+  if (capacity === state.capacity) return;
+  if (capacity < state.keys.length)
+    failOutOfRange(call, 'value', 'capacity was less than the current size.', String(capacity));
+  state.capacity = capacity;
+}
+
+/** A SortedList with room for a number of pairs, which .NET rejects when negative. */
+function sortedListWithCapacity(call: NativeCall, capacity: number, comparer: Value): SortedState {
+  if (capacity < 0) failNegative(call, 'capacity', capacity);
+  const state = newSorted(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
+  state.capacity = capacity;
+  return state;
+}
+
+defineNatives({
+  [`${SORTED_LIST}..ctor(int)`]: (call, receiver, [capacity]) =>
+    setNative(receiver, sortedListWithCapacity(call, capacity as number, undefined)),
+  [`${SORTED_LIST}..ctor(int, IComparer<TKey>?)`]: (call, receiver, [capacity, comparer]) =>
+    setNative(receiver, sortedListWithCapacity(call, capacity as number, comparer as Value)),
+  [`${SORTED_LIST}.get_Capacity`]: (_call, receiver) => sortedOf(receiver).capacity,
+  [`${SORTED_LIST}.set_Capacity`]: (call, receiver, [capacity]) => {
+    setListCapacity(call, sortedOf(receiver), capacity as number);
+    return;
+  },
+  [`${SORTED_LIST}.GetKeyAtIndex`]: (call, receiver, [index]) => {
+    const state = sortedOf(receiver);
+    checkListIndex(call, state, index as number);
+    return state.keys[index as number];
+  },
+  [`${SORTED_LIST}.GetValueAtIndex`]: (call, receiver, [index]) => {
+    const state = sortedOf(receiver);
+    checkListIndex(call, state, index as number);
+    return state.values[index as number];
+  },
+  [`${SORTED_LIST}.IndexOfValue`]: (call, receiver, [value]) =>
+    indexOfValue(call, sortedOf(receiver).values, value as Value),
+  [`${SORTED_LIST}.SetValueAtIndex`]: (call, receiver, [index, value]) => {
+    const state = sortedOf(receiver);
+    checkListIndex(call, state, index as number);
+    state.store(state.values[index as number], value as Value);
+    state.values[index as number] = value as Value;
+    state.version++;
+    return;
+  },
+  [`${SORTED_LIST}.TrimExcess`]: (call, receiver) => {
+    const state = sortedOf(receiver);
+    if (state.keys.length < Math.trunc(state.capacity * 0.9)) setListCapacity(call, state, state.keys.length);
+    return;
+  },
+});
 
 const SORTED_SET = 'System.Collections.Generic.SortedSet`1';
 
@@ -355,6 +462,23 @@ defineNatives({
     for (const item of setElements(call, other as Value)) others.insert(item, undefined, false);
     for (const key of state.keys.filter((key) => !others.position(key).isFound)) state.remove(key);
     return;
+  },
+  [`${SORTED_SET}.get_Comparer`]: sortedComparer,
+  [`${SORTED_SET}.IsProperSubsetOf`]: (call, receiver, [other]) => {
+    const state = sortedOf(receiver);
+    const others = distinctElements(call, state, other as Value);
+    return others.keys.length > state.keys.length && state.keys.every((key) => others.position(key).isFound);
+  },
+  [`${SORTED_SET}.IsProperSupersetOf`]: (call, receiver, [other]) => {
+    const state = sortedOf(receiver);
+    const others = distinctElements(call, state, other as Value);
+    return state.keys.length > others.keys.length && others.keys.every((key) => state.position(key).isFound);
+  },
+  [`${SORTED_SET}.TryGetValue`]: (call, receiver, [value, actual]) => {
+    const state = sortedOf(receiver);
+    const { index, isFound } = state.position(value as Value);
+    refOf(actual).set(isFound ? state.keys[index] : evaluatorOf(call).defaultOf(state.keyType));
+    return isFound;
   },
   [`${SORTED_SET}.IsSubsetOf`]: (call, receiver, [other]) => {
     const state = sortedOf(receiver);
@@ -641,145 +765,6 @@ function findNode(call: NativeCall, state: LinkedState, value: Value, fromEnd: b
     node.value === undefined ? value === undefined : value !== undefined && equality.equals(node.value, value)
   );
 }
-
-// ---- PriorityQueue ----
-
-/** .NET's `PriorityQueue`: a quaternary min-heap, transcribed so that equal priorities leave in .NET's order. */
-class HeapState implements NativeState {
-  nodes: { element: Value; priority: Value }[] = [];
-  version = 0;
-
-  constructor(
-    readonly compare: Comparison,
-    readonly elementType: Type,
-    readonly priorityType: Type
-  ) {}
-
-  enqueue(element: Value, priority: Value): void {
-    const index = this.nodes.length;
-    this.nodes.push({ element, priority });
-    this.moveUp({ element, priority }, index);
-    this.version++;
-  }
-
-  dequeue(): { element: Value; priority: Value } {
-    if (this.nodes.length === 0) fail('System.InvalidOperationException', 'Queue empty.');
-    const root = this.nodes[0];
-    const last = this.nodes.pop() as { element: Value; priority: Value };
-    if (this.nodes.length > 0) this.moveDown(last, 0);
-    this.version++;
-    return root;
-  }
-
-  private moveUp(node: { element: Value; priority: Value }, start: number): void {
-    let index = start;
-    while (index > 0) {
-      const parentIndex = (index - 1) >> 2;
-      const parent = this.nodes[parentIndex];
-      if (this.compare(node.priority, parent.priority) < 0) {
-        this.nodes[index] = parent;
-        index = parentIndex;
-      } else break;
-    }
-    this.nodes[index] = node;
-  }
-
-  moveDown(node: { element: Value; priority: Value }, start: number): void {
-    let index = start;
-    const size = this.nodes.length;
-    for (let child = (index << 2) + 1; child < size; child = (index << 2) + 1) {
-      let minChild = this.nodes[child];
-      let minIndex = child;
-      const upper = Math.min(child + 4, size);
-      for (let next = child + 1; next < upper; next++) {
-        if (this.compare(this.nodes[next].priority, minChild.priority) < 0) {
-          minChild = this.nodes[next];
-          minIndex = next;
-        }
-      }
-      if (this.compare(node.priority, minChild.priority) <= 0) break;
-      this.nodes[index] = minChild;
-      index = minIndex;
-    }
-    this.nodes[index] = node;
-  }
-
-  references(): Value[] {
-    return this.nodes.flatMap((node) => [node.element, node.priority]);
-  }
-}
-
-function heapOf(value: Value): HeapState {
-  if (value === undefined)
-    fail('System.NullReferenceException', 'Object reference not set to an instance of an object.');
-  return (value as CsObject).native as HeapState;
-}
-
-const PRIORITY_QUEUE = 'System.Collections.Generic.PriorityQueue`2';
-
-defineNatives({
-  [`${PRIORITY_QUEUE}..ctor()`]: (call, receiver) =>
-    setNative(receiver, new HeapState(comparisonOf(call, undefined), typeArgument(call, 0), typeArgument(call, 1))),
-  [`${PRIORITY_QUEUE}..ctor(int)`]: (call, receiver, [capacity]) => {
-    if ((capacity as number) < 0) failNegative(call, 'initialCapacity', capacity as number);
-    return setNative(
-      receiver,
-      new HeapState(comparisonOf(call, undefined), typeArgument(call, 0), typeArgument(call, 1))
-    );
-  },
-  [`${PRIORITY_QUEUE}..ctor(IComparer<TPriority>?)`]: (call, receiver, [comparer]) =>
-    setNative(
-      receiver,
-      new HeapState(comparisonOf(call, comparer as Value), typeArgument(call, 0), typeArgument(call, 1))
-    ),
-  [`${PRIORITY_QUEUE}.get_Count`]: (_call, receiver) => heapOf(receiver).nodes.length,
-  [`${PRIORITY_QUEUE}.Clear`]: (_call, receiver) => {
-    heapOf(receiver).nodes = [];
-    return;
-  },
-  [`${PRIORITY_QUEUE}.Enqueue`]: (call, receiver, [element, priority]) => {
-    call.frame.runtime.retainSlots(2, [element as Value, priority as Value]);
-    heapOf(receiver).enqueue(element as Value, priority as Value);
-    return;
-  },
-  [`${PRIORITY_QUEUE}.Dequeue`]: (_call, receiver) => heapOf(receiver).dequeue().element,
-  [`${PRIORITY_QUEUE}.EnqueueDequeue`]: (_call, receiver, [element, priority]) => {
-    const heap = heapOf(receiver);
-    if (heap.nodes.length === 0 || heap.compare(priority as Value, heap.nodes[0].priority) <= 0)
-      return element as Value;
-    const root = heap.nodes[0];
-    heap.moveDown({ element: element as Value, priority: priority as Value }, 0);
-    return root.element;
-  },
-  [`${PRIORITY_QUEUE}.Peek`]: (_call, receiver) => {
-    const heap = heapOf(receiver);
-    if (heap.nodes.length === 0) fail('System.InvalidOperationException', 'Queue empty.');
-    return heap.nodes[0].element;
-  },
-  [`${PRIORITY_QUEUE}.TryDequeue`]: (call, receiver, [element, priority]) => {
-    const heap = heapOf(receiver);
-    if (heap.nodes.length === 0) {
-      refOf(element).set(evaluatorOf(call).defaultOf(heap.elementType));
-      refOf(priority).set(evaluatorOf(call).defaultOf(heap.priorityType));
-      return false;
-    }
-    const node = heap.dequeue();
-    refOf(element).set(node.element);
-    refOf(priority).set(node.priority);
-    return true;
-  },
-  [`${PRIORITY_QUEUE}.TryPeek`]: (call, receiver, [element, priority]) => {
-    const heap = heapOf(receiver);
-    if (heap.nodes.length === 0) {
-      refOf(element).set(evaluatorOf(call).defaultOf(heap.elementType));
-      refOf(priority).set(evaluatorOf(call).defaultOf(heap.priorityType));
-      return false;
-    }
-    refOf(element).set(heap.nodes[0].element);
-    refOf(priority).set(heap.nodes[0].priority);
-    return true;
-  },
-});
 
 /** A read-only collection over a sorted dictionary's own keys or values, which changes as the dictionary does. */
 function liveView(call: NativeCall, owner: SortedState, items: Value[], elementType: Type): CsObject {

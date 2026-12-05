@@ -4,9 +4,11 @@ import { compileProgram } from './compiler';
 import { Evaluator } from './evaluator';
 import { runtimeTypeName } from './objects';
 import { parseCSharp } from './parse';
+import { PointerRangeError } from './pointers';
 import { type CsThrow, Frame, ProgramExit, Runtime } from './runtime';
+import { awaitedFailure, DeadlockError, type TaskState, UnhandledAsyncException } from './tasks';
 import { arrayType, namedType, type TypeSymbol } from './types';
-import { CsArray, meterStructs, type Value } from './values';
+import { CsArray, CsObject, meterStructs, type Value } from './values';
 
 export function executeCSharpProgram(source: string, input?: ProgramInput): ProgramExecution {
   return executeCompiled(
@@ -24,13 +26,18 @@ export function runProgram(evaluator: Evaluator, onMainExit?: (frame: Frame) => 
   const { runtime, program } = evaluator;
   let finalTurtles: ProgramRun['finalTurtles'] = [];
   runtime.onExit = (frame) => {
-    if (frame.method !== program.entry || runtime.frames.length > 0) return;
+    // Main ends when no outer call of it is running: an await's continuation may resume it above other frames.
+    const isOutermostMain =
+      frame.method === program.entry && !runtime.frames.some((outer) => outer.method === program.entry);
+    if (!isOutermostMain || frame.isSuspended) return;
     onMainExit?.(frame);
-    runtime.frames.push(frame);
-    try {
-      runtime.collectGarbage();
-    } finally {
-      runtime.frames.pop();
+    if (!program.declaresSuspendingBodies) {
+      runtime.frames.push(frame);
+      try {
+        runtime.collectGarbage();
+      } finally {
+        runtime.frames.pop();
+      }
     }
     finalTurtles = runtime.world.turtleTraces();
   };
@@ -44,6 +51,8 @@ export function runProgram(evaluator: Evaluator, onMainExit?: (frame: Frame) => 
   return programRunOf(runtime, uncaughtException, finalTurtles);
 }
 
+// code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
+// code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
 function runEntry(evaluator: Evaluator): string | undefined {
   const { runtime, program } = evaluator;
   const root = new Frame(runtime, undefined, undefined, new Map(), undefined, 0);
@@ -53,10 +62,21 @@ function runEntry(evaluator: Evaluator): string | undefined {
   try {
     // .NET initializes a type with a static constructor before any of its members runs, so before Main is called.
     runtime.ensureInitialized(entry.owner.declaredType);
-    evaluator.invoke(root, entry, undefined, args, undefined, new Map());
+    const result = evaluator.invoke(root, entry, undefined, args, undefined, new Map());
+    // An entry point's task is waited for, as the generated `Main` does with `GetAwaiter().GetResult()`.
+    if (result instanceof CsObject) {
+      const state = result.native as TaskState;
+      runtime.scheduler.runUntil(() => state.isDone);
+      const failure = awaitedFailure(runtime, state);
+      if (failure) throw failure;
+    }
+    runtime.scheduler.runReady();
     return undefined;
   } catch (error) {
     if (error instanceof ProgramExit) return undefined;
+    if (error instanceof DeadlockError) return error.message;
+    if (error instanceof PointerRangeError) return error.message;
+    if (error instanceof UnhandledAsyncException) return describeUncaught(evaluator, error.thrown, error.isRethrown);
     if (evaluator.isStackOverflow(error)) {
       runtime.io.stderr.write('Stack overflow.\n');
       return 'Stack overflow.';
@@ -68,7 +88,7 @@ function runEntry(evaluator: Evaluator): string | undefined {
 }
 
 /** Reports an exception that escaped the entry point as .NET does on standard error, and describes it. */
-function describeUncaught(evaluator: Evaluator, thrown: CsThrow): string {
+function describeUncaught(evaluator: Evaluator, thrown: CsThrow, isRethrown = false): string {
   let description: string;
   try {
     description = evaluator.uncaughtText(thrown.exception);
@@ -77,5 +97,6 @@ function describeUncaught(evaluator: Evaluator, thrown: CsThrow): string {
     description = runtimeTypeName(thrown.exception.type);
   }
   evaluator.runtime.io.stderr.write(`Unhandled exception. ${description}\n`);
+  if (isRethrown) evaluator.runtime.io.stderr.write('--- End of stack trace from previous location ---\n');
   return description;
 }

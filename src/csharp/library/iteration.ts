@@ -3,7 +3,7 @@ import type { NativeCall } from '../natives';
 import { PendingException } from '../numeric';
 import { environmentOf } from '../objects';
 import type { NativeState } from '../runtime';
-import { type MethodSymbol, substitute, substitutionOf, type Type } from '../types';
+import { type MethodSymbol, namedType, substitute, substitutionOf, type Type } from '../types';
 import { copyValue, CsArray, CsObject, CsStruct, isString, stringText, type Value } from '../values';
 import { evaluatorOf, fail, failNull } from './support';
 
@@ -136,7 +136,26 @@ function* enumerateThroughInterface(call: NativeCall, value: Value): Generator<V
     }
   } finally {
     call.frame.temporaries.pop();
+    disposeEnumerator(call, enumerator);
   }
+}
+
+/** Disposes an enumerator that implements IDisposable, as the `foreach` that a LINQ method runs in .NET does. */
+function disposeEnumerator(call: NativeCall, enumerator: Value): void {
+  const evaluator = evaluatorOf(call);
+  if (evaluator.runtime.isExiting) return;
+  const disposable = evaluator.runtime.library.typeNamed('System.IDisposable');
+  if (!evaluator.isInstanceOf(enumerator, namedType(disposable))) return;
+  const dispose = disposable.methods.find((method) => method.name === 'Dispose') as MethodSymbol;
+  const implementation = evaluator.runtime.dispatch(dispose, enumerator);
+  evaluator.invoke(
+    call.frame,
+    implementation,
+    enumerator,
+    [],
+    undefined,
+    environmentOf(evaluator, implementation, enumerator)
+  );
 }
 
 /** An enumerator of a library collection or a LINQ query, which keeps the iteration of its source. */
@@ -178,8 +197,24 @@ export class LibraryEnumerator implements NativeState {
     return evaluatorOf(call).defaultOf(call.frame.resolve(type));
   }
 
+  /** The elements left, after which, or once the caller stops early, the enumerator is disposed. */
   *remaining(): Generator<Value> {
-    while (this.next()) yield this.current;
+    try {
+      while (this.next()) yield this.current;
+    } finally {
+      this.dispose();
+    }
+  }
+
+  /**
+   * `Dispose`: ends the enumeration, which leaves the iteration it keeps, so that an enumerator of a program's iterator
+   * that a query reads runs its finally blocks, as .NET's disposes it.
+   */
+  dispose(): void {
+    if (this.state === 'after') return;
+    this.state = 'after';
+    this.current = undefined;
+    this.iterator.return?.();
   }
 
   references(): Value[] {

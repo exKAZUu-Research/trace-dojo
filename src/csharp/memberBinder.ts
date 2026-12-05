@@ -1,20 +1,35 @@
 // code-gauge-allow-file fileNcss -- The memberBinder module keeps one stage of the C# interpreter together.
 import type { Argument, Expression, Initializer, MemberInitializer, Position, TypeNode } from './ast';
 import type { TypeContext } from './binderBase';
-import type { BoundArgument, BoundExpression, BoundInitializerEntry, BoundLValue, BoundMemberInit } from './bound';
+import {
+  type BoundArgument,
+  type BoundExpression,
+  type BoundInitializerEntry,
+  type BoundLValue,
+  type BoundMemberInit,
+  isBaseReceiver,
+} from './bound';
 import { type ArgumentInfo, CallBinder, type CallDescription, type ResolvedCall } from './callBinder';
 import type { BindContext } from './convertBinder';
 import { displayMethodIn } from './declarations';
-import type { MethodCandidate } from './lookup';
+import { isConstrained, type MethodCandidate } from './lookup';
+import { withBoundTypeArguments } from './nameofArguments';
 import type { NamespaceSymbol } from './namespaces';
-import type { FunctionScope } from './scopes';
+import { createParamsCollection, type ParamsCollection } from './paramsCollections';
+import { captureUpToOwner, type FunctionScope, typeParameterNamed } from './scopes';
 import {
+  baseTypeOf,
   displayMethod,
   displayType,
   displayTypeSymbol,
   ERROR_TYPE,
   FieldSymbol,
+  isDynamicType,
+  isPointerType,
   isReferenceType,
+  isRefLikeType,
+  isRestrictedType,
+  isValueType,
   LocalSymbol,
   type MethodSymbol,
   type NamedType,
@@ -26,6 +41,7 @@ import {
   substitute,
   substitutionOf,
   type Type,
+  type TypeParameterSymbol,
   type TypeSymbol,
 } from './types';
 import { isKnownLibraryMember } from './unavailable';
@@ -38,6 +54,8 @@ export type NonValue =
       kind: 'methodGroup';
       name: string;
       candidates: MethodCandidate[];
+      /** Whether the group is written `&M`, which converts to a function pointer and to no delegate type. */
+      isAddressOf?: boolean;
       /** The receiver of instance methods, or undefined for a static access through a type. */
       receiver: BoundExpression | undefined;
       /** Whether the group came from a simple name, whose instance methods take `this` and static ones need none. */
@@ -46,6 +64,10 @@ export type NonValue =
       /** Extension methods for a receiver that no instance method fits. */
       extensions: MethodCandidate[];
       isBaseAccess: boolean;
+      /** For `T.M()` on a type parameter, the parameter whose type argument implements the static abstract method. */
+      constrainedType?: Type;
+      /** The receiver's source text, which an extension method's receiver passes as its argument's text. */
+      receiverText?: string;
       row: number;
     }
   | { kind: 'discard'; row: number };
@@ -137,29 +159,6 @@ export abstract class MemberBinder extends CallBinder {
     return { kind: 'default', type: ERROR_TYPE, row: node.row };
   }
 
-  /**
-   * Binds the value a deconstruction takes apart. A tuple literal's elements convert to the types of their targets
-   * where the targets have them, as in `(x, s) = (1, null)`, and otherwise need types of their own.
-   */
-  protected deconstructedValue(
-    node: Expression,
-    context: BindContext,
-    targetTypes: (Type | undefined)[] = []
-  ): BoundExpression {
-    const value = this.bindValue(node, context);
-    if (value.kind !== 'unbound') return value;
-    if (value.node.kind !== 'tuple') return this.typedValue(value, node);
-    const types = value.node.elements.map((element, index): Type => {
-      const target = targetTypes[index];
-      if (target && target.kind !== 'error') return target;
-      const typed = this.quietly(() => this.bindTypedValue(element.value, context));
-      if (typed && typed.type.kind !== 'error') return typed.type;
-      return this.bindTypedValue(element.value, context).type;
-    });
-    if (types.some((type) => type.kind === 'error')) return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    return this.convert(value, this.tupleType(types), node);
-  }
-
   /** The target of the `+=` or `-=` being bound, the one expression that may name an event outside its type. */
   protected subscriptionTarget: Expression | undefined;
 
@@ -185,7 +184,7 @@ export abstract class MemberBinder extends CallBinder {
   }
 
   /** Reports a read of a property that has no getter, or whose getter the code may not use. */
-  protected checkReadable(value: BoundExpression, position: Position, context: BindContext): void {
+  checkReadable(value: BoundExpression, position: Position, context: BindContext): void {
     if (value.kind !== 'property') return;
     for (let current: PropertySymbol | undefined = value.property; current; current = current.overridden) {
       if (current.getter) {
@@ -214,7 +213,7 @@ export abstract class MemberBinder extends CallBinder {
     context: BindContext
   ): void {
     this.rejectUnimplementedAccessor(property, accessor, position);
-    const isBase = (target.receiver as { isBase?: boolean } | undefined)?.isBase === true;
+    const isBase = isBaseReceiver(target.receiver);
     const through = isBase ? undefined : target.receiver?.type;
     if (this.isAccessible(accessor.access, property.owner, context.fn.typeContext, through)) return;
     this.error(
@@ -240,6 +239,19 @@ export abstract class MemberBinder extends CallBinder {
   /** Binds an expression and converts it to a type. */
   bindAs(node: Expression, type: Type, context: BindContext): BoundExpression {
     return this.convert(this.bindValue(node, context), type, node);
+  }
+
+  /**
+   * Binds a boolean expression (C# spec §12.25), the condition of an `if`, a loop, or `?:`: a value of a type without
+   * an implicit conversion to bool is true by its type's `operator true`.
+   */
+  bindCondition(node: Expression, context: BindContext): BoundExpression {
+    const value = this.bindValue(node, context);
+    if (value.kind !== 'unbound' && value.type.kind !== 'error' && !this.implicitConversionOf(value, this.boolType)) {
+      const truth = this.userOperator('op_True', [value], node.row);
+      if (truth) return truth;
+    }
+    return this.convert(value, this.boolType, node);
   }
 
   /** Turns what a name denotes into a value, reporting a type, a namespace, or a method group used as a value. */
@@ -292,6 +304,8 @@ export abstract class MemberBinder extends CallBinder {
   }
 
   /** Binds a simple name: a local, a member of an enclosing type, a type, or a namespace. */
+  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   bindSimpleName(name: string, typeArgs: TypeNode[] | undefined, position: Position, context: BindContext): BindResult {
     const local = this.bindLocalName(name, typeArgs, position, context);
     if (local) return local;
@@ -304,9 +318,19 @@ export abstract class MemberBinder extends CallBinder {
     const inaccessibleType = this.inaccessibleNestedType;
     const parameter = typeArgs ? undefined : typeParameterNamed(name, typeContext);
     if (parameter) return { kind: 'typeRef', type: parameter, row: position.row };
+    const alias = typeArgs ? undefined : this.aliasNamed(name, typeContext);
+    if (alias?.kind === 'type') return { kind: 'typeRef', type: alias.type, row: position.row };
+    if (alias) return { kind: 'namespaceRef', path: alias.path, namespaces: alias.namespaces, row: position.row };
     const symbol = this.findTypeInScope(name, resolvedTypeArgs?.length ?? 0, typeContext);
-    if (symbol)
+    // A call leaves out a type that a using imports, which is not invocable, for a method that `using static` imports.
+    const imported =
+      !symbol || (isCallee && symbol.isLibrary)
+        ? this.bindStaticImport(name, resolvedTypeArgs, isCallee, position, context)
+        : undefined;
+    if (imported?.kind === 'methodGroup' || (imported && !symbol)) return imported;
+    if (symbol) {
       return { kind: 'typeRef', type: this.construct(position, symbol, resolvedTypeArgs ?? []), row: position.row };
+    }
     const namespaces = this.namespacesAt([name]);
     if (namespaces.length > 0 && !typeArgs)
       return { kind: 'namespaceRef', path: [name], namespaces, row: position.row };
@@ -319,8 +343,88 @@ export abstract class MemberBinder extends CallBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row: position.row };
     }
-    this.reportUndefinedName(name, position);
+    this.reportUndefinedName(name, position, typeContext);
     return { kind: 'default', type: ERROR_TYPE, row: position.row };
+  }
+
+  /**
+   * Binds a static member that `using static` imports: the methods of every imported type join one method group, and
+   * extension methods stay out of it, as C# spec §14.5.4 says.
+   */
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  private bindStaticImport(
+    name: string,
+    typeArgs: Type[] | undefined,
+    isCallee: boolean,
+    position: Position,
+    context: BindContext
+  ): BindResult | undefined {
+    const typeContext = context.fn.typeContext;
+    const candidates: MethodCandidate[] = [];
+    for (const type of typeContext.staticUsings ?? []) {
+      const { found } = this.lookupMember(type, name, typeContext, typeArgs?.length ?? 0, isCallee);
+      if (!found) continue;
+      if (found.kind === 'methods') {
+        candidates.push(
+          ...found.candidates.filter((candidate) => candidate.method.isStatic && !candidate.method.isExtension)
+        );
+        continue;
+      }
+      if (candidates.length > 0) continue;
+      if (found.kind === 'type')
+        return {
+          kind: 'typeRef',
+          type: this.construct(position, found.symbol, [...found.outerArgs, ...(typeArgs ?? [])]),
+          row: position.row,
+        };
+      const isStatic = found.kind === 'field' ? found.field.isStatic || found.field.isConst : found.property.isStatic;
+      if (isStatic) return this.memberAccessOn(undefined, found, position, context);
+    }
+    if (candidates.length === 0) return undefined;
+    return {
+      kind: 'methodGroup',
+      name,
+      candidates,
+      receiver: undefined,
+      isSimpleName: true,
+      typeArgs,
+      extensions: [],
+      isBaseAccess: false,
+      row: position.row,
+    };
+  }
+
+  /** Binds `alias::name`, which names a type or a namespace in the namespace the alias names. */
+  protected bindAliasQualified(
+    node: Extract<Expression, { kind: 'aliasQualified' }>,
+    context: BindContext
+  ): BindResult {
+    const typeContext = context.fn.typeContext;
+    const outer = this.aliasNamespaces(node.alias, node, typeContext);
+    if (!outer) return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    const typeArgs = node.typeArgs?.map((arg) => this.resolveType(arg, typeContext)) ?? [];
+    for (const namespace of outer.namespaces) {
+      const type = namespace.findType(node.name, typeArgs.length);
+      if (type) return { kind: 'typeRef', type: this.construct(node, type, typeArgs), row: node.row };
+    }
+    const path = [...outer.path, node.name];
+    const namespaces = this.namespacesAt(path);
+    if (namespaces.length > 0 && !node.typeArgs) return { kind: 'namespaceRef', path, namespaces, row: node.row };
+    return {
+      kind: 'typeRef',
+      type: this.resolveType(
+        {
+          kind: 'aliasQualifiedType',
+          alias: node.alias,
+          name: node.name,
+          typeArgs: node.typeArgs,
+          row: node.row,
+          column: node.column,
+        },
+        typeContext
+      ),
+      row: node.row,
+    };
   }
 
   /** Binds a name that a local scope declares: a local, a local function, or a query's range variable. */
@@ -411,13 +515,16 @@ export abstract class MemberBinder extends CallBinder {
     return undefined;
   }
 
-  protected reportUndefinedName(name: string, position: Position): void {
-    this.rejectUnavailableName(name, position);
+  protected reportUndefinedName(name: string, position: Position, context: TypeContext): void {
+    this.rejectUnavailableName(name, position, context);
     this.error(position, 'CS0103', `現在のコンテキストに '${name}' という名前は存在しません`);
   }
 
-  /** Rejects a name of the .NET library that this grader does not provide. */
-  protected abstract rejectUnavailableName(name: string, position: Position): void;
+  /**
+   * Rejects a name of the .NET library that this grader does not provide: a dotted one, or a simple one that a
+   * namespace in scope of the context gives it.
+   */
+  protected abstract rejectUnavailableName(name: string, position: Position, context?: TypeContext): void;
 
   /** The type to look members up in from inside a type, which is the type with its own type parameters. */
   private instanceTypeOf(type: TypeSymbol, context: BindContext): NamedType {
@@ -449,6 +556,7 @@ export abstract class MemberBinder extends CallBinder {
   }
 
   /** A local variable, recording that a lambda or local function captures it from an enclosing function. */
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   protected localReference(local: LocalSymbol, position: Position, context: BindContext): BoundExpression {
     // A local constant is its value, which any function may use, static ones included, without capturing it.
     if (local.isConst) {
@@ -456,6 +564,19 @@ export abstract class MemberBinder extends CallBinder {
       return { kind: 'constant', value: local.constantValue, type: local.type, row: position.row };
     }
     if (local.owner && local.owner !== context.fn.method) {
+      // A ref local refers to a variable of its method's frame, which a lambda may outlive, as a ref struct may.
+      if (isRestrictedType(local.type))
+        this.error(
+          position,
+          'CS4013',
+          `型 '${displayType(local.type, false)}' のインスタンスは、入れ子になった関数、クエリ式、反復子ブロック、または非同期メソッドの中では使用できません`
+        );
+      else if (local.isRefLocal || isRefLikeType(local.type))
+        this.error(
+          position,
+          'CS8175',
+          `匿名メソッド、ラムダ式、クエリ式内で ref ローカル変数 '${local.name}' は使用できません`
+        );
       local.isCaptured = true;
       for (let fn: typeof context.fn | undefined = context.fn; fn && fn.method !== local.owner; fn = fn.outer) {
         // A static lambda or local function, nested at any depth, may not capture an enclosing local.
@@ -559,6 +680,15 @@ export abstract class MemberBinder extends CallBinder {
       const { field } = found;
       const type = substitute(field.type, substitution);
       if (field.isConst) return this.constantField(field, type, position);
+      // An event with its own accessors has no delegate to read, inside its type or out.
+      if (field.eventAccessors && !this.isEventSubscriptionTarget && !this.isBindingName) {
+        this.error(
+          position,
+          'CS0079',
+          `イベント '${displayTypeSymbol(field.owner)}.${field.name}' は += または -= の左側にのみ使用できます`
+        );
+        return { kind: 'default', type: ERROR_TYPE, row: position.row };
+      }
       // Outside its declaring type, an event may only be subscribed to or unsubscribed from.
       if (
         field.isEvent &&
@@ -574,7 +704,14 @@ export abstract class MemberBinder extends CallBinder {
         );
       }
       if (field.isStatic) return { kind: 'staticField', field, owner: found.owner, type, row: position.row };
-      return { kind: 'field', receiver: receiver as BoundExpression, field, type, row: position.row };
+      const access: BoundExpression = {
+        kind: 'field',
+        receiver: receiver as BoundExpression,
+        field,
+        type,
+        row: position.row,
+      };
+      return field.fixedBuffer ? this.fixedBufferAccess(access, field.fixedBuffer.elementType, position) : access;
     }
     const { property } = found;
     const type = substitute(property.type, substitution);
@@ -583,6 +720,9 @@ export abstract class MemberBinder extends CallBinder {
 
   /** The value of a constant field, binding its initializer when it has not been bound yet. */
   protected abstract constantField(field: FieldSymbol, type: Type, position: Position): BoundExpression;
+
+  /** A fixed-size buffer's field named, which gives a pointer to the buffer's first element. */
+  protected abstract fixedBufferAccess(access: BoundExpression, elementType: Type, position: Position): BoundExpression;
 
   /**
    * Reports a member that the code may not access: as CS1540 when a derived class reads a protected member through
@@ -617,13 +757,23 @@ export abstract class MemberBinder extends CallBinder {
     const typeArgs = node.typeArgs?.map((arg) => this.resolveType(arg, context.fn.typeContext));
     const arity = typeArgs?.length ?? 0;
     const isCallee = this.takeCallee();
-    if (node.target.kind === 'base') return this.bindBaseAccess(node.name, typeArgs, position, context, isCallee);
-    const target = this.bindExpression(node.target, context);
+    if (node.target.kind === 'base')
+      return this.namingMemberOf(node, () => this.bindBaseAccess(node.name, typeArgs, position, context, isCallee));
+    // Only the member accessed may be the fixed-size buffer indexed or fixed, never one inside its receiver.
+    const allowed = this.allowsMovableFixedBuffer;
+    this.allowsMovableFixedBuffer = false;
+    let target: BindResult;
+    try {
+      target = this.bindExpression(node.target, context);
+    } finally {
+      this.allowsMovableFixedBuffer = allowed;
+    }
     if (target.kind === 'discard') return this.toValue(target, node);
     if (target.kind === 'namespaceRef') {
       for (const namespace of target.namespaces) {
         const type = namespace.findType(node.name, arity);
-        if (type) return { kind: 'typeRef', type: this.construct(position, type, typeArgs ?? []), row: node.row };
+        if (!type) continue;
+        return { kind: 'typeRef', type: this.construct(position, type, typeArgs ?? []), row: node.row };
       }
       const path = [...target.path, node.name];
       const inner = this.namespacesAt(path);
@@ -649,6 +799,9 @@ export abstract class MemberBinder extends CallBinder {
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
     if (receiver.type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    // A member of a `dynamic` value is found when the access runs, on the value's type.
+    if (isDynamicType(receiver.type) && receiver.kind !== 'unbound')
+      return this.late({ ...node, target: this.lateOperand(0, node.target) }, [receiver], context, { receiver: 0 });
     if (receiver.kind === 'unbound' || receiver.type.kind === 'null' || receiver.type.kind === 'void') {
       this.error(
         position,
@@ -696,13 +849,15 @@ export abstract class MemberBinder extends CallBinder {
       ? (substitute(thisType.symbol.baseType, substitutionOf(thisType)) as NamedType)
       : this.objectType;
     // The receiver is the class's own instance seen as its base, which protected members of the base allow.
-    const receiver = { kind: 'this', type: baseType, row: position.row, isBase: true } as BoundExpression;
+    const receiver: BoundExpression = { kind: 'this', type: baseType, row: position.row, isBase: true };
     const result = this.bindInstanceMember(receiver, name, typeArgs, position, context, isCallee);
     if (result.kind === 'methodGroup') return { ...result, isBaseAccess: true };
     return result;
   }
 
   /** Binds a static member of a type, or a nested type. */
+  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   bindStaticMember(
     type: Type,
     name: string,
@@ -713,6 +868,8 @@ export abstract class MemberBinder extends CallBinder {
   ): BindResult {
     if (type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: position.row };
     if (type.kind === 'typeParameter') {
+      const constrained = this.bindConstrainedMember(type, name, typeArgs, position, context, isCallee);
+      if (constrained) return constrained;
       this.error(
         position,
         'CS0704',
@@ -728,6 +885,8 @@ export abstract class MemberBinder extends CallBinder {
       isCallee
     );
     if (!found) {
+      const fromExtension = this.bindStaticExtension(type, name, typeArgs, position, context, isCallee);
+      if (fromExtension) return fromExtension;
       if (inaccessible) {
         this.reportInaccessible(inaccessible, position);
         return { kind: 'default', type: ERROR_TYPE, row: position.row };
@@ -748,6 +907,7 @@ export abstract class MemberBinder extends CallBinder {
         row: position.row,
       };
     }
+    if (this.reportConstrainedAccess(found, position)) return { kind: 'default', type: ERROR_TYPE, row: position.row };
     if (found.kind === 'methods') {
       return {
         kind: 'methodGroup',
@@ -762,6 +922,9 @@ export abstract class MemberBinder extends CallBinder {
       };
     }
     const member = found.kind === 'field' ? found.field : found.property;
+    // `nameof(List<int>.Count)` names an instance member through its type, whose members it may name in turn.
+    if (!member.isStatic && this.isBindingName)
+      return { kind: 'default', type: substitute(member.type, substitutionOf(found.owner)), row: position.row };
     if (!member.isStatic) {
       this.error(
         position,
@@ -771,6 +934,42 @@ export abstract class MemberBinder extends CallBinder {
       return { kind: 'default', type: ERROR_TYPE, row: position.row };
     }
     return this.memberAccessOn(undefined, found, position, context);
+  }
+
+  /**
+   * Binds `T.M()` or `T.P` on a type parameter to a static abstract or virtual member of its constraint interfaces
+   * (C# spec §19.4.4), which the type argument's implementation answers at run time.
+   */
+  private bindConstrainedMember(
+    type: Extract<Type, { kind: 'typeParameter' }>,
+    name: string,
+    typeArgs: Type[] | undefined,
+    position: Position,
+    context: BindContext,
+    isCallee: boolean
+  ): BindResult | undefined {
+    const { found } = this.lookupMember(type, name, context.fn.typeContext, typeArgs?.length ?? 0, isCallee);
+    if (found?.kind === 'methods') {
+      const candidates = found.candidates.filter((candidate) => isConstrained(candidate.method));
+      if (candidates.length === 0) return undefined;
+      return {
+        kind: 'methodGroup',
+        name,
+        candidates,
+        receiver: undefined,
+        isSimpleName: false,
+        typeArgs,
+        extensions: [],
+        isBaseAccess: false,
+        constrainedType: type,
+        row: position.row,
+      };
+    }
+    if (found?.kind === 'property' && isConstrained(found.property)) {
+      const access = this.memberAccessOn(undefined, found, position, context);
+      return { ...access, constrainedType: type } as BoundExpression;
+    }
+    return undefined;
   }
 
   /**
@@ -789,10 +988,14 @@ export abstract class MemberBinder extends CallBinder {
   }
 
   /** Rejects a member that .NET's library type has but this grader's does not. */
-  protected rejectUnknownLibraryMember(type: Type, name: string, position: Position): void {
+  protected rejectUnknownLibraryMember(type: Type, name: string, position: Position | number): void {
+    // An extension method's receiver converts from an array to a span, so an array takes MemoryExtensions' methods.
+    if (type.kind === 'array' && isKnownLibraryMember('System.MemoryExtensions', name))
+      this.unsupported(position, `MemoryExtensions.${name}`);
     const symbol =
       type.kind === 'named' ? type.symbol : type.kind === 'array' ? this.wellKnown.array.symbol : undefined;
-    if (!symbol?.isLibrary) return;
+    // A pointer's hidden library type stands for a type that has no members at all.
+    if (!symbol?.isLibrary || isPointerType(type)) return;
     for (let current: TypeSymbol | undefined = symbol; current; current = current.baseType?.symbol) {
       if (isKnownLibraryMember(current.fullName, name))
         this.unsupported(position, `${displayTypeSymbol(current)}.${name}`);
@@ -813,6 +1016,7 @@ export abstract class MemberBinder extends CallBinder {
 
   /** Binds an instance member of a value, or an extension method that takes it. */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   bindInstanceMember(
     receiver: BoundExpression,
     name: string,
@@ -822,7 +1026,7 @@ export abstract class MemberBinder extends CallBinder {
     isCallee = false
   ): BindResult {
     const type = receiver.type;
-    const isBase = (receiver as { isBase?: boolean }).isBase === true;
+    const isBase = isBaseReceiver(receiver);
     const { found, inaccessible } = this.lookupMember(
       type,
       name,
@@ -833,6 +1037,13 @@ export abstract class MemberBinder extends CallBinder {
     );
     const extensions = this.lookupExtensionMethods(name, context.fn.typeContext);
     if (!found) {
+      // An invoked name calls the delegate an extension property gives when no extension method has the name.
+      const getters =
+        isCallee && extensions.length > 0 ? [] : this.lookupExtensionProperties(name, context.fn.typeContext);
+      if (getters.length > 0) {
+        const group = this.extensionGroup(`get_${name}`, receiver, getters, position);
+        return this.extensionPropertyAccess(this.invokeMethodGroup(group, [], position));
+      }
       if (extensions.length > 0) {
         return {
           kind: 'methodGroup',
@@ -870,9 +1081,12 @@ export abstract class MemberBinder extends CallBinder {
     }
     if (found.kind === 'methods') {
       // Static methods do not apply to an instance, which then calls an extension method of the name, as
-      // `array.Reverse()` calls Enumerable.Reverse rather than Array.Reverse; with none, the call or the conversion
-      // reports the static method it chose.
+      // `array.Reverse()` calls Enumerable.Reverse rather than Array.Reverse; with none, an array's call of a
+      // MemoryExtensions method, as `array.Sort()`, is unavailable, and any other call or conversion reports the static
+      // method it chose.
       const instance = found.candidates.filter((candidate) => !candidate.method.isStatic);
+      if (instance.length === 0 && extensions.length === 0 && type.kind === 'array')
+        this.rejectUnknownLibraryMember(type, name, position);
       return {
         kind: 'methodGroup',
         name,
@@ -896,6 +1110,9 @@ export abstract class MemberBinder extends CallBinder {
     }
     return this.memberAccessOn(receiver, found, position, context);
   }
+
+  /** Whether the fixed-size buffer being bound may be movable: one indexed, or one a `fixed` statement fixes. */
+  protected allowsMovableFixedBuffer = false;
 
   /** Binds the arguments of a call to their natural types, leaving lambdas and `out var` for overload resolution. */
   bindArguments(args: Argument[], context: BindContext): ArgumentInfo[] {
@@ -969,6 +1186,14 @@ export abstract class MemberBinder extends CallBinder {
   /** Declares a local in the current scope, reporting names that clash with others in scope. */
   abstract declareLocal(name: string, type: Type, position: Position, context: BindContext): LocalSymbol;
 
+  /** `F = ref x` in an object initializer, which makes a ref field refer to the variable. */
+  abstract bindRefMemberInitializer(
+    target: BoundLValue,
+    member: MemberInitializer,
+    value: Extract<Expression, { kind: 'refExpression' }>,
+    context: BindContext
+  ): BoundMemberInit;
+
   /** Binds an expression as storage that an assignment or a `ref` argument writes. */
   abstract bindLValue(node: Expression, context: BindContext, use: 'assign' | 'ref' | 'out' | 'compound'): BoundLValue;
 
@@ -980,6 +1205,23 @@ export abstract class MemberBinder extends CallBinder {
     report: boolean,
     row: number
   ): BoundExpression | undefined {
+    // A function pointer takes only `&M`, and a delegate only `M`.
+    const isFunctionPointer = target.kind === 'named' && target.symbol.isFunctionPointer;
+    if (target.kind === 'named' && target.symbol.invoke && isFunctionPointer !== Boolean(group.isAddressOf)) {
+      if (report && isFunctionPointer)
+        this.error(
+          row,
+          'CS8787',
+          "メソッド グループを関数ポインターに変換できません ('&' が抜けていないか確認してください)"
+        );
+      else if (report)
+        this.error(
+          row,
+          'CS8811',
+          `メソッド グループ '${group.name}' をデリゲート型 '${displayType(target)}' に変換することはできません。(&M)`
+        );
+      return undefined;
+    }
     const invoke = this.delegateInvokeOf(target);
     if (!invoke) {
       if (report && target.kind !== 'error')
@@ -990,20 +1232,11 @@ export abstract class MemberBinder extends CallBinder {
         );
       return undefined;
     }
-    const resolved = this.resolveDelegateOverload(group, invoke, row);
-    if (!resolved) {
-      if (report)
-        this.error(
-          row,
-          'CS0123',
-          `デリゲート '${displayType(target)}' に一致する '${group.name}' のオーバーロードはありません`
-        );
-      return undefined;
-    }
+    const resolved = this.chosenDelegateOverload(group, invoke, target, row, report);
+    if (!resolved) return undefined;
     const method = resolved.candidate.method;
-    const returnType =
-      this.covariantReturn(group, method) ??
-      substitute(method.returnType, this.callSubstitution(resolved.candidate, resolved.typeArgs));
+    const substitution = this.callSubstitution(resolved.candidate, resolved.typeArgs);
+    const returnType = this.covariantReturn(group, method, substitution) ?? substitute(method.returnType, substitution);
     const returnsMatch =
       (returnType.kind === 'void' && invoke.returnType.kind === 'void') ||
       (returnType.kind !== 'void' &&
@@ -1011,12 +1244,7 @@ export abstract class MemberBinder extends CallBinder {
         (sameType(returnType, invoke.returnType) ||
           (isReferenceType(returnType) && this.conversions.isReferenceConvertible(returnType, invoke.returnType))));
     if (!returnsMatch) {
-      if (report)
-        this.error(
-          row,
-          'CS0407',
-          `'${displayType(returnType)} ${displayTypeSymbol(method.owner)}.${method.name}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})' には、不適切な戻り値の型が指定されています`
-        );
+      if (report) this.reportDelegateReturnType(method, returnType, row);
       return undefined;
     }
     if (!method.isStatic && !group.receiver && method.kind !== 'localFunction') {
@@ -1058,6 +1286,33 @@ export abstract class MemberBinder extends CallBinder {
     };
   }
 
+  private reportDelegateReturnType(method: MethodSymbol, returnType: Type, row: number): void {
+    this.error(
+      row,
+      'CS0407',
+      `'${displayType(returnType)} ${displayTypeSymbol(method.owner)}.${method.name}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})' には、不適切な戻り値の型が指定されています`
+    );
+  }
+
+  /** The overload a delegate type selects of a method group, reporting none (CS0123). */
+  private chosenDelegateOverload(
+    group: Extract<NonValue, { kind: 'methodGroup' }>,
+    invoke: { parameterTypes: Type[]; refKinds: ('ref' | 'out' | 'in' | undefined)[] },
+    target: Type,
+    row: number,
+    report: boolean
+  ): ResolvedCall | undefined {
+    const resolved = this.resolveDelegateOverload(group, invoke, row);
+    if (!report) return resolved;
+    if (!resolved)
+      this.error(
+        row,
+        target.kind === 'named' && target.symbol.isFunctionPointer ? 'CS8757' : 'CS0123',
+        `${target.kind === 'named' && target.symbol.isFunctionPointer ? '関数ポインター' : 'デリゲート'} '${displayType(target)}' に一致する '${group.name}' のオーバーロードはありません`
+      );
+    return resolved;
+  }
+
   /** Chooses the overload of a method group that a delegate's parameters select, reporting nothing. */
   private resolveDelegateOverload(
     group: Extract<NonValue, { kind: 'methodGroup' }>,
@@ -1078,33 +1333,34 @@ export abstract class MemberBinder extends CallBinder {
       (candidate) =>
         candidate.method.parameters.length === invoke.parameterTypes.length &&
         (candidate.method.typeParameters.length > 0 ||
-          this.takesDelegateArguments({ candidate, typeArgs: [], args: [] }, invoke.parameterTypes, invoke.refKinds))
+          this.takesDelegateArguments({ candidate, typeArgs: [], args: [] }, invoke, false))
     );
     let resolved: ResolvedCall | undefined;
     // A generic method shows it only once its type arguments are inferred: one that cannot gives way to the others.
     while (candidates.length > 0) {
       resolved = this.resolveCall(candidates, args, group.typeArgs, row, { name: group.name, kind: 'method' });
-      if (!resolved || this.takesDelegateArguments(resolved, invoke.parameterTypes, invoke.refKinds)) break;
+      if (!resolved || this.takesDelegateArguments(resolved, invoke, false)) break;
       const rejected = resolved.candidate;
       candidates = candidates.filter((candidate) => candidate !== rejected);
       resolved = undefined;
     }
     if (!resolved && group.extensions.length > 0 && group.receiver) {
       this.diagnostics.length = saved;
-      resolved = this.resolveCall(
+      const extension = this.resolveCall(
         group.extensions,
         [{ expression: group.receiver, name: undefined, refKind: undefined, row, target: undefined }, ...args],
         group.typeArgs,
         row,
         { name: group.name, kind: 'method', isExtension: true }
       );
+      resolved = extension && this.takesDelegateArguments(extension, invoke, true) ? extension : undefined;
     }
     this.diagnostics.length = saved;
-    if (resolved && !this.takesDelegateArguments(resolved, invoke.parameterTypes, invoke.refKinds)) return undefined;
     return resolved;
   }
 
   /** Binds a call: of a method group, a delegate, or `nameof`. */
+  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   bindInvocation(node: Extract<Expression, { kind: 'invocation' }>, context: BindContext): BoundExpression {
     if (node.target.kind === 'name' && node.target.name === 'nameof' && !context.scope.lookup('nameof'))
       return this.bindNameof(node, context);
@@ -1112,7 +1368,10 @@ export abstract class MemberBinder extends CallBinder {
     const target = this.bindExpression(node.target, context);
     this.isBindingCallee = false;
     const args = this.bindArguments(node.args, context);
-    if (target.kind === 'methodGroup') return this.invokeMethodGroup(target, args, node);
+    const late = this.lateInvocation(node, target, args, context);
+    if (late) return late;
+    if (target.kind === 'methodGroup')
+      return this.invokeMethodGroup({ ...target, receiverText: node.receiverText }, args, node, context);
     if (target.kind === 'typeRef' || target.kind === 'namespaceRef' || target.kind === 'discard') {
       if (target.kind === 'typeRef') {
         // Roslyn names the type by its definition, as `List<T>`.
@@ -1143,7 +1402,185 @@ export abstract class MemberBinder extends CallBinder {
       { name: displayType(target.type), kind: 'delegate' }
     );
     if (!resolved) return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    return { kind: 'invokeDelegate', target, args: resolved.args, type: invoke.returnType, row: node.row };
+    const { returnsByRef } = delegateSymbol.invoke as MethodSymbol;
+    return {
+      kind: 'invokeDelegate',
+      target,
+      args: resolved.args,
+      returnsByRef,
+      type: invoke.returnType,
+      row: node.row,
+    };
+  }
+
+  /**
+   * A call that binds when it runs: a method of a `dynamic` value, or a method called with a `dynamic` argument,
+   * whose overload is chosen by the arguments' runtime types (C# spec §12.3.3).
+   */
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  private lateInvocation(
+    node: Extract<Expression, { kind: 'invocation' }>,
+    target: BindResult,
+    args: ArgumentInfo[],
+    context: BindContext
+  ): BoundExpression | undefined {
+    const onDynamic = target.kind === 'late' && node.target.kind === 'memberAccess';
+    // Invoking a `dynamic` value calls it as the delegate it holds.
+    const ofDynamic = !onDynamic && !isNonValue(target) && isDynamicType(target.type);
+    const hasDynamicArgument = args.some(
+      (arg) => arg.expression.kind !== 'unbound' && isDynamicType(arg.expression.type)
+    );
+    if (target.kind === 'methodGroup' && hasDynamicArgument && this.rejectsDynamicLocalCall(target, node)) {
+      return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    }
+    const withDynamic =
+      target.kind === 'methodGroup' &&
+      hasDynamicArgument &&
+      !target.candidates.some((candidate) => candidate.method.kind === 'localFunction');
+    if (!onDynamic && !ofDynamic && !withDynamic) return undefined;
+    if (this.rejectsLateCall(target, args, node) || this.rejectsInapplicableLateCall(target, args, node))
+      return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    let receiver: BoundExpression | undefined;
+    let callee: Expression = node.target;
+    if (onDynamic) receiver = (target as Extract<BoundExpression, { kind: 'late' }>).operands[0] as BoundExpression;
+    else if (ofDynamic) {
+      receiver = target as BoundExpression;
+      callee = this.lateOperand(0, node.target);
+    } else if (target.kind === 'methodGroup' && target.receiver && target.candidates.some((c) => !c.method.isStatic))
+      receiver = target.receiver;
+    if (receiver && !ofDynamic) {
+      const name = node.target.kind === 'memberAccess' ? node.target.name : (target as { name: string }).name;
+      const typeArgs =
+        node.target.kind === 'memberAccess' || node.target.kind === 'name' ? node.target.typeArgs : undefined;
+      callee = {
+        kind: 'memberAccess',
+        target: this.lateOperand(0, node.target),
+        name,
+        typeArgs,
+        nameRow: node.target.row,
+        row: node.target.row,
+        column: node.target.column,
+      };
+    }
+    const syntax: Expression = {
+      kind: 'invocation',
+      target: callee,
+      args: this.lateArgumentSyntax(args, receiver ? 1 : 0),
+      row: node.row,
+      column: node.column,
+    };
+    const operands = [
+      ...(receiver ? [receiver] : []),
+      ...args.map((arg, index) => this.lateArgument(arg, node.args[index])),
+    ];
+    return this.late(syntax, operands, context, { receiver: receiver ? 0 : undefined, isStatement: true });
+  }
+
+  /** The arguments of a late-bound call's syntax, each the hidden local of its operand after the receiver's. */
+  private lateArgumentSyntax(args: ArgumentInfo[], offset: number): Argument[] {
+    return args.map((arg, index) => ({
+      name: arg.name,
+      modifier: arg.refKind === 'in' ? undefined : arg.refKind,
+      value: this.lateOperand(index + offset, { row: arg.row, column: 0 }),
+      row: arg.row,
+      column: 0,
+    }));
+  }
+
+  /** Reports a late-bound call that no candidate can take, as the usual overload error at compile time; tells whether. */
+  private rejectsInapplicableLateCall(target: BindResult, args: ArgumentInfo[], node: Position): boolean {
+    if (target.kind !== 'methodGroup' || target.candidates.length === 0) return false;
+    if (this.hasApplicable(target.candidates, args, target.typeArgs)) return false;
+    this.resolveCall(target.candidates, args, target.typeArgs, node.row, { name: target.name, kind: 'method' });
+    return true;
+  }
+
+  /**
+   * Reports what a late-bound call cannot take: an extension method, which the runtime binder does not find (CS1973),
+   * or an argument without a type of its own, as a lambda (CS1977), a method group (CS1976), or `default` (CS8716).
+   */
+  private rejectsLateCall(target: BindResult, args: ArgumentInfo[], node: Position): boolean {
+    if (target.kind === 'methodGroup' && target.candidates.length === 0 && target.receiver) {
+      this.error(
+        node,
+        'CS1973',
+        `'${displayType(target.receiver.type)}' には、'${target.name}'という名前の該当するメソッドがありませんが、同じ名前の拡張メソッドがあるようです。拡張メソッドは動的ディスパッチできません。動的引数をキャストするか、または拡張メソッド構文を使用しないで拡張メソッドを呼び出すことを検討してください。`
+      );
+      return true;
+    }
+    const typeless = args.find((arg) => arg.expression.kind === 'unbound');
+    if (typeless?.expression.kind !== 'unbound') return false;
+    // An argument without a type of its own gives the runtime binder nothing to bind by, which Roslyn words by its kind.
+    const { expression } = typeless;
+    if (expression.node.kind === 'conditional' && !expression.methodGroup) {
+      this.reportConditionalWithoutType(expression.node);
+      return true;
+    }
+    if (expression.node.kind === 'switch' && !expression.methodGroup) {
+      this.error(expression.node, 'CS8506', 'switch 式に最適な型が見つかりませんでした。');
+      return true;
+    }
+    const [code, message] = expression.methodGroup
+      ? [
+          'CS1976',
+          'メソッドのグループを動的ディスパッチされる操作の引数として使用することはできません。このメソッドを呼び出しますか?',
+        ]
+      : expression.node.kind === 'default'
+        ? ['CS8716', '既定のリテラルのターゲット型がありません。']
+        : expression.node.kind === 'collection'
+          ? ['CS9176', 'コレクション式のターゲット型がありません。']
+          : expression.node.kind === 'implicitNew'
+            ? ['CS8754', "'new()' のターゲット型がありません"]
+            : expression.node.kind === 'tuple'
+              ? ['CS1978', "型 '' の式を、動的ディスパッチされる操作の引数として使用することはできません。"]
+              : [
+                  'CS1977',
+                  '最初にデリゲートまたは式ツリー型にキャストしていない場合は、ラムダ式を、動的ディスパッチされる操作の引数として使用することはできません。',
+                ];
+    this.error(typeless.row, code, message);
+    return true;
+  }
+
+  /**
+   * Reports a call of a generic local function whose type arguments would be inferred from `dynamic` arguments
+   * (CS8322), which Roslyn cannot bind at run time.
+   */
+  private rejectsDynamicLocalCall(group: Extract<BindResult, { kind: 'methodGroup' }>, node: Position): boolean {
+    const local = group.candidates.find((candidate) => candidate.method.kind === 'localFunction')?.method;
+    if (!local || local.typeParameters.length === 0 || group.typeArgs) return false;
+    this.error(
+      node,
+      'CS8322',
+      `動的な型のある引数は、推定された型の引数のある汎用ローカル関数 '${local.name}' に渡すことはできません。`
+    );
+    return true;
+  }
+
+  /**
+   * The operand of a late-bound call's argument: its value, or for `ref` and `out` the variable, which an `out var`
+   * cannot declare without the parameter's type (CS8197).
+   */
+  private lateArgument(arg: ArgumentInfo, syntax: Argument): BoundArgument {
+    if (arg.refKind !== 'ref' && arg.refKind !== 'out') return arg.expression;
+    let target = arg.target;
+    if (arg.declareOut) {
+      const declaration = syntax.value;
+      if (arg.isOutVar && declaration.kind === 'declaration' && declaration.designation.kind === 'single') {
+        this.error(
+          declaration.designation,
+          'CS8197',
+          `暗黙的に型指定された out 変数 '${declaration.designation.name}' の型を推論できません。`
+        );
+      }
+      target = arg.declareOut(arg.isOutVar ? ERROR_TYPE : arg.expression.type);
+    }
+    return {
+      kind: 'refArgument',
+      target: target as BoundLValue,
+      refKind: arg.refKind,
+      type: arg.expression.type,
+      row: arg.row,
+    };
   }
 
   private bindNameof(node: Extract<Expression, { kind: 'invocation' }>, context: BindContext): BoundExpression {
@@ -1153,34 +1590,107 @@ export abstract class MemberBinder extends CallBinder {
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
     const value = arg.value;
+    // The `field` keyword of a property accessor names nothing, as a keyword does not.
     const name =
-      value.kind === 'name'
+      value.kind === 'name' && !value.isFieldKeyword
         ? value.name
         : value.kind === 'memberAccess'
           ? value.name
-          : value.kind === 'predefinedTypeName'
-            ? undefined
-            : undefined;
+          : undefined;
+    if (value.kind === 'aliasQualified') {
+      this.error(arg, 'CS8083', 'エイリアスで修飾された名前は式ではありません。');
+      return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    }
     if (!name) {
       this.error(arg, 'CS8081', '式に名前がありません。');
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
+    const bound = withBoundTypeArguments(value);
     this.isBindingName = true;
+    this.isConstructingUnbound = bound !== value;
     try {
-      this.bindExpression(value, context);
+      this.bindExpression(bound, context);
     } finally {
       this.isBindingName = false;
+      this.isConstructingUnbound = false;
     }
     return this.constant(name, this.stringType, node.row);
   }
 
-  /** Calls the best method of a group, falling back to extension methods when no instance method applies. */
+  /** A method group of extension members, which a call resolves with the receiver as their first argument. */
+  private extensionGroup(
+    name: string,
+    receiver: BoundExpression | undefined,
+    methods: MethodCandidate[],
+    position: Position
+  ): Extract<NonValue, { kind: 'methodGroup' }> {
+    return {
+      kind: 'methodGroup',
+      name,
+      candidates: receiver ? [] : methods,
+      receiver,
+      isSimpleName: false,
+      typeArgs: undefined,
+      extensions: receiver ? methods : [],
+      isBaseAccess: false,
+      row: position.row,
+    };
+  }
+
+  /** `T.M()` or `T.P` of a static member that an extension block for `T` declares. */
+  private bindStaticExtension(
+    type: Type,
+    name: string,
+    typeArgs: Type[] | undefined,
+    position: Position,
+    context: BindContext,
+    isCallee: boolean
+  ): BindResult | undefined {
+    // Explicit type arguments give the block's type parameters as well as the method's, and leave out other arities.
+    const methods = this.lookupStaticExtensions(type, name, false, context.fn.typeContext).filter(
+      ({ method }) => !typeArgs || method.typeParameters.length === typeArgs.length
+    );
+    if (methods.length > 0) return { ...this.extensionGroup(name, undefined, methods, position), typeArgs };
+    if (isCallee) return undefined;
+    const getters = this.lookupStaticExtensions(type, name, true, context.fn.typeContext);
+    if (getters.length === 0) return undefined;
+    return this.extensionPropertyAccess(
+      this.invokeMethodGroup(this.extensionGroup(`get_${name}`, undefined, getters, position), [], position)
+    );
+  }
+
+  /**
+   * The read of an extension property with a setter, as a static property whose accessors take the getter's
+   * arguments, the receiver among them, so that an assignment calls the setter; a read-only one stays a call.
+   */
+  private extensionPropertyAccess(read: BoundExpression): BoundExpression {
+    const property = read.kind === 'call' ? read.method.extensionAccessorOf : undefined;
+    if (read.kind !== 'call' || !property?.setter) return read;
+    return {
+      kind: 'property',
+      receiver: undefined,
+      property,
+      args: read.args,
+      owner: read.owner ?? read.method.owner.declaredType,
+      typeArgs: read.typeArgs,
+      type: read.type,
+      row: read.row,
+    };
+  }
+
+  /**
+   * Calls the best method of a group, falling back to extension methods when no instance method applies.
+   *
+   * @param context Where the call is written, which decides whether a readonly field may be a `ref` receiver.
+   */
   invokeMethodGroup(
     group: Extract<NonValue, { kind: 'methodGroup' }>,
     args: ArgumentInfo[],
-    node: Position
+    node: Position,
+    context?: BindContext,
+    isCollectionInitializerAdd = false
   ): BoundExpression {
-    const description: CallDescription = { name: group.name, kind: 'method' };
+    const description: CallDescription = { name: group.name, kind: 'method', isCollectionInitializerAdd };
     if (group.candidates.length > 0) {
       const saved = this.diagnostics.length;
       const canFallBack = group.extensions.length > 0 && group.receiver !== undefined;
@@ -1190,18 +1700,30 @@ export abstract class MemberBinder extends CallBinder {
       this.diagnostics.length = saved;
     }
     const receiver = group.receiver as BoundExpression;
+    const isVariable =
+      ['local', 'field', 'staticField', 'element'].includes(receiver.kind) ||
+      (receiver.kind === 'this' && isValueType(receiver.type));
     const receiverArg: ArgumentInfo = {
       expression: receiver,
       name: undefined,
       refKind: undefined,
       row: receiver.row,
-      target: undefined,
+      target: isVariable ? (receiver as BoundLValue) : undefined,
+      isReceiver: true,
+      text: group.receiverText,
     };
     const resolved = this.resolveCall(group.extensions, [receiverArg, ...args], group.typeArgs, node.row, {
       ...description,
       isExtension: true,
     });
     if (!resolved) return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    // A `ref` receiver writes the field, which a readonly one allows only in its type's constructor (CS0192, CS0199).
+    if (
+      context &&
+      resolved.candidate.method.parameters[0]?.refKind === 'ref' &&
+      (receiver.kind === 'field' || receiver.kind === 'staticField')
+    )
+      this.checkAssignable(receiver, node, context, 'ref');
     return this.callNode({ ...group, receiver: undefined }, resolved, node);
   }
 
@@ -1236,7 +1758,8 @@ export abstract class MemberBinder extends CallBinder {
     const method =
       group.isBaseAccess && group.receiver ? this.implementationIn(group.receiver.type, declared) : declared;
     const substitution = this.callSubstitution(resolved.candidate, resolved.typeArgs);
-    const returnType = this.covariantReturn(group, method) ?? substitute(method.returnType, substitution);
+    const returnType = this.covariantReturn(group, method, substitution) ?? substitute(method.returnType, substitution);
+    const constrained = group.constrainedType ? { constrainedType: group.constrainedType } : {};
     let receiver = method.isStatic ? undefined : group.receiver;
     if (!method.isStatic && !receiver && method.kind !== 'localFunction') {
       this.error(
@@ -1278,6 +1801,8 @@ export abstract class MemberBinder extends CallBinder {
     ) {
       receiver = this.convert(receiver, this.objectType, node);
     }
+    if (receiver && isRefLikeType(receiver.type) && method.owner.kind === 'class')
+      this.reportInheritedOnRefStruct(receiver.type, method, node);
     const isVirtual =
       !group.isBaseAccess &&
       (method.isVirtual || method.isAbstract || method.isOverride || method.owner.kind === 'interface');
@@ -1290,8 +1815,31 @@ export abstract class MemberBinder extends CallBinder {
       owner: resolved.candidate.owner,
       isVirtual,
       type: returnType,
+      ...constrained,
       row: node.row,
     };
+  }
+
+  /**
+   * Reports a call of a method that a ref struct inherits, which runs on the boxed value that a ref struct has none of,
+   * naming the class whose override the call would box the value to, as Roslyn does.
+   */
+  private reportInheritedOnRefStruct(receiverType: Type, method: MethodSymbol, position: Position): void {
+    let declaring = method.owner;
+    for (let type = receiverType as NamedType | undefined; type; type = baseTypeOf(type)) {
+      const overrides = type.symbol.methods.some(
+        (candidate) => candidate.name === method.name && candidate.parameters.length === method.parameters.length
+      );
+      if (!overrides) continue;
+      if (type === receiverType) return;
+      declaring = type.symbol;
+      break;
+    }
+    this.error(
+      position,
+      'CS0029',
+      `型 '${displayType(receiverType, true)}' を '${displayTypeSymbol(declaring, [], true)}' に暗黙的に変換できません`
+    );
   }
 
   /**
@@ -1300,11 +1848,14 @@ export abstract class MemberBinder extends CallBinder {
    */
   private takesDelegateArguments(
     resolved: ResolvedCall,
-    argumentTypes: Type[],
-    refKinds: ('ref' | 'out' | 'in' | undefined)[]
+    {
+      parameterTypes: argumentTypes,
+      refKinds,
+    }: { parameterTypes: Type[]; refKinds: ('ref' | 'out' | 'in' | undefined)[] },
+    receiverBound: boolean
   ): boolean {
     const { method } = resolved.candidate;
-    const parameters = method.isExtension ? method.parameters.slice(1) : method.parameters;
+    const parameters = receiverBound ? method.parameters.slice(1) : method.parameters;
     if (parameters.length !== argumentTypes.length) return false;
     const substitution = this.callSubstitution(resolved.candidate, resolved.typeArgs);
     return parameters.every((parameter, index) => {
@@ -1322,13 +1873,22 @@ export abstract class MemberBinder extends CallBinder {
    * The return type of the most derived override that the receiver's static type has, which a call gets when an
    * override returns a more derived reference type (C# 9 covariant returns); undefined to use the method's own.
    */
-  private covariantReturn(group: Extract<NonValue, { kind: 'methodGroup' }>, method: MethodSymbol): Type | undefined {
+  private covariantReturn(
+    group: Extract<NonValue, { kind: 'methodGroup' }>,
+    method: MethodSymbol,
+    substitution: Map<TypeParameterSymbol, Type>
+  ): Type | undefined {
     if (!group.receiver || method.isStatic || !(method.isVirtual || method.isAbstract || method.isOverride))
       return undefined;
     const override = this.implementationIn(group.receiver.type, method);
     // A generic class's override would need its own type arguments, which introductory programs do not combine with this.
     if (override === method || override.owner.typeParameters.length > 0) return undefined;
-    return sameType(override.returnType, method.returnType) ? undefined : override.returnType;
+    // The override names its own type parameters, which stand for the method's by position.
+    const ownTypeParameters = new Map<TypeParameterSymbol, Type>(
+      override.typeParameters.map((parameter, index) => [parameter, method.typeParameters[index].type])
+    );
+    const returnType = substitute(override.returnType, ownTypeParameters);
+    return sameType(returnType, method.returnType) ? undefined : substitute(returnType, substitution);
   }
 
   /** The override of a virtual method that a type or its nearest base declares, for a non-virtual `base` call. */
@@ -1342,47 +1902,6 @@ export abstract class MemberBinder extends CallBinder {
       }
     }
     return method;
-  }
-
-  /** Binds a user-defined operator call among candidates, if one applies. */
-  protected bindOperatorCall(
-    candidates: MethodCandidate[],
-    operands: BoundExpression[],
-    row: number
-  ): BoundExpression | undefined {
-    const args: ArgumentInfo[] = operands.map((operand) => ({
-      expression: operand,
-      name: undefined,
-      refKind: undefined,
-      row,
-      target: undefined,
-    }));
-    const applicable = candidates.filter(
-      (candidate) =>
-        candidate.method.parameters.length === operands.length &&
-        operands.every(
-          (operand, index) =>
-            this.implicitConversionOf(operand, this.operatorParameterType(candidate, index)) !== undefined
-        )
-    );
-    if (applicable.length === 0) return undefined;
-    const resolved = this.resolveCall(applicable, args, undefined, row, {
-      name: candidates[0].method.name,
-      kind: 'operator',
-    });
-    if (!resolved) return { kind: 'default', type: ERROR_TYPE, row };
-    const method = resolved.candidate.method;
-    return {
-      kind: 'call',
-      method,
-      receiver: undefined,
-      args: resolved.args,
-      typeArgs: [],
-      owner: resolved.candidate.owner,
-      isVirtual: false,
-      type: substitute(method.returnType, substitutionOf(resolved.candidate.owner)),
-      row,
-    };
   }
 
   /** Binds `target[args]`: an array element, or an indexer of the target's type. */
@@ -1417,6 +1936,8 @@ export abstract class MemberBinder extends CallBinder {
     }
     const indexers = this.lookupIndexers(target.type, context.fn.typeContext);
     if (indexers.length === 0) {
+      // .NET names an indexer `Item`, as its library type may have one this grader's lacks.
+      this.rejectUnknownLibraryMember(target.type, 'Item', node);
       this.error(
         node,
         'CS0021',
@@ -1442,7 +1963,7 @@ export abstract class MemberBinder extends CallBinder {
   }
 
   /** A method that stands for an indexer's parameters, which overload resolution compares. */
-  private indexerSignature(property: PropertySymbol): MethodSymbol {
+  protected indexerSignature(property: PropertySymbol): MethodSymbol {
     const accessor = (property.getter ?? property.setter) as MethodSymbol;
     if (accessor.kind === 'setter') {
       const signature = Object.create(accessor) as MethodSymbol;
@@ -1460,7 +1981,9 @@ export abstract class MemberBinder extends CallBinder {
     argNodes: Argument[] | undefined,
     initializer: Initializer | undefined,
     node: Position,
-    context: BindContext
+    context: BindContext,
+    /** The type as written, which a constructor chosen by a `dynamic` argument's runtime type binds again. */
+    typeNode?: TypeNode
   ): BoundExpression {
     const args = this.bindArguments(argNodes ?? [], context);
     if (type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
@@ -1523,6 +2046,7 @@ export abstract class MemberBinder extends CallBinder {
         );
         return { kind: 'default', type: ERROR_TYPE, row: node.row };
       }
+      this.checkRequiredMembers(type, initializer, node);
       return {
         kind: 'new',
         constructor: undefined,
@@ -1533,22 +2057,28 @@ export abstract class MemberBinder extends CallBinder {
         row: node.row,
       };
     }
-    const candidates = symbol.constructors
-      .filter((constructor) => this.isAccessible(constructor.access, symbol, context.fn.typeContext))
-      .map((method) => ({ method, owner: type }));
-    if (candidates.length === 0 && symbol.constructors.length > 0) {
-      this.error(
-        node,
-        'CS0122',
-        `'${displayMethod(symbol.constructors[0])}' はアクセスできない保護レベルになっています`
-      );
+    const description: CallDescription = { name: symbol.name, kind: 'constructor', typeName: displayType(type) };
+    const all = symbol.constructors.map((method) => ({ method, owner: type }));
+    const isAccessible = ({ method }: MethodCandidate): boolean =>
+      this.isAccessible(method.access, symbol, context.fn.typeContext);
+    const candidates = all.filter(isAccessible);
+    const inaccessible = all.filter((candidate) => !isAccessible(candidate));
+    if (this.reportInaccessibleConstructor(type, candidates, inaccessible, args, node, description))
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    if (
+      typeNode &&
+      args.some((arg) => isDynamicType(arg.expression.type)) &&
+      this.hasApplicable(candidates, args, undefined)
+    ) {
+      // The runtime binder could not see an object initializer's expressions, nor tell a type parameter's argument.
+      if (initializer || mentionsTypeParameter(type))
+        this.unsupported(
+          node,
+          'dynamic の引数でコンストラクターを選ぶ new（初期化子付き、または型パラメーターを含む型）'
+        );
+      return this.lateCreation(type, typeNode, args, argNodes ?? [], node, context);
     }
-    const resolved = this.resolveCall(candidates, args, undefined, node.row, {
-      name: symbol.name,
-      kind: 'constructor',
-      typeName: displayType(type),
-    });
+    const resolved = this.resolveCall(candidates, args, undefined, node.row, description);
     // A creation whose arguments fit no constructor still has its type, which later errors then use, as in Roslyn.
     if (!resolved)
       return {
@@ -1563,6 +2093,7 @@ export abstract class MemberBinder extends CallBinder {
     const constructor = resolved.candidate.method;
     if (!constructor.native && symbol.isLibrary && !constructor.declaration && !(symbol.kind === 'struct'))
       this.unsupported(node, `${displayTypeSymbol(symbol)} のコンストラクター`);
+    if (!constructor.setsRequiredMembers) this.checkRequiredMembers(type, initializer, node);
     return {
       kind: 'new',
       constructor,
@@ -1572,6 +2103,93 @@ export abstract class MemberBinder extends CallBinder {
       type,
       row: node.row,
     };
+  }
+
+  /** A creation whose constructor a `dynamic` argument's runtime type chooses, as .NET's runtime binder does. */
+  private lateCreation(
+    type: NamedType,
+    typeNode: TypeNode,
+    args: ArgumentInfo[],
+    argNodes: Argument[],
+    node: Position,
+    context: BindContext
+  ): BoundExpression {
+    const syntax: Expression = {
+      kind: 'new',
+      type: typeNode,
+      args: this.lateArgumentSyntax(args, 0),
+      initializer: undefined,
+      row: node.row,
+      column: node.column,
+    };
+    const operands = args.map((arg, index) => this.lateArgument(arg, argNodes[index]));
+    return this.late(syntax, operands, context, { target: { type, isExplicit: false }, isStatement: true });
+  }
+
+  /**
+   * Reports an inaccessible constructor that the arguments fit when no accessible one does (CS0122), and with none of
+   * either, the arguments' count (CS1729), as Roslyn's overload resolution does, telling whether it reported.
+   */
+  private reportInaccessibleConstructor(
+    type: NamedType,
+    candidates: MethodCandidate[],
+    inaccessible: MethodCandidate[],
+    args: ArgumentInfo[],
+    node: Position,
+    description: CallDescription
+  ): boolean {
+    if (inaccessible.length === 0) return false;
+    if (this.quietly(() => this.resolveCall(candidates, args, undefined, node.row, description))) return false;
+    const fitting = this.quietly(() => this.resolveCall(inaccessible, args, undefined, node.row, description));
+    if (fitting) {
+      this.error(
+        node,
+        'CS0122',
+        `'${displayMethod(fitting.candidate.method)}' はアクセスできない保護レベルになっています`
+      );
+      return true;
+    }
+    if (candidates.length > 0) return false;
+    this.error(
+      node,
+      'CS1729',
+      `'${displayType(type)}' には、引数 ${args.length} を指定するコンストラクターは含まれていません`
+    );
+    return true;
+  }
+
+  /**
+   * Reports each `required` member of a type and its bases that a creation's object initializer leaves unset (CS9035),
+   * in the order the members are declared, base members first.
+   */
+  private checkRequiredMembers(type: NamedType, initializer: Initializer | undefined, node: Position): void {
+    const assigned = new Set(
+      initializer?.kind === 'objectInitializer'
+        ? initializer.members.flatMap((member) => (member.kind === 'memberAssign' ? [member.name] : []))
+        : []
+    );
+    const chain: TypeSymbol[] = [];
+    for (let current: NamedType | undefined = type; current; current = current.symbol.baseType)
+      chain.unshift(current.symbol);
+    // An override names the member in its base's place, as the one member it is.
+    const overrides = new Map(
+      chain.flatMap((symbol) => symbol.properties.filter((property) => property.isOverride).map((p) => [p.name, p]))
+    );
+    const reported = new Set<string>();
+    for (const symbol of chain) {
+      const members = [...symbol.fields, ...symbol.properties]
+        .filter((member) => member.isRequired && !assigned.has(member.name) && !reported.has(member.name))
+        .toSorted((a, b) => a.row - b.row || a.column - b.column)
+        .map((member) => overrides.get(member.name) ?? member);
+      for (const member of members) {
+        reported.add(member.name);
+        this.error(
+          node,
+          'CS9035',
+          `必要なメンバー '${displayTypeSymbol(member.owner)}.${member.name}' は、オブジェクト初期化子または属性コンストラクターに設定する必要があります。`
+        );
+      }
+    }
   }
 
   /** Binds `new D(method)`, which converts a method group or a delegate to a delegate type. */
@@ -1603,6 +2221,14 @@ export abstract class MemberBinder extends CallBinder {
   private bindMemberInitializer(member: MemberInitializer, type: Type, context: BindContext): BoundMemberInit {
     // `Xs = { 1, 2 }` reads the member and fills it, so it needs no setter.
     const { value } = member;
+    // The field of `F = ref x` is not written but pointed elsewhere, so only its readability is checked.
+    if (value.kind === 'refExpression')
+      return this.bindRefMemberInitializer(
+        this.bindInitializerTarget(member, type, true, context),
+        member,
+        value,
+        context
+      );
     const isNested = value.kind === 'collectionInitializer' || value.kind === 'objectInitializer';
     const target = this.bindInitializerTarget(member, type, isNested, context);
     if (isNested) {
@@ -1626,20 +2252,31 @@ export abstract class MemberBinder extends CallBinder {
     let access: BoundExpression;
     if (member.kind === 'memberAssign') {
       const { found, inaccessible } = this.lookupMember(type, member.name, context.fn.typeContext);
-      if (!found || found.kind === 'methods' || found.kind === 'type') {
+      // A C# 14 extension property is set as member access sets it, through its extension block's setter.
+      if (!found && this.lookupExtensionProperties(member.name, context.fn.typeContext).length > 0)
+        access = this.toValue(this.bindInstanceMember(placeholder, member.name, undefined, member, context), member);
+      else if (!found || found.kind === 'methods' || found.kind === 'type') {
         if (inaccessible) this.reportInaccessible(inaccessible, member);
         else this.error(member, 'CS0117', `'${displayType(type)}' に '${member.name}' の定義がありません`);
         return { kind: 'discard', type: ERROR_TYPE, row: member.row };
-      }
-      access = this.memberAccessOn(placeholder, found, member, context);
+      } else access = this.memberAccessOn(placeholder, found, member, context);
     } else {
-      access = this.bindElementAccess(placeholder, member.args, member, context);
+      access = this.bindIndexInitializerTarget(placeholder, member, context);
     }
     // An assigned member or indexer is written, so it goes through the assignment's accessor checks, while a nested
     // initializer reads the member and fills what it holds, so the member must be readable.
     if (!isNested) return this.checkAssignable(access, member, context, 'initializer');
     this.checkReadable(access, member, context);
     return access as BoundLValue;
+  }
+
+  protected createParamsCollection(
+    collection: Extract<ParamsCollection, { kind: 'constructible' | 'list' }>,
+    elements: BoundExpression[],
+    declaringType: TypeSymbol,
+    row: number
+  ): BoundExpression {
+    return createParamsCollection(this, collection, elements, declaringType, row);
   }
 
   /** Binds collection initializer elements as `Add` calls, which `{ a, b }` makes for each element. */
@@ -1684,9 +2321,16 @@ export abstract class MemberBinder extends CallBinder {
           kind: 'collectionAdd' as const,
           call: { kind: 'default' as const, type: ERROR_TYPE, row: element.row },
         };
-      return { kind: 'collectionAdd' as const, call: this.invokeMethodGroup(group, args, element) };
+      return { kind: 'collectionAdd' as const, call: this.invokeMethodGroup(group, args, element, undefined, true) };
     });
   }
+
+  /** The element that `[i] = v` in an object initializer assigns, of the object that the placeholder stands for. */
+  protected abstract bindIndexInitializerTarget(
+    placeholder: BoundExpression,
+    member: Extract<MemberInitializer, { kind: 'indexAssign' }>,
+    context: BindContext
+  ): BoundExpression;
 
   /** Checks that storage can be assigned, reporting read-only fields, properties without setters, and values that are not variables. */
   abstract checkAssignable(
@@ -1706,17 +2350,6 @@ export abstract class MemberBinder extends CallBinder {
   }
 }
 
-/** The type parameter of a name that the enclosing method or types declare, from the innermost out. */
-function typeParameterNamed(name: string, typeContext: TypeContext): Type | undefined {
-  for (const parameter of typeContext.methodTypeParameters.toReversed())
-    if (parameter.name === name) return parameter.type;
-  for (let type = typeContext.type; type; type = type.containing) {
-    const parameter = type.typeParameters.find((candidate) => candidate.name === name);
-    if (parameter) return parameter.type;
-  }
-  return undefined;
-}
-
 export { LocalSymbol, PropertySymbol, FieldSymbol };
 export type { BoundArgument };
 
@@ -1729,18 +2362,9 @@ export function propertyDisplay(target: Extract<BoundExpression, { kind: 'proper
   return `${displayTypeSymbol(owner.symbol, owner.args)}.${name}`;
 }
 
-/** Makes a function and those around it up to a local's owner capture the local, returning whether any did not yet. */
-function captureUpToOwner(fn: FunctionScope, local: LocalSymbol): boolean {
-  let isChanged = false;
-  for (
-    let current: FunctionScope | undefined = fn;
-    current && current.method !== local.owner;
-    current = current.outer
-  ) {
-    if (current.captures.has(local)) continue;
-    current.captures.add(local);
-    local.isCaptured = true;
-    isChanged = true;
-  }
-  return isChanged;
+/** Whether a type is or contains a type parameter, which only the generic code it is written in can bind. */
+function mentionsTypeParameter(type: Type): boolean {
+  if (type.kind === 'typeParameter') return true;
+  if (type.kind === 'array') return mentionsTypeParameter(type.element);
+  return type.kind === 'named' && type.args.some((arg) => mentionsTypeParameter(arg));
 }
