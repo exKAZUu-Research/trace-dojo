@@ -2403,7 +2403,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           (parent, name, kind) => this.membersOf<MemberSymbol>(parent, name, kind),
           (first, second) => this.sameMemberSignature(first, second),
           (name) =>
-            this.error(symbol.row, `${symbol.name} は ${name} の実装を複数継承するので、override を書いてください。`)
+            this.error(symbol.row, `${symbol.name} は ${name} の宣言を複数継承するので、override を書いてください。`)
         )
       );
       if (!symbol.isAbstract) this.checkImplemented(symbol);

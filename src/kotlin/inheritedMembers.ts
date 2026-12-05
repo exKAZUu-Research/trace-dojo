@@ -89,8 +89,11 @@ function hasConflictingDefaults(candidates: MemberRef[], sameSignature: SameSign
   for (const [index, first] of candidates.entries()) {
     for (const second of candidates.slice(index + 1)) {
       if (first.symbol.isAbstract && second.symbol.isAbstract) continue;
-      if (first.symbol.isAbstract && !second.symbol.owner?.isInterface) continue;
-      if (second.symbol.isAbstract && !first.symbol.owner?.isInterface) continue;
+      if (
+        (first.symbol.isAbstract || second.symbol.isAbstract) &&
+        !(first.symbol.owner?.isInterface && second.symbol.owner?.isInterface)
+      )
+        continue;
       if (first.symbol === second.symbol) continue;
       if (overrides.get(first.symbol)?.has(second.symbol) || overrides.get(second.symbol)?.has(first.symbol)) continue;
       if (sameSignature(first, second)) return true;
