@@ -1089,9 +1089,18 @@ export abstract class StatementBinder extends PatternBinder {
   /** A `fixed` statement's initializer other than `&x`, which may name a movable fixed-size buffer only (CS0213). */
   private bindFixedValue(initializer: Expression, context: BindContext): BoundExpression {
     const allowed = this.allowsMovableFixedBuffer;
-    this.allowsMovableFixedBuffer = true;
+    // Only the buffer that the initializer names, or casts, is fixed, not one inside another operand of it.
+    const named = initializer.kind === 'cast' ? initializer.operand : initializer;
+    this.allowsMovableFixedBuffer = named.kind === 'memberAccess' || named.kind === 'name';
+    const reported = this.diagnostics.length;
     const bound = this.bindValue(initializer, context);
     this.allowsMovableFixedBuffer = allowed;
+    // A pointer is no array, string, or buffer to fix, which Roslyn reports unless the initializer already failed.
+    const isBuffer = isFixedBufferAccess(bound) && initializer.kind !== 'cast';
+    if (isPointerType(bound.type) && !isBuffer && this.diagnostics.length === reported) {
+      this.error(initializer, 'CS8385', '指定された式を fixed ステートメントで使用することはできません');
+      return { kind: 'default', type: ERROR_TYPE, row: initializer.row };
+    }
     if (bound.kind === 'addressOf' && isFixedBufferAccess(bound) && isFixedVariable(bound.target as BoundExpression))
       this.error(
         initializer,
