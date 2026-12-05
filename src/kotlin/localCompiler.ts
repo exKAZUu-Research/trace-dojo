@@ -225,13 +225,20 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (!(error instanceof ExtensionPropertyAmbiguity) || !options.functions.some(({ kind }) => kind === 'member'))
         throw error;
       const { expectedFunction, reflective } = options;
-      if (
-        !expectedFunction ||
-        this.referenceIsApplicable(context, (probe) => {
-          this.compileTypedFunctionReference(scope, probe, target, expression, expectedFunction, reflective);
-        })
-      )
-        return false;
+      if (!expectedFunction) return false;
+      let outranksGetters = false;
+      const fits = this.referenceIsApplicable(context, (probe) => {
+        this.compileTypedFunctionReference(scope, probe, target, expression, expectedFunction, reflective, (symbol) => {
+          const receiver = symbol.extensionReceiver;
+          outranksGetters =
+            !receiver ||
+            error.candidates.every((getter) => {
+              const other = substitute(getter.symbol.extensionReceiver!, getter.substitution);
+              return isSubtype(receiver, other) && !isSubtype(other, receiver);
+            });
+        });
+      });
+      if (fits && outranksGetters) return false;
       throw error;
     }
     const receiverType =
