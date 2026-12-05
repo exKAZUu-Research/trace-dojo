@@ -584,7 +584,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (!expected || fits(target, expected)) return target;
     }
     const singleton = this.singletonType(type.cls, type.commonContract);
-    if (!singleton) return unbound;
+    if (!singleton || this.inaccessibleNestedClass(scope, singleton.cls, singleton.commonContract)) return unbound;
     if (!type.cls.isObject) {
       if (!this.hasQualifiedReference(scope, singleton, name, row)) return unbound;
       if (expected ? fits(unbound, expected) : this.hasQualifiedReference(scope, type, name, row)) return unbound;
