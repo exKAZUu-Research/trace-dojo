@@ -48,39 +48,6 @@ function numericDate(text: string, culture: Culture): RegExpExecArray | null {
   return new RegExp(`^\\s*(\\d{1,4})${separator}(\\d{1,2})${separator}(\\d{1,4})\\.?`).exec(text);
 }
 
-/**
- * A text with its day name taken out, as .NET reads `2024/1/2(火)`, `火曜日 2024/1/2`, or `2024/1/2 Tue`, with the
- * weekday (0 for Sunday) that the date must fall on; undefined for a text without one. A bare name is a whole word of
- * the culture's or the invariant culture's day names; in parentheses .NET reads only ja-JP's abbreviated ones, and
- * reads no date for another name there, as `(Tue)` or `(火曜日)`, which gives no weekday.
- */
-export function withoutDayName(
-  text: string,
-  culture: Culture
-): { text: string; weekday: number | undefined } | undefined {
-  const names = [culture, INVARIANT].flatMap((each) =>
-    [each.dayNames, each.abbreviatedDayNames].flatMap((list) => list.map((name, weekday) => ({ name, weekday })))
-  );
-  const alternatives = names
-    .map(({ name }) => escapeRegExp(name))
-    .toSorted((a, b) => b.length - a.length)
-    .join('|');
-  // A bare name follows no digit, so ja-JP's `月` and `日` in `1月2日` are marks of the date.
-  const match = new RegExp(
-    `\\(\\s*(${alternatives})\\s*\\)(?!\\p{L})|(?<![\\p{L}\\d])(${alternatives})(?!\\p{L})`,
-    'iu'
-  ).exec(text);
-  if (!match) return undefined;
-  const [, enclosed, bare] = match;
-  const readable =
-    enclosed === undefined
-      ? names
-      : names.filter(({ name }) => culture === JA_JP && JA_JP.abbreviatedDayNames.includes(name));
-  const weekday = readable.find((each) => each.name.toLowerCase() === (enclosed ?? bare).toLowerCase())?.weekday;
-  const rest = `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`;
-  return { text: rest.replaceAll(/\s+/g, ' ').trim(), weekday };
-}
-
 /** The order of a numeric date's fields: year first when it leads with four digits, else the culture's short date's. */
 function dateOrder(date: RegExpExecArray, culture: Culture): string {
   if (date[1].length === 4) return 'yMd';
@@ -98,6 +65,8 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   // .NET reads no date from a text without a digit, whatever names it has, as `明日` or `Monday`.
   if (!/\d/.test(text)) return false;
   if (culture === JA_JP && isEraDate(text)) return true;
+  // A day name, which this parser reads only in ja-JP's long date, as `2024年3月5日 火曜日`, whatever the date.
+  if (namesIn(text, culture, (each) => [...each.dayNames, ...each.abbreviatedDayNames])) return true;
   const trimmed = text.trim();
   const checked = checkedPartialDate(trimmed) ?? checkedTime(trimmed);
   if (checked !== undefined) return checked;
@@ -115,22 +84,23 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     if (time !== '' && (isTimeText(time, culture) || isZonedOrCommaTime(time))) return true;
   }
   if (isNumbersAndMarks(trimmed)) return true;
+  return namesIn(text, culture, (each) => [
+    ...each.monthNames,
+    ...each.abbreviatedMonthNames,
+    each.amDesignator,
+    each.pmDesignator,
+  ]);
+}
+
+/** Whether a text has one of the names of the culture or the invariant culture, apart from the numbers it marks. */
+function namesIn(text: string, culture: Culture, namesOf: (each: Culture) => string[]): boolean {
   // A number with a mark is no name, though ja-JP's abbreviated day names include `月` and `日`, and a name glued to
   // the mark, as `2024年1月2日火`, is none either: .NET reads a name only apart from the number before it.
   const lower = text
     .toLowerCase()
     .replaceAll(/(\d\s*[年月日時分秒])\p{L}+/gu, '$1')
     .replaceAll(/\d+\s*[年月日時分秒]/gu, ' ');
-  return [culture, INVARIANT]
-    .flatMap((each) => [
-      ...each.monthNames,
-      ...each.abbreviatedMonthNames,
-      ...each.dayNames,
-      ...each.abbreviatedDayNames,
-      each.amDesignator,
-      each.pmDesignator,
-    ])
-    .some((name) => name !== '' && containsName(lower, name.toLowerCase()));
+  return [culture, INVARIANT].flatMap(namesOf).some((name) => name !== '' && containsName(lower, name.toLowerCase()));
 }
 
 /** The year before each Japanese era's first, which its numbered years count from. */
@@ -304,15 +274,19 @@ export function dateParseArguments(call: NativeCall, args: Value[]): { text: str
 }
 
 /** .NET's message for a string that DateTime.Parse rejects, which points at the first word it does not know. */
-export function dateTimeParseError(text: string, words = text): string {
+export function dateTimeParseError(text: string, culture: Culture): string {
   if (isOutOfCalendar(text))
     return `The DateTime represented by the string '${text}' is not supported in calendar 'System.Globalization.GregorianCalendar'.`;
   // A word starts the text or follows a space; a letter right after a number, as the ISO `T`, starts none.
-  const word = /(?<!\S)\p{L}\S*/u.exec(words);
+  // A day name is a word .NET knows, as `Monday` alone, though it reads no date from it.
+  const dayNames = new Set(
+    [culture, INVARIANT].flatMap((each) =>
+      [...each.dayNames, ...each.abbreviatedDayNames].map((name) => name.toLowerCase())
+    )
+  );
+  const word = [...text.matchAll(/(?<!\S)\p{L}\S*/gu)].find((match) => !dayNames.has(match[0].toLowerCase()));
   if (!word) return `String '${text}' was not recognized as a valid DateTime.`;
-  // `words` leaves out what came before in the text, so the word stands at or after the same index there.
-  const index = text.indexOf(word[0], word.index);
-  return `The string '${text}' was not recognized as a valid DateTime. There is an unknown word starting at index '${index}'.`;
+  return `The string '${text}' was not recognized as a valid DateTime. There is an unknown word starting at index '${word.index}'.`;
 }
 
 /**

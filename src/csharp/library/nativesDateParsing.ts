@@ -1,13 +1,7 @@
 import { type Culture, JA_JP } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { type CsStruct, stringText, type Value } from '../values';
-import {
-  cultureDateText,
-  dateParseArguments,
-  dateTimeParseError,
-  isUnreadDateForm,
-  withoutDayName,
-} from './cultureDates';
+import { cultureDateText, dateParseArguments, dateTimeParseError, isUnreadDateForm } from './cultureDates';
 import {
   dateTime,
   LOCAL,
@@ -80,31 +74,21 @@ function dateParsing(): Record<string, NativeMethod> {
   };
 }
 
+/** ja-JP's long date's weekday, as `2024年3月5日 火曜日`, which the date before it must fall on. */
+const LONG_DATE_WEEKDAY = /^(\s*\d{4}年\d{1,2}月\d{1,2}日)\s+[日月火水木金土]曜日/;
+
 /** The date of a `Parse` or `TryParse` call's string, or the message of the FormatException for it. */
 function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
   const { text, culture } = dateParseArguments(call, args);
   if (text === undefined) failNull(call.method.parameters[0].name);
-  const named = withoutDayName(text, culture);
-  const read = named?.text ?? text;
-  const date = parseZonedDate(read, culture);
+  const date = parseZonedDate(text, culture);
   if (date === undefined) {
-    // .NET skips a comma by a day name, as in `2024/1/2 火,`, which this parser does not; for another day's name it
-    // reads no date either way.
-    const commaSkipped =
-      named !== undefined && read.includes(',') ? parseZonedDate(read.replaceAll(',', ' '), culture) : undefined;
-    if (
-      isUnreadDateForm(read, culture) ||
-      (commaSkipped !== undefined && partsOf(commaSkipped.ticks).dayOfWeek === named?.weekday)
-    )
-      unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
-    // A day name is a word .NET knows, so only the words left after it are unknown.
-    return dateTimeParseError(text, read);
+    // The long date's weekday, as the D and F formats write it, must be the date's own.
+    if (culture === JA_JP && parseZonedDate(text.replace(LONG_DATE_WEEKDAY, '$1'), culture))
+      return `String '${text}' was not recognized as a valid DateTime because the day of week was incorrect.`;
+    if (isUnreadDateForm(text, culture)) unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
+    return dateTimeParseError(text, culture);
   }
-  // A day name must be the date's own, as `2024/1/2(火)`; .NET reads no date for another.
-  // A name .NET does not read there, as `(Tue)`, reads no date, unlike a name of another day.
-  if (named && named.weekday === undefined) return dateTimeParseError(text, read);
-  if (named && partsOf(date.ticks).dayOfWeek !== named.weekday)
-    return `String '${text}' was not recognized as a valid DateTime because the day of week was incorrect.`;
   return zoneChecked(text, date);
 }
 
