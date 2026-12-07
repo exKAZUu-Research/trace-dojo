@@ -208,7 +208,8 @@ export abstract class PatternMatcher extends EvaluatorBase {
       let current: Value = target;
       for (const [index, member] of property.members.entries()) {
         if (current === undefined) return false;
-        current = this.readMember(current, member, property.owners[index], frame);
+        // A generic method's pattern names its member's type with the method's type parameters.
+        current = this.readMember(current, member, frame.resolve(property.owners[index]) as NamedType, frame);
       }
       if (!this.matches(property.pattern, current, frame)) return false;
     }
