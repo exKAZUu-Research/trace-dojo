@@ -97,7 +97,8 @@ function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
       (commaSkipped !== undefined && partsOf(commaSkipped.ticks).dayOfWeek === named?.weekday)
     )
       unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
-    return dateTimeParseError(text);
+    // A day name is a word .NET knows, so only the words left after it are unknown.
+    return dateTimeParseError(text, read);
   }
   // A day name must be the date's own, as `2024/1/2(火)`; .NET reads no date for another.
   if (named && partsOf(date.ticks).dayOfWeek !== named.weekday)
