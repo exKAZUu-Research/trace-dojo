@@ -331,7 +331,8 @@ export abstract class CallBinder extends OperatorBinder {
       method.owner.kind === 'interface'
         ? operands.find((operand) => operand.type.kind === 'typeParameter')?.type
         : undefined;
-    const lifted = originals ? liftKindOf(method.name) : undefined;
+    // Only a lifted form's call gives the null result; the operator itself runs for a null reference.
+    const lifted = originals?.has(signature) ? liftKindOf(method.name) : undefined;
     return {
       kind: 'call',
       method,
