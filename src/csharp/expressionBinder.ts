@@ -91,10 +91,10 @@ export function isTupleEqualityOperand(element: TupleEqualityElement): element i
  */
 export type DeconstructTargets = (Type | DeconstructTargets | undefined)[];
 
-/** Binds every kind of expression, and the target-typed ones once their targets are known. */
 /** How a `ref x` operand is used: a ref local's initializer or argument, a `return ref`, or `r = ref x`. */
 export type RefTargetUse = 'local' | 'return' | 'reassign';
 
+/** Binds every kind of expression, and the target-typed ones once their targets are known. */
 export abstract class ExpressionBinder extends LambdaBinder {
   /** Binds a pattern against an input type, declaring its variables in the context's scope. */
   abstract bindPattern(pattern: Pattern, inputType: Type, context: BindContext): BoundPattern;
