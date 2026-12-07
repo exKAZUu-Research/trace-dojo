@@ -9,7 +9,7 @@ import {
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { exceptionText } from '../objects';
 import { CsThrow, type ExceptionState, type NativeState } from '../runtime';
-import type { MethodSymbol } from '../types';
+import type { MethodSymbol, Type } from '../types';
 import { CsObject, isString, type Value } from '../values';
 import { type ConsoleRedirection, forwardTo, redirectionOf } from './consoleRedirection';
 import { checkUnheld, holdLock } from './fileLocks';
@@ -687,11 +687,32 @@ export function searchOf(
 }
 
 const directoryEntries =
-  (kind?: 'file' | 'directory'): NativeMethod =>
+  (kind?: 'file' | 'directory', isDeferred = false): NativeMethod =>
   (call, _receiver, args) => {
     const { pattern, recursive } = searchOf(call, args);
-    return stringArray(call, entryPaths(call, pathArgument(args[0] as Value), pattern, kind, recursive));
+    const directory = pathArgument(args[0] as Value);
+    const list = (): string[] => entryPaths(call, directory, pattern, kind, recursive);
+    return isDeferred
+      ? fileSystemEnumerable(call, directory, libraryType(call, 'System.String'), list)
+      : stringArray(call, list());
   };
+
+/**
+ * What an `Enumerate*` method returns, which lists the directory each time it is enumerated; a missing directory fails
+ * at the call, as .NET opens it there, and one removed since lists nothing.
+ */
+export function fileSystemEnumerable(
+  call: NativeCall,
+  directory: string,
+  elementType: Type,
+  list: () => Value[]
+): CsObject {
+  list();
+  const { files } = call.frame.runtime.io;
+  return deferredSequence(call, elementType, 'System.IO.Enumeration.FileSystemEnumerable`1', () =>
+    files.kindOf(directory) === 'directory' ? list() : []
+  );
+}
 
 /**
  * The paths of a directory's entries of a kind, or of either kind, whose names match a search pattern; with
@@ -793,9 +814,9 @@ defineNatives({
   'System.IO.Directory.GetFiles': directoryEntries('file'),
   'System.IO.Directory.GetDirectories': directoryEntries('directory'),
   'System.IO.Directory.GetFileSystemEntries': directoryEntries(),
-  'System.IO.Directory.EnumerateFiles': directoryEntries('file'),
-  'System.IO.Directory.EnumerateDirectories': directoryEntries('directory'),
-  'System.IO.Directory.EnumerateFileSystemEntries': directoryEntries(),
+  'System.IO.Directory.EnumerateFiles': directoryEntries('file', true),
+  'System.IO.Directory.EnumerateDirectories': directoryEntries('directory', true),
+  'System.IO.Directory.EnumerateFileSystemEntries': directoryEntries(undefined, true),
   'System.IO.Directory.GetCurrentDirectory': currentDirectory,
   'System.Environment.get_CurrentDirectory': currentDirectory,
   // The program runs in the root of its own file system, which it cannot leave.

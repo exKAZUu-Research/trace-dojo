@@ -6,6 +6,7 @@ import {
   deleteDirectory,
   deleteFile,
   entryPaths,
+  fileSystemEnumerable,
   fileSystemInfo,
   type FileSystemInfoState,
   moveFile,
@@ -69,33 +70,26 @@ function directoryOf(fullPath: string): string | undefined {
   return slash === 0 ? '/' : fullPath.slice(0, slash);
 }
 
-function infoArray(
-  call: NativeCall,
-  typeName: string,
-  paths: string[],
-  kindOf: (path: string) => 'file' | 'directory'
-): Value {
-  return newArray(
-    call,
-    libraryType(call, typeName),
-    paths.map((path) => fileSystemInfo(call, kindOf(path), path))
-  );
-}
-
 /** A DirectoryInfo's entries of a kind, or of either kind, by the search of an overload with or without one. */
 const infoEntries =
-  (kind?: 'file' | 'directory'): NativeMethod =>
+  (kind?: 'file' | 'directory', isDeferred = false): NativeMethod =>
   (call, receiver, args) => {
     const files = call.frame.runtime.io.files;
     const { pattern, recursive } = searchOf(call, args);
-    const paths = entryPaths(call, stateOf(receiver).fullPath, pattern, kind, recursive);
-    const type =
+    const directory = stateOf(receiver).fullPath;
+    const type = libraryType(
+      call,
       kind === undefined
         ? 'System.IO.FileSystemInfo'
         : kind === 'file'
           ? 'System.IO.FileInfo'
-          : 'System.IO.DirectoryInfo';
-    return infoArray(call, type, paths, (path) => kind ?? files.kindOf(path) ?? 'file');
+          : 'System.IO.DirectoryInfo'
+    );
+    const list = (): CsObject[] =>
+      entryPaths(call, directory, pattern, kind, recursive).map((path) =>
+        fileSystemInfo(call, kind ?? files.kindOf(path) ?? 'file', path)
+      );
+    return isDeferred ? fileSystemEnumerable(call, directory, type, list) : newArray(call, type, list());
   };
 
 defineNatives({
@@ -191,9 +185,9 @@ defineNatives({
   'System.IO.DirectoryInfo.GetFiles': infoEntries('file'),
   'System.IO.DirectoryInfo.GetDirectories': infoEntries('directory'),
   'System.IO.DirectoryInfo.GetFileSystemInfos': infoEntries(),
-  'System.IO.DirectoryInfo.EnumerateFiles': infoEntries('file'),
-  'System.IO.DirectoryInfo.EnumerateDirectories': infoEntries('directory'),
-  'System.IO.DirectoryInfo.EnumerateFileSystemInfos': infoEntries(),
+  'System.IO.DirectoryInfo.EnumerateFiles': infoEntries('file', true),
+  'System.IO.DirectoryInfo.EnumerateDirectories': infoEntries('directory', true),
+  'System.IO.DirectoryInfo.EnumerateFileSystemInfos': infoEntries(undefined, true),
   'System.IO.DirectoryInfo.MoveTo': (call, receiver, [target]) => {
     moveDirectory(call, receiver, target as Value);
   },
