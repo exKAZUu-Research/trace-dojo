@@ -1357,6 +1357,11 @@ defineNatives({
   },
   [`${HASH_SET}.SymmetricExceptWith`]: (call, receiver, [other]) => {
     const state = hashOfState(receiver);
+    // .NET clears a set that excepts itself, which empties its slots as Clear does.
+    if (other === receiver) {
+      state.clear();
+      return;
+    }
     const seen = newHashState(call, state.comparer, state.keyType, undefined);
     if (
       other instanceof CsObject &&
