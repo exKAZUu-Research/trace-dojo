@@ -22,6 +22,11 @@ export function isVariable(expression: BoundExpression, readonlyIsValue: boolean
     case 'compoundOperand': {
       return true;
     }
+    // `c ? ref a : ref b` is one of its sides, each a variable.
+    case 'refConditional': {
+      const sides = [expression.whenTrue, expression.whenFalse] as BoundExpression[];
+      return sides.every((side) => isVariable(side, readonlyIsValue));
+    }
     case 'staticField': {
       return !(readonlyIsValue && expression.field.isReadonly);
     }

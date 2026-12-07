@@ -1960,9 +1960,18 @@ export abstract class StatementBinder extends PatternBinder {
         // A field of an object lives on the heap; a field of a struct lives where the struct does.
         if (!isValueType(target.receiver.type)) return 'caller';
         const receiver = target.receiver;
-        return ['local', 'field', 'staticField', 'element', 'implicitIndex', 'call', 'property', 'deref'].includes(
-          receiver.kind
-        )
+        return [
+          'local',
+          'field',
+          'staticField',
+          'element',
+          'implicitIndex',
+          'call',
+          'property',
+          'deref',
+          'refConditional',
+          'invokeDelegate',
+        ].includes(receiver.kind)
           ? this.refContextOf(receiver as BoundLValue, fn)
           : 'local';
       }
