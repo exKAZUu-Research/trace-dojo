@@ -302,7 +302,10 @@ export abstract class StatementBinder extends PatternBinder {
     for (const side of [target.whenTrue, target.whenFalse])
       this.checkAssignable(side as BoundExpression, position, context, use);
     if (this.diagnostics.length === before) return target;
+    // Roslyn reports the conditional, which starts before its sides, ahead of them.
+    const sides = this.diagnostics.splice(before);
     this.reportNotAssignable(position, use);
+    this.diagnostics.push(...sides);
     return { kind: 'discard', type: ERROR_TYPE, row: position.row };
   }
 

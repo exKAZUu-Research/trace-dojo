@@ -1760,12 +1760,8 @@ export abstract class MemberBinder extends CallBinder {
       isExtension: true,
     });
     if (!resolved) return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    // A `ref` receiver writes the field, which a readonly one allows only in its type's constructor (CS0192, CS0199).
-    if (
-      context &&
-      resolved.candidate.method.parameters[0]?.refKind === 'ref' &&
-      (receiver.kind === 'field' || receiver.kind === 'staticField' || receiver.kind === 'this')
-    )
+    // A `ref` receiver is written as a `ref` argument is, so a read-only variable cannot be one.
+    if (context && resolved.candidate.method.parameters[0]?.refKind === 'ref' && isReceiverVariable)
       this.checkAssignable(receiver, node, context, 'ref');
     return this.callNode({ ...group, receiver: undefined }, resolved, node);
   }
