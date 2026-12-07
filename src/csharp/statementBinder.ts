@@ -287,7 +287,7 @@ export abstract class StatementBinder extends PatternBinder {
     return (
       type.kind === 'named' &&
       type.symbol.kind === 'struct' &&
-      (context.fn.method.kind === 'constructor' || !type.symbol.isReadonly)
+      (context.fn.method.kind === 'constructor' || (!type.symbol.isReadonly && !context.fn.method.isReadonlyMember))
     );
   }
 
@@ -363,6 +363,17 @@ export abstract class StatementBinder extends PatternBinder {
     this.checkReadonlyField(target.field, context, position, use);
     if (this.reportsReadonlyLocalMember(target.receiver, position, use)) return;
     const holder = target.receiver;
+    // A `readonly` member's `this` holds fields it may not change.
+    if (holder.kind === 'this' && context.fn.method.isReadonlyMember && context.fn.method.kind !== 'constructor') {
+      if (use === 'ref' || use === 'out')
+        this.error(
+          position,
+          'CS1605',
+          `'${target.field.name}' は読み取り専用なので、ref 値または out 値として使用できません`
+        );
+      else this.error(position, 'CS1604', `読み取り専用であるため '${target.field.name}' に割り当てできません`);
+      return;
+    }
     if (
       (holder.kind === 'field' || holder.kind === 'staticField') &&
       holder.field.isReadonly &&

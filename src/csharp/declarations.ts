@@ -816,8 +816,7 @@ export class DeclarationBinder extends BinderBase {
     const position =
       member.modifiers.positions.get('readonly') ??
       accessors.find((accessor) => accessor.modifiers.set.has('readonly'));
-    if (!position) return;
-    if (type.symbol.isValueType) this.unsupported(position, 'readonly を付けた構造体のメンバー');
+    if (!position || type.symbol.isValueType) return;
     this.error(position, 'CS0106', "修飾子 'readonly' がこの項目に対して有効ではありません");
   }
 
@@ -1875,6 +1874,11 @@ export class DeclarationBinder extends BinderBase {
     method.isAbstract = property.isAbstract;
     method.isOverride = property.isOverride;
     method.isSealed = propertyModifiers.set.has('sealed');
+    method.isReadonlyMember =
+      symbol.isValueType &&
+      (propertyModifiers.set.has('readonly') ||
+        accessor.modifiers.set.has('readonly') ||
+        (isGetter && accessor.body === undefined && property.backingField !== undefined));
     method.explicitInterface = property.explicitInterface;
     if (accessModifierCount(accessor.modifiers) > 0) {
       method.access = accessibilityOf(accessor.modifiers, property.access);
@@ -2104,6 +2108,7 @@ export class DeclarationBinder extends BinderBase {
       (symbol.kind === 'interface' && !set.has('static') && !set.has('sealed') && !set.has('private'));
     method.isOverride = set.has('override');
     method.isSealed = set.has('sealed');
+    method.isReadonlyMember = set.has('readonly') && symbol.isValueType;
     method.isNew = set.has('new');
     method.isExtern = set.has('extern');
     method.isAsync = set.has('async');

@@ -167,6 +167,11 @@ export class MethodSymbol {
   isNew = false;
   isExtension = false;
   isExtern = false;
+  /**
+   * Whether a struct's member is `readonly` (an auto-property's getter is), whose `this` it may not change and whose
+   * calls of the struct's other members .NET makes on a copy.
+   */
+  isReadonlyMember = false;
   access: Accessibility = 'private';
   /** The method this one overrides, which virtual calls of it reach this one through. */
   overridden: MethodSymbol | undefined;
