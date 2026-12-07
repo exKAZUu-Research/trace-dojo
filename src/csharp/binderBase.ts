@@ -748,10 +748,6 @@ export class BinderBase {
   }
 
   /**
-   * The path of the namespace a simple name names: one in an enclosing namespace first, from the innermost out, as
-   * `Models` in `namespace App`, and then a top-level one.
-   */
-  /**
    * Whether a namespace of the name inside an enclosing namespace hides a type found for the name, which a type of an
    * outer namespace or one a using imports does, as `App.Models` hides a global `Models` inside `namespace App`.
    */
@@ -765,6 +761,10 @@ export class BinderBase {
     return path.length - 1 > (isEnclosing ? own.length : 0);
   }
 
+  /**
+   * The path of the namespace a simple name names: one in an enclosing namespace first, from the innermost out, as
+   * `Models` in `namespace App`, and then a top-level one.
+   */
   protected namespacePathFor(name: string, context: TypeContext): string[] | undefined {
     const enclosing = context.namespace[0] ? namespacePathOf(context.namespace[0]) : [];
     for (let length = enclosing.length; length >= 0; length--) {
@@ -790,7 +790,7 @@ export class BinderBase {
         return outer && [...outer.path, node.name];
       }
       case 'namedType': {
-        const alias = context.aliases?.get(node.name);
+        const alias = this.aliasNamed(node.name, context);
         if (alias) return alias.kind === 'namespace' ? alias.path : undefined;
         return this.namespacePathFor(node.name, context) ?? [node.name];
       }
@@ -897,6 +897,11 @@ export class BinderBase {
     const alias = args.length === 0 ? this.aliasNamed(name, context) : undefined;
     if (alias?.kind === 'type') return alias.type;
     const found = this.findTypeInScope(name, args.length, context);
+    // A namespace in an enclosing namespace hides an outer type of the name, which leaves no type to name.
+    if (found && args.length === 0 && this.namespaceHidesType(found, name, context)) {
+      this.error(position, 'CS0118', `'${name}' は 名前空間 ですが、種類 のように使用されています`);
+      return ERROR_TYPE;
+    }
     if (found) return this.construct(position, found, args);
     if (inaccessible) {
       this.reportInaccessibleType(position, inaccessible.symbol);
