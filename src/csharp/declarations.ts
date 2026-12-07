@@ -760,11 +760,16 @@ export class DeclarationBinder extends BinderBase {
     const { constraints, laterPartConstraints = [] } = type.declaration;
     // A later part's clauses, which the first part takes when it has none, resolve with that part's usings.
     this.applyConstraints(type.symbol.typeParameters, constraints, this.partContexts.get(constraints) ?? type.context);
-    for (const clauses of laterPartConstraints) this.checkPartConstraints(type, clauses);
+    const conflicting = new Set<TypeParameterSymbol>();
+    for (const clauses of laterPartConstraints) this.checkPartConstraints(type, clauses, conflicting);
   }
 
   /** Reports a later part's clauses, written as the first part's, that name other types in that part's usings. */
-  private checkPartConstraints(type: DeclaredType, clauses: ConstraintClause[]): void {
+  private checkPartConstraints(
+    type: DeclaredType,
+    clauses: ConstraintClause[],
+    conflicting: Set<TypeParameterSymbol>
+  ): void {
     const context = this.partContexts.get(clauses) ?? type.context;
     const { typeParameters } = type.symbol;
     const generic = `${type.symbol.name}<${typeParameters.map((parameter) => parameter.name).join(', ')}>`;
@@ -780,16 +785,14 @@ export class DeclarationBinder extends BinderBase {
         );
     for (const parameter of typeParameters) {
       const firstTypes = this.quietly(() => typesOf(firstClauses, parameter.name, firstContext)) ?? [];
-      const before = this.diagnostics.length;
       const written = typesOf(clauses, parameter.name, context);
       const same =
         written.length === firstTypes.length &&
         written.every((each) => firstTypes.some((constraint) => sameType(constraint, each)));
-      if (same) continue;
-      // The first part, where Roslyn reports the conflict, comes before the later part's own errors.
-      const partErrors = this.diagnostics.splice(before);
+      // Roslyn reports a type parameter's conflict once, however many parts disagree.
+      if (same || conflicting.has(parameter)) continue;
+      conflicting.add(parameter);
       this.error(type.declaration, 'CS0265', conflictingConstraints(generic, parameter.name));
-      this.diagnostics.push(...partErrors);
     }
   }
 
