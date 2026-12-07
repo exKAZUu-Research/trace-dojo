@@ -2,7 +2,7 @@
 import type { NativeCall } from '../natives';
 import { PendingException } from '../numeric';
 import type { NativeState, Resolved } from '../runtime';
-import { type MethodSymbol, namedType, substitute, substitutionOf, type Type } from '../types';
+import { type MethodSymbol, type NamedType, namedType, substitute, substitutionOf, type Type } from '../types';
 import { copyValue, CsArray, CsObject, CsStruct, isString, stringText, type Value } from '../values';
 import { evaluatorOf, fail, failNull, parameterFace } from './support';
 
@@ -35,9 +35,9 @@ export const collectionModifiedAfterStart = (): PendingException =>
  * through `GetEnumerator`, `MoveNext`, and `Current`, as `foreach` does. Every 16 elements cost an operation, since a
  * library sequence such as `Enumerable.Range` yields its elements without running the program.
  */
-export function* iterate(call: NativeCall, value: Value, parameterName = 'source'): Generator<Value> {
+export function* iterate(call: NativeCall, value: Value, parameterName = 'source', face?: NamedType): Generator<Value> {
   let count = 0;
-  for (const element of elementsOf(call, value, parameterName)) {
+  for (const element of elementsOf(call, value, parameterName, face)) {
     if (++count % ELEMENTS_PER_OPERATION === 0) call.frame.runtime.spend();
     // An element leaves its collection's storage as a copy, as reading a struct does in .NET.
     yield copyValue(element);
@@ -46,7 +46,12 @@ export function* iterate(call: NativeCall, value: Value, parameterName = 'source
 
 const ELEMENTS_PER_OPERATION = 16;
 
-function* elementsOf(call: NativeCall, value: Value, parameterName: string): Generator<Value> {
+function* elementsOf(
+  call: NativeCall,
+  value: Value,
+  parameterName: string,
+  face: NamedType | undefined
+): Generator<Value> {
   if (value === undefined) failNull(parameterName);
   if (value instanceof CsArray) {
     yield* value.values;
@@ -61,11 +66,16 @@ function* elementsOf(call: NativeCall, value: Value, parameterName: string): Gen
     yield* value.native.enumerate();
     return;
   }
-  yield* enumerateThroughInterface(call, value, parameterName);
+  yield* enumerateThroughInterface(call, value, parameterName, face);
 }
 
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
-function* enumerateThroughInterface(call: NativeCall, value: Value, parameterName: string): Generator<Value> {
+function* enumerateThroughInterface(
+  call: NativeCall,
+  value: Value,
+  parameterName: string,
+  given: NamedType | undefined
+): Generator<Value> {
   const evaluator = evaluatorOf(call);
   const runtime = evaluator.runtime;
   const library = runtime.library;
@@ -74,7 +84,7 @@ function* enumerateThroughInterface(call: NativeCall, value: Value, parameterNam
   const getEnumerator = (generic.methods.find((method) => method.name === 'GetEnumerator') ??
     nonGeneric.methods.find((method) => method.name === 'GetEnumerator')) as MethodSymbol;
   // The parameter's `IEnumerable<T>` picks among the constructions a type implements several times, as a cast does.
-  const face = parameterFace(call, parameterName, generic);
+  const face = given ?? parameterFace(call, parameterName, generic);
   let resolved = runtime.resolve(getEnumerator, value, undefined, face);
   if (resolved.implementation === getEnumerator)
     resolved = runtime.resolve(

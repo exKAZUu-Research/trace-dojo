@@ -1259,11 +1259,14 @@ const linq: Record<string, NativeMethod> = {
       : withIndex
         ? `<SelectManyIterator>d__262\`2[${typeArgs}]`
         : `SelectManySingleSelectorIterator\`2[${typeArgs}]`;
+    // Each selected sequence is an IEnumerable of the second type argument (TResult, or TCollection with a result
+    // selector), which picks among the constructions its type implements, not the source's.
+    const innerFace = libraryType(call, 'System.Collections.Generic.IEnumerable', [call.typeArgs[1]]);
     return query(call, resultType, `System.Linq.Enumerable+${name}`, [items], function* () {
       let index = 0;
       for (const item of all) {
         const inners = withIndex ? collect(item, index++) : collect(item);
-        for (const inner of iterate(call, inners)) yield resultOf ? resultOf(item, inner) : inner;
+        for (const inner of iterate(call, inners, 'source', innerFace)) yield resultOf ? resultOf(item, inner) : inner;
       }
     });
   },

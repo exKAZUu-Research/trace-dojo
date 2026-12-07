@@ -1755,7 +1755,7 @@ defineNatives({
     const add = collection.methods.find((method) => method.name === 'Add') as MethodSymbol;
     const called = parameterFace(call, 'target', collection);
     const { implementation, environment } = evaluator.runtime.resolve(add, target as Value, undefined, called);
-    for (const item of iterate(call, items as Value)) {
+    for (const item of iterate(call, items as Value, 'items')) {
       evaluator.invoke(call.frame, implementation, target as Value, [item], call.row, environment);
     }
     return;
