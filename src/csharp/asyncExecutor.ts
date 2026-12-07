@@ -524,13 +524,8 @@ function awaitedTask(awaiter: Value): TaskState | 'yield' {
   return 'yield';
 }
 
-/** Whether an operand is the variable that a call, a property access, or an assignment to a field acts on. */
+/** Whether an operand is the variable that a call or a property access acts on. */
 function isVariableReceiver(expression: BoundExpression, operand: BoundExpression): boolean {
-  const receiver =
-    expression.kind === 'call' || expression.kind === 'property'
-      ? expression.receiver
-      : expression.kind === 'assign' && expression.target.kind === 'field'
-        ? expression.target.receiver
-        : undefined;
+  const receiver = expression.kind === 'call' || expression.kind === 'property' ? expression.receiver : undefined;
   return receiver === operand && isVariable(operand, false);
 }

@@ -1,5 +1,7 @@
 import { CompileError } from '../interpreter/diagnostics';
 import type { BoundArgument, BoundDeconstructTarget, BoundExpression, BoundLValue } from './bound';
+import { isValueType } from './types';
+import { isVariable } from './variables';
 
 /**
  * The operands an expression evaluates through `evaluate`, in the order it evaluates them, which an `await` among
@@ -175,13 +177,13 @@ export function argumentOperands(args: BoundArgument[]): BoundExpression[] {
 export function variableOperands(target: BoundLValue): BoundExpression[] {
   switch (target.kind) {
     case 'field': {
-      return [target.receiver];
+      return holderOperands(target.receiver);
     }
     case 'element': {
       return [target.array, ...target.indices];
     }
     case 'property': {
-      return [...(target.receiver ? [target.receiver] : []), ...argumentOperands(target.args)];
+      return [...(target.receiver ? holderOperands(target.receiver) : []), ...argumentOperands(target.args)];
     }
     case 'implicitIndex': {
       return target.setup;
@@ -217,6 +219,14 @@ export function variableOperands(target: BoundLValue): BoundExpression[] {
       return unknown;
     }
   }
+}
+
+/**
+ * The operands of a variable's holder: a struct variable is storage the member lives in, found by its own operands, while
+ * another holder's object is read as an operand.
+ */
+function holderOperands(holder: BoundExpression): BoundExpression[] {
+  return isValueType(holder.type) && isVariable(holder, false) ? variableOperands(holder as BoundLValue) : [holder];
 }
 
 /** The operands of a deconstruction's targets, from left to right, nested ones included. */
