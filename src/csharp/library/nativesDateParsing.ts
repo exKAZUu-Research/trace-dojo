@@ -100,7 +100,8 @@ function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
     return dateTimeParseError(text);
   }
   // A day name must be the date's own, as `2024/1/2(火)`; .NET reads no date for another.
-  if (named && partsOf(date.ticks).dayOfWeek !== named.weekday) return dateTimeParseError(text);
+  if (named && partsOf(date.ticks).dayOfWeek !== named.weekday)
+    return `String '${text}' was not recognized as a valid DateTime because the day of week was incorrect.`;
   return zoneChecked(text, date);
 }
 
