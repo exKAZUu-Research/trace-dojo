@@ -882,3 +882,13 @@ function symbolId(symbol: TypeSymbol): number {
   }
   return id;
 }
+
+/**
+ * The type in a type argument's base chain that declares the static member implementing an interface's, whose statics
+ * and type arguments the member uses, or the type argument itself for a member the chain does not declare.
+ */
+export function declaringType(type: NamedType, implementation: MethodSymbol): NamedType {
+  for (let current: NamedType | undefined = type; current; current = baseTypeOf(current))
+    if (current.symbol === implementation.owner) return current;
+  return type;
+}

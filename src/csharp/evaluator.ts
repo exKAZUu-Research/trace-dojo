@@ -39,6 +39,7 @@ import { newTypedReference, refValuePlace, typedReferenceTarget } from './typedR
 import {
   type ArrayType,
   baseTypeOf,
+  declaringType,
   isDynamicType,
   isValueType,
   type LocalSymbol,
@@ -960,7 +961,12 @@ export class Evaluator extends PointerEvaluator {
       const called = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
       const implementation = this.runtime.staticImplementation(type, expression.method, called);
       return this.evaluateCall(
-        { ...expression, method: implementation, owner: type, constrainedType: undefined },
+        {
+          ...expression,
+          method: implementation,
+          owner: declaringType(type, implementation),
+          constrainedType: undefined,
+        },
         frame
       );
     }
@@ -1252,8 +1258,10 @@ export class Evaluator extends PointerEvaluator {
       // Either accessor finds the implementing property, which a set-only one reaches by its setter.
       const accessor = (target.property.getter ?? target.property.setter) as MethodSymbol;
       const called = frame.resolve(target.owner) as NamedType;
-      const property = this.runtime.staticImplementation(type, accessor, called).property ?? target.property;
-      return this.propertyPlace({ ...target, property, owner: type, constrainedType: undefined }, frame);
+      const implementation = this.runtime.staticImplementation(type, accessor, called);
+      const property = implementation.property ?? target.property;
+      const owner = declaringType(type, implementation);
+      return this.propertyPlace({ ...target, property, owner, constrainedType: undefined }, frame);
     }
     const { property } = target;
     const receiver = this.propertyReceiver(target, frame);
