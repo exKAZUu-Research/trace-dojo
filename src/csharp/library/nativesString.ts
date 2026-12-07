@@ -32,6 +32,7 @@ import {
   CsObject,
   type CsString,
   freshString,
+  isString,
   plainString,
   stringText,
   type Value,
@@ -1298,10 +1299,10 @@ defineNatives({
   [`${STRING_COMPARER}.Compare`]: (call, receiver, [a, b]) => {
     if (a === undefined) return b === undefined ? 0 : -1;
     if (b === undefined) return 1;
-    if (typeof a !== 'string' || typeof b !== 'string')
-      return defaultCompare(evaluatorOf(call), a as Value, b as Value, call.frame);
+    // A string made as the program runs is a wrapper, which is a string as much as a literal is.
+    if (!isString(a) || !isString(b)) return defaultCompare(evaluatorOf(call), a as Value, b as Value, call.frame);
     const { comparison, culture } = comparerOf(receiver);
-    return compareWith(call, a as string, b as string, comparison, culture);
+    return compareWith(call, stringText(a), stringText(b), comparison, culture);
   },
   [`${STRING_COMPARER}.Equals(object?)`]: (_call, receiver, [other]) => sameComparer(receiver, other as Value),
   // A comparer's own hash code: .NET's mixes the comparison with the culture's name, both of which equal comparers share.
@@ -1312,17 +1313,18 @@ defineNatives({
   [`${STRING_COMPARER}.Equals`]: (call, receiver, args) => {
     const [a, b] = args as Value[];
     if (a === undefined || b === undefined) return a === b;
-    if (typeof a !== 'string' || typeof b !== 'string') return valuesEqual(evaluatorOf(call), a, b, call.frame);
+    if (!isString(a) || !isString(b)) return valuesEqual(evaluatorOf(call), a, b, call.frame);
     const { comparison, culture } = comparerOf(receiver);
-    return equalsWith(call, a as string, b as string, comparison, culture);
+    return equalsWith(call, stringText(a), stringText(b), comparison, culture);
   },
   [`${STRING_COMPARER}.GetHashCode`]: (call, receiver, [text]) => {
     if (text === undefined) failNull('obj');
-    if (typeof text !== 'string') return hashOf(evaluatorOf(call), text as Value, call.frame);
+    if (!isString(text)) return hashOf(evaluatorOf(call), text as Value, call.frame);
+    const plain = stringText(text);
     const comparison = comparisonIn(call, comparerOf(receiver).comparison);
-    if (comparison === 4) return primitiveHash(text as string) ?? 0;
-    if (comparison === 5) return primitiveHash(ordinalUpper(text as string)) ?? 0;
-    return primitiveHash(cultureHashKey(text as string)) ?? 0;
+    if (comparison === 4) return primitiveHash(plain) ?? 0;
+    if (comparison === 5) return primitiveHash(ordinalUpper(plain)) ?? 0;
+    return primitiveHash(cultureHashKey(plain)) ?? 0;
   },
 });
 
