@@ -465,6 +465,8 @@ export abstract class CallBinder extends OperatorBinder {
     if (refKind === 'ref' || refKind === 'out')
       return arg.refKind === refKind && (arg.isOutVar || hasExactType(arg, type));
     if (arg.refKind === 'ref' || arg.refKind === 'out' || (arg.isIn && refKind === undefined)) return false;
+    // An argument written `in` passes its variable as it is, so its type must be the parameter's.
+    if (arg.isIn) return hasExactType(arg, type);
     const conversion = this.implicitConversionOf(arg.expression, type);
     return arg.isReceiver ? conversion !== undefined && receiverConverts(conversion, type) : conversion !== undefined;
   }
@@ -1664,10 +1666,12 @@ export abstract class CallBinder extends OperatorBinder {
       // Converting reports why the lambda does not fit, as Roslyn reports the body's errors.
       this.convert(arg.expression, type, arg.row);
     } else {
+      // An `in` argument names both types with the keyword, as `'in int' から 'in long'`.
+      const keyword = arg.isIn ? 'in ' : '';
       this.error(
         arg.row,
         'CS1503',
-        `引数 ${position}: は '${displayType(arg.expression.type, true)}' から '${displayType(type, true, true)}' へ変換することはできません`
+        `引数 ${position}: は '${keyword}${displayType(arg.expression.type, true)}' から '${keyword}${displayType(type, true, true)}' へ変換することはできません`
       );
     }
   }
