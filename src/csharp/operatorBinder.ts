@@ -828,12 +828,7 @@ export abstract class OperatorBinder extends ConversionBinder {
           if (!candidates.some((existing) => existing.method === candidate.method)) candidates.push(candidate);
         continue;
       }
-      if (
-        type.kind !== 'named' ||
-        type.symbol.special === 'string' ||
-        (type.symbol.special && type.symbol.special !== 'decimal' && isNumeric(type))
-      )
-        continue;
+      if (type.kind !== 'named' && type.kind !== 'array') continue;
       for (const candidate of this.lookupOperators(type, name)) {
         if (!candidates.some((existing) => existing.method === candidate.method)) candidates.push(candidate);
       }
