@@ -2598,7 +2598,7 @@ export class DeclarationBinder extends BinderBase {
           // An explicit implementation of an interface's indexer stands apart from the type's own indexer.
           sameInterface(other.explicitInterface, member.explicitInterface) &&
           other.parameters.length === member.parameters.length &&
-          other.parameters.every((parameter, index) => sameType(parameter.type, member.parameters[index].type))
+          other.parameters.every((parameter, index) => sameUpToDynamic(parameter.type, member.parameters[index].type))
       );
       if (clash)
         this.error(
