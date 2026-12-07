@@ -82,7 +82,12 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`, or a zone,
     // or a time with a comma before its fraction.
     const time = text.slice(date[0].length).trim();
-    if (time !== '' && (isTimeText(time, culture) || isZonedOrCommaTime(time))) return true;
+    if (time !== '') {
+      if (isZonedOrCommaTime(time)) return true;
+      const clock = timeParts(time, culture);
+      // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it.
+      if (clock) return isTimeInRange(clock);
+    }
   }
   if (isNumbersAndMarks(trimmed)) return true;
   return namesIn(text, culture, (each) => [
@@ -209,18 +214,40 @@ function isExistingDay(year: number, month: number, day: number): boolean {
   return isMonth(month) && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-/** Whether a text after a date is a time .NET reads: numbers and time marks in range, or an AM/PM designator. */
-function isTimeText(text: string, culture: Culture): boolean {
-  let bare = text;
-  // .NET reads a designator in any case, as `pm` for `PM`.
+interface TimeParts {
+  bare: string;
+  designator?: { at: 'before' | 'after'; isPm: boolean };
+}
+
+/** A text after a date of numbers and time marks, apart from an AM/PM designator before or after it in any case. */
+function timeParts(text: string, culture: Culture): TimeParts | undefined {
   for (const each of [culture, INVARIANT])
-    for (const designator of [each.amDesignator, each.pmDesignator])
-      if (designator) bare = bare.replace(new RegExp(escapeRegExp(designator), 'iu'), '');
-  const hasDesignator = bare !== text;
-  bare = bare.trim();
-  // An hour alone is a time only with a designator, as `1 PM`.
-  if (!/^[\d\s:.時分秒]+$/.test(bare) || !(/[:時]/.test(bare) || (hasDesignator && /^\d{1,2}$/.test(bare))))
-    return false;
+    for (const [designator, isPm] of [
+      [each.amDesignator, false],
+      [each.pmDesignator, true],
+    ] as const) {
+      if (!designator) continue;
+      const [lower, wanted] = [text.toLowerCase(), designator.toLowerCase()];
+      const bare = lower.startsWith(wanted)
+        ? text.slice(designator.length)
+        : lower.endsWith(wanted)
+          ? text.slice(0, -designator.length)
+          : undefined;
+      if (bare !== undefined && /^[\d\s:.時分秒]+$/.test(bare.trim()))
+        return { bare: bare.trim(), designator: { at: lower.startsWith(wanted) ? 'before' : 'after', isPm } };
+    }
+  return /^[\d\s:.時分秒]+$/.test(text) ? { bare: text } : undefined;
+}
+
+/**
+ * Whether a time after a date is one .NET reads: numbers and time marks in range, with an hour of at most 12 beside an
+ * AM designator, or an hour alone followed by a designator, as `1 PM`.
+ */
+function isTimeInRange({ bare, designator }: TimeParts): boolean {
+  const hourAlone = /^\d{1,2}$/.test(bare);
+  if (!/[:時]/.test(bare) && !(hourAlone && designator?.at === 'after')) return false;
+  const hour = Number(/^\d+/.exec(bare)?.[0]);
+  if (hour > (designator?.isPm === false ? 12 : 23)) return false;
   return isInMarkRanges(bare);
 }
 
@@ -242,7 +269,8 @@ function timeOfDay(text: string, culture: Culture): string | undefined {
   const match = new RegExp(`^(\\d{1,2})${separator}(\\d{1,2})(?:${separator}(\\d{1,2}))?$`).exec(rest);
   if (!match) return undefined;
   let hour = Number(match[1]);
-  if (isPm !== undefined && hour > 12) return undefined;
+  // .NET reads an hour past 12 with PM as it is, and none with AM.
+  if (isPm === false && hour > 12) return undefined;
   if (isPm === true && hour < 12) hour += 12;
   if (isPm === false && hour === 12) hour = 0;
   return ` ${hour}:${match[2]}${match[3] === undefined ? '' : `:${match[3]}`}`;
