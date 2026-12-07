@@ -144,6 +144,12 @@ function sortedOf(value: Value): SortedState {
   return (value as CsObject).native as SortedState;
 }
 
+/** A sorted dictionary's or list's key argument, which .NET checks for null in every key lookup. */
+function keyOf(key: Value): Value {
+  if (key === undefined) failNull('key');
+  return key;
+}
+
 function newSorted(call: NativeCall, comparer: Value, keyType: Type, valueType: Type | undefined): SortedState {
   const pairType = valueType
     ? libraryType(call, 'System.Collections.Generic.KeyValuePair', [keyType, valueType])
@@ -278,7 +284,7 @@ function sortedDictionaryNatives(prefix: string): Record<string, NativeMethod> {
       state.version++;
       return;
     },
-    [`${prefix}.ContainsKey`]: (_call, receiver, [key]) => sortedOf(receiver).position(key as Value).isFound,
+    [`${prefix}.ContainsKey`]: (_call, receiver, [key]) => sortedOf(receiver).position(keyOf(key as Value)).isFound,
     [`${prefix}.ContainsValue`]: (call, receiver, [value]) => {
       const equality = equalityOf(call, undefined, call.owner?.args[1]);
       return sortedOf(receiver).values.some((item) =>
@@ -295,10 +301,10 @@ function sortedDictionaryNatives(prefix: string): Record<string, NativeMethod> {
       );
     },
     [`${prefix}.IndexOfKey`]: (_call, receiver, [key]) => {
-      const { index, isFound } = sortedOf(receiver).position(key as Value);
+      const { index, isFound } = sortedOf(receiver).position(keyOf(key as Value));
       return isFound ? index : -1;
     },
-    [`${prefix}.Remove`]: (_call, receiver, [key]) => sortedOf(receiver).remove(key as Value),
+    [`${prefix}.Remove`]: (_call, receiver, [key]) => sortedOf(receiver).remove(keyOf(key as Value)),
     [`${prefix}.RemoveAt`]: (call, receiver, [index]) => {
       const state = sortedOf(receiver);
       if ((index as number) < 0 || (index as number) >= state.keys.length)
