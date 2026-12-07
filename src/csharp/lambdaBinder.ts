@@ -245,7 +245,7 @@ export abstract class LambdaBinder extends MemberBinder {
     }
     // A `delegate { }` without a parameter list takes the delegate's parameters under names no code can use.
     const node = written.omitsParameters
-      ? (this.anonymousMethodShapes.get(written)?.get(invoke.parameterTypes.length) ??
+      ? (this.anonymousMethodShapes.get(written)?.get(invoke.refKinds.map((kind) => kind ?? '').join(',')) ??
         this.shapeAnonymousMethod(written, invoke.parameterTypes.length, invoke.refKinds))
       : written;
     if (invoke.parameterTypes.length !== node.parameters.length) {
@@ -314,8 +314,11 @@ export abstract class LambdaBinder extends MemberBinder {
     return isMismatched;
   }
 
-  /** The anonymous methods without parameter lists, with the parameters given them for each count, kept for the cache. */
-  private readonly anonymousMethodShapes = new ScopeMap<LambdaExpression, Map<number, LambdaExpression>>();
+  /**
+   * The anonymous methods without parameter lists, with the parameters given them for each count and passing modes
+   * (the key lists the ref kinds), kept for the cache.
+   */
+  private readonly anonymousMethodShapes = new ScopeMap<LambdaExpression, Map<string, LambdaExpression>>();
 
   private shapeAnonymousMethod(
     node: LambdaExpression,
@@ -323,8 +326,8 @@ export abstract class LambdaBinder extends MemberBinder {
     refKinds: ('ref' | 'out' | 'in' | undefined)[]
   ): LambdaExpression {
     const shaped = this.withParameters(node, count, refKinds);
-    const shapes = this.anonymousMethodShapes.get(node) ?? new ScopeMap<number, LambdaExpression>();
-    shapes.set(count, shaped);
+    const shapes = this.anonymousMethodShapes.get(node) ?? new ScopeMap<string, LambdaExpression>();
+    shapes.set(refKinds.map((kind) => kind ?? '').join(','), shaped);
     this.anonymousMethodShapes.set(node, shapes);
     return shaped;
   }
