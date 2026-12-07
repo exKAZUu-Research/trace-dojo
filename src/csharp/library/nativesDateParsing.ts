@@ -121,7 +121,7 @@ function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined 
   // A comma not between digits reads as a space after the long date, as `2024年3月5日, 10:20`, and one before the
   // seconds' fraction as its point, as .NET reads them.
   // .NET reads no `T` after the long date, which only an ISO 8601 date takes before its time.
-  if (/^\s*\d{4}年\d{1,2}月\d{1,2}日T/i.test(text)) return undefined;
+  if (/^\s*\d{4}年\d{1,2}月\d{1,2}日(?:\s+[日月火水木金土]曜日)?T/i.test(text)) return undefined;
   const longDate = /^\s*\d{4}年\d{1,2}月\d{1,2}日/.test(text)
     ? text
         .replaceAll(/(?<!\d),|,(?!\d)/g, ' ')

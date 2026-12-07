@@ -65,6 +65,8 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   // .NET reads no date from a text without a digit, whatever names it has, as `明日` or `Monday`.
   if (!/\d/.test(text)) return false;
   if (culture === JA_JP && isEraDate(text)) return true;
+  // .NET reads no `T` after the long date and its day name, which only an ISO 8601 date takes before its time.
+  if (culture === JA_JP && /^\s*\d{4}年\d{1,2}月\d{1,2}日(?:\s+[日月火水木金土]曜日)?T/iu.test(text)) return false;
   // A day name, which this parser reads only in ja-JP's long date, as `2024年3月5日 火曜日`, whatever the date.
   if (namesIn(text, culture, (each) => [...each.dayNames, ...each.abbreviatedDayNames])) return true;
   const trimmed = text.trim();
@@ -72,12 +74,8 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   if (checked !== undefined) return checked;
   // ja-JP's long date is decided as its numeric date with the same text after it, as `2024年3月5日 10:20 GMT` is.
   const longDate = /^\s*(\d{4})年(\d{1,2})月(\d{1,2})日/u.exec(text);
-  if (culture === JA_JP && longDate) {
-    const rest = text.slice(longDate[0].length);
-    // .NET reads no `T` after the long date, which only an ISO 8601 date takes before its time.
-    if (/^T/i.test(rest)) return false;
-    return isUnreadDateForm(`${longDate[1]}/${longDate[2]}/${longDate[3]} ${rest}`, culture);
-  }
+  if (culture === JA_JP && longDate)
+    return isUnreadDateForm(`${longDate[1]}/${longDate[2]}/${longDate[3]} ${text.slice(longDate[0].length)}`, culture);
   const date = numericDate(text, culture);
   if (date) {
     const order = dateOrder(date, culture);
