@@ -53,6 +53,7 @@ import {
   isReferenceType,
   isRefLikeType,
   isRestrictedType,
+  isSpecial,
   isValueType,
   MethodSymbol,
   type NamedType,
@@ -906,11 +907,16 @@ export class DeclarationBinder extends BinderBase {
 
   /**
    * Reports CS0216 for an operator declared without its pair, as `==` without `!=` with the same operand and return
-   * types.
+   * types, and CS0215 for an `operator true` or `false` that returns another type than bool.
    */
   private checkOperatorPairs(symbol: TypeSymbol): void {
     const operators = symbol.methods.filter((method) => method.kind === 'operator');
     for (const method of operators) {
+      if (
+        (method.operatorToken === 'true' || method.operatorToken === 'false') &&
+        !isSpecial(method.returnType, 'bool')
+      )
+        this.error(method.row, 'CS0215', '演算子 true または false の戻り値の型はブール型でなければなりません');
       const pair = method.operatorToken ? OPERATOR_PAIRS[method.operatorToken] : undefined;
       if (!pair) continue;
       // The operators of a generic extension block each take its type parameters as their own.
