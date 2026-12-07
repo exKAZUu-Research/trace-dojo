@@ -1611,7 +1611,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
       const elements = this.bindCollectionExpression(node, arrayType(target.args[0]), context);
       return elements && this.convert(elements, target, node);
     }
-    const elementType = this.collectionElementType(target);
+    // `[]` only constructs its target, so it needs no element type to add with, as `Dictionary<string, int> d = []`.
+    const isEmptyConstruction = node.elements.length === 0 && target.kind === 'named' && isConstructible(target);
+    const elementType = this.collectionElementType(target) ?? (isEmptyConstruction ? this.objectType : undefined);
     if (!elementType && target.kind === 'named' && isConstructible(target))
       this.unsupported(node, `型 '${displayType(target)}' を作るコレクション式`);
     if (!elementType) {
