@@ -17,6 +17,7 @@ import {
   ERROR_TYPE,
   hasDynamicArgument,
   isDynamicType,
+  isPointerType,
   isReferenceType,
   isRefLikeType,
   type MethodSymbol,
@@ -1683,6 +1684,8 @@ function withSourceOrder(args: BoundArgument[], parameterOf: number[]): BoundArg
  */
 export function isUnmanagedType(type: Type, seen = new Set<string>(), isNested = false): boolean {
   if (type.kind === 'typeParameter') return type.symbol.hasUnmanagedConstraint;
+  // A pointer is unmanaged, though a class stands for its type here.
+  if (isPointerType(type)) return true;
   if (type.kind !== 'named' || !type.symbol.isValueType) return false;
   const underlying = nullableUnderlying(type);
   if (underlying) return isNested && isUnmanagedType(underlying, seen, true);
