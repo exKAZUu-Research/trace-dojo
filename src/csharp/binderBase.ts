@@ -3,6 +3,7 @@ import type { Position, TypeNode, UsingDirective } from './ast';
 import type { LambdaInfo } from './bound';
 import { Conversions, type WellKnownTypes } from './conversions';
 import { IMPLICIT_USINGS, NamespaceSymbol } from './namespaces';
+import { hasForeignLayout } from './pointers';
 // code-gauge-allow-file fileNcss -- The binder base keeps the type resolution that every later binder stage shares together.
 import { pushUndoably, speculatively } from './scopes';
 import {
@@ -264,6 +265,15 @@ export class BinderBase {
   }
 
   /** Rejects a feature this grader does not run, which stops compiling at once. */
+  /**
+   * Refuses the layout of a type holding a library struct laid out by the fields the library declares, which are not
+   * .NET's private ones, so that no size, offset, or address shows it.
+   */
+  checkLayout(type: Type, position: Position | number, use: 'の sizeof' | 'へのポインター'): void {
+    if (hasForeignLayout(type, new Set()))
+      this.unsupported(position, `ライブラリの構造体を含む型 '${displayType(type)}' ${use}`);
+  }
+
   unsupported(position: Position | number, what: string): never {
     const row = typeof position === 'number' ? position : position.row;
     throw new CompileError([...this.diagnostics, { row, message: `${what}は、この採点環境では使えません。` }]);
@@ -587,6 +597,7 @@ export class BinderBase {
           node.element.kind === 'predefinedType' && node.element.name === 'void'
             ? namedType(this.library.typeNamed('System.Runtime.CompilerServices.__Void'))
             : this.resolveType(node.element, context);
+        this.checkLayout(element, node, 'へのポインター');
         return namedType(this.library.typeNamed('System.Runtime.CompilerServices.__Pointer', 1), [element]);
       }
       case 'functionPointerType': {

@@ -1,5 +1,14 @@
 import { CompileError } from '../interpreter/diagnostics';
-import { isPointerType, isValueType, sameType, substitute, substitutionOf, type Type } from './types';
+import {
+  isPointerType,
+  isValueType,
+  nullableUnderlying,
+  sameType,
+  substitute,
+  substitutionOf,
+  type Type,
+  typeKey,
+} from './types';
 import { CsStruct, type Value } from './values';
 
 /** The sizes of the predefined value types, which `sizeof` gives as constants and pointers lay out by. */
@@ -380,4 +389,27 @@ function decode(bytes: Uint8Array, type: Type, memory: PointerMemory): Value {
   }
   if (isPointerType(type)) return memory.pointerAt(view.getBigUint64(0, true));
   throw new PointerRangeError();
+}
+
+/** The library structs whose declared fields are laid out as .NET's are, which `sizeof` may measure. */
+const LAID_OUT_LIBRARY_STRUCTS = new Set(['System.TimeSpan', 'System.Collections.Generic.KeyValuePair`2']);
+
+/** Whether a struct holds, at any depth, a library struct whose declared fields are not .NET's own layout. */
+export function hasForeignLayout(type: Type, seen: Set<string>): boolean {
+  // `Nullable<T>` is declared without .NET's `hasValue` and `value` fields.
+  if (nullableUnderlying(type)) return true;
+  if (type.kind !== 'named' || !type.symbol.isValueType || type.symbol.kind === 'enum' || type.symbol.special)
+    return false;
+  const key = typeKey(type);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  const { symbol } = type;
+  if (
+    symbol.isLibrary &&
+    !symbol.fullName.startsWith('System.ValueTuple') &&
+    !LAID_OUT_LIBRARY_STRUCTS.has(symbol.fullName)
+  )
+    return true;
+  const substitution = substitutionOf(type);
+  return symbol.fields.some((field) => !field.isStatic && hasForeignLayout(substitute(field.type, substitution), seen));
 }

@@ -1116,7 +1116,7 @@ export abstract class StatementBinder extends PatternBinder {
           value = {
             kind: 'fixedAddress',
             value: bound,
-            type: this.pointerTo(element),
+            type: this.pointerTo(element, bound.row),
             row: bound.row,
           };
         } else value = bound;

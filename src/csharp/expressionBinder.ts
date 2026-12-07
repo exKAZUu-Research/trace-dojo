@@ -59,7 +59,6 @@ import {
   substitute,
   substitutionOf,
   type Type,
-  typeKey,
   TypeSymbol,
   VOID_TYPE,
 } from './types';
@@ -2521,9 +2520,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     if (size !== undefined) return this.constant(size, this.intType, node.row);
     // In unsafe code, sizeof gives any unmanaged type's size, as .NET lays it out.
     if (node.isUnsafe && type.kind === 'named' && (isPointerType(type) || isValueType(type))) {
-      // A library struct is laid out by the fields the library declares, which are not .NET's private ones.
-      if (!isPointerType(type) && hasForeignLayout(type, new Set()))
-        this.unsupported(node, `ライブラリの構造体を含む型 '${displayType(type)}' の sizeof`);
+      if (!isPointerType(type)) this.checkLayout(type, node, 'の sizeof');
       return this.constant(sizeOf(type), this.intType, node.row);
     }
     // The size of an `unmanaged` type parameter's argument is known only as the code runs, which sizes nothing here.
@@ -2561,7 +2558,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return { kind: 'refValue', operand, type: this.resolveType(node.type, context.fn.typeContext), row };
   }
 
-  pointerTo(type: Type): NamedType {
+  pointerTo(type: Type, position: Position | number): NamedType {
+    this.checkLayout(type, position, 'へのポインター');
     return namedType(this.library.typeNamed('System.Runtime.CompilerServices.__Pointer', 1), [type]);
   }
 
@@ -2573,7 +2571,12 @@ export abstract class ExpressionBinder extends LambdaBinder {
         'CS1666',
         'fixed でない式に含まれる固定サイズ バッファーは使用できません。fixed ステートメントを使用してください。'
       );
-    return { kind: 'addressOf', target: access as BoundLValue, type: this.pointerTo(elementType), row: position.row };
+    return {
+      kind: 'addressOf',
+      target: access as BoundLValue,
+      type: this.pointerTo(elementType, position),
+      row: position.row,
+    };
   }
 
   /** `*p`, the variable a pointer points to. */
@@ -2626,7 +2629,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
         'CS0213',
         '既に fixed が使用されている式のアドレスを取得するために、fixed ステートメントを使用することはできません'
       );
-    return { kind: 'addressOf', target: value as BoundLValue, type: this.pointerTo(value.type), row: node.row };
+    return { kind: 'addressOf', target: value as BoundLValue, type: this.pointerTo(value.type, node), row: node.row };
   }
 
   /** A `stackalloc` that no pointer local takes as its initializer, which is then a Span of its elements. */
@@ -2671,7 +2674,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       elementType: element,
       length,
       values: values?.map((value, index) => this.convert(value, element, node.initializer?.[index] ?? node)),
-      type: this.pointerTo(element),
+      type: this.pointerTo(element, node),
       row: node.row,
     };
   }
@@ -3642,27 +3645,4 @@ function isUserTyped(operand: BoundExpression): boolean {
     !operand.type.symbol.isLibrary &&
     !isDynamicType(operand.type)
   );
-}
-
-/** The library structs whose declared fields are laid out as .NET's are, which `sizeof` may measure. */
-const LAID_OUT_LIBRARY_STRUCTS = new Set(['System.TimeSpan', 'System.Collections.Generic.KeyValuePair`2']);
-
-/** Whether a struct holds, at any depth, a library struct whose declared fields are not .NET's own layout. */
-function hasForeignLayout(type: Type, seen: Set<string>): boolean {
-  // `Nullable<T>` is declared without .NET's `hasValue` and `value` fields.
-  if (nullableUnderlying(type)) return true;
-  if (type.kind !== 'named' || !type.symbol.isValueType || type.symbol.kind === 'enum' || type.symbol.special)
-    return false;
-  const key = typeKey(type);
-  if (seen.has(key)) return false;
-  seen.add(key);
-  const { symbol } = type;
-  if (
-    symbol.isLibrary &&
-    !symbol.fullName.startsWith('System.ValueTuple') &&
-    !LAID_OUT_LIBRARY_STRUCTS.has(symbol.fullName)
-  )
-    return true;
-  const substitution = substitutionOf(type);
-  return symbol.fields.some((field) => !field.isStatic && hasForeignLayout(substitute(field.type, substitution), seen));
 }
