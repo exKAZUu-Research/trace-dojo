@@ -245,7 +245,7 @@ export abstract class LambdaBinder extends MemberBinder {
     }
     // A `delegate { }` without a parameter list takes the delegate's parameters under names no code can use.
     const node = written.omitsParameters
-      ? (this.anonymousMethodShapes.get(written)?.get(invoke.refKinds.map((kind) => kind ?? '').join(',')) ??
+      ? (this.anonymousMethodShapes.get(written)?.get(shapeKey(invoke.refKinds)) ??
         this.shapeAnonymousMethod(written, invoke.parameterTypes.length, invoke.refKinds))
       : written;
     if (invoke.parameterTypes.length !== node.parameters.length) {
@@ -315,8 +315,8 @@ export abstract class LambdaBinder extends MemberBinder {
   }
 
   /**
-   * The anonymous methods without parameter lists, with the parameters given them for each count and passing modes
-   * (the key lists the ref kinds), kept for the cache.
+   * The anonymous methods without parameter lists, with the parameters given them for each count and passing modes,
+   * kept for the cache.
    */
   private readonly anonymousMethodShapes = new ScopeMap<LambdaExpression, Map<string, LambdaExpression>>();
 
@@ -327,7 +327,7 @@ export abstract class LambdaBinder extends MemberBinder {
   ): LambdaExpression {
     const shaped = this.withParameters(node, count, refKinds);
     const shapes = this.anonymousMethodShapes.get(node) ?? new ScopeMap<string, LambdaExpression>();
-    shapes.set(refKinds.map((kind) => kind ?? '').join(','), shaped);
+    shapes.set(shapeKey(refKinds), shaped);
     this.anonymousMethodShapes.set(node, shapes);
     return shaped;
   }
@@ -860,4 +860,9 @@ function trialKey(parameterTypes: Type[], returnType: Type | undefined, delegate
   const invoke = delegateType?.symbol.invoke;
   const refShape = `${invoke?.parameters.map((parameter) => parameter.refKind ?? '').join(',') ?? ''}:${invoke?.returnsByRef ?? ''}`;
   return `${parameterTypes.map(typeIdentityKey).join(',')}->${returnType ? typeIdentityKey(returnType) : '?'}|${refShape}`;
+}
+
+/** The key of an anonymous method's shape: its parameters' passing modes, which also give their count. */
+function shapeKey(refKinds: readonly ('ref' | 'out' | 'in' | undefined)[]): string {
+  return refKinds.map((kind) => `[${kind ?? ''}]`).join('');
 }
