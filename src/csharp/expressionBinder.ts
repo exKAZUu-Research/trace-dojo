@@ -2370,10 +2370,13 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const resolvedValue = value.kind === 'unbound' ? this.convert(value, valueTarget, node) : value;
     const operation = this.bindBinary(binaryOperator, operand, resolvedValue, node.row, operator);
     if (operation.type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    // The runtime binder converts a late-bound compound assignment's result back explicitly.
     const converted =
-      this.implicitConversionOf(operation, target.type) || operation.kind !== 'binary'
-        ? this.convert(operation, target.type, node)
-        : this.compoundConversion(operation, target.type, resolvedValue, node);
+      operation.kind === 'late' && !isDynamicType(target.type)
+        ? this.convert(operation, target.type, node, 'explicit')
+        : this.implicitConversionOf(operation, target.type) || operation.kind !== 'binary'
+          ? this.convert(operation, target.type, node)
+          : this.compoundConversion(operation, target.type, resolvedValue, node);
     return { kind: 'compoundAssign', target, operation: converted, type: target.type, row: node.row };
   }
 
