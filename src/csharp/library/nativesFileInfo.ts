@@ -30,8 +30,18 @@ function stateOf(receiver: Value): FileSystemInfoState {
 
 function refresh(call: NativeCall, state: FileSystemInfoState): void {
   const files = call.frame.runtime.io.files;
+  let stream: ReturnType<typeof files.resolveStreamPath>;
+  try {
+    stream = files.resolveStreamPath(state.fullPath);
+  } catch (error) {
+    // A path through a missing directory or a file names nothing, as File.Exists finds.
+    if (!(error instanceof FileSystemError)) throw error;
+    state.found = undefined;
+    state.length = undefined;
+    return;
+  }
   // A standard stream, as `/dev/stdin`, exists as a file whose length a stream does not have.
-  if (files.resolveStreamPath(state.fullPath) !== undefined) {
+  if (stream !== undefined) {
     state.found = 'file';
     state.length = 0;
     return;
