@@ -380,7 +380,10 @@ export abstract class LambdaBinder extends MemberBinder {
     returnType: Type | undefined,
     report: boolean
   ): { result: BoundExpression | undefined; returnType: Type | undefined } {
-    const key = `${parameterTypes.map(typeIdentityKey).join(',')}->${returnType ? typeIdentityKey(returnType) : '?'}`;
+    // A trial's outcome also depends on how the delegate passes and returns by reference.
+    const invoke = delegateType?.symbol.invoke;
+    const refShape = `${invoke?.parameters.map((parameter) => parameter.refKind ?? '').join(',') ?? ''}:${invoke?.returnsByRef ?? ''}`;
+    const key = `${parameterTypes.map(typeIdentityKey).join(',')}->${returnType ? typeIdentityKey(returnType) : '?'}|${refShape}`;
     const cache = this.lambdaCache.get(node) ?? new ScopeMap();
     this.lambdaCache.set(node, cache);
     const cached = cache.get(key);
