@@ -1313,7 +1313,9 @@ defineNatives({
   },
   [`${HASH_SET}.ExceptWith`]: (call, receiver, [other]) => {
     const state = hashOfState(receiver);
-    for (const item of otherElements(call, other as Value)) state.remove(item);
+    // .NET clears a set that removes itself, which empties its slots as Clear does.
+    if (other === receiver) state.clear();
+    else for (const item of otherElements(call, other as Value)) state.remove(item);
     return;
   },
   [`${HASH_SET}.GetEnumerator`]: (call, receiver) =>
@@ -1366,13 +1368,14 @@ defineNatives({
       for (const item of otherElements(call, other)) if (!state.remove(item)) state.insert(item, undefined, false);
       return;
     }
-    // .NET adds another sequence's new elements first and removes the shared ones after, which decides the order.
-    const shared: Value[] = [];
+    // .NET adds another sequence's new elements first and removes the shared ones after in slot order, which decides
+    // the order of the slots they free.
+    const shared: number[] = [];
     for (const item of otherElements(call, other as Value)) {
       if (!seen.insert(item, undefined, false)) continue;
-      if (!state.insert(item, undefined, false)) shared.push(item);
+      if (!state.insert(item, undefined, false)) shared.push(state.find(item));
     }
-    for (const item of shared) state.remove(item);
+    for (const index of shared.toSorted((a, b) => a - b)) state.remove(state.entries[index].key);
     return;
   },
   [`${HASH_SET}.TryGetValue`]: (call, receiver, [value, actual]) => {
