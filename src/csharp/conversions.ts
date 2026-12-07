@@ -260,7 +260,7 @@ export class Conversions {
   }
 
   /** Whether one constructed generic interface or delegate converts to another through the variance of its parameters. */
-  private isVariantConvertible(from: NamedType, to: NamedType): boolean {
+  isVariantConvertible(from: NamedType, to: NamedType): boolean {
     if (from.symbol !== to.symbol) return false;
     return from.symbol.typeParameters.every((parameter, index) => {
       const a = from.args[index];

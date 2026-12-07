@@ -903,7 +903,8 @@ function symbolId(symbol: TypeSymbol): number {
 export function declaringType(
   type: NamedType,
   implementation: MethodSymbol,
-  called: NamedType | undefined
+  called: NamedType | undefined,
+  isVariantConvertible: (from: NamedType, to: NamedType) => boolean
 ): NamedType | undefined {
   const declaring = (candidate: NamedType): boolean => candidate.symbol === implementation.owner;
   for (let current: NamedType | undefined = type; current; current = baseTypeOf(current))
@@ -916,34 +917,7 @@ export function declaringType(
   return (
     (called &&
       (implemented.find((candidate) => provides(candidate, (face) => sameType(face, called))) ??
-        implemented.find((candidate) => provides(candidate, (face) => isConstructionFor(face, called))))) ??
+        implemented.find((candidate) => provides(candidate, (face) => isVariantConvertible(face, called))))) ??
     implemented[0]
   );
-}
-
-/**
- * Whether an interface a type implements serves calls through another construction of it: the same one, or one whose
- * variant parameters' reference type arguments convert in their direction, as `I<string>` serves `I<object>` for
- * `I<out T>` and `IComparer<Animal>` serves `IComparer<Dog>`.
- */
-export function isConstructionFor(implemented: NamedType, called: NamedType): boolean {
-  return (
-    implemented.symbol === called.symbol &&
-    implemented.symbol.typeParameters.every((parameter, index) => {
-      const [a, b] = [implemented.args[index], called.args[index]];
-      if (sameType(a, b)) return true;
-      if (parameter.variance === 'out') return isReferenceWidening(a, b);
-      if (parameter.variance === 'in') return isReferenceWidening(b, a);
-      return false;
-    })
-  );
-}
-
-/** Whether a reference type converts to another by an implicit reference conversion through its bases and interfaces. */
-function isReferenceWidening(from: Type, to: Type): boolean {
-  if (!isReferenceType(from) || !isReferenceType(to) || from.kind !== 'named' || to.kind !== 'named') return false;
-  if (to.symbol.fullName === 'System.Object') return true;
-  for (let current: NamedType | undefined = from; current; current = baseTypeOf(current))
-    if (sameType(current, to)) return true;
-  return allInterfacesOf(from, () => []).some((face) => sameType(face, to) || isConstructionFor(face, to));
 }

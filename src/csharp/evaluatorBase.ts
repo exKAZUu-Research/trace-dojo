@@ -90,6 +90,7 @@ export abstract class EvaluatorBase {
     readonly program: CompiledProgram
   ) {
     this.conversions = new BinderBase(program.library).conversions;
+    runtime.isVariantConvertible = (from, to) => this.conversions.isVariantConvertible(from, to);
   }
 
   // ---- Locals ----
@@ -150,7 +151,9 @@ export abstract class EvaluatorBase {
     called?: NamedType
   ): Map<TypeParameterSymbol, Type> {
     if (!receiverType || receiverType.kind !== 'named') return new Map();
-    return substitutionOf(declaringType(receiverType, method, called) ?? receiverType);
+    return substitutionOf(
+      declaringType(receiverType, method, called, this.runtime.isVariantConvertible) ?? receiverType
+    );
   }
 
   /**

@@ -435,7 +435,7 @@ export class Evaluator extends PointerEvaluator {
     called: NamedType | undefined
   ): NamedType | undefined {
     const type = this.runtime.runtimeTypeOf(receiver);
-    return type?.kind === 'named' ? declaringType(type, method, called) : undefined;
+    return type?.kind === 'named' ? declaringType(type, method, called, this.runtime.isVariantConvertible) : undefined;
   }
 
   /** The cells that a local function reads from the functions around its call. */
@@ -810,7 +810,7 @@ export class Evaluator extends PointerEvaluator {
       const type = frame.resolve(expression.constrainedType) as NamedType;
       const called = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
       const method = this.runtime.staticImplementation(type, expression.method, called);
-      const owner = declaringType(type, method, called) ?? type;
+      const owner = declaringType(type, method, called, this.runtime.isVariantConvertible) ?? type;
       return this.evaluateNewDelegate(
         { ...expression, method, owner, isVirtual: false, constrainedType: undefined },
         frame
@@ -952,7 +952,7 @@ export class Evaluator extends PointerEvaluator {
         {
           ...expression,
           method: implementation,
-          owner: declaringType(type, implementation, called) ?? type,
+          owner: declaringType(type, implementation, called, this.runtime.isVariantConvertible) ?? type,
           constrainedType: undefined,
         },
         frame
@@ -1269,7 +1269,7 @@ export class Evaluator extends PointerEvaluator {
       const called = frame.resolve(target.owner) as NamedType;
       const implementation = this.runtime.staticImplementation(type, accessor, called);
       const property = implementation.property ?? target.property;
-      const owner = declaringType(type, implementation, called) ?? type;
+      const owner = declaringType(type, implementation, called, this.runtime.isVariantConvertible) ?? type;
       return this.propertyPlace({ ...target, property, owner, constrainedType: undefined }, frame);
     }
     const { property } = target;

@@ -13,7 +13,6 @@ import {
   allInterfacesOf,
   baseTypeOf,
   type FieldSymbol,
-  isConstructionFor,
   type LocalSymbol,
   type MethodSymbol,
   type NamedType,
@@ -137,6 +136,8 @@ interface StaticStorage {
 
 export class Runtime {
   readonly frames: Frame[] = [];
+  /** Whether one construction of a generic interface converts to another by variance, as the evaluator's conversions tell. */
+  isVariantConvertible: (from: NamedType, to: NamedType) => boolean = (from, to) => sameType(from, to);
   /** The row of the program's call into the library method running, which the library's moves of an iterator come from. */
   drivingRow: number | undefined;
   readonly world = new TurtleWorld();
@@ -446,7 +447,8 @@ export class Runtime {
       (candidate): candidate is NamedType =>
         method.owner.kind === 'interface' && candidate?.kind === 'named' && candidate.symbol === method.owner
     );
-    const implemented = called && allInterfacesOf(type, () => []).filter((face) => isConstructionFor(face, called));
+    const implemented =
+      called && allInterfacesOf(type, () => []).filter((face) => this.isVariantConvertible(face, called));
     const face =
       called && (implemented?.find((candidate) => sameType(candidate, called)) ?? implemented?.[0] ?? called);
     const key = face ? `${typeKey(type)} as ${typeKey(face)}` : typeKey(type);

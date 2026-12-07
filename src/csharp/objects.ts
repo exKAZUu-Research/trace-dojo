@@ -223,7 +223,8 @@ export function environmentOf(
   called?: NamedType
 ): Map<TypeParameterSymbol, Type> {
   const type = evaluator.runtime.runtimeTypeOf(receiver);
-  const owner = type?.kind === 'named' ? declaringType(type, method, called) : undefined;
+  const owner =
+    type?.kind === 'named' ? declaringType(type, method, called, evaluator.runtime.isVariantConvertible) : undefined;
   return owner ? substitutionOf(owner) : new Map();
 }
 
