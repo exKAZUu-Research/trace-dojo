@@ -8,7 +8,6 @@ import { evaluatorOf, fail, libraryType } from './support';
 
 const SOURCE = 'System.Threading.CancellationTokenSource';
 const TOKEN = 'System.Threading.CancellationToken';
-const REGISTRATION = 'System.Threading.CancellationTokenRegistration';
 const DISPOSED = 'The CancellationTokenSource has been disposed.';
 
 /** The state of a CancellationTokenSource: whether it was canceled, and the callbacks its cancellation runs. */
@@ -156,12 +155,6 @@ export function linkedSource(call: NativeCall, tokens: Value[]): CsObject {
   return linked;
 }
 
-function registration(call: NativeCall, receiver: Value, callback: () => void, held: Value[]): CsStruct {
-  const source = tokenSource(receiver);
-  const id = whenCanceled(source, callback, held);
-  return new CsStruct(libraryType(call, REGISTRATION), [id === 0 ? undefined : source, BigInt(id)]);
-}
-
 /** The exception that `ThrowIfCancellationRequested` throws, which names the token's source. */
 export function canceledException(runtime: Runtime, source: CsObject | undefined): CsThrow {
   const exception = runtime.createException('System.OperationCanceledException', undefined);
@@ -202,14 +195,6 @@ defineNatives({
     const source = tokenSource(receiver);
     if (isCanceled(source)) throw canceledException(call.frame.runtime, source);
   },
-  [`${TOKEN}.Register(Action)`]: (call, receiver, [callback]) =>
-    registerDelegate(call, receiver, callback as Value, []),
-  [`${TOKEN}.Register(Action, bool)`]: (call, receiver, [callback]) =>
-    registerDelegate(call, receiver, callback as Value, []),
-  [`${TOKEN}.Register(Action<object?>, object?)`]: (call, receiver, [callback, state]) =>
-    registerDelegate(call, receiver, callback as Value, [state as Value]),
-  [`${TOKEN}.Register(Action<object?, CancellationToken>, object?)`]: (call, receiver, [callback, state]) =>
-    registerDelegate(call, receiver, callback as Value, [state as Value, receiver]),
   [`${TOKEN}.Equals(CancellationToken)`]: (_call, receiver, [other]) =>
     tokenSource(receiver) === tokenSource(other as Value),
   [`${TOKEN}.Equals(object?)`]: (call, receiver, [other]) =>
@@ -228,48 +213,11 @@ defineNatives({
     tokenSource(left as Value) === tokenSource(right as Value),
   [`${TOKEN}.op_Inequality`]: (_call, _receiver, [left, right]) =>
     tokenSource(left as Value) !== tokenSource(right as Value),
-
-  [`${REGISTRATION}.get_Token`]: (call, receiver) => tokenOf(call, (receiver as CsStruct).fields[0] as CsObject),
-  [`${REGISTRATION}.Dispose`]: (_call, receiver) => {
-    unregisterRegistration(receiver);
-  },
-  [`${REGISTRATION}.Unregister`]: (_call, receiver) => unregisterRegistration(receiver),
-  [`${REGISTRATION}.Equals(CancellationTokenRegistration)`]: (_call, receiver, [other]) =>
-    sameRegistration(receiver, other as Value),
-  [`${REGISTRATION}.Equals(object?)`]: (call, receiver, [other]) => {
-    const value = other instanceof CsBox ? other.value : other;
-    return (
-      value instanceof CsStruct &&
-      value.type.symbol === libraryType(call, REGISTRATION).symbol &&
-      sameRegistration(receiver, value)
-    );
-  },
-  [`${REGISTRATION}.GetHashCode`]: (_call, receiver) => Number((receiver as CsStruct).fields[1] as bigint),
 });
 
 function isToken(call: NativeCall, value: Value): boolean {
   const unboxed = value instanceof CsBox ? value.value : value;
   return unboxed instanceof CsStruct && unboxed.type.symbol === libraryType(call, TOKEN).symbol;
-}
-
-function sameRegistration(first: Value, second: Value): boolean {
-  const [a, b] = [first as CsStruct, (second instanceof CsBox ? second.value : second) as CsStruct];
-  return a.fields[0] === b.fields[0] && a.fields[1] === b.fields[1];
-}
-
-function unregisterRegistration(receiver: Value): boolean {
-  const [source, id] = (receiver as CsStruct).fields as [CsObject | undefined, bigint];
-  return source !== undefined && stateOf(source).unregister(Number(id));
-}
-
-function registerDelegate(call: NativeCall, receiver: Value, callback: Value, args: Value[]): CsStruct {
-  if (callback === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'callback');
-  const evaluator = evaluatorOf(call);
-  const frame = call.frame;
-  return registration(call, receiver, () => evaluator.invokeDelegate(frame, callback, args, undefined), [
-    callback,
-    ...args,
-  ]);
 }
 
 // ---- OperationCanceledException ----

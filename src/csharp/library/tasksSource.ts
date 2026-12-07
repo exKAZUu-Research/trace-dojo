@@ -71,25 +71,11 @@ namespace System.Threading {
     public bool IsCancellationRequested { get; }
     public bool CanBeCanceled { get; }
     public void ThrowIfCancellationRequested();
-    public CancellationTokenRegistration Register(Action callback);
-    public CancellationTokenRegistration Register(Action callback, bool useSynchronizationContext);
-    public CancellationTokenRegistration Register(Action<object?> callback, object? state);
-    public CancellationTokenRegistration Register(Action<object?, CancellationToken> callback, object? state);
     public bool Equals(CancellationToken other);
     public override bool Equals(object? other);
     public override int GetHashCode();
     public static bool operator ==(CancellationToken left, CancellationToken right);
     public static bool operator !=(CancellationToken left, CancellationToken right);
-  }
-  public readonly struct CancellationTokenRegistration : IDisposable, IEquatable<CancellationTokenRegistration> {
-    private readonly CancellationTokenSource? _source;
-    private readonly long _id;
-    public CancellationToken Token { get; }
-    public void Dispose();
-    public bool Unregister();
-    public bool Equals(CancellationTokenRegistration other);
-    public override bool Equals(object? obj);
-    public override int GetHashCode();
   }
 }
 
