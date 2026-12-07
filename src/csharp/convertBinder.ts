@@ -104,25 +104,36 @@ export abstract class ConversionBinder extends LookupBinder {
     if (this.interpolationConvertingTo(expression, target)) return 'interpolatedString';
     const user = this.userConversion(expression, target, false);
     if (user && !('ambiguous' in user)) return 'userDefined';
-    return this.tupleElementsConvert(expression.type, target, false, expression.row) ? 'tuple' : undefined;
+    return this.tupleElementsConvert(expression.type, target, false, expression.row, literalElements(expression))
+      ? 'tuple'
+      : undefined;
   }
 
   /**
    * Whether a tuple value converts to a tuple type element by element (C# spec §10.2.13, §10.3.6), each element by any
    * conversion of its kind, a user-defined one included, which the standard conversions of `conversions.ts` leave out.
    */
-  private tupleElementsConvert(from: Type, target: Type, isExplicit: boolean, row: number): boolean {
+  private tupleElementsConvert(
+    from: Type,
+    target: Type,
+    isExplicit: boolean,
+    row: number,
+    elements?: BoundExpression[]
+  ): boolean {
     const pair = tuplePair(from, target);
     if (!pair) return false;
     const [source, destination] = pair;
     return source.args.every((element, index) => {
-      const operand: BoundExpression = { kind: 'compoundOperand', type: element, row };
+      // A literal's element converts as itself, so a constant narrows as `byte b = 255` does.
+      const operand: BoundExpression = elements?.[index] ?? { kind: 'compoundOperand', type: element, row };
       const to = destination.args[index];
       if (this.implicitConversionOf(operand, to)) return true;
       if (!isExplicit) return false;
       if (this.conversions.explicit(element, to)) return true;
       const user = this.userConversion(operand, to, true);
-      return (user && !('ambiguous' in user)) || this.tupleElementsConvert(element, to, true, row);
+      return (
+        (user && !('ambiguous' in user)) || this.tupleElementsConvert(element, to, true, row, literalElements(operand))
+      );
     });
   }
 
@@ -483,7 +494,8 @@ export abstract class ConversionBinder extends LookupBinder {
       return { ...expression, type: ERROR_TYPE };
     }
     if (user) return this.applyUserConversion(expression, target, user, mode === 'explicit', row);
-    if (!this.tupleElementsConvert(expression.type, target, mode === 'explicit', row)) return undefined;
+    if (!this.tupleElementsConvert(expression.type, target, mode === 'explicit', row, literalElements(expression)))
+      return undefined;
     // A tuple literal converts each element itself, as its constants fold or report as theirs, to the underlying tuple
     // type of a nullable target, which then wraps it.
     if (expression.kind === 'tuple') {
@@ -738,4 +750,9 @@ function tuplePair(from: Type, target: Type): [NamedType, NamedType] | undefined
   if (!isValueTuple(source) || !isValueTuple(destination) || source.args.length !== destination.args.length)
     return undefined;
   return [source, destination];
+}
+
+/** The elements of a tuple literal, whose conversions are each element's own. */
+function literalElements(expression: BoundExpression): BoundExpression[] | undefined {
+  return expression.kind === 'tuple' ? expression.elements : undefined;
 }
