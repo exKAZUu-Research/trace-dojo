@@ -651,8 +651,9 @@ export abstract class ConversionBinder extends LookupBinder {
     if (value instanceof CsDecimal) return true;
     if (typeof value === 'number' && (from === 'float' || from === 'double')) {
       if (!Number.isFinite(value)) return false;
-      const truncated = Math.trunc(value);
-      return truncated >= Number(range[0]) && truncated <= Number(range[1]);
+      // The bounds compare exactly, as a long's or ulong's maximum has no double of its own.
+      const truncated = BigInt(Math.trunc(value));
+      return truncated >= range[0] && truncated <= range[1];
     }
     const integer = BigInt(value as number | bigint);
     return integer >= range[0] && integer <= range[1];
