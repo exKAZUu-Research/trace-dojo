@@ -2728,7 +2728,13 @@ export abstract class ExpressionBinder extends LambdaBinder {
     )
       return undefined;
     const reported = this.diagnostics.length;
-    const value = this.bindValue(syntax, context);
+    // The lowering binds a written range's ends itself, so this binding, which only tells the argument's type, declares
+    // its pattern and `out` variables in a scope of its own.
+    const isWrittenRange = syntax.kind === 'range' && target.type.kind !== 'array';
+    const value = this.bindValue(
+      syntax,
+      isWrittenRange ? { scope: new LocalScope(context.scope, context.fn), fn: context.fn } : context
+    );
     if (!isIndexOrRange(value.type)) return undefined;
     return { value, isRange: sameType(value.type, rangeType), isFaulty: this.diagnostics.length > reported };
   }
@@ -2882,8 +2888,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
       const length = hold('length', this.bindValue(member(receiver, lengthName), inner));
       const endOffset = (end: Expression | undefined, missing: Expression): BoundExpression => {
         if (end === undefined) return this.bindValue(missing, inner);
-        if (end.kind === 'fromEnd') return this.bindValue(minus(length, end.operand), inner);
-        const bound = this.bindValue(end, inner);
+        // The written ends bind where the access is, so their variables stay in scope after it.
+        if (end.kind === 'fromEnd')
+          return this.bindValue(minus(length, hold('operand', this.bindAs(end.operand, this.intType, context))), inner);
+        const bound = this.bindValue(end, context);
         // An end held as an Index gives its offset as Index does.
         if (sameType(bound.type, namedType(this.library.typeNamed('System.Index'))))
           return this.bindValue(call(member(hold('end', bound), 'GetOffset'), [length]), inner);
