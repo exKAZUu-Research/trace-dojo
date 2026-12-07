@@ -1820,12 +1820,11 @@ export abstract class StatementBinder extends PatternBinder {
       return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
     }
     if (!isVariable) {
-      if (use === 'return')
-        this.refSafetyError(
-          operand,
-          'CS8156',
-          '参照渡しによって渡したり返したりすることができないため、このコンテキストで使用できない式があります'
-        );
+      const message =
+        '参照渡しによって渡したり返したりすることができないため、このコンテキストで使用できない式があります';
+      if (use === 'return') this.refSafetyError(operand, 'CS8156', message);
+      // A `ref readonly` local may refer to no value either, which Roslyn's binder reports where it stands.
+      else if (use === 'local' && isReadonly) this.error(operand, 'CS8156', message);
       else if (bound.kind === 'property')
         this.error(
           operand,
