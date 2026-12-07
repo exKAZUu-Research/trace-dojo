@@ -732,7 +732,10 @@ export class BinderBase {
     if ('typeArgs' in node && node.typeArgs) return undefined;
     switch (node.kind) {
       case 'aliasQualifiedType': {
+        const reported = this.diagnostics.length;
         const outer = this.aliasNamespaces(node.alias, node, context);
+        // A qualifier that names no namespace is resolved again as a type, which reports its error.
+        if (!outer) this.diagnostics.length = reported;
         return outer && [...outer.path, node.name];
       }
       case 'qualifiedType': {
@@ -804,15 +807,21 @@ export class BinderBase {
 
   /**
    * The using alias of a name in scope, unless a type of that name in a namespace nested deeper than the alias's
-   * declaration hides it, as C#'s lookup reaches a namespace's own members before the usings of an outer one.
+   * declaration, or one that a using directive of such a namespace imports, hides it, as C#'s lookup reaches a
+   * namespace's own members and usings before those of an outer one.
    */
   aliasNamed(name: string, context: TypeContext): UsingAlias | undefined {
     const alias = context.aliases?.get(name);
     if (!alias) return undefined;
+    const depth = alias.depth ?? 0;
     const path = context.namespace[0] ? namespacePathOf(context.namespace[0]) : [];
-    for (let length = path.length; length > (alias.depth ?? 0); length--)
+    for (let length = path.length; length > depth; length--)
       if (this.namespacesAt(path.slice(0, length)).some((namespace) => namespace.findType(name, 0))) return undefined;
-    return alias;
+    const isImportedDeeper = context.usings.some(
+      (namespaces, index) =>
+        (context.usingDepths?.[index] ?? 0) > depth && namespaces.some((namespace) => namespace.findType(name, 0))
+    );
+    return isImportedDeeper ? undefined : alias;
   }
 
   /** Finds a type by its simple name, from the innermost scope out, as C#'s name lookup does. */
