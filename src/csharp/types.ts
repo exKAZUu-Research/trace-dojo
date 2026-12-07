@@ -922,15 +922,28 @@ export function declaringType(
 }
 
 /**
- * Whether an interface a type implements serves calls through another construction of it: the same one, or one that
- * differs only in reference type arguments of variant parameters, as `I<string>` serves `I<object>` for `I<out T>`.
+ * Whether an interface a type implements serves calls through another construction of it: the same one, or one whose
+ * variant parameters' reference type arguments convert in their direction, as `I<string>` serves `I<object>` for
+ * `I<out T>` and `IComparer<Animal>` serves `IComparer<Dog>`.
  */
 export function isConstructionFor(implemented: NamedType, called: NamedType): boolean {
   return (
     implemented.symbol === called.symbol &&
     implemented.symbol.typeParameters.every((parameter, index) => {
       const [a, b] = [implemented.args[index], called.args[index]];
-      return sameType(a, b) || (parameter.variance !== undefined && isReferenceType(a) && isReferenceType(b));
+      if (sameType(a, b)) return true;
+      if (parameter.variance === 'out') return isReferenceWidening(a, b);
+      if (parameter.variance === 'in') return isReferenceWidening(b, a);
+      return false;
     })
   );
+}
+
+/** Whether a reference type converts to another by an implicit reference conversion through its bases and interfaces. */
+function isReferenceWidening(from: Type, to: Type): boolean {
+  if (!isReferenceType(from) || !isReferenceType(to) || from.kind !== 'named' || to.kind !== 'named') return false;
+  if (to.symbol.fullName === 'System.Object') return true;
+  for (let current: NamedType | undefined = from; current; current = baseTypeOf(current))
+    if (sameType(current, to)) return true;
+  return allInterfacesOf(from, () => []).some((face) => sameType(face, to) || isConstructionFor(face, to));
 }
