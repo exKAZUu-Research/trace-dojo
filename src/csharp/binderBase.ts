@@ -110,6 +110,9 @@ export interface Imports {
   staticUsings: readonly NamedType[];
 }
 
+/** No imports, which the using directives of a compilation unit resolve their targets with. */
+const NO_IMPORTS: Imports = { usings: [], aliases: new Map(), staticUsings: [] };
+
 /**
  * Library types that only the library's own signatures name, as `Stream.Read(Span<byte>)` takes a program's array
  * through the implicit conversion, while the rest of the type is not implemented.
@@ -385,11 +388,7 @@ export class BinderBase {
         );
     this.globalImportsCache = mergeImports(
       // The implicit usings are global using directives too, which do not affect the others' targets.
-      this.importUsings(globals, [this.userRoot, this.library.root], {
-        usings: [],
-        aliases: new Map(),
-        staticUsings: [],
-      }),
+      this.importUsings(globals, [this.userRoot, this.library.root], NO_IMPORTS),
       implicit
     );
     return this.globalImportsCache;
@@ -419,7 +418,8 @@ export class BinderBase {
     unitUsings: readonly UsingDirective[]
   ): void {
     let imports = this.globalImports(unitUsings);
-    imports = mergeImports(this.resolveUsings(unitUsings, [this.userRoot, this.library.root], imports), imports);
+    // The global usings and the file's own are directives of one compilation unit, none affecting another's target.
+    imports = mergeImports(this.resolveUsings(unitUsings, [this.userRoot, this.library.root], NO_IMPORTS), imports);
     let usingDepths: number[] = imports.usings.map(() => 0);
     let staticUsingDepths: number[] = imports.staticUsings.map(() => 0);
     // From the outermost namespace in, so that an inner namespace's aliases hide an outer one's.
