@@ -1068,7 +1068,11 @@ export abstract class StatementBinder extends PatternBinder {
   private bindFixed(statement: Extract<Statement, { kind: 'fixed' }>, context: BindContext): BoundStatement {
     const scope = new LocalScope(context.scope, context.fn);
     const inner: BindContext = { scope, fn: context.fn };
-    const declaredType = this.resolveType(statement.type, context.fn.typeContext);
+    // A fixed variable's type is written out: `var` is CS0821, not a type of that name.
+    if (statement.type.kind === 'varType')
+      this.error(statement.type, 'CS0821', '暗黙的に型指定されたローカル変数は修正できません');
+    const declaredType =
+      statement.type.kind === 'varType' ? ERROR_TYPE : this.resolveType(statement.type, context.fn.typeContext);
     const declarations = statement.declarators.map((declarator): BoundStatement => {
       const { initializer } = declarator;
       let value: BoundExpression | undefined;
@@ -1953,7 +1957,9 @@ export abstract class StatementBinder extends PatternBinder {
         // A field of an object lives on the heap; a field of a struct lives where the struct does.
         if (!isValueType(target.receiver.type)) return 'caller';
         const receiver = target.receiver;
-        return ['local', 'field', 'staticField', 'element', 'implicitIndex', 'call', 'property'].includes(receiver.kind)
+        return ['local', 'field', 'staticField', 'element', 'implicitIndex', 'call', 'property', 'deref'].includes(
+          receiver.kind
+        )
           ? this.refContextOf(receiver as BoundLValue, fn)
           : 'local';
       }
