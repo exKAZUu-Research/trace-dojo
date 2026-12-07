@@ -2042,7 +2042,6 @@ export abstract class StatementBinder extends PatternBinder {
           args: expression.args,
           receiver: expression.receiver,
           parameters: method.parameters,
-          method,
           name: () => displayMethod(method),
         };
       }
@@ -2054,7 +2053,6 @@ export abstract class StatementBinder extends PatternBinder {
           args: expression.args,
           receiver: undefined,
           parameters: invoke.parameters,
-          method: invoke,
           name: () => `${displayType(delegate)}.Invoke(${displayParameters(invoke.parameters)})`,
         };
       }
@@ -2063,7 +2061,6 @@ export abstract class StatementBinder extends PatternBinder {
           args: expression.args,
           receiver: expression.receiver,
           parameters: expression.property.parameters,
-          method: undefined,
           // An indexer is named with its parameters' kinds, as `P.this[in int]`.
           name: () =>
             expression.property.parameters.length > 0
@@ -2077,7 +2074,6 @@ export abstract class StatementBinder extends PatternBinder {
           args: expression.args,
           receiver: undefined,
           parameters: constructor?.parameters ?? [],
-          method: constructor,
           name: () => (constructor ? displayMethod(constructor) : ''),
         };
       }
@@ -3561,7 +3557,6 @@ interface Invocation {
   args: BoundArgument[];
   receiver: BoundExpression | undefined;
   parameters: readonly ParameterSymbol[];
-  method: MethodSymbol | undefined;
   /** How Roslyn names the member in CS8347. */
   name: () => string;
 }

@@ -78,11 +78,7 @@ function addPart(first: TypeDeclaration, part: TypeDeclaration, report: Report):
  * constructors into the implementing one (C# spec §15.6.9, C# 14). A partial method that only has its definition and
  * returns void without an access modifier stays, without a body, as one whose calls are removed.
  */
-export function joinPartialMembers(
-  owner: TypeDeclaration,
-  report: Report,
-  parameterKey: ParameterKey = (_member, type) => typeNodeKey(type)
-): void {
+export function joinPartialMembers(owner: TypeDeclaration, report: Report, parameterKey: ParameterKey): void {
   const isPartialType = owner.modifiers.set.has('partial');
   const groups = new Map<string, PartialMember[]>();
   const laterGroups = new Map<string, LaterPartialMember[]>();

@@ -202,7 +202,7 @@ export class MethodSymbol {
   operatorToken: string | undefined;
   /** Whether C# removes the method's calls, arguments and all, as of a partial method without an implementation. */
   callsAreRemoved = false;
-  /** Whether the method is `async`, and for one, what its return type wraps: the type its `return` statements give. */
+  /** Whether the method is `async`. */
   isAsync = false;
   /** For the getter of an extension block's property, the property's name, which `x.P` finds it by. */
   extensionProperty: string | undefined;
