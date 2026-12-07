@@ -91,7 +91,7 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
       // after a time, as `1:02 PM extra`. Punctuation beside a time, as `1:02 pm.` or `1:02 ,pm`, which .NET reads in
       // places this parser does not model, is refused with the rest.
       if (clock) return isTimeInRange(clock);
-      if (!time.startsWith('T') && !/[^\p{L}\p{N}\s:]/u.test(time)) return false;
+      if (!time.startsWith('T')) return /[^\p{L}\p{N}\s:]/u.test(time);
     }
   }
   if (isNumbersAndMarks(trimmed)) return true;
@@ -268,8 +268,10 @@ function containsName(text: string, name: string): boolean {
 
 /** A culture's time of day after a date, as `parseDateParts` reads it: ` H:mm:ss`, or empty for none. */
 function timeOfDay(text: string, culture: Culture): string | undefined {
-  if (text.trim() === '') return '';
-  const { text: rest, isPm } = withoutDesignator(text.trim(), culture);
+  // .NET reads a comma beside a time as a space, as `3/5/2024, 10:00`, but not one between digits, a fraction's.
+  const spaced = text.replaceAll(/(?<!\d),|,(?!\d)/g, ' ').trim();
+  if (spaced === '') return '';
+  const { text: rest, isPm } = withoutDesignator(spaced, culture);
   const separator = `(?:[:.]|${escapeRegExp(culture.timeSeparator)})`;
   const match = new RegExp(`^(\\d{1,2})${separator}(\\d{1,2})(?:${separator}(\\d{1,2}))?$`).exec(rest);
   if (!match) return undefined;
