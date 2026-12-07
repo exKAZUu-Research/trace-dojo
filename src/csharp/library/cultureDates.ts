@@ -277,8 +277,14 @@ function timeParts(text: string, culture: Culture): TimeParts | undefined {
 function isTimeInRange({ bare, designator }: TimeParts): boolean {
   const hourAlone = /^\d{1,2}$/.test(bare);
   if (!/[:時]/.test(bare) && !(hourAlone && designator?.at === 'after')) return false;
-  // A point only begins the seconds' fraction, as `10:20:30.5`, not `10.20` or `10:20.5`.
-  if (bare.includes('.') && !/^\d{1,2}:\d{1,2}:\d{1,2}\.\d+$/u.test(bare)) return false;
+  // A point only begins the seconds' fraction, as `10:20:30.5`, not `10.20` or `10:20.5`, or stands in a number before
+  // `分` or `秒`, as `10時20分30.5秒`, which .NET reads.
+  if (
+    bare.includes('.') &&
+    !/^\d{1,2}:\d{1,2}:\d{1,2}\.\d+$/u.test(bare) &&
+    bare.replaceAll(/\d\.\d+\s*[分秒]/gu, '').includes('.')
+  )
+    return false;
   const hour = Number(/^\d+/.exec(bare)?.[0]);
   if (hour > (designator?.isPm === false ? 12 : 23)) return false;
   return isInMarkRanges(bare);
