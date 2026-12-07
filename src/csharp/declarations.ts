@@ -1394,7 +1394,10 @@ export class DeclarationBinder extends BinderBase {
     }
   }
 
-  /** Reports an accessor of an explicit property implementation that the interface's property lacks (CS0550). */
+  /**
+   * Reports an accessor of an explicit property implementation that the interface's property lacks (CS0550), and a
+   * `set` that implements an `init` or the reverse (CS8855).
+   */
   private checkExplicitAccessors(symbol: TypeSymbol, property: PropertySymbol): void {
     const face = property.explicitInterface;
     if (!face) return;
@@ -1407,13 +1410,24 @@ export class DeclarationBinder extends BinderBase {
       [property.getter, implemented.getter, 'get'],
       [property.setter, implemented.setter, property.isInitOnly ? 'init' : 'set'],
     ] as const;
+    const shown = propertyNameIn(
+      `${displayTypeSymbol(symbol)}.${displayType(face)}`,
+      property,
+      substitutionOf(symbol.declaredType)
+    );
     for (const [accessor, wanted, keyword] of accessors)
       if (accessor && !wanted)
         this.error(
           accessor.row,
           'CS0550',
-          `'${propertyNameIn(`${displayTypeSymbol(symbol)}.${displayType(face)}`, property, substitutionOf(symbol.declaredType))}.${keyword}' はインターフェイス メンバー '${memberName}' にないアクセサーを追加します`
+          `'${shown}.${keyword}' はインターフェイス メンバー '${memberName}' にないアクセサーを追加します`
         );
+    if (property.setter && implemented.setter && property.isInitOnly !== implemented.isInitOnly)
+      this.error(
+        property.setter.row,
+        'CS8855',
+        `アクセサー '${shown}.${property.isInitOnly ? 'init' : 'set'}' と '${memberName}.${implemented.isInitOnly ? 'init' : 'set'}' は、両方 init 専用か、両方そうでないかのいずれかでなければなりません`
+      );
   }
 
   /**
