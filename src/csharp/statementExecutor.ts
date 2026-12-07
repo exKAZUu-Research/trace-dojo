@@ -18,7 +18,7 @@ import { PendingException } from './numeric';
 import { PatternMatcher } from './patternMatcher';
 import { CsThrow, type ExceptionState, type Frame, type Slot } from './runtime';
 import { endsProcess } from './tasks';
-import type { LocalSymbol, MethodSymbol, Type } from './types';
+import type { LocalSymbol, MethodSymbol, NamedType, Type } from './types';
 import { Cell, copyValue, type CsArray, CsObject, type CsString, stringText, UNASSIGNED, type Value } from './values';
 
 export const BREAK = Symbol('break');
@@ -409,16 +409,19 @@ export abstract class StatementExecutor extends PatternMatcher {
       const environment = this.staticEnvironment(declared, extensionTypeArgs, frame);
       return this.invoke(frame, declared, undefined, [collection], statement.row, environment);
     }
+    // The collection's static type picks among the constructions of an interface its type implements several times.
+    const staticType = frame.resolve(statement.collection.type);
     const getEnumerator =
       declared.owner.kind === 'interface' || declared.isVirtual
-        ? this.runtime.dispatch(declared, collection)
+        ? this.runtime.dispatch(declared, collection, staticType)
         : declared;
     return this.invokeWithoutArguments(
       frame,
       getEnumerator,
       collection,
       statement.row,
-      this.runtime.runtimeTypeOf(collection)
+      this.runtime.runtimeTypeOf(collection),
+      staticType.kind === 'named' ? staticType : undefined
     );
   }
 
@@ -427,9 +430,10 @@ export abstract class StatementExecutor extends PatternMatcher {
     method: MethodSymbol,
     receiver: Value,
     row: number,
-    receiverType: Type | undefined
+    receiverType: Type | undefined,
+    called?: NamedType
   ): Value {
-    return this.invoke(frame, method, receiver, [], row, this.environmentFor(method, receiverType));
+    return this.invoke(frame, method, receiver, [], row, this.environmentFor(method, receiverType, called));
   }
 
   private executeSwitch(statement: Extract<BoundStatement, { kind: 'switch' }>, frame: Frame): Completion {

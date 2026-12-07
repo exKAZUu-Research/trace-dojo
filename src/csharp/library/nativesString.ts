@@ -328,7 +328,7 @@ function elementStrings(call: NativeCall, args: Value[], startIndex: number): (s
     const elementType = call.typeArgs[0] ?? libraryType(call, STRING);
     // The texts are built as the sequence is read, under the slot limit, since a lazy source may yield without end.
     const texts: (string | CsString)[] = [];
-    for (const item of iterate(call, last)) {
+    for (const item of iterate(call, last, parameter.name)) {
       texts.push(toText(item, elementType));
       if (texts.length % 64 === 0) call.frame.runtime.allocateSlots(64);
     }

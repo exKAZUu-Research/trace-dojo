@@ -3,7 +3,15 @@ import type { NativeCall } from '../natives';
 import { PendingException } from '../numeric';
 import { environmentOf } from '../objects';
 import type { NativeState } from '../runtime';
-import { type MethodSymbol, namedType, substitute, substitutionOf, type Type } from '../types';
+import {
+  type MethodSymbol,
+  type NamedType,
+  namedType,
+  substitute,
+  substitutionOf,
+  type Type,
+  type TypeSymbol,
+} from '../types';
 import { copyValue, CsArray, CsObject, CsStruct, isString, stringText, type Value } from '../values';
 import { evaluatorOf, fail, failNull } from './support';
 
@@ -62,11 +70,11 @@ function* elementsOf(call: NativeCall, value: Value, parameterName: string): Gen
     yield* value.native.enumerate();
     return;
   }
-  yield* enumerateThroughInterface(call, value);
+  yield* enumerateThroughInterface(call, value, parameterName);
 }
 
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
-function* enumerateThroughInterface(call: NativeCall, value: Value): Generator<Value> {
+function* enumerateThroughInterface(call: NativeCall, value: Value, parameterName: string): Generator<Value> {
   const evaluator = evaluatorOf(call);
   const runtime = evaluator.runtime;
   const library = runtime.library;
@@ -74,7 +82,9 @@ function* enumerateThroughInterface(call: NativeCall, value: Value): Generator<V
   const nonGeneric = library.typeNamed('System.Collections.IEnumerable');
   const getEnumerator = (generic.methods.find((method) => method.name === 'GetEnumerator') ??
     nonGeneric.methods.find((method) => method.name === 'GetEnumerator')) as MethodSymbol;
-  let implementation = runtime.dispatch(getEnumerator, value);
+  // The parameter's `IEnumerable<T>` picks among the constructions a type implements several times, as a cast does.
+  const face = enumeratedFace(call, parameterName, generic);
+  let implementation = runtime.dispatch(getEnumerator, value, undefined, face);
   if (implementation === getEnumerator)
     implementation = runtime.dispatch(
       nonGeneric.methods.find((method) => method.name === 'GetEnumerator') as MethodSymbol,
@@ -87,7 +97,7 @@ function* enumerateThroughInterface(call: NativeCall, value: Value): Generator<V
     value,
     [],
     undefined,
-    environmentOf(evaluator, implementation, value)
+    environmentOf(evaluator, implementation, value, face)
   );
   if (enumerator === undefined)
     fail('System.NullReferenceException', 'Object reference not set to an instance of an object.');
@@ -220,4 +230,16 @@ export class LibraryEnumerator implements NativeState {
   references(): Value[] {
     return [this.current, ...this.holds];
   }
+}
+
+/** The `IEnumerable<T>` that a native's parameter of the name takes, with the call's type arguments. */
+function enumeratedFace(call: NativeCall, parameterName: string, generic: TypeSymbol): NamedType | undefined {
+  const parameter = call.method.parameters.find((candidate) => candidate.name === parameterName);
+  if (!parameter) return undefined;
+  const environment = new Map([
+    ...(call.owner ? substitutionOf(call.owner) : []),
+    ...call.method.typeParameters.map((typeParameter, index) => [typeParameter, call.typeArgs[index]] as const),
+  ]);
+  const type = substitute(parameter.type, environment);
+  return type.kind === 'named' && type.symbol === generic ? type : undefined;
 }
