@@ -97,6 +97,8 @@ function dateOrder(date: RegExpExecArray, culture: Culture): string {
 export function isUnreadDateForm(text: string, culture: Culture): boolean {
   // .NET reads no date from a text without a digit, whatever names it has, as `明日` or `Monday`.
   if (!/\d/.test(text)) return false;
+  // ja-JP reads a year of a Japanese era, as `令和8年`, which this parser does not.
+  if (culture === JA_JP && /(?:明治|大正|昭和|平成|令和)\s*\d+\s*年/u.test(text)) return true;
   const trimmed = text.trim();
   const checked = checkedPartialDate(trimmed) ?? checkedTime(trimmed);
   if (checked !== undefined) return checked;
