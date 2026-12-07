@@ -363,13 +363,6 @@ export abstract class StatementBinder extends PatternBinder {
     this.checkReadonlyField(target.field, context, position, use);
     if (this.reportsReadonlyLocalMember(target.receiver, position, use)) return;
     const holder = target.receiver;
-    // A field of `c ? ref a : ref b` is a field of each side, so each must be one the use may write.
-    let root = target.receiver;
-    while (root.kind === 'field' && isValueType(root.type)) root = root.receiver;
-    if (root.kind === 'refConditional') {
-      this.checkRefConditionalAssignable(root, position, context, use);
-      return;
-    }
     // A `readonly` member's `this` holds fields it may not change, its structs' fields included.
     const path = readonlyThisPath(target);
     if (path !== undefined) {
@@ -391,6 +384,7 @@ export abstract class StatementBinder extends PatternBinder {
       );
       return;
     }
+    if (this.reportsReadonlyConditionalSides(holder, position, context, use)) return;
     if (
       holder.type.kind === 'named' &&
       holder.type.symbol.isValueType &&
@@ -398,6 +392,24 @@ export abstract class StatementBinder extends PatternBinder {
       use !== 'initializer'
     )
       this.error(position, 'CS1612', `変数ではないため、'${this.describeValue(holder)}' の戻り値を変更できません`);
+  }
+
+  /**
+   * Whether a member written in a struct held, through struct fields, in `c ? ref a : ref b` failed the check of the
+   * sides, since such a member lives in each side; a class object's member lives in neither.
+   */
+  private reportsReadonlyConditionalSides(
+    holder: BoundExpression,
+    position: Position,
+    context: BindContext,
+    use: 'assign' | 'ref' | 'out' | 'compound' | 'initializer'
+  ): boolean {
+    let root = holder;
+    while (root.kind === 'field' && isValueType(root.type)) root = root.receiver;
+    if (root.kind !== 'refConditional' || !isValueType(root.type)) return false;
+    const before = this.diagnostics.length;
+    this.checkRefConditionalAssignable(root, position, context, use);
+    return this.diagnostics.length > before;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
@@ -455,6 +467,8 @@ export abstract class StatementBinder extends PatternBinder {
     if (target.receiver && this.reportsReadonlyLocalMember(target.receiver, position, use))
       return target as BoundLValue;
     const holder = target.receiver ?? extensionReceiverValue(target, setter);
+    if (holder && this.reportsReadonlyConditionalSides(holder, position, context, use))
+      return { kind: 'discard', type: ERROR_TYPE, row: position.row };
     if (
       holder &&
       holder.type.kind === 'named' &&
