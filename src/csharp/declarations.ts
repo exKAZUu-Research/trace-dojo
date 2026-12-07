@@ -2723,8 +2723,12 @@ export class DeclarationBinder extends BinderBase {
         ? `${displayTypeSymbol(owner.symbol, owner.args)}.${eventNameOf(candidate)}`
         : displayMethodIn(candidate, owner);
     for (let current = base; current; current = baseTypeOf(current)) {
+      // An explicit interface implementation has no name a derived class can override.
       const candidate = current.symbol.methods.find(
-        (other) => other.name === method.name && this.sameParameters(other, method, current, symbol.declaredType)
+        (other) =>
+          !other.explicitInterface &&
+          other.name === method.name &&
+          this.sameParameters(other, method, current, symbol.declaredType)
       );
       if (!candidate) continue;
       if (!candidate.isVirtual && !candidate.isAbstract && !candidate.isOverride) {
@@ -2790,8 +2794,8 @@ export class DeclarationBinder extends BinderBase {
     if (!property.isOverride) return;
     for (let current = symbol.baseType; current; current = baseTypeOf(current)) {
       const substitution = substitutionOf(current);
-      const candidate = current.symbol.properties.find((other) =>
-        isSameProperty(other, substitution, property, new Map())
+      const candidate = current.symbol.properties.find(
+        (other) => !other.explicitInterface && isSameProperty(other, substitution, property, new Map())
       );
       if (!candidate) continue;
       if (!candidate.isVirtual && !candidate.isAbstract && !candidate.isOverride) {
