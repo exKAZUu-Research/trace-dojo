@@ -972,10 +972,6 @@ const charTest =
  * The character at an index of a string that `char.IsDigit(s, index)` and its kin test: for a Unicode category, a
  * surrogate pair there is one character, as .NET classifies it; the surrogate and ASCII tests read one code unit.
  */
-function isSurrogatePair(high: number, low: number): boolean {
-  return high >= 0xd8_00 && high <= 0xdb_ff && low >= 0xdc_00 && low <= 0xdf_ff;
-}
-
 export function charOfString(text: Value, index: number, unit: 'scalar' | 'codeUnit'): string {
   if (text === undefined) failNull('s');
   if (index < 0 || index >= (text as string).length)
@@ -983,6 +979,10 @@ export function charOfString(text: Value, index: number, unit: 'scalar' | 'codeU
   return unit === 'scalar'
     ? String.fromCodePoint((text as string).codePointAt(index) as number)
     : (text as string).charAt(index);
+}
+
+function isSurrogatePair(high: number, low: number): boolean {
+  return high >= 0xd8_00 && high <= 0xdb_ff && low >= 0xdc_00 && low <= 0xdf_ff;
 }
 
 defineNatives({
