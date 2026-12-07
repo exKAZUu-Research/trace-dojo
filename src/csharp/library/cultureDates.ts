@@ -71,9 +71,8 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   const checked = checkedPartialDate(trimmed) ?? checkedTime(trimmed);
   if (checked !== undefined) return checked;
   // ja-JP's long date and its time with a zone name, which this parser does not read, as `2024年3月5日 10時20分 GMT`.
-  const longDate = /^\s*(\d{4})年(\d{1,2})月(\d{1,2})日\s*(\d{1,2}時\d{1,2}分(?:\d{1,2}秒)?)\s*(?:GMT|UTC)\s*$/u.exec(
-    text
-  );
+  const longDate =
+    /^\s*(\d{4})年(\d{1,2})月(\d{1,2})日[\s,]*(\d{1,2}時\d{1,2}分(?:\d{1,2}秒)?)[\s,]*(?:GMT|UTC)[\s,]*$/u.exec(text);
   if (culture === JA_JP && longDate)
     return isExistingDay(Number(longDate[1]), Number(longDate[2]), Number(longDate[3])) && isInMarkRanges(longDate[4]);
   const date = numericDate(text, culture);

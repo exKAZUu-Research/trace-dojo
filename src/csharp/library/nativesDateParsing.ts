@@ -118,7 +118,15 @@ function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined 
   // ja-JP also reads the long date, as `2024年3月5日 10時20分`, with the weekday that the D and F formats write, which
   // must be the date's.
   let weekday: number | undefined;
-  const normalized = text
+  // A comma not between digits reads as a space after the long date, as `2024年3月5日, 10:20`, and one before the
+  // seconds' fraction as its point, as .NET reads them.
+  const longDate = /^\s*\d{4}年\d{1,2}月\d{1,2}日/.test(text)
+    ? text
+        .replaceAll(/(?<!\d),|,(?!\d)/g, ' ')
+        .replace(/(:\d{1,2}),(\d)/, '$1.$2')
+        .replaceAll(/\s+/g, ' ')
+    : text;
+  const normalized = longDate
     .replace(
       /^(\s*\d{4})年(\d{1,2})月(\d{1,2})日(?:\s+([日月火水木金土])曜日)?/,
       (_match, year: string, month: string, day: string, name?: string) => {
