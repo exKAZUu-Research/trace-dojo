@@ -74,8 +74,15 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   if (checked !== undefined) return checked;
   // ja-JP's long date is decided as its numeric date with the same text after it, as `2024年3月5日 10:20 GMT` is.
   const longDate = /^\s*(\d{4})年(\d{1,2})月(\d{1,2})日/u.exec(text);
-  if (culture === JA_JP && longDate)
-    return isUnreadDateForm(`${longDate[1]}/${longDate[2]}/${longDate[3]} ${text.slice(longDate[0].length)}`, culture);
+  if (culture === JA_JP && longDate) {
+    const rest = text.slice(longDate[0].length);
+    // .NET reads points after the long date that it reads after no numeric date: a point alone, an hour and minute
+    // in range, as `10.20`, and a fraction of seconds before `秒`.
+    const dotted = /^\s*(\d{1,2})\.(\d{1,2})\s*$/u.exec(rest);
+    if (dotted) return Number(dotted[1]) < 24 && Number(dotted[2]) < 60;
+    if (/^[\s.]*\.[\s.]*$/u.test(rest) || /\d\.\d+\s*秒/u.test(rest)) return true;
+    return isUnreadDateForm(`${longDate[1]}/${longDate[2]}/${longDate[3]} ${rest}`, culture);
+  }
   const date = numericDate(text, culture);
   if (date) {
     const order = dateOrder(date, culture);
@@ -270,6 +277,8 @@ function timeParts(text: string, culture: Culture): TimeParts | undefined {
 function isTimeInRange({ bare, designator }: TimeParts): boolean {
   const hourAlone = /^\d{1,2}$/.test(bare);
   if (!/[:時]/.test(bare) && !(hourAlone && designator?.at === 'after')) return false;
+  // A point only begins the seconds' fraction, as `10:20:30.5`, not `10.20` or `10:20.5`.
+  if (bare.includes('.') && !/^\d{1,2}:\d{1,2}:\d{1,2}\.\d+$/u.test(bare)) return false;
   const hour = Number(/^\d+/.exec(bare)?.[0]);
   if (hour > (designator?.isPm === false ? 12 : 23)) return false;
   return isInMarkRanges(bare);
@@ -291,7 +300,7 @@ function timeOfDay(text: string, culture: Culture): string | undefined {
   const spaced = text.replaceAll(/(?<!\d),|,(?!\d)/g, ' ').trim();
   if (spaced === '') return '';
   const { text: rest, isPm } = withoutDesignator(spaced, culture);
-  const separator = `(?:[:.]|${escapeRegExp(culture.timeSeparator)})`;
+  const separator = `(?::|${escapeRegExp(culture.timeSeparator)})`;
   const match = new RegExp(`^(\\d{1,2})${separator}(\\d{1,2})(?:${separator}(\\d{1,2}))?$`).exec(rest);
   if (!match) return undefined;
   let hour = Number(match[1]);
