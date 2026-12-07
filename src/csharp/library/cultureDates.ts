@@ -84,9 +84,13 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     const time = text.slice(date[0].length).trim();
     if (time !== '') {
       if (isZonedOrCommaTime(time)) return true;
-      const clock = timeParts(time, culture);
-      // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it.
+      // A zone after a time, as `1:02 PM +09:00`, which .NET reads and this parser does not.
+      const zoned = /^(.*?)\s*(?:[+-]\d{1,2}(?::?\d{2})?|Z|GMT|UTC)$/iu.exec(time);
+      const clock = timeParts(zoned?.[1] ?? time, culture);
+      // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it, and so is any other text
+      // after the date but an ISO 8601 time, as `1:02 PM extra`.
       if (clock) return isTimeInRange(clock);
+      if (!time.startsWith('T')) return false;
     }
   }
   if (isNumbersAndMarks(trimmed)) return true;
