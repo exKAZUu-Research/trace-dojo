@@ -2904,7 +2904,7 @@ export class DeclarationBinder extends BinderBase {
       const expectedReturn = substitute(candidate.returnType, this.methodSubstitution(candidate, method, current));
       // An override may return a type with an implicit reference conversion to the base's return type (C# 9).
       if (
-        !sameType(expectedReturn, method.returnType) &&
+        !sameUpToDynamic(expectedReturn, method.returnType) &&
         !(
           isReferenceType(method.returnType) &&
           this.conversions.isReferenceConvertible(method.returnType, expectedReturn)
@@ -2971,7 +2971,7 @@ export class DeclarationBinder extends BinderBase {
         isReferenceType(property.type) &&
         isReferenceType(baseType) &&
         this.conversions.isReferenceConvertible(property.type, baseType);
-      if (!sameType(property.type, baseType) && !isCovariant && property.type.kind !== 'error') {
+      if (!sameUpToDynamic(property.type, baseType) && !isCovariant && property.type.kind !== 'error') {
         this.error(
           property.row,
           'CS1715',
