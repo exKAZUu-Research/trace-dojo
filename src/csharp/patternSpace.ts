@@ -232,13 +232,18 @@ export class PatternSpaces {
     for (const [key, group] of groups) {
       if (group.length < 2) continue;
       const [fromEnd, index] = [key.startsWith('true'), Number(key.split(':')[1])];
-      const elements = group.flatMap((other) => (fromEnd ? other.end : other.start)[index]);
-      if (!everything(atom.element).every((part) => this.covers(elements, part))) continue;
-      const min = Math.max(atom.min, ...group.map((other) => other.min));
-      const max = Math.min(atom.max, ...group.map((other) => other.max));
-      if (min <= max) covered.push([min, max]);
+      // The members hold different lengths, so each stretch of lengths takes the members that hold all of it.
+      const bounds = [...new Set([atom.min, ...group.flatMap((other) => [other.min, other.max + 1]), atom.max + 1])]
+        .filter((bound) => bound >= atom.min && bound <= atom.max + 1)
+        .toSorted((a, b) => a - b);
+      for (const [position, low] of bounds.slice(0, -1).entries()) {
+        const high = bounds[position + 1] - 1;
+        const members = group.filter((other) => other.min <= low && other.max >= high);
+        const elements = members.flatMap((other) => (fromEnd ? other.end : other.start)[index]);
+        if (everything(atom.element).every((part) => this.covers(elements, part))) covered.push([low, high]);
+      }
     }
-    return covered;
+    return covered.toSorted((a, b) => a[0] - b[0]);
   }
 
   /** Whether a space holds every value of an atom. */
