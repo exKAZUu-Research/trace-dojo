@@ -384,7 +384,12 @@ export class BinderBase {
           'グローバル using ディレクティブは、すべての非グローバル using ディレクティブの前に指定する必要があります。'
         );
     this.globalImportsCache = mergeImports(
-      this.importUsings(globals, [this.userRoot, this.library.root], implicit),
+      // The implicit usings are global using directives too, which do not affect the others' targets.
+      this.importUsings(globals, [this.userRoot, this.library.root], {
+        usings: [],
+        aliases: new Map(),
+        staticUsings: [],
+      }),
       implicit
     );
     return this.globalImportsCache;
@@ -872,10 +877,12 @@ export class BinderBase {
     }
     const unavailable = this.unavailableType(name, name, context);
     if (unavailable) this.unsupported(position, unavailable);
+    // Roslyn names a generic type by its arity, as `List<>` or `Dictionary<,>`.
+    const written = args.length > 0 ? `${name}<${','.repeat(args.length - 1)}>` : name;
     this.error(
       position,
       'CS0246',
-      `型または名前空間の名前 '${name}' が見つかりませんでした (using ディレクティブまたはアセンブリ参照が指定されていることを確認してください)`
+      `型または名前空間の名前 '${written}' が見つかりませんでした (using ディレクティブまたはアセンブリ参照が指定されていることを確認してください)`
     );
     return ERROR_TYPE;
   }
