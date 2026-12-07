@@ -1108,7 +1108,7 @@ function convertTo(call: NativeCall, args: (Value | VariableReference)[], target
   const declared = specialOf(parameterType(call, 0));
   const isUntyped = declared === 'object' || declared === undefined;
   if (isUntyped && value === undefined) return zeroOf(target);
-  const { source, inner } = isUntyped ? convertibleOf(call, value) : { source: declared, inner: value };
+  const { source, inner } = isUntyped ? convertibleOf(call, value, target) : { source: declared, inner: value };
   checkConvertible(source, target);
   if (source === 'string') {
     const culture = providerCulture(call.frame.runtime, takesProvider ? second : undefined, 'number');
@@ -1153,8 +1153,19 @@ function zeroOf(target: SpecialType): Value {
 }
 
 /** The value inside an `object` argument and its type, which must implement `IConvertible`. */
-function convertibleOf(call: NativeCall, value: Value): { source: SpecialType; inner: Value } {
-  if (value instanceof CsBox) return { source: specialOf(value.type) ?? 'int', inner: value.value };
+function convertibleOf(call: NativeCall, value: Value, target: SpecialType): { source: SpecialType; inner: Value } {
+  if (value instanceof CsBox) {
+    const { type } = value;
+    // An enum converts as its underlying number.
+    const underlying = type.kind === 'named' ? type.symbol.enumUnderlying : undefined;
+    const source = specialOf(underlying ?? type);
+    if (source !== undefined) return { source, inner: value.value };
+    // A DateTime is IConvertible, which refuses every number.
+    if (type.kind === 'named' && type.symbol.fullName === 'System.DateTime') {
+      const name = runtimeTypeName(call.frame.runtime.library.specials.get(target)?.declaredType as Type);
+      fail('System.InvalidCastException', `Invalid cast from 'DateTime' to '${name.replace(/^System\./, '')}'.`);
+    }
+  }
   if (isString(value)) return { source: 'string', inner: stringText(value) };
   return fail(
     'System.InvalidCastException',
