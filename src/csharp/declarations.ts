@@ -1271,6 +1271,9 @@ export class DeclarationBinder extends BinderBase {
    * that overrides nothing (CS0238), in either form.
    */
   private checkEvent(field: FieldSymbol, modifiers: ReadonlySet<Modifier>, position: Position): void {
+    // A type parameter reaches no event, so an interface's static abstract or virtual one could not be raised through it.
+    if (field.isStatic && field.owner.kind === 'interface' && (modifiers.has('abstract') || modifiers.has('virtual')))
+      this.unsupported(position, 'インターフェイスの static abstract・static virtual イベント');
     const name = `${displayTypeSymbol(field.owner)}.${field.name}`;
     if (field.type.kind !== 'error' && !(field.type.kind === 'named' && field.type.symbol.kind === 'delegate'))
       this.error(position, 'CS0066', `'${name}': イベントはデリゲート型である必要があります`);
@@ -2064,17 +2067,12 @@ export class DeclarationBinder extends BinderBase {
       );
     }
     const ownType = extended ?? symbol.declaredType;
-    // An interface's static abstract operator may take a type parameter that the interface constrains to itself.
     const isOwn = (candidate: Type): boolean =>
-      sameType(candidate, ownType) ||
-      sameType(candidate, this.nullableOf(ownType)) ||
-      (symbol.kind === 'interface' &&
-        candidate.kind === 'typeParameter' &&
-        candidate.symbol.owner === symbol &&
-        candidate.symbol.constraintTypes.some(
-          (constraint) => constraint.kind === 'named' && constraint.symbol === symbol
-        ));
+      isOwnOperand(symbol, ownType, candidate) || sameType(candidate, this.nullableOf(ownType));
     if (member.operator === 'implicit' || member.operator === 'explicit') {
+      // A cast to or from a type parameter finds no conversion of its constraints.
+      if (symbol.kind === 'interface' && (method.isAbstract || method.isVirtual))
+        this.unsupported(member, 'インターフェイスの static abstract・static virtual 変換演算子');
       this.checkConversionOperator(symbol, method, member);
     } else if (!isInstanceAssignment && !method.parameters.some((parameter) => isOwn(parameter.type))) {
       if (extended) return this.reportForeignExtensionOperator(member, isUnary);
@@ -3676,4 +3674,20 @@ function isNativeStateClass(symbol: TypeSymbol): boolean {
   for (let current: TypeSymbol | undefined = symbol; current; current = current.baseType?.symbol)
     if (current.fullName === 'System.Exception') return false;
   return true;
+}
+
+/**
+ * Whether an operator's operand is the type declaring it, or, for an interface's static abstract operator, a type
+ * parameter that the interface constrains to itself.
+ */
+function isOwnOperand(symbol: TypeSymbol, ownType: Type, candidate: Type): boolean {
+  return (
+    sameType(candidate, ownType) ||
+    (symbol.kind === 'interface' &&
+      candidate.kind === 'typeParameter' &&
+      candidate.symbol.owner === symbol &&
+      candidate.symbol.constraintTypes.some(
+        (constraint) => constraint.kind === 'named' && constraint.symbol === symbol
+      ))
+  );
 }

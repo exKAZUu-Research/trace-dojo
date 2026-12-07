@@ -586,6 +586,7 @@ export class Converter extends ExpressionConverter {
       }
       case 'operator_declaration':
       case 'conversion_operator_declaration': {
+        if (specifier) unsupported(specifier, 'インターフェイスの演算子の明示的な実装');
         const bodyNode = field(node, 'body');
         const isConversion = node.type === 'conversion_operator_declaration';
         const operatorNode = isConversion ? undefined : requiredField(node, 'operator');
