@@ -363,6 +363,13 @@ export abstract class StatementBinder extends PatternBinder {
     this.checkReadonlyField(target.field, context, position, use);
     if (this.reportsReadonlyLocalMember(target.receiver, position, use)) return;
     const holder = target.receiver;
+    // A field of `c ? ref a : ref b` is a field of each side, so each must be one the use may write.
+    let root = target.receiver;
+    while (root.kind === 'field' && isValueType(root.type)) root = root.receiver;
+    if (root.kind === 'refConditional') {
+      this.checkRefConditionalAssignable(root, position, context, use);
+      return;
+    }
     // A `readonly` member's `this` holds fields it may not change, its structs' fields included.
     const path = readonlyThisPath(target);
     if (path !== undefined) {
