@@ -1235,6 +1235,11 @@ export abstract class StatementBinder extends PatternBinder {
       ...position,
     };
     const isRef = statement.type.kind === 'refType';
+    // A foreach converts each element to its variable's type explicitly.
+    const element: Expression =
+      isRef || statement.type.kind === 'varType'
+        ? current
+        : { kind: 'cast', type: statement.type, operand: current, ...position };
     const binding: Statement =
       statement.variable.kind === 'single'
         ? {
@@ -1246,7 +1251,7 @@ export abstract class StatementBinder extends PatternBinder {
                 name: statement.variable.name,
                 initializer: isRef
                   ? { kind: 'refExpression', operand: current, operandText: 'Current', ...position }
-                  : current,
+                  : element,
                 ...position,
               },
             ],
