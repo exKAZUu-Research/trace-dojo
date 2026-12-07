@@ -1852,6 +1852,11 @@ export abstract class StatementBinder extends PatternBinder {
     if (use === 'return' && this.reportsReadonlyFieldReturn(bound, operand)) return bound as BoundLValue;
     if (use === 'return' && this.reportsReadonlyThisReturn(bound, operand, context))
       return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
+    // A `ref readonly` field refers to what it may not write, named by the role as a method's or a property's is.
+    if (bound.kind === 'field' && bound.field.byRef === 'readonly') {
+      this.reportReadonlyTarget('フィールド', bound.field.name, operand, readonlyTargetUse(use));
+      return bound as BoundLValue;
+    }
     return this.checkAssignable(bound, operand, context, 'ref');
   }
 
