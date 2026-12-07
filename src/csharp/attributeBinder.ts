@@ -353,7 +353,8 @@ export abstract class AttributeBinder extends StatementBinder {
 
   /** Reports attributes on declarations their `[AttributeUsage]` does not allow (CS0592), or repeated (CS0579). */
   private checkUsage(attributes: { attribute: BoundAttribute; target: AttributeTarget }[]): void {
-    const seen = new Set<TypeSymbol>();
+    // Roslyn counts the uses of an attribute on each target apart, as `[A] [return: A]` applies it twice once each.
+    const seen = new Map<AttributeTarget, Set<TypeSymbol>>();
     for (const { attribute, target } of attributes) {
       const usage = inheritedUsage(attribute.type.symbol) ?? { validOn: 32_767, allowMultiple: false };
       const written = displayTypeNode(attribute.node.name);
@@ -369,9 +370,11 @@ export abstract class AttributeBinder extends StatementBinder {
         );
         continue;
       }
-      if (seen.has(attribute.type.symbol) && !usage.allowMultiple)
+      const onTarget = seen.get(target) ?? new Set<TypeSymbol>();
+      if (onTarget.has(attribute.type.symbol) && !usage.allowMultiple)
         this.error(attribute.node.name, 'CS0579', `'${written}' 属性が重複しています`);
-      seen.add(attribute.type.symbol);
+      onTarget.add(attribute.type.symbol);
+      seen.set(target, onTarget);
     }
   }
 }
