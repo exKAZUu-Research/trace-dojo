@@ -80,7 +80,6 @@ const IGNORED_PROPERTIES = new Set([
   'Version',
   'UserSecretsId',
   'PredefinedCulturesOnly',
-  'EnablePreviewFeatures',
   'Platforms',
   'SatelliteResourceLanguages',
   'AutoreleasePoolSupport',
@@ -88,10 +87,14 @@ const IGNORED_PROPERTIES = new Set([
 ]);
 /**
  * The `#:property` settings that change nothing only with one value: the target framework that the run reproduces, and
- * warnings left as warnings, since the run reports no warnings that could become errors.
+ * warnings left as warnings, since the run reports no warnings that could become errors, and preview features left off.
  */
-const IGNORED_SETTINGS: Record<string, string> = { TargetFramework: 'net10.0', TreatWarningsAsErrors: 'false' };
-const LANGUAGE_VERSIONS = new Set(['latest', 'latestmajor', 'preview', 'default', '14', '14.0']);
+const IGNORED_SETTINGS: Record<string, string> = {
+  TargetFramework: 'net10.0',
+  TreatWarningsAsErrors: 'false',
+  EnablePreviewFeatures: 'false',
+};
+const LANGUAGE_VERSIONS = new Set(['latest', 'latestmajor', 'default', '14', '14.0']);
 
 interface Conditional {
   kind: 'if';
