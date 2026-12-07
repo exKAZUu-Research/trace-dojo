@@ -4,6 +4,7 @@ import { MAX_TUPLE_ARITY } from '../types';
 const SIGNED_INTEGER_MEMBERS = (keyword: string): string =>
   [
     `public static ${keyword} Abs(${keyword} value);`,
+    `public static ${keyword} CopySign(${keyword} value, ${keyword} sign);`,
     `public static bool IsNegative(${keyword} value);`,
     `public static bool IsPositive(${keyword} value);`,
   ].join(' ');
