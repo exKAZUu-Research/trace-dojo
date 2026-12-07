@@ -1534,17 +1534,41 @@ function rangeValueText(call: NativeCall, value: Value): string {
 const zeroLike = (value: Value): Value =>
   value instanceof CsDecimal ? CsDecimal.fromBigInt(0n) : typeof value === 'bigint' ? 0n : 0;
 
-const OUT_OF_RANGE_CHECKS: [string, (order: number) => boolean, string][] = [
-  ['ThrowIfNegative', (order) => order < 0, 'a non-negative value'],
-  ['ThrowIfZero', (order) => order === 0, 'a non-zero value'],
-  ['ThrowIfNegativeOrZero', (order) => order <= 0, 'a non-negative and non-zero value'],
+/**
+ * The order of two numbers as .NET's `CompareTo` gives it, where NaN comes before every other value, as
+ * `ThrowIfLessThan` and `ThrowIfGreaterThan` compare them.
+ */
+function compareTo(call: NativeCall, a: Value, b: Value): number {
+  if (typeof a === 'number' && (Number.isNaN(a) || Number.isNaN(b as number)))
+    return Number.isNaN(a) ? (Number.isNaN(b as number) ? 0 : -1) : 1;
+  return compareNumbers(call, a, b);
+}
+
+function isZero(call: NativeCall, value: Value): boolean {
+  return compareTo(call, value, zeroLike(value)) === 0;
+}
+
+/** Whether a number is negative by its sign, as `T.IsNegative` tells -0.0 and .NET's NaN, which has the sign set. */
+function isNegative(call: NativeCall, value: Value): boolean {
+  if (typeof value === 'number') return value < 0 || Object.is(value, -0) || Number.isNaN(value);
+  return compareNumbers(call, value, zeroLike(value)) < 0;
+}
+
+const OUT_OF_RANGE_CHECKS: [string, (call: NativeCall, value: Value) => boolean, string][] = [
+  ['ThrowIfNegative', isNegative, 'a non-negative value'],
+  ['ThrowIfZero', isZero, 'a non-zero value'],
+  [
+    'ThrowIfNegativeOrZero',
+    (call, value) => isNegative(call, value) || isZero(call, value),
+    'a non-negative and non-zero value',
+  ],
 ];
 for (const [name, isOutOfRange, requirement] of OUT_OF_RANGE_CHECKS) {
   defineNatives({
     [`System.ArgumentOutOfRangeException.${name}`]: (call, _receiver, [value, param]) => {
       const paramName = (param as string | undefined) ?? 'value';
       const text = rangeValueText(call, value as Value);
-      if (isOutOfRange(compareNumbers(call, value as Value, zeroLike(value as Value))))
+      if (isOutOfRange(call, value as Value))
         failOutOfRange(call, paramName, `${paramName} ('${text}') must be ${requirement}.`, text);
       return;
     },
@@ -1552,7 +1576,7 @@ for (const [name, isOutOfRange, requirement] of OUT_OF_RANGE_CHECKS) {
 }
 defineNatives({
   'System.ArgumentOutOfRangeException.ThrowIfGreaterThan': (call, _receiver, [value, other, param]) => {
-    if (compareNumbers(call, value as Value, other as Value) > 0)
+    if (compareTo(call, value as Value, other as Value) > 0)
       failOutOfRange(
         call,
         (param as string | undefined) ?? 'value',
@@ -1562,7 +1586,7 @@ defineNatives({
     return;
   },
   'System.ArgumentOutOfRangeException.ThrowIfLessThan': (call, _receiver, [value, other, param]) => {
-    if (compareNumbers(call, value as Value, other as Value) < 0)
+    if (compareTo(call, value as Value, other as Value) < 0)
       failOutOfRange(
         call,
         (param as string | undefined) ?? 'value',
