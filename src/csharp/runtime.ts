@@ -631,12 +631,20 @@ export class Runtime {
     return undefined;
   }
 
-  /** Removes the turtles that no frame, static field, or task waiting to start can reach any more. */
+  /**
+   * Whether the turtles the program no longer reaches can be told apart: not once a suspendable body or a task exists,
+   * whose pending work keeps values .NET's state machines and thread pool hold.
+   */
+  canCollectTurtles(): boolean {
+    return !this.evaluator.program.declaresSuspendingBodies && !this.scheduler.hasMadeTask;
+  }
+
+  /** Removes the turtles that no frame or static field can reach any more. */
   collectGarbage(): void {
     if (!this.world.hasTurtles) return;
     const reached = new Set<TurtleState>();
     const seen = new Set<object>();
-    const pending: unknown[] = [...this.scheduler.references()];
+    const pending: unknown[] = [];
     for (const frame of this.frames) pending.push(...frameValues(frame));
     for (const storage of this.statics.values()) pending.push(...storage.values);
     // Every entry the traversal visits is charged, primitives and repeated references included, so that a program
