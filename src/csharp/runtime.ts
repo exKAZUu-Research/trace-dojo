@@ -116,8 +116,8 @@ export class Frame {
     readonly thisValue: Value,
     /** The type arguments of a generic method, by type parameter, together with those of the method's type. */
     readonly typeEnvironment: Map<TypeParameterSymbol, Type>,
-    /** The row of the call that created this frame. */
-    readonly callRow: number | undefined,
+    /** The row of the call that runs this frame: the one that created it, or the one that resumes an iterator's. */
+    public callRow: number | undefined,
     slotCount: number
   ) {
     this.slots = Array.from({ length: slotCount }, () => UNASSIGNED);

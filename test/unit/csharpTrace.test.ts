@@ -218,6 +218,31 @@ int b = 2;
   expect(stdout).toBe('x\nm\nabandoned\n');
 });
 
+test('an iterator’s steps are called from the line that moves it, not the one that created it', () => {
+  const program = `var seq = Gen(2);
+var total = 0;
+foreach (var x in seq)
+{
+    total += x;
+}
+IEnumerable<int> Gen(int n)
+{
+    for (int i = 0; i < n; i++)
+    {
+        yield return i * 10;
+    }
+}
+`;
+  const { traceItems } = traceProgram('csharp', program, program);
+  expect(traceItems.filter(({ line }) => line > 6).map(({ line, callLines }) => [line, callLines])).toEqual([
+    [9, [3]],
+    [11, [3]],
+    [9, [3]],
+    [11, [3]],
+    [9, [3]],
+  ]);
+});
+
 test('an awaiter’s members are steps called from the await, OnCompleted among them', () => {
   const program = `using System.Runtime.CompilerServices;
 int v = await new Gate();

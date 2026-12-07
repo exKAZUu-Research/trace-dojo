@@ -63,7 +63,7 @@ export interface IteratorState {
  */
 export abstract class IteratorExecutor extends StatementExecutor {
   /** Moves an iterator to its next value, telling whether it has one. */
-  moveIterator(state: IteratorState): boolean {
+  moveIterator(state: IteratorState, callRow?: number): boolean {
     if (state.status === 'after') return false;
     if (state.status === 'running')
       throw new PendingException(
@@ -73,7 +73,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
     const body = state.method.body as BoundBlock;
     state.steps ??= this.executeBlockSteps(body, state.frame, true);
     state.status = 'running';
-    this.runtime.pushFrame(state.frame);
+    this.pushResumed(state, callRow);
     try {
       const result = state.steps.next();
       if (result.done) {
@@ -92,20 +92,29 @@ export abstract class IteratorExecutor extends StatementExecutor {
   }
 
   /** Disposes an iterator, running the finally blocks around the `yield return` it is suspended at. */
-  disposeIterator(state: IteratorState): void {
+  disposeIterator(state: IteratorState, callRow?: number): void {
     if (this.runtime.isExiting) return;
     if (state.status !== 'suspended' || !state.steps) {
       if (state.status !== 'running') state.status = 'after';
       return;
     }
     state.status = 'running';
-    this.runtime.pushFrame(state.frame);
+    this.pushResumed(state, callRow);
     try {
       state.steps.return(undefined);
     } finally {
       state.status = 'after';
       this.runtime.popFrame();
     }
+  }
+
+  /**
+   * Pushes a suspended body's frame, called from the row that moves or disposes the iterator, or, for a library
+   * method's call, the statement running the library method.
+   */
+  private pushResumed(state: IteratorState, callRow: number | undefined): void {
+    state.frame.callRow = callRow ?? this.runtime.frames.at(-1)?.statementRow ?? state.frame.callRow;
+    this.runtime.pushFrame(state.frame);
   }
 
   /** Evaluates an expression of a suspending statement, which an `await` inside may suspend in async code. */
