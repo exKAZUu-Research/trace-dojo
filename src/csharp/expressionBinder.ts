@@ -2741,7 +2741,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
         (name) => this.lookupMember(target.type, name, context.fn.typeContext).found?.kind === 'property'
       ) &&
         (isRangeSyntax
-          ? this.lookupMember(target.type, 'Slice', context.fn.typeContext, 0, true).found?.kind === 'methods'
+          ? this.hasIntSlice(target.type, context)
           : this.lookupIndexers(target.type, context.fn.typeContext).some(
               (indexer) =>
                 indexer.property.parameters.length === 1 && specialOf(indexer.property.parameters[0].type) === 'int'
@@ -2771,6 +2771,20 @@ export abstract class ExpressionBinder extends LambdaBinder {
     }
     if (!isIndexOrRange(value.type)) return undefined;
     return { value, isRange: sameType(value.type, rangeType), isFaulty };
+  }
+
+  /** Whether a type has an instance `Slice` of two `int` values, which a range's lowering calls. */
+  private hasIntSlice(type: Type, context: BindContext): boolean {
+    const found = this.lookupMember(type, 'Slice', context.fn.typeContext, 0, true).found;
+    return (
+      found?.kind === 'methods' &&
+      found.candidates.some(
+        ({ method }) =>
+          !method.isStatic &&
+          method.parameters.length === 2 &&
+          method.parameters.every((parameter) => parameter.refKind === undefined && specialOf(parameter.type) === 'int')
+      )
+    );
   }
 
   protected override bindIndexInitializerTarget(
