@@ -87,13 +87,20 @@ function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
   const named = withoutDayName(text, culture);
   const read = named?.text ?? text;
   const date = parseZonedDate(read, culture);
-  // .NET skips the comma after a day name, as in `2024/1/2 火,`, which this parser does not.
-  const unread =
-    isUnreadDateForm(read, culture) ||
-    (named !== undefined && read.includes(',') && parseZonedDate(read.replaceAll(',', ' '), culture) !== undefined);
-  if (date === undefined && unread) unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
+  if (date === undefined) {
+    // .NET skips a comma by a day name, as in `2024/1/2 火,`, which this parser does not; for another day's name it
+    // reads no date either way.
+    const commaSkipped =
+      named !== undefined && read.includes(',') ? parseZonedDate(read.replaceAll(',', ' '), culture) : undefined;
+    if (
+      isUnreadDateForm(read, culture) ||
+      (commaSkipped !== undefined && partsOf(commaSkipped.ticks).dayOfWeek === named?.weekday)
+    )
+      unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
+    return dateTimeParseError(text);
+  }
   // A day name must be the date's own, as `2024/1/2(火)`; .NET reads no date for another.
-  if (date === undefined || (named && partsOf(date.ticks).dayOfWeek !== named.weekday)) return dateTimeParseError(text);
+  if (named && partsOf(date.ticks).dayOfWeek !== named.weekday) return dateTimeParseError(text);
   return zoneChecked(text, date);
 }
 
@@ -125,7 +132,7 @@ function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined 
   let weekday: number | undefined;
   const normalized = text
     .replace(
-      /^(\s*\d{4})年(\d{1,2})月(\d{1,2})日(?:\s*([日月火水木金土])曜日)?/,
+      /^(\s*\d{4})年(\d{1,2})月(\d{1,2})日(?:\s+([日月火水木金土])曜日)?/,
       (_match, year: string, month: string, day: string, name?: string) => {
         if (name !== undefined) weekday = '日月火水木金土'.indexOf(name);
         return `${year}/${month}/${day}`;
