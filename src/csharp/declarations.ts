@@ -207,6 +207,14 @@ export class DeclarationBinder extends BinderBase {
       );
     }
     for (const method of [...symbol.methods, ...symbol.constructors]) {
+      if (method.kind === 'operator') {
+        this.checkOperatorAccessibility(method, check);
+        continue;
+      }
+      if (method.isExtensionBlockMember) {
+        this.checkExtensionMemberAccessibility(method, check);
+        continue;
+      }
       if (method.kind !== 'method' && method.kind !== 'constructor') continue;
       const name = displayMethodIn(method, symbol.declaredType);
       if (method.kind === 'method')
@@ -225,6 +233,81 @@ export class DeclarationBinder extends BinderBase {
         (type) => `パラメーター型 '${type}' のアクセシビリティはメソッド '${name}' よりも低く設定されています`
       );
     }
+  }
+
+  /**
+   * An extension block's member checked as Roslyn names it, with the block's receiver among its parameters: a method's
+   * CS0050 and CS0051, and a property's CS0053 and CS0055, once, by its getter.
+   */
+  private checkExtensionMemberAccessibility(
+    method: MethodSymbol,
+    check: (types: Type[], member: Accessibility, row: number, code: string, message: (type: string) => string) => void
+  ): void {
+    const name = displayExtensionMember(method);
+    const parameters = [
+      ...(method.staticExtensionOf ? [method.staticExtensionOf] : []),
+      ...method.parameters.map((parameter) => parameter.type),
+    ];
+    if (method.extensionProperty) {
+      if (!method.name.startsWith('get_')) return;
+      check(
+        [method.returnType],
+        method.access,
+        method.row,
+        'CS0053',
+        (type) => `プロパティ型 '${type}' のアクセシビリティはプロパティ '${name}' よりも低く設定されています`
+      );
+      const limit = effectiveRank(method.access, method.owner);
+      const narrower = parameters.find((type) => typeRank(type) < limit);
+      if (narrower)
+        this.error(
+          method.row,
+          'CS0055',
+          `アクセシビリティに一貫性がありません: パラメーターの型 '${displayType(narrower)}' はインデクサーまたはプロパティ '${name}' よりもアクセス性が低くなっています`
+        );
+      return;
+    }
+    check(
+      [method.returnType],
+      method.access,
+      method.row,
+      'CS0050',
+      (type) => `戻り値の型 '${type}' のアクセシビリティはメソッド '${name}' よりも低く設定されています`
+    );
+    check(
+      parameters,
+      method.access,
+      method.row,
+      'CS0051',
+      (type) => `パラメーター型 '${type}' のアクセシビリティはメソッド '${name}' よりも低く設定されています`
+    );
+  }
+
+  /** CS0056 and CS0057 for an operator, an extension block's included, whose types are less accessible than it. */
+  private checkOperatorAccessibility(
+    method: MethodSymbol,
+    check: (types: Type[], member: Accessibility, row: number, code: string, message: (type: string) => string) => void
+  ): void {
+    const parameters = method.parameters.map((parameter) => displayType(parameter.type)).join(', ');
+    const owner =
+      method.isExtensionBlockMember || method.staticExtensionOf
+        ? displayExtensionBlock(method)
+        : displayTypeSymbol(method.owner);
+    const name = `${owner}.operator ${method.operatorToken}(${parameters})`;
+    check(
+      [method.returnType],
+      method.access,
+      method.row,
+      'CS0056',
+      (type) => `戻り値の型 '${type}' のアクセシビリティは演算子 '${name}' よりも低く設定されています`
+    );
+    check(
+      method.parameters.map((parameter) => parameter.type),
+      method.access,
+      method.row,
+      'CS0057',
+      (type) => `パラメーター型 '${type}' のアクセシビリティは演算子 '${name}' よりも低く設定されています`
+    );
   }
 
   /** The `using` directives of the namespaces around each type, outermost first. */
