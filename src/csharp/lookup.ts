@@ -206,9 +206,21 @@ export class LookupBinder extends DeclarationBinder {
     return this.lookupExtensionOperators(type, name);
   }
 
+  /**
+   * Whether an extension block's operator may take an operand of a type: one that converts to the block's receiver by
+   * identity, reference, or boxing, as a receiver does; a generic block, whose type arguments the operator's call
+   * infers, offers its operators to any operand, which overload resolution then rules on.
+   */
+  private extendsOperand(method: MethodSymbol, extended: Type | undefined, type: Type): boolean {
+    if (!extended) return false;
+    if (method.typeParameters.length > 0) return true;
+    const conversion = this.conversions.implicit(type, extended);
+    return conversion === 'identity' || conversion === 'reference' || conversion === 'boxing';
+  }
+
   /** The operators of a name that extension blocks in scope declare for a type. */
   private lookupExtensionOperators(type: Type, name: string): MethodCandidate[] {
-    return this.extensionOperators(name, (method) => extendsType(method, method.staticExtensionOf, type));
+    return this.extensionOperators(name, (method) => this.extendsOperand(method, method.staticExtensionOf, type));
   }
 
   /** The operators of a name that the extension blocks in scope of the code being bound declare. */
@@ -249,7 +261,7 @@ export class LookupBinder extends DeclarationBinder {
 
   /** The instance compound assignment and `++`/`--` operators that extension blocks for a type declare. */
   lookupExtensionAssignmentOperators(type: Type, name: string): MethodCandidate[] {
-    return this.extensionOperators(name, (method) => extendsType(method, method.extensionAssignmentOf, type));
+    return this.extensionOperators(name, (method) => this.extendsOperand(method, method.extensionAssignmentOf, type));
   }
 
   /** The getters of the extension properties of a name that the extension blocks in scope declare. */
@@ -395,16 +407,6 @@ function isInvocable(type: Type): boolean {
 }
 
 export { MethodSymbol, PropertySymbol, FieldSymbol };
-
-/**
- * Whether an extension block's member extends a type: the block's type exactly, or for a generic block, a type of the
- * same definition, whose type arguments the call infers.
- */
-function extendsType(method: MethodSymbol, extended: Type | undefined, type: Type): boolean {
-  if (!extended) return false;
-  if (method.typeParameters.length === 0) return sameType(extended, type);
-  return extended.kind === 'named' && type.kind === 'named' && extended.symbol === type.symbol;
-}
 
 /** Whether a member is an interface's static abstract or virtual member, which a type parameter's argument implements. */
 export function isConstrained(member: MethodSymbol | PropertySymbol | FieldSymbol): boolean {
