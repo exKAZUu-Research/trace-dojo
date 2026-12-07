@@ -90,6 +90,7 @@
     "@willbooster/tree-sitter-python": "22.0.1",
     "@willbooster/tree-sitter-ruby": "21.0.1",
     "@willbooster/tree-sitter-rust": "23.0.1",
+    "@willbooster/tree-sitter-sql": "5.0.0",
     "@willbooster/tree-sitter-typescript": "35.0.1",
     "@willbooster/tree-sitter-zig": "15.0.0",
     "@willbooster/wb": "24.3.5",

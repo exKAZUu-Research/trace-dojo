@@ -1,0 +1,653 @@
+// oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
+import { holdsForOrder } from '../../interpreter/comparison';
+// code-gauge-allow-file fileNcss -- Expressions, aggregates and windows share the compile context.
+import type {
+  BinaryExpression,
+  Expression,
+  FunctionCall,
+  LikeExpression,
+  OrderingTerm,
+  QuantifiedExpression,
+  Query,
+  Span,
+  WindowSpecification,
+} from '../ast';
+import { SqlRuntimeError, unsupported } from '../errors';
+import type { AggregateFunction, ScalarFunction, WindowFunction } from '../functions';
+import {
+  arithmetic,
+  type ArithmeticOperator,
+  compareNonNull,
+  negate,
+  sameValue,
+  type SqlValue,
+  textOf,
+  toDecimal,
+  valueKey,
+} from '../values';
+import { and, numberOperand, or, truthOf } from './conditions';
+import { compileQuery } from './queries';
+import { columnReader, type Evaluate, type Frame, type Relation, type RunContext, type Scope } from './scope';
+
+/** Where an expression stands, which decides what it may refer to. */
+export interface ExpressionContext {
+  readonly run: RunContext;
+  readonly scope: Scope;
+  /** Set in a grouped query: then a column must be grouped or lie inside an aggregate. */
+  readonly grouping: Grouping | undefined;
+  /** Why aggregates are not allowed here, or `undefined` where they are. */
+  readonly aggregatesForbidden: string | undefined;
+  /** Collects window function calls where they are allowed. */
+  readonly windows: WindowCollector | undefined;
+}
+
+export interface Grouping {
+  /** The {@link expressionKey}s of the `GROUP BY` expressions. */
+  readonly expressionKeys: ReadonlySet<string>;
+  /** The columns of the query's own scope that `GROUP BY` names. */
+  readonly columns: ReadonlySet<number>;
+}
+
+/** A window function call of a query, which the query computes for every row before its `SELECT` list. */
+export interface WindowCall {
+  readonly evaluate: (
+    rows: readonly Frame[],
+    index: number,
+    frameStart: number,
+    frameEnd: number,
+    peers: PeerInfo
+  ) => SqlValue;
+  readonly specification: WindowSpecification;
+  readonly partitionBy: readonly Evaluate[];
+  readonly orderBy: readonly CompiledOrdering[];
+}
+
+export interface PeerInfo {
+  peerStart: number;
+  peerEnd: number;
+  peerGroup: number;
+}
+
+export interface CompiledOrdering {
+  readonly evaluate: Evaluate;
+  readonly descending: boolean;
+  readonly nullsFirst: boolean;
+}
+
+export class WindowCollector {
+  readonly calls: WindowCall[] = [];
+
+  constructor(readonly named: ReadonlyMap<string, WindowSpecification>) {}
+}
+
+// code-gauge-allow functionNcss -- The dispatch, one case per expression kind.
+export function compileExpression(expression: Expression, context: ExpressionContext): Evaluate {
+  if (
+    context.grouping &&
+    expression.kind !== 'literal' &&
+    context.grouping.expressionKeys.has(expressionKey(expression, context))
+  ) {
+    // An expression that `GROUP BY` names has one value per group, which any row of the group gives.
+    return compileExpression(expression, { ...context, grouping: undefined });
+  }
+  switch (expression.kind) {
+    case 'literal': {
+      const value = literalValue(expression, context);
+      return () => value;
+    }
+    case 'column': {
+      return columnExpression(expression, context);
+    }
+    case 'unary': {
+      return unaryExpression(expression, context);
+    }
+    case 'binary': {
+      return binary(expression, context);
+    }
+    case 'is': {
+      return isExpression(expression, context);
+    }
+    case 'between': {
+      return betweenExpression(expression, context);
+    }
+    case 'inList':
+    case 'inQuery': {
+      return inExpression(expression, context);
+    }
+    case 'like': {
+      return like(expression, context);
+    }
+    case 'exists': {
+      const query = subquery(expression.query, context).evaluate;
+      return (frame) => query(frame).rows.length > 0;
+    }
+    case 'subquery': {
+      return scalarSubquery(expression, context);
+    }
+    case 'quantified': {
+      return quantified(expression, context);
+    }
+    case 'case': {
+      return caseExpression(expression, context);
+    }
+    case 'cast': {
+      return castExpression(expression, context);
+    }
+    case 'function': {
+      return functionCall(expression, context);
+    }
+    case 'row': {
+      throw unsupported(ROW_VALUE, expression);
+    }
+  }
+}
+
+type ExpressionOf<Kind extends Expression['kind']> = Extract<Expression, { kind: Kind }>;
+
+const ROW_VALUE = '行の値（括弧で囲んだ値の組）';
+
+function columnExpression(expression: ExpressionOf<'column'>, context: ExpressionContext): Evaluate {
+  const resolved = context.scope.resolve(context.run.semantics, expression.table, expression.name);
+  if (context.grouping && resolved.depth === 0 && !context.grouping.columns.has(resolved.index)) {
+    throw new SqlRuntimeError(
+      `列「${expression.name.text}」は、GROUP BY に書くか、集約関数（COUNT や SUM など）の中で使ってください。`,
+      expression
+    );
+  }
+  return columnReader(resolved);
+}
+
+function unaryExpression(expression: ExpressionOf<'unary'>, context: ExpressionContext): Evaluate {
+  const operand = compileExpression(expression.operand, context);
+  if (expression.operator === 'not') {
+    return (frame) => {
+      const truth = truthOf(operand(frame));
+      return truth === null ? null : !truth;
+    };
+  }
+  const sign = expression.operator;
+  return located(expression, (frame) => {
+    const value = operand(frame);
+    if (value === null) return null;
+    const number = numberOperand(value);
+    return sign === '-' ? negate(number) : number;
+  });
+}
+
+function isExpression(expression: ExpressionOf<'is'>, context: ExpressionContext): Evaluate {
+  const operand = compileExpression(expression.operand, context);
+  const { not, test } = expression;
+  switch (test.kind) {
+    case 'null': {
+      return (frame) => (operand(frame) === null) !== not;
+    }
+    case 'boolean': {
+      return (frame) => (truthOf(operand(frame)) === test.value) !== not;
+    }
+    case 'distinctFrom': {
+      const other = compileExpression(test.other, context);
+      const { compareText } = context.run.semantics;
+      return (frame) => sameValue(operand(frame), other(frame), compareText) === not;
+    }
+  }
+}
+
+function betweenExpression(expression: ExpressionOf<'between'>, context: ExpressionContext): Evaluate {
+  const operand = compileExpression(expression.operand, context);
+  const low = compileExpression(expression.low, context);
+  const high = compileExpression(expression.high, context);
+  return located(expression, (frame) => {
+    const value = operand(frame);
+    const result = and(compareValues(low(frame), value, context, '<='), () =>
+      compareValues(value, high(frame), context, '<=')
+    );
+    return negatedUnless(result, expression.not);
+  });
+}
+
+function inExpression(expression: ExpressionOf<'inList' | 'inQuery'>, context: ExpressionContext): Evaluate {
+  if (expression.operand.kind === 'row') throw unsupported(ROW_VALUE, expression.operand);
+  const operand = compileExpression(expression.operand, context);
+  const candidates = inCandidates(expression, context);
+  return located(expression, (frame) =>
+    negatedUnless(membership(operand(frame), candidates(frame), context), expression.not)
+  );
+}
+
+function inCandidates(
+  expression: ExpressionOf<'inList' | 'inQuery'>,
+  context: ExpressionContext
+): (frame: Frame) => (() => SqlValue)[] {
+  if (expression.kind === 'inQuery') {
+    const query = singleColumnSubquery(expression.query, context);
+    return (frame) => query(frame).rows.map((row) => () => row[0]);
+  }
+  const list = expression.list.map((item) => {
+    if (item.kind === 'row') throw unsupported(ROW_VALUE, item);
+    return compileExpression(item, context);
+  });
+  return (frame) => list.map((item) => () => item(frame));
+}
+
+function negatedUnless(result: boolean | null, not: boolean): boolean | null {
+  return result === null ? null : result !== not;
+}
+
+function scalarSubquery(expression: ExpressionOf<'subquery'>, context: ExpressionContext): Evaluate {
+  const query = singleColumnSubquery(expression.query, context);
+  return located(expression, (frame) => {
+    const { rows } = query(frame);
+    if (rows.length > 1)
+      throw new SqlRuntimeError('副問い合わせが2行以上を返しました。1行だけ返すようにしてください。');
+    return rows[0]?.[0] ?? null;
+  });
+}
+
+function caseExpression(expression: ExpressionOf<'case'>, context: ExpressionContext): Evaluate {
+  const operand = expression.operand && compileExpression(expression.operand, context);
+  const branches = expression.branches.map(({ when, result }) => ({
+    when: compileExpression(when, context),
+    result: compileExpression(result, context),
+  }));
+  const otherwise = expression.else ? compileExpression(expression.else, context) : () => null;
+  return located(expression, (frame) => {
+    const subject = operand?.(frame) ?? null;
+    const branch = branches.find(
+      ({ when }) => (operand ? compareValues(subject, when(frame), context, '=') : truthOf(when(frame))) === true
+    );
+    return branch ? branch.result(frame) : otherwise(frame);
+  });
+}
+
+function castExpression(expression: ExpressionOf<'cast'>, context: ExpressionContext): Evaluate {
+  const type = context.run.semantics.columnType(expression.type);
+  if (!type) throw unsupported(`型「${expression.type.name}」`, expression.type);
+  const operand = compileExpression(expression.operand, context);
+  return located(expression, (frame) => {
+    const value = operand(frame);
+    return value === null ? null : type.coerce(value);
+  });
+}
+
+function literalValue(expression: ExpressionOf<'literal'>, context: ExpressionContext): SqlValue {
+  const { semantics } = context.run;
+  const { value } = expression;
+  if (value === '' && semantics.emptyStringIsNull) return null;
+  if (!expression.type || value === null) return value;
+  const type = semantics.columnType(expression.type);
+  if (!type) throw unsupported(`型「${expression.type.name}」`, expression.type);
+  try {
+    return type.coerce(value);
+  } catch (error) {
+    throw withSpan(error, expression);
+  }
+}
+
+/** Gives an error that an evaluation raises the span of the expression, unless an inner expression gave one. */
+function located(span: Span, evaluate: Evaluate): Evaluate {
+  return (frame) => {
+    try {
+      return evaluate(frame);
+    } catch (error) {
+      throw withSpan(error, span);
+    }
+  };
+}
+
+function withSpan(error: unknown, span: Span): unknown {
+  return error instanceof SqlRuntimeError && !error.span ? new SqlRuntimeError(error.message, span) : error;
+}
+
+type Comparison = '=' | '<>' | '<' | '<=' | '>' | '>=';
+
+export function compareValues(
+  left: SqlValue,
+  right: SqlValue,
+  context: ExpressionContext,
+  operator: Comparison
+): boolean | null {
+  if (left === null || right === null) return null;
+  const order = compareNonNull(left, right, context.run.semantics.compareText);
+  return holdsForOrder(operator === '=' ? '==' : operator === '<>' ? '!=' : operator, order);
+}
+
+function binary(expression: BinaryExpression, context: ExpressionContext): Evaluate {
+  const left = compileExpression(expression.left, context);
+  const right = compileExpression(expression.right, context);
+  const { semantics } = context.run;
+  const { operator } = expression;
+  switch (operator) {
+    case 'and': {
+      return (frame) => and(truthOf(left(frame)), () => truthOf(right(frame)));
+    }
+    case 'or': {
+      return (frame) => or(truthOf(left(frame)), () => truthOf(right(frame)));
+    }
+    case '||': {
+      return located(expression, (frame) => semantics.concatenate(left(frame), right(frame)));
+    }
+    case '=':
+    case '<>':
+    case '<':
+    case '<=':
+    case '>':
+    case '>=': {
+      if (expression.left.kind === 'row' || expression.right.kind === 'row') {
+        throw unsupported('行の値（括弧で囲んだ値の組）', expression);
+      }
+      return located(expression, (frame) => compareValues(left(frame), right(frame), context, operator));
+    }
+    default: {
+      return located(expression, (frame) => arithmeticOf(operator, left(frame), right(frame), context));
+    }
+  }
+}
+
+function arithmeticOf(
+  operator: ArithmeticOperator,
+  leftValue: SqlValue,
+  rightValue: SqlValue,
+  context: ExpressionContext
+): SqlValue {
+  if (leftValue === null || rightValue === null) return null;
+  const { semantics } = context.run;
+  const leftNumber = numberOperand(leftValue);
+  const rightNumber = numberOperand(rightValue);
+  if (
+    (operator === '/' || operator === '%') &&
+    semantics.divisionByZero === 'null' &&
+    toDecimal(rightNumber).isZero()
+  ) {
+    return null;
+  }
+  return arithmetic(operator, leftNumber, rightNumber, semantics.integerDivision);
+}
+
+/** `value IN (candidates)` in three-valued logic: unknown when no candidate matches but one is null. */
+function membership(
+  value: SqlValue,
+  candidates: readonly (() => SqlValue)[],
+  context: ExpressionContext
+): boolean | null {
+  if (value === null) return candidates.length === 0 ? false : null;
+  let unknown = false;
+  for (const candidate of candidates) {
+    const result = compareValues(value, candidate(), context, '=');
+    if (result === true) return true;
+    if (result === null) unknown = true;
+  }
+  return unknown ? null : false;
+}
+
+function like(expression: LikeExpression, context: ExpressionContext): Evaluate {
+  const operand = compileExpression(expression.operand, context);
+  const pattern = compileExpression(expression.pattern, context);
+  const escape = expression.escape && compileExpression(expression.escape, context);
+  const flags = context.run.semantics.caseInsensitiveLike ? 'isu' : 'su';
+  const cache = new Map<string, RegExp>();
+  const { not } = expression;
+  return located(expression, (frame) => {
+    const value = operand(frame);
+    const patternValue = pattern(frame);
+    const escapeValue = escape ? escape(frame) : undefined;
+    if (value === null || patternValue === null || escapeValue === null) return null;
+    const escapeText = escapeValue === undefined ? undefined : textOf(escapeValue);
+    if (escapeText !== undefined && [...escapeText].length !== 1) {
+      throw new SqlRuntimeError('ESCAPE には1文字を書いてください。');
+    }
+    const patternText = textOf(patternValue);
+    const cacheKey = `${escapeText ?? ''}\u0000${patternText}`;
+    let regex = cache.get(cacheKey);
+    if (!regex) {
+      regex = new RegExp(`^${likeToRegex(patternText, escapeText)}$`, flags);
+      cache.set(cacheKey, regex);
+    }
+    return regex.test(textOf(value)) !== not;
+  });
+}
+
+function likeToRegex(pattern: string, escape: string | undefined): string {
+  let regex = '';
+  const characters = [...pattern];
+  for (let index = 0; index < characters.length; index++) {
+    const character = characters[index];
+    if (character === escape) {
+      const next = characters[++index];
+      if (next === undefined) throw new SqlRuntimeError('LIKE のパターンがエスケープ文字で終わっています。');
+      regex += escapeRegex(next);
+    } else if (character === '%') regex += '.*';
+    else if (character === '_') regex += '.';
+    else regex += escapeRegex(character);
+  }
+  return regex;
+}
+
+function escapeRegex(character: string): string {
+  return character.replaceAll(/[$()*+.?[\\\]^{|}-]/g, String.raw`\$&`);
+}
+
+/** A subquery, evaluated once when it refers to no outer column. */
+function subquery(query: Query, context: ExpressionContext): { columns: number; evaluate: (frame: Frame) => Relation } {
+  const compiled = compileQuery(query, context.scope, context.run);
+  const columns = compiled.columns.length;
+  if (compiled.correlated) return { columns, evaluate: (frame) => compiled.evaluate(frame) };
+  let cached: Relation | undefined;
+  return { columns, evaluate: (frame) => (cached ??= compiled.evaluate(frame)) };
+}
+
+function singleColumnSubquery(query: Query, context: ExpressionContext): (frame: Frame) => Relation {
+  const { columns, evaluate } = subquery(query, context);
+  if (columns !== 1) throw new SqlRuntimeError('副問い合わせは列を1つだけ返すようにしてください。', query);
+  return evaluate;
+}
+
+function quantified(expression: QuantifiedExpression, context: ExpressionContext): Evaluate {
+  const operand = compileExpression(expression.operand, context);
+  const query = singleColumnSubquery(expression.query, context);
+  const { operator, quantifier } = expression;
+  return located(expression, (frame) => {
+    const value = operand(frame);
+    let unknown = false;
+    for (const row of query(frame).rows) {
+      const result = compareValues(value, row[0], context, operator);
+      if (result === null) unknown = true;
+      else if (result === (quantifier === 'any')) return result;
+    }
+    return unknown ? null : quantifier === 'all';
+  });
+}
+
+function functionCall(call: FunctionCall, context: ExpressionContext): Evaluate {
+  const definition = context.run.semantics.functions[call.name];
+  if (!definition) throw unsupported(`関数「${call.name}」`, call.nameSpan);
+  const count = call.star ? 1 : call.arguments.length;
+  if (count < definition.minArguments || count > definition.maxArguments) {
+    throw new SqlRuntimeError(`関数「${call.name}」の引数の数が合いません。`, call);
+  }
+  if (definition.kind === 'aggregate') {
+    if (call.star && !definition.acceptsStar)
+      throw new SqlRuntimeError(`関数「${call.name}」に * は使えません。`, call);
+  } else if (call.star || call.distinct || call.filter) {
+    throw new SqlRuntimeError(`関数「${call.name}」のこの書き方は使えません。`, call);
+  }
+  if (call.over) {
+    if (definition.kind === 'scalar')
+      throw new SqlRuntimeError(`関数「${call.name}」には OVER を付けられません。`, call);
+    return windowCall(call, definition, call.over, context);
+  }
+  if (definition.kind === 'window') throw new SqlRuntimeError(`関数「${call.name}」には OVER (...) が必要です。`, call);
+  if (definition.kind === 'aggregate') return aggregateCall(call, definition, context);
+  return scalarCall(call, definition, context);
+}
+
+function scalarCall(call: FunctionCall, definition: ScalarFunction, context: ExpressionContext): Evaluate {
+  const args = call.arguments.map((argument) => compileExpression(argument, context));
+  const functions = context.run.functions;
+  if (definition.lazy) {
+    return located(call, (frame) =>
+      definition.call(
+        args.map((arg) => () => arg(frame)),
+        functions
+      )
+    );
+  }
+  return located(call, (frame) => {
+    const values = args.map((arg) => arg(frame));
+    return definition.call(
+      values.map((value) => () => value),
+      functions
+    );
+  });
+}
+
+function aggregateCall(call: FunctionCall, definition: AggregateFunction, context: ExpressionContext): Evaluate {
+  if (context.aggregatesForbidden) {
+    throw new SqlRuntimeError(`集約関数「${call.name}」は${context.aggregatesForbidden}では使えません。`, call);
+  }
+  const aggregate = compileAggregate(call, definition, {
+    ...context,
+    grouping: undefined,
+    aggregatesForbidden: '集約関数の引数の中',
+    windows: undefined,
+  });
+  return located(call, (frame) => aggregate((frame.group ?? [frame.row]).map((row) => ({ row, outer: frame.outer }))));
+}
+
+/** Compiles an aggregate over the frames of its input rows, applying `FILTER`, `DISTINCT` and the skipping of NULLs. */
+// code-gauge-allow functionCognitiveComplexity -- FILTER, NULL skipping and DISTINCT apply in this order to each input row.
+function compileAggregate(
+  call: FunctionCall,
+  definition: AggregateFunction,
+  inner: ExpressionContext
+): (frames: readonly Frame[]) => SqlValue {
+  const args = call.arguments.map((argument) => compileExpression(argument, inner));
+  const filter = call.filter && compileExpression(call.filter, inner);
+  const { run } = inner;
+  const { distinct, star } = call;
+  return (frames) => {
+    const accumulator = definition.start(run.functions);
+    const seen = distinct ? new Set<string>() : undefined;
+    for (const frame of frames) {
+      run.budget.spend();
+      if (filter && truthOf(filter(frame)) !== true) continue;
+      const values = star ? [] : args.map((arg) => arg(frame));
+      if (values.includes(null)) continue;
+      if (seen) {
+        const key = values.map((value) => keyOfValue(value, inner)).join('\u0000');
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      accumulator.add(values);
+    }
+    return accumulator.result();
+  };
+}
+
+/** A key that is equal for values that compare equal, with text compared as the dialect compares it. */
+export function keyOfValue(value: SqlValue, context: { run: RunContext }): string {
+  return typeof value === 'string' ? `s${context.run.semantics.textKey(value)}` : valueKey(value);
+}
+
+function windowCall(
+  call: FunctionCall,
+  definition: AggregateFunction | WindowFunction,
+  over: WindowSpecification,
+  context: ExpressionContext
+): Evaluate {
+  const collector = context.windows;
+  if (!collector) throw new SqlRuntimeError(`ウィンドウ関数「${call.name}」はここでは使えません。`, call);
+  const specification = resolveWindow(over, collector);
+  const inner: ExpressionContext = { ...context, windows: undefined };
+  const partitionBy = specification.partitionBy.map((expression) => compileExpression(expression, inner));
+  const orderBy = compileOrdering(specification.orderBy, inner);
+  const { run } = context;
+  let evaluate: WindowCall['evaluate'];
+  if (definition.kind === 'window') {
+    const args = call.arguments.map((argument) => compileExpression(argument, inner));
+    evaluate = (rows, index, frameStart, frameEnd, peers) =>
+      definition.evaluate(
+        {
+          index,
+          size: rows.length,
+          ...peers,
+          frameStart,
+          frameEnd,
+          argument: (position, row) => args[position]?.(rows[row]) ?? null,
+        },
+        run.functions
+      );
+  } else {
+    const aggregate = compileAggregate(call, definition, inner);
+    evaluate = (rows, _index, frameStart, frameEnd) => aggregate(rows.slice(frameStart, frameEnd));
+  }
+  const index = collector.calls.length;
+  collector.calls.push({ evaluate, specification, partitionBy, orderBy });
+  return (frame) => {
+    const value = frame.windows?.[index];
+    if (value === undefined) throw new Error('A window function was read before it was computed');
+    return value;
+  };
+}
+
+/** Merges a window that refers to a named window of `WINDOW` with that window. */
+function resolveWindow(window: WindowSpecification, collector: WindowCollector): WindowSpecification {
+  if (!window.base) return window;
+  const base = collector.named.get(window.base.text.toUpperCase()) ?? collector.named.get(window.base.text);
+  if (!base) throw new SqlRuntimeError(`ウィンドウ「${window.base.text}」がありません。`, window.base);
+  const resolved = resolveWindow(base, collector);
+  return {
+    ...window,
+    base: undefined,
+    partitionBy: resolved.partitionBy,
+    orderBy: window.orderBy.length > 0 ? window.orderBy : resolved.orderBy,
+    frame: window.frame ?? resolved.frame,
+  };
+}
+
+export function compileOrdering(terms: readonly OrderingTerm[], context: ExpressionContext): CompiledOrdering[] {
+  return terms.map((term) => ({
+    evaluate: compileExpression(term.expression, context),
+    descending: term.descending,
+    nullsFirst: nullsFirst(term, context.run),
+  }));
+}
+
+export function nullsFirst(term: OrderingTerm, run: RunContext): boolean {
+  return term.nullsFirst ?? term.descending !== run.semantics.nullsFirstWhenAscending;
+}
+
+/**
+ * Compares two rows' sort keys. Ties keep the order the rows had, which a stable sort preserves, although databases
+ * leave the order of ties undefined.
+ */
+export function compareKeys(
+  left: readonly SqlValue[],
+  right: readonly SqlValue[],
+  orderings: readonly { descending: boolean; nullsFirst: boolean }[],
+  run: RunContext
+): number {
+  for (const [index, { descending, nullsFirst: first }] of orderings.entries()) {
+    const a = left[index];
+    const b = right[index];
+    if (a === null || b === null) {
+      if (a === b) continue;
+      return (a === null) === first ? -1 : 1;
+    }
+    const order = compareNonNull(a, b, run.semantics.compareText);
+    if (order !== 0) return descending ? -order : order;
+  }
+  return 0;
+}
+
+/** A key that is equal for expressions written alike, to match a `SELECT` expression with a `GROUP BY` expression. */
+export function expressionKey(expression: Expression, context: { run: RunContext }): string {
+  const { semantics } = context.run;
+  return JSON.stringify(expression, (key, value: unknown) => {
+    if (key === 'start' || key === 'end' || key === 'nameSpan') return;
+    if (typeof value === 'bigint') return `${value}n`;
+    if (value && typeof value === 'object' && 'quoted' in value && 'text' in value) {
+      return semantics.identifierKey(semantics.identifierName(value as { text: string; quoted: boolean } & Span));
+    }
+    return value;
+  });
+}

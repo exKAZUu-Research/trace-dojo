@@ -1,0 +1,800 @@
+// oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
+// code-gauge-allow-file fileNcss -- Query bodies, joins and windows share the query level and its correlation tracking.
+import type {
+  Expression,
+  FrameBound,
+  Identifier,
+  Join,
+  OrderingTerm,
+  Query,
+  QueryBody,
+  SelectBody,
+  SelectItem,
+  SetOperation,
+  TableSource,
+  ValuesBody,
+  WindowSpecification,
+} from '../ast';
+import { SqlRuntimeError, unsupported } from '../errors';
+import type { Row } from '../storage';
+import { compareNonNull, type SqlValue } from '../values';
+import { truthOf } from './conditions';
+import {
+  compareKeys,
+  compileExpression,
+  type ExpressionContext,
+  expressionKey,
+  keyOfValue,
+  nullsFirst,
+  type WindowCall,
+  WindowCollector,
+} from './expressions';
+import {
+  type CommonTable,
+  type Evaluate,
+  type Frame,
+  isVisible,
+  keyOf,
+  nameOf,
+  type Relation,
+  type ResultColumn,
+  type RunContext,
+  Scope,
+  type ScopeColumn,
+} from './scope';
+
+export interface CompiledQuery {
+  readonly columns: readonly ResultColumn[];
+  /** Whether the query refers to a column of a query around it, so that its result depends on the outer row. */
+  readonly correlated: boolean;
+  readonly evaluate: (outer: Frame | undefined) => Relation;
+}
+
+/** Collects the scopes of one query level, whose references to outer queries make the query correlated. */
+class QueryLevel {
+  private readonly scopes: Scope[] = [];
+  nestedCorrelated = false;
+
+  constructor(
+    readonly parent: Scope | undefined,
+    readonly commonTables: ReadonlyMap<string, CommonTable>,
+    readonly run: RunContext
+  ) {}
+
+  scope(columns: readonly ScopeColumn[]): Scope {
+    const scope = new Scope(columns, this.parent, this.commonTables);
+    this.scopes.push(scope);
+    return scope;
+  }
+
+  get correlated(): boolean {
+    return this.nestedCorrelated || this.scopes.some((scope) => scope.correlated);
+  }
+
+  /** Compiles a query nested at this level, such as a derived table, which sees the same outer queries. */
+  nested(query: Query): CompiledQuery {
+    const compiled = compileQuery(query, this.parent, this.run, this.commonTables);
+    if (compiled.correlated) this.nestedCorrelated = true;
+    return compiled;
+  }
+
+  context(scope: Scope, aggregatesForbidden: string | undefined): ExpressionContext {
+    return { run: this.run, scope, grouping: undefined, aggregatesForbidden, windows: undefined };
+  }
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Common tables, the body, ordering and row limits follow the order SQL evaluates them in.
+export function compileQuery(
+  query: Query,
+  parent: Scope | undefined,
+  run: RunContext,
+  inheritedTables: ReadonlyMap<string, CommonTable> = parent?.commonTables ?? new Map()
+): CompiledQuery {
+  const commonTables = new Map(inheritedTables);
+  let cteCorrelated = false;
+  for (const cte of query.with) {
+    const compiled = compileQuery(cte.query, parent, run, commonTables);
+    if (compiled.correlated) cteCorrelated = true;
+    const columns = renameColumns(compiled.columns, cte.columns, run, cte.name);
+    commonTables.set(keyOf(run.semantics, cte.name), {
+      columns,
+      evaluate: (outer) => ({ columns, rows: compiled.evaluate(outer).rows }),
+    });
+  }
+  const level = new QueryLevel(parent, commonTables, run);
+  const body =
+    query.body.kind === 'select' ? compileSelect(query.body, query.orderBy, level) : compileBody(query.body, level);
+  if (query.body.kind !== 'select' && query.orderBy.length > 0)
+    body.evaluate = sortByOutput(body, query.orderBy, level);
+  const offset = query.offset && rowCount(query.offset, 'OFFSET', level);
+  const limit = query.limit && rowCount(query.limit, 'FETCH FIRST', level);
+  const { columns } = body;
+  return {
+    columns,
+    get correlated() {
+      return cteCorrelated || level.correlated;
+    },
+    evaluate: (outer) => {
+      let rows = body.evaluate(outer);
+      if (offset || limit) {
+        const start = offset ? offset(outer) : 0;
+        rows = rows.slice(start, limit ? start + limit(outer) : undefined);
+      }
+      return { columns, rows };
+    },
+  };
+}
+
+interface CompiledBody {
+  columns: ResultColumn[];
+  evaluate: (outer: Frame | undefined) => Row[];
+}
+
+function compileBody(body: QueryBody, level: QueryLevel): CompiledBody {
+  switch (body.kind) {
+    case 'select': {
+      return compileSelect(body, [], level);
+    }
+    case 'values': {
+      return compileValues(body, level);
+    }
+    case 'nested': {
+      const compiled = level.nested(body.query);
+      return { columns: [...compiled.columns], evaluate: (outer) => [...compiled.evaluate(outer).rows] };
+    }
+    case 'setOperation': {
+      return compileSetOperation(body, level);
+    }
+  }
+}
+
+function compileValues(body: ValuesBody, level: QueryLevel): CompiledBody {
+  const { run } = level;
+  const width = body.rows[0]?.length ?? 0;
+  const context = level.context(level.scope([]), 'VALUES');
+  const rows = body.rows.map((row) => {
+    if (row.length !== width) throw new SqlRuntimeError('VALUES の行ごとに値の数をそろえてください。', body);
+    return row.map((value) => {
+      if (!value) throw new SqlRuntimeError('DEFAULT は INSERT の VALUES の中でだけ使えます。', body);
+      return compileExpression(value, context);
+    });
+  });
+  const columns = Array.from({ length: width }, (_, index) => {
+    const name = nameOf(run.semantics, { text: `column${index + 1}`, quoted: false, start: 0, end: 0 });
+    return { name, key: run.semantics.identifierKey(name) };
+  });
+  return {
+    columns,
+    evaluate: (outer) =>
+      rows.map((row) => {
+        run.budget.spend();
+        const frame: Frame = { row: [], outer };
+        return row.map((value) => value(frame));
+      }),
+  };
+}
+
+// code-gauge-allow functionCognitiveComplexity -- The three set operators share how they count duplicate rows.
+function compileSetOperation(body: SetOperation, level: QueryLevel): CompiledBody {
+  const left = compileBody(body.left, level);
+  const right = compileBody(body.right, level);
+  if (left.columns.length !== right.columns.length) {
+    throw new SqlRuntimeError(`${body.operator.toUpperCase()} の両側の列の数をそろえてください。`, body);
+  }
+  const { run } = level;
+  const keyOfRow = (row: Row): string => row.map((value) => keyOfValue(value, level)).join('\u0000');
+  return {
+    columns: left.columns,
+    evaluate: (outer) => {
+      const leftRows = left.evaluate(outer);
+      const rightRows = right.evaluate(outer);
+      run.budget.spend(leftRows.length + rightRows.length);
+      if (body.operator === 'union')
+        return body.all ? [...leftRows, ...rightRows] : distinctRows([...leftRows, ...rightRows], keyOfRow);
+      const counts = new Map<string, number>();
+      for (const row of rightRows) counts.set(keyOfRow(row), (counts.get(keyOfRow(row)) ?? 0) + 1);
+      const source = body.all ? leftRows : distinctRows(leftRows, keyOfRow);
+      return source.filter((row) => {
+        const key = keyOfRow(row);
+        const count = counts.get(key) ?? 0;
+        if (body.all) counts.set(key, count - 1);
+        return body.operator === 'intersect' ? count > 0 : count <= 0;
+      });
+    },
+  };
+}
+
+function distinctRows<T>(rows: readonly T[], keyOfRow: (row: T) => string): T[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const key = keyOfRow(row);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Sorts a body that is not a `SELECT` by its output columns, which its `ORDER BY` names by position or name. */
+function sortByOutput(body: CompiledBody, terms: readonly OrderingTerm[], level: QueryLevel): CompiledBody['evaluate'] {
+  const positions = terms.map((term) => {
+    const position = outputPosition(term.expression, body.columns, level.run);
+    if (position === undefined) throw unsupported('この ORDER BY（結果の列の名前か番号でない並べ方）', term);
+    return position;
+  });
+  const orderings = terms.map((term) => ({ descending: term.descending, nullsFirst: nullsFirst(term, level.run) }));
+  const { evaluate } = body;
+  return (outer) => {
+    const rows = evaluate(outer);
+    const keyed = rows.map((row) => ({ row, keys: positions.map((position) => row[position]) }));
+    keyed.sort((a, b) => compareKeys(a.keys, b.keys, orderings, level.run));
+    return keyed.map(({ row }) => row);
+  };
+}
+
+/** The output column that an `ORDER BY` term names by its position or name, if it does. */
+function outputPosition(expression: Expression, columns: readonly ResultColumn[], run: RunContext): number | undefined {
+  if (expression.kind === 'literal' && typeof expression.value === 'bigint') {
+    const position = Number(expression.value);
+    if (position < 1 || position > columns.length) {
+      throw new SqlRuntimeError(`ORDER BY の ${position} 番目の列はありません。`, expression);
+    }
+    return position - 1;
+  }
+  if (expression.kind === 'column' && !expression.table) {
+    const key = keyOf(run.semantics, expression.name);
+    const index = columns.findIndex((column) => column.key === key);
+    return index === -1 ? undefined : index;
+  }
+  return undefined;
+}
+
+/** An `OFFSET` or `FETCH FIRST` count, which must be a whole number that is not negative. */
+function rowCount(expression: Expression, clause: string, level: QueryLevel): (outer: Frame | undefined) => number {
+  const evaluate = compileExpression(expression, level.context(level.scope([]), clause));
+  return (outer) => {
+    const value = evaluate({ row: [], outer });
+    if (typeof value !== 'bigint' || value < 0n) {
+      throw new SqlRuntimeError(`${clause} には 0 以上の整数を書いてください。`, expression);
+    }
+    return Number(value);
+  };
+}
+
+interface Source {
+  columns: ScopeColumn[];
+  rows: (outer: Frame | undefined) => readonly Row[];
+}
+
+// code-gauge-allow functionCognitiveComplexity -- The clauses of SELECT, kept in the order SQL evaluates them.
+// code-gauge-allow functionNcss -- The clauses of SELECT, kept in the order SQL evaluates them.
+function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], level: QueryLevel): CompiledBody {
+  const { run } = level;
+  const source = compileFrom(select.from, level);
+  const scope = level.scope(source.columns);
+  const rowContext = level.context(scope, 'WHERE');
+  const where = select.where && compileExpression(select.where, rowContext);
+  const grouped =
+    select.groupBy.length > 0 ||
+    select.having !== undefined ||
+    select.items.some((item) => item.kind === 'expression' && containsAggregate(item.expression, run)) ||
+    orderBy.some((term) => containsAggregate(term.expression, run));
+  const groupBy = select.groupBy.map((expression) => compileExpression(expression, level.context(scope, 'GROUP BY')));
+  const named = new Map<string, WindowSpecification>();
+  for (const window of select.windows) named.set(window.name.text.toUpperCase(), window.window);
+  const windows = new WindowCollector(named);
+  const outputContext: ExpressionContext = {
+    run,
+    scope,
+    grouping: grouped ? groupingOf(select.groupBy, scope, run) : undefined,
+    aggregatesForbidden: undefined,
+    windows,
+  };
+  const { columns, values } = selectList(select, scope, outputContext);
+  const having = select.having && compileExpression(select.having, { ...outputContext, windows: undefined });
+  const ordering = orderBy.map((term) => {
+    const position = outputPosition(term.expression, columns, run);
+    const descending = term.descending;
+    const first = nullsFirst(term, run);
+    if (position !== undefined) return { position, evaluate: undefined, descending, nullsFirst: first };
+    return {
+      position: undefined,
+      evaluate: compileExpression(term.expression, outputContext),
+      descending,
+      nullsFirst: first,
+    };
+  });
+  const windowCalls = windows.calls;
+  return {
+    columns,
+    evaluate: (outer) => {
+      // Each step is one clause, in the order the standard evaluates them.
+      let frames: Frame[] = source.rows(outer).map((row) => ({ row, outer }));
+      if (where) frames = frames.filter((frame) => truthOf(where(frame)) === true);
+      if (grouped) frames = group(frames, groupBy, source.columns.length, outer, level);
+      if (having) frames = frames.filter((frame) => truthOf(having(frame)) === true);
+      if (windowCalls.length > 0) computeWindows(frames, windowCalls, run);
+      let outputs = frames.map((frame) => {
+        run.budget.spend();
+        return { frame, row: values.map((value) => value(frame)) as Row };
+      });
+      if (select.distinct) {
+        outputs = distinctRows(outputs, ({ row }) => row.map((value) => keyOfValue(value, level)).join('\u0000'));
+      }
+      if (ordering.length > 0) {
+        const keyed = outputs.map((output) => ({
+          row: output.row,
+          keys: ordering.map((term) => (term.evaluate ? term.evaluate(output.frame) : output.row[term.position])),
+        }));
+        keyed.sort((a, b) => compareKeys(a.keys, b.keys, ordering, run));
+        return keyed.map(({ row }) => row);
+      }
+      return outputs.map(({ row }) => row);
+    },
+  };
+}
+
+function groupingOf(groupBy: readonly Expression[], scope: Scope, run: RunContext): ExpressionContext['grouping'] {
+  const columns = new Set<number>();
+  for (const expression of groupBy) {
+    if (expression.kind === 'column') {
+      const resolved = scope.resolve(run.semantics, expression.table, expression.name);
+      if (resolved.depth === 0) columns.add(resolved.index);
+    }
+  }
+  return { expressionKeys: new Set(groupBy.map((expression) => expressionKey(expression, { run }))), columns };
+}
+
+/** Splits rows into groups by their `GROUP BY` values; without `GROUP BY`, all rows form one group, even none. */
+function group(
+  frames: readonly Frame[],
+  groupBy: readonly Evaluate[],
+  width: number,
+  outer: Frame | undefined,
+  level: QueryLevel
+): Frame[] {
+  if (groupBy.length === 0) {
+    return [
+      {
+        row: frames[0]?.row ?? Array.from({ length: width }, () => null),
+        group: frames.map((frame) => frame.row),
+        outer,
+      },
+    ];
+  }
+  const groups = new Map<string, Row[]>();
+  for (const frame of frames) {
+    level.run.budget.spend();
+    const key = groupBy.map((evaluate) => keyOfValue(evaluate(frame), level)).join('\u0000');
+    const rows = groups.get(key);
+    if (rows) rows.push(frame.row);
+    else groups.set(key, [frame.row]);
+  }
+  return [...groups.values()].map((rows) => ({ row: rows[0], group: rows, outer }));
+}
+
+function selectList(
+  select: SelectBody,
+  scope: Scope,
+  context: ExpressionContext
+): { columns: ResultColumn[]; values: Evaluate[] } {
+  const { run } = context;
+  const { semantics } = run;
+  const columns: ResultColumn[] = [];
+  const values: Evaluate[] = [];
+  for (const item of select.items) {
+    if (item.kind === 'all') {
+      for (const { column, index } of starColumns(item, scope, context)) {
+        columns.push({ name: column.name, key: column.key });
+        values.push((frame) => frame.row[index]);
+      }
+      continue;
+    }
+    values.push(compileExpression(item.expression, context));
+    const name = item.alias
+      ? nameOf(semantics, item.alias)
+      : item.expression.kind === 'column'
+        ? nameOf(semantics, item.expression.name)
+        : semantics.expressionColumnName(item.expression, run.source.slice(item.expression.start, item.expression.end));
+    columns.push({ name, key: semantics.identifierKey(name) });
+  }
+  return { columns, values };
+}
+
+function starColumns(
+  item: Extract<SelectItem, { kind: 'all' }>,
+  scope: Scope,
+  context: ExpressionContext
+): { column: ScopeColumn; index: number }[] {
+  const tableKey = item.table ? keyOf(context.run.semantics, item.table.parts.at(-1) as Identifier) : undefined;
+  const matching = scope.columns.flatMap((column, index) => (isVisible(column, tableKey) ? [{ column, index }] : []));
+  if (matching.length === 0) {
+    throw new SqlRuntimeError(
+      item.table
+        ? `表「${item.table.parts.map((part) => part.text).join('.')}」がありません。`
+        : 'FROM のない * は使えません。',
+      item
+    );
+  }
+  const ungrouped = matching.find(({ index }) => context.grouping && !context.grouping.columns.has(index));
+  if (ungrouped) {
+    throw new SqlRuntimeError(
+      `列「${ungrouped.column.name}」は、GROUP BY に書くか、集約関数（COUNT や SUM など）の中で使ってください。`,
+      item
+    );
+  }
+  return matching;
+}
+
+/** Whether an expression calls an aggregate outside a window, not counting subqueries, which aggregate on their own. */
+// code-gauge-allow functionCognitiveComplexity -- One case per expression kind that can hold an aggregate.
+// code-gauge-allow functionNcss -- One case per expression kind that can hold an aggregate.
+function containsAggregate(expression: Expression, run: RunContext): boolean {
+  const visit = (node: Expression | undefined): boolean => {
+    if (!node) return false;
+    switch (node.kind) {
+      case 'function': {
+        if (!node.over && run.semantics.functions[node.name]?.kind === 'aggregate') return true;
+        return (
+          node.arguments.some(visit) ||
+          visit(node.filter) ||
+          (node.over?.partitionBy.some(visit) ?? false) ||
+          (node.over?.orderBy.some((term) => visit(term.expression)) ?? false)
+        );
+      }
+      case 'unary': {
+        return visit(node.operand);
+      }
+      case 'binary': {
+        return visit(node.left) || visit(node.right);
+      }
+      case 'is': {
+        return visit(node.operand) || (node.test.kind === 'distinctFrom' && visit(node.test.other));
+      }
+      case 'between': {
+        return visit(node.operand) || visit(node.low) || visit(node.high);
+      }
+      case 'inList': {
+        return visit(node.operand) || node.list.some(visit);
+      }
+      case 'inQuery':
+      case 'quantified': {
+        return visit(node.operand);
+      }
+      case 'like': {
+        return visit(node.operand) || visit(node.pattern) || visit(node.escape);
+      }
+      case 'case': {
+        return (
+          visit(node.operand) ||
+          node.branches.some((branch) => visit(branch.when) || visit(branch.result)) ||
+          visit(node.else)
+        );
+      }
+      case 'cast': {
+        return visit(node.operand);
+      }
+      case 'row': {
+        return node.items.some(visit);
+      }
+      default: {
+        return false;
+      }
+    }
+  };
+  return visit(expression);
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Partitioning, sorting, peer groups and frames together define each window row.
+// code-gauge-allow functionNcss -- Partitioning, sorting, peer groups and frames together define each window row.
+function computeWindows(frames: readonly Frame[], calls: readonly WindowCall[], run: RunContext): void {
+  for (const frame of frames) frame.windows = Array.from({ length: calls.length });
+  for (const [callIndex, call] of calls.entries()) {
+    const partitions = new Map<string, Frame[]>();
+    for (const frame of frames) {
+      run.budget.spend();
+      const key = call.partitionBy.map((evaluate) => keyOfValue(evaluate(frame), { run })).join('\u0000');
+      const partition = partitions.get(key);
+      if (partition) partition.push(frame);
+      else partitions.set(key, [frame]);
+    }
+    for (const partition of partitions.values()) {
+      const keyed = partition.map((frame) => ({ frame, keys: call.orderBy.map((term) => term.evaluate(frame)) }));
+      keyed.sort((a, b) => compareKeys(a.keys, b.keys, call.orderBy, run));
+      const sorted = keyed.map(({ frame }) => frame);
+      const peerStarts: number[] = [];
+      const peerEnds: number[] = [];
+      const peerGroups: number[] = [];
+      let groupIndex = 0;
+      for (let index = 0; index < keyed.length;) {
+        let end = index + 1;
+        while (end < keyed.length && compareKeys(keyed[index].keys, keyed[end].keys, call.orderBy, run) === 0) end++;
+        for (let position = index; position < end; position++) {
+          peerStarts[position] = index;
+          peerEnds[position] = end;
+          peerGroups[position] = groupIndex;
+        }
+        groupIndex++;
+        index = end;
+      }
+      for (const [index, frame] of sorted.entries()) {
+        const peers = { peerStart: peerStarts[index], peerEnd: peerEnds[index], peerGroup: peerGroups[index] };
+        const [frameStart, frameEnd] = frameBounds(call.specification, index, sorted, peers);
+        const value = call.evaluate(sorted, index, frameStart, frameEnd, peers);
+        if (frame.windows) frame.windows[callIndex] = value;
+      }
+    }
+  }
+}
+
+/** The rows of a window's frame, from the first to before the second. */
+function frameBounds(
+  specification: WindowSpecification,
+  index: number,
+  rows: readonly Frame[],
+  peers: { peerStart: number; peerEnd: number }
+): [number, number] {
+  const { frame } = specification;
+  if (!frame) return specification.orderBy.length === 0 ? [0, rows.length] : [0, peers.peerEnd];
+  if (frame.units === 'groups') throw unsupported('GROUPS の枠');
+  return [
+    frameBound(frame.start, false, frame.units, index, rows.length, peers),
+    frameBound(frame.end, true, frame.units, index, rows.length, peers),
+  ];
+}
+
+// code-gauge-allow functionCognitiveComplexity -- One case per kind of frame bound.
+function frameBound(
+  bound: FrameBound,
+  isEnd: boolean,
+  units: 'rows' | 'range',
+  index: number,
+  rowCount: number,
+  peers: { peerStart: number; peerEnd: number }
+): number {
+  switch (bound.kind) {
+    case 'unboundedPreceding': {
+      return 0;
+    }
+    case 'unboundedFollowing': {
+      return rowCount;
+    }
+    case 'currentRow': {
+      if (units === 'range') return isEnd ? peers.peerEnd : peers.peerStart;
+      return isEnd ? index + 1 : index;
+    }
+    case 'preceding':
+    case 'following': {
+      if (units === 'range') throw unsupported('RANGE の枠での行数の指定');
+      const offset = bound.offset.kind === 'literal' ? bound.offset.value : undefined;
+      if (typeof offset !== 'bigint' || offset < 0n) {
+        throw new SqlRuntimeError('枠の行数には 0 以上の整数を書いてください。', bound.offset);
+      }
+      const position = index + (bound.kind === 'preceding' ? -1 : 1) * Number(offset);
+      return Math.min(Math.max(isEnd ? position + 1 : position, 0), rowCount);
+    }
+  }
+}
+
+function compileFrom(sources: readonly TableSource[], level: QueryLevel): Source {
+  if (sources.length === 0) return { columns: [], rows: () => [[]] };
+  let result = compileSource(sources[0], level);
+  for (const source of sources.slice(1)) result = crossJoin(result, compileSource(source, level), level);
+  return result;
+}
+
+function crossJoin(left: Source, right: Source, level: QueryLevel): Source {
+  return {
+    columns: [...left.columns, ...right.columns],
+    rows: (outer) => {
+      const leftRows = left.rows(outer);
+      const rightRows = right.rows(outer);
+      const rows: Row[] = [];
+      for (const leftRow of leftRows) {
+        for (const rightRow of rightRows) {
+          level.run.budget.spend();
+          rows.push([...leftRow, ...rightRow]);
+        }
+      }
+      return rows;
+    },
+  };
+}
+
+// code-gauge-allow functionCognitiveComplexity -- A name is looked up as a common table, a view, then a table, as SQL resolves it.
+function compileSource(source: TableSource, level: QueryLevel): Source {
+  const { run } = level;
+  const { semantics } = run;
+  switch (source.kind) {
+    case 'table': {
+      const nameKey = keyOf(semantics, source.name.parts.at(-1) as Identifier);
+      const qualifier = source.alias ? keyOf(semantics, source.alias) : nameKey;
+      const commonTable = source.name.parts.length === 1 ? level.commonTables.get(nameKey) : undefined;
+      if (commonTable) {
+        return {
+          columns: commonTable.columns.map((column) => ({ ...column, table: qualifier, access: 'any' })),
+          rows: (outer) => commonTable.evaluate(outer).rows,
+        };
+      }
+      const view = run.database.view(nameKey);
+      if (view) {
+        const compiled = compileQuery(view.query, undefined, { ...run, source: view.source });
+        const columns = view.columns
+          ? view.columns.map((name) => ({ name, key: semantics.identifierKey(name) }))
+          : compiled.columns;
+        return {
+          columns: columns.map((column) => ({ ...column, table: qualifier, access: 'any' })),
+          rows: () => compiled.evaluate(undefined).rows,
+        };
+      }
+      const table = run.database.table(nameKey);
+      if (!table)
+        throw new SqlRuntimeError(
+          `表「${source.name.parts.map((part) => part.text).join('.')}」がありません。`,
+          source.name
+        );
+      return {
+        columns: table.schema.columns.map((column) => ({
+          name: column.name,
+          key: column.key,
+          table: qualifier,
+          access: 'any',
+        })),
+        rows: () => {
+          const rows = run.database.table(nameKey)?.rows ?? [];
+          run.budget.spend(rows.length);
+          return rows;
+        },
+      };
+    }
+    case 'derived': {
+      const compiled = level.nested(source.query);
+      const qualifier = source.alias ? keyOf(semantics, source.alias) : undefined;
+      const columns = renameColumns(compiled.columns, source.columns, run, source.alias ?? source);
+      return {
+        columns: columns.map((column) => ({ ...column, table: qualifier, access: 'any' })),
+        rows: (outer) => compiled.evaluate(outer).rows,
+      };
+    }
+    case 'join': {
+      return compileJoin(source, level);
+    }
+  }
+}
+
+function renameColumns(
+  columns: readonly ResultColumn[],
+  names: readonly Identifier[] | undefined,
+  run: RunContext,
+  at: { start: number; end: number }
+): ResultColumn[] {
+  if (!names) return [...columns];
+  if (names.length !== columns.length)
+    throw new SqlRuntimeError('列の名前の数が、問い合わせの列の数と合いません。', at);
+  return names.map((name) => ({ name: nameOf(run.semantics, name), key: keyOf(run.semantics, name) }));
+}
+
+function compileJoin(join: Join, level: QueryLevel): Source {
+  const { run } = level;
+  const left = compileSource(join.left, level);
+  const right = compileSource(join.right, level);
+  let usingKeys: string[] | undefined;
+  if (join.using) usingKeys = join.using.map((name) => keyOf(run.semantics, name));
+  else if (join.natural) {
+    const rightKeys = new Set(
+      right.columns.filter((column) => column.access !== 'qualified').map((column) => column.key)
+    );
+    usingKeys = left.columns
+      .filter((column) => column.access !== 'qualified' && rightKeys.has(column.key))
+      .map((column) => column.key);
+  }
+  if (usingKeys) return usingJoin(join, left, right, usingKeys, level);
+  const columns = [...left.columns, ...right.columns];
+  const on = join.on && compileExpression(join.on, level.context(level.scope(columns), 'ON'));
+  return {
+    columns,
+    rows: (outer) =>
+      joinRows(
+        join.type,
+        left.rows(outer),
+        right.rows(outer),
+        left.columns.length,
+        right.columns.length,
+        on && ((row) => truthOf(on({ row, outer })) === true),
+        level
+      ),
+  };
+}
+
+/** A join on equal columns by name, whose merged columns come first and take the value of whichever side has one. */
+function usingJoin(join: Join, left: Source, right: Source, keys: readonly string[], level: QueryLevel): Source {
+  const find = (source: Source, key: string, side: string): number => {
+    const indices = source.columns.flatMap((column, index) =>
+      column.key === key && column.access !== 'qualified' ? [index] : []
+    );
+    if (indices.length !== 1) {
+      throw new SqlRuntimeError(
+        indices.length === 0
+          ? `結合の${side}の表に列「${key}」がありません。`
+          : `結合の${side}の表で列「${key}」が決まりません。`,
+        join
+      );
+    }
+    return indices[0];
+  };
+  const pairs = keys.map((key) => [find(left, key, '左'), find(right, key, '右')] as const);
+  const leftWidth = left.columns.length;
+  const merged: ScopeColumn[] = pairs.map(([leftIndex]) => ({
+    ...left.columns[leftIndex],
+    table: undefined,
+    access: 'unqualified',
+  }));
+  const columns = [
+    ...merged,
+    ...left.columns.map((column, index) =>
+      qualifiedOnly(
+        column,
+        pairs.some(([leftIndex]) => leftIndex === index)
+      )
+    ),
+    ...right.columns.map((column, index) =>
+      qualifiedOnly(
+        column,
+        pairs.some(([, rightIndex]) => rightIndex === index)
+      )
+    ),
+  ];
+  const { compareText } = level.run.semantics;
+  const matches = (row: Row): boolean =>
+    pairs.every(([leftIndex, rightIndex]) => {
+      const a = row[leftIndex];
+      const b = row[leftWidth + rightIndex];
+      return a !== null && b !== null && compareNonNull(a, b, compareText) === 0;
+    });
+  const type = join.type === 'cross' ? 'inner' : join.type;
+  return {
+    columns,
+    rows: (outer) =>
+      joinRows(type, left.rows(outer), right.rows(outer), leftWidth, right.columns.length, matches, level).map(
+        (row) => [...pairs.map(([leftIndex, rightIndex]) => row[leftIndex] ?? row[leftWidth + rightIndex]), ...row]
+      ),
+  };
+}
+
+function qualifiedOnly(column: ScopeColumn, hidden: boolean): ScopeColumn {
+  return hidden ? { ...column, access: 'qualified' } : column;
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Inner and outer joins share the matching loop, which pads unmatched rows of either side.
+// code-gauge-allow functionParameterCount -- Inner and outer joins share the matching loop, which pads unmatched rows of either side.
+function joinRows(
+  type: Join['type'],
+  leftRows: readonly Row[],
+  rightRows: readonly Row[],
+  leftWidth: number,
+  rightWidth: number,
+  condition: ((row: Row) => boolean) | undefined,
+  level: QueryLevel
+): Row[] {
+  const rows: Row[] = [];
+  const rightMatched = new Set<number>();
+  const leftNulls: SqlValue[] = Array.from({ length: leftWidth }, () => null);
+  const rightNulls: SqlValue[] = Array.from({ length: rightWidth }, () => null);
+  for (const leftRow of leftRows) {
+    let matched = false;
+    for (const [rightIndex, rightRow] of rightRows.entries()) {
+      level.run.budget.spend();
+      const row = [...leftRow, ...rightRow];
+      if (condition && !condition(row)) continue;
+      matched = true;
+      rightMatched.add(rightIndex);
+      rows.push(row);
+    }
+    if (!matched && (type === 'left' || type === 'full')) rows.push([...leftRow, ...rightNulls]);
+  }
+  if (type === 'right' || type === 'full') {
+    for (const [rightIndex, rightRow] of rightRows.entries()) {
+      if (!rightMatched.has(rightIndex)) rows.push([...leftNulls, ...rightRow]);
+    }
+  }
+  return rows;
+}

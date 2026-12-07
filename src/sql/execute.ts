@@ -1,0 +1,171 @@
+import type { Parser } from '@willbooster/web-tree-sitter';
+import seedrandom from 'seedrandom';
+
+import { ExecutionBudget, ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import type { Statement } from './ast';
+import type { RunContext } from './compile/scope';
+import { executeStatement, type QueryResult } from './compile/statements';
+import type { SqlDialect } from './dialect';
+import { SqlRuntimeError } from './errors';
+import { loadSqlParser, parseSql, SqlSourceError, statementBoundaries } from './parse';
+import { Database } from './storage';
+import { isNumber, type SqlValue, toFloat } from './values';
+
+/** A cell of a result: numbers of every SQL type become JavaScript numbers, and dates and times are text. */
+export type SqlCell = null | boolean | number | string;
+
+/** The rows of the last query that the learner's SQL ran. */
+export interface SqlResultTable {
+  columns: string[];
+  rows: SqlCell[][];
+  /** Whether the query's `ORDER BY` fixes the order of the rows, so that a grader should compare them in order. */
+  ordered: boolean;
+}
+
+/** A table as it is after the run, with its rows in the order they were added. */
+export interface SqlTableContents {
+  name: string;
+  columns: string[];
+  rows: SqlCell[][];
+}
+
+/** The part of a run: the problem's setup, or the learner's SQL. */
+export type SqlPart = 'setup' | 'query';
+
+export interface SqlError {
+  part: SqlPart;
+  /** The statement that failed, counted from 1 within its part. */
+  statement: number;
+  /** Where the error lies in the part's source: an offset in UTF-16 code units, and the 0-based row and column. */
+  index: number;
+  row: number;
+  column: number;
+  /** A message for learners. */
+  message: string;
+}
+
+export type SqlExecution =
+  | {
+      kind: 'executed';
+      /** The result of the last query of the learner's SQL, or `undefined` when it ran none. */
+      result: SqlResultTable | undefined;
+      /** Every table after the run, in the order they were created. */
+      tables: SqlTableContents[];
+    }
+  | { kind: 'error'; error: SqlError }
+  | { kind: 'limitExceeded'; part: SqlPart; limit: ExecutionLimitError['limit'] };
+
+export interface SqlRunOptions {
+  /** What `CURRENT_TIMESTAMP` and the like return in every run, as `YYYY-MM-DD HH:MM:SS`. */
+  now?: string;
+}
+
+/** The learner's SQL, read once to run against many setups. */
+export interface PreparedSql {
+  /** Runs the setup and then the prepared SQL against a new, empty database. */
+  run: (setup: string, options?: SqlRunOptions) => SqlExecution;
+}
+
+export interface SqlInterpreter {
+  readonly dialect: SqlDialect;
+  prepare: (query: string) => PreparedSql;
+  /** Runs `setup` and then `query` against a new, empty database. */
+  execute: (setup: string, query: string, options?: SqlRunOptions) => SqlExecution;
+}
+
+const DEFAULT_NOW = '2025-01-01 12:00:00';
+/** Seeds the random functions of dialects alike in every run, so that a run's result never varies. */
+const RANDOM_SEED = 'trace-dojo-sql';
+
+/** Loads the dialect's grammar and returns an interpreter that runs synchronously. */
+export async function createSqlInterpreter(dialect: SqlDialect): Promise<SqlInterpreter> {
+  const parser = await loadSqlParser(dialect.grammar);
+  const prepare = (query: string): PreparedSql => {
+    const parsed = parsePart(parser, dialect, query, 'query');
+    return { run: (setup, options) => run(parser, dialect, setup, query, parsed, options) };
+  };
+  return { dialect, prepare, execute: (setup, query, options) => prepare(query).run(setup, options) };
+}
+
+type ParsedPart = { statements: Statement[] } | { error: SqlError };
+
+function parsePart(parser: Parser, dialect: SqlDialect, source: string, part: SqlPart): ParsedPart {
+  try {
+    return { statements: parseSql(parser, dialect, source) };
+  } catch (error) {
+    if (!(error instanceof SqlSourceError)) throw error;
+    const boundaries = statementBoundaries(parser, source);
+    const statement = boundaries.filter((boundary) => boundary <= error.index).length + 1;
+    return { error: errorAt(part, source, statement, error.index, error.message) };
+  }
+}
+
+// code-gauge-allow functionCognitiveComplexity -- The setup and the query share the handling of each result kind and the error reporting.
+// code-gauge-allow functionNcss -- The setup and the query share the handling of each result kind and the error reporting.
+function run(
+  parser: Parser,
+  dialect: SqlDialect,
+  setup: string,
+  query: string,
+  parsedQuery: ParsedPart,
+  options: SqlRunOptions = {}
+): SqlExecution {
+  const database = new Database(dialect.semantics.autocommit);
+  const random = seedrandom(RANDOM_SEED);
+  const functions = {
+    compareText: dialect.semantics.compareText,
+    integerDivision: dialect.semantics.integerDivision,
+    now: options.now ?? DEFAULT_NOW,
+    random: () => random(),
+  };
+  const runPart = (part: SqlPart, source: string, parsed: ParsedPart): SqlExecution | QueryResult | undefined => {
+    if ('error' in parsed) return { kind: 'error', error: parsed.error };
+    const budget = new ExecutionBudget();
+    let result: QueryResult | undefined;
+    for (const [index, statement] of parsed.statements.entries()) {
+      const context: RunContext = { database, dialect, semantics: dialect.semantics, budget, functions, source };
+      try {
+        result = executeStatement(statement, context) ?? result;
+        database.endStatement();
+        if (database.cellCount() > LIMITS.maxSlots) throw new ExecutionLimitError('storage');
+      } catch (error) {
+        if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', part, limit: error.limit };
+        if (!(error instanceof SqlRuntimeError)) throw error;
+        const at = error.span?.start ?? statement.start;
+        return { kind: 'error', error: errorAt(part, source, index + 1, at, error.message) };
+      }
+    }
+    return result;
+  };
+  const setupOutcome = runPart('setup', setup, parsePart(parser, dialect, setup, 'setup'));
+  if (setupOutcome && 'kind' in setupOutcome) return setupOutcome;
+  // The setup is the problem's, which a learner's `ROLLBACK` must not undo.
+  database.commit();
+  const queryOutcome = runPart('query', query, parsedQuery);
+  if (queryOutcome && 'kind' in queryOutcome) return queryOutcome;
+  return {
+    kind: 'executed',
+    result: queryOutcome && {
+      columns: queryOutcome.columns.map((column) => column.name),
+      rows: queryOutcome.rows.map((row) => row.map((value) => cellOf(dialect, value))),
+      ordered: queryOutcome.ordered,
+    },
+    tables: database.allTables().map((table) => ({
+      name: table.schema.name,
+      columns: table.schema.columns.map((column) => column.name),
+      rows: table.rows.map((row) => row.map((value) => cellOf(dialect, value))),
+    })),
+  };
+}
+
+function cellOf(dialect: SqlDialect, value: SqlValue): SqlCell {
+  const presented = dialect.semantics.presentValue(value);
+  return isNumber(presented) ? toFloat(presented) : presented;
+}
+
+function errorAt(part: SqlPart, source: string, statement: number, index: number, message: string): SqlError {
+  const before = source.slice(0, index);
+  const row = before.split('\n').length - 1;
+  const column = index - (before.lastIndexOf('\n') + 1);
+  return { part, statement, index, row, column, message };
+}

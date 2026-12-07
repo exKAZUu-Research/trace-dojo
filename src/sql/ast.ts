@@ -1,0 +1,411 @@
+import type { SqlValue } from './values';
+
+// The syntax tree that every grammar of `@willbooster/tree-sitter-sql` converts into. It keeps no grammar's node
+// shapes, so that the compiler sees one tree whichever dialect wrote it.
+
+/** Where a construct starts and ends in the source, as offsets in UTF-16 code units. */
+export interface Span {
+  start: number;
+  end: number;
+}
+
+/** A name as written: `quoted` names keep their case, and the dialect decides what unquoted names mean. */
+export interface Identifier extends Span {
+  text: string;
+  quoted: boolean;
+}
+
+/** A possibly qualified name of a table or view, such as `schema.table`, whose last part names the object. */
+export interface ObjectName extends Span {
+  parts: Identifier[];
+}
+
+export type Statement =
+  | QueryStatement
+  | InsertStatement
+  | UpdateStatement
+  | DeleteStatement
+  | CreateTableStatement
+  | CreateViewStatement
+  | CreateIndexStatement
+  | DropStatement
+  | AlterTableStatement
+  | TransactionStatement;
+
+export interface QueryStatement extends Span {
+  kind: 'query';
+  query: Query;
+}
+
+export interface InsertStatement extends Span {
+  kind: 'insert';
+  table: ObjectName;
+  columns: Identifier[] | undefined;
+  /** `undefined` for `DEFAULT VALUES`. */
+  source: Query | undefined;
+}
+
+export interface UpdateStatement extends Span {
+  kind: 'update';
+  table: ObjectName;
+  alias: Identifier | undefined;
+  assignments: Assignment[];
+  where: Expression | undefined;
+}
+
+export interface Assignment extends Span {
+  column: Identifier;
+  /** `undefined` for `DEFAULT`. */
+  value: Expression | undefined;
+}
+
+export interface DeleteStatement extends Span {
+  kind: 'delete';
+  table: ObjectName;
+  alias: Identifier | undefined;
+  where: Expression | undefined;
+}
+
+export interface CreateTableStatement extends Span {
+  kind: 'createTable';
+  name: ObjectName;
+  ifNotExists: boolean;
+  columns: ColumnDefinition[];
+  constraints: TableConstraint[];
+  /** The query of `CREATE TABLE ... AS SELECT`, which then has no column definitions. */
+  query: Query | undefined;
+}
+
+export interface ColumnDefinition extends Span {
+  name: Identifier;
+  type: TypeName | undefined;
+  constraints: ColumnConstraint[];
+}
+
+export interface TypeName extends Span {
+  /** The words of the name in upper case, such as `DOUBLE PRECISION`. */
+  name: string;
+  arguments: number[];
+}
+
+export type ColumnConstraint =
+  | { kind: 'notNull'; name: Identifier | undefined; span: Span }
+  | { kind: 'null'; name: Identifier | undefined; span: Span }
+  | { kind: 'primaryKey'; name: Identifier | undefined; span: Span }
+  | { kind: 'unique'; name: Identifier | undefined; span: Span }
+  | { kind: 'default'; name: Identifier | undefined; span: Span; value: Expression }
+  | { kind: 'check'; name: Identifier | undefined; span: Span; condition: Expression }
+  | { kind: 'references'; name: Identifier | undefined; span: Span; references: ForeignKeyTarget };
+
+export type TableConstraint =
+  | { kind: 'primaryKey'; name: Identifier | undefined; span: Span; columns: Identifier[] }
+  | { kind: 'unique'; name: Identifier | undefined; span: Span; columns: Identifier[] }
+  | { kind: 'check'; name: Identifier | undefined; span: Span; condition: Expression }
+  | {
+      kind: 'foreignKey';
+      name: Identifier | undefined;
+      span: Span;
+      columns: Identifier[];
+      references: ForeignKeyTarget;
+    };
+
+export type ReferentialAction = 'noAction' | 'restrict' | 'cascade' | 'setNull' | 'setDefault';
+
+export interface ForeignKeyTarget {
+  table: ObjectName;
+  /** `undefined` refers to the primary key of the table. */
+  columns: Identifier[] | undefined;
+  onDelete: ReferentialAction;
+  onUpdate: ReferentialAction;
+}
+
+export interface CreateViewStatement extends Span {
+  kind: 'createView';
+  name: ObjectName;
+  orReplace: boolean;
+  columns: Identifier[] | undefined;
+  query: Query;
+}
+
+export interface CreateIndexStatement extends Span {
+  kind: 'createIndex';
+  name: ObjectName;
+  table: ObjectName;
+  unique: boolean;
+  columns: Identifier[];
+}
+
+export interface DropStatement extends Span {
+  kind: 'drop';
+  objectKind: 'table' | 'view' | 'index';
+  names: ObjectName[];
+  ifExists: boolean;
+}
+
+export type AlterTableAction =
+  | { kind: 'addColumn'; column: ColumnDefinition }
+  | { kind: 'dropColumn'; column: Identifier }
+  | { kind: 'renameColumn'; from: Identifier; to: Identifier }
+  | { kind: 'renameTable'; to: ObjectName }
+  | { kind: 'addConstraint'; constraint: TableConstraint };
+
+export interface AlterTableStatement extends Span {
+  kind: 'alterTable';
+  table: ObjectName;
+  action: AlterTableAction;
+}
+
+export type TransactionStatement = Span &
+  (
+    | { kind: 'begin' }
+    | { kind: 'commit' }
+    | { kind: 'rollback'; savepoint: Identifier | undefined }
+    | { kind: 'savepoint'; name: Identifier }
+    | { kind: 'releaseSavepoint'; name: Identifier }
+  );
+
+/** A query with the clauses that apply to its whole result. */
+export interface Query extends Span {
+  with: CommonTableExpression[];
+  body: QueryBody;
+  orderBy: OrderingTerm[];
+  /** The rows to skip, from `OFFSET` and its dialects' spellings. */
+  offset: Expression | undefined;
+  /** The most rows to return, from `FETCH FIRST` and its dialects' spellings. */
+  limit: Expression | undefined;
+}
+
+export interface CommonTableExpression extends Span {
+  name: Identifier;
+  columns: Identifier[] | undefined;
+  query: Query;
+}
+
+export type QueryBody = SelectBody | SetOperation | ValuesBody | NestedQuery;
+
+export interface SelectBody extends Span {
+  kind: 'select';
+  distinct: boolean;
+  items: SelectItem[];
+  from: TableSource[];
+  where: Expression | undefined;
+  groupBy: Expression[];
+  having: Expression | undefined;
+  windows: NamedWindow[];
+}
+
+export interface SetOperation extends Span {
+  kind: 'setOperation';
+  operator: 'union' | 'intersect' | 'except';
+  all: boolean;
+  left: QueryBody;
+  right: QueryBody;
+}
+
+export interface ValuesBody extends Span {
+  kind: 'values';
+  rows: (Expression | undefined)[][];
+}
+
+/** A parenthesized query used as an operand of a set operation, which keeps its own ordering and limits. */
+export interface NestedQuery extends Span {
+  kind: 'nested';
+  query: Query;
+}
+
+export type SelectItem =
+  | (Span & { kind: 'all'; table: ObjectName | undefined })
+  | (Span & { kind: 'expression'; expression: Expression; alias: Identifier | undefined });
+
+export type TableSource = TableReference | DerivedTable | Join;
+
+export interface TableReference extends Span {
+  kind: 'table';
+  name: ObjectName;
+  alias: Identifier | undefined;
+}
+
+export interface DerivedTable extends Span {
+  kind: 'derived';
+  query: Query;
+  alias: Identifier | undefined;
+  columns: Identifier[] | undefined;
+}
+
+export type JoinType = 'inner' | 'left' | 'right' | 'full' | 'cross';
+
+export interface Join extends Span {
+  kind: 'join';
+  type: JoinType;
+  natural: boolean;
+  left: TableSource;
+  right: TableSource;
+  on: Expression | undefined;
+  using: Identifier[] | undefined;
+}
+
+export interface OrderingTerm extends Span {
+  expression: Expression;
+  descending: boolean;
+  /** `undefined` leaves the position of nulls to the dialect. */
+  nullsFirst: boolean | undefined;
+}
+
+export interface NamedWindow extends Span {
+  name: Identifier;
+  window: WindowSpecification;
+}
+
+export interface WindowSpecification extends Span {
+  base: Identifier | undefined;
+  partitionBy: Expression[];
+  orderBy: OrderingTerm[];
+  frame: WindowFrame | undefined;
+}
+
+export interface WindowFrame {
+  units: 'rows' | 'range' | 'groups';
+  start: FrameBound;
+  end: FrameBound;
+}
+
+export type FrameBound =
+  | { kind: 'unboundedPreceding' }
+  | { kind: 'preceding'; offset: Expression }
+  | { kind: 'currentRow' }
+  | { kind: 'following'; offset: Expression }
+  | { kind: 'unboundedFollowing' };
+
+export type Expression =
+  | LiteralExpression
+  | ColumnExpression
+  | UnaryExpression
+  | BinaryExpression
+  | IsExpression
+  | BetweenExpression
+  | InListExpression
+  | InQueryExpression
+  | LikeExpression
+  | ExistsExpression
+  | SubqueryExpression
+  | QuantifiedExpression
+  | CaseExpression
+  | CastExpression
+  | FunctionCall
+  | RowExpression;
+
+export interface LiteralExpression extends Span {
+  kind: 'literal';
+  value: SqlValue;
+  /** `DATE '...'` and the like, whose text the type names converts. */
+  type?: TypeName;
+}
+
+export interface ColumnExpression extends Span {
+  kind: 'column';
+  table: ObjectName | undefined;
+  name: Identifier;
+}
+
+export interface UnaryExpression extends Span {
+  kind: 'unary';
+  operator: '-' | '+' | 'not';
+  operand: Expression;
+}
+
+export type BinaryOperator = '+' | '-' | '*' | '/' | '%' | '||' | '=' | '<>' | '<' | '<=' | '>' | '>=' | 'and' | 'or';
+
+export interface BinaryExpression extends Span {
+  kind: 'binary';
+  operator: BinaryOperator;
+  left: Expression;
+  right: Expression;
+}
+
+/** `IS [NOT] NULL`, `IS [NOT] TRUE`, `IS [NOT] FALSE`, `IS [NOT] UNKNOWN`, and `IS [NOT] DISTINCT FROM`. */
+export interface IsExpression extends Span {
+  kind: 'is';
+  operand: Expression;
+  not: boolean;
+  test: { kind: 'null' } | { kind: 'boolean'; value: boolean | null } | { kind: 'distinctFrom'; other: Expression };
+}
+
+export interface BetweenExpression extends Span {
+  kind: 'between';
+  operand: Expression;
+  low: Expression;
+  high: Expression;
+  not: boolean;
+}
+
+export interface InListExpression extends Span {
+  kind: 'inList';
+  operand: Expression;
+  list: Expression[];
+  not: boolean;
+}
+
+export interface InQueryExpression extends Span {
+  kind: 'inQuery';
+  operand: Expression;
+  query: Query;
+  not: boolean;
+}
+
+export interface LikeExpression extends Span {
+  kind: 'like';
+  operand: Expression;
+  pattern: Expression;
+  escape: Expression | undefined;
+  not: boolean;
+}
+
+export interface ExistsExpression extends Span {
+  kind: 'exists';
+  query: Query;
+}
+
+export interface SubqueryExpression extends Span {
+  kind: 'subquery';
+  query: Query;
+}
+
+export interface QuantifiedExpression extends Span {
+  kind: 'quantified';
+  operator: '=' | '<>' | '<' | '<=' | '>' | '>=';
+  quantifier: 'any' | 'all';
+  operand: Expression;
+  query: Query;
+}
+
+export interface CaseExpression extends Span {
+  kind: 'case';
+  operand: Expression | undefined;
+  branches: { when: Expression; result: Expression }[];
+  else: Expression | undefined;
+}
+
+export interface CastExpression extends Span {
+  kind: 'cast';
+  operand: Expression;
+  type: TypeName;
+}
+
+export interface FunctionCall extends Span {
+  kind: 'function';
+  /** The name in upper case. */
+  name: string;
+  nameSpan: Span;
+  arguments: Expression[];
+  /** `COUNT(*)`. */
+  star: boolean;
+  distinct: boolean;
+  filter: Expression | undefined;
+  over: WindowSpecification | undefined;
+}
+
+/** A parenthesized list of values, as `(a, b) = (1, 2)` and `IN ((1, 2))` compare. */
+export interface RowExpression extends Span {
+  kind: 'row';
+  items: Expression[];
+}

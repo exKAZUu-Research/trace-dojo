@@ -1,3 +1,5 @@
+import type { SqlDialectName } from '../../sql/dialects';
+import type { SqlExecution, SqlRunOptions } from '../../sql/execute';
 import type { BrowserReadyLanguage } from '../browserReadyInterpreters';
 import type { ProgramExecution, ProgramTrace } from '../interpreter';
 import type { ProgramInput } from '../programIo';
@@ -20,6 +22,16 @@ export interface InterpreterRunner {
     input?: ProgramInput,
     options?: RunOptions
   ) => Promise<ProgramExecution>;
+  /**
+   * Runs the learner's SQL `query` after each of `setups`, each against a new database, as `prepare(query).run(setup)`
+   * of `../../sql/execute` does.
+   */
+  executeSql: (
+    dialect: SqlDialectName,
+    setups: string[],
+    query: string,
+    options?: RunOptions & SqlRunOptions
+  ) => Promise<SqlExecution[]>;
   /** Stops the worker, rejecting the program it runs; the next call starts a new worker. */
   terminate: () => void;
 }
@@ -54,7 +66,7 @@ export function createInterpreterRunner(createWorker: () => Worker): Interpreter
   let stopRunning: Stop | undefined;
   let queue: Promise<unknown> = Promise.resolve();
 
-  const run = <T extends ProgramTrace | ProgramExecution>(
+  const run = <T extends ProgramTrace | ProgramExecution | SqlExecution[]>(
     request: InterpreterRequest,
     { timeoutMs = DEFAULT_TIMEOUT_MS }: RunOptions = {}
   ): Promise<T> => {
@@ -79,6 +91,8 @@ export function createInterpreterRunner(createWorker: () => Worker): Interpreter
     traceProgram: (language, program, displayProgram, input, options) =>
       run({ kind: 'trace', language, program, displayProgram, input }, options),
     executeProgram: (language, source, input, options) => run({ kind: 'execute', language, source, input }, options),
+    executeSql: (dialect, setups, query, { timeoutMs, ...options } = {}) =>
+      run({ kind: 'sql', dialect, setups, query, options }, { timeoutMs }),
     terminate: () => {
       if (stopRunning) stopRunning('terminated');
       else worker?.terminate();
