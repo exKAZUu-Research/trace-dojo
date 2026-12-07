@@ -699,7 +699,8 @@ const directoryEntries =
 
 /**
  * What an `Enumerate*` method returns, which lists the directory each time it is enumerated; a missing directory fails
- * at the call, as .NET opens it there, and one removed since lists nothing.
+ * at the call, as .NET opens it there. The first enumeration reads that open directory, so one removed since lists
+ * nothing; a later enumeration opens it again, failing as the call would.
  */
 export function fileSystemEnumerable(
   call: NativeCall,
@@ -709,9 +710,12 @@ export function fileSystemEnumerable(
 ): CsObject {
   list();
   const { files } = call.frame.runtime.io;
-  return deferredSequence(call, elementType, 'System.IO.Enumeration.FileSystemEnumerable`1', () =>
-    files.kindOf(directory) === 'directory' ? list() : []
-  );
+  let isOpen = true;
+  return deferredSequence(call, elementType, 'System.IO.Enumeration.FileSystemEnumerable`1', () => {
+    const isFirst = isOpen;
+    isOpen = false;
+    return isFirst && files.kindOf(directory) !== 'directory' ? [] : list();
+  });
 }
 
 /**
