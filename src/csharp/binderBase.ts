@@ -499,13 +499,25 @@ export class BinderBase {
       imports.usings.push(namespaces);
       return;
     }
-    const display = path?.join('.') ?? '';
-    const type = path ? this.quietly(() => this.resolveType(using.name, context)) : undefined;
+    let namesGenericType = false;
+    const type = path
+      ? this.quietly(() => {
+          const count = this.diagnostics.length;
+          const resolved = this.resolveType(using.name, context);
+          namesGenericType = this.diagnostics.slice(count).some(({ message }) => message.startsWith('CS0305:'));
+          return resolved;
+        })
+      : undefined;
+    // A generic type named without its type arguments is reported as the type, not as a namespace this grader lacks.
+    if (namesGenericType) {
+      this.resolveType(using.name, context);
+      return;
+    }
     if (type && type.kind !== 'error') {
       this.error(
         using,
         'CS0138',
-        `using namespace' ディレクティブは名前空間に対してのみ適用できます。'${display}' は名前空間ではなく型です。代わりに 'using static' ディレクティブを使用することを検討してください。`
+        `using namespace' ディレクティブは名前空間に対してのみ適用できます。'${path?.at(-1) ?? ''}' は名前空間ではなく型です。代わりに 'using static' ディレクティブを使用することを検討してください。`
       );
       return;
     }
@@ -830,6 +842,11 @@ export class BinderBase {
     for (const namespace of namespaces) {
       const found = namespace.findType(name, args.length);
       if (found) return this.construct(position, found, args);
+    }
+    const otherArity = namespaces.flatMap((namespace) => namespace.types.get(name) ?? [])[0];
+    if (otherArity) {
+      this.reportTypeArityMismatch(position, otherArity);
+      return ERROR_TYPE;
     }
     // `global::Name` names a type of the global namespace, where .NET has none.
     const unavailable =
