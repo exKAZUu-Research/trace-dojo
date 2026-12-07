@@ -1848,14 +1848,17 @@ export abstract class StatementBinder extends PatternBinder {
       else this.error(operand, 'CS1510', 'ref または out 値は、割り当て可能な変数でなければなりません');
       return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
     }
-    if (isReadonly || this.reportsReadonlyReference(bound, operand, use)) return bound as BoundLValue;
+    if (isReadonly) return bound as BoundLValue;
+    // A rejected reference takes no further checks, as its type's against the target's, which Roslyn leaves out.
+    if (this.reportsReadonlyReference(bound, operand, use))
+      return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
     if (use === 'return' && this.reportsReadonlyFieldReturn(bound, operand)) return bound as BoundLValue;
     if (use === 'return' && this.reportsReadonlyThisReturn(bound, operand, context))
       return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
     // A `ref readonly` field refers to what it may not write, named by the role as a method's or a property's is.
     if (bound.kind === 'field' && bound.field.byRef === 'readonly') {
       this.reportReadonlyTarget('フィールド', bound.field.name, operand, readonlyTargetUse(use));
-      return bound as BoundLValue;
+      return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
     }
     return this.checkAssignable(bound, operand, context, 'ref');
   }
