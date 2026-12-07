@@ -77,7 +77,8 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     // .NET reads a year at the end as month, day, and year, which it does only for a day that exists.
     if (yearAt === 3 && order[2] !== 'y') return isExistingDay(Number(date[3]), Number(date[1]), Number(date[2]));
     if (yearAt !== undefined && order[yearAt - 1] !== 'y') return true;
-    if (order !== 'yMd' || !isValidDay(date)) return false;
+    const field = (letter: string): number => Number(date[order.indexOf(letter) + 1]);
+    if (!isExistingDay(field('y'), field('M'), field('d'))) return false;
     // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`, or a zone,
     // or a time with a comma before its fraction.
     const time = text.slice(date[0].length).trim();
@@ -204,10 +205,6 @@ function isDayNumber(day: number): boolean {
 }
 
 /** Whether a year-first numeric date names a day that exists. */
-function isValidDay(date: RegExpExecArray): boolean {
-  return isExistingDay(Number(date[1]), Number(date[2]), Number(date[3]));
-}
-
 function isExistingDay(year: number, month: number, day: number): boolean {
   return isMonth(month) && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
@@ -219,8 +216,11 @@ function isTimeText(text: string, culture: Culture): boolean {
   for (const each of [culture, INVARIANT])
     for (const designator of [each.amDesignator, each.pmDesignator])
       if (designator) bare = bare.replace(new RegExp(escapeRegExp(designator), 'iu'), '');
+  const hasDesignator = bare !== text;
   bare = bare.trim();
-  if (!/^[\d\s:.時分秒]+$/.test(bare) || !/[:時]/.test(bare)) return false;
+  // An hour alone is a time only with a designator, as `1 PM`.
+  if (!/^[\d\s:.時分秒]+$/.test(bare) || !(/[:時]/.test(bare) || (hasDesignator && /^\d{1,2}$/.test(bare))))
+    return false;
   return isInMarkRanges(bare);
 }
 
@@ -255,8 +255,10 @@ function withoutDesignator(text: string, culture: Culture): { text: string; isPm
     [culture.pmDesignator, true],
   ] as const) {
     if (designator === '') continue;
-    if (text.startsWith(designator)) return { text: text.slice(designator.length).trim(), isPm };
-    if (text.endsWith(designator)) return { text: text.slice(0, -designator.length).trim(), isPm };
+    // .NET reads a designator in any case, as `pm` for `PM`.
+    const [lower, wanted] = [text.toLowerCase(), designator.toLowerCase()];
+    if (lower.startsWith(wanted)) return { text: text.slice(designator.length).trim(), isPm };
+    if (lower.endsWith(wanted)) return { text: text.slice(0, -designator.length).trim(), isPm };
   }
   return { text, isPm: undefined };
 }
