@@ -196,7 +196,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
         };
       }
       case 'this': {
-        return this.thisValue(context, node);
+        const value = this.thisValue(context, node);
+        return value.kind === 'this' ? { ...value, isWritten: true } : value;
       }
       case 'base': {
         this.error(node, 'CS0175', "キーワード 'base' をこのコンテキストで使用することはできません");

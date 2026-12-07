@@ -1764,7 +1764,7 @@ export abstract class MemberBinder extends CallBinder {
     if (
       context &&
       resolved.candidate.method.parameters[0]?.refKind === 'ref' &&
-      (receiver.kind === 'field' || receiver.kind === 'staticField')
+      (receiver.kind === 'field' || receiver.kind === 'staticField' || receiver.kind === 'this')
     )
       this.checkAssignable(receiver, node, context, 'ref');
     return this.callNode({ ...group, receiver: undefined }, resolved, node);

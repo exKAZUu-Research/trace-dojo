@@ -365,7 +365,7 @@ export abstract class StatementBinder extends PatternBinder {
     const holder = target.receiver;
     // A `readonly` member's `this` holds fields it may not change, its structs' fields included.
     const path = readonlyThisPath(target);
-    if (path) {
+    if (path !== undefined) {
       if (use === 'ref' || use === 'out')
         this.error(position, 'CS1605', `'${path}' は読み取り専用なので、ref 値または out 値として使用できません`);
       else this.error(position, 'CS1604', `読み取り専用であるため '${path}' に割り当てできません`);
@@ -403,9 +403,10 @@ export abstract class StatementBinder extends PatternBinder {
     const { property } = target;
     const byReference = this.refPropertyTarget(target, position, use);
     if (byReference) return byReference;
-    // A `readonly` member may not call a setter on its read-only `this`.
-    if (!property.isStatic && target.receiver?.kind === 'this' && target.receiver.isReadonly) {
-      this.error(position, 'CS1604', `読み取り専用であるため '${property.name}' に割り当てできません`);
+    // A `readonly` member may not call a setter on its read-only `this` or on a struct field of it.
+    const path = readonlyThisPath(target);
+    if (path !== undefined) {
+      this.error(position, 'CS1604', `読み取り専用であるため '${path}' に割り当てできません`);
       return { kind: 'discard', type: ERROR_TYPE, row: position.row };
     }
     const declared = this.setterOf(property);
@@ -3534,15 +3535,36 @@ function displayParameters(parameters: readonly ParameterSymbol[]): string {
 }
 
 /**
- * The name of a field reached from a `readonly` member's read-only `this` through fields of structs, as `C.V`, or
- * undefined for a field of other storage.
+ * A field, property, or indexer reached from a `readonly` member's read-only `this` through fields of structs, named
+ * as the program wrote it (`c.P`, `this.c[0]`, `field`, a primary constructor's parameter), or undefined for one of
+ * other storage.
  */
-function readonlyThisPath(target: Extract<BoundExpression, { kind: 'field' }>): string | undefined {
-  const names = [target.field.name];
+function readonlyThisPath(target: Extract<BoundExpression, { kind: 'field' | 'property' }>): string | undefined {
+  const last =
+    target.kind === 'property'
+      ? target.property.isIndexer
+        ? `[${target.args.map((argument) => argumentText(argument as BoundExpression)).join(', ')}]`
+        : target.property.name
+      : writtenFieldName(target.field);
+  const names = [last];
   let receiver = target.receiver;
-  while (receiver.kind === 'field' && isValueType(receiver.type)) {
-    names.unshift(receiver.field.name);
+  while (receiver?.kind === 'field' && isValueType(receiver.type)) {
+    names.unshift(writtenFieldName(receiver.field));
     receiver = receiver.receiver;
   }
-  return receiver.kind === 'this' && receiver.isReadonly ? names.join('.') : undefined;
+  if (receiver?.kind !== 'this' || !receiver.isReadonly || target.receiver === undefined) return undefined;
+  if (receiver.isWritten) names.unshift('this');
+  return names.join('.').replaceAll('.[', '[');
+}
+
+/** A field as the program names it: a primary constructor's parameter, `field`, or a property's backing by the property. */
+function writtenFieldName(field: FieldSymbol): string {
+  if (field.isPrimaryParameter) return field.name.replace(/^<(.*)>P$/, '$1');
+  if (field.property?.keywordField === field) return 'field';
+  return field.property?.name ?? field.name;
+}
+
+/** An indexer argument's text, which Roslyn's diagnostic repeats: a constant's value. */
+function argumentText(argument: BoundExpression): string {
+  return argument.kind === 'constant' ? String(argument.value) : '...';
 }

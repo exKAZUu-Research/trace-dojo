@@ -80,6 +80,8 @@ export type BoundExpression =
       isBase?: true;
       /** In a struct's `readonly` member: a read-only variable, whose members run on a copy, as a readonly field's do. */
       isReadonly?: true;
+      /** Whether the program wrote `this`, which a diagnostic names as it was written. */
+      isWritten?: true;
     } & Base)
   | ({ kind: 'field'; receiver: BoundExpression; field: FieldSymbol } & Base)
   | ({ kind: 'staticField'; field: FieldSymbol; owner: NamedType } & Base)
