@@ -1,19 +1,10 @@
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
 import type { NativeCall } from '../natives';
 import { PendingException } from '../numeric';
-import { environmentOf } from '../objects';
-import type { NativeState } from '../runtime';
-import {
-  type MethodSymbol,
-  type NamedType,
-  namedType,
-  substitute,
-  substitutionOf,
-  type Type,
-  type TypeSymbol,
-} from '../types';
+import type { NativeState, Resolved } from '../runtime';
+import { type MethodSymbol, namedType, substitute, substitutionOf, type Type } from '../types';
 import { copyValue, CsArray, CsObject, CsStruct, isString, stringText, type Value } from '../values';
-import { evaluatorOf, fail, failNull } from './support';
+import { evaluatorOf, fail, failNull, parameterFace } from './support';
 
 /** The state of a library collection, which natives enumerate without calling the program back. */
 export interface EnumerableState extends NativeState {
@@ -83,22 +74,15 @@ function* enumerateThroughInterface(call: NativeCall, value: Value, parameterNam
   const getEnumerator = (generic.methods.find((method) => method.name === 'GetEnumerator') ??
     nonGeneric.methods.find((method) => method.name === 'GetEnumerator')) as MethodSymbol;
   // The parameter's `IEnumerable<T>` picks among the constructions a type implements several times, as a cast does.
-  const face = enumeratedFace(call, parameterName, generic);
-  let implementation = runtime.dispatch(getEnumerator, value, undefined, face);
-  if (implementation === getEnumerator)
-    implementation = runtime.dispatch(
+  const face = parameterFace(call, parameterName, generic);
+  let resolved = runtime.resolve(getEnumerator, value, undefined, face);
+  if (resolved.implementation === getEnumerator)
+    resolved = runtime.resolve(
       nonGeneric.methods.find((method) => method.name === 'GetEnumerator') as MethodSymbol,
       value
     );
-  if (implementation.isAbstract) fail('System.InvalidCastException', 'Specified cast is not valid.');
-  const enumerator = evaluator.invoke(
-    call.frame,
-    implementation,
-    value,
-    [],
-    undefined,
-    environmentOf(evaluator, implementation, value, face)
-  );
+  if (resolved.implementation.isAbstract) fail('System.InvalidCastException', 'Specified cast is not valid.');
+  const enumerator = evaluator.invoke(call.frame, resolved.implementation, value, [], undefined, resolved.environment);
   if (enumerator === undefined)
     fail('System.NullReferenceException', 'Object reference not set to an instance of an object.');
   if (
@@ -116,33 +100,20 @@ function* enumerateThroughInterface(call: NativeCall, value: Value, parameterNam
     enumeratorInterface.properties.find((property) => property.name === 'Current')?.getter) as MethodSymbol;
   call.frame.temporaries.push(enumerator);
   try {
-    const moveNextImplementation = runtime.dispatch(moveNext, enumerator);
-    let currentImplementation = runtime.dispatch(current, enumerator);
-    if (currentImplementation === current)
-      currentImplementation = runtime.dispatch(
+    const moveNextResolved = runtime.resolve(moveNext, enumerator);
+    // The enumerator of the enumerated `IEnumerable<T>` is an `IEnumerator<T>` of its element type.
+    const enumeratorFace = face && namedType(genericEnumerator, face.args);
+    let currentResolved = runtime.resolve(current, enumerator, undefined, enumeratorFace);
+    if (currentResolved.implementation === current)
+      currentResolved = runtime.resolve(
         enumeratorInterface.properties.find((property) => property.name === 'Current')?.getter as MethodSymbol,
         enumerator
       );
+    const step = (resolved: Resolved): Value =>
+      evaluator.invoke(call.frame, resolved.implementation, enumerator, [], undefined, resolved.environment);
     for (;;) {
-      if (
-        !(evaluator.invoke(
-          call.frame,
-          moveNextImplementation,
-          enumerator,
-          [],
-          undefined,
-          environmentOf(evaluator, moveNextImplementation, enumerator)
-        ) as boolean)
-      )
-        return;
-      yield evaluator.invoke(
-        call.frame,
-        currentImplementation,
-        enumerator,
-        [],
-        undefined,
-        environmentOf(evaluator, currentImplementation, enumerator)
-      );
+      if (!(step(moveNextResolved) as boolean)) return;
+      yield step(currentResolved);
     }
   } finally {
     call.frame.temporaries.pop();
@@ -157,15 +128,8 @@ function disposeEnumerator(call: NativeCall, enumerator: Value): void {
   const disposable = evaluator.runtime.library.typeNamed('System.IDisposable');
   if (!evaluator.isInstanceOf(enumerator, namedType(disposable))) return;
   const dispose = disposable.methods.find((method) => method.name === 'Dispose') as MethodSymbol;
-  const implementation = evaluator.runtime.dispatch(dispose, enumerator);
-  evaluator.invoke(
-    call.frame,
-    implementation,
-    enumerator,
-    [],
-    undefined,
-    environmentOf(evaluator, implementation, enumerator)
-  );
+  const { implementation, environment } = evaluator.runtime.resolve(dispose, enumerator);
+  evaluator.invoke(call.frame, implementation, enumerator, [], undefined, environment);
 }
 
 /** An enumerator of a library collection or a LINQ query, which keeps the iteration of its source. */
@@ -230,16 +194,4 @@ export class LibraryEnumerator implements NativeState {
   references(): Value[] {
     return [this.current, ...this.holds];
   }
-}
-
-/** The `IEnumerable<T>` that a native's parameter of the name takes, with the call's type arguments. */
-function enumeratedFace(call: NativeCall, parameterName: string, generic: TypeSymbol): NamedType | undefined {
-  const parameter = call.method.parameters.find((candidate) => candidate.name === parameterName);
-  if (!parameter) return undefined;
-  const environment = new Map([
-    ...(call.owner ? substitutionOf(call.owner) : []),
-    ...call.method.typeParameters.map((typeParameter, index) => [typeParameter, call.typeArgs[index]] as const),
-  ]);
-  const type = substitute(parameter.type, environment);
-  return type.kind === 'named' && type.symbol === generic ? type : undefined;
 }

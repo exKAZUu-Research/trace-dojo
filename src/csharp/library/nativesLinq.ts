@@ -3,7 +3,7 @@ import { CsDecimal } from '../decimal';
 import type { Evaluator } from '../evaluator';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { arithmetic, decimalArithmetic, PendingException } from '../numeric';
-import { environmentOf, runtimeTypeName } from '../objects';
+import { runtimeTypeName } from '../objects';
 import type { NativeState } from '../runtime';
 import {
   type MethodSymbol,
@@ -233,23 +233,14 @@ function collectionContains(call: NativeCall, items: Value): ((value: Value) => 
     return (value) => value instanceof CsStruct && pairs.containsPair(value, call);
   }
   const evaluator = evaluatorOf(call);
-  if (!evaluator.isInstanceOf(items, libraryType(call, 'System.Collections.Generic.ICollection', [call.typeArgs[0]])))
-    return undefined;
-  const face = call.frame.runtime.library.typeNamed('System.Collections.Generic.ICollection', 1);
-  const method = face.methods.find((candidate) => candidate.name === 'Contains') as MethodSymbol;
-  const implementation = call.frame.runtime.dispatch(method, items);
+  const collection = libraryType(call, 'System.Collections.Generic.ICollection', [call.typeArgs[0]]);
+  if (!evaluator.isInstanceOf(items, collection)) return undefined;
+  const method = collection.symbol.methods.find((candidate) => candidate.name === 'Contains') as MethodSymbol;
+  const { implementation, environment } = call.frame.runtime.resolve(method, items, undefined, collection);
   // A library collection that implements the interface without declaring Contains, as the dictionaries do for their
   // pairs, is searched as any sequence is.
   if (implementation === method || implementation.isAbstract) return undefined;
-  return (value) =>
-    evaluator.invoke(
-      call.frame,
-      implementation,
-      items,
-      [value],
-      undefined,
-      environmentOf(evaluator, implementation, items)
-    ) as boolean;
+  return (value) => evaluator.invoke(call.frame, implementation, items, [value], undefined, environment) as boolean;
 }
 
 /** An element of a sequence as `object` sees it: a value-type value in a box of its type, other values as they are. */

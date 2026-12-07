@@ -219,15 +219,8 @@ export abstract class PatternMatcher extends EvaluatorBase {
     if ('read' in member) return this.withOperand(frame, receiver, () => this.evaluate(member.read, frame));
     if ('getter' in member) {
       const getter = this.getterOf(member) as MethodSymbol;
-      const implementation = this.runtime.dispatch(getter, receiver, undefined, owner);
-      return this.invoke(
-        frame,
-        implementation,
-        receiver,
-        [],
-        undefined,
-        this.environmentFor(implementation, this.runtime.runtimeTypeOf(receiver) ?? owner, owner)
-      );
+      const { implementation, environment } = this.runtime.resolve(getter, receiver, undefined, owner);
+      return this.invoke(frame, implementation, receiver, [], undefined, environment);
     }
     if (member.isStatic) return this.runtime.staticsOf(owner)[member.slot];
     return this.fieldsOf(receiver)[member.slot];
@@ -271,15 +264,8 @@ export abstract class PatternMatcher extends EvaluatorBase {
       const environment = this.staticEnvironment(declared, typeArgs, frame);
       this.invoke(frame, declared, undefined, [target, ...references], undefined, environment);
     } else {
-      const method = this.runtime.dispatch(declared, target);
-      this.invoke(
-        frame,
-        method,
-        target,
-        references,
-        undefined,
-        this.environmentFor(method, this.runtime.runtimeTypeOf(target))
-      );
+      const { implementation, environment } = this.runtime.resolve(declared, target);
+      this.invoke(frame, implementation, target, references, undefined, environment);
     }
     return cells.map((cell) => cell.value as Value);
   }

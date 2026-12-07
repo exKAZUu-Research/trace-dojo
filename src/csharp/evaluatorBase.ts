@@ -7,9 +7,8 @@ import { CsDecimal } from './decimal';
 import { convertNumeric, type NumericValue, PendingException } from './numeric';
 import { runtimeTypeName } from './objects';
 import { CsPointer } from './pointers';
-import type { Frame, Runtime, Slot } from './runtime';
+import type { Frame, Resolved, Runtime, Slot } from './runtime';
 import {
-  declaringType,
   isPointerType,
   isReferenceType,
   type LocalSymbol,
@@ -144,28 +143,11 @@ export abstract class EvaluatorBase {
     return new Map(method.typeParameters.map((parameter, index) => [parameter, frame.resolve(typeArgs[index])]));
   }
 
-  /** The type environment of an instance method called on a receiver of a runtime type. */
-  protected environmentFor(
-    method: MethodSymbol,
-    receiverType: Type | undefined,
-    called?: NamedType
-  ): Map<TypeParameterSymbol, Type> {
-    if (!receiverType || receiverType.kind !== 'named') return new Map();
-    return substitutionOf(
-      declaringType(receiverType, method, called, this.runtime.isVariantConvertible) ?? receiverType
-    );
-  }
-
   /**
    * A value that a library implementation returns unboxed, such as a `List<int>` enumerator's `Current`, boxed in its
    * type when the member called, such as the non-generic `IEnumerator.Current`, returns `object`.
    */
-  protected boxedAsCalled(
-    called: MethodSymbol,
-    implementation: MethodSymbol,
-    receiverType: Type | undefined,
-    value: Value
-  ): Value {
+  protected boxedAsCalled(called: MethodSymbol, { implementation, environment }: Resolved, value: Value): Value {
     if (called === implementation || !implementation.native || specialOf(called.returnType) !== 'object') return value;
     if (
       typeof value !== 'number' &&
@@ -175,7 +157,7 @@ export abstract class EvaluatorBase {
       !(value instanceof CsStruct)
     )
       return value;
-    const type = substitute(implementation.returnType, this.environmentFor(implementation, receiverType));
+    const type = substitute(implementation.returnType, environment);
     return type.kind === 'named' && type.symbol.isValueType && !nullableUnderlying(type)
       ? new CsBox(type, copyValue(value))
       : value;

@@ -10,7 +10,6 @@ import { PendingException } from './numeric';
 import { printMembers, recordText } from './recordText';
 import type { ExceptionState, Frame, Runtime } from './runtime';
 import {
-  declaringType,
   type FieldSymbol,
   type MethodSymbol,
   type NamedType,
@@ -19,9 +18,7 @@ import {
   type PropertySymbol,
   sameType,
   specialOf,
-  substitutionOf,
   type Type,
-  type TypeParameterSymbol,
   type TypeSymbol,
 } from './types';
 import {
@@ -193,15 +190,8 @@ export function invokeToString(evaluator: Evaluator, value: Value, frame: Frame)
   if (value === undefined) return undefined;
   if (isString(value)) return value;
   const objectToString = objectMethod(evaluator, 'ToString', 0);
-  const implementation = evaluator.runtime.dispatch(objectToString, value);
-  const result = evaluator.invoke(
-    frame,
-    implementation,
-    value,
-    [],
-    undefined,
-    environmentOf(evaluator, implementation, value)
-  );
+  const { implementation, environment } = evaluator.runtime.resolve(objectToString, value);
+  const result = evaluator.invoke(frame, implementation, value, [], undefined, environment);
   return (result as string | CsString | undefined) ?? '';
 }
 
@@ -213,19 +203,6 @@ export function objectMethod(evaluator: Evaluator, name: string, parameterCount:
   );
   if (!method) throw new Error(`System.Object.${name} is missing`);
   return method;
-}
-
-/** The type arguments that a method sees when it runs on a receiver of its runtime type. */
-export function environmentOf(
-  evaluator: Evaluator,
-  method: MethodSymbol,
-  receiver: Value,
-  called?: NamedType
-): Map<TypeParameterSymbol, Type> {
-  const type = evaluator.runtime.runtimeTypeOf(receiver);
-  const owner =
-    type?.kind === 'named' ? declaringType(type, method, called, evaluator.runtime.isVariantConvertible) : undefined;
-  return owner ? substitutionOf(owner) : new Map();
 }
 
 /** What `Object.ToString()` gives a value that no type overrides it for: its type's full name. */
@@ -334,15 +311,8 @@ export function valuesEqual(evaluator: Evaluator, first: Value, second: Value, f
     return false;
   }
   const equals = objectMethod(evaluator, 'Equals', 1);
-  const implementation = evaluator.runtime.dispatch(equals, a);
-  return evaluator.invoke(
-    frame,
-    implementation,
-    a,
-    [b],
-    undefined,
-    environmentOf(evaluator, implementation, a)
-  ) as boolean;
+  const { implementation, environment } = evaluator.runtime.resolve(equals, a);
+  return evaluator.invoke(frame, implementation, a, [b], undefined, environment) as boolean;
 }
 
 /** `ValueType.Equals`: the same type and equal fields. */
@@ -364,15 +334,8 @@ export function hashOf(evaluator: Evaluator, value: Value, frame: Frame): number
   const primitive = primitiveHash(value);
   if (primitive !== undefined) return primitive;
   const getHashCode = objectMethod(evaluator, 'GetHashCode', 0);
-  const implementation = evaluator.runtime.dispatch(getHashCode, value);
-  return evaluator.invoke(
-    frame,
-    implementation,
-    value,
-    [],
-    undefined,
-    environmentOf(evaluator, implementation, value)
-  ) as number;
+  const { implementation, environment } = evaluator.runtime.resolve(getHashCode, value);
+  return evaluator.invoke(frame, implementation, value, [], undefined, environment) as number;
 }
 
 /**
@@ -557,8 +520,8 @@ function equalityContractOf(evaluator: Evaluator, frame: Frame, value: CsObject 
   for (let current: TypeSymbol | undefined = value.type.symbol; current && !getter; current = current.baseType?.symbol)
     getter = current.properties.find((property) => property.name === 'EqualityContract')?.getter;
   if (!getter) throw new Error('A record class has no EqualityContract');
-  const method = evaluator.runtime.dispatch(getter, value);
-  return evaluator.invoke(frame, method, value, [], undefined, environmentOf(evaluator, method, value));
+  const { implementation, environment } = evaluator.runtime.resolve(getter, value);
+  return evaluator.invoke(frame, implementation, value, [], undefined, environment);
 }
 
 /**

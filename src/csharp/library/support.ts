@@ -3,7 +3,7 @@ import { checkElementStore } from '../arrayStore';
 import type { Evaluator } from '../evaluator';
 import type { NativeCall, NativeMethod } from '../natives';
 import { convertNumeric, type NumericValue, PendingException } from '../numeric';
-import { environmentOf, stringOf } from '../objects';
+import { stringOf } from '../objects';
 import { CsThrow, type ExceptionState } from '../runtime';
 import {
   isReferenceType,
@@ -15,8 +15,10 @@ import {
   specialOf,
   type SpecialType,
   substitute,
+  substitutionOf,
   type Type,
   type TypeParameterSymbol,
+  type TypeSymbol,
 } from '../types';
 import {
   copyValue,
@@ -43,15 +45,8 @@ export function callImplementation(
   args: (Value | VariableReference)[]
 ): Value {
   const evaluator = evaluatorOf(call);
-  const implementation = evaluator.runtime.dispatch(method, receiver);
-  return evaluator.invoke(
-    call.frame,
-    implementation,
-    receiver,
-    args,
-    call.row,
-    environmentOf(evaluator, implementation, receiver)
-  );
+  const { implementation, environment } = evaluator.runtime.resolve(method, receiver);
+  return evaluator.invoke(call.frame, implementation, receiver, args, call.row, environment);
 }
 
 /** The text of a value of a parameter's declared type, as the library prints it. */
@@ -394,3 +389,18 @@ export function stringOfUnits(units: readonly number[]): string {
 }
 
 const UNITS_PER_CHUNK = 8192;
+
+/**
+ * The construction of a generic interface that a native's parameter of the name takes, with the call's type
+ * arguments, which picks among the constructions a type implements several times, as a cast does.
+ */
+export function parameterFace(call: NativeCall, parameterName: string, face: TypeSymbol): NamedType | undefined {
+  const parameter = call.method.parameters.find((candidate) => candidate.name === parameterName);
+  if (!parameter) return undefined;
+  const environment = new Map([
+    ...(call.owner ? substitutionOf(call.owner) : []),
+    ...call.method.typeParameters.map((typeParameter, index) => [typeParameter, call.typeArgs[index]] as const),
+  ]);
+  const type = substitute(parameter.type, environment);
+  return type.kind === 'named' && type.symbol === face ? type : undefined;
+}

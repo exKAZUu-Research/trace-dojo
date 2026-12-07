@@ -1,9 +1,9 @@
 // code-gauge-allow-file fileNcss -- The nativesCollections module keeps one stage of the C# interpreter together.
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { PendingException } from '../numeric';
-import { defaultCompare, environmentOf, hashOf, runtimeTypeName, stringOf, valuesEqual } from '../objects';
-import { CsThrow } from '../runtime';
-import { type MethodSymbol, specialOf, substitute, substitutionOf, type Type } from '../types';
+import { defaultCompare, hashOf, runtimeTypeName, stringOf, valuesEqual } from '../objects';
+import { CsThrow, type Resolved } from '../runtime';
+import { type MethodSymbol, namedType, specialOf, substitute, substitutionOf, type Type } from '../types';
 import { copyValue, CsArray, CsDelegate, CsObject, CsStruct, type Value, type VariableReference } from '../values';
 import { expandedPrime, primeAtLeast } from './hashtable';
 import {
@@ -31,6 +31,7 @@ import {
   NARROW_INTEGRALS,
   newArray,
   nullReference,
+  parameterFace,
   readOnlyCollection,
   refOf,
   setNative,
@@ -71,16 +72,9 @@ function unmeteredComparisonOf(call: NativeCall, comparer: Value): Comparison {
   if (comparer instanceof CsObject && typeof comparer.native === 'function') return comparer.native as Comparison;
   const face = call.frame.runtime.library.typeNamed('System.Collections.Generic.IComparer', 1);
   const method = face.methods.find((candidate) => candidate.name === 'Compare') as MethodSymbol;
-  const implementation = call.frame.runtime.dispatch(method, comparer);
-  return (a, b) =>
-    evaluator.invoke(
-      call.frame,
-      implementation,
-      comparer,
-      [a, b],
-      undefined,
-      environmentOf(evaluator, implementation, comparer)
-    ) as number;
+  const called = parameterFace(call, 'comparer', face);
+  const { implementation, environment } = call.frame.runtime.resolve(method, comparer, undefined, called);
+  return (a, b) => evaluator.invoke(call.frame, implementation, comparer, [a, b], undefined, environment) as number;
 }
 
 /** Runs a sort's comparisons, wrapping what they throw as .NET's sorting does. */
@@ -142,33 +136,21 @@ function unmeteredEqualityOf(call: NativeCall, comparer: Value, elementType: Typ
   if (comparer instanceof CsObject && comparer.native && typeof (comparer.native as Equality).equals === 'function')
     return comparer.native as Equality;
   const face = call.frame.runtime.library.typeNamed('System.Collections.Generic.IEqualityComparer', 1);
-  const equalsMethod = call.frame.runtime.dispatch(
-    face.methods.find((candidate) => candidate.name === 'Equals') as MethodSymbol,
-    comparer
-  );
-  const hashMethod = call.frame.runtime.dispatch(
-    face.methods.find((candidate) => candidate.name === 'GetHashCode') as MethodSymbol,
-    comparer
-  );
+  const called = elementType ? namedType(face, [elementType]) : parameterFace(call, 'comparer', face);
+  const resolveMember = (name: string): Resolved =>
+    call.frame.runtime.resolve(
+      face.methods.find((candidate) => candidate.name === name) as MethodSymbol,
+      comparer,
+      undefined,
+      called
+    );
+  const equals = resolveMember('Equals');
+  const hash = resolveMember('GetHashCode');
   return {
     equals: (a, b) =>
-      evaluator.invoke(
-        call.frame,
-        equalsMethod,
-        comparer,
-        [a, b],
-        undefined,
-        environmentOf(evaluator, equalsMethod, comparer)
-      ) as boolean,
+      evaluator.invoke(call.frame, equals.implementation, comparer, [a, b], undefined, equals.environment) as boolean,
     hash: (value) =>
-      evaluator.invoke(
-        call.frame,
-        hashMethod,
-        comparer,
-        [value],
-        undefined,
-        environmentOf(evaluator, hashMethod, comparer)
-      ) as number,
+      evaluator.invoke(call.frame, hash.implementation, comparer, [value], undefined, hash.environment) as number,
   };
 }
 
@@ -1242,15 +1224,8 @@ function callDictionary(call: NativeCall, name: string, dictionary: Value, args:
   const method = face.symbol.methods.find(
     (candidate) => candidate.name === name && candidate.parameters.length === args.length
   ) as MethodSymbol;
-  const implementation = evaluator.runtime.dispatch(method, dictionary, face);
-  return evaluator.invoke(
-    call.frame,
-    implementation,
-    dictionary,
-    args,
-    call.row,
-    environmentOf(evaluator, implementation, dictionary)
-  );
+  const { implementation, environment } = evaluator.runtime.resolve(method, dictionary, undefined, face);
+  return evaluator.invoke(call.frame, implementation, dictionary, args, call.row, environment);
 }
 
 /** `IReadOnlyDictionary.TryGetValue` of any dictionary, as SortedDictionary's or one the program implements. */
@@ -1261,9 +1236,9 @@ function tryGetValue(call: NativeCall, dictionary: Value, key: Value): { isFound
     return index >= 0 ? { isFound: true, value: native.entries[index].value } : { isFound: false, value: undefined };
   }
   const evaluator = evaluatorOf(call);
-  const face = evaluator.runtime.library.typeNamed('System.Collections.Generic.IReadOnlyDictionary', 2);
-  const method = face.methods.find((candidate) => candidate.name === 'TryGetValue') as MethodSymbol;
-  const implementation = evaluator.runtime.dispatch(method, dictionary);
+  const face = libraryType(call, 'System.Collections.Generic.IReadOnlyDictionary', call.typeArgs);
+  const method = face.symbol.methods.find((candidate) => candidate.name === 'TryGetValue') as MethodSymbol;
+  const { implementation, environment } = evaluator.runtime.resolve(method, dictionary, undefined, face);
   let value: Value;
   const out: VariableReference = {
     get: () => value,
@@ -1277,7 +1252,7 @@ function tryGetValue(call: NativeCall, dictionary: Value, key: Value): { isFound
     dictionary,
     [key, out as unknown as Value],
     call.row,
-    environmentOf(evaluator, implementation, dictionary)
+    environment
   ) as boolean;
   return { isFound, value };
 }
@@ -1778,16 +1753,10 @@ defineNatives({
     const evaluator = evaluatorOf(call);
     const collection = evaluator.runtime.library.typeNamed('System.Collections.Generic.ICollection', 1);
     const add = collection.methods.find((method) => method.name === 'Add') as MethodSymbol;
-    const implementation = evaluator.runtime.dispatch(add, target as Value);
+    const called = parameterFace(call, 'target', collection);
+    const { implementation, environment } = evaluator.runtime.resolve(add, target as Value, undefined, called);
     for (const item of iterate(call, items as Value)) {
-      evaluator.invoke(
-        call.frame,
-        implementation,
-        target as Value,
-        [item],
-        call.row,
-        environmentOf(evaluator, implementation, target as Value)
-      );
+      evaluator.invoke(call.frame, implementation, target as Value, [item], call.row, environment);
     }
     return;
   },

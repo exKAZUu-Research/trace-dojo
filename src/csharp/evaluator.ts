@@ -29,7 +29,7 @@ import {
   stepNumeric,
   unaryNumeric,
 } from './numeric';
-import { environmentOf, exceptionMessage, recordMember, stringOf, toStringValue } from './objects';
+import { exceptionMessage, recordMember, stringOf, toStringValue } from './objects';
 import { deconstructionOperands } from './operands';
 import { isPointerExpression, PointerEvaluator } from './pointerEvaluator';
 import { readAt, writeAt } from './pointers';
@@ -38,7 +38,6 @@ import { newTypedReference, refValuePlace, typedReferenceTarget } from './typedR
 import {
   type ArrayType,
   baseTypeOf,
-  declaringType,
   isDynamicType,
   isValueType,
   type LocalSymbol,
@@ -392,10 +391,9 @@ export class Evaluator extends PointerEvaluator {
         this.environmentOf(method, entry.owner, entry.typeArgs)
       );
     }
-    const implementation = entry.isVirtual ? this.runtime.dispatch(method, entry.target) : method;
-    const owner = entry.isVirtual
-      ? (this.ownerOfImplementation(implementation, entry.target, entry.owner) ?? entry.owner)
-      : entry.owner;
+    const resolved = entry.isVirtual ? this.runtime.resolve(method, entry.target, undefined, entry.owner) : undefined;
+    const implementation = resolved?.implementation ?? method;
+    const owner = resolved?.owner ?? entry.owner;
     return this.invoke(
       caller,
       implementation,
@@ -426,16 +424,6 @@ export class Evaluator extends PointerEvaluator {
     const environment = new Map(frame.typeEnvironment);
     for (const [index, parameter] of method.typeParameters.entries()) environment.set(parameter, typeArgs[index]);
     return environment;
-  }
-
-  /** The constructed type that declares an implementation, as the receiver's runtime type sees it. */
-  private ownerOfImplementation(
-    method: MethodSymbol,
-    receiver: Value,
-    called: NamedType | undefined
-  ): NamedType | undefined {
-    const type = this.runtime.runtimeTypeOf(receiver);
-    return type?.kind === 'named' ? declaringType(type, method, called, this.runtime.isVariantConvertible) : undefined;
   }
 
   /** The cells that a local function reads from the functions around its call. */
@@ -809,8 +797,7 @@ export class Evaluator extends PointerEvaluator {
     if (expression.constrainedType) {
       const type = frame.resolve(expression.constrainedType) as NamedType;
       const called = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
-      const method = this.runtime.staticImplementation(type, expression.method, called);
-      const owner = declaringType(type, method, called, this.runtime.isVariantConvertible) ?? type;
+      const { implementation: method, owner } = this.runtime.resolveStatic(type, expression.method, called);
       return this.evaluateNewDelegate(
         { ...expression, method, owner, isVirtual: false, constrainedType: undefined },
         frame
@@ -947,16 +934,8 @@ export class Evaluator extends PointerEvaluator {
     if (expression.constrainedType) {
       const type = frame.resolve(expression.constrainedType) as NamedType;
       const called = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
-      const implementation = this.runtime.staticImplementation(type, expression.method, called);
-      return this.evaluateCall(
-        {
-          ...expression,
-          method: implementation,
-          owner: declaringType(type, implementation, called, this.runtime.isVariantConvertible) ?? type,
-          constrainedType: undefined,
-        },
-        frame
-      );
+      const { implementation, owner } = this.runtime.resolveStatic(type, expression.method, called);
+      return this.evaluateCall({ ...expression, method: implementation, owner, constrainedType: undefined }, frame);
     }
     const { method } = expression;
     const receiver = this.evaluateReceiver(expression, frame);
@@ -1022,9 +1001,11 @@ export class Evaluator extends PointerEvaluator {
     frame: Frame
   ): Value {
     const staticType = expression.receiver ? frame.resolve(expression.receiver.type) : undefined;
-    const implementation = this.runtime.dispatch(expression.method, receiver, staticType, owner);
+    const resolved = this.runtime.resolve(expression.method, receiver, staticType, owner);
+    const { implementation } = resolved;
+    // A value without a runtime type of its own, as a primitive's, runs with the type the call names.
     const implementationOwner =
-      this.ownerOfImplementation(implementation, receiver, owner) ??
+      (this.runtime.runtimeTypeOf(receiver) ? resolved.owner : undefined) ??
       (staticType && nullableUnderlying(staticType) ? (staticType as NamedType) : owner);
     // An enum's or a primitive's value runs an implementation of a class (Enum, ValueType) in its box.
     const self =
@@ -1044,7 +1025,7 @@ export class Evaluator extends PointerEvaluator {
       expression.row,
       this.environmentOf(implementation, implementationOwner, typeArgs)
     );
-    return this.boxedAsCalled(expression.method, implementation, this.runtime.runtimeTypeOf(receiver), result);
+    return this.boxedAsCalled(expression.method, resolved, result);
   }
 
   private runsOnNullable(expression: Extract<BoundExpression, { kind: 'call' }>): boolean {
@@ -1267,9 +1248,8 @@ export class Evaluator extends PointerEvaluator {
       // Either accessor finds the implementing property, which a set-only one reaches by its setter.
       const accessor = (target.property.getter ?? target.property.setter) as MethodSymbol;
       const called = frame.resolve(target.owner) as NamedType;
-      const implementation = this.runtime.staticImplementation(type, accessor, called);
+      const { implementation, owner } = this.runtime.resolveStatic(type, accessor, called);
       const property = implementation.property ?? target.property;
-      const owner = declaringType(type, implementation, called, this.runtime.isVariantConvertible) ?? type;
       return this.propertyPlace({ ...target, property, owner, constrainedType: undefined }, frame);
     }
     const { property } = target;
@@ -1284,11 +1264,11 @@ export class Evaluator extends PointerEvaluator {
         !isBase &&
         (accessor.isVirtual || accessor.isAbstract || accessor.isOverride || accessor.owner.kind === 'interface');
       // The constructed owner picks a generic interface's overload by its substituted parameter types.
-      const implementation =
-        isVirtual && receiver !== undefined ? this.runtime.dispatch(accessor, receiver, owner) : accessor;
-      const implementationOwner = isVirtual
-        ? (this.ownerOfImplementation(implementation, receiver, owner) ?? owner)
-        : owner;
+      const resolved =
+        isVirtual && receiver !== undefined ? this.runtime.resolve(accessor, receiver, owner) : undefined;
+      const implementation = resolved?.implementation ?? accessor;
+      const implementationOwner =
+        (resolved && this.runtime.runtimeTypeOf(receiver) ? resolved.owner : undefined) ?? owner;
       const result = this.invoke(
         frame,
         implementation,
@@ -1297,7 +1277,7 @@ export class Evaluator extends PointerEvaluator {
         target.row,
         this.environmentOf(implementation, implementationOwner, target.typeArgs ?? [])
       );
-      return this.boxedAsCalled(accessor, implementation, this.runtime.runtimeTypeOf(receiver), result);
+      return this.boxedAsCalled(accessor, resolved ?? { implementation, owner, environment: new Map() }, result);
     };
     if (property.backingField && !property.getter?.native && !property.isAbstract) {
       const field = property.backingField;
@@ -1595,14 +1575,10 @@ export class Evaluator extends PointerEvaluator {
     const property = exceptionSymbol?.properties.find((candidate) => candidate.name === 'Message');
     const getter = property?.getter;
     if (!getter) return exceptionMessage(exception);
-    const implementation = this.runtime.dispatch(getter, exception);
+    const { implementation, environment } = this.runtime.resolve(getter, exception);
     if (implementation === getter) return exceptionMessage(exception);
     const frame = this.runtime.frames.at(-1) ?? new Frame(this.runtime, undefined, undefined, new Map(), undefined, 0);
-    return (
-      (this.invoke(frame, implementation, exception, [], undefined, environmentOf(this, implementation, exception)) as
-        | string
-        | undefined) ?? ''
-    );
+    return (this.invoke(frame, implementation, exception, [], undefined, environment) as string | undefined) ?? '';
   }
 
   /**
@@ -1683,10 +1659,10 @@ export class Evaluator extends PointerEvaluator {
     const face = namedType(this.runtime.library.typeNamed('System.IEquatable', 1), [elementType]);
     if (!this.conversions.implicit(a.type, face)) return undefined;
     const method = face.symbol.methods.find((candidate) => candidate.name === 'Equals') as MethodSymbol;
-    const implementation = this.runtime.dispatch(method, a, face);
+    const { implementation, environment } = this.runtime.resolve(method, a, undefined, face);
     if (implementation === method) return undefined;
     if (b === undefined) return false;
-    return this.invoke(frame, implementation, a, [b], undefined, environmentOf(this, implementation, a)) as boolean;
+    return this.invoke(frame, implementation, a, [b], undefined, environment) as boolean;
   }
 
   /** Compares through `IComparable<T>.CompareTo` or `IComparable.CompareTo`, as `Comparer<T>.Default` does for other types. */
@@ -1705,9 +1681,8 @@ export class Evaluator extends PointerEvaluator {
         const method = face.methods.find((candidate) => candidate.name === 'CompareTo');
         if (!method) continue;
         const called = face === generic ? namedType(generic, [type]) : undefined;
-        const implementation = this.runtime.dispatch(method, a, undefined, called);
+        const { implementation, environment } = this.runtime.resolve(method, a, undefined, called);
         if (implementation === method) continue;
-        const environment = environmentOf(this, implementation, a, called);
         return this.invoke(frame, implementation, a, [b], undefined, environment) as number;
       }
     }

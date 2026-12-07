@@ -2,7 +2,7 @@ import { providerCulture } from '../cultures';
 import type { Evaluator } from '../evaluator';
 import { formatNumber, type NumericKind } from '../format';
 import { PendingException } from '../numeric';
-import { enumText, environmentOf, flagsText, stringOf, unboxed } from '../objects';
+import { enumText, flagsText, stringOf, unboxed } from '../objects';
 import type { Frame } from '../runtime';
 import { allInterfacesOf, type NamedType, nullableUnderlying, type Type } from '../types';
 import { CsBox, type CsString, CsStruct, stringText, type Value } from '../values';
@@ -105,9 +105,8 @@ export function formatProgramFormattable(
   // A method of the same shape on a type without the interface is not its implementation.
   if (!allInterfacesOf(type, () => []).some((face) => face.symbol === formattable)) return undefined;
   const method = formattable.methods[0];
-  const implementation = runtime.dispatch(method, value);
+  const { implementation, environment } = runtime.resolve(method, value);
   if (implementation === method) return undefined;
-  const environment = environmentOf(evaluator, implementation, value);
   const result = evaluator.invoke(frame, implementation, value, [format, provider], undefined, environment);
   return result === undefined ? '' : stringText(result as string | CsString);
 }

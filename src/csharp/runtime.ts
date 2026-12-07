@@ -5,13 +5,15 @@ import { type TurtleState, TurtleWorld } from '../interpreter/turtleWorld';
 import type { Library } from './binderBase';
 import type { BoundExpression } from './bound';
 import type { Evaluator } from './evaluator';
-import type { NativeCall } from './natives';
+import { type NativeCall, UnavailableHere } from './natives';
 import { PendingException } from './numeric';
 import { PointerMemory } from './pointers';
 import { TaskScheduler } from './tasks';
 import {
   allInterfacesOf,
   baseTypeOf,
+  declaringType,
+  displayTypeSymbol,
   type FieldSymbol,
   type LocalSymbol,
   type MethodSymbol,
@@ -134,6 +136,16 @@ interface StaticStorage {
   values: Value[];
 }
 
+/**
+ * What a call runs: the implementation, the constructed type that declares it when the receiver's type has one, and the
+ * type arguments it runs with.
+ */
+export interface Resolved {
+  implementation: MethodSymbol;
+  owner: NamedType | undefined;
+  environment: Map<TypeParameterSymbol, Type>;
+}
+
 export class Runtime {
   readonly frames: Frame[] = [];
   /** Whether one construction of a generic interface converts to another by variance, as the evaluator's conversions tell. */
@@ -157,7 +169,10 @@ export class Runtime {
   private readonly initializing = new Set<string>();
   /** The exception of each type whose initializer threw, which .NET throws again on every later use of the type. */
   private readonly failedInitializations = new Map<string, CsThrow>();
-  private readonly dispatchCache = new Map<MethodSymbol, Map<string, MethodSymbol>>();
+  private readonly dispatchCache = new Map<
+    MethodSymbol,
+    Map<string, { implementation: MethodSymbol; declaring: NamedType | undefined }>
+  >();
   /** The strings .NET makes once and returns again, such as a small number's text, by what they are the text of. */
   private readonly sharedStrings = new Map<string, CsString>();
   /**
@@ -418,13 +433,19 @@ export class Runtime {
     return this.createException(pending.typeName, pending.exceptionMessage, undefined, pending.paramName);
   }
 
+  /** The implementation that a virtual call of a method runs for a receiver's runtime type. */
+  dispatch(method: MethodSymbol, receiver: Value, staticType?: Type, owner?: NamedType): MethodSymbol {
+    return this.resolve(method, receiver, staticType, owner).implementation;
+  }
+
   /**
-   * The implementation that a virtual call of a method runs for a receiver's runtime type.
+   * What a virtual call of a method runs for a receiver: the implementation, and the type arguments it runs with, those
+   * of the constructed type that declares it.
    *
    * @param owner The type whose member the call names, as member lookup found it: for an interface's member, the
    *   constructed interface, whichever derived interface or constrained type parameter the call goes through.
    */
-  dispatch(method: MethodSymbol, receiver: Value, staticType?: Type, owner?: NamedType): MethodSymbol {
+  resolve(method: MethodSymbol, receiver: Value, staticType?: Type, owner?: NamedType): Resolved {
     // A primitive carries no type, which its static type with the frame's type arguments gives instead.
     let type = this.runtimeTypeOf(receiver) ?? staticType;
     // The generic collection interfaces of an array map to the helper; its other members to System.Array.
@@ -434,8 +455,9 @@ export class Runtime {
           ? namedType(this.library.typeNamed('System.Linq.Internal.ArrayHelper', 1), [type.element])
           : namedType(this.library.typeNamed('System.Array'));
     }
-    if (!type || type.kind !== 'named') return method;
-    if (type.symbol === method.owner && !method.isAbstract) return method;
+    if (!type || type.kind !== 'named') return { implementation: method, owner: undefined, environment: new Map() };
+    if (type.symbol === method.owner && !method.isAbstract)
+      return { implementation: method, owner: type, environment: substitutionOf(type) };
     let byType = this.dispatchCache.get(method);
     if (!byType) {
       byType = new Map();
@@ -451,10 +473,47 @@ export class Runtime {
     const key = face ? `${typeKey(type)} as ${typeKey(face)}` : typeKey(type);
     let found = byType.get(key);
     if (!found) {
-      found = this.findImplementation(type, method, face) ?? method;
+      const implementation = this.findImplementation(type, method, face) ?? method;
+      found = { implementation, declaring: this.declaringOf(type, implementation, face ?? called) };
       byType.set(key, found);
     }
-    return found;
+    const { implementation, declaring } = found;
+    return { implementation, owner: declaring, environment: substitutionOf(declaring ?? type) };
+  }
+
+  /**
+   * The constructed type that declares an implementation for a type, whose type arguments it runs with. An interface's
+   * body that several constructions the type implements could give is taken through the call's own construction, and
+   * a library's call that names none is unavailable rather than one taken at random.
+   */
+  private declaringOf(
+    type: NamedType,
+    implementation: MethodSymbol,
+    called: NamedType | undefined
+  ): NamedType | undefined {
+    const declaring = declaringType(type, implementation, called, this.isVariantConvertible);
+    if (called || implementation.owner.kind !== 'interface') return declaring;
+    const constructions = allInterfacesOf(type, () => []).filter((face) => face.symbol === implementation.owner);
+    if (constructions.length > 1)
+      throw new UnavailableHere(
+        `複数の型引数で実装されたインターフェイス '${displayTypeSymbol(implementation.owner)}' のメンバーを、型引数を決めずに呼ぶ処理`
+      );
+    return declaring;
+  }
+
+  /** The type arguments that a method, called without dispatch as a base call is, runs with on a receiver. */
+  environmentOf(method: MethodSymbol, receiver: Value): Map<TypeParameterSymbol, Type> {
+    const type = this.runtimeTypeOf(receiver);
+    if (type?.kind !== 'named') return new Map();
+    const declaring = declaringType(type, method, undefined, this.isVariantConvertible);
+    return declaring ? substitutionOf(declaring) : new Map();
+  }
+
+  /** What a static interface member called through a type argument runs, with the type arguments it runs with. */
+  resolveStatic(type: NamedType, method: MethodSymbol, called?: NamedType): Resolved & { owner: NamedType } {
+    const implementation = this.staticImplementation(type, method, called);
+    const owner = declaringType(type, implementation, called, this.isVariantConvertible) ?? type;
+    return { implementation, owner, environment: substitutionOf(owner) };
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.

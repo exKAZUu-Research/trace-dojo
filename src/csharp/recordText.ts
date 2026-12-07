@@ -3,7 +3,7 @@ import { NULL_REFERENCE } from './evaluatorBase';
 import { appendToBuilder } from './library/nativesString';
 import { MeteredText } from './meteredText';
 import type { NativeCall } from './natives';
-import { environmentOf, stringOf } from './objects';
+import { stringOf } from './objects';
 import type { Frame, NativeState } from './runtime';
 import {
   type MethodSymbol,
@@ -75,8 +75,14 @@ export function printMembers(evaluator: Evaluator, call: NativeCall, receiver: V
   if (base) {
     const method = printMembersMethod(base.symbol);
     printedAny =
-      evaluator.invoke(call.frame, method, value, [builder], undefined, environmentOf(evaluator, method, value)) ===
-      true;
+      evaluator.invoke(
+        call.frame,
+        method,
+        value,
+        [builder],
+        undefined,
+        evaluator.runtime.environmentOf(method, value)
+      ) === true;
   }
   for (const member of ownPrintedMembers(level)) {
     if (!(builder instanceof CsObject)) throw NULL_REFERENCE();
@@ -131,7 +137,7 @@ function callPrintMembers(
       value,
       [builder],
       undefined,
-      environmentOf(evaluator, method, value)
+      evaluator.runtime.environmentOf(method, value)
     );
     text.append((builder.native as NativeState).displayText?.() ?? '');
     return result === true;
@@ -148,15 +154,9 @@ function appendMember(
   text: MeteredText
 ): void {
   const getter = member.getter;
-  const memberValue = getter
-    ? evaluator.invoke(
-        frame,
-        evaluator.runtime.dispatch(getter, value),
-        value,
-        [],
-        undefined,
-        environmentOf(evaluator, getter, value)
-      )
+  const resolved = getter && evaluator.runtime.resolve(getter, value);
+  const memberValue = resolved
+    ? evaluator.invoke(frame, resolved.implementation, value, [], undefined, resolved.environment)
     : member.read(value);
   text.append(`${member.name} = `);
   if (memberValue !== undefined) text.append(stringOf(evaluator, memberValue, member.type, frame));

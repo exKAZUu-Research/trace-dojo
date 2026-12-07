@@ -16,9 +16,9 @@ import type { Steps } from './iterators';
 import { UnavailableHere } from './natives';
 import { PendingException } from './numeric';
 import { PatternMatcher } from './patternMatcher';
-import { CsThrow, type ExceptionState, type Frame, type Slot } from './runtime';
+import { CsThrow, type ExceptionState, type Frame, type Resolved, type Slot } from './runtime';
 import { endsProcess } from './tasks';
-import type { LocalSymbol, MethodSymbol, NamedType, Type } from './types';
+import type { LocalSymbol, MethodSymbol, Type } from './types';
 import { Cell, copyValue, type CsArray, CsObject, type CsString, stringText, UNASSIGNED, type Value } from './values';
 
 export const BREAK = Symbol('break');
@@ -216,8 +216,8 @@ export abstract class StatementExecutor extends PatternMatcher {
     const resource = this.readLocal(frame, statement.local);
     if (resource === undefined) return undefined;
     if (statement.patternDispose) return this.evaluate(statement.patternDispose, frame);
-    const dispose = this.runtime.dispatch(statement.dispose, resource, statement.disposable);
-    return this.invokeWithoutArguments(frame, dispose, resource, statement.row, this.runtime.runtimeTypeOf(resource));
+    const dispose = this.runtime.resolve(statement.dispose, resource, statement.disposable);
+    return this.invokeResolved(frame, dispose, resource, statement.row);
   }
 
   private executeUsing(statement: Extract<BoundStatement, { kind: 'using' }>, frame: Frame): Completion {
@@ -366,32 +366,26 @@ export abstract class StatementExecutor extends PatternMatcher {
     const enumerator = this.collectionEnumerator(statement, iteration, collection, frame);
     if (enumerator === undefined) throw NULL_REFERENCE();
     frame.temporaries.push(enumerator);
-    const enumeratorType = this.runtime.runtimeTypeOf(enumerator);
-    const moveNext = this.runtime.dispatch(iteration.moveNext, enumerator);
+    // The enumerator's static type, as GetEnumerator returns it, names the constructions the loop goes through.
+    const staticType = frame.resolve(iteration.enumeratorType);
+    const moveNext = this.runtime.resolve(iteration.moveNext, enumerator, staticType);
     const getter = iteration.current.getter as MethodSymbol;
-    const current = this.runtime.dispatch(getter, enumerator);
+    const current = this.runtime.resolve(getter, enumerator, staticType);
     return {
       next: () => {
-        if (!(this.invokeWithoutArguments(frame, moveNext, enumerator, statement.row, enumeratorType) as boolean))
-          return;
-        const value = this.invokeWithoutArguments(frame, current, enumerator, statement.row, enumeratorType);
+        if (!(this.invokeResolved(frame, moveNext, enumerator, statement.row) as boolean)) return;
+        const value = this.invokeResolved(frame, current, enumerator, statement.row);
         if (statement.isRef) return { value };
         // A `Current` that returns by reference gives the variable, whose value a loop by value takes.
         const element = value instanceof Reference ? value.get() : value;
-        return { value: this.boxedAsCalled(getter, current, enumeratorType, element) };
+        return { value: this.boxedAsCalled(getter, current, element) };
       },
       close: () => {
         frame.temporaries.pop();
         // Only an enumerator that implements IDisposable is disposed, through its implementation of the interface.
         if (this.isInstanceOf(enumerator, iteration.disposable)) {
-          const dispose = this.runtime.dispatch(iteration.dispose, enumerator, iteration.disposable);
-          this.invokeWithoutArguments(
-            frame,
-            dispose,
-            enumerator,
-            statement.row,
-            this.runtime.runtimeTypeOf(enumerator)
-          );
+          const dispose = this.runtime.resolve(iteration.dispose, enumerator, iteration.disposable);
+          this.invokeResolved(frame, dispose, enumerator, statement.row);
         }
       },
     };
@@ -413,27 +407,14 @@ export abstract class StatementExecutor extends PatternMatcher {
     const staticType = frame.resolve(statement.collection.type);
     const getEnumerator =
       declared.owner.kind === 'interface' || declared.isVirtual
-        ? this.runtime.dispatch(declared, collection, staticType)
-        : declared;
-    return this.invokeWithoutArguments(
-      frame,
-      getEnumerator,
-      collection,
-      statement.row,
-      this.runtime.runtimeTypeOf(collection),
-      staticType.kind === 'named' ? staticType : undefined
-    );
+        ? this.runtime.resolve(declared, collection, staticType)
+        : { ...this.runtime.resolve(declared, collection, staticType), implementation: declared };
+    return this.invokeResolved(frame, getEnumerator, collection, statement.row);
   }
 
-  protected invokeWithoutArguments(
-    frame: Frame,
-    method: MethodSymbol,
-    receiver: Value,
-    row: number,
-    receiverType: Type | undefined,
-    called?: NamedType
-  ): Value {
-    return this.invoke(frame, method, receiver, [], row, this.environmentFor(method, receiverType, called));
+  /** Calls what a resolved call runs, without arguments. */
+  protected invokeResolved(frame: Frame, resolved: Resolved, receiver: Value, row: number): Value {
+    return this.invoke(frame, resolved.implementation, receiver, [], row, resolved.environment);
   }
 
   private executeSwitch(statement: Extract<BoundStatement, { kind: 'switch' }>, frame: Frame): Completion {
