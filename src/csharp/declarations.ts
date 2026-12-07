@@ -887,10 +887,6 @@ export class DeclarationBinder extends BinderBase {
     this.declareImplicitConstructors(type);
   }
 
-  /**
-   * A struct member marked `readonly`, whose `this` is read-only and whose calls of other members work on a copy, is
-   * unavailable; another type's member may not have the modifier (CS0106).
-   */
   private checkReadonlyMember(
     type: DeclaredType,
     member: Exclude<MemberDeclaration, { kind: 'type' | 'destructor' | 'field' }>
