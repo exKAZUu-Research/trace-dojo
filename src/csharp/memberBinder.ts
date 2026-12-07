@@ -652,6 +652,9 @@ export abstract class MemberBinder extends CallBinder {
       default: {
         const member = found.kind === 'field' ? found.field : found.property;
         if (member.isStatic) return this.memberAccessOn(undefined, found, position, context);
+        // `nameof(s)` names an instance member where no instance is, as in a static method or an attribute.
+        if (this.isBindingName && (context.fn.isStatic || !context.fn.thisType))
+          return { kind: 'default', type: substitute(member.type, substitutionOf(found.owner)), row: position.row };
         if (context.fn.isStatic || !context.fn.thisType || !isOwnType) {
           const display =
             found.kind === 'field'

@@ -628,6 +628,10 @@ namespace System {
   }
   [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Enum | AttributeTargets.Delegate, Inherited = false)]
   public sealed class SerializableAttribute : Attribute { public SerializableAttribute(); }
+  [AttributeUsage(AttributeTargets.Method)]
+  public sealed class STAThreadAttribute : Attribute { public STAThreadAttribute(); }
+  [AttributeUsage(AttributeTargets.Method)]
+  public sealed class MTAThreadAttribute : Attribute { public MTAThreadAttribute(); }
   [AttributeUsage(AttributeTargets.Field, Inherited = false)]
   public sealed class NonSerializedAttribute : Attribute { public NonSerializedAttribute(); }
   [AttributeUsage(AttributeTargets.All, Inherited = true)]
@@ -1602,6 +1606,29 @@ namespace System.Diagnostics.CodeAnalysis {
   }
   [AttributeUsage(AttributeTargets.Method, Inherited = false)]
   public sealed class DoesNotReturnAttribute : Attribute { public DoesNotReturnAttribute(); }
+  [AttributeUsage(AttributeTargets.Method | AttributeTargets.Property, Inherited = false, AllowMultiple = true)]
+  public sealed class MemberNotNullAttribute : Attribute {
+    public MemberNotNullAttribute(string member);
+    public MemberNotNullAttribute(params string[] members);
+    public string[] Members { get; }
+  }
+  [AttributeUsage(AttributeTargets.Method | AttributeTargets.Property, Inherited = false, AllowMultiple = true)]
+  public sealed class MemberNotNullWhenAttribute : Attribute {
+    public MemberNotNullWhenAttribute(bool returnValue, string member);
+    public MemberNotNullWhenAttribute(bool returnValue, params string[] members);
+    public bool ReturnValue { get; }
+    public string[] Members { get; }
+  }
+  [AttributeUsage(AttributeTargets.All, Inherited = false, AllowMultiple = true)]
+  public sealed class SuppressMessageAttribute : Attribute {
+    public SuppressMessageAttribute(string category, string checkId);
+    public string Category { get; }
+    public string CheckId { get; }
+    public string? Justification { get; set; }
+    public string? MessageId { get; set; }
+    public string? Scope { get; set; }
+    public string? Target { get; set; }
+  }
   [AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Constructor | AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Event, Inherited = false, AllowMultiple = false)]
   public sealed class ExcludeFromCodeCoverageAttribute : Attribute {
     public ExcludeFromCodeCoverageAttribute();
