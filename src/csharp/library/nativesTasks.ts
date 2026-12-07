@@ -1,6 +1,5 @@
 import type { Evaluator } from '../evaluator';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
-import { exceptionMessage } from '../objects';
 import { CsThrow, type ExceptionState, type Runtime } from '../runtime';
 import {
   awaitedFailure,
@@ -102,10 +101,9 @@ function throwIfFailed(call: NativeCall, state: TaskState): void {
 
 /** An AggregateException of exceptions, whose message lists theirs, as .NET's does. */
 function aggregateOf(runtime: Runtime, inner: CsObject[]): CsObject {
-  const messages = inner.map((exception) => ` (${exceptionMessage(exception)})`).join('');
   const exception = runtime.createException(
     'System.AggregateException',
-    `One or more errors occurred.${messages}`,
+    aggregateMessage(runtime, 'One or more errors occurred.', inner),
     inner[0]
   );
   Object.assign(exception.native as ExceptionState, {
@@ -805,17 +803,17 @@ function innerExceptionsOf(array: Value): CsObject[] {
 }
 
 defineNatives({
-  'System.AggregateException..ctor()': (_call, receiver) => {
-    setAggregate(receiver, undefined, []);
+  'System.AggregateException..ctor()': (call, receiver) => {
+    setAggregate(call.frame.runtime, receiver, undefined, []);
   },
-  'System.AggregateException..ctor(string?)': (_call, receiver, [message]) => {
-    setAggregate(receiver, message as Value, []);
+  'System.AggregateException..ctor(string?)': (call, receiver, [message]) => {
+    setAggregate(call.frame.runtime, receiver, message as Value, []);
   },
-  'System.AggregateException..ctor(Exception[])': (_call, receiver, [inner]) => {
-    setAggregate(receiver, undefined, innerExceptionsOf(inner as Value));
+  'System.AggregateException..ctor(Exception[])': (call, receiver, [inner]) => {
+    setAggregate(call.frame.runtime, receiver, undefined, innerExceptionsOf(inner as Value));
   },
-  'System.AggregateException..ctor(string?, Exception[])': (_call, receiver, [message, inner]) => {
-    setAggregate(receiver, message as Value, innerExceptionsOf(inner as Value));
+  'System.AggregateException..ctor(string?, Exception[])': (call, receiver, [message, inner]) => {
+    setAggregate(call.frame.runtime, receiver, message as Value, innerExceptionsOf(inner as Value));
   },
   'System.AggregateException.get_InnerExceptions': (call, receiver) => {
     const inner = ((receiver as CsObject).native as ExceptionState).innerExceptions ?? [];
@@ -837,22 +835,31 @@ defineNatives({
         else flattened.push(inner);
       }
     const flat = new CsObject(libraryType(call, 'System.AggregateException'), []);
-    setAggregate(flat, ((receiver as CsObject).native as ExceptionState).aggregateBaseMessage, flattened);
+    setAggregate(
+      call.frame.runtime,
+      flat,
+      ((receiver as CsObject).native as ExceptionState).aggregateBaseMessage,
+      flattened
+    );
     return flat;
   },
   'System.AggregateException.get_Message': (_call, receiver) =>
     ((receiver as CsObject).native as ExceptionState).message ?? '',
 });
 
-function setAggregate(receiver: Value, message: Value, inner: CsObject[]): void {
+function setAggregate(runtime: Runtime, receiver: Value, message: Value, inner: CsObject[]): void {
   const base = isString(message) ? stringText(message) : 'One or more errors occurred.';
-  const listed = inner.map((exception) => ` (${exceptionMessage(exception)})`).join('');
   const state: ExceptionState = {
-    message: `${base}${listed}`,
+    message: aggregateMessage(runtime, base, inner),
     inner: inner[0],
     wasThrown: false,
     innerExceptions: inner,
     aggregateBaseMessage: base,
   };
   (receiver as CsObject).native = state;
+}
+
+/** An AggregateException's message: its own, then each inner exception's `Message`, a program's override included. */
+export function aggregateMessage(runtime: Runtime, base: string, inner: CsObject[]): string {
+  return `${base}${inner.map((exception) => ` (${runtime.evaluator.exceptionMessageOf(exception)})`).join('')}`;
 }

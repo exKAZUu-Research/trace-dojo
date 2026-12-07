@@ -3,6 +3,7 @@ import { CsThrow, type Runtime } from '../runtime';
 import { type CancellationExceptionState, type TaskState } from '../tasks';
 import { CsBox, CsObject, CsStruct, type Value } from '../values';
 import { exceptionConstructor } from './nativesCore';
+import { aggregateMessage } from './nativesTasks';
 import { evaluatorOf, fail, libraryType } from './support';
 
 const SOURCE = 'System.Threading.CancellationTokenSource';
@@ -128,10 +129,9 @@ function runCallbacks(call: NativeCall, callbacks: (() => void)[]): void {
     }
   }
   if (thrown.length > 0) {
-    const messages = thrown.map((exception) => ` (${evaluator.exceptionMessageOf(exception)})`).join('');
     const aggregate = call.frame.runtime.createException(
       'System.AggregateException',
-      `One or more errors occurred.${messages}`,
+      aggregateMessage(call.frame.runtime, 'One or more errors occurred.', thrown),
       thrown[0]
     );
     (aggregate.native as { innerExceptions?: CsObject[] }).innerExceptions = thrown;
