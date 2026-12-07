@@ -1,6 +1,5 @@
 import type { Position } from './ast';
 import { namespacePathOf, type NestedTypeFound, type TypeContext } from './binderBase';
-import { isNumeric } from './conversions';
 import { DeclarationBinder } from './declarations';
 import type { NamespaceSymbol } from './namespaces';
 import {
@@ -198,9 +197,7 @@ export class LookupBinder extends DeclarationBinder {
    */
   lookupOperators(type: Type, name: string, from: 'own' | 'extension' | 'either' = 'either'): MethodCandidate[] {
     const result: MethodCandidate[] = [];
-    // An array, a string, or a numeric type declares no operators, which only extension blocks give it.
-    const declaresNone = type.kind === 'array' || isPredefinedOperand(type);
-    if (from !== 'extension' && !declaresNone && (type.kind === 'named' || type.kind === 'typeParameter'))
+    if (from !== 'extension' && (type.kind === 'named' || type.kind === 'typeParameter'))
       for (const owner of this.searchChain(type)) {
         for (const method of owner.symbol.methods)
           if (method.kind === 'operator' && method.name === name) result.push({ method, owner });
@@ -413,13 +410,4 @@ function extendsType(method: MethodSymbol, extended: Type | undefined, type: Typ
 export function isConstrained(member: MethodSymbol | PropertySymbol | FieldSymbol): boolean {
   if (member instanceof FieldSymbol) return false;
   return member.isStatic && member.owner.kind === 'interface' && (member.isAbstract || member.isVirtual);
-}
-
-/** Whether a type is a string or a predefined numeric type, whose operators the language itself gives. */
-function isPredefinedOperand(type: Type): boolean {
-  return (
-    type.kind === 'named' &&
-    (type.symbol.special === 'string' ||
-      (type.symbol.special !== undefined && type.symbol.special !== 'decimal' && isNumeric(type)))
-  );
 }

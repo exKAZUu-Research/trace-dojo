@@ -837,7 +837,10 @@ export abstract class OperatorBinder extends ConversionBinder {
         continue;
       }
       if (type.kind !== 'named' && type.kind !== 'array') continue;
-      for (const candidate of this.lookupOperators(type, name, from)) {
+      // A string's or a number's operators are the language's own, which only extension blocks add to.
+      const isPredefined = isPredefinedOperand(type);
+      if (isPredefined && from === 'own') continue;
+      for (const candidate of this.lookupOperators(type, name, isPredefined ? 'extension' : from)) {
         if (!candidates.some((existing) => existing.method === candidate.method)) candidates.push(candidate);
       }
     }
@@ -933,4 +936,13 @@ function isSigned(type: Type): boolean {
 
 function isUnsigned(type: Type): boolean {
   return ['byte', 'ushort', 'uint', 'ulong'].includes(specialOf(type) ?? '');
+}
+
+/** Whether a type is a string or a predefined numeric type, whose operators the language itself gives. */
+function isPredefinedOperand(type: Type): boolean {
+  return (
+    type.kind === 'named' &&
+    (type.symbol.special === 'string' ||
+      (type.symbol.special !== undefined && type.symbol.special !== 'decimal' && isNumeric(type)))
+  );
 }
