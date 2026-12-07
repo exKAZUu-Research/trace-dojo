@@ -31,13 +31,11 @@ export function runProgram(evaluator: Evaluator, onMainExit?: (frame: Frame) => 
       frame.method === program.entry && !runtime.frames.some((outer) => outer.method === program.entry);
     if (!isOutermostMain || frame.isSuspended) return;
     onMainExit?.(frame);
-    if (runtime.canCollectTurtles()) {
-      runtime.frames.push(frame);
-      try {
-        runtime.collectGarbage();
-      } finally {
-        runtime.frames.pop();
-      }
+    runtime.frames.push(frame);
+    try {
+      runtime.collectGarbage();
+    } finally {
+      runtime.frames.pop();
     }
     finalTurtles = runtime.world.turtleTraces();
   };

@@ -749,9 +749,9 @@ export class Runtime {
     return !this.evaluator.program.declaresSuspendingBodies && !this.scheduler.hasMadeTask;
   }
 
-  /** Removes the turtles that no frame or static field can reach any more. */
+  /** Removes the turtles that no frame or static field can reach any more, where they can be told apart. */
   collectGarbage(): void {
-    if (!this.world.hasTurtles) return;
+    if (!this.world.hasTurtles || !this.canCollectTurtles()) return;
     const reached = new Set<TurtleState>();
     const seen = new Set<object>();
     const pending: unknown[] = [];
