@@ -394,7 +394,7 @@ export class Evaluator extends PointerEvaluator {
     }
     const implementation = entry.isVirtual ? this.runtime.dispatch(method, entry.target) : method;
     const owner = entry.isVirtual
-      ? (this.ownerOfImplementation(implementation, entry.target) ?? entry.owner)
+      ? (this.ownerOfImplementation(implementation, entry.target, entry.owner) ?? entry.owner)
       : entry.owner;
     return this.invoke(
       caller,
@@ -429,12 +429,13 @@ export class Evaluator extends PointerEvaluator {
   }
 
   /** The constructed type that declares an implementation, as the receiver's runtime type sees it. */
-  private ownerOfImplementation(method: MethodSymbol, receiver: Value): NamedType | undefined {
+  private ownerOfImplementation(
+    method: MethodSymbol,
+    receiver: Value,
+    called: NamedType | undefined
+  ): NamedType | undefined {
     const type = this.runtime.runtimeTypeOf(receiver);
-    if (!type || type.kind !== 'named') return undefined;
-    for (let current: NamedType | undefined = type; current; current = baseTypeOf(current))
-      if (current.symbol === method.owner) return current;
-    return undefined;
+    return type?.kind === 'named' ? declaringType(type, method, called) : undefined;
   }
 
   /** The cells that a local function reads from the functions around its call. */
@@ -809,7 +810,7 @@ export class Evaluator extends PointerEvaluator {
       const type = frame.resolve(expression.constrainedType) as NamedType;
       const called = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
       const method = this.runtime.staticImplementation(type, expression.method, called);
-      const owner = declaringType(type, method, called);
+      const owner = declaringType(type, method, called) ?? type;
       return this.evaluateNewDelegate(
         { ...expression, method, owner, isVirtual: false, constrainedType: undefined },
         frame
@@ -951,7 +952,7 @@ export class Evaluator extends PointerEvaluator {
         {
           ...expression,
           method: implementation,
-          owner: declaringType(type, implementation, called),
+          owner: declaringType(type, implementation, called) ?? type,
           constrainedType: undefined,
         },
         frame
@@ -1023,7 +1024,7 @@ export class Evaluator extends PointerEvaluator {
     const staticType = expression.receiver ? frame.resolve(expression.receiver.type) : undefined;
     const implementation = this.runtime.dispatch(expression.method, receiver, staticType, owner);
     const implementationOwner =
-      this.ownerOfImplementation(implementation, receiver) ??
+      this.ownerOfImplementation(implementation, receiver, owner) ??
       (staticType && nullableUnderlying(staticType) ? (staticType as NamedType) : owner);
     // An enum's or a primitive's value runs an implementation of a class (Enum, ValueType) in its box.
     const self =
@@ -1268,7 +1269,7 @@ export class Evaluator extends PointerEvaluator {
       const called = frame.resolve(target.owner) as NamedType;
       const implementation = this.runtime.staticImplementation(type, accessor, called);
       const property = implementation.property ?? target.property;
-      const owner = declaringType(type, implementation, called);
+      const owner = declaringType(type, implementation, called) ?? type;
       return this.propertyPlace({ ...target, property, owner, constrainedType: undefined }, frame);
     }
     const { property } = target;
@@ -1285,7 +1286,9 @@ export class Evaluator extends PointerEvaluator {
       // The constructed owner picks a generic interface's overload by its substituted parameter types.
       const implementation =
         isVirtual && receiver !== undefined ? this.runtime.dispatch(accessor, receiver, owner) : accessor;
-      const implementationOwner = isVirtual ? (this.ownerOfImplementation(implementation, receiver) ?? owner) : owner;
+      const implementationOwner = isVirtual
+        ? (this.ownerOfImplementation(implementation, receiver, owner) ?? owner)
+        : owner;
       const result = this.invoke(
         frame,
         implementation,
