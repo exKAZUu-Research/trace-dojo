@@ -642,10 +642,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     });
     const parts = sources.flatMap((source) => source.parts);
     const holes = sources.flatMap((source) => source.holes);
-    const bound =
-      holes.length === 0
-        ? this.constant(parts.join(''), this.stringType, node.row)
-        : { kind: 'interpolated' as const, parts, type: this.stringType, row: node.row };
+    const bound = this.interpolatedValue(parts, node.row);
     this.interpolations.set(bound, { parts, position: node, holes, context, isChain: true });
     return bound;
   }
@@ -690,12 +687,26 @@ export abstract class ExpressionBinder extends LambdaBinder {
       parts.push({ value, alignment, format: hole.format });
       holes.push(hole.expression);
     }
-    const bound =
-      holes.length === 0
-        ? this.constant(parts.join(''), this.stringType, node.row)
-        : { kind: 'interpolated' as const, parts, type: this.stringType, row: node.row };
+    const bound = this.interpolatedValue(parts, node.row);
     this.interpolations.set(bound, { parts, position: node, holes, context });
     return bound;
+  }
+
+  /** An interpolated string, a constant when each hole is a constant string without alignment or format (C# 10). */
+  private interpolatedValue(parts: InterpolationParts, row: number): BoundExpression {
+    const texts = parts.map((part) =>
+      typeof part === 'string'
+        ? part
+        : part.alignment === undefined &&
+            part.format === undefined &&
+            part.value.kind === 'constant' &&
+            isSpecial(part.value.type, 'string')
+          ? ((part.value.value as string | undefined) ?? '')
+          : undefined
+    );
+    return texts.every((text) => text !== undefined)
+      ? this.constant(texts.join(''), this.stringType, row)
+      : { kind: 'interpolated', parts, type: this.stringType, row };
   }
 
   protected bindInterpolationConversion(source: InterpolationSource, target: NamedType, row: number): BoundExpression {
