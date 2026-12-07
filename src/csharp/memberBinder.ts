@@ -1242,7 +1242,10 @@ export abstract class MemberBinder extends CallBinder {
       (returnType.kind !== 'void' &&
         invoke.returnType.kind !== 'void' &&
         (sameType(returnType, invoke.returnType) ||
-          (isReferenceType(returnType) && this.conversions.isReferenceConvertible(returnType, invoke.returnType))));
+          // A by-reference return keeps its type: only a value converts to a base type.
+          (method.returnsByRef === undefined &&
+            isReferenceType(returnType) &&
+            this.conversions.isReferenceConvertible(returnType, invoke.returnType))));
     if (!returnsMatch) {
       if (report) this.reportDelegateReturnType(method, returnType, row);
       return undefined;
