@@ -439,7 +439,7 @@ export class FlowAnalyzer {
     if (this.statement(finallyBlock, state) === 'unreachable') return 'unreachable';
     // A break, continue, goto, or return that leaves the try runs the finally block on its way out.
     const afterFinally = (left: State): State =>
-      left === 'unreachable' ? left : this.silently(() => this.statement(finallyBlock, left));
+      left === 'unreachable' ? left : this.silently(() => this.replayFinally(finallyBlock, left));
     // Jumps to targets in the try statement itself, its finally block's own among them, do not leave it.
     this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement), afterFinally);
     if (end === 'unreachable') return 'unreachable';
@@ -455,12 +455,37 @@ export class FlowAnalyzer {
       for (let index = blocks.length - 1; index >= 0 && current !== 'unreachable'; index--) {
         this.enclosingFinally = blocks.slice(0, index);
         const entry = current;
-        current = this.silently(() => this.statement(blocks[index], entry));
+        current = this.silently(() => this.replayFinally(blocks[index], entry));
       }
     } finally {
       this.enclosingFinally = blocks;
     }
     return current;
+  }
+
+  /**
+   * A finally block run again from where a try body or a jump left it, whose own labels see only this run's gotos, as
+   * the states of another run's would take away what this one assigned.
+   */
+  private replayFinally(block: BoundStatement, entry: State): State {
+    const own = labelsWithin(block);
+    const saved = [...own].map(
+      (target) => [target, this.gotoStates.get(target), this.earlierPass.get(target)] as const
+    );
+    for (const target of own) {
+      this.gotoStates.delete(target);
+      this.earlierPass.delete(target);
+    }
+    try {
+      return this.statement(block, entry);
+    } finally {
+      for (const [target, states, earlier] of saved) {
+        if (states) this.gotoStates.set(target, states);
+        else this.gotoStates.delete(target);
+        if (earlier) this.earlierPass.set(target, earlier);
+        else this.earlierPass.delete(target);
+      }
+    }
   }
 
   /** How many states each kind of jump has recorded, from which a try statement tells the jumps that left it. */
