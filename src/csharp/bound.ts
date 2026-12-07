@@ -153,6 +153,8 @@ export type BoundExpression =
       typeArgs: Type[];
       owner: NamedType | undefined;
       isVirtual: boolean;
+      /** The type parameter through which a static interface member is named, whose argument implements it. */
+      constrainedType?: Type;
     } & Base)
   | ({ kind: 'lambda'; lambda: LambdaInfo } & Base)
   | ({

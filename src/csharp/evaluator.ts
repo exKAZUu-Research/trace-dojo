@@ -805,6 +805,16 @@ export class Evaluator extends PointerEvaluator {
   }
 
   private evaluateNewDelegate(expression: Extract<BoundExpression, { kind: 'newDelegate' }>, frame: Frame): Value {
+    if (expression.constrainedType) {
+      const type = frame.resolve(expression.constrainedType) as NamedType;
+      const called = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
+      const method = this.runtime.staticImplementation(type, expression.method, called);
+      const owner = declaringType(type, method);
+      return this.evaluateNewDelegate(
+        { ...expression, method, owner, isVirtual: false, constrainedType: undefined },
+        frame
+      );
+    }
     const receiver = expression.receiver ? this.evaluate(expression.receiver, frame) : undefined;
     if (expression.receiver && receiver === undefined && !expression.method.isExtension) throw NULL_REFERENCE();
     const entry: DelegateEntry = {

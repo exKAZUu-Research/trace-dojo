@@ -1290,6 +1290,7 @@ export abstract class MemberBinder extends CallBinder {
       typeArgs: resolved.typeArgs,
       owner: resolved.candidate.owner,
       isVirtual,
+      ...(group.constrainedType ? { constrainedType: group.constrainedType } : {}),
       type: target,
       row,
     };
