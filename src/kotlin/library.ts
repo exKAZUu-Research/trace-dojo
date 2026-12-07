@@ -1,4 +1,5 @@
 import { CompileError } from '../interpreter/diagnostics';
+import type { ProgramInput } from '../interpreter/programIo';
 import type { KotlinFile } from './ast';
 import { type CompiledProgram, type CompileOptions, Compiler } from './compiler';
 import { compileError, type Core, PackageScope } from './compilerBase';
@@ -8,7 +9,7 @@ import './natives';
 import { nativeFunctions, nativeProperties, setLibraryClasses } from './natives/registry';
 import { parseKotlin } from './parse';
 import { PRELUDE_SOURCES } from './prelude';
-import { EXCEPTIONS } from './prelude/runtimeTypes';
+import { EXCEPTIONS, FUNCTION_INTERFACE_COUNT } from './prelude/runtimeTypes';
 import type { ExceptionFactory } from './runtime';
 import type { ClassSymbol, FunctionSymbol } from './symbols';
 import { setCoreClasses } from './typeRelations';
@@ -21,6 +22,8 @@ export interface Library {
   globalDefaults: CompiledProgram['globalDefaults'];
   initializers: CompiledProgram['initializers'];
   exceptions: ExceptionFactory;
+  /** The compiler that compiled the library, which compiles the suspend versions of its inline functions. */
+  compiler: Compiler;
 }
 
 /** The binary names of the JVM for the library's classes that Kotlin maps to Java's. */
@@ -119,8 +122,10 @@ function compileLibrary(
         if (cls) cls.qualifiedName = jvmName;
       }
       core = buildCore(classes);
+      const kotlin = packages.get('kotlin') as PackageScope;
+      for (const cls of core.functionInterfaces) kotlin.classes.set(cls.name, cls);
       compiler.setCore(core);
-      setCoreClasses({ any: core.any, function: core.function });
+      setCoreClasses({ any: core.any, function: core.function, functionInterfaces: core.functionInterfaces });
       setDispatchCore(core);
       setLibraryClasses(classes);
     },
@@ -138,6 +143,7 @@ function compileLibrary(
     globalDefaults: compiler.globals,
     initializers,
     exceptions: exceptionFactory(classes),
+    compiler,
   };
 }
 
@@ -207,6 +213,9 @@ function buildCore(classes: Map<string, ClassSymbol>): Core {
     map: find('kotlin.collections.Map'),
     mutableMap: find('kotlin.collections.MutableMap'),
     function: find('kotlin.Function'),
+    functionInterfaces: Array.from({ length: FUNCTION_INTERFACE_COUNT }, (_, arity) =>
+      find(`kotlin.jvm.functions.Function${arity}`)
+    ),
     enum: find('kotlin.Enum'),
     intRange: find('kotlin.ranges.IntRange'),
     longRange: find('kotlin.ranges.LongRange'),
@@ -218,28 +227,51 @@ function buildCore(classes: Map<string, ClassSymbol>): Core {
   };
 }
 
+export function compileKotlinSource(
+  source: string,
+  sources: ProgramInput['kotlinSources'],
+  options?: CompileOptions
+): CompiledProgram {
+  const main = parseKotlin(source, false, sources ? 'jvm' : undefined);
+  const additional = sources && [
+    ...sources.common.map((file) => parseKotlin(file, false, 'common')),
+    ...(sources.jvm ?? []).map((file) => parseKotlin(file, false, 'jvm')),
+  ];
+  return compileKotlin(main, options, additional);
+}
+
 /** Compiles a learner's program against the library, throwing a `CompileError` for what Kotlin's compiler rejects. */
-export function compileKotlin(file: KotlinFile, options: CompileOptions = {}): CompiledProgram {
+// code-gauge-allow functionCognitiveComplexity -- Each source set passes through the same parser and compilation pipeline.
+export function compileKotlin(
+  file: KotlinFile,
+  options: CompileOptions = {},
+  additional: KotlinFile[] = []
+): CompiledProgram {
   const library = getLibrary();
   const packages = new Map(library.packages);
-  const packageName = file.packageName ?? '';
-  const shared = packages.get(packageName);
-  // The program's own package gets a scope of its own, so that its declarations never reach the shared library.
-  const own = new PackageScope();
-  if (shared) {
-    for (const [name, cls] of shared.classes) own.classes.set(name, cls);
-    for (const [name, functions] of shared.functions) own.functions.set(name, [...functions]);
-    for (const [name, properties] of shared.properties) own.properties.set(name, [...properties]);
+  packages.delete('kotlin.jvm.functions');
+  const files = [file, ...additional];
+  for (const name of new Set(files.map((source) => source.packageName ?? ''))) {
+    const shared = packages.get(name);
+    const own = new PackageScope();
+    if (shared) {
+      for (const [key, cls] of shared.classes) own.classes.set(key, cls);
+      for (const [key, alias] of shared.typeAliases) own.typeAliases.set(key, alias);
+      for (const [key, functions] of shared.functions) own.functions.set(key, [...functions]);
+      for (const [key, properties] of shared.properties) own.properties.set(key, [...properties]);
+    }
+    packages.set(name, own);
   }
-  packages.set(packageName, own);
-  const compiler = new Compiler(packages, library.core);
+  const compiler = new Compiler(packages, library);
   compiler.setGlobalDefaults(library.globalDefaults);
+  compiler.setLibraryCompiler(library.compiler);
   const { contexts, initializers } = compiler.compileFiles(
-    [{ file, isLibrary: false }],
+    files.map((source, index) => ({ file: source, isLibrary: false, isPrimarySource: index === 0 })),
     () => {},
     () => {},
     options
   );
+  compiler.validateConstants();
   const [context] = contexts;
   const main = compiler.findMain(context);
   if (!main) throw compileError(0, 'main 関数がありません。fun main() { ... } を書いてください。');

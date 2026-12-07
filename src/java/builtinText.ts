@@ -17,7 +17,7 @@ import {
 } from './builtinSupport';
 import { JAVA_WHITESPACE } from './builtinWrappers';
 import { formatText } from './javaFormatter';
-import { translateJavaRegex, UnsupportedRegexError } from './javaRegex';
+import { RegexTranslationError, translateJavaRegex } from './javaRegex';
 import { javaReplacer, ReplacementError } from './javaReplacement';
 import { encodable, type Frame, JavaThrow, throwBuiltin } from './runtime';
 import { defineStringIdentity } from './stringIdentity';
@@ -652,9 +652,9 @@ function compileRegex(frame: Frame, pattern: string, flags: string, isWhole = fa
     const translated = translateJavaRegex(pattern, isWhole);
     return new RegExp(translated.source, translated.flags + flags);
   } catch (error) {
-    if (!(error instanceof SyntaxError || error instanceof UnsupportedRegexError)) throw error;
+    if (!(error instanceof SyntaxError || error instanceof RegexTranslationError)) throw error;
     const { description, index } =
-      error instanceof UnsupportedRegexError ? error : { description: 'Invalid regular expression', index: -1 };
+      error instanceof RegexTranslationError ? error : { description: 'Invalid regular expression', index: -1 };
     try {
       return throwBuiltin(frame, 'PatternSyntaxException', patternSyntaxMessage(description, index, pattern));
     } catch (error_) {
@@ -684,7 +684,7 @@ function patternSyntaxErrorOf(receiver: Value): { description: string; index: nu
 }
 
 /** The message of a `PatternSyntaxException`, which points at its index with a caret under the pattern. */
-function patternSyntaxMessage(description: string, index: number, pattern: string): string {
+export function patternSyntaxMessage(description: string, index: number, pattern: string): string {
   if (index < 0) return `${description}\n${pattern}`;
   const caret = index < pattern.length ? `\n${' '.repeat(index)}^` : '';
   return `${description} near index ${index}\n${pattern}${caret}`;

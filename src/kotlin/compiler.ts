@@ -1,5 +1,9 @@
-import type { Expression, KotlinFile } from './ast';
-import { BodyCompiler } from './bodyCompiler';
+// code-gauge-allow-file fileNcss -- Program assembly and constant validation share the initialization order and global slots.
+import type { ConstantCheck } from './annotationCompiler';
+import { annotationSite } from './annotationSites';
+import { arrayComponentOf } from './arrayTypes';
+import type { Declaration, KotlinFile } from './ast';
+import { initializeFileBefore } from './bodyCompiler';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
 import {
   type Compiled,
@@ -7,24 +11,32 @@ import {
   type Core,
   type EnumFunctionName,
   type Eval,
-  type FunctionContext,
+  FunctionContext,
   type PackageScope,
   reprOf,
-  type Scope,
-  typeMismatchMessage,
+  Scope,
 } from './compilerBase';
 import { type FileContext, TURTLE_PACKAGE } from './compilerCore';
-import { unavailableMessage } from './convertSupport';
 import { callFunction, parameterReprs, receiverRepr } from './dispatch';
-import { jvmParameterDescriptor } from './jvmSignatures';
+import { enumEntryNamed, enumValuesArray } from './enumValues';
+import { invokeFunctionValue } from './lambdaValue';
 import { libraryClass } from './natives/registry';
 import type { NativeFunction, NativeProperty } from './nativeTypes';
 import { hasNonNullReceiver, nonNullParameterIndexes, rejectNullArguments } from './nullArguments';
-import { Frame, type FunctionInfo, MISSING } from './runtime';
-import { ClassSymbol, FunctionSymbol, type MemberSymbol, VariableSymbol } from './symbols';
-import { anyType, fixVariable, isSubtype } from './typeRelations';
-import { type ClassType, classType, type FunctionType, isNonNullClass, type KType, resolved } from './types';
-import { KObject, NULL, type Value } from './values';
+import { runtimeType } from './reified';
+import { type ExceptionFactory, Frame, type FunctionInfo, KotlinThrow, MISSING, Runtime } from './runtime';
+import { SuspendCompiler } from './suspendCompiler';
+import {
+  ClassSymbol,
+  FunctionSymbol,
+  isTraceConstant,
+  type MemberSymbol,
+  PropertySymbol,
+  VariableSymbol,
+} from './symbols';
+import { isSubtype } from './typeRelations';
+import { type ClassType, type CommonClassContract, isNonNullClass, type KType, resolved } from './types';
+import { KObject, NULL, UNIT, type Value } from './values';
 
 /** Adds a symbol to the imports of a name, once, since a file's imports are resolved before and after its headers. */
 function addOnce<T>(imports: Map<string, T[]>, name: string, symbol: T): void {
@@ -46,17 +58,17 @@ const ROOT_DEFAULTS_INFO: FunctionInfo = {
 /** The prelude's `fun interface`s that stand for Java interfaces on the JVM, such as `java.util.Comparator`. */
 const JAVA_SAM_INTERFACES = new Set(['kotlin.Comparator']);
 
-const samImplementations = new WeakMap<FunctionSymbol, ClassSymbol>();
+const samImplementations = new WeakMap<ClassSymbol, ClassSymbol>();
 
 /** The class of the objects a lambda converts to for a `fun interface`, whose abstract method calls the lambda. */
 function samImplementation(core: Core, cls: ClassSymbol, method: FunctionSymbol): ClassSymbol {
-  const existing = samImplementations.get(method);
+  const existing = samImplementations.get(cls);
   if (existing) return existing;
   const implementation = new ClassSymbol('class', `${cls.name}$Lambda`, `${cls.qualifiedName}$$Lambda`, undefined);
   implementation.interfaces = [cls.type];
   implementation.isLibrary = true;
   for (const [root, member] of cls.vtable) implementation.vtable.set(root, member);
-  const reprs = method.params.map((param) => reprOf(core, param.type));
+  const reprs = parameterReprs(method);
   const resultRepr = reprOf(core, method.returnType ?? core.unit.type);
   const call = new FunctionSymbol(method.name);
   Object.assign(call, {
@@ -69,22 +81,23 @@ function samImplementation(core: Core, cls: ClassSymbol, method: FunctionSymbol)
   });
   call.invoke = (caller, receiver, args) => {
     const boxedArgs = args.map((arg, index) => convertRepr(() => arg, reprs[index], 'ref')(caller));
-    const { function: wrapped } = receiver as KObject;
-    if (!wrapped) return caller.runtime.throwError(caller, 'java.lang.NullPointerException');
-    const result = wrapped.call(caller, boxedArgs);
+    const wrapped = (receiver as KObject).fields[0] as KObject;
+    const result = invokeFunctionValue(caller, wrapped, boxedArgs);
     return convertRepr(() => result, 'ref', resultRepr)(caller);
   };
-  implementation.vtable.set(method.root, call);
-  samImplementations.set(method, implementation);
+  for (const [root, member] of cls.vtable) {
+    if (member === method) implementation.vtable.set(root, call);
+  }
+  samImplementations.set(cls, implementation);
   return implementation;
 }
 
 /** A program ready to run. */
 export interface CompiledProgram {
-  main: FunctionSymbol;
+  main: Pick<FunctionSymbol, 'name' | 'params' | 'invoke' | 'invokeSuspend'>;
   /** Whether `main` takes the command line's arguments. */
   mainTakesArgs: boolean;
-  /** Initializes top-level properties, the library's first, in declaration order. */
+  /** Startup initializers order constants by dependency. Deferred files run their ordinary initializers on first use. */
   initializers: {
     row: number;
     isConstant: boolean;
@@ -104,36 +117,23 @@ export interface CompileOptions {
   recordsSteps?: boolean;
 }
 
-/** The names of functions of the standard library that read input, files, or the network, by what they need. */
-const UNAVAILABLE_FUNCTIONS: Record<string, string> = {
-  readln: '標準入力（readln）',
-  readLine: '標準入力（readLine）',
-  readlnOrNull: '標準入力（readlnOrNull）',
-  thread: 'スレッド（thread）',
-  runBlocking: 'コルーチン（runBlocking）',
-  launch: 'コルーチン（launch）',
-  async: 'コルーチン（async）',
-  delay: 'コルーチン（delay）',
-  sequence: 'シーケンスを作る sequence { }',
-  iterator: 'イテレータを作る iterator { }',
-  sequenceOf: 'シーケンス（sequenceOf）',
-  generateSequence: 'シーケンス（generateSequence）',
-  runCatching: '失敗を値として受け取る runCatching（Result）',
-  Regex: '正規表現（Regex）',
-  exitProcess: 'プログラムの終了（exitProcess）',
-};
+interface CompilationFile {
+  file: KotlinFile;
+  isLibrary: boolean;
+  isPrimarySource?: boolean;
+}
 
-export class Compiler extends BodyCompiler {
+export class Compiler extends SuspendCompiler {
   constructor(
     packages: Map<string, PackageScope>,
-    core: Core | undefined,
+    private readonly library: { core: Core; exceptions: ExceptionFactory } | undefined,
     natives?: {
       functions: ReadonlyMap<string, NativeFunction>;
       properties: ReadonlyMap<string, NativeProperty>;
     }
   ) {
     super(packages);
-    if (core) this.core = core;
+    if (library) this.core = library.core;
     if (natives) {
       this.natives = natives.functions;
       this.nativeProperties = natives.properties;
@@ -147,7 +147,7 @@ export class Compiler extends BodyCompiler {
   /** Compiles files together: their classes first, then their signatures, then their bodies. */
   // code-gauge-allow functionNcss -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   compileFiles(
-    files: { file: KotlinFile; isLibrary: boolean }[],
+    files: CompilationFile[],
     afterClasses: () => void,
     afterHeaders: () => void,
     options: CompileOptions = {}
@@ -157,11 +157,9 @@ export class Compiler extends BodyCompiler {
   } {
     this.atomicRows = options.atomicRows ?? new Set();
     this.claimedAtomicRows.clear();
-    this.recordsSteps = options.recordsSteps ?? false;
-    const prepared = files.map(({ file, isLibrary }) => ({
-      file,
-      context: this.newFileContext(file.packageName ?? '', isLibrary),
-    }));
+    this.recordsProgramSteps = options.recordsSteps ?? false;
+    const prepared = files.map((source, index) => this.prepareFile(source, index, files.length > 1));
+    this.prepareCommonClassContracts(prepared);
     for (const { file, context } of prepared) {
       this.file = context;
       this.declareClasses(file, context);
@@ -169,19 +167,62 @@ export class Compiler extends BodyCompiler {
     afterClasses();
     for (const { file, context } of prepared) {
       this.file = context;
+      this.resolveImports(file, context, false);
+    }
+    for (const { file, context } of prepared) {
+      if (context.sourceSet !== 'common') continue;
+      this.file = context;
       this.resolveImports(file, context);
+    }
+    for (const { file, context } of prepared) {
+      this.file = context;
+      const scope = new Scope(undefined, undefined);
+      context.optIns = this.optInsOf(scope, file.annotations);
     }
     const classOrder = this.declareHeaders(prepared);
     this.checkAtomicRows();
+    this.validateMultiplatformDeclarations(prepared, true);
     for (const { file, context } of prepared) {
       this.file = context;
       this.resolveImports(file, context);
     }
+    this.validatePendingAnnotations();
+    for (const { file, context } of prepared) {
+      if (context.isLibrary) continue;
+      this.file = context;
+      const fileScope = new Scope(undefined, undefined);
+      this.checkAnnotations(fileScope, file.annotations, annotationSite(['FILE'], ['file']));
+    }
     this.linkClasses(classOrder);
     afterHeaders();
     this.compileBodies();
-    const initializers: CompiledProgram['initializers'] = [];
+    this.validateMainOverloads();
+    this.validateMultiplatformDeclarations(prepared);
+    return {
+      contexts: prepared.map(({ context }) => context),
+      initializers: this.compileTopLevelInitializers(),
+    };
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- Deferred and eager initializers share file order and constant initialization.
+  // code-gauge-allow functionNcss -- Deferred and eager initializers share file order and constant initialization.
+  private compileTopLevelInitializers(): CompiledProgram['initializers'] {
+    const initializers: (CompiledProgram['initializers'][number] | PropertySymbol)[] = [];
+    const deferredFileConstants: PropertySymbol[] = [];
+    const constantInitializers = new Map<PropertySymbol, CompiledProgram['initializers'][number]>();
+    const add = (
+      file: FileContext,
+      initializer: CompiledProgram['initializers'][number],
+      constant?: PropertySymbol
+    ): void => {
+      if (constant) {
+        constantInitializers.set(constant, initializer);
+        deferredFileConstants.push(constant);
+      } else if (!file.deferredInitialization) initializers.push(initializer);
+      else file.deferredInitialization.initializers.push(initializer.run);
+    };
     for (const entry of this.propertyEntries) {
+      this.file = entry.file;
       const { delegateGlobal } = entry;
       if (!entry.cls && delegateGlobal !== undefined && entry.initializer) {
         const evaluate = entry.initializer.eval;
@@ -190,7 +231,7 @@ export class Compiler extends BodyCompiler {
         const store = (inner: Frame): void => {
           inner.runtime.globals[delegateGlobal] = evaluate(inner);
         };
-        initializers.push({
+        add(entry.file, {
           row: entry.decl.row,
           isConstant: false,
           run: this.initializerRun(info, entry.decl.row, store, isStepped, entry.initializer.isCreation === true),
@@ -198,40 +239,163 @@ export class Compiler extends BodyCompiler {
         continue;
       }
       const { initializer } = entry.decl;
-      if (entry.cls || !initializer || entry.symbol.slot === undefined) continue;
-      this.file = entry.file;
+      if (!initializer || (entry.cls && (!entry.symbol.isConst || entry.file.isLibrary))) continue;
+      const slot = entry.symbol.isConst ? this.constantSlot(entry.symbol) : entry.symbol.slot;
+      if (slot === undefined) continue;
       // Each initializer starts reachable, whatever the code compiled before it, as a class's throwing `init`, left.
       this.startFlow();
       const context = this.initializerContext(entry);
       const scope = this.initializerScope(entry, context);
       const type = entry.symbol.type as KType;
-      const compiled = this.inPropertyInitializer(entry, context, () =>
-        this.compileExpression(scope, context, initializer, type)
-      );
+      const compiled =
+        entry.initializer ??
+        this.withOptIns(entry.symbol.optIns, () =>
+          this.inPropertyInitializer(entry, context, () => this.compileExpression(scope, context, initializer, type))
+        );
       const evaluate = convertRepr(
         this.expectType(compiled, type, initializer.row),
         reprOf(this.core, type),
         reprOf(this.core, type)
       );
-      const { slot } = entry.symbol;
       if (compiled.constant !== undefined) entry.symbol.constantInitializer = compiled.constant;
-      const isStepped = this.recordsSteps && !entry.file.isLibrary && compiled.constant === undefined;
+      const isStepped =
+        this.recordsSteps && !entry.file.isLibrary && !entry.symbol.isConst && compiled.constant === undefined;
       const store = (inner: Frame): void => {
         inner.runtime.globals[slot] = evaluate(inner);
       };
-      initializers.push({
-        row: entry.decl.row,
-        isConstant: compiled.constant !== undefined || initializer.kind === 'null',
-        run: this.initializerRun(context.info, entry.decl.row, store, isStepped, compiled.isCreation === true),
-      });
+      add(
+        entry.file,
+        {
+          row: entry.decl.row,
+          isConstant: entry.symbol.isConst || compiled.constant !== undefined || initializer.kind === 'null',
+          run: this.initializerRun(context.info, entry.decl.row, store, isStepped, compiled.isCreation === true),
+        },
+        entry.symbol.isConst ? entry.symbol : undefined
+      );
     }
-    return { contexts: prepared.map(({ context }) => context), initializers };
+    return this.orderFileConstants([...deferredFileConstants, ...initializers], constantInitializers);
   }
 
-  /**
-   * Runs a top-level property's initializer in a frame of its own, recording its step there, as a Java static field's
-   * initializer records one in its class's initializer: the step shows the property's new value.
-   */
+  private constantSlot(symbol: PropertySymbol): number {
+    if (symbol.constantSlot === undefined) {
+      symbol.constantSlot = this.globalDefaults.length;
+      this.globalDefaults.push(this.defaultValueOf(symbol.type));
+    }
+    return symbol.constantSlot;
+  }
+
+  validateConstants(): void {
+    if (this.constantChecks.length === 0) return;
+    const evaluate = this.constantEvaluator();
+    for (const check of this.constantChecks) evaluate(check);
+  }
+
+  protected validateConstantCheck(check: ConstantCheck): void {
+    this.constantEvaluator()(check);
+  }
+
+  private constantEvaluator(): (check: ConstantCheck) => void {
+    if (!this.library) throw new Error('Learner constants require the Kotlin standard library');
+    const runtime = new Runtime(this.library.exceptions);
+    runtime.globals = [...this.globalDefaults];
+    const context = new FunctionContext(undefined, false, '<constant>', true, undefined);
+    const frame = new Frame(runtime, context.info, [], undefined, undefined);
+    const initialized = new Set<PropertySymbol>();
+    const initialize = (symbol: PropertySymbol): void => {
+      if (initialized.has(symbol)) return;
+      initialized.add(symbol);
+      const entry = this.entryOfProperty.get(symbol);
+      if (!entry) return;
+      this.ensurePropertyCompiled(entry);
+      for (const dependency of entry.constantDependencies ?? []) initialize(dependency);
+      if (entry.initializer && symbol.type)
+        runtime.globals[this.constantSlot(symbol)] = this.expectType(
+          entry.initializer,
+          symbol.type,
+          entry.decl.row
+        )(frame);
+    };
+    return ({ kind, row, evaluate, dependencies }) => {
+      try {
+        for (const symbol of dependencies) initialize(symbol);
+        const value = evaluate(frame);
+        if (kind === 'suppression') {
+          if (typeof value === 'string' && value.toLowerCase() === 'deprecation_error')
+            this.unavailable(row, '@Suppress でのエラーレベルの非推奨の抑制');
+          return;
+        }
+        if (kind === 'stringIndex' || (value !== 0 && value !== 0n)) return;
+      } catch (error) {
+        if (!(error instanceof KotlinThrow)) throw error;
+        if (error.value.cls.qualifiedName === 'java.lang.StringIndexOutOfBoundsException')
+          this.error(row, '定数式の文字列の添字が範囲外です。');
+        if (error.value.cls.qualifiedName !== 'java.lang.ArithmeticException') throw error;
+      }
+      this.error(row, '定数式では、整数を 0 で割ることはできません。');
+    };
+  }
+
+  private orderFileConstants(
+    initializers: (CompiledProgram['initializers'][number] | PropertySymbol)[],
+    constants: ReadonlyMap<PropertySymbol, CompiledProgram['initializers'][number]>
+  ): CompiledProgram['initializers'] {
+    const ordered: CompiledProgram['initializers'] = [];
+    const visiting = new Set<PropertySymbol>();
+    const visited = new Set<PropertySymbol>();
+    const visit = (symbol: PropertySymbol): void => {
+      if (visited.has(symbol)) return;
+      const entry = this.entryOfProperty.get(symbol);
+      if (visiting.has(symbol)) {
+        this.file = entry?.file ?? this.file;
+        this.error(symbol.row, `const val ${symbol.name} は、自分自身を参照しています。`);
+      }
+      visiting.add(symbol);
+      for (const dependency of entry?.constantDependencies ?? []) visit(dependency);
+      visiting.delete(symbol);
+      visited.add(symbol);
+      const initializer = constants.get(symbol);
+      if (initializer) ordered.push(initializer);
+    };
+    for (const initializer of initializers) {
+      if (initializer instanceof PropertySymbol) visit(initializer);
+      else ordered.push(initializer);
+    }
+    for (const entry of this.propertyEntries) visit(entry.symbol);
+    return ordered;
+  }
+
+  private prepareFile(
+    { file, isLibrary, isPrimarySource = false }: CompilationFile,
+    index: number,
+    isMultiFile: boolean
+  ): {
+    file: KotlinFile;
+    context: FileContext;
+    expected: Declaration[];
+  } {
+    const context = this.newFileContext(file.packageName ?? '', isLibrary, isPrimarySource, file.sourceSet);
+    if (!isLibrary && isMultiFile) {
+      const name = `Source${index}Kt`;
+      const qualifiedName = context.packageName ? `${context.packageName}.${name}` : name;
+      context.deferredInitialization = {
+        facade: new ClassSymbol('class', name, qualifiedName, undefined),
+        initializers: [],
+      };
+    }
+    const expected = file.declarations.filter(
+      (declaration) => declaration.kind !== 'destructuring' && declaration.modifiers.keywords.has('expect')
+    );
+    const remaining =
+      expected.length === 0
+        ? file
+        : {
+            ...file,
+            declarations: file.declarations.filter((each) => !expected.includes(each)),
+          };
+    return { file: remaining, context, expected };
+  }
+
+  /** A stepped initializer runs in its own frame so the trace shows the property's newly stored value. */
   private initializerRun(
     info: FunctionInfo,
     row: number,
@@ -264,7 +428,7 @@ export class Compiler extends BodyCompiler {
         name: entry.symbol.name,
         slot: entry.symbol.slot as number,
         type: entry.symbol.type as KType,
-        isConstant: !entry.symbol.isVar && entry.symbol.constantInitializer !== undefined,
+        isConstant: isTraceConstant(entry.symbol),
       }));
     const objects = this.classEntries
       .filter((entry) => entry.file === context && entry.symbol.isObject)
@@ -272,19 +436,22 @@ export class Compiler extends BodyCompiler {
     return { globals, objects };
   }
 
-  findMain(context: FileContext): FunctionSymbol | undefined {
+  findMain(context: FileContext): CompiledProgram['main'] | undefined {
     const candidates = this.packages.get(context.packageName)?.functions.get('main') ?? [];
     const entryPoints = candidates.filter(
-      (symbol) => !symbol.isLibrary && !symbol.extensionReceiver && isNonNullClass(symbol.returnType, this.core.unit)
+      (symbol) => !symbol.isLibrary && this.isDeclarationInFileScope(symbol, context) && this.isJvmMain(symbol)
     );
-    return (
-      entryPoints.find((symbol) => symbol.visibility !== 'private' && this.isArgsParameter(symbol)) ??
-      entryPoints.find((symbol) => symbol.params.length === 0)
-    );
-  }
-
-  private isArgsParameter(symbol: FunctionSymbol): boolean {
-    return symbol.params.length === 1 && jvmParameterDescriptor(this.core, symbol.params[0]) === '[Ljava/lang/String;';
+    const main =
+      chooseMain(entryPoints.filter((symbol) => this.entryOfFunction.get(symbol)?.file === context)) ??
+      chooseMain(entryPoints);
+    if (!main?.isInline) return main;
+    const file = this.entryOfFunction.get(main)?.file ?? context;
+    return {
+      name: main.name,
+      params: main.params,
+      invoke: initializeFileBefore(file, main.invoke),
+      invokeSuspend: initializeFileBefore(file, main.invokeSuspend),
+    };
   }
 
   // Implementations of the hooks the compiler's layers declare.
@@ -299,13 +466,16 @@ export class Compiler extends BodyCompiler {
   protected nativeInvoker(symbol: FunctionSymbol, native: NativeFunction): NonNullable<FunctionSymbol['invoke']> {
     let nonNullParams: number[] | undefined;
     let checksReceiver: boolean | undefined;
+    let returnsUnit: boolean | undefined;
     // The JVM's wrapper for default arguments evaluates them before the method checks its parameters for null.
     const call = (caller: Frame, receiver: Value, args: Value[]): Value => {
       nonNullParams ??= nonNullParameterIndexes(symbol);
       checksReceiver ??= hasNonNullReceiver(symbol);
       if (checksReceiver && receiver === NULL) caller.runtime.throwError(caller, 'java.lang.NullPointerException');
       rejectNullArguments(caller, nonNullParams, args);
-      return caller.runtime.checkBuiltString(caller, native(caller, receiver, args));
+      returnsUnit ??= isNonNullClass(symbol.returnType, this.core.unit);
+      const result = native(caller, receiver, args);
+      return returnsUnit ? UNIT : caller.runtime.checkBuiltString(caller, result);
     };
     return (caller, receiver, args) => {
       if (!args.includes(MISSING)) return call(caller, receiver, args);
@@ -320,89 +490,12 @@ export class Compiler extends BodyCompiler {
     };
   }
 
-  /** `Comparator<Int> { a, b -> ... }`: a lambda or function value converted to a `fun interface` by its constructor. */
-  protected samConstructorCall(
-    scope: Scope,
-    context: FunctionContext,
-    cls: ClassSymbol,
-    args: ArgumentSyntax[],
-    typeArgs: KType[],
-    expected: KType | undefined
-  ): Compiled | undefined {
-    const [argument] = args;
-    if (!cls.isFunInterface || args.length !== 1 || typeArgs.length > cls.typeParameters.length) return undefined;
-    // Kotlin names the parameter of a `fun interface`'s constructor `function`.
-    if (argument.name !== undefined && argument.name !== 'function')
-      this.error(argument.row, `${cls.name} に ${argument.name} という引数はありません。`);
-    return this.compileSamConstructor(scope, context, cls, argument.value, typeArgs, expected);
-  }
-
-  /**
-   * A `fun interface`'s constructor takes its type arguments from the call or from a complete expected type, as
-   * `Comparator<Int> { ... }` and `sortedWith(Comparator { ... })` do; inferring them from the lambda's parameter types or
-   * a delegated property, which kotlinc also does, is not supported.
-   */
-  private compileSamConstructor(
-    scope: Scope,
-    context: FunctionContext,
-    cls: ClassSymbol,
-    argument: Expression,
-    typeArgs: KType[],
-    expected: KType | undefined
-  ): Compiled {
-    const expectedType = expected ? resolved(expected) : undefined;
-    let type: ClassType;
-    if (typeArgs.length === cls.typeParameters.length) type = classType(cls, typeArgs);
-    else if (
-      expectedType?.kind === 'class' &&
-      expectedType.cls === cls &&
-      expectedType.args.every((typeArgument) => typeArgument.variance !== 'star')
-    )
-      type = { ...expectedType, nullable: false };
-    else
-      return this.unavailable(
-        argument.row,
-        `型引数を書かない ${cls.name} { ... }（${cls.name}<型> { ... } と書いてください）`
-      );
-    const sam = this.samOf(type) as NonNullable<ReturnType<Compiler['samOf']>>;
-    // The lambda's parameters need their types, which variables of an expected type such as `Comparator<in T>` give.
-    for (const param of sam.functionType.params) {
-      const actual = resolved(param);
-      if (actual.kind === 'variable' && !actual.variable.fixed) fixVariable(actual.variable);
-    }
-    const compiled = this.compileSamFunction(scope, context, argument, sam.functionType);
-    for (const typeArgument of type.args) {
-      const actual = typeArgument.variance === 'star' ? undefined : resolved(typeArgument.type);
-      if (actual?.kind === 'variable' && !actual.variable.fixed)
-        actual.variable.fixed = fixVariable(actual.variable) ?? anyType(true);
-    }
-    return { ...this.samWrap(compiled, sam, type), isCreation: true };
-  }
-
-  /** The function a `fun interface`'s constructor wraps: a lambda, or a value of a function type such as `(Int, Int) -> Int`. */
-  private compileSamFunction(
-    scope: Scope,
-    context: FunctionContext,
-    argument: Expression,
-    functionType: FunctionType
-  ): Compiled {
-    if (argument.kind !== 'lambda') {
-      const compiled = this.compileExpression(scope, context, argument, functionType);
-      if (!isSubtype(compiled.type, functionType))
-        this.error(argument.row, typeMismatchMessage(functionType, compiled.type));
-      return compiled;
-    }
-    const compiled = this.compileLambda(scope, context, argument, resolved(functionType) as FunctionType, false);
-    const bodyType = (resolved(compiled.type) as FunctionType).returnType;
-    if (!isSubtype(bodyType, functionType.returnType) && !isNonNullClass(functionType.returnType, this.core.unit)) {
-      this.error(argument.row, typeMismatchMessage(functionType.returnType, bodyType));
-    }
-    return compiled;
-  }
-
   protected samWrap(lambda: Compiled, sam: NonNullable<ReturnType<Compiler['samOf']>>, type: KType): Compiled {
+    if (sam.method.isSuspend || sam.method.extensionReceiver)
+      this.unavailable(sam.cls.row, 'suspend 関数や拡張関数を持つ fun interface へのラムダ式の変換');
     const implementation = samImplementation(this.core, sam.cls, sam.method);
     const evaluate = lambda.eval;
+    const preservesNull = resolved(lambda.type).nullable && sam.acceptsNull;
     const defersNull = JAVA_SAM_INTERFACES.has(sam.cls.qualifiedName);
     return {
       type,
@@ -411,17 +504,17 @@ export class Compiler extends BodyCompiler {
         // A function-valued property read before its initializer ran is null, which a Kotlin fun interface's constructor
         // rejects, while a Java interface's adapter fails only when its method calls the function.
         const fn = evaluate(frame) as KObject | undefined;
+        if (!fn && preservesNull) return;
         if (!fn && !defersNull) return frame.runtime.throwError(frame, 'java.lang.NullPointerException');
-        const object = new KObject(implementation, 0);
-        object.function = fn?.function;
-        object.env = fn?.env;
+        const object = new KObject(implementation, 1);
+        object.fields[0] = fn;
         return object;
       },
     };
   }
 
   protected varargType(elementType: KType): KType {
-    const kind = this.primitiveOf(elementType);
+    const kind = isNonNullClass(elementType, this.core.boolean) ? 'Boolean' : this.primitiveOf(elementType);
     if (kind) {
       const arrayClass = this.packages.get('kotlin')?.classes.get(`${kind}Array`);
       if (arrayClass) return arrayClass.type;
@@ -434,13 +527,19 @@ export class Compiler extends BodyCompiler {
     };
   }
 
-  protected varargArrayFactory(elementType: KType): (frame: Frame, values: Value[]) => KObject {
-    const arrayType = resolved(this.varargType(elementType)) as ClassType;
+  protected varargArrayFactory(
+    declaredElement: KType,
+    resolvedElement: KType
+  ): (frame: Frame, values: Value[], singleSpread: KObject | undefined) => KObject {
+    const arrayType = resolved(this.varargType(declaredElement)) as ClassType;
     const { cls } = arrayType;
-    return (frame, values) => {
+    return (frame, values, singleSpread) => {
       frame.runtime.allocate(frame, values.length + 1);
       const array = new KObject(cls, 0);
       array.items = values;
+      if (cls === this.core.array)
+        array.arrayComponent =
+          singleSpread?.arrayComponent ?? arrayComponentOf(this.core, runtimeType(resolvedElement, frame));
       return array;
     };
   }
@@ -456,32 +555,30 @@ export class Compiler extends BodyCompiler {
     };
   }
 
-  protected nonVirtualCall(call: ResolvedCall): (frame: Frame, receiver: Value) => Value {
-    const { symbol, evaluateArgs, callRow } = call;
-    return (frame, receiver) => {
-      const values = evaluateArgs(frame);
-      return frame.runtime.withNativeRoots([receiver, values], () =>
-        (symbol.invoke as NonNullable<FunctionSymbol['invoke']>)(frame, receiver, values, callRow)
-      );
-    };
-  }
-
-  protected constructorCandidates(cls: ClassSymbol, row: number): Candidate[] {
+  protected constructorCandidates(
+    cls: ClassSymbol,
+    row: number,
+    contract: CommonClassContract | undefined = this.commonContractOf(cls)
+  ): Candidate[] {
+    if (!contract && this.isHidden(cls)) return [];
     if (cls.isInterface) this.error(row, `インターフェース ${cls.name} のインスタンスは作れません。`);
     if (cls.isObject) return [];
     if (cls.kind === 'enum') this.error(row, `列挙型 ${cls.name} のインスタンスは作れません。`);
-    if (cls.isAbstract) this.error(row, `abstract なクラス ${cls.name} のインスタンスは作れません。`);
-    return cls.constructors.map((symbol) => ({
-      symbol,
-      kind: 'constructor',
-      substitution: new Map(),
-      receiverType: undefined,
-    }));
+    const constructors = contract?.constructors ?? cls.constructors;
+    return constructors
+      .filter((symbol) => !this.isHidden(symbol))
+      .map((symbol) => ({
+        symbol,
+        kind: 'constructor',
+        substitution: new Map(),
+        receiverType: undefined,
+        commonContract: contract,
+      }));
   }
 
   private readonly enumFunctions = new Map<ClassSymbol, Map<EnumFunctionName, FunctionSymbol>>();
 
-  /** Calls the static `values()` or `valueOf(value)` of an enum, or `enumValues<E>()` or `enumValueOf<E>(name)` for it. */
+  /** Calls the static `values()` or `valueOf(value)` of an enum. */
   protected compileEnumFunction(
     scope: Scope,
     context: FunctionContext,
@@ -509,7 +606,7 @@ export class Compiler extends BodyCompiler {
     );
   }
 
-  private enumFunction(cls: ClassSymbol, name: EnumFunctionName): FunctionSymbol {
+  protected enumFunction(cls: ClassSymbol, name: EnumFunctionName): FunctionSymbol {
     let functions = this.enumFunctions.get(cls);
     if (!functions) {
       functions = new Map();
@@ -520,8 +617,7 @@ export class Compiler extends BodyCompiler {
     const symbol = new FunctionSymbol(name);
     symbol.isLibrary = true;
     symbol.row = cls.row;
-    const instance = this.objectInstance(cls);
-    if (name === 'values' || name === 'enumValues') {
+    if (name === 'values') {
       const arrayClass = this.core.array;
       symbol.returnType = {
         kind: 'class',
@@ -529,25 +625,18 @@ export class Compiler extends BodyCompiler {
         args: [{ variance: 'inv', type: cls.type }],
         nullable: false,
       };
-      symbol.invoke = (frame) => {
-        instance(frame);
-        return enumValuesArray(frame, cls, arrayClass);
-      };
+      symbol.invoke = (frame) => enumValuesArray(frame, cls, arrayClass);
     } else {
       symbol.params = [
         {
-          name: name === 'enumValueOf' ? 'name' : 'value',
+          name: 'value',
           type: this.stringType,
           hasDefault: false,
           isVararg: false,
         },
       ];
       symbol.returnType = cls.type;
-      symbol.invoke = (frame, _receiver, [entryName]) => {
-        // The JVM initializes the enum class on entering the static valueOf, before it checks the argument.
-        instance(frame);
-        return enumEntryNamed(frame, cls, entryName);
-      };
+      symbol.invoke = (frame, _receiver, [entryName]) => enumEntryNamed(frame, cls, entryName);
     }
     functions.set(name, symbol);
     return symbol;
@@ -568,8 +657,6 @@ export class Compiler extends BodyCompiler {
   }
 
   protected reportUnknownFunction(name: string, row: number): never {
-    // An own property only, as a name such as `valueOf` would otherwise find Object.prototype's.
-    if (Object.hasOwn(UNAVAILABLE_FUNCTIONS, name)) this.error(row, unavailableMessage(UNAVAILABLE_FUNCTIONS[name]));
     this.rejectUnavailableLibraryReference(name, row);
     return this.error(row, `${name} が見つかりません。`);
   }
@@ -617,28 +704,6 @@ export class Compiler extends BodyCompiler {
 export { TURTLE_PACKAGE, callFunction, parameterReprs, receiverRepr };
 export type { Eval };
 
-function enumValuesArray(frame: Frame, cls: ClassSymbol, arrayClass: ClassSymbol): Value {
-  const state = frame.runtime.enumEntries.get(cls);
-  // The JVM's array of the constants is null until the class has created them all.
-  if (!state?.entries) return frame.runtime.throwError(frame, 'java.lang.NullPointerException');
-  const values = state?.values ?? [];
-  frame.runtime.allocate(frame, values.length + 1);
-  const array = new KObject(arrayClass, 0);
-  array.items = [...values];
-  return array;
-}
-
-function enumEntryNamed(frame: Frame, cls: ClassSymbol, entryName: Value): Value {
-  if (entryName === undefined) return frame.runtime.throwError(frame, 'java.lang.NullPointerException');
-  const found = frame.runtime.enumEntries
-    .get(cls)
-    ?.values.find((entry) => (entry.native as { name: string }).name === entryName);
-  return (
-    found ??
-    frame.runtime.throwError(
-      frame,
-      'java.lang.IllegalArgumentException',
-      `No enum constant ${cls.kotlinName}.${entryName as string}`
-    )
-  );
+function chooseMain(matches: FunctionSymbol[]): FunctionSymbol | undefined {
+  return matches.find((symbol) => symbol.params.length === 1) ?? matches[0];
 }
