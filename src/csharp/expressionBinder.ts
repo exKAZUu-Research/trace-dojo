@@ -92,7 +92,8 @@ export function isTupleEqualityOperand(element: TupleEqualityElement): element i
 export type DeconstructTargets = (Type | DeconstructTargets | undefined)[];
 
 /** How a `ref x` operand is used: a ref local's initializer or argument, a `return ref`, or `r = ref x`. */
-export type RefTargetUse = 'local' | 'return' | 'reassign';
+/** What a `ref` target initializes or assigns: a ref local, a return, a reassignment, or a ref field. */
+export type RefTargetUse = 'local' | 'return' | 'reassign' | 'field';
 
 /** Binds every kind of expression, and the target-typed ones once their targets are known. */
 export abstract class ExpressionBinder extends LambdaBinder {

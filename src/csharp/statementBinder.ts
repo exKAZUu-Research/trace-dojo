@@ -1912,7 +1912,7 @@ export abstract class StatementBinder extends PatternBinder {
       const discard: BoundLValue = { kind: 'discard', type: ERROR_TYPE, row: member.row };
       return { kind: 'memberInit', target: discard, value: undefined, nested: undefined };
     }
-    const refTarget = this.bindRefTarget(value.operand, field.byRef === 'readonly', context, 'local');
+    const refTarget = this.bindRefTarget(value.operand, field.byRef === 'readonly', context, 'field');
     if (refTarget.kind !== 'discard') this.checkRefType(refTarget.type, target.type, value);
     return { kind: 'memberInit', target, value: undefined, refTarget, nested: undefined };
   }

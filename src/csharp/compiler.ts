@@ -696,7 +696,7 @@ export class Compiler extends AttributeBinder {
       else this.reportValueForReference(initializer, { row, column: 0 }, context);
       return { kind: 'empty', row, step: 'none' };
     }
-    const target = this.bindRefTarget(initializer.operand, field.byRef === 'readonly', context, 'local');
+    const target = this.bindRefTarget(initializer.operand, field.byRef === 'readonly', context, 'field');
     if (target.kind === 'discard') return { kind: 'empty', row, step: 'none' };
     this.checkRefType(target.type, field.type, initializer);
     this.checkRefFieldTarget(target, field, this.valueContextOf(left.receiver, context.fn), initializer, context);
