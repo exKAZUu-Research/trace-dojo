@@ -403,8 +403,9 @@ export abstract class StatementBinder extends PatternBinder {
     const { property } = target;
     const byReference = this.refPropertyTarget(target, position, use);
     if (byReference) return byReference;
-    // A `readonly` member may not call a setter on its read-only `this` or on a struct field of it.
-    const path = readonlyThisPath(target);
+    // A `readonly` member may not call a setter on its read-only `this` or on a struct field of it, unless the setter is
+    // `readonly` itself.
+    const path = this.setterOf(property)?.isReadonlyMember ? undefined : readonlyThisPath(target);
     if (path !== undefined) {
       this.error(position, 'CS1604', `読み取り専用であるため '${path}' に割り当てできません`);
       return { kind: 'discard', type: ERROR_TYPE, row: position.row };
