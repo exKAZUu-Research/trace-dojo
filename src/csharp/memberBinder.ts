@@ -1146,6 +1146,7 @@ export abstract class MemberBinder extends CallBinder {
         row: arg.row,
         target: undefined,
         text: arg.text,
+        ...(arg.modifier === 'in' ? { isIn: true } : {}),
       };
     });
   }

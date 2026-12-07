@@ -55,6 +55,8 @@ export interface ArgumentInfo {
   text?: string;
   /** Whether the argument is the receiver of an extension method call, which a `ref this` parameter takes by reference. */
   isReceiver?: boolean;
+  /** Whether the argument is written `in`, which only an `in` or `ref readonly` parameter takes. */
+  isIn?: boolean;
 }
 
 /** A candidate that the arguments fit, with how each argument maps to its parameters. */
@@ -462,7 +464,7 @@ export abstract class CallBinder extends OperatorBinder {
     if (refKind === 'in' && arg.refKind === 'ref') return hasExactType(arg, type);
     if (refKind === 'ref' || refKind === 'out')
       return arg.refKind === refKind && (arg.isOutVar || hasExactType(arg, type));
-    if (arg.refKind === 'ref' || arg.refKind === 'out') return false;
+    if (arg.refKind === 'ref' || arg.refKind === 'out' || (arg.isIn && refKind === undefined)) return false;
     const conversion = this.implicitConversionOf(arg.expression, type);
     return arg.isReceiver ? conversion !== undefined && receiverConverts(conversion, type) : conversion !== undefined;
   }
@@ -1587,6 +1589,10 @@ export abstract class CallBinder extends OperatorBinder {
     parameter: MethodSymbol['parameters'][number],
     position: number
   ): boolean {
+    if (arg.isIn && parameter.refKind === undefined) {
+      this.error(arg.row, 'CS1615', `引数 ${position} はキーワード 'in' と共に渡すことはできません`);
+      return true;
+    }
     if (
       arg.isReceiver ||
       parameter.refKind === arg.refKind ||
