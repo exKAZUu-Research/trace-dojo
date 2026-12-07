@@ -13,7 +13,9 @@ export function isVariable(expression: BoundExpression, readonlyIsValue: boolean
       // A `ref readonly` local and an `in` or `ref readonly` parameter refer to a variable that they may not change.
       return !(readonlyIsValue && expression.local.refKind === 'in');
     }
-    case 'this':
+    case 'this': {
+      return !(readonlyIsValue && expression.isReadonly);
+    }
     case 'element':
     case 'deref':
     case 'refValue':

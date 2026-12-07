@@ -301,7 +301,8 @@ export abstract class MemberBinder extends CallBinder {
       );
       return { kind: 'this', type: ERROR_TYPE, row: position.row };
     }
-    return { kind: 'this', type: fn.thisType, row: position.row };
+    const isReadonly = fn.method.isReadonlyMember && fn.method.kind !== 'constructor';
+    return { kind: 'this', type: fn.thisType, row: position.row, ...(isReadonly ? { isReadonly: true as const } : {}) };
   }
 
   /** Binds a simple name: a local, a member of an enclosing type, a type, or a namespace. */
@@ -635,7 +636,7 @@ export abstract class MemberBinder extends CallBinder {
         const hasInstance = found.candidates.some((candidate) => !candidate.method.isStatic);
         const receiver =
           hasInstance && !context.fn.isStatic && context.fn.thisType && isOwnType
-            ? { kind: 'this' as const, type: context.fn.thisType, row: position.row }
+            ? this.thisValue(context, position)
             : undefined;
         return {
           kind: 'methodGroup',
@@ -1722,26 +1723,6 @@ export abstract class MemberBinder extends CallBinder {
   }
 
   /**
-   * Refuses a `readonly` member's call of a member of its struct that is not, which .NET makes on a copy of `this`, so
-   * that what the callee changes is lost.
-   */
-  private rejectCopyingCall(
-    group: Extract<NonValue, { kind: 'methodGroup' }>,
-    method: MethodSymbol,
-    position: Position,
-    context: BindContext | undefined
-  ): void {
-    if (
-      context?.fn.method.isReadonlyMember &&
-      group.receiver?.kind === 'this' &&
-      !method.isStatic &&
-      !method.isReadonlyMember &&
-      method.owner.isValueType
-    )
-      this.unsupported(position, 'readonly メンバーからの、readonly でない構造体メンバーの呼び出し');
-  }
-
-  /**
    * Calls the best method of a group, falling back to extension methods when no instance method applies.
    *
    * @param context Where the call is written, which decides whether a readonly field may be a `ref` receiver.
@@ -1758,10 +1739,7 @@ export abstract class MemberBinder extends CallBinder {
       const saved = this.diagnostics.length;
       const canFallBack = group.extensions.length > 0 && group.receiver !== undefined;
       const resolved = this.resolveCall(group.candidates, args, group.typeArgs, node.row, description);
-      if (resolved) {
-        this.rejectCopyingCall(group, resolved.candidate.method, node, context);
-        return this.callNode(group, resolved, node);
-      }
+      if (resolved) return this.callNode(group, resolved, node);
       if (!canFallBack) return this.failedCall(group.candidates, args, node);
       this.diagnostics.length = saved;
     }

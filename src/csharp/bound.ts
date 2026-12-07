@@ -78,6 +78,8 @@ export type BoundExpression =
       kind: 'this';
       /** For `base`: the instance seen as its base class, through which a call is not virtual. */
       isBase?: true;
+      /** In a struct's `readonly` member: a read-only variable, whose members run on a copy, as a readonly field's do. */
+      isReadonly?: true;
     } & Base)
   | ({ kind: 'field'; receiver: BoundExpression; field: FieldSymbol } & Base)
   | ({ kind: 'staticField'; field: FieldSymbol; owner: NamedType } & Base)

@@ -363,15 +363,12 @@ export abstract class StatementBinder extends PatternBinder {
     this.checkReadonlyField(target.field, context, position, use);
     if (this.reportsReadonlyLocalMember(target.receiver, position, use)) return;
     const holder = target.receiver;
-    // A `readonly` member's `this` holds fields it may not change.
-    if (holder.kind === 'this' && context.fn.method.isReadonlyMember && context.fn.method.kind !== 'constructor') {
+    // A `readonly` member's `this` holds fields it may not change, its structs' fields included.
+    const path = readonlyThisPath(target);
+    if (path) {
       if (use === 'ref' || use === 'out')
-        this.error(
-          position,
-          'CS1605',
-          `'${target.field.name}' は読み取り専用なので、ref 値または out 値として使用できません`
-        );
-      else this.error(position, 'CS1604', `読み取り専用であるため '${target.field.name}' に割り当てできません`);
+        this.error(position, 'CS1605', `'${path}' は読み取り専用なので、ref 値または out 値として使用できません`);
+      else this.error(position, 'CS1604', `読み取り専用であるため '${path}' に割り当てできません`);
       return;
     }
     if (
@@ -406,6 +403,11 @@ export abstract class StatementBinder extends PatternBinder {
     const { property } = target;
     const byReference = this.refPropertyTarget(target, position, use);
     if (byReference) return byReference;
+    // A `readonly` member may not call a setter on its read-only `this`.
+    if (!property.isStatic && target.receiver?.kind === 'this' && target.receiver.isReadonly) {
+      this.error(position, 'CS1604', `読み取り専用であるため '${property.name}' に割り当てできません`);
+      return { kind: 'discard', type: ERROR_TYPE, row: position.row };
+    }
     const declared = this.setterOf(property);
     // A library property's private setter stands for .NET's explicit IList<T> indexer, which leaves it read-only.
     const setter = declared?.access === 'private' && property.owner.isLibrary ? undefined : declared;
@@ -3529,4 +3531,18 @@ function displayParameters(parameters: readonly ParameterSymbol[]): string {
   return parameters
     .map((parameter) => `${parameter.refKind ? `${refKeyword(parameter)} ` : ''}${displayType(parameter.type)}`)
     .join(', ');
+}
+
+/**
+ * The name of a field reached from a `readonly` member's read-only `this` through fields of structs, as `C.V`, or
+ * undefined for a field of other storage.
+ */
+function readonlyThisPath(target: Extract<BoundExpression, { kind: 'field' }>): string | undefined {
+  const names = [target.field.name];
+  let receiver = target.receiver;
+  while (receiver.kind === 'field' && isValueType(receiver.type)) {
+    names.unshift(receiver.field.name);
+    receiver = receiver.receiver;
+  }
+  return receiver.kind === 'this' && receiver.isReadonly ? names.join('.') : undefined;
 }
