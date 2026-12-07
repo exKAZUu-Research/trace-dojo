@@ -6,6 +6,7 @@ import type { NativeState } from '../runtime';
 import type { Type } from '../types';
 import { CsObject, CsStruct, type Value } from '../values';
 import { collectionModifiedAfterStart, type EnumerableState, iterate, LibraryEnumerator } from './iteration';
+import { unshownCapacity } from './nativesCapacity';
 import {
   type Comparison,
   comparisonOf,
@@ -365,7 +366,7 @@ defineNatives({
     setNative(receiver, sortedListWithCapacity(call, capacity as number, undefined)),
   [`${SORTED_LIST}..ctor(int, IComparer<TKey>?)`]: (call, receiver, [capacity, comparer]) =>
     setNative(receiver, sortedListWithCapacity(call, capacity as number, comparer as Value)),
-  [`${SORTED_LIST}.get_Capacity`]: (_call, receiver) => sortedOf(receiver).capacity,
+  [`${SORTED_LIST}.get_Capacity`]: (call, receiver) => unshownCapacity(call, sortedOf(receiver).capacity),
   [`${SORTED_LIST}.set_Capacity`]: (call, receiver, [capacity]) => {
     setListCapacity(call, sortedOf(receiver), capacity as number);
     return;

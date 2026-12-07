@@ -2,7 +2,7 @@ import { defineNatives, type NativeCall } from '../natives';
 import type { NamedType, Type } from '../types';
 import { CsObject, CsStruct, type Value } from '../values';
 import { collectionModifiedAfterStart, type EnumerableState, iterate } from './iteration';
-import { knownCapacity, markSourceSized } from './nativesCapacity';
+import { unshownCapacity } from './nativesCapacity';
 import {
   type Comparison,
   comparisonOf,
@@ -211,11 +211,9 @@ defineNatives({
       priority: (item as CsStruct).fields[1],
     }));
     heap.capacity = heap.nodes.length;
-    markSourceSized(heap);
   },
   [`${PRIORITY_QUEUE}.get_Count`]: (_call, receiver) => heapOf(receiver).nodes.length,
-  [`${PRIORITY_QUEUE}.get_Capacity`]: (call, receiver) =>
-    knownCapacity(call, heapOf(receiver), heapOf(receiver).capacity),
+  [`${PRIORITY_QUEUE}.get_Capacity`]: (call, receiver) => unshownCapacity(call, heapOf(receiver).capacity),
   [`${PRIORITY_QUEUE}.get_Comparer`]: (call, receiver) => {
     const heap = heapOf(receiver);
     return heap.comparer ?? defaultComparer(call, heap.priorityType);
@@ -284,7 +282,7 @@ defineNatives({
       heap.grow(capacity as number);
       heap.version++;
     }
-    return knownCapacity(call, heap, heap.capacity);
+    return unshownCapacity(call, heap.capacity);
   },
   [`${PRIORITY_QUEUE}.Peek`]: (_call, receiver) => {
     const heap = heapOf(receiver);

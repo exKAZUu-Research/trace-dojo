@@ -1071,7 +1071,7 @@ Console.WriteLine($"{DateTimeFormatInfo.GetInstance(null).SortableDateTimePatter
 // .NET 10.0.403 prints these: a set reuses the slot freed last, a queue's array grows by doubling, PriorityQueue's
 // UnorderedItems lists its heap array, and LeftJoin and RightJoin pair an element without a match with the default of
 // the other side. The capacity of a collection made from another depends on the source, which is unavailable.
-test('collection capacities, PriorityQueue heap order, and the .NET 10 joins follow .NET', () => {
+test('set slots after TrimExcess, PriorityQueue heap order, and the .NET 10 joins follow .NET', () => {
   const program = String.raw`var set = new HashSet<int>();
 foreach (var x in new[] { 1, 2, 3, 4, 5, 6, 7 }) set.Add(x);
 set.RemoveWhere(x => x % 2 == 0);
@@ -1080,14 +1080,15 @@ set.Add(8);
 var queue = new Queue<int>();
 foreach (var x in Enumerable.Range(1, 4)) queue.Enqueue(x);
 queue.Enqueue(5);
-Console.WriteLine($"{string.Join(",", set)} {set.Capacity} {queue.Capacity} {queue.EnsureCapacity(9)}");
+queue.EnsureCapacity(9);
+Console.WriteLine($"{string.Join(",", set)} {queue.Count}");
 var pq = new PriorityQueue<char, int>();
 pq.EnqueueRange(new[] { ('a', 5), ('b', 3), ('c', 8), ('d', 1), ('e', 3), ('f', 0) });
 pq.Remove('b', out _, out var priority);
-Console.WriteLine($"{string.Join(" ", pq.UnorderedItems)} {priority} {pq.DequeueEnqueue('g', 2)} {pq.Capacity}");
+Console.WriteLine($"{string.Join(" ", pq.UnorderedItems)} {priority} {pq.DequeueEnqueue('g', 2)}");
 var list = new SortedList<string, int> { ["b"] = 2, ["a"] = 1 };
 list.SetValueAtIndex(1, 20);
-Console.WriteLine($"{list.GetKeyAtIndex(0)} {list.IndexOfValue(20)} {list.Capacity} {new SortedSet<int> { 1 }.IsProperSubsetOf(new[] { 1, 2 })}");
+Console.WriteLine($"{list.GetKeyAtIndex(0)} {list.IndexOfValue(20)} {new SortedSet<int> { 1 }.IsProperSubsetOf(new[] { 1, 2 })}");
 var depts = new[] { (1, "Dev"), (3, "Ops") };
 var people = new[] { ("Ann", 1), ("Bob", 2) };
 Console.WriteLine(string.Join(" ", people.LeftJoin(depts, p => p.Item2, d => d.Item1, (p, d) => $"{p.Item1}:{d.Item2 ?? "-"}")));
@@ -1095,10 +1096,12 @@ Console.WriteLine(string.Join(" ", people.RightJoin(depts, p => p.Item2, d => d.
 `;
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
-    stdout: '1,3,5,8,7 7 8 16\n(f, 0) (a, 5) (c, 8) (d, 1) (e, 3) 3 f 6\na 1 4 True\nAnn:Dev Bob:-\nAnn:Dev -:Ops\n',
+    stdout: '1,3,5,8,7 5\n(f, 0) (a, 5) (c, 8) (d, 1) (e, 3) 3 f\na 1 True\nAnn:Dev Bob:-\nAnn:Dev -:Ops\n',
   });
-  expect(executeProgram('csharp', 'Console.WriteLine(new HashSet<int>(new[] { 1, 2 }).Capacity);')).toEqual({
+  expect(executeProgram('csharp', 'Console.WriteLine(new HashSet<int>().Capacity);')).toEqual({
     kind: 'compileError',
-    diagnostics: [{ row: 0, message: 'コピーで作ったコレクションの Capacityは、この採点環境では使えません。' }],
+    diagnostics: [
+      { row: 0, message: 'List<T> 以外のコレクションの容量 (Capacity) の読み取りは、この採点環境では使えません。' },
+    ],
   });
 });
