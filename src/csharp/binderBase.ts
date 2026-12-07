@@ -747,6 +747,19 @@ export class BinderBase {
     return path && namespaces.length > 0 ? { path, namespaces } : undefined;
   }
 
+  /**
+   * The path of the namespace a simple name names: one in an enclosing namespace first, from the innermost out, as
+   * `Models` in `namespace App`, and then a top-level one.
+   */
+  protected namespacePathFor(name: string, context: TypeContext): string[] | undefined {
+    const enclosing = context.namespace[0] ? namespacePathOf(context.namespace[0]) : [];
+    for (let length = enclosing.length; length >= 0; length--) {
+      const path = [...enclosing.slice(0, length), name];
+      if (this.namespacesAt(path).length > 0) return path;
+    }
+    return undefined;
+  }
+
   /** The namespace path that a qualifier spells, if each part of it names a namespace. */
   private qualifierPath(node: TypeNode, context: TypeContext): string[] | undefined {
     if ('typeArgs' in node && node.typeArgs) return undefined;
@@ -764,8 +777,8 @@ export class BinderBase {
       }
       case 'namedType': {
         const alias = context.aliases?.get(node.name);
-        if (!alias) return [node.name];
-        return alias.kind === 'namespace' ? alias.path : undefined;
+        if (alias) return alias.kind === 'namespace' ? alias.path : undefined;
+        return this.namespacePathFor(node.name, context) ?? [node.name];
       }
       default: {
         return undefined;

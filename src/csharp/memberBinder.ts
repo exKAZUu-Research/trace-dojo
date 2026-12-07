@@ -333,9 +333,8 @@ export abstract class MemberBinder extends CallBinder {
     if (symbol) {
       return { kind: 'typeRef', type: this.construct(position, symbol, resolvedTypeArgs ?? []), row: position.row };
     }
-    const namespaces = this.namespacesAt([name]);
-    if (namespaces.length > 0 && !typeArgs)
-      return { kind: 'namespaceRef', path: [name], namespaces, row: position.row };
+    const path = typeArgs ? undefined : this.namespacePathFor(name, typeContext);
+    if (path) return { kind: 'namespaceRef', path, namespaces: this.namespacesAt(path), row: position.row };
     if (name === '_' && !typeArgs) return { kind: 'discard', row: position.row };
     if (inaccessibleType) {
       this.error(
