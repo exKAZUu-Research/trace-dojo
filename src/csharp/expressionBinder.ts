@@ -2690,6 +2690,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     context: BindContext
   ): { value: BoundExpression; isRange: boolean; isFaulty: boolean } | undefined {
     const [arg] = node.args;
+    // The runtime binder that a `dynamic` access binds by lowers no Index or Range.
+    if (this.isLateBinding) return undefined;
     if (node.args.length !== 1 || arg.name || arg.modifier || target.type.kind === 'error') return undefined;
     const syntax = arg.value;
     const indexType = namedType(this.library.typeNamed('System.Index'));
