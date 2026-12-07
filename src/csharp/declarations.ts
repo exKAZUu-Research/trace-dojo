@@ -41,6 +41,7 @@ import {
 import { paramsCollectionOf } from './paramsCollections';
 import {
   conflictingConstraints,
+  constraintsKey,
   joinPartialMembers,
   joinPartialType,
   typeNodeKey,
@@ -787,6 +788,7 @@ export class DeclarationBinder extends BinderBase {
       const firstTypes = this.quietly(() => typesOf(firstClauses, parameter.name, firstContext)) ?? [];
       const written = typesOf(clauses, parameter.name, context);
       const same =
+        constraintsKey(firstClauses, parameter.name, false) === constraintsKey(clauses, parameter.name, false) &&
         written.length === firstTypes.length &&
         written.every((each) => firstTypes.some((constraint) => sameType(constraint, each)));
       // Roslyn reports a type parameter's conflict once, however many parts disagree.
