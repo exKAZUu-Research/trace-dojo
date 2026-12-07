@@ -264,7 +264,6 @@ export class BinderBase {
     }
   }
 
-  /** Rejects a feature this grader does not run, which stops compiling at once. */
   /**
    * Refuses the layout of a type holding a library struct laid out by the fields the library declares, which are not
    * .NET's private ones, so that no size, offset, or address shows it.
@@ -274,6 +273,7 @@ export class BinderBase {
       this.unsupported(position, `ライブラリの構造体を含む型 '${displayType(type)}' ${use}`);
   }
 
+  /** Rejects a feature this grader does not run, which stops compiling at once. */
   unsupported(position: Position | number, what: string): never {
     const row = typeof position === 'number' ? position : position.row;
     throw new CompileError([...this.diagnostics, { row, message: `${what}は、この採点環境では使えません。` }]);
