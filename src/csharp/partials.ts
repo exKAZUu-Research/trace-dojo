@@ -48,11 +48,11 @@ export function joinPartialType(first: TypeDeclaration, part: TypeDeclaration, r
       'CS0264',
       `'${generic}' の partial 宣言では、同じ型パラメーター名を同じ順序で指定しなければなりません`
     );
-  // Parts that both constrain their type parameters must constrain each the same (C# spec §15.2.5); clauses written
-  // alike may still name different types, which the declarations compare once each part's usings resolve them.
+  // Parts that both constrain their type parameters must constrain each the same (C# spec §15.2.5); the types they
+  // name, which each part's usings resolve, the declarations compare.
   else if (first.constraints.length > 0 && part.constraints.length > 0) {
     const conflicting = first.typeParameters.filter(
-      ({ name }) => constraintsKey(first.constraints, name) !== constraintsKey(part.constraints, name)
+      ({ name }) => constraintsKey(first.constraints, name, false) !== constraintsKey(part.constraints, name, false)
     );
     for (const { name } of conflicting) report(first, 'CS0265', conflictingConstraints(generic, name));
     if (conflicting.length === 0) (first.laterPartConstraints ??= []).push(part.constraints);
@@ -541,10 +541,14 @@ function parameterText(parameters: Parameter[]): string {
   return parameters.map((parameter) => typeNodeKey(parameter.type)).join(', ');
 }
 
-/** A type parameter's constraints in one part, in an order of their own, which parts agree on when they are the same. */
-function constraintsKey(clauses: readonly ConstraintClause[], name: string): string {
+/**
+ * A type parameter's constraints in one part, in an order of their own, which parts agree on when they are the same;
+ * without `withTypes`, only the constraints other than types.
+ */
+function constraintsKey(clauses: readonly ConstraintClause[], name: string, withTypes = true): string {
   const constraints = clauses.find((clause) => clause.name === name)?.constraints ?? [];
   return constraints
+    .filter((constraint) => withTypes || constraint.kind !== 'type')
     .map((constraint) => (constraint.kind === 'type' ? `type ${typeNodeKey(constraint.type)}` : constraint.kind))
     .toSorted()
     .join(', ');
