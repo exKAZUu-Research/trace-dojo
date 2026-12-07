@@ -991,8 +991,12 @@ export class Compiler extends AttributeBinder {
         ),
       notAllPathsReturn: (row) =>
         this.error(row, 'CS0161', `'${this.methodDisplay(method)}': 値を返さないコード パスがあります`),
-      lambdaNotAllPathsReturn: (delegateType, row) =>
-        this.error(row, 'CS1643', `型 '${displayType(delegateType)}' の ラムダ式 に値を返さないコード パスがあります`),
+      lambdaNotAllPathsReturn: (delegateType, row) => {
+        // The lambda's binding may have reported it already, for an anonymous method in its own words.
+        if (this.diagnostics.some((diagnostic) => diagnostic.row === row && diagnostic.message.startsWith('CS1643')))
+          return;
+        this.error(row, 'CS1643', `型 '${displayType(delegateType)}' の ラムダ式 に値を返さないコード パスがあります`);
+      },
       fallsThrough: (label, isLast, row) => {
         if (isLast)
           this.error(row, 'CS8070', `コントロールは switch の最後の case ラベル ('${label}') から出ることができません`);

@@ -380,10 +380,7 @@ export abstract class LambdaBinder extends MemberBinder {
     returnType: Type | undefined,
     report: boolean
   ): { result: BoundExpression | undefined; returnType: Type | undefined } {
-    // A trial's outcome also depends on how the delegate passes and returns by reference.
-    const invoke = delegateType?.symbol.invoke;
-    const refShape = `${invoke?.parameters.map((parameter) => parameter.refKind ?? '').join(',') ?? ''}:${invoke?.returnsByRef ?? ''}`;
-    const key = `${parameterTypes.map(typeIdentityKey).join(',')}->${returnType ? typeIdentityKey(returnType) : '?'}|${refShape}`;
+    const key = trialKey(parameterTypes, returnType, delegateType);
     const cache = this.lambdaCache.get(node) ?? new ScopeMap();
     this.lambdaCache.set(node, cache);
     const cached = cache.get(key);
@@ -435,9 +432,10 @@ export abstract class LambdaBinder extends MemberBinder {
     method.body = body;
     // A block whose end is reachable returns no value, so the lambda does not convert to a delegate that returns one
     // (C# spec §10.7.1), which makes `Task.Run(() => { ... })` take `Action` over `Func<Task>`.
-    const failed =
-      this.diagnostics.length > savedDiagnostics ||
-      (!report && node.body.kind === 'block' && returnsValueType(bodyReturnType) && endIsReachable(method, body));
+    const lacksReturn = node.body.kind === 'block' && returnsValueType(bodyReturnType) && endIsReachable(method, body);
+    // Reporting why the lambda does not convert, which flow analysis does not reach for a lambda left out of the tree.
+    if (report && lacksReturn && delegateType) this.reportMissingReturn(node, delegateType, method.row);
+    const failed = this.diagnostics.length > savedDiagnostics || (!report && lacksReturn);
     const lambda: LambdaInfo = { method, captures: [...context.fn.captures], isStatic: node.isStatic };
     this.recordCaptureList(context.fn, (captures) => {
       lambda.captures = captures;
@@ -452,6 +450,12 @@ export abstract class LambdaBinder extends MemberBinder {
       return { result, returnType: inferred };
     }
     return { result: converted, returnType: inferred };
+  }
+
+  /** CS1643 for a lambda or anonymous method whose block can reach its end, converted to a delegate returning a value. */
+  private reportMissingReturn(node: LambdaExpression, delegateType: NamedType, row: number): void {
+    const kind = node.isAnonymousMethod ? '匿名メソッド' : 'ラムダ式';
+    this.error(row, 'CS1643', `型 '${displayType(delegateType)}' の ${kind} に値を返さないコード パスがあります`);
   }
 
   /** An async lambda's parameters, none of which may be of a ref struct type (CS4012). */
@@ -844,3 +848,13 @@ function endIsReachable(method: MethodSymbol, body: BoundBlock): boolean {
 }
 
 function ignore(): void {}
+
+/**
+ * The key of a lambda's trial binding: its parameter and return types, and how the delegate passes and returns by
+ * reference, on which the trial's outcome also depends.
+ */
+function trialKey(parameterTypes: Type[], returnType: Type | undefined, delegateType: NamedType | undefined): string {
+  const invoke = delegateType?.symbol.invoke;
+  const refShape = `${invoke?.parameters.map((parameter) => parameter.refKind ?? '').join(',') ?? ''}:${invoke?.returnsByRef ?? ''}`;
+  return `${parameterTypes.map(typeIdentityKey).join(',')}->${returnType ? typeIdentityKey(returnType) : '?'}|${refShape}`;
+}
