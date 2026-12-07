@@ -447,10 +447,7 @@ export class Runtime {
       (candidate): candidate is NamedType =>
         method.owner.kind === 'interface' && candidate?.kind === 'named' && candidate.symbol === method.owner
     );
-    const implemented =
-      called && allInterfacesOf(type, () => []).filter((face) => this.isVariantConvertible(face, called));
-    const face =
-      called && (implemented?.find((candidate) => sameType(candidate, called)) ?? implemented?.[0] ?? called);
+    const face = called && this.implementedFace(type, called);
     const key = face ? `${typeKey(type)} as ${typeKey(face)}` : typeKey(type);
     let found = byType.get(key);
     if (!found) {
@@ -560,7 +557,7 @@ export class Runtime {
     // implements several.
     const face =
       called?.symbol === method.owner
-        ? called
+        ? this.implementedFace(type, called)
         : allInterfacesOf(type, () => []).find((candidate) => candidate.symbol === method.owner);
     const explicit = this.findExplicitImplementation(type, method, face);
     if (explicit) return explicit;
@@ -580,6 +577,14 @@ export class Runtime {
       if (found) return found;
     }
     return method;
+  }
+  /**
+   * The construction of a called interface that a type implements: the called one, or else the first that converts to
+   * it by variance, as `S<string>` serves a call through `S<object>` for `S<out T>`.
+   */
+  private implementedFace(type: NamedType, called: NamedType): NamedType {
+    const implemented = allInterfacesOf(type, () => []).filter((face) => this.isVariantConvertible(face, called));
+    return implemented.find((candidate) => sameType(candidate, called)) ?? implemented[0] ?? called;
   }
 
   /** The method whose parameter types are those of an interface method for the interface's type arguments. */
