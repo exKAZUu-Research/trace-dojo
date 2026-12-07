@@ -2,7 +2,8 @@ import { CompileError } from '../interpreter/diagnostics';
 import { isPointerType, isValueType, sameType, substitute, substitutionOf, type Type } from './types';
 import { CsStruct, type Value } from './values';
 
-const PRIMITIVE_SIZES: Partial<Record<string, number>> = {
+/** The sizes of the predefined value types, which `sizeof` gives as constants and pointers lay out by. */
+export const PRIMITIVE_SIZES: Partial<Record<string, number>> = {
   sbyte: 1,
   byte: 1,
   bool: 1,

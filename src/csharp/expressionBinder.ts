@@ -26,7 +26,7 @@ import { variableOperands } from './operands';
 import { paramsCollectionOf } from './paramsCollections';
 import type { Space } from './patternSpace';
 // code-gauge-allow-file fileNcss -- The expressionBinder module keeps one stage of the C# interpreter together.
-import { sizeOf } from './pointers';
+import { PRIMITIVE_SIZES, sizeOf } from './pointers';
 import { desugarQuery } from './queries';
 import { type FunctionScope, LocalScope, ScopeWeakMap } from './scopes';
 import {
@@ -3582,27 +3582,10 @@ function isStringValue(value: BoundExpression): boolean {
   return value.kind !== 'unbound' && value.type.kind === 'named' && value.type.symbol.special === 'string';
 }
 
-/** The sizes of the types whose `sizeof` is a constant outside unsafe code. */
-const PREDEFINED_SIZES: Partial<Record<string, number>> = {
-  sbyte: 1,
-  byte: 1,
-  bool: 1,
-  short: 2,
-  ushort: 2,
-  char: 2,
-  int: 4,
-  uint: 4,
-  float: 4,
-  long: 8,
-  ulong: 8,
-  double: 8,
-  decimal: 16,
-};
-
 function sizeOfType(type: Type): number | undefined {
   if (type.kind !== 'named') return undefined;
   const special = type.symbol.kind === 'enum' ? type.symbol.enumUnderlying?.symbol.special : type.symbol.special;
-  return special ? PREDEFINED_SIZES[special] : undefined;
+  return special ? PRIMITIVE_SIZES[special] : undefined;
 }
 
 /** Whether one argument may call a method of the parameters. */
