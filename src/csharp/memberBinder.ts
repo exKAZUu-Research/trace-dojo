@@ -1870,7 +1870,11 @@ export abstract class MemberBinder extends CallBinder {
         (candidate) =>
           candidate.name === method.name &&
           candidate.parameters.length === method.parameters.length &&
-          candidate.parameters.every((parameter, index) => sameType(parameter.type, method.parameters[index].type))
+          candidate.parameters.every(
+            (parameter, index) =>
+              parameter.refKind === method.parameters[index].refKind &&
+              sameType(parameter.type, method.parameters[index].type)
+          )
       );
       if (!overrides) continue;
       if (type === receiverType) return;
