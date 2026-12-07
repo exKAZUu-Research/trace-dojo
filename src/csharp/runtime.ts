@@ -547,7 +547,8 @@ export class Runtime {
           .flatMap((property) => [property.getter, property.setter])
           .find((accessor): accessor is MethodSymbol => accessor !== undefined && implementsMethod(accessor));
       if (found) {
-        if (!isInterface || start === type || !(found.isVirtual || found.isOverride || found.isAbstract)) return found;
+        if (!isInterface || current === type || !(found.isVirtual || found.isOverride || found.isAbstract))
+          return found;
         return this.findImplementation(type, found) ?? found;
       }
     }
@@ -663,7 +664,9 @@ export class Runtime {
           !candidate.explicitInterface &&
           takesParametersOf(candidate, substitution, method, face)
       );
-      if (found && start !== type && (found.isVirtual || found.isOverride || found.isAbstract))
+      // A virtual member found above the receiver's class, as a base's method beside a covariant override, runs as the
+      // receiver's class overrides it.
+      if (found && current !== type && (found.isVirtual || found.isOverride || found.isAbstract))
         return this.findImplementation(type, found) ?? found;
       if (found) return found;
     }
