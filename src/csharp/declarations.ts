@@ -784,9 +784,11 @@ export class DeclarationBinder extends BinderBase {
         .flatMap((constraint) =>
           constraint.kind === 'type' ? [this.resolveType(constraint.type, writtenContext)] : []
         );
-    for (const parameter of typeParameters) {
+    // Roslyn resolves the part's constraint types, reporting what it cannot, before it compares any parameter's.
+    const writtenTypes = typeParameters.map((parameter) => typesOf(clauses, parameter.name, context));
+    for (const [index, parameter] of typeParameters.entries()) {
       const firstTypes = this.quietly(() => typesOf(firstClauses, parameter.name, firstContext)) ?? [];
-      const written = typesOf(clauses, parameter.name, context);
+      const written = writtenTypes[index];
       const same =
         constraintsKey(firstClauses, parameter.name, false) === constraintsKey(clauses, parameter.name, false) &&
         written.length === firstTypes.length &&
