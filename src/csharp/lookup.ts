@@ -192,17 +192,20 @@ export class LookupBinder extends DeclarationBinder {
     return [];
   }
 
-  /** The user-defined operators of a type and its bases, or else those that extension blocks for the type declare. */
-  lookupOperators(type: Type, name: string): MethodCandidate[] {
+  /**
+   * The user-defined operators of a type and its bases, or else those that extension blocks for the type declare; with
+   * `from`, only the type's own or only the extension blocks'.
+   */
+  lookupOperators(type: Type, name: string, from: 'own' | 'extension' | 'either' = 'either'): MethodCandidate[] {
     const result: MethodCandidate[] = [];
     // An array, a string, or a numeric type declares no operators, which only extension blocks give it.
-    if (type.kind === 'array' || isPredefinedOperand(type)) return this.lookupExtensionOperators(type, name);
-    if (type.kind !== 'named' && type.kind !== 'typeParameter') return result;
-    for (const owner of this.searchChain(type)) {
-      for (const method of owner.symbol.methods)
-        if (method.kind === 'operator' && method.name === name) result.push({ method, owner });
-    }
-    if (result.length > 0 || type.kind !== 'named') return result;
+    const declaresNone = type.kind === 'array' || isPredefinedOperand(type);
+    if (from !== 'extension' && !declaresNone && (type.kind === 'named' || type.kind === 'typeParameter'))
+      for (const owner of this.searchChain(type)) {
+        for (const method of owner.symbol.methods)
+          if (method.kind === 'operator' && method.name === name) result.push({ method, owner });
+      }
+    if (from === 'own' || result.length > 0 || (type.kind !== 'named' && type.kind !== 'array')) return result;
     return this.lookupExtensionOperators(type, name);
   }
 

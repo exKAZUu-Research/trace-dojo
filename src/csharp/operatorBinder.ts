@@ -73,12 +73,14 @@ export abstract class OperatorBinder extends ConversionBinder {
         { fn: { typeContext: undefined } }
       );
     }
-    const userDefined = this.userOperator(UNARY_OPERATOR_NAMES[operator], [operand], row);
+    // An operand type's own operator comes before the predefined ones, and an extension block's only after them.
+    const userDefined = this.userOperator(UNARY_OPERATOR_NAMES[operator], [operand], row, true, 'own');
     if (userDefined) return userDefined;
     const predefined = (value: BoundExpression): BoundExpression => this.bindPredefinedUnary(operator, value, row);
     return (
       this.withoutErrors(() => predefined(operand)) ??
       this.throughImplicitConversions([operand], row, ([converted]) => predefined(converted)) ??
+      this.userOperator(UNARY_OPERATOR_NAMES[operator], [operand], row, true, 'extension') ??
       predefined(operand)
     );
   }
@@ -239,7 +241,8 @@ export abstract class OperatorBinder extends ConversionBinder {
     const special =
       this.utf8Concatenation(operator, left, right, row) ?? this.bindPointerOperator(operator, left, right, row);
     if (special) return special;
-    const userDefined = this.userOperator(OPERATOR_NAMES[operator], [left, right], row);
+    // An operand type's own operator comes before the predefined ones, and an extension block's only after them.
+    const userDefined = this.userOperator(OPERATOR_NAMES[operator], [left, right], row, true, 'own');
     if (userDefined) return userDefined;
     // Concatenation takes a string over the object of an operand that converts to string (better conversion target).
     if (operator === '+' && (this.isString(left.type) || this.isString(right.type)))
@@ -255,6 +258,7 @@ export abstract class OperatorBinder extends ConversionBinder {
     return (
       this.withoutErrors(() => predefined(left, right)) ??
       this.throughImplicitConversions([left, right], row, converted) ??
+      this.userOperator(OPERATOR_NAMES[operator], [left, right], row, true, 'extension') ??
       predefined(left, right)
     );
   }
@@ -807,29 +811,33 @@ export abstract class OperatorBinder extends ConversionBinder {
     return specialOf(type) === 'string';
   }
 
-  /** Binds a user-defined operator of either operand's type, if one applies; a checked context prefers its checked form. */
+  /**
+   * Binds a user-defined operator of either operand's type, if one applies; a checked context prefers its checked form.
+   * With `from`, only the operand types' own operators or only those extension blocks declare.
+   */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   protected userOperator(
     name: string | undefined,
     operands: BoundExpression[],
     row: number,
-    tryChecked = true
+    tryChecked = true,
+    from: 'own' | 'extension' | 'either' = 'either'
   ): BoundExpression | undefined {
     if (!name) return undefined;
     if (this.checkedContext && tryChecked) {
-      const checkedForm = this.userOperator(checkedOperatorName(name), operands, row, false);
+      const checkedForm = this.userOperator(checkedOperatorName(name), operands, row, false, from);
       if (checkedForm) return checkedForm;
     }
     const candidates: MethodCandidate[] = [];
     for (const operand of operands) {
       const type = nullableUnderlying(operand.type) ?? operand.type;
       if (type.kind === 'typeParameter') {
-        for (const candidate of this.lookupOperators(type, name))
+        for (const candidate of this.lookupOperators(type, name, from))
           if (!candidates.some((existing) => existing.method === candidate.method)) candidates.push(candidate);
         continue;
       }
       if (type.kind !== 'named' && type.kind !== 'array') continue;
-      for (const candidate of this.lookupOperators(type, name)) {
+      for (const candidate of this.lookupOperators(type, name, from)) {
         if (!candidates.some((existing) => existing.method === candidate.method)) candidates.push(candidate);
       }
     }
