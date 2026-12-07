@@ -97,8 +97,7 @@ function dateOrder(date: RegExpExecArray, culture: Culture): string {
 export function isUnreadDateForm(text: string, culture: Culture): boolean {
   // .NET reads no date from a text without a digit, whatever names it has, as `明日` or `Monday`.
   if (!/\d/.test(text)) return false;
-  // ja-JP reads a year of a Japanese era, as `令和8年`, which this parser does not.
-  if (culture === JA_JP && /(?:明治|大正|昭和|平成|令和)\s*\d+\s*年/u.test(text)) return true;
+  if (culture === JA_JP && isEraDate(text)) return true;
   const trimmed = text.trim();
   const checked = checkedPartialDate(trimmed) ?? checkedTime(trimmed);
   if (checked !== undefined) return checked;
@@ -132,6 +131,21 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
       each.pmDesignator,
     ])
     .some((name) => name !== '' && containsName(lower, name.toLowerCase()));
+}
+
+/** The year before each Japanese era's first, which its numbered years count from. */
+const ERA_OFFSETS: Readonly<Record<string, number>> = { 明治: 1867, 大正: 1911, 昭和: 1925, 平成: 1988, 令和: 2018 };
+
+/**
+ * Whether ja-JP reads a text as a year of a Japanese era, as `令和8年3月5日`, which this parser does not: a numbered year,
+ * with a month and a day that exist when it has them, as .NET reads no impossible date.
+ */
+function isEraDate(text: string): boolean {
+  const era = /(明治|大正|昭和|平成|令和)\s*(\d+)\s*年(?:\s*(\d+)\s*月(?:\s*(\d+)\s*日)?)?/u.exec(text);
+  if (!era) return false;
+  const year = ERA_OFFSETS[era[1]] + Number(era[2]);
+  if (era[4] !== undefined) return isExistingDay(year, Number(era[3]), Number(era[4]));
+  return era[3] === undefined || isMonth(Number(era[3]));
 }
 
 /** Whether a text after a date is a time or zone .NET reads there: an offset, `Z`, `GMT`, or a comma fraction. */
