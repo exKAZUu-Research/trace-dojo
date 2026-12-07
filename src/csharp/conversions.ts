@@ -220,7 +220,8 @@ export class Conversions {
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   isReferenceConvertible(from: Type, to: Type): boolean {
     if (sameType(from, to)) return true;
-    if (to.kind === 'named' && to.symbol === this.types.object.symbol) return true;
+    // `dynamic` is `object` to the runtime, which every reference converts to.
+    if ((to.kind === 'named' && to.symbol === this.types.object.symbol) || isDynamicType(to)) return true;
     if (from.kind === 'array') {
       if (to.kind === 'array') {
         return (
