@@ -52,7 +52,7 @@ class SortedState implements EnumerableState {
   version = 0;
   /** The comparer object the program passed, which `Comparer` returns. */
   comparer: Value;
-  /** For a `SortedList`, the length of .NET's arrays, which `Capacity` shows: 4 at first, doubling when full. */
+  /** For a `SortedList`, the length of .NET's arrays, 4 at first and doubling when full; a read of `Capacity` is unavailable. */
   capacity = 0;
 
   constructor(

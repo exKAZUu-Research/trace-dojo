@@ -746,7 +746,7 @@ export class HashState implements EnumerableState {
   private readonly buckets = new Map<number, number[]>();
   version = 0;
   /**
-   * The length of .NET's entry array, which `Capacity` shows: a prime from `HashHelpers`, 3 at the first addition,
+   * The length of .NET's entry array, which orders the slots (a read of `Capacity` is unavailable): a prime from `HashHelpers`, 3 at the first addition,
    * growing past twice its size when an addition finds no free slot.
    */
   capacity = 0;
@@ -1441,7 +1441,7 @@ function setRelation(
 export class SequenceState implements EnumerableState {
   version = 0;
   head = 0;
-  /** The length of .NET's backing array, which `Capacity` shows and an addition to a full array grows. */
+  /** The length of .NET's backing array, which an addition to a full array grows; a read of `Capacity` is unavailable. */
   capacity = 0;
 
   constructor(

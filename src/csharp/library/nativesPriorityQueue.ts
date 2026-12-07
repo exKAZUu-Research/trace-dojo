@@ -23,7 +23,7 @@ interface HeapNode {
 class HeapState implements EnumerableState {
   nodes: HeapNode[] = [];
   version = 0;
-  /** The length of .NET's node array, which `Capacity` shows and an addition to a full array grows. */
+  /** The length of .NET's node array, which an addition to a full array grows; a read of `Capacity` is unavailable. */
   capacity = 0;
 
   constructor(
