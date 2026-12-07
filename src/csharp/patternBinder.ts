@@ -306,6 +306,13 @@ export abstract class PatternBinder extends ExpressionBinder {
     ) {
       return { kind: 'constant', value, inputType, type: value.type };
     }
+    // C# matches a span against a string constant by its characters, which a span's value comparison does not.
+    if (
+      target.kind === 'named' &&
+      ['System.Span`1', 'System.ReadOnlySpan`1'].includes(target.symbol.fullName) &&
+      specialOf(value.type) === 'string'
+    )
+      this.unsupported(pattern, `${displayType(target)} に対する文字列の定数パターン`);
     if (this.implicitConversionOf(value, target))
       return { kind: 'constant', value: this.convert(value, target, pattern), inputType, type: target };
     this.error(
