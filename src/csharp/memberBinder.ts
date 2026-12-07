@@ -1865,8 +1865,12 @@ export abstract class MemberBinder extends CallBinder {
   private reportInheritedOnRefStruct(receiverType: Type, method: MethodSymbol, position: Position): void {
     let declaring = method.owner;
     for (let type = receiverType as NamedType | undefined; type; type = baseTypeOf(type)) {
+      // A method of the same name with other parameter types is an overload, which the call did not choose.
       const overrides = type.symbol.methods.some(
-        (candidate) => candidate.name === method.name && candidate.parameters.length === method.parameters.length
+        (candidate) =>
+          candidate.name === method.name &&
+          candidate.parameters.length === method.parameters.length &&
+          candidate.parameters.every((parameter, index) => sameType(parameter.type, method.parameters[index].type))
       );
       if (!overrides) continue;
       if (type === receiverType) return;
