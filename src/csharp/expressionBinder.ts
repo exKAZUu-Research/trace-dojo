@@ -2731,12 +2731,18 @@ export abstract class ExpressionBinder extends LambdaBinder {
     // The lowering binds a written range's ends itself, so this binding, which only tells the argument's type, declares
     // its pattern and `out` variables in a scope of its own.
     const isWrittenRange = syntax.kind === 'range' && target.type.kind !== 'array';
-    const value = this.bindValue(
+    let value = this.bindValue(
       syntax,
       isWrittenRange ? { scope: new LocalScope(context.scope, context.fn), fn: context.fn } : context
     );
+    const isFaulty = this.diagnostics.length > reported;
+    // A faulty range is reported as it binds where it is written, as CS0128 for a name the block already declares.
+    if (isWrittenRange && isFaulty) {
+      this.diagnostics.length = reported;
+      value = this.bindValue(syntax, context);
+    }
     if (!isIndexOrRange(value.type)) return undefined;
-    return { value, isRange: sameType(value.type, rangeType), isFaulty: this.diagnostics.length > reported };
+    return { value, isRange: sameType(value.type, rangeType), isFaulty };
   }
 
   protected override bindIndexInitializerTarget(
