@@ -219,14 +219,14 @@ export abstract class PatternMatcher extends EvaluatorBase {
     if ('read' in member) return this.withOperand(frame, receiver, () => this.evaluate(member.read, frame));
     if ('getter' in member) {
       const getter = this.getterOf(member) as MethodSymbol;
-      const implementation = this.runtime.dispatch(getter, receiver);
+      const implementation = this.runtime.dispatch(getter, receiver, undefined, owner);
       return this.invoke(
         frame,
         implementation,
         receiver,
         [],
         undefined,
-        this.environmentFor(implementation, this.runtime.runtimeTypeOf(receiver) ?? owner)
+        this.environmentFor(implementation, this.runtime.runtimeTypeOf(receiver) ?? owner, owner)
       );
     }
     if (member.isStatic) return this.runtime.staticsOf(owner)[member.slot];

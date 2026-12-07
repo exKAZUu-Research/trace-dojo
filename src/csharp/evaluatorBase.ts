@@ -144,9 +144,13 @@ export abstract class EvaluatorBase {
   }
 
   /** The type environment of an instance method called on a receiver of a runtime type. */
-  protected environmentFor(method: MethodSymbol, receiverType: Type | undefined): Map<TypeParameterSymbol, Type> {
+  protected environmentFor(
+    method: MethodSymbol,
+    receiverType: Type | undefined,
+    called?: NamedType
+  ): Map<TypeParameterSymbol, Type> {
     if (!receiverType || receiverType.kind !== 'named') return new Map();
-    return substitutionOf(declaringType(receiverType, method, undefined) ?? receiverType);
+    return substitutionOf(declaringType(receiverType, method, called) ?? receiverType);
   }
 
   /**

@@ -13,6 +13,7 @@ import {
   allInterfacesOf,
   baseTypeOf,
   type FieldSymbol,
+  isConstructionFor,
   type LocalSymbol,
   type MethodSymbol,
   type NamedType,
@@ -439,11 +440,15 @@ export class Runtime {
       byType = new Map();
       this.dispatchCache.set(method, byType);
     }
-    // A class may implement one generic interface for several type arguments, which the call's static type picks.
-    const face = [owner, staticType].find(
+    // A class may implement one generic interface for several type arguments, which the call's static type picks; a
+    // call through a variant construction reaches the one the type implements.
+    const called = [owner, staticType].find(
       (candidate): candidate is NamedType =>
         method.owner.kind === 'interface' && candidate?.kind === 'named' && candidate.symbol === method.owner
     );
+    const implemented = called && allInterfacesOf(type, () => []).filter((face) => isConstructionFor(face, called));
+    const face =
+      called && (implemented?.find((candidate) => sameType(candidate, called)) ?? implemented?.[0] ?? called);
     const key = face ? `${typeKey(type)} as ${typeKey(face)}` : typeKey(type);
     let found = byType.get(key);
     if (!found) {

@@ -219,10 +219,11 @@ export function objectMethod(evaluator: Evaluator, name: string, parameterCount:
 export function environmentOf(
   evaluator: Evaluator,
   method: MethodSymbol,
-  receiver: Value
+  receiver: Value,
+  called?: NamedType
 ): Map<TypeParameterSymbol, Type> {
   const type = evaluator.runtime.runtimeTypeOf(receiver);
-  const owner = type?.kind === 'named' ? declaringType(type, method, undefined) : undefined;
+  const owner = type?.kind === 'named' ? declaringType(type, method, called) : undefined;
   return owner ? substitutionOf(owner) : new Map();
 }
 

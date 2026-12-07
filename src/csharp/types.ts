@@ -910,8 +910,27 @@ export function declaringType(
     if (declaring(current)) return current;
   const implemented = allInterfacesOf(type, () => []).filter(declaring);
   if (implemented.length === 0) return called && declaring(called) ? called : undefined;
-  const providesCalled = (candidate: NamedType): boolean =>
-    called !== undefined &&
-    (sameType(candidate, called) || allInterfacesOf(candidate, () => []).some((face) => sameType(face, called)));
-  return implemented.find(providesCalled) ?? implemented[0];
+  // The construction that implements the called interface itself comes before one that serves it by variance.
+  const provides = (candidate: NamedType, serves: (face: NamedType) => boolean): boolean =>
+    [candidate, ...allInterfacesOf(candidate, () => [])].some(serves);
+  return (
+    (called &&
+      (implemented.find((candidate) => provides(candidate, (face) => sameType(face, called))) ??
+        implemented.find((candidate) => provides(candidate, (face) => isConstructionFor(face, called))))) ??
+    implemented[0]
+  );
+}
+
+/**
+ * Whether an interface a type implements serves calls through another construction of it: the same one, or one that
+ * differs only in reference type arguments of variant parameters, as `I<string>` serves `I<object>` for `I<out T>`.
+ */
+export function isConstructionFor(implemented: NamedType, called: NamedType): boolean {
+  return (
+    implemented.symbol === called.symbol &&
+    implemented.symbol.typeParameters.every((parameter, index) => {
+      const [a, b] = [implemented.args[index], called.args[index]];
+      return sameType(a, b) || (parameter.variance !== undefined && isReferenceType(a) && isReferenceType(b));
+    })
+  );
 }

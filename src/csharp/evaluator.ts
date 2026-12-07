@@ -1704,9 +1704,11 @@ export class Evaluator extends PointerEvaluator {
       for (const face of [...faces, nonGeneric]) {
         const method = face.methods.find((candidate) => candidate.name === 'CompareTo');
         if (!method) continue;
-        const implementation = this.runtime.dispatch(method, a);
+        const called = face === generic ? namedType(generic, [type]) : undefined;
+        const implementation = this.runtime.dispatch(method, a, undefined, called);
         if (implementation === method) continue;
-        return this.invoke(frame, implementation, a, [b], undefined, environmentOf(this, implementation, a)) as number;
+        const environment = environmentOf(this, implementation, a, called);
+        return this.invoke(frame, implementation, a, [b], undefined, environment) as number;
       }
     }
     const inner = this.runtime.createException(
