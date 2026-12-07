@@ -366,8 +366,8 @@ export class BinderBase {
   private globalImportsCache: Imports | undefined;
 
   /**
-   * The names that the compilation unit's global usings and the implicit usings bring into every scope, which also
-   * resolve the targets of the other `using` directives.
+   * The names that the compilation unit's global usings and the implicit usings bring into every scope, which the
+   * targets of the `using` directives inside namespace bodies also resolve with.
    */
   protected globalImports(unitUsings: readonly UsingDirective[]): Imports {
     if (this.globalImportsCache) return this.globalImportsCache;
