@@ -58,6 +58,7 @@ import {
   MethodSymbol,
   type NamedType,
   namedType,
+  operatorSignature,
   type ParameterSymbol,
   PropertySymbol,
   refKeyword,
@@ -293,7 +294,7 @@ export class DeclarationBinder extends BinderBase {
       method.isExtensionBlockMember || method.staticExtensionOf
         ? displayExtensionBlock(method)
         : displayTypeSymbol(method.owner);
-    const name = `${owner}.operator ${method.operatorToken}(${parameters})`;
+    const name = operatorSignature(owner, method.operatorToken as string, method, parameters);
     check(
       [method.returnType],
       method.access,
@@ -3659,13 +3660,6 @@ function receiverPassingError(
           `ref' 拡張メソッド '${methodName}' の最初のパラメーターは、値型または構造体に制限されたジェネリック型でなければなりません。`,
         ];
   return undefined;
-}
-
-/** An operator as Roslyn names it; a conversion by its kind and target type, as `C.implicit operator int(C)`. */
-function operatorSignature(owner: string, operator: string, method: MethodSymbol, parameterList: string): string {
-  return operator === 'implicit' || operator === 'explicit'
-    ? `${owner}.${operator} operator ${displayType(method.returnType)}(${parameterList})`
-    : `${owner}.operator ${operator}(${parameterList})`;
 }
 
 /** Whether a type is a ref struct or a type parameter that `allows ref struct` (C# 13), which only a ref struct holds. */

@@ -840,7 +840,7 @@ export function displayMethod(method: MethodSymbol): string {
       return `${owner}.${method.property?.isIndexer ? 'this[]' : method.property?.name}.set`;
     }
     case 'operator': {
-      return `${owner}.operator ${method.operatorToken}(${parameters})`;
+      return operatorSignature(owner, method.operatorToken as string, method, parameters);
     }
     case 'localFunction': {
       return `${method.name}${typeParameters}(${parameters})`;
@@ -849,6 +849,18 @@ export function displayMethod(method: MethodSymbol): string {
       return `${owner}.${method.name}${typeParameters}(${parameters})`;
     }
   }
+}
+
+/** An operator as Roslyn names it; a conversion by its kind and target type, as `C.implicit operator int(C)`. */
+export function operatorSignature(
+  owner: string,
+  operator: string,
+  method: MethodSymbol,
+  parameterList: string
+): string {
+  return operator === 'implicit' || operator === 'explicit'
+    ? `${owner}.${operator} operator ${displayType(method.returnType)}(${parameterList})`
+    : `${owner}.operator ${operator}(${parameterList})`;
 }
 
 /** A key that identifies a constructed type, for per-type static storage and caches. */
