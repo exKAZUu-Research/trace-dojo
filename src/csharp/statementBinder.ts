@@ -1823,9 +1823,10 @@ export abstract class StatementBinder extends PatternBinder {
       const message =
         '参照渡しによって渡したり返したりすることができないため、このコンテキストで使用できない式があります';
       if (use === 'return') this.refSafetyError(operand, 'CS8156', message);
-      // A `ref readonly` local may refer to no value either, which Roslyn's binder reports where it stands.
-      else if (use === 'local' && isReadonly) this.error(operand, 'CS8156', message);
-      else if (bound.kind === 'property')
+      // A `ref readonly` local or field declaration may refer to no value either, which Roslyn's binder reports where it
+      // stands; an object initializer's ref field takes only a variable.
+      else if ((use === 'local' || use === 'fieldInitializer') && isReadonly) this.error(operand, 'CS8156', message);
+      else if (bound.kind === 'property' && use !== 'member')
         this.error(
           operand,
           'CS0206',
@@ -1912,7 +1913,7 @@ export abstract class StatementBinder extends PatternBinder {
       const discard: BoundLValue = { kind: 'discard', type: ERROR_TYPE, row: member.row };
       return { kind: 'memberInit', target: discard, value: undefined, nested: undefined };
     }
-    const refTarget = this.bindRefTarget(value.operand, field.byRef === 'readonly', context, 'field');
+    const refTarget = this.bindRefTarget(value.operand, field.byRef === 'readonly', context, 'member');
     if (refTarget.kind !== 'discard') this.checkRefType(refTarget.type, target.type, value);
     return { kind: 'memberInit', target, value: undefined, refTarget, nested: undefined };
   }
