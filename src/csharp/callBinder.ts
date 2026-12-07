@@ -640,10 +640,18 @@ export abstract class CallBinder extends OperatorBinder {
     return parameters.some((parameter) => !fixed.has(parameter) && this.mentions(type, parameter));
   }
 
-  /** The parameter and return types of a delegate type's `Invoke`, with the delegate's type arguments. */
-  protected delegateInvokeOf(
-    type: Type
-  ): { parameterTypes: Type[]; returnType: Type; refKinds: ('ref' | 'out' | 'in' | undefined)[] } | undefined {
+  /**
+   * The parameter and return types of a delegate type's `Invoke`, with the delegate's type arguments, and how it
+   * returns by reference.
+   */
+  protected delegateInvokeOf(type: Type):
+    | {
+        parameterTypes: Type[];
+        returnType: Type;
+        refKinds: ('ref' | 'out' | 'in' | undefined)[];
+        returnsByRef: 'ref' | 'readonly' | undefined;
+      }
+    | undefined {
     if (type.kind !== 'named' || type.symbol.kind !== 'delegate' || !type.symbol.invoke) return undefined;
     const substitution = substitutionOf(type);
     const invoke = type.symbol.invoke;
@@ -651,6 +659,7 @@ export abstract class CallBinder extends OperatorBinder {
       parameterTypes: invoke.parameters.map((parameter) => substitute(parameter.type, substitution)),
       returnType: substitute(invoke.returnType, substitution),
       refKinds: invoke.parameters.map((parameter) => parameter.refKind),
+      returnsByRef: invoke.returnsByRef,
     };
   }
 

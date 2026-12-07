@@ -1247,6 +1247,15 @@ export abstract class MemberBinder extends CallBinder {
       if (report) this.reportDelegateReturnType(method, returnType, row);
       return undefined;
     }
+    if (method.returnsByRef !== invoke.returnsByRef) {
+      if (report)
+        this.error(
+          row,
+          'CS8189',
+          `'${displayTypeSymbol(method.owner)}.${method.name}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})' とデリゲート '${displayType(target)}' で参照が一致しません`
+        );
+      return undefined;
+    }
     if (!method.isStatic && !group.receiver && method.kind !== 'localFunction') {
       if (report)
         this.error(
