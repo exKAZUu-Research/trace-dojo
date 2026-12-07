@@ -89,7 +89,6 @@ defineNatives({
   },
   [`${HASH_SET}..ctor(IEnumerable<T>)`]: setFromCollection,
   [`${HASH_SET}..ctor(IEnumerable<T>, IEqualityComparer<T>?)`]: setFromCollection,
-  [`${HASH_SET}.get_Capacity`]: (call, receiver) => unshownCapacity(call, hashOfState(receiver).capacity),
   [`${HASH_SET}.get_Comparer`]: (call, receiver) => {
     const state = hashOfState(receiver);
     return state.comparer ?? defaultEqualityComparer(call, state.keyType);
@@ -129,7 +128,6 @@ for (const name of ['Queue', 'Stack'] as const) {
       state.capacity = isSized ? state.items.length : bufferCapacity(state.items.length);
       return setNative(receiver, state);
     },
-    [`${prefix}.get_Capacity`]: (call, receiver) => unshownCapacity(call, sequenceOf(receiver).capacity),
     [`${prefix}.EnsureCapacity`]: (call, receiver, [capacity]) => {
       const state = sequenceOf(receiver);
       if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);

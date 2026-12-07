@@ -1100,8 +1100,6 @@ Console.WriteLine(string.Join(" ", people.RightJoin(depts, p => p.Item2, d => d.
   });
   expect(executeProgram('csharp', 'Console.WriteLine(new HashSet<int>().Capacity);')).toEqual({
     kind: 'compileError',
-    diagnostics: [
-      { row: 0, message: 'List<T> 以外のコレクションの容量 (Capacity) の読み取りは、この採点環境では使えません。' },
-    ],
+    diagnostics: [{ row: 0, message: 'HashSet<T>.Capacityは、この採点環境では使えません。' }],
   });
 });

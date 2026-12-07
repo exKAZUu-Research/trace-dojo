@@ -213,7 +213,6 @@ defineNatives({
     heap.capacity = heap.nodes.length;
   },
   [`${PRIORITY_QUEUE}.get_Count`]: (_call, receiver) => heapOf(receiver).nodes.length,
-  [`${PRIORITY_QUEUE}.get_Capacity`]: (call, receiver) => unshownCapacity(call, heapOf(receiver).capacity),
   [`${PRIORITY_QUEUE}.get_Comparer`]: (call, receiver) => {
     const heap = heapOf(receiver);
     return heap.comparer ?? defaultComparer(call, heap.priorityType);

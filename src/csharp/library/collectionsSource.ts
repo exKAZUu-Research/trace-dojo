@@ -292,7 +292,6 @@ namespace System.Collections.Generic {
     public HashSet(IEqualityComparer<T>? comparer);
     public HashSet(IEnumerable<T> collection, IEqualityComparer<T>? comparer);
     public int Count { get; }
-    public int Capacity { get; }
     public IEqualityComparer<T> Comparer { get; }
     bool ICollection<T>.IsReadOnly { get; }
     public bool Add(T item);
@@ -360,7 +359,6 @@ namespace System.Collections.Generic {
     public Queue(int capacity);
     public Queue(IEnumerable<T> collection);
     public int Count { get; }
-    public int Capacity { get; }
     public void Clear();
     public bool Contains(T item);
     public void CopyTo(T[] array, int arrayIndex);
@@ -386,7 +384,6 @@ namespace System.Collections.Generic {
     public Stack(int capacity);
     public Stack(IEnumerable<T> collection);
     public int Count { get; }
-    public int Capacity { get; }
     public void Clear();
     public bool Contains(T item);
     public void CopyTo(T[] array, int arrayIndex);
@@ -443,7 +440,6 @@ namespace System.Collections.Generic {
     public PriorityQueue(int initialCapacity);
     public PriorityQueue(IEnumerable<(TElement Element, TPriority Priority)> items);
     public int Count { get; }
-    public int Capacity { get; }
     public IComparer<TPriority> Comparer { get; }
     public UnorderedItemsCollection UnorderedItems { get; }
     public void Clear();
