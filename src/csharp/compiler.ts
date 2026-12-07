@@ -389,7 +389,6 @@ export class Compiler extends AttributeBinder {
     return message.replaceAll(/'([^']*)'/g, (_, quoted: string) => `'${requalify(quoted)}'`);
   }
 
-  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   private runtimeBinderText(text: string, node: LateNode): string {
     const code = /^(CS\d+): /.exec(text)?.[1];
     const quoted = [...text.matchAll(/'([^']*)'/g)].map((match) => match[1]);

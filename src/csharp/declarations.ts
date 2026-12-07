@@ -796,7 +796,10 @@ export class DeclarationBinder extends BinderBase {
       );
     if (declaration.primaryParameters) this.declarePrimaryParameters(type);
     for (const member of declaration.members) this.declareMember(this.partOf(type, member), member);
-    if (!this.isLibraryUnit) this.checkOperatorPairs(symbol);
+    if (!this.isLibraryUnit) {
+      this.checkTruthOperators(symbol);
+      this.checkOperatorPairs(symbol);
+    }
     if (symbol.isRecord) this.declareRecordMembers(type);
     this.declareImplicitConstructors(type);
   }
@@ -905,18 +908,24 @@ export class DeclarationBinder extends BinderBase {
     return typeKey(substitute(resolved, byPosition));
   }
 
-  /**
-   * Reports CS0216 for an operator declared without its pair, as `==` without `!=` with the same operand and return
-   * types, and CS0215 for an `operator true` or `false` that returns another type than bool.
-   */
-  private checkOperatorPairs(symbol: TypeSymbol): void {
-    const operators = symbol.methods.filter((method) => method.kind === 'operator');
-    for (const method of operators) {
+  /** Reports CS0215 for an `operator true` or `false` that returns another type than bool. */
+  private checkTruthOperators(symbol: TypeSymbol): void {
+    for (const method of symbol.methods)
       if (
+        method.kind === 'operator' &&
         (method.operatorToken === 'true' || method.operatorToken === 'false') &&
         !isSpecial(method.returnType, 'bool')
       )
         this.error(method.row, 'CS0215', '演算子 true または false の戻り値の型はブール型でなければなりません');
+  }
+
+  /**
+   * Reports CS0216 for an operator declared without its pair, as `==` without `!=` with the same operand and return
+   * types.
+   */
+  private checkOperatorPairs(symbol: TypeSymbol): void {
+    const operators = symbol.methods.filter((method) => method.kind === 'operator');
+    for (const method of operators) {
       const pair = method.operatorToken ? OPERATOR_PAIRS[method.operatorToken] : undefined;
       if (!pair) continue;
       // The operators of a generic extension block each take its type parameters as their own.
@@ -3179,7 +3188,6 @@ export class DeclarationBinder extends BinderBase {
   }
 
   /** Reports an interface property's accessor that the implementing property lacks, or implements as `init` for `set`. */
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private checkAccessorImplementations(
     symbol: TypeSymbol,
     member: PropertySymbol,
