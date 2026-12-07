@@ -530,15 +530,16 @@ export class Runtime {
       : undefined;
     if (exact) return exact;
     // An explicit implementation (`R I.M()`) implements only its own interface's member, which the search above found.
-    const implementsMethod = (candidate: MethodSymbol): boolean =>
-      candidate.name === method.name &&
-      (isInterface
-        ? !candidate.explicitInterface && this.implementsByName(candidate, method)
-        : this.overrides(candidate, method));
     // An interface's members map to those of the most derived class that lists the interface, searching up from it
     // (C# spec §19.6.5), so a `new` member of a class below does not implement it; virtual ones then dispatch.
     const start = isInterface ? (this.declaringClass(type, method.owner) ?? type) : type;
     for (let current: NamedType | undefined = start; current; current = baseTypeOf(current)) {
+      const holder = current;
+      const implementsMethod = (candidate: MethodSymbol): boolean =>
+        candidate.name === method.name &&
+        (isInterface
+          ? !candidate.explicitInterface && this.implementsImplicitly(candidate, holder, method, face ?? type)
+          : this.overrides(candidate, method));
       const found =
         current.symbol.methods.find((candidate) => !candidate.isStatic && implementsMethod(candidate)) ??
         current.symbol.properties
@@ -592,7 +593,7 @@ export class Runtime {
           candidate.name === method.name &&
           candidate.isStatic === method.isStatic &&
           candidate.access === 'public' &&
-          this.implementsByName(candidate, method)
+          this.implementsImplicitly(candidate, owner, method, face ?? type)
       );
       if (implicit) return undefined;
     }
@@ -690,6 +691,32 @@ export class Runtime {
   }
 
   /** Whether a class's method implements an interface's, which C# matches by name and parameter count and types. */
+  /**
+   * Whether a public member of a type in a class chain implements an interface's member: by its parameter types, for the
+   * interface's type arguments (those of the call's construction, or else of each construction the receiver's type
+   * implements), so that an overload of another type, a base class's, or `object`'s does not; a library type that
+   * implements the interface itself maps by name and arity, as its declared signatures may only stand for .NET's.
+   */
+  private implementsImplicitly(
+    candidate: MethodSymbol,
+    holder: NamedType,
+    method: MethodSymbol,
+    faceOrType: NamedType
+  ): boolean {
+    const isLibraryImplementation =
+      candidate.owner.isLibrary &&
+      allInterfacesOf(candidate.owner.declaredType, () => []).some((each) => each.symbol === method.owner);
+    if (isLibraryImplementation) return this.implementsByName(candidate, method);
+    if (candidate.access !== 'public') return false;
+    const faces =
+      faceOrType.symbol === method.owner
+        ? [faceOrType]
+        : allInterfacesOf(faceOrType, () => []).filter((each) => each.symbol === method.owner);
+    return (faces.length > 0 ? faces : [method.owner.declaredType]).some((each) =>
+      takesParametersOf(candidate, substitutionOf(holder), method, each)
+    );
+  }
+
   private implementsByName(candidate: MethodSymbol, method: MethodSymbol): boolean {
     if (candidate.parameters.length !== method.parameters.length) return false;
     if (candidate.access !== 'public' && !candidate.owner.isLibrary) return false;
