@@ -2,7 +2,7 @@ import { defineNatives, type NativeCall } from '../natives';
 import { type CsArray, CsObject, type Value } from '../values';
 import { compositeFormat } from './nativesCore';
 import { invariantObject } from './nativesGlobalization';
-import { fail, failNull, libraryType } from './support';
+import { fail, failNull, libraryType, unsupportedCall } from './support';
 
 const CONCRETE = 'System.Runtime.CompilerServices.FormattableStringFactory+ConcreteFormattableString';
 
@@ -19,6 +19,9 @@ function stateOf(receiver: Value): FormattableState {
 
 /** Formats a FormattableString as `string.Format` with a provider, the current culture for an undefined one. */
 function formatted(call: NativeCall, receiver: Value, provider: Value): string {
+  // A program's own subclass keeps its format in its own members, which these natives do not call.
+  if (!(receiver instanceof CsObject && receiver.native))
+    unsupportedCall(call, 'プログラムで定義した FormattableString の派生クラスの書式化');
   const { format, arguments: args } = stateOf(receiver);
   const object = libraryType(call, 'System.Object');
   const text = compositeFormat(
