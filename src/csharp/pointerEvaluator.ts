@@ -34,7 +34,10 @@ export function isPointerExpression(expression: BoundExpression): expression is 
 export abstract class PointerEvaluator extends AsyncExecutor {
   protected pointerValue(expression: BoundExpression, frame: Frame): CsPointer {
     const pointer = this.evaluate(expression, frame);
-    if (!(pointer instanceof CsPointer)) throw NULL_REFERENCE();
+    // .NET raises NullReferenceException for an access in the lowest 64 KiB, as `np[2]` of a null `np` makes; one
+    // further out ends the process, as the range error that `locate` throws ends the run.
+    if (!(pointer instanceof CsPointer) || (pointer.block === undefined && pointer.address < 0x1_00_00n))
+      throw NULL_REFERENCE();
     return pointer;
   }
 
