@@ -530,10 +530,23 @@ export abstract class StatementBinder extends PatternBinder {
       );
   }
 
-  /** Reports a `ref readonly` property used as a writable reference: an argument or local (CS8329) or a return. */
-  private reportReadonlyRefProperty(property: PropertySymbol, position: Position, code: 'CS8329' | 'CS8333'): void {
+  /**
+   * Reports a `ref readonly` property used as a writable reference: an argument or a declaration's (CS8329), a ref
+   * assignment's right side (CS8331), or a return (CS8333).
+   */
+  private reportReadonlyRefProperty(
+    property: PropertySymbol,
+    position: Position,
+    code: 'CS8329' | 'CS8331' | 'CS8333'
+  ): void {
     const name = property.isIndexer ? 'this' : property.name;
-    if (code === 'CS8329')
+    if (code === 'CS8331')
+      this.error(
+        position,
+        code,
+        `プロパティ に割り当てることができません。'${name}' は読み取り専用変数であるため、ref 割り当ての右辺として使用することはできません。`
+      );
+    else if (code === 'CS8329')
       this.error(
         position,
         code,
@@ -1922,7 +1935,7 @@ export abstract class StatementBinder extends PatternBinder {
   private reportsReadonlyReference(bound: BoundExpression, operand: Position, use: RefTargetUse): boolean {
     if (this.reportsReadonlyParameterReference(bound, operand, use)) return true;
     if (bound.kind === 'property' && bound.property.returnsByRef === 'readonly') {
-      this.reportReadonlyRefProperty(bound.property, operand, use === 'return' ? 'CS8333' : 'CS8329');
+      this.reportReadonlyRefProperty(bound.property, operand, readonlyReferenceCode(use));
       return true;
     }
     const method =
@@ -1932,7 +1945,7 @@ export abstract class StatementBinder extends PatternBinder {
           ? 'Invoke'
           : undefined;
     if (method) {
-      this.reportReadonlyTarget('メソッド', method, operand, use === 'return' ? 'return' : 'ref');
+      this.reportReadonlyTarget('メソッド', method, operand, readonlyTargetUse(use));
       return true;
     }
     return false;
@@ -1955,7 +1968,7 @@ export abstract class StatementBinder extends PatternBinder {
         'CS8334',
         `変数 '${name}' のメンバーは読み取り専用の変数であるため、書き込み可能な参照によって返すことはできません`
       );
-    } else this.reportReadonlyTarget('変数', name, operand, use === 'return' ? 'return' : 'ref');
+    } else this.reportReadonlyTarget('変数', name, operand, readonlyTargetUse(use));
     return true;
   }
 
@@ -3601,4 +3614,19 @@ function writtenFieldName(field: FieldSymbol): string {
 /** An indexer argument's text, which Roslyn's diagnostic repeats: a constant's value. */
 function argumentText(argument: BoundExpression): string {
   return argument.kind === 'constant' ? String(argument.value) : '...';
+}
+
+/**
+ * How Roslyn names a read-only reference that a writable one takes, by what takes it: a declaration (a ref local or a
+ * ref field's initializer) a writable reference, a ref assignment (`r = ref x`, an object initializer's ref member)
+ * its right side, and a return its value.
+ */
+function readonlyTargetUse(use: RefTargetUse): 'return' | 'ref' | 'refAssign' {
+  if (use === 'return') return 'return';
+  return use === 'reassign' || use === 'member' ? 'refAssign' : 'ref';
+}
+
+function readonlyReferenceCode(use: RefTargetUse): 'CS8329' | 'CS8331' | 'CS8333' {
+  const kind = readonlyTargetUse(use);
+  return kind === 'return' ? 'CS8333' : kind === 'refAssign' ? 'CS8331' : 'CS8329';
 }
