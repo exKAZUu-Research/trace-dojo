@@ -3146,7 +3146,7 @@ export class DeclarationBinder extends BinderBase {
       method.isStatic === member.isStatic &&
       (method.kind === 'method' || method.kind === 'operator') &&
       this.sameParameters(method, member, current, face) &&
-      sameType(
+      sameUpToDynamic(
         substitute(method.returnType, this.methodSubstitution(method, member, current)),
         substitute(member.returnType, substitutionOf(face))
       );
@@ -3235,7 +3235,7 @@ export class DeclarationBinder extends BinderBase {
         return;
       }
       const expected = substitute(member.type, substitutionOf(face));
-      if (!sameType(substitute(candidate.type, substitution), expected)) {
+      if (!sameUpToDynamic(substitute(candidate.type, substitution), expected)) {
         const closeText = propertyNameIn(displayTypeSymbol(current.symbol, current.args), candidate, substitution);
         this.error(
           symbol.row,
@@ -3279,7 +3279,7 @@ export class DeclarationBinder extends BinderBase {
         `'${displayTypeSymbol(symbol)}' はインターフェイス メンバー '${name}' を実装しません`
       );
     const expected = substitute(member.type, substitutionOf(face));
-    if (!sameType(substitute(explicit.type, substitution), expected)) {
+    if (!sameUpToDynamic(substitute(explicit.type, substitution), expected)) {
       const shown = propertyNameIn(displayTypeSymbol(symbol), explicit, substitution);
       this.error(
         symbol.row,
@@ -3396,7 +3396,10 @@ function isSameProperty(
     property.isIndexer === other.isIndexer &&
     property.parameters.length === other.parameters.length &&
     property.parameters.every((parameter, index) =>
-      sameType(substitute(parameter.type, substitution), substitute(other.parameters[index].type, otherSubstitution))
+      sameUpToDynamic(
+        substitute(parameter.type, substitution),
+        substitute(other.parameters[index].type, otherSubstitution)
+      )
     )
   );
 }
