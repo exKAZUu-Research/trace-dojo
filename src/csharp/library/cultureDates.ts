@@ -87,10 +87,11 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
       // A zone after a time, as `1:02 PM +09:00`, which .NET reads and this parser does not.
       const zoned = /^(.*?)\s*(?:[+-]\d{1,2}(?::?\d{2})?|Z|GMT|UTC)$/iu.exec(time);
       const clock = timeParts(zoned?.[1] ?? time, culture);
-      // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it, and so is any other text
-      // after the date but an ISO 8601 time, as `1:02 PM extra`.
+      // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it, and so are words and numbers
+      // after a time, as `1:02 PM extra`. Punctuation beside a time, as `1:02 pm.` or `1:02 ,pm`, which .NET reads in
+      // places this parser does not model, is refused with the rest.
       if (clock) return isTimeInRange(clock);
-      if (!time.startsWith('T')) return false;
+      if (!time.startsWith('T') && !/[^\p{L}\p{N}\s:]/u.test(time)) return false;
     }
   }
   if (isNumbersAndMarks(trimmed)) return true;
