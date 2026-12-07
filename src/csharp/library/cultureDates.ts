@@ -72,8 +72,12 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   if (checked !== undefined) return checked;
   // ja-JP's long date is decided as its numeric date with the same text after it, as `2024年3月5日 10:20 GMT` is.
   const longDate = /^\s*(\d{4})年(\d{1,2})月(\d{1,2})日/u.exec(text);
-  if (culture === JA_JP && longDate)
-    return isUnreadDateForm(`${longDate[1]}/${longDate[2]}/${longDate[3]} ${text.slice(longDate[0].length)}`, culture);
+  if (culture === JA_JP && longDate) {
+    const rest = text.slice(longDate[0].length);
+    // .NET reads no `T` after the long date, which only an ISO 8601 date takes before its time.
+    if (/^T/i.test(rest)) return false;
+    return isUnreadDateForm(`${longDate[1]}/${longDate[2]}/${longDate[3]} ${rest}`, culture);
+  }
   const date = numericDate(text, culture);
   if (date) {
     const order = dateOrder(date, culture);
