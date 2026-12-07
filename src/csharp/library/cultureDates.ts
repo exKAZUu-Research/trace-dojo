@@ -70,11 +70,10 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   const trimmed = text.trim();
   const checked = checkedPartialDate(trimmed) ?? checkedTime(trimmed);
   if (checked !== undefined) return checked;
-  // ja-JP's long date and its time with a zone name, which this parser does not read, as `2024年3月5日 10時20分 GMT`.
-  const longDate =
-    /^\s*(\d{4})年(\d{1,2})月(\d{1,2})日[\s,]*(\d{1,2}時\d{1,2}分(?:\d{1,2}秒)?)[\s,]*(?:GMT|UTC)[\s,]*$/u.exec(text);
+  // ja-JP's long date is decided as its numeric date with the same text after it, as `2024年3月5日 10:20 GMT` is.
+  const longDate = /^\s*(\d{4})年(\d{1,2})月(\d{1,2})日/u.exec(text);
   if (culture === JA_JP && longDate)
-    return isExistingDay(Number(longDate[1]), Number(longDate[2]), Number(longDate[3])) && isInMarkRanges(longDate[4]);
+    return isUnreadDateForm(`${longDate[1]}/${longDate[2]}/${longDate[3]} ${text.slice(longDate[0].length)}`, culture);
   const date = numericDate(text, culture);
   if (date) {
     const order = dateOrder(date, culture);
@@ -84,19 +83,23 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     if (yearAt !== undefined && order[yearAt - 1] !== 'y') return true;
     const field = (letter: string): number => Number(date[order.indexOf(letter) + 1]);
     if (!isExistingDay(field('y'), field('M'), field('d'))) return false;
-    // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`, or a zone,
-    // or a time with a comma before its fraction.
+    // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`, with a zone,
+    // as `1:02 PM +09:00`, or with a comma before its fraction, as `10:20:30,5`.
     const time = text.slice(date[0].length).trim();
-    if (time !== '') {
-      if (isZonedOrCommaTime(time)) return true;
-      // A zone after a time, as `1:02 PM +09:00`, which .NET reads and this parser does not.
-      const zoned = /^(.*?)\s*(?:[+-]\d{1,2}(?::?\d{2})?|Z|GMT|UTC)$/iu.exec(time);
-      const clock = timeParts(zoned?.[1] ?? time, culture);
-      // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it, and so are words and numbers
-      // after a time, as `1:02 PM extra`. Punctuation beside a time, as `1:02 pm.` or `1:02 ,pm`, which .NET reads in
-      // places this parser does not model, is refused with the rest.
+    if (time.startsWith('T')) {
+      if (isIsoZonedOrCommaTime(time)) return true;
+    } else if (time !== '') {
+      // .NET reads no UTC offset with 60 minutes or more, no word but a designator or a zone, and no comma after minutes.
+      if (/[+-]\d{1,2}:?[6-9]\d$/u.test(time) || hasStrayWord(time, culture) || /^\d{1,2}:\d{1,2},\d/u.test(time))
+        return false;
+      const zoned = /^(.*?)\s*(?:[+-]\d{1,2}(?::?[0-5]\d)?|Z|GMT)$/iu.exec(time);
+      const unzoned = (zoned?.[1] ?? time).replace(/(:\d{1,2}),(\d)/u, '$1.$2');
+      const clock = timeParts(unzoned, culture);
+      // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it, and so are designators and
+      // numbers after a time, as `1:02 PM PM`. Punctuation beside a time, as `1:02 pm.`, which .NET reads in places
+      // this parser does not model, is refused with the rest.
       if (clock) return isTimeInRange(clock);
-      if (!time.startsWith('T')) return /[^\p{L}\p{N}\s:]/u.test(time);
+      return /[^\p{L}\p{N}\s:]/u.test(time);
     }
   }
   if (isNumbersAndMarks(trimmed)) return true;
@@ -134,12 +137,21 @@ function isEraDate(text: string): boolean {
   return era[3] === undefined || isMonth(Number(era[3]));
 }
 
-/** Whether a text after a date is a time or zone .NET reads there: an offset, `Z`, `GMT`, or a comma fraction. */
-function isZonedOrCommaTime(text: string): boolean {
+/** Whether an ISO 8601 time after a date is one .NET reads there with an offset, `Z`, or a comma fraction. */
+function isIsoZonedOrCommaTime(text: string): boolean {
   return (
-    /^T?(?:\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*)?(?:[+-]\d{1,2}(?::?\d{2})?|Z|GMT|UTC)$/iu.test(text) ||
-    /^T?\d{1,2}:\d{2}:\d{2},\d+$/u.test(text)
+    /^T(?:\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*)?(?:[+-]\d{1,2}(?::?[0-5]\d)?|Z)$/iu.test(text) ||
+    /^T\d{1,2}:\d{2}:\d{2},\d+$/u.test(text)
   );
+}
+
+/** Whether a text after a date has a word other than an AM/PM designator, `Z`, `GMT`, or a mark of `時`, `分`, `秒`. */
+function hasStrayWord(text: string, culture: Culture): boolean {
+  const known = new Set(
+    [culture, INVARIANT].flatMap((each) => [each.amDesignator, each.pmDesignator]).map((name) => name.toLowerCase())
+  );
+  for (const name of ['z', 'gmt', '時', '分', '秒']) known.add(name);
+  return (text.match(/\p{L}+/gu) ?? []).some((word) => !known.has(word.toLowerCase()));
 }
 
 /**
