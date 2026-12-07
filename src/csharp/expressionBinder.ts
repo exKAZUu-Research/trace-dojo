@@ -59,6 +59,7 @@ import {
   substitute,
   substitutionOf,
   type Type,
+  typeKey,
   TypeSymbol,
   VOID_TYPE,
 } from './types';
@@ -2519,8 +2520,12 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const size = sizeOfType(type);
     if (size !== undefined) return this.constant(size, this.intType, node.row);
     // In unsafe code, sizeof gives any unmanaged type's size, as .NET lays it out.
-    if (node.isUnsafe && type.kind === 'named' && (isPointerType(type) || isValueType(type)))
+    if (node.isUnsafe && type.kind === 'named' && (isPointerType(type) || isValueType(type))) {
+      // A library struct is laid out by the fields the library declares, which are not .NET's private ones.
+      if (!isPointerType(type) && hasForeignLayout(type, new Set()))
+        this.unsupported(node, `ライブラリの構造体を含む型 '${displayType(type)}' の sizeof`);
       return this.constant(sizeOf(type), this.intType, node.row);
+    }
     // The size of an `unmanaged` type parameter's argument is known only as the code runs, which sizes nothing here.
     if (node.isUnsafe && type.kind === 'typeParameter' && type.symbol.hasUnmanagedConstraint)
       this.unsupported(node, '型パラメーターの sizeof');
@@ -3637,4 +3642,27 @@ function isUserTyped(operand: BoundExpression): boolean {
     !operand.type.symbol.isLibrary &&
     !isDynamicType(operand.type)
   );
+}
+
+/** The library structs whose declared fields are laid out as .NET's are, which `sizeof` may measure. */
+const LAID_OUT_LIBRARY_STRUCTS = new Set(['System.TimeSpan', 'System.Collections.Generic.KeyValuePair`2']);
+
+/** Whether a struct holds, at any depth, a library struct whose declared fields are not .NET's own layout. */
+function hasForeignLayout(type: Type, seen: Set<string>): boolean {
+  // `Nullable<T>` is declared without .NET's `hasValue` and `value` fields.
+  if (nullableUnderlying(type)) return true;
+  if (type.kind !== 'named' || !type.symbol.isValueType || type.symbol.kind === 'enum' || type.symbol.special)
+    return false;
+  const key = typeKey(type);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  const { symbol } = type;
+  if (
+    symbol.isLibrary &&
+    !symbol.fullName.startsWith('System.ValueTuple') &&
+    !LAID_OUT_LIBRARY_STRUCTS.has(symbol.fullName)
+  )
+    return true;
+  const substitution = substitutionOf(type);
+  return symbol.fields.some((field) => !field.isStatic && hasForeignLayout(substitute(field.type, substitution), seen));
 }
