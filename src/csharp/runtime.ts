@@ -523,11 +523,11 @@ export class Runtime {
     // An interface below the method's may override its body with an explicit one, as `void I.M() { }` in `J : I`; one
     // of an interface deriving from another's is the more specific.
     const bodies: MethodSymbol[] = [];
-    for (const face of allInterfacesOf(type, () => [])) {
-      const accessors = face.symbol.properties.flatMap((property) => [property.getter, property.setter]);
-      const found = [...face.symbol.methods, ...accessors].find(
+    for (const holder of allInterfacesOf(type, () => [])) {
+      const accessors = holder.symbol.properties.flatMap((property) => [property.getter, property.setter]);
+      const found = [...holder.symbol.methods, ...accessors].find(
         (candidate): candidate is MethodSymbol =>
-          candidate !== undefined && isFor(candidate, face) && !candidate.isAbstract
+          candidate !== undefined && isFor(candidate, holder) && isForFace(candidate, holder) && !candidate.isAbstract
       );
       if (found) bodies.push(found);
     }
