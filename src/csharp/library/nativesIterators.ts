@@ -4,7 +4,7 @@ import { taskObject, type TaskState } from '../tasks';
 import type { Type } from '../types';
 import { CsObject, CsStruct, type Value } from '../values';
 import { passEnumeratorToken } from './nativesAsyncStreams';
-import { evaluatorOf, fail, libraryType } from './support';
+import { evaluatorOf, fail, libraryType, unsupportedCall } from './support';
 
 function stateOf(receiver: unknown): IteratorState {
   return (receiver as CsObject).native as IteratorState;
@@ -58,8 +58,13 @@ defineNatives({
 for (const name of ['System.Linq.Internal.YieldAsyncIterator`1', 'System.Linq.Internal.YieldAsyncEnumerator`1'])
   defineNatives({
     [`${name}.get_Current`]: (_call, receiver) => stateOf(receiver).current,
-    [`${name}.MoveNextAsync`]: (call, receiver) =>
-      valueTaskOf(call, evaluatorOf(call).moveNextAsync(stateOf(receiver)), libraryType(call, 'System.Boolean')),
+    [`${name}.MoveNextAsync`]: (call, receiver) => {
+      const state = stateOf(receiver);
+      // A call from the body while it runs, which .NET lets run the body again under itself, unlike one during an await.
+      if (state.status === 'running' && !state.pendingMove)
+        unsupportedCall(call, '実行中の非同期反復子の MoveNextAsync');
+      return valueTaskOf(call, evaluatorOf(call).moveNextAsync(state), libraryType(call, 'System.Boolean'));
+    },
     [`${name}.DisposeAsync`]: (call, receiver) =>
       valueTaskOf(call, evaluatorOf(call).disposeAsyncIterator(stateOf(receiver))),
   });
