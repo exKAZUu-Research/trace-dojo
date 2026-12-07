@@ -26,6 +26,11 @@ export interface MethodCandidate {
    * which must convert to the block's receiver type and which infers the block's type arguments.
    */
   staticReceiver?: Type;
+  /**
+   * For an extension member, how far out the scope that offers it is: each namespace around the call, innermost first,
+   * then the usings. Overload resolution considers only the nearest scope with an applicable one (C# spec §12.8.10.3).
+   */
+  scopeRank?: number;
 }
 
 export type MemberLookup =
@@ -263,13 +268,20 @@ export class LookupBinder extends DeclarationBinder {
   /** The methods of the static classes in scope that satisfy a test, as extension methods are found. */
   private lookupExtensionMembers(context: TypeContext, matches: (method: MethodSymbol) => boolean): MethodCandidate[] {
     if (this.isLateBinding) return [];
-    const namespaces = [...this.enclosingNamespaces(context), ...context.usings].flat();
-    const classes = [
-      ...namespaces.flatMap((namespace) => [...namespace.types.values()].flat().filter((symbol) => symbol.isStatic)),
-      ...(context.staticUsings ?? []).map((type) => type.symbol),
-    ];
-    const result = classes.flatMap((symbol) =>
-      symbol.methods.filter(matches).map((method) => ({ method, owner: symbol.declaredType }))
+    const enclosing = [...this.enclosingNamespaces(context)];
+    // The usings of the code share one scope, as most programs have them all at the top of the file.
+    const scopes = [...enclosing, context.usings.flat()];
+    const classes = scopes.flatMap((namespaces, scopeRank) =>
+      namespaces.flatMap((namespace) =>
+        [...namespace.types.values()]
+          .flat()
+          .filter((symbol) => symbol.isStatic)
+          .map((symbol) => ({ symbol, scopeRank }))
+      )
+    );
+    for (const type of context.staticUsings ?? []) classes.push({ symbol: type.symbol, scopeRank: enclosing.length });
+    const result = classes.flatMap(({ symbol, scopeRank }) =>
+      symbol.methods.filter(matches).map((method) => ({ method, owner: symbol.declaredType, scopeRank }))
     );
     return result.filter(
       (candidate, index) => result.findIndex((other) => other.method === candidate.method) === index

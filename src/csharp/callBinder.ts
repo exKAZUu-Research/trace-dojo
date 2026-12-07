@@ -162,11 +162,14 @@ export abstract class CallBinder extends OperatorBinder {
       this.reportInapplicable(candidates, args, explicitTypeArgs, row, description);
       return undefined;
     }
+    // Extension methods of a nearer scope hide those of the scopes further out once one of them applies.
+    const nearest = Math.min(...applicable.map((each) => each.candidate.scopeRank ?? Number.POSITIVE_INFINITY));
+    const inScope = applicable.filter((each) => (each.candidate.scopeRank ?? nearest) === nearest);
     // A base type's candidates drop out once one declared in a more derived class or interface applies (C# spec
     // §12.6.4.1), whichever converts better.
-    const mostDerived = applicable.filter(
+    const mostDerived = inScope.filter(
       (candidate) =>
-        !applicable.some(
+        !inScope.some(
           (other) =>
             other !== candidate && this.isMoreDerived(other.candidate.owner.symbol, candidate.candidate.owner.symbol)
         )
