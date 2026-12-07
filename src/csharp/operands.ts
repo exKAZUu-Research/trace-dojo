@@ -226,6 +226,9 @@ export function variableOperands(target: BoundLValue): BoundExpression[] {
  * another holder's object is read as an operand.
  */
 function holderOperands(holder: BoundExpression): BoundExpression[] {
+  // An object initializer's object is held by the initializer itself, which has no operands to run first.
+  if (holder.kind === 'compoundOperand') return [];
+  // Every other kind that `isVariable` accepts is a `BoundLValue`.
   return isValueType(holder.type) && isVariable(holder, false) ? variableOperands(holder as BoundLValue) : [holder];
 }
 
