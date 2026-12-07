@@ -1237,16 +1237,7 @@ export abstract class MemberBinder extends CallBinder {
     const method = resolved.candidate.method;
     const substitution = this.callSubstitution(resolved.candidate, resolved.typeArgs);
     const returnType = this.covariantReturn(group, method, substitution) ?? substitute(method.returnType, substitution);
-    const returnsMatch =
-      (returnType.kind === 'void' && invoke.returnType.kind === 'void') ||
-      (returnType.kind !== 'void' &&
-        invoke.returnType.kind !== 'void' &&
-        (sameType(returnType, invoke.returnType) ||
-          // A by-reference return keeps its type: only a value converts to a base type.
-          (method.returnsByRef === undefined &&
-            isReferenceType(returnType) &&
-            this.conversions.isReferenceConvertible(returnType, invoke.returnType))));
-    if (!returnsMatch) {
+    if (!this.returnTypeFits(method, returnType, invoke.returnType)) {
       if (report) this.reportDelegateReturnType(method, returnType, row);
       return undefined;
     }
@@ -1309,7 +1300,12 @@ export abstract class MemberBinder extends CallBinder {
   /** The overload a delegate type selects of a method group, reporting none (CS0123). */
   private chosenDelegateOverload(
     group: Extract<NonValue, { kind: 'methodGroup' }>,
-    invoke: { parameterTypes: Type[]; refKinds: ('ref' | 'out' | 'in' | undefined)[] },
+    invoke: {
+      parameterTypes: Type[];
+      refKinds: ('ref' | 'out' | 'in' | undefined)[];
+      returnType: Type;
+      returnsByRef: 'ref' | 'readonly' | undefined;
+    },
     target: Type,
     row: number,
     report: boolean
@@ -1325,10 +1321,31 @@ export abstract class MemberBinder extends CallBinder {
     return resolved;
   }
 
-  /** Chooses the overload of a method group that a delegate's parameters select, reporting nothing. */
+  /** Whether a method's return converts to a delegate's: the same type, or a value that converts to a base type. */
+  private returnTypeFits(method: MethodSymbol, returnType: Type, delegateReturn: Type): boolean {
+    if (returnType.kind === 'void' || delegateReturn.kind === 'void')
+      return returnType.kind === 'void' && delegateReturn.kind === 'void';
+    if (sameType(returnType, delegateReturn)) return true;
+    // A by-reference return keeps its type: only a value converts to a base type.
+    return (
+      method.returnsByRef === undefined &&
+      isReferenceType(returnType) &&
+      this.conversions.isReferenceConvertible(returnType, delegateReturn)
+    );
+  }
+
+  /**
+   * Chooses the overload of a method group that a delegate's parameters select, among those whose return fits the
+   * delegate's when any does (C# spec §10.8), reporting nothing.
+   */
   private resolveDelegateOverload(
     group: Extract<NonValue, { kind: 'methodGroup' }>,
-    invoke: { parameterTypes: Type[]; refKinds: ('ref' | 'out' | 'in' | undefined)[] },
+    invoke: {
+      parameterTypes: Type[];
+      refKinds: ('ref' | 'out' | 'in' | undefined)[];
+      returnType: Type;
+      returnsByRef: 'ref' | 'readonly' | undefined;
+    },
     row: number
   ): ResolvedCall | undefined {
     const args: ArgumentInfo[] = invoke.parameterTypes.map((type, index) => ({
@@ -1347,6 +1364,15 @@ export abstract class MemberBinder extends CallBinder {
         (candidate.method.typeParameters.length > 0 ||
           this.takesDelegateArguments({ candidate, typeArgs: [], args: [] }, invoke, false))
     );
+    // A generic method's return is known only once its type arguments are inferred, so it stays a candidate.
+    const fitting = candidates.filter((candidate) => {
+      const { method } = candidate;
+      if (method.typeParameters.length > 0) return true;
+      const returnType = substitute(method.returnType, this.callSubstitution(candidate, []));
+      return method.returnsByRef === invoke.returnsByRef && this.returnTypeFits(method, returnType, invoke.returnType);
+    });
+    // When none fits, the parameters choose one, whose return the conversion then reports.
+    if (fitting.length > 0) candidates = fitting;
     let resolved: ResolvedCall | undefined;
     // A generic method shows it only once its type arguments are inferred: one that cannot gives way to the others.
     while (candidates.length > 0) {
