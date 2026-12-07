@@ -707,7 +707,8 @@ export class DeclarationBinder extends BinderBase {
   protected applyConstraints(
     parameters: TypeParameterSymbol[],
     clauses: ConstraintClause[],
-    context: TypeContext
+    context: TypeContext,
+    isExplicitImplementation = false
   ): void {
     for (const clause of clauses) {
       const parameter = parameters.find((candidate) => candidate.name === clause.name);
@@ -757,7 +758,9 @@ export class DeclarationBinder extends BinderBase {
           case 'default': {
             // `default` only tells an override's `T?` from a nullable value type, which needs no check at run time.
             const owner = parameter.owner;
-            if (!(owner instanceof MethodSymbol) || !(owner.isOverride || owner.explicitInterface))
+            parameter.hasDefaultConstraint = true;
+            // An explicit implementation's interface is resolved after its constraints.
+            if (!(owner instanceof MethodSymbol) || !(owner.isOverride || isExplicitImplementation))
               this.error(
                 constraint,
                 'CS8823',
@@ -1208,17 +1211,42 @@ export class DeclarationBinder extends BinderBase {
         );
       return;
     }
-    const exists = [...this.allInterfaces(face), face].some((owner) =>
-      owner.symbol.methods.some(
-        (member) => member.name === method.name && this.sameParameters(member, method, owner, symbol.declaredType)
+    const implemented = [...this.allInterfaces(face), face]
+      .flatMap((owner) =>
+        owner.symbol.methods.filter(
+          (member) => member.name === method.name && this.sameParameters(member, method, owner, symbol.declaredType)
+        )
       )
-    );
-    if (!exists)
+      .at(0);
+    if (implemented) this.checkDefaultConstraints(method, implemented);
+    else
       this.error(
         method.row,
         'CS0539',
         `明示的なインターフェイス宣言内の '${displayTypeSymbol(symbol)}.${method.name}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})' が、実装可能なインターフェイスのメンバーの中に見つかりません`
       );
+  }
+
+  /**
+   * Reports a `default` constraint whose counterpart in the overridden or implemented method is constrained to a
+   * reference or value type (CS8822).
+   */
+  private checkDefaultConstraints(method: MethodSymbol, implemented: MethodSymbol): void {
+    const owner = displayTypeSymbol(method.owner);
+    // Roslyn names an explicit implementation with its interface, as `C.I.M<T>(T)`.
+    const shown = method.explicitInterface
+      ? displayMethod(method).replace(`${owner}.`, `${owner}.${displayType(method.explicitInterface)}.`)
+      : displayMethod(method);
+    for (const [index, parameter] of method.typeParameters.entries()) {
+      const other = implemented.typeParameters[index];
+      if (!parameter.hasDefaultConstraint || !other || !(other.hasReferenceConstraint || other.hasValueConstraint))
+        continue;
+      this.error(
+        method.row,
+        'CS8822',
+        `メソッド '${shown}' は、型パラメーター '${parameter.name}' に対して 'default' 制約を指定していますが、オーバーライドされた、または明示的に実装されたメソッド '${displayMethod(implemented)}' の対応する型パラメーター '${other.name}' は、参照型または値の型に制約されています。`
+      );
+    }
   }
 
   /** Reports an accessor of an explicit property implementation that the interface's property lacks (CS0550). */
@@ -1373,7 +1401,8 @@ export class DeclarationBinder extends BinderBase {
       member,
       context,
       member.typeParameters,
-      member.constraints
+      member.constraints,
+      member.explicitInterface !== undefined
     );
     method.declaration = member;
     method.callsAreRemoved = member.isRemovedPartial === true;
@@ -2046,7 +2075,8 @@ export class DeclarationBinder extends BinderBase {
     position: Position,
     context: TypeContext,
     typeParameters: TypeParameterDeclaration[] = [],
-    constraints: ConstraintClause[] = []
+    constraints: ConstraintClause[] = [],
+    isExplicitImplementation = false
   ): MethodSymbol {
     const method = new MethodSymbol(name, symbol, kind);
     const set = modifiers.set;
@@ -2070,7 +2100,7 @@ export class DeclarationBinder extends BinderBase {
       methodTypeParameters: [...context.methodTypeParameters, ...method.typeParameters],
     };
     this.methodContexts.set(method, methodContext);
-    this.applyConstraints(method.typeParameters, constraints, methodContext);
+    this.applyConstraints(method.typeParameters, constraints, methodContext, isExplicitImplementation);
     this.checkMethodModifiers(method, modifiers, position);
     return method;
   }
@@ -2731,6 +2761,7 @@ export class DeclarationBinder extends BinderBase {
         );
       }
       method.overridden = candidate;
+      this.checkDefaultConstraints(method, candidate);
       return;
     }
     // A base event of the name whose accessors take another delegate type is an event of another type (CS1715).

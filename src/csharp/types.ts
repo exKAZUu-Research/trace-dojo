@@ -94,6 +94,8 @@ export class TypeParameterSymbol {
   hasValueConstraint = false;
   hasConstructorConstraint = false;
   hasNotNullConstraint = false;
+  /** The `default` constraint of an override's or an explicit implementation's type parameter. */
+  hasDefaultConstraint = false;
   /** Whether `allows ref struct` lets a ref struct be the type argument. */
   allowsRefStruct = false;
   /** The `unmanaged` constraint, which also makes the parameter a value type. */
