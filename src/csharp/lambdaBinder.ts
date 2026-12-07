@@ -332,7 +332,8 @@ export abstract class LambdaBinder extends MemberBinder {
     return shaped;
   }
 
-  private readonly lambdasWithAttributes = new Set<LambdaExpression>();
+  /** The lambdas whose attributes are bound, in the order they were bound, which a trial binding takes back. */
+  private readonly lambdasWithAttributes: LambdaExpression[] = [];
 
   /** Binds the attributes collected since the last time, which the compiler provides. */
   protected abstract bindPendingAttributes(): void;
@@ -389,6 +390,7 @@ export abstract class LambdaBinder extends MemberBinder {
     const cached = cache.get(key);
     if (cached && !report) return { result: cached.result, returnType: cached.returnType };
     const savedDiagnostics = this.diagnostics.length;
+    const savedAttributes = this.lambdasWithAttributes.length;
     // An async lambda's body returns what its delegate's task type wraps, and one without a delegate type infers it.
     const shape = node.isAsync && returnType ? this.asyncShapeOf(returnType) : undefined;
     if (node.isAsync && returnType && !shape && returnType.kind !== 'error') {
@@ -412,8 +414,8 @@ export abstract class LambdaBinder extends MemberBinder {
     // A lambda binds once for each delegate type it may convert to, but its attributes once.
     // The attributes are bound once, by the binding that reports, so a trial of an overload neither keeps nor drops
     // their errors.
-    if (node.attributes && report && !this.lambdasWithAttributes.has(node)) {
-      this.lambdasWithAttributes.add(node);
+    if (node.attributes && report && !this.lambdasWithAttributes.includes(node)) {
+      this.lambdasWithAttributes.push(node);
       this.collectAttributes(node.attributes, 'method', context.fn.method, outer.fn.typeContext, {
         method: context.fn.method,
         return: undefined,
@@ -448,6 +450,9 @@ export abstract class LambdaBinder extends MemberBinder {
       : undefined;
     if (!report) {
       const result = failed ? undefined : converted;
+      // A lambda inside this one bound its attributes for this trial only, whose errors it drops, so the binding that
+      // reports binds them again.
+      this.lambdasWithAttributes.length = savedAttributes;
       const diagnostics = this.diagnostics.splice(savedDiagnostics);
       cache.set(key, { result, diagnostics, returnType: inferred });
       return { result, returnType: inferred };
