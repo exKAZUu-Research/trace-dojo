@@ -26,6 +26,7 @@ import {
   nullableUnderlying,
   type ParameterSymbol,
   sameType,
+  sameUpToDynamic,
   specialOf,
   substitute,
   substitutionOf,
@@ -1755,8 +1756,9 @@ function isBetterCollectionType(a: Type, b: Type, converts: (from: Type, to: Typ
  * Whether an argument has exactly a by-reference parameter's type, as passing it by reference needs, or an error type;
  * whether it is a variable at all is checked where it is passed.
  */
+/** Whether an argument's type is a parameter's by identity, under which object and dynamic are one type. */
 function hasExactType(arg: ArgumentInfo, type: Type): boolean {
-  return sameType(arg.expression.type, type) || arg.expression.type.kind === 'error';
+  return sameUpToDynamic(arg.expression.type, type) || arg.expression.type.kind === 'error';
 }
 
 /** A conversion to the argument's own type is better than one to another type. */
