@@ -115,8 +115,11 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   }
   if (isNumbersAndMarks(trimmed)) return true;
   // A number with a mark is no name, though ja-JP's abbreviated day names include `月` and `日`, and a name glued to
-  // the mark, as `2024年1月2日火`, is none either: .NET reads a day name only apart from the date.
-  const lower = text.toLowerCase().replaceAll(/\d+\s*[年月日時分秒]/gu, 'x');
+  // the mark, as `2024年1月2日火`, is none either: .NET reads a name only apart from the number before it.
+  const lower = text
+    .toLowerCase()
+    .replaceAll(/(\d\s*[年月日時分秒])\p{L}+/gu, '$1')
+    .replaceAll(/\d+\s*[年月日時分秒]/gu, ' ');
   return [culture, INVARIANT]
     .flatMap((each) => [
       ...each.monthNames,
