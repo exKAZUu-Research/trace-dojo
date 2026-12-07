@@ -63,7 +63,7 @@ export interface IteratorState {
  */
 export abstract class IteratorExecutor extends StatementExecutor {
   /** Moves an iterator to its next value, telling whether it has one. */
-  moveIterator(state: IteratorState, callRow?: number): boolean {
+  moveIterator(state: IteratorState): boolean {
     if (state.status === 'after') return false;
     if (state.status === 'running')
       throw new PendingException(
@@ -73,7 +73,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
     const body = state.method.body as BoundBlock;
     state.steps ??= this.executeBlockSteps(body, state.frame, true);
     state.status = 'running';
-    this.pushResumed(state, callRow);
+    this.pushResumed(state);
     try {
       const result = state.steps.next();
       if (result.done) {
@@ -92,14 +92,14 @@ export abstract class IteratorExecutor extends StatementExecutor {
   }
 
   /** Disposes an iterator, running the finally blocks around the `yield return` it is suspended at. */
-  disposeIterator(state: IteratorState, callRow?: number): void {
+  disposeIterator(state: IteratorState): void {
     if (this.runtime.isExiting) return;
     if (state.status !== 'suspended' || !state.steps) {
       if (state.status !== 'running') state.status = 'after';
       return;
     }
     state.status = 'running';
-    this.pushResumed(state, callRow);
+    this.pushResumed(state);
     try {
       state.steps.return(undefined);
     } finally {
@@ -108,13 +108,14 @@ export abstract class IteratorExecutor extends StatementExecutor {
     }
   }
 
-  /**
-   * Pushes a suspended body's frame, called from the row that moves or disposes the iterator, or, for a library
-   * method's call, the statement running the library method.
-   */
-  private pushResumed(state: IteratorState, callRow: number | undefined): void {
-    state.frame.callRow = callRow ?? this.runtime.frames.at(-1)?.statementRow ?? state.frame.callRow;
+  private pushResumed(state: IteratorState): void {
+    this.takeCaller(state);
     this.runtime.pushFrame(state.frame);
+  }
+
+  /** Makes the program's call that moves or disposes an iterator, directly or through a library method, its caller. */
+  protected takeCaller(state: IteratorState): void {
+    state.frame.callRow = this.runtime.drivingRow ?? state.frame.callRow;
   }
 
   /** Evaluates an expression of a suspending statement, which an `await` inside may suspend in async code. */

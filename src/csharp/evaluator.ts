@@ -1,4 +1,3 @@
-import { CompileError } from '../interpreter/diagnostics';
 import { checkElementStore } from './arrayStore';
 import {
   type BoundArguments,
@@ -19,7 +18,7 @@ import { newSpan } from './library/nativesSpan';
 import { liftedNullResult } from './liftedOperators';
 // code-gauge-allow-file fileNcss -- The evaluator module keeps one stage of the C# interpreter together.
 import { MeteredText } from './meteredText';
-import { type NativeCall, UnavailableHere } from './natives';
+import { type NativeCall, type NativeMethod, runNative } from './natives';
 import {
   arithmetic,
   booleanOperation,
@@ -163,29 +162,7 @@ export class Evaluator extends PointerEvaluator {
     if (method.kind === 'delegateInvoke') return this.invokeDelegate(caller, receiver, args, callRow);
     // A struct's method called through its box, as a virtual call on an object does, runs on the boxed value.
     const self = receiver instanceof CsBox && method.owner.isValueType ? receiver.value : receiver;
-    if (method.native) {
-      this.runtime.spend();
-      const call: NativeCall = {
-        frame: caller,
-        method,
-        typeArgs: method.typeParameters.map((parameter) => typeEnvironment.get(parameter) ?? parameter.type),
-        owner: this.ownerFromEnvironment(method, typeEnvironment),
-        row: callRow,
-        isDiscarded,
-      };
-      // The callbacks a native runs may collect garbage while its receiver and arguments are reachable from no frame.
-      const start = caller.temporaries.length;
-      caller.temporaries.push(self, ...(args as Value[]));
-      try {
-        return method.native(call, self, args);
-      } catch (error) {
-        if (error instanceof UnavailableHere)
-          throw new CompileError([{ row: call.row ?? caller.statementRow, message: error.message }]);
-        throw error;
-      } finally {
-        caller.temporaries.length = start;
-      }
-    }
+    if (method.native) return this.invokeNative(caller, method, self, args, callRow, typeEnvironment, isDiscarded);
     const body = method.body;
     const backingField = method.property?.backingField ?? method.property?.keywordField;
     if (!body && backingField) {
@@ -1248,6 +1225,27 @@ export class Evaluator extends PointerEvaluator {
     if (receiver === undefined && property.owner.special !== 'nullable') throw NULL_REFERENCE();
     // An accessor of a struct runs on a copy of a value that is not a variable, as a method does.
     return receiver instanceof CsStruct && !isVariable(target.receiver, true) ? receiver.clone() : receiver;
+  }
+
+  private invokeNative(
+    caller: Frame,
+    method: MethodSymbol,
+    self: Value,
+    args: (Value | VariableReference)[],
+    callRow: number | undefined,
+    typeEnvironment: Map<TypeParameterSymbol, Type>,
+    isDiscarded: boolean
+  ): Value {
+    this.runtime.spend();
+    const call: NativeCall = {
+      frame: caller,
+      method,
+      typeArgs: method.typeParameters.map((parameter) => typeEnvironment.get(parameter) ?? parameter.type),
+      owner: this.ownerFromEnvironment(method, typeEnvironment),
+      row: callRow,
+      isDiscarded,
+    };
+    return runNative(method.native as NativeMethod, call, self, args);
   }
 
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.

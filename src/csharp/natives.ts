@@ -1,3 +1,4 @@
+import { CompileError } from '../interpreter/diagnostics';
 import type { Frame } from './runtime';
 import { displayType, type MethodSymbol, type NamedType, specialOf, type Type } from './types';
 import {
@@ -39,6 +40,29 @@ export class UnavailableHere extends Error {
 
 /** A library method implemented in TypeScript. `ref` and `out` arguments arrive as references. */
 export type NativeMethod = (call: NativeCall, receiver: Value, args: (Value | VariableReference)[]) => Value;
+
+/** Runs a native for a call, which a call from the program's own code makes the row the library's work comes from. */
+export function runNative(
+  native: NativeMethod,
+  call: NativeCall,
+  receiver: Value,
+  args: (Value | VariableReference)[]
+): Value {
+  const { frame } = call;
+  // The callbacks a native runs may collect garbage while its receiver and arguments are reachable from no frame.
+  const start = frame.temporaries.length;
+  frame.temporaries.push(receiver, ...(args as Value[]));
+  try {
+    const drivingRow = frame.method?.owner.isLibrary ? undefined : call.row;
+    return frame.runtime.drivenFrom(drivingRow, () => native(call, receiver, args));
+  } catch (error) {
+    if (error instanceof UnavailableHere)
+      throw new CompileError([{ row: call.row ?? frame.statementRow, message: error.message }]);
+    throw error;
+  } finally {
+    frame.temporaries.length = start;
+  }
+}
 
 const registry = new Map<string, NativeMethod>();
 /** The natives that see and return strings as they are, since .NET returns some of its string arguments themselves. */

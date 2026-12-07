@@ -410,6 +410,7 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     } else if (state.status === 'after') task.complete(false);
     else {
       state.steps ??= this.executeBlockSteps(state.method.body as BoundBlock, state.frame, true);
+      this.takeCaller(state);
       this.advanceAsyncIterator(state, task);
     }
     return task;
@@ -460,6 +461,7 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     }
     const steps = state.steps;
     state.status = 'running';
+    this.takeCaller(state);
     this.advanceDisposal(state, task, () => this.resumeBody(state.frame, steps, true));
     return task;
   }

@@ -30,11 +30,11 @@ function enumeratorOf(receiver: unknown): CsObject {
 defineNatives({ 'System.Linq.Internal.YieldIterator`1.GetEnumerator': (_call, receiver) => enumeratorOf(receiver) });
 for (const name of ['System.Linq.Internal.YieldIterator`1', 'System.Linq.Internal.YieldEnumerator`1'])
   defineNatives({
-    [`${name}.MoveNext`]: (call, receiver) => evaluatorOf(call).moveIterator(stateOf(receiver), call.row),
+    [`${name}.MoveNext`]: (call, receiver) => evaluatorOf(call).moveIterator(stateOf(receiver)),
     [`${name}.get_Current`]: (_call, receiver) => stateOf(receiver).current,
     [`${name}.Reset`]: () => fail('System.NotSupportedException', 'Specified method is not supported.'),
     [`${name}.Dispose`]: (call, receiver) => {
-      evaluatorOf(call).disposeIterator(stateOf(receiver), call.row);
+      evaluatorOf(call).disposeIterator(stateOf(receiver));
     },
   });
 

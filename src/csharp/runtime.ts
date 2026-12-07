@@ -136,6 +136,8 @@ interface StaticStorage {
 
 export class Runtime {
   readonly frames: Frame[] = [];
+  /** The row of the program's call into the library method running, which the library's moves of an iterator come from. */
+  drivingRow: number | undefined;
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
   readonly scheduler = new TaskScheduler(() => this.spend());
@@ -295,6 +297,17 @@ export class Runtime {
         'System.OutOfMemoryException',
         "Exception of type 'System.OutOfMemoryException' was thrown."
       );
+  }
+
+  /** Runs a library method called from a row of the program, which its moves of an iterator are traced as coming from. */
+  drivenFrom<T>(row: number | undefined, run: () => T): T {
+    const outer = this.drivingRow;
+    if (row !== undefined) this.drivingRow = row;
+    try {
+      return run();
+    } finally {
+      this.drivingRow = outer;
+    }
   }
 
   pushFrame(frame: Frame): void {
