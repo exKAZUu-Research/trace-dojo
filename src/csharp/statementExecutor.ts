@@ -530,7 +530,8 @@ export abstract class StatementExecutor extends PatternMatcher {
     } catch (error) {
       // `Environment.Exit` ends the process without running finally blocks.
       isExiting = endsProcess(error);
-      throw error;
+      // An exception leaving a catch clause finds its catch clause outside before the finally block runs.
+      throw statement.finally ? this.beforeFinally(error) : error;
     } finally {
       if (statement.finally && !isExiting) {
         const finallyCompletion = this.runFinally(statement.finally, frame);

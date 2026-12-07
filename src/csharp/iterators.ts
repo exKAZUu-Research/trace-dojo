@@ -402,7 +402,8 @@ export abstract class IteratorExecutor extends StatementExecutor {
       // The catch-all of a finally that awaits throws the exception again once the finally has run, as a throw of its
       // own, whose catch clause the handlers outside choose then.
       if (catchesAll && error instanceof CsThrow) throw new CsThrow(error.exception);
-      throw error;
+      // An exception leaving a catch clause finds its catch clause outside before the finally block runs.
+      throw statement.finally ? this.beforeFinally(error) : error;
     } finally {
       if (statement.finally && !isExiting) {
         const finallyCompletion = yield* this.executeBlockSteps(statement.finally, frame);
