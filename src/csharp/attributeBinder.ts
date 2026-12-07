@@ -154,7 +154,7 @@ export abstract class AttributeBinder extends StatementBinder {
       return { expression: value, name: arg.name, refKind: undefined, row: arg.row, target: undefined, text: arg.text };
     });
     const constructors = type.symbol.constructors
-      .filter((constructor) => constructor.access === 'public')
+      .filter((constructor) => this.isAccessible(constructor.access, type.symbol, typeContext))
       .map((method) => ({ method, owner: type }));
     const resolved = this.resolveCall(constructors, args, undefined, node.row, {
       name: type.symbol.name,
