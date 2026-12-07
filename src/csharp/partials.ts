@@ -48,15 +48,15 @@ export function joinPartialType(first: TypeDeclaration, part: TypeDeclaration, r
       'CS0264',
       `'${generic}' の partial 宣言では、同じ型パラメーター名を同じ順序で指定しなければなりません`
     );
-  // Parts that both constrain their type parameters must constrain each the same (C# spec §15.2.5).
-  else if (first.constraints.length > 0 && part.constraints.length > 0)
-    for (const { name } of first.typeParameters)
-      if (constraintsKey(first.constraints, name) !== constraintsKey(part.constraints, name))
-        report(
-          first,
-          'CS0265',
-          `'${generic}' の partial 宣言には、型パラメーター '${name}' に対して矛盾する制約が含まれています`
-        );
+  // Parts that both constrain their type parameters must constrain each the same (C# spec §15.2.5); clauses written
+  // alike may still name different types, which the declarations compare once each part's usings resolve them.
+  else if (first.constraints.length > 0 && part.constraints.length > 0) {
+    const conflicting = first.typeParameters.filter(
+      ({ name }) => constraintsKey(first.constraints, name) !== constraintsKey(part.constraints, name)
+    );
+    for (const { name } of conflicting) report(first, 'CS0265', conflictingConstraints(generic, name));
+    if (conflicting.length === 0) (first.laterPartConstraints ??= []).push(part.constraints);
+  }
   addPart(first, part, report);
 }
 
@@ -618,3 +618,8 @@ const SYSTEM_KEYWORDS: Record<string, string> = {
   Object: 'object',
   String: 'string',
 };
+
+/** Roslyn's CS0265 message for a type parameter that two parts of a partial type constrain differently. */
+export function conflictingConstraints(generic: string, name: string): string {
+  return `'${generic}' の partial 宣言には、型パラメーター '${name}' に対して矛盾する制約が含まれています`;
+}

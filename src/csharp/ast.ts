@@ -629,6 +629,8 @@ export interface TypeDeclaration extends Position, Attributed {
   bases: TypeNode[];
   /** The base lists of a partial type's later parts, each checked on its own as written. */
   laterPartBases?: TypeNode[][];
+  /** The constraint clauses of later parts written as the first part's, whose types each part's usings resolve. */
+  laterPartConstraints?: ConstraintClause[][];
   /** The arguments that a primary constructor passes to the base class (`: Base(x)`). */
   baseArguments: Argument[] | undefined;
   members: MemberDeclaration[];

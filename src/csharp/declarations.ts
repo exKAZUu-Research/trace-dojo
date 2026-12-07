@@ -39,7 +39,13 @@ import {
   UNARY_OPERATOR_NAMES,
 } from './natives';
 import { paramsCollectionOf } from './paramsCollections';
-import { joinPartialMembers, joinPartialType, typeNodeKey, writtenDeclarationOf } from './partials';
+import {
+  conflictingConstraints,
+  joinPartialMembers,
+  joinPartialType,
+  typeNodeKey,
+  writtenDeclarationOf,
+} from './partials';
 import {
   type Accessibility,
   baseTypeOf,
@@ -751,9 +757,32 @@ export class DeclarationBinder extends BinderBase {
   }
 
   private resolveConstraints(type: DeclaredType): void {
-    const { constraints } = type.declaration;
+    const { constraints, laterPartConstraints = [] } = type.declaration;
     // A later part's clauses, which the first part takes when it has none, resolve with that part's usings.
     this.applyConstraints(type.symbol.typeParameters, constraints, this.partContexts.get(constraints) ?? type.context);
+    for (const clauses of laterPartConstraints) this.checkPartConstraints(type, clauses);
+  }
+
+  /** Reports a later part's clauses, written as the first part's, that name other types in that part's usings. */
+  private checkPartConstraints(type: DeclaredType, clauses: ConstraintClause[]): void {
+    const context = this.partContexts.get(clauses) ?? type.context;
+    const { typeParameters } = type.symbol;
+    const generic = `${type.symbol.name}<${typeParameters.map((parameter) => parameter.name).join(', ')}>`;
+    for (const parameter of typeParameters) {
+      const before = this.diagnostics.length;
+      const written = clauses
+        .filter((clause) => clause.name === parameter.name)
+        .flatMap((clause) => clause.constraints)
+        .flatMap((constraint) => (constraint.kind === 'type' ? [this.resolveType(constraint.type, context)] : []));
+      const same =
+        written.length === parameter.constraintTypes.length &&
+        written.every((each) => parameter.constraintTypes.some((constraint) => sameType(constraint, each)));
+      if (same) continue;
+      // The first part, where Roslyn reports the conflict, comes before the later part's own errors.
+      const partErrors = this.diagnostics.splice(before);
+      this.error(type.declaration, 'CS0265', conflictingConstraints(generic, parameter.name));
+      this.diagnostics.push(...partErrors);
+    }
   }
 
   /** A constraint by a type: an interface, a class that is not sealed, or a type parameter not leading back to this one. */
