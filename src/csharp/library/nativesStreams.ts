@@ -2,7 +2,7 @@ import type { FileHandle } from '../../interpreter/programIo';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { type CsArray, type CsObject, type Value } from '../values';
 import { holdLock } from './fileLocks';
-import { FileWriter, readFileText, throwException, withFiles } from './nativesIo';
+import { FileWriter, openForWriting, readFileText, throwException, withFiles } from './nativesIo';
 import { pathArgument } from './nativesPath';
 import { viewOf } from './nativesSpan';
 import { fail, libraryType, newArray, unsupportedCall } from './support';
@@ -289,8 +289,7 @@ defineNatives({
  * a byte order mark when `encoding` is given (the library's one Encoding, UTF-8) and the file is empty.
  */
 export function openFileWriter(call: NativeCall, path: string, append: boolean, encoding?: Value): FileWriter {
-  const files = call.frame.runtime.io.files;
-  const handle = withFiles(call, () => files.open(path, { create: 'always', truncate: !append, append }));
+  const handle = openForWriting(call, path, append);
   const sink = new FileSink(handle, append, holdLock(handle.file));
   const writer = new FileWriter(
     {

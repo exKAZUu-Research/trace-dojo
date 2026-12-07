@@ -1,4 +1,5 @@
 import {
+  type FileHandle,
   FileSystemError,
   type OutputChannel,
   parentOf,
@@ -474,9 +475,18 @@ defineNatives({
 
 /** Writes a text to a file, after a byte order mark when `encoding` is given and the file is empty. */
 function writeFile(call: NativeCall, path: string, text: string, append: boolean, encoding?: Value): void {
-  const files = call.frame.runtime.io.files;
-  const handle = withFiles(call, () => files.open(path, { create: 'always', truncate: !append, append }));
+  if (!text.isWellFormed()) unsupportedCall(call, 'ファイルへの対になっていないサロゲートの書き込み');
+  const handle = openForWriting(call, path, append);
   handle.write(encoding !== undefined && handle.content === '' ? `${BYTE_ORDER_MARK}${text}` : text);
+}
+
+/** A file opened for a writer, which cannot be a standard stream such as `/dev/stdout`. */
+export function openForWriting(call: NativeCall, path: string, append: boolean): FileHandle {
+  const files = call.frame.runtime.io.files;
+  return withFiles(call, () => {
+    if (files.resolveStreamPath(path) !== undefined) unsupportedCall(call, `標準ストリーム '${path}' への書き込み`);
+    return files.open(path, { create: 'always', truncate: !append, append });
+  });
 }
 
 /**
