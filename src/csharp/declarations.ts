@@ -768,15 +768,23 @@ export class DeclarationBinder extends BinderBase {
     const context = this.partContexts.get(clauses) ?? type.context;
     const { typeParameters } = type.symbol;
     const generic = `${type.symbol.name}<${typeParameters.map((parameter) => parameter.name).join(', ')}>`;
-    for (const parameter of typeParameters) {
-      const before = this.diagnostics.length;
-      const written = clauses
-        .filter((clause) => clause.name === parameter.name)
+    const firstClauses = type.declaration.constraints;
+    const firstContext = this.partContexts.get(firstClauses) ?? type.context;
+    // Each part's types as written, an unresolved one included, which the first part's checks may have left out.
+    const typesOf = (written: ConstraintClause[], name: string, writtenContext: TypeContext): Type[] =>
+      written
+        .filter((clause) => clause.name === name)
         .flatMap((clause) => clause.constraints)
-        .flatMap((constraint) => (constraint.kind === 'type' ? [this.resolveType(constraint.type, context)] : []));
+        .flatMap((constraint) =>
+          constraint.kind === 'type' ? [this.resolveType(constraint.type, writtenContext)] : []
+        );
+    for (const parameter of typeParameters) {
+      const firstTypes = this.quietly(() => typesOf(firstClauses, parameter.name, firstContext)) ?? [];
+      const before = this.diagnostics.length;
+      const written = typesOf(clauses, parameter.name, context);
       const same =
-        written.length === parameter.constraintTypes.length &&
-        written.every((each) => parameter.constraintTypes.some((constraint) => sameType(constraint, each)));
+        written.length === firstTypes.length &&
+        written.every((each) => firstTypes.some((constraint) => sameType(constraint, each)));
       if (same) continue;
       // The first part, where Roslyn reports the conflict, comes before the later part's own errors.
       const partErrors = this.diagnostics.splice(before);
