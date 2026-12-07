@@ -323,7 +323,7 @@ function sortedDictionaryNatives(prefix: string): Record<string, NativeMethod> {
     [`${prefix}.get_Comparer`]: sortedComparer,
     [`${prefix}.TryGetValue`]: (call, receiver, [key, value]) => {
       const state = sortedOf(receiver);
-      const { index, isFound } = state.position(key as Value);
+      const { index, isFound } = state.position(keyOf(key as Value));
       refOf(value).set(isFound ? state.values[index] : evaluatorOf(call).defaultOf(state.valueType as Type));
       return isFound;
     },
