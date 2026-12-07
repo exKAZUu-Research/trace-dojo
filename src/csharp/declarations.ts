@@ -2428,7 +2428,8 @@ export class DeclarationBinder extends BinderBase {
 
   private ownMembers(symbol: TypeSymbol, name: string): (FieldSymbol | MethodSymbol | PropertySymbol | TypeSymbol)[] {
     return [
-      ...symbol.fields.filter((field) => field.name === name),
+      // An explicit event's storage is no member of the type, as its accessors are not.
+      ...symbol.fields.filter((field) => field.name === name && !field.eventAccessors?.add.explicitInterface),
       ...symbol.methods.filter((method) => method.name === name && !method.explicitInterface),
       ...symbol.properties.filter(
         (property) => property.name === name && !property.isIndexer && !property.explicitInterface
@@ -2457,6 +2458,21 @@ export class DeclarationBinder extends BinderBase {
     }
     if (member instanceof PropertySymbol && member.explicitInterface) {
       this.checkExplicitPropertyDuplicate(symbol, member, member.explicitInterface, position);
+      return;
+    }
+    const explicitEvent = member instanceof FieldSymbol ? member.eventAccessors?.add.explicitInterface : undefined;
+    if (explicitEvent) {
+      // Only another explicit implementation of the same interface's event takes its name.
+      const isRepeated = symbol.fields.some((other) => {
+        const face = other.eventAccessors?.add.explicitInterface;
+        return other.name === member.name && face !== undefined && sameType(face, explicitEvent);
+      });
+      if (isRepeated)
+        this.error(
+          position,
+          'CS0102',
+          `型 '${displayTypeSymbol(symbol)}' は既に '${member.name}' の定義を含んでいます`
+        );
       return;
     }
     if (this.ownMembers(symbol, member.name).length > 0) {
