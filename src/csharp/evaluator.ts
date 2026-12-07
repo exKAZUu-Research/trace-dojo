@@ -809,7 +809,7 @@ export class Evaluator extends PointerEvaluator {
       const type = frame.resolve(expression.constrainedType) as NamedType;
       const called = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
       const method = this.runtime.staticImplementation(type, expression.method, called);
-      const owner = declaringType(type, method);
+      const owner = declaringType(type, method, called);
       return this.evaluateNewDelegate(
         { ...expression, method, owner, isVirtual: false, constrainedType: undefined },
         frame
@@ -951,7 +951,7 @@ export class Evaluator extends PointerEvaluator {
         {
           ...expression,
           method: implementation,
-          owner: declaringType(type, implementation),
+          owner: declaringType(type, implementation, called),
           constrainedType: undefined,
         },
         frame
@@ -1268,7 +1268,7 @@ export class Evaluator extends PointerEvaluator {
       const called = frame.resolve(target.owner) as NamedType;
       const implementation = this.runtime.staticImplementation(type, accessor, called);
       const property = implementation.property ?? target.property;
-      const owner = declaringType(type, implementation);
+      const owner = declaringType(type, implementation, called);
       return this.propertyPlace({ ...target, property, owner, constrainedType: undefined }, frame);
     }
     const { property } = target;

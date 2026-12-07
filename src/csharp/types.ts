@@ -896,11 +896,14 @@ function symbolId(symbol: TypeSymbol): number {
 }
 
 /**
- * The type in a type argument's base chain that declares the static member implementing an interface's, whose statics
- * and type arguments the member uses, or the type argument itself for a member the chain does not declare.
+ * The type that declares the static member implementing an interface's for a type argument, whose statics and type
+ * arguments the member uses: a class in the argument's base chain, or, for an interface's default body, the
+ * constructed interface the call goes through or the argument implements.
  */
-export function declaringType(type: NamedType, implementation: MethodSymbol): NamedType {
+export function declaringType(type: NamedType, implementation: MethodSymbol, called: NamedType | undefined): NamedType {
+  const declaring = (candidate: NamedType): boolean => candidate.symbol === implementation.owner;
   for (let current: NamedType | undefined = type; current; current = baseTypeOf(current))
-    if (current.symbol === implementation.owner) return current;
-  return type;
+    if (declaring(current)) return current;
+  const interfaces = [...(called ? [called] : []), ...allInterfacesOf(type, () => [])];
+  return interfaces.find(declaring) ?? type;
 }
