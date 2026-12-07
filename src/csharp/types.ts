@@ -897,8 +897,8 @@ function symbolId(symbol: TypeSymbol): number {
 
 /**
  * The constructed type that declares the member implementing a call's for a type, whose statics and type arguments the
- * member uses: a class in the type's base chain, or, for an interface's body, the constructed interface the call goes
- * through or one the type implements.
+ * member uses: a class in the type's base chain, or, for an interface's body, the construction of the interface the
+ * type implements, which among several is the one that implements the interface the call goes through.
  */
 export function declaringType(
   type: NamedType,
@@ -908,5 +908,10 @@ export function declaringType(
   const declaring = (candidate: NamedType): boolean => candidate.symbol === implementation.owner;
   for (let current: NamedType | undefined = type; current; current = baseTypeOf(current))
     if (declaring(current)) return current;
-  return [...(called ? [called] : []), ...allInterfacesOf(type, () => [])].find(declaring);
+  const implemented = allInterfacesOf(type, () => []).filter(declaring);
+  if (implemented.length === 0) return called && declaring(called) ? called : undefined;
+  const providesCalled = (candidate: NamedType): boolean =>
+    called !== undefined &&
+    (sameType(candidate, called) || allInterfacesOf(candidate, () => []).some((face) => sameType(face, called)));
+  return implemented.find(providesCalled) ?? implemented[0];
 }

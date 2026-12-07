@@ -9,7 +9,7 @@ import { runtimeTypeName } from './objects';
 import { CsPointer } from './pointers';
 import type { Frame, Runtime, Slot } from './runtime';
 import {
-  baseTypeOf,
+  declaringType,
   isPointerType,
   isReferenceType,
   type LocalSymbol,
@@ -146,10 +146,7 @@ export abstract class EvaluatorBase {
   /** The type environment of an instance method called on a receiver of a runtime type. */
   protected environmentFor(method: MethodSymbol, receiverType: Type | undefined): Map<TypeParameterSymbol, Type> {
     if (!receiverType || receiverType.kind !== 'named') return new Map();
-    for (let current: NamedType | undefined = receiverType; current; current = baseTypeOf(current)) {
-      if (current.symbol === method.owner) return substitutionOf(current);
-    }
-    return substitutionOf(receiverType);
+    return substitutionOf(declaringType(receiverType, method, undefined) ?? receiverType);
   }
 
   /**

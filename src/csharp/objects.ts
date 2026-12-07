@@ -10,6 +10,7 @@ import { PendingException } from './numeric';
 import { printMembers, recordText } from './recordText';
 import type { ExceptionState, Frame, Runtime } from './runtime';
 import {
+  declaringType,
   type FieldSymbol,
   type MethodSymbol,
   type NamedType,
@@ -18,7 +19,6 @@ import {
   type PropertySymbol,
   sameType,
   specialOf,
-  substitute,
   substitutionOf,
   type Type,
   type TypeParameterSymbol,
@@ -222,17 +222,8 @@ export function environmentOf(
   receiver: Value
 ): Map<TypeParameterSymbol, Type> {
   const type = evaluator.runtime.runtimeTypeOf(receiver);
-  if (!type || type.kind !== 'named') return new Map();
-  for (
-    let current: NamedType | undefined = type;
-    current;
-    current = current.symbol.baseType
-      ? (substitute(current.symbol.baseType, substitutionOf(current)) as NamedType)
-      : undefined
-  ) {
-    if (current.symbol === method.owner) return substitutionOf(current);
-  }
-  return new Map();
+  const owner = type?.kind === 'named' ? declaringType(type, method, undefined) : undefined;
+  return owner ? substitutionOf(owner) : new Map();
 }
 
 /** What `Object.ToString()` gives a value that no type overrides it for: its type's full name. */
