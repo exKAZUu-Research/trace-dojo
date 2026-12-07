@@ -751,6 +751,20 @@ export class BinderBase {
    * The path of the namespace a simple name names: one in an enclosing namespace first, from the innermost out, as
    * `Models` in `namespace App`, and then a top-level one.
    */
+  /**
+   * Whether a namespace of the name inside an enclosing namespace hides a type found for the name, which a type of an
+   * outer namespace or one a using imports does, as `App.Models` hides a global `Models` inside `namespace App`.
+   */
+  protected namespaceHidesType(symbol: TypeSymbol, name: string, context: TypeContext): boolean {
+    if (symbol.containing) return false;
+    const path = this.namespacePathFor(name, context);
+    if (!path || path.length < 2) return false;
+    const enclosing = context.namespace[0] ? namespacePathOf(context.namespace[0]) : [];
+    const own = symbol.namespace === '' ? [] : symbol.namespace.split('.');
+    const isEnclosing = own.every((part, index) => enclosing[index] === part);
+    return path.length - 1 > (isEnclosing ? own.length : 0);
+  }
+
   protected namespacePathFor(name: string, context: TypeContext): string[] | undefined {
     const enclosing = context.namespace[0] ? namespacePathOf(context.namespace[0]) : [];
     for (let length = enclosing.length; length >= 0; length--) {
@@ -848,8 +862,13 @@ export class BinderBase {
     if (!alias) return undefined;
     const depth = alias.depth ?? 0;
     const path = context.namespace[0] ? namespacePathOf(context.namespace[0]) : [];
+    // A type or a namespace of the name in a namespace inside the alias's hides it.
     for (let length = path.length; length > depth; length--)
-      if (this.namespacesAt(path.slice(0, length)).some((namespace) => namespace.findType(name, 0))) return undefined;
+      if (
+        this.namespacesAt(path.slice(0, length)).some((namespace) => namespace.findType(name, 0)) ||
+        this.namespacesAt([...path.slice(0, length), name]).length > 0
+      )
+        return undefined;
     const isImportedDeeper = context.usings.some(
       (namespaces, index) =>
         (context.usingDepths?.[index] ?? 0) > depth && namespaces.some((namespace) => namespace.findType(name, 0))

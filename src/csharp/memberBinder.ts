@@ -330,7 +330,7 @@ export abstract class MemberBinder extends CallBinder {
         ? this.bindStaticImport(name, resolvedTypeArgs, isCallee, position, context)
         : undefined;
     if (imported?.kind === 'methodGroup' || (imported && !symbol)) return imported;
-    if (symbol) {
+    if (symbol && !(!typeArgs && this.namespaceHidesType(symbol, name, typeContext))) {
       return { kind: 'typeRef', type: this.construct(position, symbol, resolvedTypeArgs ?? []), row: position.row };
     }
     const path = typeArgs ? undefined : this.namespacePathFor(name, typeContext);
