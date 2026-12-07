@@ -92,7 +92,7 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
       // .NET reads no UTC offset with 60 minutes or more, no word but a designator or a zone, and no comma after minutes.
       if (/[+-]\d{1,2}:?[6-9]\d$/u.test(time) || hasStrayWord(time, culture) || /^\d{1,2}:\d{1,2},\d/u.test(time))
         return false;
-      const zoned = /^(.*?)\s*(?:[+-]\d{1,2}(?::?[0-5]\d)?|Z|GMT)$/iu.exec(time);
+      const zoned = /^(.*?)\s*(?:[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?|Z|GMT)$/iu.exec(time);
       const unzoned = (zoned?.[1] ?? time).replace(/(:\d{1,2}),(\d)/u, '$1.$2');
       const clock = timeParts(unzoned, culture);
       // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it, and so are designators and
@@ -140,7 +140,7 @@ function isEraDate(text: string): boolean {
 /** Whether an ISO 8601 time after a date is one .NET reads there with an offset, `Z`, or a comma fraction. */
 function isIsoZonedOrCommaTime(text: string): boolean {
   return (
-    /^T(?:\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*)?(?:[+-]\d{1,2}(?::?[0-5]\d)?|Z)$/iu.test(text) ||
+    /^T(?:\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*)?(?:[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?|Z)$/iu.test(text) ||
     /^T\d{1,2}:\d{2}:\d{2},\d+$/u.test(text)
   );
 }

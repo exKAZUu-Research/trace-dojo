@@ -136,7 +136,7 @@ function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined 
     )
     .replace(
       // A zone may follow the time, as `10時20分 +09:00`, which the numeric time takes as it is.
-      /(\d{1,2})時(\d{1,2})分(?:(\d{1,2})秒)?(\s*(?:(?:[+-]\d{1,2}(?::?[0-5]\d)?|[Zz])\s*)?)$/,
+      /(\d{1,2})時(\d{1,2})分(?:(\d{1,2})秒)?(\s*(?:(?:[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?|[Zz])\s*)?)$/,
       (_match, hour: string, minute: string, second: string | undefined, rest: string) =>
         `${hour}:${minute.padStart(2, '0')}${second === undefined ? '' : `:${second.padStart(2, '0')}`}${rest}`
     );
@@ -152,7 +152,7 @@ function parseCultureDate(text: string, culture: Culture): ZonedTicks | undefine
 /** Reads `yyyy/M/d` or `yyyy-M-d` with an optional time and zone, with a weekday that must be the date's. */
 function parseDateParts(normalized: string, weekday?: number): ZonedTicks | undefined {
   const match =
-    /^\s*(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:(?:[Tt](?=\d{2})| )(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,7}))?)?(?:\s*([Zz]|[+-]\d{1,2}(?::?[0-5]\d)?))?)?\s*$/.exec(
+    /^\s*(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:(?:[Tt](?=\d{2})| )(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,7}))?)?(?:\s*([Zz]|[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?))?)?\s*$/.exec(
       normalized
     );
   if (!match) return undefined;
@@ -179,10 +179,14 @@ function parseDateParts(normalized: string, weekday?: number): ZonedTicks | unde
 /** The ticks of a `+09:00`, `-0530`, `+09`, or similar UTC offset, whose minutes may be left out. */
 function offsetTicks(zone: string): bigint {
   const sign = zone.startsWith('-') ? -1n : 1n;
-  const digits = zone.slice(1).replace(':', '');
-  // An offset's hours are one or two digits, and its minutes, when it has them, the last two.
-  const hours = digits.length <= 2 ? digits : digits.slice(0, -2);
-  const minutes = digits.length <= 2 ? '0' : digits.slice(-2);
+  const digits = zone.slice(1);
+  // An offset's hours are one or two digits, and its minutes, when it has them, follow a colon, as one or two digits,
+  // or are the last two.
+  const [hours, minutes = '0'] = digits.includes(':')
+    ? digits.split(':')
+    : digits.length <= 2
+      ? [digits]
+      : [digits.slice(0, -2), digits.slice(-2)];
   return sign * (BigInt(hours) * TICKS_PER_HOUR + BigInt(minutes) * TICKS_PER_MINUTE);
 }
 
