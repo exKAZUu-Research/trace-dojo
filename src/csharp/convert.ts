@@ -944,7 +944,8 @@ export class Converter extends ExpressionConverter {
   private extensionMethods(member: MemberDeclaration, node: Node, receiverType: TypeNode): MethodDeclaration[] {
     if (member.kind === 'method') return [member];
     if (member.kind !== 'property') unsupported(node, '拡張ブロックのメソッド、プロパティ、演算子以外のメンバー');
-    if (!member.isExpressionBodied && member.accessors.every((accessor) => accessor.body === undefined))
+    // An accessor without a body makes the property keep a field, which an extension block cannot.
+    if (!member.isExpressionBodied && member.accessors.some((accessor) => accessor.body === undefined))
       throw new CompileError([{ row: member.row, message: 'CS9282: このメンバーは拡張ブロックでは使用できません' }]);
     if (member.initializer) unsupported(node, '拡張ブロックのプロパティの初期化子');
     return member.accessors.map((accessor): MethodDeclaration => {

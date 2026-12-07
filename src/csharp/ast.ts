@@ -506,8 +506,6 @@ export interface ExtensionMember {
   propertyKey?: string;
   /** For a property's accessor, whether it is the getter or the setter; `init` is an error there. */
   accessor?: 'get' | 'set' | 'init';
-  /** For a property, whether it is an auto-property, which an extension block may not declare. */
-  isAuto?: boolean;
   /** For a static member, the receiver type, whose static members it joins (`string.M()`). */
   staticReceiver?: TypeNode;
   /** For a member of an extension block, how many of its type parameters the block declares, which come first. */
