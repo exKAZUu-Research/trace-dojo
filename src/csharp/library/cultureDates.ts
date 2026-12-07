@@ -308,9 +308,11 @@ export function dateTimeParseError(text: string, words = text): string {
   if (isOutOfCalendar(text))
     return `The DateTime represented by the string '${text}' is not supported in calendar 'System.Globalization.GregorianCalendar'.`;
   // A word starts the text or follows a space; a letter right after a number, as the ISO `T`, starts none.
-  const word = /(?<!\S)\p{L}/u.exec(words);
+  const word = /(?<!\S)\p{L}\S*/u.exec(words);
   if (!word) return `String '${text}' was not recognized as a valid DateTime.`;
-  return `The string '${text}' was not recognized as a valid DateTime. There is an unknown word starting at index '${word.index}'.`;
+  // `words` leaves out what came before in the text, so the word stands at or after the same index there.
+  const index = text.indexOf(word[0], word.index);
+  return `The string '${text}' was not recognized as a valid DateTime. There is an unknown word starting at index '${index}'.`;
 }
 
 /**
