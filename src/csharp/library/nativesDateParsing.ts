@@ -127,7 +127,8 @@ function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined 
       }
     )
     .replace(
-      /(\d{1,2})時(\d{1,2})分(?:(\d{1,2})秒)?(\s*)$/,
+      // A zone may follow the time, as `10時20分 +09:00`, which the numeric time takes as it is.
+      /(\d{1,2})時(\d{1,2})分(?:(\d{1,2})秒)?(\s*(?:(?:[+-]\d{1,2}(?::?\d{2})?|[Zz])\s*)?)$/,
       (_match, hour: string, minute: string, second: string | undefined, rest: string) =>
         `${hour}:${minute.padStart(2, '0')}${second === undefined ? '' : `:${second.padStart(2, '0')}`}${rest}`
     );
