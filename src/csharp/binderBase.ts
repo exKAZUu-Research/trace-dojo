@@ -383,20 +383,25 @@ export class BinderBase {
           'CS8915',
           'グローバル using ディレクティブは、すべての非グローバル using ディレクティブの前に指定する必要があります。'
         );
-    this.globalImportsCache = mergeImports(this.importUsings(globals, [this.userRoot, this.library.root]), implicit);
+    this.globalImportsCache = mergeImports(
+      this.importUsings(globals, [this.userRoot, this.library.root], implicit),
+      implicit
+    );
     return this.globalImportsCache;
   }
 
   /**
    * The names that the non-global `using` directives of a compilation unit or a namespace import, whose targets resolve
-   * in the namespace with only the global usings (C# spec §14.5: using directives do not affect each other).
+   * in the namespace with what the enclosing levels import, but not with the directives beside them (C# spec §14.5:
+   * using directives of one body do not affect each other).
    */
-  protected resolveUsings(usings: readonly UsingDirective[], namespace: NamespaceSymbol[]): Imports {
+  protected resolveUsings(usings: readonly UsingDirective[], namespace: NamespaceSymbol[], outer: Imports): Imports {
     const cached = this.importsCache.get(usings);
     if (cached) return cached;
     const imports = this.importUsings(
       usings.filter((using) => !using.isGlobal),
-      namespace
+      namespace,
+      outer
     );
     this.importsCache.set(usings, imports);
     return imports;
@@ -409,13 +414,13 @@ export class BinderBase {
     unitUsings: readonly UsingDirective[]
   ): void {
     let imports = this.globalImports(unitUsings);
-    imports = mergeImports(this.resolveUsings(unitUsings, [this.userRoot, this.library.root]), imports);
+    imports = mergeImports(this.resolveUsings(unitUsings, [this.userRoot, this.library.root], imports), imports);
     let usingDepths: number[] = imports.usings.map(() => 0);
     let staticUsingDepths: number[] = imports.staticUsings.map(() => 0);
     // From the outermost namespace in, so that an inner namespace's aliases hide an outer one's.
     for (const level of levels) {
       const depth = namespacePathOf(level.namespace[0]).length;
-      const own = this.resolveUsings(level.usings, level.namespace);
+      const own = this.resolveUsings(level.usings, level.namespace, imports);
       const aliases = new Map([...own.aliases].map(([name, alias]) => [name, { ...alias, depth }] as const));
       imports = mergeImports({ ...own, aliases }, imports);
       usingDepths = [...own.usings.map(() => depth), ...usingDepths];
@@ -428,14 +433,13 @@ export class BinderBase {
     context.staticUsingDepths = staticUsingDepths;
   }
 
-  private importUsings(usings: readonly UsingDirective[], namespace: NamespaceSymbol[]): Imports {
+  private importUsings(usings: readonly UsingDirective[], namespace: NamespaceSymbol[], outer: Imports): Imports {
     const imports: MutableImports = { usings: [], aliases: new Map(), staticUsings: [] };
-    const global = this.globalImportsCache;
     const context: TypeContext = {
       namespace,
-      usings: global?.usings ?? [],
-      aliases: global?.aliases,
-      staticUsings: global?.staticUsings,
+      usings: outer.usings,
+      aliases: outer.aliases,
+      staticUsings: outer.staticUsings,
       type: undefined,
       methodTypeParameters: [],
     };
