@@ -45,6 +45,7 @@ import {
   type TypeSymbol,
 } from './types';
 import { isKnownLibraryMember } from './unavailable';
+import { isVariable } from './variables';
 
 /** What a name or member access denotes when it is not a value. */
 export type NonValue =
@@ -1738,15 +1739,14 @@ export abstract class MemberBinder extends CallBinder {
       this.diagnostics.length = saved;
     }
     const receiver = group.receiver as BoundExpression;
-    const isVariable =
-      ['local', 'field', 'staticField', 'element'].includes(receiver.kind) ||
-      (receiver.kind === 'this' && isValueType(receiver.type));
+    // A class's `this` is a value, which a `ref` receiver cannot take.
+    const isReceiverVariable = isVariable(receiver, false) && (receiver.kind !== 'this' || isValueType(receiver.type));
     const receiverArg: ArgumentInfo = {
       expression: receiver,
       name: undefined,
       refKind: undefined,
       row: receiver.row,
-      target: isVariable ? (receiver as BoundLValue) : undefined,
+      target: isReceiverVariable ? (receiver as BoundLValue) : undefined,
       isReceiver: true,
       text: group.receiverText,
     };
