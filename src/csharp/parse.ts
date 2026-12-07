@@ -184,9 +184,7 @@ function extensionMemberMessages(member: Node): string[] {
   const type = member.childForFieldName('type');
   if (member.type === 'ERROR') return [NOT_IN_EXTENSION];
   if (member.type === 'property_declaration' && name?.text === 'this')
-    return [
-      "CS8652: 機能 '拡張インデクサー' は現在、プレビュー段階であり、*サポートされていません*。プレビュー機能を使用するには、'preview' 言語バージョンを使用してください。",
-    ];
+    return ['拡張インデクサーは、この採点環境では使えません。'];
   if (member.type === 'property_declaration' && type && TYPE_DECLARATION_KEYWORDS.has(type.text))
     return [NOT_IN_EXTENSION];
   if (member.type === 'method_declaration' && (!name || name.isMissing || name.text === ''))
