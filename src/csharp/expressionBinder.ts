@@ -2732,20 +2732,20 @@ export abstract class ExpressionBinder extends LambdaBinder {
       if (!peeked || !isIndexOrRange(peeked.type)) return undefined;
       isRangeSyntax = sameType(peeked.type, rangeType);
     }
-    // Without a slice method, or a length and an int indexer, the access binds as written, which reports the argument's
-    // type.
+    // Without a length property and either a slice method or an int indexer, the access binds as written, which
+    // reports the argument's type.
     const isSliceable =
       target.type.kind === 'array' ||
       specialOf(target.type) === 'string' ||
-      (isRangeSyntax
-        ? this.lookupMember(target.type, 'Slice', context.fn.typeContext, 0, true).found?.kind === 'methods'
-        : this.lookupIndexers(target.type, context.fn.typeContext).some(
-            (indexer) =>
-              indexer.property.parameters.length === 1 && specialOf(indexer.property.parameters[0].type) === 'int'
-          ) &&
-          ['Length', 'Count'].some(
-            (name) => this.lookupMember(target.type, name, context.fn.typeContext).found?.kind === 'property'
-          ));
+      (['Length', 'Count'].some(
+        (name) => this.lookupMember(target.type, name, context.fn.typeContext).found?.kind === 'property'
+      ) &&
+        (isRangeSyntax
+          ? this.lookupMember(target.type, 'Slice', context.fn.typeContext, 0, true).found?.kind === 'methods'
+          : this.lookupIndexers(target.type, context.fn.typeContext).some(
+              (indexer) =>
+                indexer.property.parameters.length === 1 && specialOf(indexer.property.parameters[0].type) === 'int'
+            )));
     if (!isSliceable) return undefined;
     // A type whose own indexer takes the Index or the Range uses it.
     const indexers = target.type.kind === 'array' ? [] : this.lookupIndexers(target.type, context.fn.typeContext);
