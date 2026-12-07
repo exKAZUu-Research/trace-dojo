@@ -495,11 +495,11 @@ export class DeclarationBinder extends BinderBase {
       };
   }
 
-  /** The context of a later part of a partial type, whose usings its members and bases resolve with. */
+  /** The context of a later part of a partial type, whose usings its members, bases, and constraints resolve with. */
   private partContext(first: DeclaredType, part: TypeDeclaration, usingChain: UsingLevel[]): TypeContext {
     const context: TypeContext = { ...first.context, usings: [] };
     this.unimportedParts.push({ context, usingChain });
-    for (const node of [part.bases, ...part.members]) this.partContexts.set(node, context);
+    for (const node of [part.bases, part.constraints, ...part.members]) this.partContexts.set(node, context);
     return context;
   }
 
@@ -751,7 +751,9 @@ export class DeclarationBinder extends BinderBase {
   }
 
   private resolveConstraints(type: DeclaredType): void {
-    this.applyConstraints(type.symbol.typeParameters, type.declaration.constraints, type.context);
+    const { constraints } = type.declaration;
+    // A later part's clauses, which the first part takes when it has none, resolve with that part's usings.
+    this.applyConstraints(type.symbol.typeParameters, constraints, this.partContexts.get(constraints) ?? type.context);
   }
 
   /** A constraint by a type: an interface, a class that is not sealed, or a type parameter not leading back to this one. */
