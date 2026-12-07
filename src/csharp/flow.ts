@@ -436,7 +436,11 @@ export class FlowAnalyzer {
     }
     if (!statement.finally) return end;
     const finallyBlock = statement.finally;
-    if (this.statement(finallyBlock, state) === 'unreachable') return 'unreachable';
+    // A finally block that cannot end stops every jump that leaves the try too.
+    if (this.statement(finallyBlock, state) === 'unreachable') {
+      this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement), () => 'unreachable');
+      return 'unreachable';
+    }
     // A break, continue, goto, or return that leaves the try runs the finally block on its way out.
     const afterFinally = (left: State): State =>
       left === 'unreachable' ? left : this.silently(() => this.replayFinally(finallyBlock, left));
