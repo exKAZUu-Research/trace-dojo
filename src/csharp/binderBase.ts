@@ -78,6 +78,12 @@ const KEYWORD_TYPES: Record<string, SpecialType | 'void'> = {
 export interface TypeContext {
   namespace: NamespaceSymbol[];
   usings: NamespaceSymbol[][];
+  /**
+   * The depth of the namespace declaration each of `usings` and `staticUsings` is written in, in their order (0 for the
+   * compilation unit's and the global ones), which ranks extension methods by scope; absent, all are the unit's.
+   */
+  usingDepths?: readonly number[];
+  staticUsingDepths?: readonly number[];
   /** The `using` aliases in scope. */
   aliases?: ReadonlyMap<string, UsingAlias>;
   /** The types whose static members `using static` imports. */
@@ -394,16 +400,22 @@ export class BinderBase {
   ): void {
     let imports = this.globalImports(unitUsings);
     imports = mergeImports(this.resolveUsings(unitUsings, [this.userRoot, this.library.root]), imports);
+    let usingDepths: number[] = imports.usings.map(() => 0);
+    let staticUsingDepths: number[] = imports.staticUsings.map(() => 0);
     // From the outermost namespace in, so that an inner namespace's aliases hide an outer one's.
     for (const level of levels) {
       const depth = namespacePathOf(level.namespace[0]).length;
       const own = this.resolveUsings(level.usings, level.namespace);
       const aliases = new Map([...own.aliases].map(([name, alias]) => [name, { ...alias, depth }] as const));
       imports = mergeImports({ ...own, aliases }, imports);
+      usingDepths = [...own.usings.map(() => depth), ...usingDepths];
+      staticUsingDepths = [...own.staticUsings.map(() => depth), ...staticUsingDepths];
     }
     context.usings = imports.usings;
+    context.usingDepths = usingDepths;
     context.aliases = imports.aliases;
     context.staticUsings = imports.staticUsings;
+    context.staticUsingDepths = staticUsingDepths;
   }
 
   private importUsings(usings: readonly UsingDirective[], namespace: NamespaceSymbol[]): Imports {

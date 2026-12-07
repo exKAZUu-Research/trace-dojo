@@ -1,6 +1,7 @@
 import type { Position } from './ast';
-import type { NestedTypeFound, TypeContext } from './binderBase';
+import { namespacePathOf, type NestedTypeFound, type TypeContext } from './binderBase';
 import { DeclarationBinder } from './declarations';
+import type { NamespaceSymbol } from './namespaces';
 import {
   type ArrayType,
   baseTypeOf,
@@ -27,8 +28,9 @@ export interface MethodCandidate {
    */
   staticReceiver?: Type;
   /**
-   * For an extension member, how far out the scope that offers it is: each namespace around the call, innermost first,
-   * then the usings. Overload resolution considers only the nearest scope with an applicable one (C# spec §12.8.10.3).
+   * For an extension member, how far out the scope that offers it is: each namespace declaration around the call,
+   * innermost first, then the usings written in it. Overload resolution considers only the nearest scope with an
+   * applicable one (C# spec §12.8.10.3).
    */
   scopeRank?: number;
 }
@@ -269,20 +271,30 @@ export class LookupBinder extends DeclarationBinder {
   private lookupExtensionMembers(context: TypeContext, matches: (method: MethodSymbol) => boolean): MethodCandidate[] {
     if (this.isLateBinding) return [];
     const enclosing = [...this.enclosingNamespaces(context)];
-    // The usings of the code share one scope, as most programs have them all at the top of the file.
-    const scopes = [...enclosing, context.usings.flat()];
-    const classes = scopes.flatMap((namespaces, scopeRank) =>
-      namespaces.flatMap((namespace) =>
-        [...namespace.types.values()]
-          .flat()
-          .filter((symbol) => symbol.isStatic)
-          .map((symbol) => ({ symbol, scopeRank }))
-      )
+    const innermost = enclosing.length === 0 ? 0 : namespacePathOf(enclosing[0][0]).length;
+    // A namespace at depth d ranks 2 (innermost - d), and the usings written in its declaration right after it.
+    const namespaceRank = (namespace: NamespaceSymbol): number => 2 * (innermost - namespacePathOf(namespace).length);
+    const usingRank = (depth = 0): number => 2 * (innermost - depth) + 1;
+    const scoped = [
+      ...enclosing.flat().map((namespace) => ({ namespace, scopeRank: namespaceRank(namespace) })),
+      ...context.usings.flatMap((namespaces, index) =>
+        namespaces.map((namespace) => ({ namespace, scopeRank: usingRank(context.usingDepths?.[index]) }))
+      ),
+    ];
+    const classes = scoped.flatMap(({ namespace, scopeRank }) =>
+      [...namespace.types.values()]
+        .flat()
+        .filter((symbol) => symbol.isStatic)
+        .map((symbol) => ({ symbol, scopeRank }))
     );
-    for (const type of context.staticUsings ?? []) classes.push({ symbol: type.symbol, scopeRank: enclosing.length });
-    const result = classes.flatMap(({ symbol, scopeRank }) =>
-      symbol.methods.filter(matches).map((method) => ({ method, owner: symbol.declaredType, scopeRank }))
-    );
+    for (const [index, type] of (context.staticUsings ?? []).entries())
+      classes.push({ symbol: type.symbol, scopeRank: usingRank(context.staticUsingDepths?.[index]) });
+    // A class two scopes offer belongs to the nearer one.
+    const result = classes
+      .toSorted((a, b) => a.scopeRank - b.scopeRank)
+      .flatMap(({ symbol, scopeRank }) =>
+        symbol.methods.filter(matches).map((method) => ({ method, owner: symbol.declaredType, scopeRank }))
+      );
     return result.filter(
       (candidate, index) => result.findIndex((other) => other.method === candidate.method) === index
     );
