@@ -67,8 +67,9 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   if (culture === JA_JP && isEraDate(text)) return true;
   // .NET reads no `T` after the long date and its day name, which only an ISO 8601 date takes before its time.
   if (culture === JA_JP && /^\s*\d{4}年\d{1,2}月\d{1,2}日(?:\s+[日月火水木金土]曜日)?T/iu.test(text)) return false;
-  // A day name, which this parser reads only in ja-JP's long date, as `2024年3月5日 火曜日`, whatever the date.
-  if (namesIn(text, culture, (each) => [...each.dayNames, ...each.abbreviatedDayNames])) return true;
+  // A day name, which this parser reads only in ja-JP's long date, as `2024年3月5日 火曜日`, unless the text is no date.
+  if (namesIn(text, culture, (each) => [...each.dayNames, ...each.abbreviatedDayNames]))
+    return !isInvalidNamedDate(text, culture);
   const trimmed = text.trim();
   const checked = checkedPartialDate(trimmed) ?? checkedTime(trimmed);
   if (checked !== undefined) return checked;
@@ -112,13 +113,63 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     }
   }
   if (isNumbersAndMarks(trimmed)) return true;
-  return namesIn(text, culture, (each) => [
-    ...each.monthNames,
-    ...each.abbreviatedMonthNames,
-    each.amDesignator,
-    each.pmDesignator,
-  ]);
+  return (
+    namesIn(text, culture, (each) => [
+      ...each.monthNames,
+      ...each.abbreviatedMonthNames,
+      each.amDesignator,
+      each.pmDesignator,
+    ]) && !isInvalidNamedDate(text, culture)
+  );
 }
+
+/**
+ * Whether a text with a month or day name is surely no date .NET reads, so that `TryParse` gives false for it: one with
+ * a word that names nothing, or whose day the month or its weekday cannot have. Any other text with a name is left to
+ * the unavailable diagnostic, as .NET's reading of names has more forms than this parser.
+ */
+function isInvalidNamedDate(text: string, culture: Culture): boolean {
+  const lower = text.toLowerCase();
+  const cultures = [culture, INVARIANT];
+  const monthNames = cultures.flatMap((each) => [each.monthNames, each.abbreviatedMonthNames]);
+  const dayNames = cultures.flatMap((each) => [each.dayNames, each.abbreviatedDayNames]);
+  const known = new Set(
+    [...monthNames.flat(), ...dayNames.flat(), ...cultures.flatMap((each) => [each.amDesignator, each.pmDesignator])]
+      .filter((name) => name !== '')
+      .map((name) => name.toLowerCase())
+  );
+  for (const name of ['z', 'gmt', '年', '月', '日', '時', '分', '秒']) known.add(name);
+  if ((lower.match(/\p{L}+/gu) ?? []).some((word) => !known.has(word))) return true;
+  const indexOfName = (lists: (readonly string[])[]): number | undefined => {
+    for (const list of lists)
+      for (const [index, name] of list.entries())
+        if (name !== '' && containsName(lower, name.toLowerCase())) return index;
+    return undefined;
+  };
+  const weekday = indexOfName(dayNames);
+  const month = indexOfName(monthNames);
+  // The numbers apart from a time's, as `5` and `2024` in `March 5, 2024 10:00`.
+  const numbers = (text.replaceAll(/\d{1,2}:\d{1,2}(?::\d{1,2}(?:\.\d+)?)?/gu, ' ').match(/\d+/gu) ?? []).map(Number);
+  const date = numericDate(text.replaceAll(/\p{L}+[.,]?/gu, ' ').trim(), culture);
+  let day: { year?: number; month: number; day: number } | undefined;
+  if (month !== undefined && month < 12) {
+    const shortNumbers = numbers.filter((value) => value < 100);
+    const year = numbers.find((value) => value >= 1000);
+    if (numbers.length === 1 && shortNumbers.length === 1) day = { month: month + 1, day: shortNumbers[0] };
+    else if (numbers.length === 2 && year !== undefined && shortNumbers.length === 1)
+      day = { year, month: month + 1, day: shortNumbers[0] };
+  } else if (date) {
+    const fields = cultureDateText(date[0], culture)?.split(/[/ ]/u).map(Number);
+    if (fields) day = { year: fields[0], month: fields[1], day: fields[2] };
+  }
+  if (!day) return false;
+  // Without a year, any day of the month may be the current year's, save 29 February, which only some years have.
+  if (day.year === undefined) return day.day < 1 || day.day > (day.month === 2 ? 29 : DAYS_IN_MONTH[day.month - 1]);
+  if (!isExistingDay(day.year, day.month, day.day)) return true;
+  return weekday !== undefined && new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay() !== weekday;
+}
+
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /** Whether a text has one of the names of the culture or the invariant culture, apart from the numbers it marks. */
 function namesIn(text: string, culture: Culture, namesOf: (each: Culture) => string[]): boolean {
