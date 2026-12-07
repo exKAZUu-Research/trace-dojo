@@ -20,6 +20,7 @@ import {
   type NamedType,
   namedType,
   sameType,
+  sameUpToDynamic,
   substitute,
   type Substitution,
   substitutionOf,
@@ -650,7 +651,6 @@ export class Runtime {
   /** The method whose parameter types are those of an interface method for the interface's type arguments. */
   // code-gauge-allow duplicateLines -- The copies follow the same rule at compile time and at run time, which run on different symbols.
   private findExactImplementation(type: NamedType, method: MethodSymbol, face: NamedType): MethodSymbol | undefined {
-    const wanted = method.parameters.map((parameter) => substitute(parameter.type, substitutionOf(face)));
     const start = this.declaringClass(type, method.owner) ?? type;
     for (let current: NamedType | undefined = start; current; current = baseTypeOf(current)) {
       const substitution = substitutionOf(current);
@@ -661,11 +661,7 @@ export class Runtime {
           candidate.name === method.name &&
           !candidate.isStatic &&
           !candidate.explicitInterface &&
-          candidate.typeParameters.length === method.typeParameters.length &&
-          candidate.parameters.length === wanted.length &&
-          candidate.parameters.every((parameter, index) =>
-            sameType(substitute(parameter.type, substitution), wanted[index])
-          )
+          takesParametersOf(candidate, substitution, method, face)
       );
       if (found && start !== type && (found.isVirtual || found.isOverride || found.isAbstract))
         return this.findImplementation(type, found) ?? found;
@@ -690,7 +686,6 @@ export class Runtime {
     return false;
   }
 
-  /** Whether a class's method implements an interface's, which C# matches by name and parameter count and types. */
   /**
    * Whether a public member of a type in a class chain implements an interface's member: by its parameter types, for the
    * interface's type arguments (those of the call's construction, or else of each construction the receiver's type
@@ -717,6 +712,7 @@ export class Runtime {
     );
   }
 
+  /** Whether a library type's member stands for an interface's by its parameter count and kinds of parameter types. */
   private implementsByName(candidate: MethodSymbol, method: MethodSymbol): boolean {
     if (candidate.parameters.length !== method.parameters.length) return false;
     if (candidate.access !== 'public' && !candidate.owner.isLibrary) return false;
@@ -840,8 +836,9 @@ function isMoreSpecificBody(derived: MethodSymbol, base: MethodSymbol): boolean 
 }
 
 /**
- * Whether a method takes the parameters of an interface's method, for the interface's type arguments: the same
- * types, which tell overloads of one arity apart; a generic method's, whose type parameters are its own, by count.
+ * Whether a method has the signature of an interface's method, for the interface's type arguments, as C# matches an
+ * implementation: the same parameter types (`dynamic` as `object`), each passed the same way, and the same return type,
+ * with the two methods' own type parameters taken as one by position.
  */
 function takesParametersOf(
   candidate: MethodSymbol,
@@ -849,10 +846,20 @@ function takesParametersOf(
   method: MethodSymbol,
   face: NamedType
 ): boolean {
-  if (candidate.parameters.length !== method.parameters.length) return false;
-  if (method.typeParameters.length > 0) return candidate.typeParameters.length === method.typeParameters.length;
+  if (
+    candidate.parameters.length !== method.parameters.length ||
+    candidate.typeParameters.length !== method.typeParameters.length
+  )
+    return false;
+  const own = new Map<TypeParameterSymbol, Type>(substitution);
+  for (const [index, parameter] of candidate.typeParameters.entries())
+    own.set(parameter, method.typeParameters[index].type);
   const faceSubstitution = substitutionOf(face);
-  return candidate.parameters.every((parameter, index) =>
-    sameType(substitute(parameter.type, substitution), substitute(method.parameters[index].type, faceSubstitution))
+  const same = (a: Type, b: Type): boolean => sameUpToDynamic(substitute(a, own), substitute(b, faceSubstitution));
+  return (
+    candidate.parameters.every(
+      (parameter, index) =>
+        parameter.refKind === method.parameters[index].refKind && same(parameter.type, method.parameters[index].type)
+    ) && same(candidate.returnType, method.returnType)
   );
 }
