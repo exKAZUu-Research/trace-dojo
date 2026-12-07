@@ -982,7 +982,10 @@ export class DeclarationBinder extends BinderBase {
     const field = new FieldSymbol(declarator.name, ERROR_TYPE, symbol);
     this.fieldContexts.set(field, context);
     const declared = refTypeOf(member.type);
+    const reported = this.diagnostics.length;
     field.type = this.resolveType(declared.type, context);
+    // A `var` field is CS0825, which checkField reports, not an unknown type named `var`.
+    if (member.type.kind === 'varType' && field.type.kind === 'error') this.diagnostics.length = reported;
     field.byRef = declared.returnsByRef;
     field.isStatic = member.modifiers.set.has('static') || member.modifiers.set.has('const');
     field.isConst = member.modifiers.set.has('const');
@@ -994,7 +997,6 @@ export class DeclarationBinder extends BinderBase {
     field.isRequired = member.modifiers.set.has('required');
     if (field.isRequired) this.checkRequiredAccess(field, declarator);
     this.collectAttributes(member.attributes, 'field', field, context, { field });
-    if (member.type.kind === 'varType' && field.type.kind === 'error') this.diagnostics.pop();
     if (declarator.fixedSize) this.declareFixedBuffer(type, member, declarator, field, declarator.fixedSize);
     this.checkField(type, member, declarator, field);
     this.addMember(symbol, field, declarator);
@@ -1044,7 +1046,7 @@ export class DeclarationBinder extends BinderBase {
       this.error(
         member.type,
         'CS0825',
-        "コンテキスト キーワード 'var' は、ローカル変数宣言またはスクリプト コード内でのみ使用できます"
+        "コンテキスト キーワード 'var' は、ローカル変数宣言内またはスクリプト コード内でのみ有効です"
       );
     if (symbol.kind === 'interface' && !field.isStatic)
       this.error(declarator, 'CS0525', 'インターフェイスにインスタンス フィールドを含めることはできません');
