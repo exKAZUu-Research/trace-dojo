@@ -108,9 +108,15 @@ class HeapState implements EnumerableState {
     this.nodes[index] = node;
   }
 
-  /** The nodes in the order of the heap's array, as `UnorderedItems` enumerates them. */
-  *enumerate(): Generator<Value> {
-    const version = this.version;
+  /**
+   * The nodes in the order of the heap's array, as `UnorderedItems` enumerates them, failing for a change made since
+   * this call, before the first MoveNext too.
+   */
+  enumerate(): Generator<Value> {
+    return this.nodesSince(this.version);
+  }
+
+  private *nodesSince(version: number): Generator<Value> {
     for (const node of this.nodes) {
       if (this.version !== version) throw collectionModifiedAfterStart();
       yield this.tupleOf(node);
