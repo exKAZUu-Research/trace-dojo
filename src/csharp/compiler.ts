@@ -449,7 +449,11 @@ export class Compiler extends AttributeBinder {
   private declareTopLevel(unit: CompilationUnit): { entry: MethodSymbol; type: TypeSymbol } {
     // The top-level statements join a partial class Program that the program declares, as Roslyn's generated one does.
     const existing = this.userRoot.findType('Program', 0);
-    if (existing && !existing.declaration?.modifiers.set.has('partial'))
+    // A program's own partial Program beside a plain one has already been reported for the plain one.
+    const isReported = this.diagnostics.some(
+      (diagnostic) => diagnostic.row === existing?.row && diagnostic.message.startsWith('CS0260')
+    );
+    if (existing && !existing.declaration?.modifiers.set.has('partial') && !isReported)
       this.error(existing.row, 'CS0260', "partial 修飾子が型 'Program' にありません。この型の別の部分宣言が存在します");
     const type = existing ?? new TypeSymbol('Program', 'class', '', undefined);
     if (!existing) {
@@ -1157,6 +1161,7 @@ export class Compiler extends AttributeBinder {
       // its underlying type there; a member evaluated meanwhile restores the enum it was bound for.
       const outer = this.enumMemberOwner;
       this.enumMemberOwner = owner;
+      const reported = this.diagnostics.length;
       let value: BoundExpression;
       try {
         const bound = this.bindValue(field.initializer as Expression, context);
@@ -1170,7 +1175,8 @@ export class Compiler extends AttributeBinder {
         this.enumMemberOwner = outer;
       }
       if (value.kind !== 'constant') {
-        if (value.type.kind !== 'error')
+        // An initializer whose own error, as an overflow (CS0220), left no constant is not reported again.
+        if (value.type.kind !== 'error' && this.diagnostics.length === reported)
           this.error(
             field.row,
             'CS0133',
