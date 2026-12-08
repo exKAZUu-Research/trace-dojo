@@ -172,7 +172,8 @@ function columnReference(node: Node, c: SyntaxConverter): Expression {
   if (parts.length === 0 && !name.quoted) {
     const upper = name.text.toUpperCase();
     if (NILADIC_FUNCTIONS.has(upper)) return niladicCall(upper, span);
-    // SQLite's grammar reads TRUE and FALSE as names, which mean the boolean values unless a column has that name.
+    // SQLite's grammar reads TRUE and FALSE as names, which always mean the boolean values here: a column so named must be
+    // quoted.
     if (upper === 'TRUE' || upper === 'FALSE') return { kind: 'literal', value: upper === 'TRUE', ...span };
   }
   const table =

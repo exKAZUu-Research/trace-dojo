@@ -556,6 +556,12 @@ function computeWindows(frames: readonly Frame[], calls: readonly WindowCall[], 
   }
 }
 
+/** The first key of the window's `ORDER BY` for each sorted row of a partition, and the direction of that key. */
+interface WindowOrdering {
+  keys: readonly SqlValue[];
+  descending: boolean | undefined;
+}
+
 /** The rows of a window's frame, from the first to before the second. */
 function frameBounds(
   specification: WindowSpecification,
@@ -574,12 +580,6 @@ function frameBounds(
     frameBound(frame.start, false, frame.units, index, ordering, peers),
     frameBound(frame.end, true, frame.units, index, ordering, peers),
   ];
-}
-
-/** The first key of the window's `ORDER BY` for each sorted row of a partition, and the direction of that key. */
-interface WindowOrdering {
-  keys: readonly SqlValue[];
-  descending: boolean | undefined;
 }
 
 function hasOffset(...bounds: FrameBound[]): boolean {

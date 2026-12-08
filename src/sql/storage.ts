@@ -107,11 +107,15 @@ export class Database {
     this.tables.set(table.schema.key, table);
   }
 
-  /** Replaces a table under a new key, keeping its place among the tables. */
+  /** Replaces a table under a new key, keeping its place among the tables, and moves its indexes to the new key. */
   renameTable(oldKey: string, table: Table): void {
     this.tables = new Map(
       [...this.tables].map(([key, value]) => (key === oldKey ? [table.schema.key, table] : [key, value]))
     );
+    for (const [indexKey, index] of this.indexes) {
+      // Indexes are replaced, not changed, because a savepoint's snapshot shares them.
+      if (index.table === oldKey) this.indexes.set(indexKey, { ...index, table: table.schema.key });
+    }
   }
 
   dropTable(key: string): void {

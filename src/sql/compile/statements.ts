@@ -17,6 +17,7 @@ import type {
 } from '../ast';
 import { SqlRuntimeError, unsupported } from '../errors';
 import type { ColumnSchema, ForeignKey, KeyConstraint, Row, Table, TableSchema } from '../storage';
+import type { SqlType } from '../types';
 import type { SqlValue } from '../values';
 import { truthOf } from './conditions';
 import { checkNotNull, enforceConstraints, type Modification } from './constraints';
@@ -292,6 +293,17 @@ function assertNameFree(run: RunContext, key: string, name: ObjectName): void {
   }
 }
 
+/** A standard type name of each kind, which the columns of a table made from a query take from the query's columns. */
+const KIND_TYPE_NAMES: Partial<Record<SqlType['kind'], string>> = {
+  integer: 'INTEGER',
+  decimal: 'DECIMAL',
+  float: 'FLOAT',
+  text: 'VARCHAR',
+  boolean: 'BOOLEAN',
+  date: 'DATE',
+  timestamp: 'TIMESTAMP',
+};
+
 function createTable(statement: CreateTableStatement, run: RunContext): void {
   const { semantics } = run;
   const key = objectKey(run, statement.name);
@@ -299,14 +311,20 @@ function createTable(statement: CreateTableStatement, run: RunContext): void {
   assertNameFree(run, key, statement.name);
   const name = nameOf(semantics, statement.name.parts.at(-1) as Identifier);
   if (statement.query) {
-    const relation = compileQuery(statement.query, undefined, run).evaluate(undefined);
-    const columns = relation.columns.map((column) => ({
-      name: column.name,
-      key: column.key,
-      type: undefined,
-      notNull: false,
-      default: undefined,
-    }));
+    const { query } = statement;
+    const relation = compileQuery(query, undefined, run).evaluate(undefined);
+    const columns = relation.columns.map((column) => {
+      const typeName = column.kind && KIND_TYPE_NAMES[column.kind];
+      return {
+        name: column.name,
+        key: column.key,
+        type: typeName
+          ? semantics.columnType({ name: typeName, arguments: [], start: query.start, end: query.end })
+          : undefined,
+        notNull: false,
+        default: undefined,
+      };
+    });
     run.database.setTable({
       schema: { name, key, columns, keys: [], checks: [], foreignKeys: [] },
       rows: [...relation.rows],

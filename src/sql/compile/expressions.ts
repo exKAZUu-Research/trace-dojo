@@ -90,6 +90,10 @@ export class WindowCollector {
   constructor(readonly named: ReadonlyMap<string, WindowSpecification>) {}
 }
 
+type ExpressionOf<Kind extends Expression['kind']> = Extract<Expression, { kind: Kind }>;
+
+const ROW_VALUE = '行の値（括弧で囲んだ値の組）';
+
 // code-gauge-allow functionNcss -- The dispatch, one case per expression kind.
 export function compileExpression(expression: Expression, context: ExpressionContext): Evaluate {
   if (
@@ -151,10 +155,6 @@ export function compileExpression(expression: Expression, context: ExpressionCon
     }
   }
 }
-
-type ExpressionOf<Kind extends Expression['kind']> = Extract<Expression, { kind: Kind }>;
-
-const ROW_VALUE = '行の値（括弧で囲んだ値の組）';
 
 function columnExpression(expression: ExpressionOf<'column'>, context: ExpressionContext): Evaluate {
   const resolved = context.scope.resolve(context.run.semantics, expression.table, expression.name);
@@ -403,20 +403,35 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
       return semantics.columnType(expression.type)?.kind;
     }
     case 'function': {
-      const definition = semantics.functions[expression.name];
-      return definition?.kind === 'scalar' ? definition.resultKind : undefined;
+      return functionKind(expression, context);
+    }
+    case 'case': {
+      const result = expression.branches[0]?.result ?? expression.else;
+      return result && staticKind(result, context);
     }
     case 'binary': {
-      if (expression.operator !== '+' && expression.operator !== '-') return undefined;
-      const leftKind = staticKind(expression.left, context);
-      const rightKind = staticKind(expression.right, context);
-      if (isDateKind(leftKind) && !isDateKind(rightKind)) return leftKind;
-      return expression.operator === '+' && isDateKind(rightKind) && !isDateKind(leftKind) ? rightKind : undefined;
+      return binaryKind(expression, context);
     }
     default: {
       return undefined;
     }
   }
+}
+
+function functionKind(call: FunctionCall, context: ExpressionContext): SqlType['kind'] | undefined {
+  const definition = context.run.semantics.functions[call.name];
+  const resultKind = definition?.kind === 'window' ? undefined : definition?.resultKind;
+  const [first] = call.arguments;
+  return resultKind === 'argument' ? first && staticKind(first, context) : resultKind;
+}
+
+/** A date or timestamp plus or minus a number keeps the date's kind. */
+function binaryKind(expression: BinaryExpression, context: ExpressionContext): SqlType['kind'] | undefined {
+  if (expression.operator !== '+' && expression.operator !== '-') return undefined;
+  const leftKind = staticKind(expression.left, context);
+  const rightKind = staticKind(expression.right, context);
+  if (isDateKind(leftKind) && !isDateKind(rightKind)) return leftKind;
+  return expression.operator === '+' && isDateKind(rightKind) && !isDateKind(leftKind) ? rightKind : undefined;
 }
 
 function arithmeticOf(

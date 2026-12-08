@@ -27,14 +27,19 @@ export interface FunctionContext {
   random: () => number;
 }
 
+/**
+ * The kind of type of a function's result, for functions that return dates, which date arithmetic depends on:
+ * `'argument'` for a result of the first argument's kind, as `MAX` and `COALESCE` give.
+ */
+export type ResultKind = SqlType['kind'] | 'argument';
+
 export interface ScalarFunction {
   kind: 'scalar';
   minArguments: number;
   maxArguments: number;
   /** Evaluates the arguments itself, for functions such as `COALESCE` that skip some. */
   lazy?: boolean;
-  /** The kind of type of the result, for functions that return dates, which date arithmetic depends on. */
-  resultKind?: SqlType['kind'];
+  resultKind?: ResultKind;
   call: (args: readonly (() => SqlValue)[], context: FunctionContext) => SqlValue;
 }
 
@@ -44,6 +49,7 @@ export interface AggregateFunction {
   maxArguments: number;
   /** Whether `f(*)` is allowed, as for `COUNT(*)`, which then counts rows. */
   acceptsStar?: boolean;
+  resultKind?: ResultKind;
   /** Starts an accumulation; the accumulator never sees rows whose arguments are null, except for `COUNT(*)`. */
   start: (context: FunctionContext) => Accumulator;
 }
@@ -164,6 +170,7 @@ function extremum(sign: 1 | -1): AggregateFunction {
     kind: 'aggregate',
     minArguments: 1,
     maxArguments: 1,
+    resultKind: 'argument',
     start: (context) => {
       let best: SqlValue = null;
       return {
@@ -261,6 +268,7 @@ export const standardFunctions: SqlFunctions = {
     kind: 'scalar',
     minArguments: 1,
     maxArguments: Number.POSITIVE_INFINITY,
+    resultKind: 'argument',
     lazy: true,
     call: (args) => {
       for (const arg of args) {
@@ -274,6 +282,7 @@ export const standardFunctions: SqlFunctions = {
     kind: 'scalar',
     minArguments: 2,
     maxArguments: 2,
+    resultKind: 'argument',
     call: ([left, right], context) => {
       const value = left();
       const other = right();
