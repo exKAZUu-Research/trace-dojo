@@ -2737,9 +2737,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const isSliceable =
       target.type.kind === 'array' ||
       specialOf(target.type) === 'string' ||
-      (['Length', 'Count'].some(
-        (name) => this.lookupMember(target.type, name, context.fn.typeContext).found?.kind === 'property'
-      ) &&
+      (this.countName(target.type, context) !== undefined &&
         (isRangeSyntax
           ? this.hasIntSlice(target.type, context)
           : this.lookupIndexers(target.type, context.fn.typeContext).some(
@@ -2771,6 +2769,21 @@ export abstract class ExpressionBinder extends LambdaBinder {
     }
     if (!isIndexOrRange(value.type)) return undefined;
     return { value, isRange: sameType(value.type, rangeType), isFaulty };
+  }
+
+  /**
+   * The property that counts a type for an implicit Index or Range: `Length`, else `Count`, either an `int` with a
+   * getter, as C# requires of a countable type.
+   */
+  private countName(type: Type, context: BindContext): 'Length' | 'Count' | undefined {
+    return (['Length', 'Count'] as const).find((name) => {
+      const found = this.lookupMember(type, name, context.fn.typeContext).found;
+      return (
+        found?.kind === 'property' &&
+        found.property.getter !== undefined &&
+        specialOf(substitute(found.property.type, substitutionOf(found.owner))) === 'int'
+      );
+    });
   }
 
   /** Whether a type has an instance `Slice` of two `int` values, which a range's lowering calls. */
@@ -2879,11 +2892,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     });
     const isArray = target.type.kind === 'array';
     const isString = specialOf(target.type) === 'string';
-    const lengthName =
-      isArray || isString || this.lookupMember(target.type, 'Length', context.fn.typeContext).found?.kind === 'property'
-        ? 'Length'
-        : 'Count';
-    if (this.lookupMember(target.type, lengthName, context.fn.typeContext).found?.kind !== 'property' && !isArray) {
+    const lengthName = isArray || isString ? 'Length' : this.countName(target.type, context);
+    if (lengthName === undefined) {
       this.error(
         node,
         'CS0021',
