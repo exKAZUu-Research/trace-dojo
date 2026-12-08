@@ -454,13 +454,7 @@ export abstract class StatementBinder extends PatternBinder {
         context.fn.method.kind === 'staticConstructor' &&
         context.fn.method.owner === property.owner
       ) {
-        return {
-          kind: 'staticField',
-          field: backingField,
-          owner: target.owner,
-          type: target.type,
-          row: target.row,
-        };
+        return { kind: 'staticField', field: backingField, owner: target.owner, type: target.type, row: target.row };
       }
       this.reportReadonlyProperty(property, display, position);
       return { kind: 'discard', type: ERROR_TYPE, row: position.row };
@@ -701,14 +695,7 @@ export abstract class StatementBinder extends PatternBinder {
     const inner: BindContext = { scope, fn: context.fn };
     this.predeclare(block.statements, inner);
     const statements = this.bindStatements(block.statements, inner);
-    return {
-      kind: 'block',
-      statements,
-      capturedLocals: [],
-      locals: scope.locals,
-      row: block.row,
-      step: 'none',
-    };
+    return { kind: 'block', statements, capturedLocals: [], locals: scope.locals, row: block.row, step: 'none' };
   }
 
   /**
@@ -719,14 +706,7 @@ export abstract class StatementBinder extends PatternBinder {
     const scope = new LocalScope(context.scope, context.fn);
     const loop = bind({ scope, fn: context.fn });
     if (scope.locals.length === 0) return loop;
-    return {
-      kind: 'block',
-      statements: [loop],
-      capturedLocals: [],
-      locals: scope.locals,
-      row,
-      step: 'none',
-    };
+    return { kind: 'block', statements: [loop], capturedLocals: [], locals: scope.locals, row, step: 'none' };
   }
 
   /** Makes a block's names known from its start: local functions to call, and locals that may not be used before their declarations. */
@@ -778,11 +758,7 @@ export abstract class StatementBinder extends PatternBinder {
     const isAwait = declaration.using === 'await using';
     if (isAwait) this.checkAsyncContext(declaration, context.fn);
     const resources = this.bindUsingResources(
-      {
-        kind: 'declaration',
-        type: declaration.type,
-        declarators: declaration.declarators,
-      },
+      { kind: 'declaration', type: declaration.type, declarators: declaration.declarators },
       declaration,
       context,
       isAwait
@@ -811,13 +787,7 @@ export abstract class StatementBinder extends PatternBinder {
     let labeled: BoundStatement = block;
     for (const { label, row } of labels.toReversed()) {
       const symbol = (this.findLabel(label, context) as { label: LabelSymbol }).label;
-      labeled = {
-        kind: 'labeled',
-        label: symbol,
-        statement: labeled,
-        row,
-        step: 'none',
-      };
+      labeled = { kind: 'labeled', label: symbol, statement: labeled, row, step: 'none' };
     }
     return [...before, labeled];
   }
@@ -868,13 +838,7 @@ export abstract class StatementBinder extends PatternBinder {
       const patternDispose = this.disposeResourceBy(local, resource.value, isAwait, context);
       return [
         {
-          declaration: {
-            kind: 'localDeclaration',
-            local,
-            value,
-            row: position.row,
-            step: 'callsOnly',
-          },
+          declaration: { kind: 'localDeclaration', local, value, row: position.row, step: 'callsOnly' },
           local,
           patternDispose,
         },
@@ -902,11 +866,7 @@ export abstract class StatementBinder extends PatternBinder {
       local.isReadonly = true;
       local.readonlyReason = 'using 変数';
       const patternDispose = this.disposeResourceBy(local, declarator, isAwait, context);
-      return {
-        declaration: { ...declaration, row: declarator.row },
-        local,
-        patternDispose,
-      };
+      return { declaration: { ...declaration, row: declarator.row }, local, patternDispose };
     });
   }
 
@@ -918,12 +878,7 @@ export abstract class StatementBinder extends PatternBinder {
     context: BindContext
   ): BoundExpression | undefined {
     const call = this.quietly(() => {
-      const receiver: BoundExpression = {
-        kind: 'local',
-        local,
-        type: local.type,
-        row: position.row,
-      };
+      const receiver: BoundExpression = { kind: 'local', local, type: local.type, row: position.row };
       const name = isAwait ? 'DisposeAsync' : 'Dispose';
       const group = this.bindInstanceMember(receiver, name, undefined, position, context, true);
       return group.kind === 'methodGroup' ? this.invokeMethodGroup(group, [], position, context) : undefined;
@@ -995,14 +950,7 @@ export abstract class StatementBinder extends PatternBinder {
           body:
             inner.length === 1
               ? inner[0]
-              : {
-                  kind: 'block',
-                  statements: inner,
-                  capturedLocals: [],
-                  locals: [],
-                  row: body.row,
-                  step: 'none',
-                },
+              : { kind: 'block', statements: inner, capturedLocals: [], locals: [], row: body.row, step: 'none' },
           dispose: disposable.methods.find(
             (method) => method.name === (isAwait ? 'DisposeAsync' : 'Dispose')
           ) as MethodSymbol,
@@ -1046,14 +994,7 @@ export abstract class StatementBinder extends PatternBinder {
         const condition = this.bindCondition(statement.condition, context);
         const consequence = this.bindEmbedded(statement.consequence, context);
         const alternative = statement.alternative ? this.bindEmbedded(statement.alternative, context) : undefined;
-        return {
-          kind: 'if',
-          condition,
-          consequence,
-          alternative,
-          row,
-          step: 'none',
-        };
+        return { kind: 'if', condition, consequence, alternative, row, step: 'none' };
       }
       case 'while': {
         return this.inLoopScope(context, row, (inner) => {
@@ -1066,14 +1007,7 @@ export abstract class StatementBinder extends PatternBinder {
         return this.inLoopScope(context, row, (inner) => {
           const body = this.inLoop(inner, () => this.bindEmbedded(statement.body, inner));
           const condition = this.bindCondition(statement.condition, inner);
-          return {
-            kind: 'do',
-            body,
-            condition,
-            conditionRow: statement.conditionRow,
-            row,
-            step: 'none',
-          };
+          return { kind: 'do', body, condition, conditionRow: statement.conditionRow, row, step: 'none' };
         });
       }
       case 'for': {
@@ -1122,9 +1056,7 @@ export abstract class StatementBinder extends PatternBinder {
   private bindLessCommonStatement(
     statement: Extract<
       Statement,
-      {
-        kind: 'labeled' | 'goto' | 'lock' | 'checked' | 'using' | 'yield' | 'unsafe' | 'fixed';
-      }
+      { kind: 'labeled' | 'goto' | 'lock' | 'checked' | 'using' | 'yield' | 'unsafe' | 'fixed' }
     >,
     context: BindContext
   ): BoundStatement {
@@ -1209,13 +1141,7 @@ export abstract class StatementBinder extends PatternBinder {
       const local = this.declareLocal(declarator.name, declaredType, declarator, inner);
       local.isReadonly = true;
       local.readonlyReason = '固定変数';
-      return {
-        kind: 'localDeclaration',
-        local,
-        value,
-        row: declarator.row,
-        step: 'step',
-      };
+      return { kind: 'localDeclaration', local, value, row: declarator.row, step: 'step' };
     });
     const body = this.bindEmbedded(statement.body, inner);
     return {
@@ -1275,11 +1201,7 @@ export abstract class StatementBinder extends PatternBinder {
     };
     // A collection that cannot be enumerated still has its loop's body bound, which reports its own errors.
     const withoutCollection = (): BoundStatement => {
-      this.bindForeach(statement, context, {
-        kind: 'default',
-        type: ERROR_TYPE,
-        row: statement.row,
-      });
+      this.bindForeach(statement, context, { kind: 'default', type: ERROR_TYPE, row: statement.row });
       return empty;
     };
     if (collectionType?.kind === 'null') {
@@ -1310,22 +1232,10 @@ export abstract class StatementBinder extends PatternBinder {
     }
     // Each loop's enumerator has a name of its own, which nested loops may not hide.
     const enumeratorName = `\0asyncEnumerator${this.asyncLoopCount++}`;
-    const enumerator: Expression = {
-      kind: 'name',
-      name: enumeratorName,
-      typeArgs: undefined,
-      ...position,
-    };
+    const enumerator: Expression = { kind: 'name', name: enumeratorName, typeArgs: undefined, ...position };
     const call = (target: Expression, name: string): Expression => ({
       kind: 'invocation',
-      target: {
-        kind: 'memberAccess',
-        target,
-        name,
-        typeArgs: undefined,
-        nameRow: statement.row,
-        ...position,
-      },
+      target: { kind: 'memberAccess', target, name, typeArgs: undefined, nameRow: statement.row, ...position },
       args: [],
       ...position,
     });
@@ -1353,12 +1263,7 @@ export abstract class StatementBinder extends PatternBinder {
               {
                 name: statement.variable.name,
                 initializer: isRef
-                  ? {
-                      kind: 'refExpression',
-                      operand: current,
-                      operandText: 'Current',
-                      ...position,
-                    }
+                  ? { kind: 'refExpression', operand: current, operandText: 'Current', ...position }
                   : element,
                 ...position,
               },
@@ -1366,13 +1271,7 @@ export abstract class StatementBinder extends PatternBinder {
             ...(isRef ? { isRefIteration: true as const } : { isIteration: true as const }),
             ...position,
           }
-        : {
-            kind: 'deconstruction',
-            designation: statement.variable,
-            value: current,
-            isIteration: true,
-            ...position,
-          };
+        : { kind: 'deconstruction', designation: statement.variable, value: current, isIteration: true, ...position };
     const block = (statements: Statement[]): Block => ({
       kind: 'block',
       statements,
@@ -1385,11 +1284,7 @@ export abstract class StatementBinder extends PatternBinder {
         isConst: false,
         type: { kind: 'varType', ...position },
         declarators: [
-          {
-            name: enumeratorName,
-            initializer: call(statement.collection, 'GetAsyncEnumerator'),
-            ...position,
-          },
+          { name: enumeratorName, initializer: call(statement.collection, 'GetAsyncEnumerator'), ...position },
         ],
         ...position,
       },
@@ -1398,12 +1293,7 @@ export abstract class StatementBinder extends PatternBinder {
         body: block([
           {
             kind: 'while',
-            condition: {
-              kind: 'await',
-              operand: call(enumerator, 'MoveNextAsync'),
-              isLowered: true,
-              ...position,
-            },
+            condition: { kind: 'await', operand: call(enumerator, 'MoveNextAsync'), isLowered: true, ...position },
             body: block([binding, statement.body]),
             ...position,
           },
@@ -1414,12 +1304,7 @@ export abstract class StatementBinder extends PatternBinder {
           ? block([
               {
                 kind: 'expression',
-                expression: {
-                  kind: 'await',
-                  operand: call(enumerator, 'DisposeAsync'),
-                  isLowered: true,
-                  ...position,
-                },
+                expression: { kind: 'await', operand: call(enumerator, 'DisposeAsync'), isLowered: true, ...position },
                 ...position,
               },
             ])
@@ -1588,19 +1473,9 @@ export abstract class StatementBinder extends PatternBinder {
       this.error(statement, 'CS0153', 'goto は switch ステートメント内でのみ有効です');
       return { kind: 'empty', row, step: 'none' };
     }
-    const bound: Extract<BoundStatement, { kind: 'goto' }> = {
-      kind: 'goto',
-      target: undefined,
-      row,
-      step: 'none',
-    };
+    const bound: Extract<BoundStatement, { kind: 'goto' }> = { kind: 'goto', target: undefined, row, step: 'none' };
     if (target.kind === 'default') {
-      pending.gotos.push({
-        statement: bound,
-        value: undefined,
-        row,
-        text: 'default:',
-      });
+      pending.gotos.push({ statement: bound, value: undefined, row, text: 'default:' });
       return bound;
     }
     const value = this.gotoCaseValue(target.value, pending.governingType, context);
@@ -1709,24 +1584,14 @@ export abstract class StatementBinder extends PatternBinder {
     // without a type is no statement (CS0201).
     if (expression.kind === 'unbound' && expression.node.kind === 'implicitNew') {
       const created = this.typedValue(expression, statement.expression);
-      return {
-        kind: 'expression',
-        expression: created,
-        row: statement.row,
-        step: 'none',
-      };
+      return { kind: 'expression', expression: created, row: statement.row, step: 'none' };
     }
     const resolved =
       expression.kind === 'unbound'
         ? this.convert(expression, this.naturalTypeOf(expression) ?? ERROR_TYPE, statement)
         : expression;
     this.requireStatementExpression(resolved, statement.expression);
-    return {
-      kind: 'expression',
-      expression: resolved,
-      row: statement.row,
-      step: this.expressionStepKind(resolved),
-    };
+    return { kind: 'expression', expression: resolved, row: statement.row, step: this.expressionStepKind(resolved) };
   }
 
   private bindDeconstruction(
@@ -1738,13 +1603,7 @@ export abstract class StatementBinder extends PatternBinder {
     if (!typed) this.reportTypelessDesignation(statement.designation);
     const value = typed ?? { kind: 'default', type: ERROR_TYPE, row };
     const target = this.declareDeconstructed(statement.designation, undefined, value.type, context);
-    const expression: BoundExpression = {
-      kind: 'deconstructAssign',
-      targets: target,
-      value,
-      type: VOID_TYPE,
-      row,
-    };
+    const expression: BoundExpression = { kind: 'deconstructAssign', targets: target, value, type: VOID_TYPE, row };
     return { kind: 'expression', expression, row, step: 'step' };
   }
 
@@ -1910,11 +1769,7 @@ export abstract class StatementBinder extends PatternBinder {
     });
     if (statement.isScoped) this.scopeLocals(statements, statement);
     if (statements.length === 1)
-      return {
-        ...(statements[0] as BoundStatement),
-        row: statement.row,
-        step: 'step',
-      } as BoundStatement;
+      return { ...(statements[0] as BoundStatement), row: statement.row, step: 'step' } as BoundStatement;
     return {
       kind: 'block',
       statements,
@@ -2035,10 +1890,7 @@ export abstract class StatementBinder extends PatternBinder {
   private reportsReadonlyFieldReturn(bound: BoundExpression, operand: Position): boolean {
     if (bound.kind === 'refConditional') {
       const side = (target: BoundLValue): boolean =>
-        this.reportsReadonlyFieldReturn(target as BoundExpression, {
-          row: target.row,
-          column: operand.column,
-        });
+        this.reportsReadonlyFieldReturn(target as BoundExpression, { row: target.row, column: operand.column });
       const whenTrue = side(bound.whenTrue);
       const whenFalse = side(bound.whenFalse);
       if (!whenTrue && !whenFalse) return false;
@@ -2079,27 +1931,12 @@ export abstract class StatementBinder extends PatternBinder {
     if (!field?.byRef) {
       this.bindValue(value.operand, context);
       if (target.type.kind !== 'error') this.error(member, 'CS8373', 'ref 代入の左辺は ref 変数である必要があります。');
-      const discard: BoundLValue = {
-        kind: 'discard',
-        type: ERROR_TYPE,
-        row: member.row,
-      };
-      return {
-        kind: 'memberInit',
-        target: discard,
-        value: undefined,
-        nested: undefined,
-      };
+      const discard: BoundLValue = { kind: 'discard', type: ERROR_TYPE, row: member.row };
+      return { kind: 'memberInit', target: discard, value: undefined, nested: undefined };
     }
     const refTarget = this.bindRefTarget(value.operand, field.byRef === 'readonly', context, 'member');
     if (refTarget.kind !== 'discard') this.checkRefType(refTarget.type, target.type, value);
-    return {
-      kind: 'memberInit',
-      target,
-      value: undefined,
-      refTarget,
-      nested: undefined,
-    };
+    return { kind: 'memberInit', target, value: undefined, refTarget, nested: undefined };
   }
 
   /** Reports a call or property returning by `ref readonly` that a writable reference takes, telling whether it did. */
@@ -2566,13 +2403,7 @@ export abstract class StatementBinder extends PatternBinder {
       // Roslyn still takes the variable as initialized, so no CS0165 follows.
       this.error(declarator, 'CS8171', '参照を使用して値渡し変数を初期化することはできません');
       value ??= this.bindAs(initializer.operand, type, context);
-      return {
-        kind: 'localDeclaration',
-        local,
-        value,
-        row: declarator.row,
-        step: 'none',
-      };
+      return { kind: 'localDeclaration', local, value, row: declarator.row, step: 'none' };
     }
     if (initializer && !value) {
       value =
@@ -2583,13 +2414,7 @@ export abstract class StatementBinder extends PatternBinder {
     if (isConst) this.checkLocalConstant(declarator, local, value, type, this.diagnostics.length > saved);
     // A ref struct local may refer to what its initializer refers to, and later takes nothing that dies sooner.
     if (value && isRefLikeType(type)) local.valueContext = this.valueContextOf(value, context.fn);
-    return {
-      kind: 'localDeclaration',
-      local,
-      value,
-      row: declarator.row,
-      step: 'none',
-    };
+    return { kind: 'localDeclaration', local, value, row: declarator.row, step: 'none' };
   }
 
   /**
@@ -2706,12 +2531,7 @@ export abstract class StatementBinder extends PatternBinder {
       for (const expression of statement.initializer.expressions) {
         const bound = this.bindUnusedValue(expression, inner);
         this.requireStatementExpression(bound, expression);
-        initializers.push({
-          kind: 'expression',
-          expression: bound,
-          row: statement.row,
-          step: 'none',
-        });
+        initializers.push({ kind: 'expression', expression: bound, row: statement.row, step: 'none' });
       }
     }
     const condition = statement.condition ? this.bindCondition(statement.condition, inner) : undefined;
@@ -2770,12 +2590,7 @@ export abstract class StatementBinder extends PatternBinder {
       deconstruction = {
         kind: 'deconstructAssign',
         targets,
-        value: {
-          kind: 'local',
-          local: variable,
-          type: elementType,
-          row: statement.row,
-        },
+        value: { kind: 'local', local: variable, type: elementType, row: statement.row },
         type: VOID_TYPE,
         row: statement.row,
       };
@@ -2823,16 +2638,8 @@ export abstract class StatementBinder extends PatternBinder {
   ): { iteration: ForeachKind; elementType: Type } {
     const type = collection.type;
     if (type.kind === 'error') return { iteration: { kind: 'array', rank: 1 }, elementType: ERROR_TYPE };
-    if (type.kind === 'array')
-      return {
-        iteration: { kind: 'array', rank: type.rank },
-        elementType: type.element,
-      };
-    if (specialOf(type) === 'string')
-      return {
-        iteration: { kind: 'string' },
-        elementType: this.specialType('char'),
-      };
+    if (type.kind === 'array') return { iteration: { kind: 'array', rank: type.rank }, elementType: type.element };
+    if (specialOf(type) === 'string') return { iteration: { kind: 'string' }, elementType: this.specialType('char') };
     const found = this.enumeratorPattern(type, statement.collection, inner);
     if (found) return { iteration: found.iteration, elementType: found.elementType };
     const display = collection.kind === 'unbound' ? 'ラムダ式' : displayType(type);
@@ -2859,11 +2666,7 @@ export abstract class StatementBinder extends PatternBinder {
   private bindRefForeach(
     statement: Extract<Statement, { kind: 'foreach' }>,
     refType: Extract<TypeNode, { kind: 'refType' }>,
-    found: {
-      collection: BoundExpression;
-      iteration: ForeachKind;
-      elementType: Type;
-    },
+    found: { collection: BoundExpression; iteration: ForeachKind; elementType: Type },
     inner: BindContext
   ): BoundStatement {
     const { iteration, elementType } = found;
@@ -2980,8 +2783,8 @@ export abstract class StatementBinder extends PatternBinder {
   /**
    * The one resolver of `foreach`'s enumeration pattern (C# spec §13.9.5), whose result the loop's execution follows:
    * a public instance `GetEnumerator()`, else an implemented `IEnumerable`'s, else an extension `GetEnumerator()`; on
-   * what it returns, a public instance
-   * `bool MoveNext()` and a public instance `Current` with a getter; and disposal through `IDisposable` only.
+   * what it returns, a public instance `bool MoveNext()` and a public instance `Current` with a getter; and disposal
+   * through `IDisposable` only.
    */
   private enumeratorPattern(
     type: Type,
@@ -3103,16 +2906,8 @@ export abstract class StatementBinder extends PatternBinder {
     const temporary = new LocalSymbol('\0switch', value.type, statement.row, statement.column);
     temporary.isHidden = true;
     context.fn.addLocal(temporary);
-    const seen: SwitchLabelsSeen = {
-      constants: [],
-      hasDefault: false,
-      handled: [],
-    };
-    const pending: PendingSwitch = {
-      governingType: value.type,
-      gotos: [],
-      finallyDepth: context.fn.finallyDepth,
-    };
+    const seen: SwitchLabelsSeen = { constants: [], hasDefault: false, handled: [] };
+    const pending: PendingSwitch = { governingType: value.type, gotos: [], finallyDepth: context.fn.finallyDepth };
     context.fn.breakDepth++;
     context.fn.switches.push(pending);
     let sections: BoundSwitchSection[];
@@ -3121,10 +2916,7 @@ export abstract class StatementBinder extends PatternBinder {
     try {
       sections = statement.sections.map((section) => {
         const sectionScope = new LocalScope(scope, context.fn);
-        const sectionContext: BindContext = {
-          scope: sectionScope,
-          fn: context.fn,
-        };
+        const sectionContext: BindContext = { scope: sectionScope, fn: context.fn };
         const labels = section.labels.map((label) => this.bindSwitchLabel(label, value, sectionContext, seen));
         const patternLocals = new Set(sectionScope.locals);
         this.predeclareNames(section.statements, sectionContext);
@@ -3149,20 +2941,8 @@ export abstract class StatementBinder extends PatternBinder {
     // Roslyn closes a switch without `default` whose unguarded patterns together match every value of its input.
     const isComplete =
       value.type.kind !== 'error' &&
-      this.patternSpaces.isSubsumed(seen.handled, {
-        kind: 'any',
-        local: undefined,
-        inputType: value.type,
-      });
-    return {
-      kind: 'switch',
-      value,
-      sections,
-      temporary,
-      isComplete,
-      row: statement.row,
-      step: 'none',
-    };
+      this.patternSpaces.isSubsumed(seen.handled, { kind: 'any', local: undefined, inputType: value.type });
+    return { kind: 'switch', value, sections, temporary, isComplete, row: statement.row, step: 'none' };
   }
 
   /** A `using` declaration directly in a switch section has no block to end its scope (CS8647). */
@@ -3258,13 +3038,7 @@ export abstract class StatementBinder extends PatternBinder {
       this.checkRefType(target.type, fn.method.returnType, written);
       if (this.refScopeOf(target, fn) !== 'return') this.reportRefEscape(target, written.operand, fn);
     }
-    return {
-      kind: 'return',
-      value: undefined,
-      refTarget: target,
-      row,
-      step: 'none',
-    };
+    return { kind: 'return', value: undefined, refTarget: target, row, step: 'none' };
   }
 
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
@@ -3282,13 +3056,7 @@ export abstract class StatementBinder extends PatternBinder {
     }
     if (fn.returnType === undefined) {
       // A lambda whose return type is being inferred collects the types its returns return.
-      if (!statement.value)
-        return {
-          kind: 'return',
-          value: undefined,
-          row: statement.row,
-          step: 'none',
-        };
+      if (!statement.value) return { kind: 'return', value: undefined, row: statement.row, step: 'none' };
       const value = this.withNaturalType(this.bindValue(statement.value, context), statement.value);
       fn.returnsValue = true;
       fn.returnTypes.push(value.type);
@@ -3300,12 +3068,7 @@ export abstract class StatementBinder extends PatternBinder {
     if (!statement.value) {
       if (fn.returnType.kind !== 'void' && fn.returnType.kind !== 'error')
         this.error(statement, 'CS0126', `'${displayType(fn.returnType)}' に変換可能な型のオブジェクトが必要です`);
-      return {
-        kind: 'return',
-        value: undefined,
-        row: statement.row,
-        step: 'none',
-      };
+      return { kind: 'return', value: undefined, row: statement.row, step: 'none' };
     }
     if (fn.returnType.kind === 'void') {
       const value = this.bindValue(statement.value, context);
@@ -3387,14 +3150,7 @@ export abstract class StatementBinder extends PatternBinder {
       } finally {
         context.fn.catchDepth--;
       }
-      return {
-        type,
-        local,
-        locals: scope.locals,
-        filter,
-        body: catchBody,
-        row: clause.row,
-      };
+      return { type, local, locals: scope.locals, filter, body: catchBody, row: clause.row };
     });
     let finallyBlock: BoundBlock | undefined;
     if (statement.finally) {
@@ -3413,14 +3169,7 @@ export abstract class StatementBinder extends PatternBinder {
         context.fn.continueDepth = savedContinue;
       }
     }
-    return {
-      kind: 'try',
-      body,
-      catches,
-      finally: finallyBlock,
-      row: statement.row,
-      step: 'none',
-    };
+    return { kind: 'try', body, catches, finally: finallyBlock, row: statement.row, step: 'none' };
   }
 
   /** Declares a local function's signature, which its block knows from its start. */
@@ -3602,12 +3351,7 @@ export abstract class StatementBinder extends PatternBinder {
         const value = this.bindUnusedValue(body, context);
         this.requireStatementExpression(value, body);
         return blockOf(
-          {
-            kind: 'expression',
-            expression: value,
-            row: body.row,
-            step: this.expressionStepKind(value),
-          },
+          { kind: 'expression', expression: value, row: body.row, step: this.expressionStepKind(value) },
           body.row
         );
       }
@@ -3662,14 +3406,7 @@ function labelText(value: unknown, type: Type): string {
 
 /** A block of one statement, which an expression-bodied member's body becomes. */
 function blockOf(statement: BoundStatement, row: number): BoundBlock {
-  return {
-    kind: 'block',
-    statements: [statement],
-    capturedLocals: [],
-    locals: [],
-    row,
-    step: 'none',
-  };
+  return { kind: 'block', statements: [statement], capturedLocals: [], locals: [], row, step: 'none' };
 }
 
 /**
