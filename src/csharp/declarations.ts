@@ -2600,12 +2600,19 @@ export class DeclarationBinder extends BinderBase {
           other.parameters.length === member.parameters.length &&
           other.parameters.every((parameter, index) => sameUpToDynamic(parameter.type, member.parameters[index].type))
       );
-      if (clash)
+      if (!clash) return;
+      // An interface's indexer implemented twice is reported at the type first, as an explicit property is.
+      if (member.explicitInterface)
         this.error(
-          position,
-          'CS0111',
-          `型 '${displayTypeSymbol(symbol)}' は、'this' と呼ばれるメンバーを同じパラメーターの型で既に定義しています`
+          symbol.row,
+          'CS8646',
+          `'${displayType(member.explicitInterface)}.this[${clash.parameters.map((parameter) => displayType(parameter.type)).join(', ')}]' が複数回、明示的に実装されています。`
         );
+      this.error(
+        position,
+        'CS0111',
+        `型 '${displayTypeSymbol(symbol)}' は、'this' と呼ばれるメンバーを同じパラメーターの型で既に定義しています`
+      );
       return;
     }
     if (member instanceof PropertySymbol && member.explicitInterface) {
