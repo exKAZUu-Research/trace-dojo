@@ -1799,7 +1799,7 @@ export abstract class StatementBinder extends PatternBinder {
       return undefined;
     }
     if (initializer.kind !== 'refExpression') {
-      this.reportValueForReference(initializer, declarator, context);
+      this.reportValueForReference(initializer, declarator, context, isReadonly);
       return undefined;
     }
     if (statement.isRefIteration)
@@ -1915,13 +1915,24 @@ export abstract class StatementBinder extends PatternBinder {
 
   /**
    * Reports a value where a reference must be initialized with `ref x`; Roslyn also takes the value for the variable,
-   * so a value that is no variable reports CS1510 besides.
+   * so a value that is no variable reports CS1510 besides, or CS8156 for a `ref readonly` reference.
    */
-  reportValueForReference(initializer: Expression, position: Position, context: BindContext): void {
+  reportValueForReference(
+    initializer: Expression,
+    position: Position,
+    context: BindContext,
+    isReadonly: boolean
+  ): void {
     const bound = this.bindValue(initializer, context);
     this.error(position, 'CS8172', '値を使用して参照渡し変数を初期化することはできません');
-    if (bound.type.kind !== 'error' && !isReferable(bound))
-      this.error(position, 'CS1510', 'ref または out 値は、割り当て可能な変数でなければなりません');
+    if (bound.type.kind === 'error' || isReferable(bound)) return;
+    if (isReadonly)
+      this.error(
+        position,
+        'CS8156',
+        '参照渡しによって渡したり返したりすることができないため、このコンテキストで使用できない式があります'
+      );
+    else this.error(position, 'CS1510', 'ref または out 値は、割り当て可能な変数でなければなりません');
   }
 
   /** `F = ref x` in an object initializer, which makes a ref field refer to the variable. */

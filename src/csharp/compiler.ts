@@ -693,7 +693,7 @@ export class Compiler extends AttributeBinder {
     if (initializer.kind !== 'refExpression') {
       if (initializer.kind === 'arrayInitializer')
         this.error(row, 'CS8172', '値を使用して参照渡し変数を初期化することはできません');
-      else this.reportValueForReference(initializer, { row, column: 0 }, context);
+      else this.reportValueForReference(initializer, { row, column: 0 }, context, field.byRef === 'readonly');
       return { kind: 'empty', row, step: 'none' };
     }
     const target = this.bindRefTarget(initializer.operand, field.byRef === 'readonly', context, 'fieldInitializer');
