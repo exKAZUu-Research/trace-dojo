@@ -17,10 +17,6 @@ const NUMBER_TYPES = new Set(['integer', 'decimal', 'float']);
 // expected to fail, so that supporting it later shows here.
 const UNSUPPORTED = new Map([
   [
-    'stage1/date/日付どうしの引き算',
-    'Subtracting dates means different things per database (days, a number made of the digits, or the year), and values carry no date type to tell a date from text.',
-  ],
-  [
     'stage1/distinct/ALL (postgresql)',
     'The PostgreSQL grammar does not parse SELECT ALL, which only restates the default.',
   ],

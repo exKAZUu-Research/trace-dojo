@@ -2,6 +2,7 @@
 import type { Decimal } from 'decimal.js';
 
 import { SqlRuntimeError } from './errors';
+import type { SqlType } from './types';
 import {
   arithmetic,
   compareNonNull,
@@ -32,6 +33,8 @@ export interface ScalarFunction {
   maxArguments: number;
   /** Evaluates the arguments itself, for functions such as `COALESCE` that skip some. */
   lazy?: boolean;
+  /** The kind of type of the result, for functions that return dates, which date arithmetic depends on. */
+  resultKind?: SqlType['kind'];
   call: (args: readonly (() => SqlValue)[], context: FunctionContext) => SqlValue;
 }
 
@@ -281,10 +284,23 @@ export const standardFunctions: SqlFunctions = {
     kind: 'scalar',
     minArguments: 0,
     maxArguments: 0,
+    resultKind: 'date',
     call: (_args, context) => context.now.slice(0, 10),
   },
-  CURRENT_TIMESTAMP: { kind: 'scalar', minArguments: 0, maxArguments: 0, call: (_args, context) => context.now },
-  LOCALTIMESTAMP: { kind: 'scalar', minArguments: 0, maxArguments: 0, call: (_args, context) => context.now },
+  CURRENT_TIMESTAMP: {
+    kind: 'scalar',
+    minArguments: 0,
+    maxArguments: 0,
+    resultKind: 'timestamp',
+    call: (_args, context) => context.now,
+  },
+  LOCALTIMESTAMP: {
+    kind: 'scalar',
+    minArguments: 0,
+    maxArguments: 0,
+    resultKind: 'timestamp',
+    call: (_args, context) => context.now,
+  },
   CURRENT_TIME: { kind: 'scalar', minArguments: 0, maxArguments: 0, call: (_args, context) => context.now.slice(11) },
   COUNT: {
     kind: 'aggregate',

@@ -12,8 +12,10 @@ import type {
   Span,
   WindowSpecification,
 } from '../ast';
+import { isDateKind } from '../dates';
 import { SqlRuntimeError, unsupported } from '../errors';
 import type { AggregateFunction, ScalarFunction, WindowFunction } from '../functions';
+import type { SqlType } from '../types';
 import {
   arithmetic,
   type ArithmeticOperator,
@@ -27,7 +29,15 @@ import {
 } from '../values';
 import { and, numberOperand, or, truthOf } from './conditions';
 import { compileQuery } from './queries';
-import { columnReader, type Evaluate, type Frame, type Relation, type RunContext, type Scope } from './scope';
+import {
+  columnReader,
+  type Evaluate,
+  type Frame,
+  type Relation,
+  resolvedColumn,
+  type RunContext,
+  type Scope,
+} from './scope';
 
 /** Where an expression stands, which decides what it may refer to. */
 export interface ExpressionContext {
@@ -345,7 +355,66 @@ function binary(expression: BinaryExpression, context: ExpressionContext): Evalu
       return located(expression, (frame) => compareValues(left(frame), right(frame), context, operator));
     }
     default: {
-      return located(expression, (frame) => arithmeticOf(operator, left(frame), right(frame), context));
+      return (
+        dateArithmeticOf(expression, left, right, context) ??
+        located(expression, (frame) => arithmeticOf(operator, left(frame), right(frame), context))
+      );
+    }
+  }
+}
+
+/** `+` or `-` with an operand that the query types as a date or a timestamp, or `undefined` for other arithmetic. */
+function dateArithmeticOf(
+  expression: BinaryExpression,
+  left: Evaluate,
+  right: Evaluate,
+  context: ExpressionContext
+): Evaluate | undefined {
+  const { operator } = expression;
+  if (operator !== '+' && operator !== '-') return undefined;
+  const leftKind = staticKind(expression.left, context);
+  const rightKind = staticKind(expression.right, context);
+  if (!isDateKind(leftKind) && !isDateKind(rightKind)) return undefined;
+  const { semantics } = context.run;
+  return located(expression, (frame) => {
+    const leftValue = left(frame);
+    const rightValue = right(frame);
+    if (leftValue === null || rightValue === null) return null;
+    return semantics.dateArithmetic(
+      operator,
+      { value: leftValue, kind: leftKind },
+      { value: rightValue, kind: rightKind }
+    );
+  });
+}
+
+/** The kind of type that an expression's values have when the query fixes it, which picks date arithmetic. */
+export function staticKind(expression: Expression, context: ExpressionContext): SqlType['kind'] | undefined {
+  const { semantics } = context.run;
+  switch (expression.kind) {
+    case 'column': {
+      const resolved = context.scope.resolve(semantics, expression.table, expression.name);
+      return resolvedColumn(context.scope, resolved)?.kind;
+    }
+    case 'literal': {
+      return expression.type && semantics.columnType(expression.type)?.kind;
+    }
+    case 'cast': {
+      return semantics.columnType(expression.type)?.kind;
+    }
+    case 'function': {
+      const definition = semantics.functions[expression.name];
+      return definition?.kind === 'scalar' ? definition.resultKind : undefined;
+    }
+    case 'binary': {
+      if (expression.operator !== '+' && expression.operator !== '-') return undefined;
+      const leftKind = staticKind(expression.left, context);
+      const rightKind = staticKind(expression.right, context);
+      if (isDateKind(leftKind) && !isDateKind(rightKind)) return leftKind;
+      return expression.operator === '+' && isDateKind(rightKind) && !isDateKind(leftKind) ? rightKind : undefined;
+    }
+    default: {
+      return undefined;
     }
   }
 }

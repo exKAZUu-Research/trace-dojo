@@ -1,6 +1,7 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 import type { Expression, Identifier, Query, Statement, TableSource, TypeName } from './ast';
 import type { SyntaxConverter, SyntaxNode } from './convert/converter';
+import { type DateArithmetic, standardDateArithmetic } from './dates';
 import { standardFunctions } from './functions';
 import type { SqlFunctions } from './functions';
 import { type SqlType, standardColumnType } from './types';
@@ -66,6 +67,8 @@ export interface SqlSemantics {
   divisionByZero: 'error' | 'null';
   /** What `a || b` gives. */
   concatenate: (left: SqlValue, right: SqlValue) => SqlValue;
+  /** What `+` and `-` give when the type of an operand is a date or a timestamp. */
+  dateArithmetic: DateArithmetic;
   /** The functions a query may call, by upper-case name. */
   functions: SqlFunctions;
   /** The type that a column or `CAST` of a type name has, or `undefined` for a type the database lacks. */
@@ -97,6 +100,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     integerDivision: 'truncate',
     divisionByZero: 'error',
     concatenate: (left, right) => (left === null || right === null ? null : textOf(left) + textOf(right)),
+    dateArithmetic: standardDateArithmetic,
     functions: standardFunctions,
     columnType: standardColumnType,
     ddlCommitsTransaction: false,

@@ -139,7 +139,13 @@ function emptyContext(run: RunContext, clause: string): ExpressionContext {
 function tableContext(run: RunContext, table: Table, alias: Identifier | undefined, clause: string): ExpressionContext {
   const qualifier = alias ? keyOf(run.semantics, alias) : table.schema.key;
   const scope = new Scope(
-    table.schema.columns.map((column) => ({ name: column.name, key: column.key, table: qualifier, access: 'any' })),
+    table.schema.columns.map((column) => ({
+      name: column.name,
+      key: column.key,
+      kind: column.type?.kind,
+      table: qualifier,
+      access: 'any',
+    })),
     undefined
   );
   return { run, scope, grouping: undefined, aggregatesForbidden: clause, windows: undefined };

@@ -34,6 +34,7 @@ import {
   expressionKey,
   keyOfValue,
   nullsFirst,
+  staticKind,
   type WindowCall,
   WindowCollector,
 } from './expressions';
@@ -411,18 +412,19 @@ function selectList(
   for (const item of select.items) {
     if (item.kind === 'all') {
       for (const { column, index } of starColumns(item, scope, context)) {
-        columns.push({ name: column.name, key: column.key });
+        columns.push({ name: column.name, key: column.key, kind: column.kind });
         values.push((frame) => frame.row[index]);
       }
       continue;
     }
     values.push(compileExpression(item.expression, context));
+    const kind = staticKind(item.expression, context);
     const name = item.alias
       ? nameOf(semantics, item.alias)
       : item.expression.kind === 'column'
         ? nameOf(semantics, item.expression.name)
         : semantics.expressionColumnName(item.expression, run.source.slice(item.expression.start, item.expression.end));
-    columns.push({ name, key: semantics.identifierKey(name) });
+    columns.push({ name, key: semantics.identifierKey(name), kind });
   }
   return { columns, values };
 }
@@ -698,7 +700,11 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
       if (view) {
         const compiled = compileQuery(view.query, undefined, { ...run, source: view.source });
         const columns = view.columns
-          ? view.columns.map((name) => ({ name, key: semantics.identifierKey(name) }))
+          ? view.columns.map((name, index) => ({
+              name,
+              key: semantics.identifierKey(name),
+              kind: compiled.columns[index]?.kind,
+            }))
           : compiled.columns;
         return {
           columns: columns.map((column) => ({ ...column, table: qualifier, access: 'any' })),
@@ -715,6 +721,7 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
         columns: table.schema.columns.map((column) => ({
           name: column.name,
           key: column.key,
+          kind: column.type?.kind,
           table: qualifier,
           access: 'any',
         })),
@@ -749,7 +756,11 @@ function renameColumns(
   if (!names) return [...columns];
   if (names.length !== columns.length)
     throw new SqlRuntimeError('列の名前の数が、問い合わせの列の数と合いません。', at);
-  return names.map((name) => ({ name: nameOf(run.semantics, name), key: keyOf(run.semantics, name) }));
+  return names.map((name, index) => ({
+    name: nameOf(run.semantics, name),
+    key: keyOf(run.semantics, name),
+    kind: columns[index]?.kind,
+  }));
 }
 
 function compileJoin(join: Join, level: QueryLevel): Source {

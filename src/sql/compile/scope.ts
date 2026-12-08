@@ -4,6 +4,7 @@ import type { SqlDialect, SqlSemantics } from '../dialect';
 import { SqlRuntimeError } from '../errors';
 import type { FunctionContext } from '../functions';
 import type { Database, Row } from '../storage';
+import type { SqlType } from '../types';
 import type { SqlValue } from '../values';
 
 /** What compiled closures read while a run executes them. */
@@ -39,12 +40,12 @@ export interface ResultColumn {
   /** The name a database shows. */
   name: string;
   key: string;
+  /** The kind of the column's type, when the query fixes it, which arithmetic on dates depends on. */
+  kind?: SqlType['kind'];
 }
 
 /** A column that a name in an expression may refer to. */
-export interface ScopeColumn {
-  name: string;
-  key: string;
+export interface ScopeColumn extends ResultColumn {
   /** The key of the table or alias that qualifies it, if any. */
   table: string | undefined;
   /**
@@ -98,6 +99,11 @@ export class Scope {
     const qualified = table ? `${table.parts.map((part) => part.text).join('.')}.` : '';
     throw new SqlRuntimeError(`列「${qualified}${name.text}」がありません。`, name);
   }
+}
+
+/** The column that {@link Scope.resolve} found from `scope`. */
+export function resolvedColumn(scope: Scope, { depth, index }: ResolvedColumn): ScopeColumn | undefined {
+  return scopeChain(scope)[depth]?.columns[index];
 }
 
 function scopeChain(innermost: Scope): Scope[] {
