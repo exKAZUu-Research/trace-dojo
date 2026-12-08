@@ -82,6 +82,7 @@ import {
   VOID_TYPE,
   withoutNullable,
 } from './types';
+import { isKnownLibraryMember } from './unavailable';
 
 /** The `using` directives of a namespace declaration, with the namespace their targets resolve in. */
 interface UsingLevel {
@@ -1354,12 +1355,7 @@ export class DeclarationBinder extends BinderBase {
       const hasEvent = [...this.allInterfaces(face), face].some((owner) =>
         owner.symbol.fields.some((field) => field.isEvent && field.name === name)
       );
-      if (!hasEvent)
-        this.error(
-          method.row,
-          'CS0539',
-          `明示的なインターフェイス宣言内の '${displayTypeSymbol(symbol)}.${name}' が、実装可能なインターフェイスのメンバーの中に見つかりません`
-        );
+      if (!hasEvent) this.reportMissingExplicitMember(face, name, method.row, `${displayTypeSymbol(symbol)}.${name}`);
       return;
     }
     const implemented = [...this.allInterfaces(face), face]
@@ -1371,11 +1367,26 @@ export class DeclarationBinder extends BinderBase {
       .at(0);
     if (implemented) this.checkDefaultConstraints(method, implemented);
     else
-      this.error(
+      this.reportMissingExplicitMember(
+        face,
+        method.name,
         method.row,
-        'CS0539',
-        `明示的なインターフェイス宣言内の '${displayTypeSymbol(symbol)}.${method.name}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})' が、実装可能なインターフェイスのメンバーの中に見つかりません`
+        `${displayTypeSymbol(symbol)}.${method.name}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})`
       );
+  }
+
+  /**
+   * Reports an explicit implementation of a member its interface lacks (CS0539), or, for a member .NET's library
+   * interface has and this library does not declare, as `IList.Add`, rejects it as unavailable.
+   */
+  private reportMissingExplicitMember(face: NamedType, name: string, row: number, shown: string): void {
+    if (face.symbol.isLibrary && isKnownLibraryMember(face.symbol.fullName, name))
+      this.unsupported(row, `${displayType(face)}.${name}`);
+    this.error(
+      row,
+      'CS0539',
+      `明示的なインターフェイス宣言内の '${shown}' が、実装可能なインターフェイスのメンバーの中に見つかりません`
+    );
   }
 
   /**
@@ -1410,7 +1421,15 @@ export class DeclarationBinder extends BinderBase {
     const implemented = face.symbol.properties.find((member) =>
       isSameProperty(property, substitutionOf(symbol.declaredType), member, substitutionOf(face))
     );
-    if (!implemented) return;
+    if (!implemented) {
+      this.reportMissingExplicitMember(
+        face,
+        property.isIndexer ? 'Item' : property.name,
+        property.row,
+        propertyNameIn(displayTypeSymbol(symbol), property, substitutionOf(symbol.declaredType))
+      );
+      return;
+    }
     const memberName = propertyNameIn(displayTypeSymbol(face.symbol, face.args), implemented, substitutionOf(face));
     const accessors = [
       [property.getter, implemented.getter, 'get'],
@@ -2853,6 +2872,20 @@ export class DeclarationBinder extends BinderBase {
         );
       return;
     }
+    // An interface the class implements may give the event a default body, as `event E I.E { add {} remove {} }` in J.
+    const hasDefault = this.allInterfaces(symbol.declaredType).some((owner) =>
+      owner.symbol.fields.some((field) => {
+        const add = field.eventAccessors?.add;
+        return (
+          field.isEvent &&
+          field.name === event.name &&
+          add?.explicitInterface !== undefined &&
+          !add.isAbstract &&
+          sameType(substitute(add.explicitInterface, substitutionOf(owner)), face)
+        );
+      })
+    );
+    if (hasDefault) return;
     this.error(
       symbol.row,
       'CS0535',
