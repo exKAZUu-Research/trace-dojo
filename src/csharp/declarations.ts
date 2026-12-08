@@ -2131,31 +2131,6 @@ export class DeclarationBinder extends BinderBase {
   /** The operator tokens of each type rejected for their parameter count, which still pair with their counterparts. */
   private readonly rejectedOperators = new Map<TypeSymbol, Set<string>>();
 
-  /**
-   * Reports an operator whose parameter count its token does not take, as Roslyn does before declaring it: a unary-only
-   * token with two parameters (CS1020), a binary-only token with one (CS1019), a conversion with other than one
-   * (CS1019), and any other token with none or three or more (CS1534 for a binary one, CS1535 for a unary one).
-   */
-  private reportsOperatorArity(member: Extract<TypeDeclaration['members'][number], { kind: 'operator' }>): boolean {
-    const { operator } = member;
-    const count = member.parameters.length;
-    if (operator === 'implicit' || operator === 'explicit') {
-      if (count === 1) return false;
-      this.error(member, 'CS1019', 'オーバーロード可能な単項演算子が必要です');
-      return true;
-    }
-    const isUnaryOnly = UNARY_ONLY_OPERATORS.has(operator);
-    const isBinaryOnly = !isUnaryOnly && operator !== '+' && operator !== '-';
-    if (count === 1 && isBinaryOnly) this.error(member, 'CS1019', 'オーバーロード可能な単項演算子が必要です');
-    else if (count === 2 && isUnaryOnly) this.error(member, 'CS1020', 'オーバーロード可能な 2 項演算子が必要です');
-    else if ((count === 0 || count > 2) && isUnaryOnly)
-      this.error(member, 'CS1535', `オーバーロードされた単項演算子 '${operator}' に指定できるパラメーター数は 1 です`);
-    else if (count === 0 || count > 2)
-      this.error(member, 'CS1534', `オーバーロードされた 2 項演算子 '${operator}' に指定できるパラメーター数は 2 です`);
-    else return false;
-    return true;
-  }
-
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one kind of operator declaration.
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   private declareOperator(
@@ -2165,30 +2140,12 @@ export class DeclarationBinder extends BinderBase {
     const { symbol } = type;
     const isUnary = member.parameters.length === 1;
     const assignmentName = ASSIGNMENT_OPERATOR_NAMES[member.operator];
-    const isCompound = member.operator.endsWith('=') && assignmentName !== undefined;
-    // A compound assignment operator is an instance method of one parameter; Roslyn names other shapes by their arity.
-    if (isCompound && (member.modifiers.set.has('static') || member.parameters.length > 1)) {
-      this.error(member, 'CS1020', 'オーバーロード可能な 2 項演算子が必要です');
-      return;
-    }
-    if (isCompound && member.parameters.length === 0) {
-      this.error(
-        member,
-        'CS9313',
-        `オーバーロードされた複合代入演算子 '${member.operator}' は 1 つのパラメーターを受け取ります`
-      );
-      return;
-    }
     // C# 14's compound assignment and `++`/`--` operators are instance methods that change the operand in place.
     const isInstanceAssignment =
       assignmentName !== undefined &&
       !member.modifiers.set.has('static') &&
       member.parameters.length === (member.operator === '++' || member.operator === '--' ? 0 : 1);
-    if (!isInstanceAssignment && this.reportsOperatorArity(member)) {
-      const rejected = this.rejectedOperators.get(symbol) ?? new Set<string>();
-      this.rejectedOperators.set(symbol, rejected.add(member.operator));
-      return;
-    }
+    if (!isInstanceAssignment && this.rejectsOperatorShape(symbol, member)) return;
     const regularName = isInstanceAssignment
       ? assignmentName
       : ((isUnary ? UNARY_OPERATOR_NAMES[member.operator] : undefined) ?? OPERATOR_NAMES[member.operator]);
@@ -2244,6 +2201,56 @@ export class DeclarationBinder extends BinderBase {
     }
     this.attachNative(method, member.body === undefined);
     this.addMethod(symbol, method, member);
+  }
+  /**
+   * Reports an operator that is no instance assignment operator and whose shape its token does not take, as Roslyn does
+   * before declaring it: a compound assignment operator that is static or takes other than one parameter (CS1020,
+   * CS9313), or another operator of a parameter count its token does not take, which stays known to its pair.
+   */
+  private rejectsOperatorShape(
+    symbol: TypeSymbol,
+    member: Extract<TypeDeclaration['members'][number], { kind: 'operator' }>
+  ): boolean {
+    if (member.operator.endsWith('=') && ASSIGNMENT_OPERATOR_NAMES[member.operator] !== undefined) {
+      if (member.modifiers.set.has('static') || member.parameters.length > 0)
+        this.error(member, 'CS1020', 'オーバーロード可能な 2 項演算子が必要です');
+      else
+        this.error(
+          member,
+          'CS9313',
+          `オーバーロードされた複合代入演算子 '${member.operator}' は 1 つのパラメーターを受け取ります`
+        );
+      return true;
+    }
+    if (!this.reportsOperatorArity(member)) return false;
+    const rejected = this.rejectedOperators.get(symbol) ?? new Set<string>();
+    this.rejectedOperators.set(symbol, rejected.add(member.operator));
+    return true;
+  }
+
+  /**
+   * Reports an operator whose parameter count its token does not take, as Roslyn does before declaring it: a unary-only
+   * token with two parameters (CS1020), a binary-only token with one (CS1019), a conversion with other than one
+   * (CS1019), and any other token with none or three or more (CS1534 for a binary one, CS1535 for a unary one).
+   */
+  private reportsOperatorArity(member: Extract<TypeDeclaration['members'][number], { kind: 'operator' }>): boolean {
+    const { operator } = member;
+    const count = member.parameters.length;
+    if (operator === 'implicit' || operator === 'explicit') {
+      if (count === 1) return false;
+      this.error(member, 'CS1019', 'オーバーロード可能な単項演算子が必要です');
+      return true;
+    }
+    const isUnaryOnly = UNARY_ONLY_OPERATORS.has(operator);
+    const isBinaryOnly = !isUnaryOnly && operator !== '+' && operator !== '-';
+    if (count === 1 && isBinaryOnly) this.error(member, 'CS1019', 'オーバーロード可能な単項演算子が必要です');
+    else if (count === 2 && isUnaryOnly) this.error(member, 'CS1020', 'オーバーロード可能な 2 項演算子が必要です');
+    else if ((count === 0 || count > 2) && isUnaryOnly)
+      this.error(member, 'CS1535', `オーバーロードされた単項演算子 '${operator}' に指定できるパラメーター数は 1 です`);
+    else if (count === 0 || count > 2)
+      this.error(member, 'CS1534', `オーバーロードされた 2 項演算子 '${operator}' に指定できるパラメーター数は 2 です`);
+    else return false;
+    return true;
   }
 
   /**
@@ -2969,7 +2976,6 @@ export class DeclarationBinder extends BinderBase {
     }
   }
 
-  // code-gauge-allow duplicateLines -- The copies follow the same rule at compile time and at run time, which run on different symbols.
   private libraryImplementation(type: NamedType, member: MethodSymbol, face: NamedType): MethodSymbol | undefined {
     const wanted = member.parameters.map((parameter) => substitute(parameter.type, substitutionOf(face)));
     for (let current: NamedType | undefined = type; current; current = baseTypeOf(current)) {
