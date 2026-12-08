@@ -118,17 +118,9 @@ function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined 
   // ja-JP also reads the long date, as `2024年3月5日 10時20分`, with the weekday that the D and F formats write, which
   // must be the date's.
   let weekday: number | undefined;
-  // A comma not between digits reads as a space after the long date, as `2024年3月5日, 10:20`, and one before the
-  // seconds' fraction as its point, as .NET reads them.
   // .NET reads no `T` after the long date, which only an ISO 8601 date takes before its time.
   if (/^\s*\d{4}年\d{1,2}月\d{1,2}日(?:\s+[日月火水木金土]曜日)?T/i.test(text)) return undefined;
-  const longDate = /^\s*\d{4}年\d{1,2}月\d{1,2}日/.test(text)
-    ? text
-        .replaceAll(/(?<!\d),|,(?!\d)/g, ' ')
-        .replace(/(:\d{1,2}),(\d)/, '$1.$2')
-        .replaceAll(/\s+/g, ' ')
-    : text;
-  const normalized = longDate
+  const normalized = text
     .replace(
       /^(\s*\d{4})年(\d{1,2})月(\d{1,2})日(?:\s+([日月火水木金土])曜日)?/,
       (_match, year: string, month: string, day: string, name?: string) => {
@@ -137,8 +129,7 @@ function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined 
       }
     )
     .replace(
-      // A zone may follow the time, as `10時20分 +09:00`, which the numeric time takes as it is.
-      /(\d{1,2})時(\d{1,2})分(?:(\d{1,2})秒)?(\s*(?:(?:[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?|[Zz])\s*)?)$/,
+      /(\d{1,2})時(\d{1,2})分(?:(\d{1,2})秒)?(\s*)$/,
       (_match, hour: string, minute: string, second: string | undefined, rest: string) =>
         `${hour}:${minute.padStart(2, '0')}${second === undefined ? '' : `:${second.padStart(2, '0')}`}${rest}`
     );

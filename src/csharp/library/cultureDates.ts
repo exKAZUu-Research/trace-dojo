@@ -65,25 +65,17 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
   // .NET reads no date from a text without a digit, whatever names it has, as `明日` or `Monday`.
   if (!/\d/.test(text)) return false;
   if (culture === JA_JP && isEraDate(text)) return true;
-  // .NET reads no `T` after the long date and its day name, which only an ISO 8601 date takes before its time.
-  if (culture === JA_JP && /^\s*\d{4}年\d{1,2}月\d{1,2}日(?:\s+[日月火水木金土]曜日)?T/iu.test(text)) return false;
-  // A day name, which this parser reads only in ja-JP's long date, as `2024年3月5日 火曜日`, unless the text is no date.
-  if (namesIn(text, culture, (each) => [...each.dayNames, ...each.abbreviatedDayNames]))
-    return !isInvalidNamedDate(text, culture);
+  // A `T` after the long date and its day name, which this parser does not read.
+  if (culture === JA_JP && /^\s*\d{4}年\d{1,2}月\d{1,2}日(?:\s+[日月火水木金土]曜日)?T/iu.test(text)) return true;
+  // A day name, which this parser reads only in ja-JP's long date, as `2024年3月5日 火曜日`, whatever the date.
+  if (namesIn(text, culture, (each) => [...each.dayNames, ...each.abbreviatedDayNames])) return true;
   const trimmed = text.trim();
   const checked = checkedPartialDate(trimmed) ?? checkedTime(trimmed);
   if (checked !== undefined) return checked;
   // ja-JP's long date is decided as its numeric date with the same text after it, as `2024年3月5日 10:20 GMT` is.
   const longDate = /^\s*(\d{4})年(\d{1,2})月(\d{1,2})日/u.exec(text);
-  if (culture === JA_JP && longDate) {
-    const rest = text.slice(longDate[0].length);
-    // .NET reads points after the long date that it reads after no numeric date: a point alone, an hour and minute
-    // in range, as `10.20`, and a fraction of seconds before `秒`.
-    const dotted = /^\s*(\d{1,2})\.(\d{1,2})\s*$/u.exec(rest);
-    if (dotted) return Number(dotted[1]) < 24 && Number(dotted[2]) < 60;
-    if (/^[\s.]*\.[\s.]*$/u.test(rest) || /\d\.\d+\s*秒/u.test(rest)) return true;
-    return isUnreadDateForm(`${longDate[1]}/${longDate[2]}/${longDate[3]} ${rest}`, culture);
-  }
+  if (culture === JA_JP && longDate)
+    return isUnreadDateForm(`${longDate[1]}/${longDate[2]}/${longDate[3]} ${text.slice(longDate[0].length)}`, culture);
   const date = numericDate(text, culture);
   if (date) {
     const order = dateOrder(date, culture);
@@ -93,83 +85,31 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     if (yearAt !== undefined && order[yearAt - 1] !== 'y') return true;
     const field = (letter: string): number => Number(date[order.indexOf(letter) + 1]);
     if (!isExistingDay(field('y'), field('M'), field('d'))) return false;
-    // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`, with a zone,
-    // as `1:02 PM +09:00`, or with a comma before its fraction, as `10:20:30,5`.
+    // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`, or with a zone,
+    // as `1:02 PM +09:00`.
     const time = text.slice(date[0].length).trim();
     if (time.startsWith('T')) {
       if (isIsoZonedOrCommaTime(time)) return true;
     } else if (time !== '') {
-      // .NET reads no UTC offset with 60 minutes or more, no word but a designator or a zone, and no comma after minutes.
-      if (/[+-]\d{1,2}:?[6-9]\d$/u.test(time) || hasStrayWord(time, culture) || /^\d{1,2}:\d{1,2},\d/u.test(time))
-        return false;
+      // .NET reads no UTC offset with 60 minutes or more and no word but a designator or a zone.
+      if (/[+-]\d{1,2}:?[6-9]\d$/u.test(time) || hasStrayWord(time, culture)) return false;
       const zoned = /^(.*?)\s*(?:[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?|Z|GMT)$/iu.exec(time);
-      const unzoned = (zoned?.[1] ?? time).replace(/(:\d{1,2}),(\d)/u, '$1.$2');
-      const clock = timeParts(unzoned, culture);
+      const clock = timeParts(zoned?.[1] ?? time, culture);
       // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it, and so are designators and
-      // numbers after a time, as `1:02 PM PM`. Punctuation beside a time, as `1:02 pm.`, which .NET reads in places
-      // this parser does not model, is refused with the rest.
+      // numbers after a time, as `1:02 PM PM`. Punctuation beside a time, as `1:02 pm.` or `, 10:00`, which this
+      // parser does not read, is refused with the rest.
       if (clock) return isTimeInRange(clock);
       return /[^\p{L}\p{N}\s:]/u.test(time);
     }
   }
   if (isNumbersAndMarks(trimmed)) return true;
-  return (
-    namesIn(text, culture, (each) => [
-      ...each.monthNames,
-      ...each.abbreviatedMonthNames,
-      each.amDesignator,
-      each.pmDesignator,
-    ]) && !isInvalidNamedDate(text, culture)
-  );
+  return namesIn(text, culture, (each) => [
+    ...each.monthNames,
+    ...each.abbreviatedMonthNames,
+    each.amDesignator,
+    each.pmDesignator,
+  ]);
 }
-
-/**
- * Whether a text with a month or day name is surely no date .NET reads, so that `TryParse` gives false for it: one with
- * a word that names nothing, or whose day the month or its weekday cannot have. Any other text with a name is left to
- * the unavailable diagnostic, as .NET's reading of names has more forms than this parser.
- */
-function isInvalidNamedDate(text: string, culture: Culture): boolean {
-  const lower = text.toLowerCase();
-  const cultures = [culture, INVARIANT];
-  const monthNames = cultures.flatMap((each) => [each.monthNames, each.abbreviatedMonthNames]);
-  const dayNames = cultures.flatMap((each) => [each.dayNames, each.abbreviatedDayNames]);
-  const known = new Set(
-    [...monthNames.flat(), ...dayNames.flat(), ...cultures.flatMap((each) => [each.amDesignator, each.pmDesignator])]
-      .filter((name) => name !== '')
-      .map((name) => name.toLowerCase())
-  );
-  for (const name of ['z', 'gmt', '年', '月', '日', '時', '分', '秒']) known.add(name);
-  if ((lower.match(/\p{L}+/gu) ?? []).some((word) => !known.has(word))) return true;
-  const indexOfName = (lists: (readonly string[])[]): number | undefined => {
-    for (const list of lists)
-      for (const [index, name] of list.entries())
-        if (name !== '' && containsName(lower, name.toLowerCase())) return index;
-    return undefined;
-  };
-  const weekday = indexOfName(dayNames);
-  const month = indexOfName(monthNames);
-  // The numbers apart from a time's, as `5` and `2024` in `March 5, 2024 10:00`.
-  const numbers = (text.replaceAll(/\d{1,2}:\d{1,2}(?::\d{1,2}(?:\.\d+)?)?/gu, ' ').match(/\d+/gu) ?? []).map(Number);
-  const date = numericDate(text.replaceAll(/\p{L}+[.,]?/gu, ' ').trim(), culture);
-  let day: { year?: number; month: number; day: number } | undefined;
-  if (month !== undefined && month < 12) {
-    const shortNumbers = numbers.filter((value) => value < 100);
-    const year = numbers.find((value) => value >= 1000);
-    if (numbers.length === 1 && shortNumbers.length === 1) day = { month: month + 1, day: shortNumbers[0] };
-    else if (numbers.length === 2 && year !== undefined && shortNumbers.length === 1)
-      day = { year, month: month + 1, day: shortNumbers[0] };
-  } else if (date) {
-    const fields = cultureDateText(date[0], culture)?.split(/[/ ]/u).map(Number);
-    if (fields) day = { year: fields[0], month: fields[1], day: fields[2] };
-  }
-  if (!day) return false;
-  // Without a year, any day of the month may be the current year's, save 29 February, which only some years have.
-  if (day.year === undefined) return day.day < 1 || day.day > (day.month === 2 ? 29 : DAYS_IN_MONTH[day.month - 1]);
-  if (!isExistingDay(day.year, day.month, day.day)) return true;
-  return weekday !== undefined && new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay() !== weekday;
-}
-
-const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /** Whether a text has one of the names of the culture or the invariant culture, apart from the numbers it marks. */
 function namesIn(text: string, culture: Culture, namesOf: (each: Culture) => string[]): boolean {
@@ -326,16 +266,10 @@ function timeParts(text: string, culture: Culture): TimeParts | undefined {
  * AM designator, or an hour alone followed by a designator, as `1 PM`.
  */
 function isTimeInRange({ bare, designator }: TimeParts): boolean {
+  // A point anywhere but before the seconds' fraction, as `10.20` or `10時20分30.5秒`, which this parser does not read.
+  if (bare.includes('.') && !/^\d{1,2}:\d{1,2}:\d{1,2}\.\d+$/u.test(bare)) return true;
   const hourAlone = /^\d{1,2}$/.test(bare);
   if (!/[:時]/.test(bare) && !(hourAlone && designator?.at === 'after')) return false;
-  // A point only begins the seconds' fraction, as `10:20:30.5`, not `10.20` or `10:20.5`, or stands in a number before
-  // `分` or `秒`, as `10時20分30.5秒`, which .NET reads.
-  if (
-    bare.includes('.') &&
-    !/^\d{1,2}:\d{1,2}:\d{1,2}\.\d+$/u.test(bare) &&
-    bare.replaceAll(/\d\.\d+\s*[分秒]/gu, '').includes('.')
-  )
-    return false;
   const hour = Number(/^\d+/.exec(bare)?.[0]);
   if (hour > (designator?.isPm === false ? 12 : 23)) return false;
   return isInMarkRanges(bare);
@@ -353,10 +287,8 @@ function containsName(text: string, name: string): boolean {
 
 /** A culture's time of day after a date, as `parseDateParts` reads it: ` H:mm:ss`, or empty for none. */
 function timeOfDay(text: string, culture: Culture): string | undefined {
-  // .NET reads a comma beside a time as a space, as `3/5/2024, 10:00`, but not one between digits, a fraction's.
-  const spaced = text.replaceAll(/(?<!\d),|,(?!\d)/g, ' ').trim();
-  if (spaced === '') return '';
-  const { text: rest, isPm } = withoutDesignator(spaced, culture);
+  if (text.trim() === '') return '';
+  const { text: rest, isPm } = withoutDesignator(text.trim(), culture);
   const separator = `(?::|${escapeRegExp(culture.timeSeparator)})`;
   const match = new RegExp(`^(\\d{1,2})${separator}(\\d{1,2})(?:${separator}(\\d{1,2}))?$`).exec(rest);
   if (!match) return undefined;
