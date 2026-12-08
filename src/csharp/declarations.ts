@@ -2122,18 +2122,22 @@ export class DeclarationBinder extends BinderBase {
     );
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one kind of operator declaration.
   /** The operator tokens of each type rejected for their parameter count, which still pair with their counterparts. */
   private readonly rejectedOperators = new Map<TypeSymbol, Set<string>>();
 
   /**
    * Reports an operator whose parameter count its token does not take, as Roslyn does before declaring it: a unary-only
-   * token with two (CS1020), a binary-only one with one (CS1019), and any with none or three or more (CS1534, CS1535).
+   * token with two (CS1020), a binary-only one or a conversion with other than one (CS1019), and any other with none
+   * or three or more (CS1534, CS1535).
    */
   private reportsOperatorArity(member: Extract<TypeDeclaration['members'][number], { kind: 'operator' }>): boolean {
     const { operator } = member;
     const count = member.parameters.length;
-    if (operator === 'implicit' || operator === 'explicit') return false;
+    if (operator === 'implicit' || operator === 'explicit') {
+      if (count === 1) return false;
+      this.error(member, 'CS1019', 'オーバーロード可能な単項演算子が必要です');
+      return true;
+    }
     const isUnaryOnly = UNARY_ONLY_OPERATORS.has(operator);
     const isBinaryOnly = !isUnaryOnly && operator !== '+' && operator !== '-';
     if (count === 1 && isBinaryOnly) this.error(member, 'CS1019', 'オーバーロード可能な単項演算子が必要です');
@@ -2146,6 +2150,7 @@ export class DeclarationBinder extends BinderBase {
     return true;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one kind of operator declaration.
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   private declareOperator(
     type: DeclaredType,
