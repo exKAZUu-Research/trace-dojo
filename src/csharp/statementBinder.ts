@@ -425,13 +425,6 @@ export abstract class StatementBinder extends PatternBinder {
     const { property } = target;
     const byReference = this.refPropertyTarget(target, position, use);
     if (byReference) return byReference;
-    // A `readonly` member may not call a setter on its read-only `this` or on a struct field of it, unless the setter is
-    // `readonly` itself.
-    const path = this.setterOf(property)?.isReadonlyMember ? undefined : readonlyThisPath(target);
-    if (path !== undefined) {
-      this.error(position, 'CS1604', `読み取り専用であるため '${path}' に割り当てできません`);
-      return { kind: 'discard', type: ERROR_TYPE, row: position.row };
-    }
     const declared = this.setterOf(property);
     // A library property's private setter stands for .NET's explicit IList<T> indexer, which leaves it read-only.
     const setter = declared?.access === 'private' && property.owner.isLibrary ? undefined : declared;
@@ -457,6 +450,13 @@ export abstract class StatementBinder extends PatternBinder {
         return { kind: 'staticField', field: backingField, owner: target.owner, type: target.type, row: target.row };
       }
       this.reportReadonlyProperty(property, display, position);
+      return { kind: 'discard', type: ERROR_TYPE, row: position.row };
+    }
+    // A `readonly` member may not call a setter on its read-only `this` or on a struct field of it, unless the setter is
+    // `readonly` itself; a property without a setter is read-only before that (CS0200).
+    const path = setter.isReadonlyMember ? undefined : readonlyThisPath(target);
+    if (path !== undefined) {
+      this.error(position, 'CS1604', `読み取り専用であるため '${path}' に割り当てできません`);
       return { kind: 'discard', type: ERROR_TYPE, row: position.row };
     }
     if (property.isInitOnly && use !== 'initializer' && !this.isInConstructorOf(property, context)) {
