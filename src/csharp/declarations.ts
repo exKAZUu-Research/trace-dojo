@@ -1377,10 +1377,17 @@ export class DeclarationBinder extends BinderBase {
 
   /**
    * Reports an explicit implementation of a member its interface lacks (CS0539), or, for a member .NET's library
-   * interface has and this library does not declare, as `IList.Add`, rejects it as unavailable.
+   * interface has and this library declares under no signature, as `IList.Add`, rejects it as unavailable.
    */
   private reportMissingExplicitMember(face: NamedType, name: string, row: number, shown: string): void {
-    if (face.symbol.isLibrary && isKnownLibraryMember(face.symbol.fullName, name))
+    // A member this library declares under the name is one the program wrote with a wrong signature.
+    const isDeclared = [face, ...this.allInterfaces(face)].some(
+      ({ symbol }) =>
+        symbol.methods.some((method) => method.name === name) ||
+        symbol.properties.some((property) => (property.isIndexer ? 'Item' : property.name) === name) ||
+        symbol.fields.some((field) => field.isEvent && field.name === name)
+    );
+    if (face.symbol.isLibrary && !isDeclared && isKnownLibraryMember(face.symbol.fullName, name))
       this.unsupported(row, `${displayType(face)}.${name}`);
     this.error(
       row,
