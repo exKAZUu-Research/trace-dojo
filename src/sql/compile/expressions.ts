@@ -206,27 +206,34 @@ function betweenExpression(expression: ExpressionOf<'between'>, context: Express
 }
 
 function inExpression(expression: ExpressionOf<'inList' | 'inQuery'>, context: ExpressionContext): Evaluate {
-  if (expression.operand.kind === 'row') throw unsupported(ROW_VALUE, expression.operand);
-  const operand = compileExpression(expression.operand, context);
-  const candidates = inCandidates(expression, context);
-  return located(expression, (frame) =>
-    negatedUnless(membership(operand(frame), candidates(frame), context), expression.not)
-  );
+  const operandItems = expression.operand.kind === 'row' ? expression.operand.items : [expression.operand];
+  const operand = operandItems.map((item) => compileExpression(item, context));
+  const candidates = inCandidates(expression, operand.length, context);
+  return located(expression, (frame) => {
+    const values = operand.map((item) => item(frame));
+    return negatedUnless(membership(values, candidates(frame), context), expression.not);
+  });
 }
 
+/** The candidates of an `IN`, each a list of `width` values that compute only when compared. */
 function inCandidates(
   expression: ExpressionOf<'inList' | 'inQuery'>,
+  width: number,
   context: ExpressionContext
-): (frame: Frame) => (() => SqlValue)[] {
+): (frame: Frame) => (() => readonly SqlValue[])[] {
   if (expression.kind === 'inQuery') {
-    const query = singleColumnSubquery(expression.query, context);
-    return (frame) => query(frame).rows.map((row) => () => row[0]);
+    const { columns, evaluate } = subquery(expression.query, context);
+    if (columns !== width) {
+      throw new SqlRuntimeError(`副問い合わせは列を${width}つ返すようにしてください。`, expression.query);
+    }
+    return (frame) => evaluate(frame).rows.map((row) => () => row);
   }
   const list = expression.list.map((item) => {
-    if (item.kind === 'row') throw unsupported(ROW_VALUE, item);
-    return compileExpression(item, context);
+    const items = item.kind === 'row' ? item.items : [item];
+    if (items.length !== width) throw new SqlRuntimeError('IN の左右で値の数が違います。', item);
+    return items.map((part) => compileExpression(part, context));
   });
-  return (frame) => list.map((item) => () => item(frame));
+  return (frame) => list.map((items) => () => items.map((item) => item(frame)));
 }
 
 function negatedUnless(result: boolean | null, not: boolean): boolean | null {
@@ -365,18 +372,28 @@ function arithmeticOf(
 
 /** `value IN (candidates)` in three-valued logic: unknown when no candidate matches but one is null. */
 function membership(
-  value: SqlValue,
-  candidates: readonly (() => SqlValue)[],
+  values: readonly SqlValue[],
+  candidates: readonly (() => readonly SqlValue[])[],
   context: ExpressionContext
 ): boolean | null {
-  if (value === null) return candidates.length === 0 ? false : null;
   let unknown = false;
   for (const candidate of candidates) {
-    const result = compareValues(value, candidate(), context, '=');
+    const result = rowsEqual(values, candidate(), context);
     if (result === true) return true;
     if (result === null) unknown = true;
   }
   return unknown ? null : false;
+}
+
+/** Whether two lists of values are equal, unknown when no pair differs but some pair involves NULL. */
+function rowsEqual(left: readonly SqlValue[], right: readonly SqlValue[], context: ExpressionContext): boolean | null {
+  let unknown = false;
+  for (const [index, value] of left.entries()) {
+    const result = compareValues(value, right[index] ?? null, context, '=');
+    if (result === false) return false;
+    if (result === null) unknown = true;
+  }
+  return unknown ? null : true;
 }
 
 function like(expression: LikeExpression, context: ExpressionContext): Evaluate {

@@ -281,15 +281,23 @@ const SOURCE_TYPES = new Set([
   'parenthesized_select',
   'subquery',
   'join',
+  'join_table',
+  'parenthesized_join',
+  'join_group',
 ]);
 
-// code-gauge-allow functionCognitiveComplexity -- The four grammars shape joins differently: flat lists, nested joins and aliases outside the table node.
-// code-gauge-allow functionNcss -- The four grammars shape joins differently: flat lists, nested joins and aliases outside the table node.
 export function fromClause(node: Node, c: SyntaxConverter): TableSource[] {
   const cursor = TokenCursor.of(node);
   cursor.expectKeyword('FROM');
+  return sourceList(node, cursor, c);
+}
+
+/** Reads the sources that `cursor` lists, up to its end or a closing parenthesis. */
+// code-gauge-allow functionCognitiveComplexity -- The four grammars shape joins differently: flat lists, nested joins and aliases outside the table node.
+// code-gauge-allow functionNcss -- The four grammars shape joins differently: flat lists, nested joins and aliases outside the table node.
+function sourceList(node: Node, cursor: TokenCursor, c: SyntaxConverter): TableSource[] {
   const sources: TableSource[] = [];
-  while (!cursor.done) {
+  while (!cursor.done && !cursor.isKeyword(')')) {
     const item = cursor.next();
     if (item.type === ',') continue;
     if (item.type === 'join_operator') {
@@ -340,6 +348,7 @@ function isAliasNode(node: Node | undefined): node is Node {
 
 /** Reads a table source and the alias that may follow it from `cursor`. */
 function sourceWithAlias(cursor: TokenCursor, c: SyntaxConverter): TableSource {
+  if (cursor.isKeyword('(')) return parenthesizedJoin(cursor, c);
   const node = cursor.next();
   if (!SOURCE_TYPES.has(node.type)) throw unexpected(node);
   const source = c.tableSource(node);
@@ -355,6 +364,16 @@ function sourceWithAlias(cursor: TokenCursor, c: SyntaxConverter): TableSource {
     return { ...source, alias, end: alias.end };
   }
   return { ...source, alias, columns: columnList ? c.columnNames(columnList) : source.columns, end: alias.end };
+}
+
+/** A join in parentheses whose parentheses Oracle's grammar puts among the tokens of the enclosing join. */
+function parenthesizedJoin(cursor: TokenCursor, c: SyntaxConverter): TableSource {
+  const open = cursor.next();
+  const source = sourceWithAlias(cursor, c);
+  if (!cursor.isKeyword(')')) throw unexpected(cursor.peek() ?? open);
+  const close = cursor.next();
+  if (source.kind !== 'join') throw unexpected(open);
+  return { ...source, start: open.startIndex, end: close.endIndex };
 }
 
 function joinType(cursor: TokenCursor): { type: JoinType; natural: boolean } {
@@ -458,10 +477,26 @@ export function convertTableSource(node: Node, c: SyntaxConverter): TableSource 
       const left = c.tableSource(leftNode);
       return joinRest(joinType(cursor), left, cursor, c, node);
     }
+    case 'join_table':
+    case 'parenthesized_join':
+    case 'join_group': {
+      return { ...joinInParentheses(node, c), ...span };
+    }
     default: {
       throw unexpected(node);
     }
   }
+}
+
+/** A join in parentheses that SQLite's, PostgreSQL's and MySQL's grammars read as one node. */
+function joinInParentheses(node: Node, c: SyntaxConverter): TableSource {
+  const cursor = TokenCursor.of(node);
+  cursor.expectKeyword('(');
+  const [source, ...rest] = sourceList(node, cursor, c);
+  cursor.expectKeyword(')');
+  cursor.expectEnd();
+  if (!source || rest.length > 0 || source.kind !== 'join') throw unexpected(node);
+  return source;
 }
 
 function groupBy(node: Node, c: SyntaxConverter): Expression[] {

@@ -1,0 +1,853 @@
+{
+  "setup": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO customers VALUES (1, 'Aoki');\nINSERT INTO customers VALUES (2, 'Baba');\nINSERT INTO customers VALUES (3, 'Chiba');\nINSERT INTO customers VALUES (4, 'Doi');\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\nINSERT INTO orders VALUES (1, 1, 500);\nINSERT INTO orders VALUES (2, 1, 300);\nINSERT INTO orders VALUES (3, 3, 800);\nINSERT INTO orders VALUES (4, NULL, 100);",
+  "queries": [
+    {
+      "name": "IN の副問い合わせ",
+      "dialects": {
+        "sqlite": {
+          "name": "IN の副問い合わせ",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "IN の副問い合わせ",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "IN の副問い合わせ",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "IN の副問い合わせ",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "NOT IN の副問い合わせ（NULL を含む）",
+      "dialects": {
+        "sqlite": {
+          "name": "NOT IN の副問い合わせ（NULL を含む）",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "postgresql": {
+          "name": "NOT IN の副問い合わせ（NULL を含む）",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "mysql": {
+          "name": "NOT IN の副問い合わせ（NULL を含む）",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "oracle": {
+          "name": "NOT IN の副問い合わせ（NULL を含む）",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": []
+          }
+        }
+      }
+    },
+    {
+      "name": "NOT IN の副問い合わせ（NULL を除く）",
+      "dialects": {
+        "sqlite": {
+          "name": "NOT IN の副問い合わせ（NULL を除く）",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders WHERE customer_id IS NOT NULL) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "NOT IN の副問い合わせ（NULL を除く）",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders WHERE customer_id IS NOT NULL) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "NOT IN の副問い合わせ（NULL を除く）",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders WHERE customer_id IS NOT NULL) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "NOT IN の副問い合わせ（NULL を除く）",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders WHERE customer_id IS NOT NULL) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "条件のある副問い合わせ",
+      "dialects": {
+        "sqlite": {
+          "name": "条件のある副問い合わせ",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE amount >= 500) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "条件のある副問い合わせ",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE amount >= 500) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "条件のある副問い合わせ",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE amount >= 500) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "条件のある副問い合わせ",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE amount >= 500) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "空の副問い合わせの IN",
+      "dialects": {
+        "sqlite": {
+          "name": "空の副問い合わせの IN",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE amount > 1000);",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "postgresql": {
+          "name": "空の副問い合わせの IN",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE amount > 1000);",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "mysql": {
+          "name": "空の副問い合わせの IN",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE amount > 1000);",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "oracle": {
+          "name": "空の副問い合わせの IN",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE amount > 1000);",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": []
+          }
+        }
+      }
+    },
+    {
+      "name": "空の副問い合わせの NOT IN",
+      "dialects": {
+        "sqlite": {
+          "name": "空の副問い合わせの NOT IN",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders WHERE amount > 1000) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "空の副問い合わせの NOT IN",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders WHERE amount > 1000) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "空の副問い合わせの NOT IN",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders WHERE amount > 1000) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "空の副問い合わせの NOT IN",
+          "sql": "SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders WHERE amount > 1000) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "集計した副問い合わせの IN",
+      "dialects": {
+        "sqlite": {
+          "name": "集計した副問い合わせの IN",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders GROUP BY customer_id HAVING SUM(amount) > 700) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "集計した副問い合わせの IN",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders GROUP BY customer_id HAVING SUM(amount) > 700) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "集計した副問い合わせの IN",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders GROUP BY customer_id HAVING SUM(amount) > 700) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "集計した副問い合わせの IN",
+          "sql": "SELECT name FROM customers WHERE id IN (SELECT customer_id FROM orders GROUP BY customer_id HAVING SUM(amount) > 700) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "複数の列の IN",
+      "dialects": {
+        "sqlite": {
+          "name": "複数の列の IN",
+          "sql": "SELECT id FROM orders WHERE (customer_id, amount) IN (SELECT customer_id, MAX(amount) FROM orders GROUP BY customer_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "複数の列の IN",
+          "sql": "SELECT id FROM orders WHERE (customer_id, amount) IN (SELECT customer_id, MAX(amount) FROM orders GROUP BY customer_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "複数の列の IN",
+          "sql": "SELECT id FROM orders WHERE (customer_id, amount) IN (SELECT customer_id, MAX(amount) FROM orders GROUP BY customer_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "複数の列の IN",
+          "sql": "SELECT id FROM orders WHERE (customer_id, amount) IN (SELECT customer_id, MAX(amount) FROM orders GROUP BY customer_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

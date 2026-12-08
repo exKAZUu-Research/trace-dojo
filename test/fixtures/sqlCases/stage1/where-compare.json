@@ -1,0 +1,892 @@
+{
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, name VARCHAR(20), age INTEGER, city VARCHAR(20));\nINSERT INTO members VALUES (1, 'Sato', 25, 'Tokyo');\nINSERT INTO members VALUES (2, 'suzuki', 31, 'Osaka');\nINSERT INTO members VALUES (3, 'Takahashi', NULL, 'tokyo');\nINSERT INTO members VALUES (4, 'Tanaka', 25, 'Tokyo ');\nINSERT INTO members VALUES (5, 'ito', 40, '');\nINSERT INTO members VALUES (6, 'Watanabe', 18, NULL);",
+  "queries": [
+    {
+      "name": "数の等号",
+      "dialects": {
+        "sqlite": {
+          "name": "数の等号",
+          "sql": "SELECT id FROM members WHERE age = 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "数の等号",
+          "sql": "SELECT id FROM members WHERE age = 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "数の等号",
+          "sql": "SELECT id FROM members WHERE age = 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "数の等号",
+          "sql": "SELECT id FROM members WHERE age = 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "数の <>",
+      "dialects": {
+        "sqlite": {
+          "name": "数の <>",
+          "sql": "SELECT id FROM members WHERE age <> 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "数の <>",
+          "sql": "SELECT id FROM members WHERE age <> 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "数の <>",
+          "sql": "SELECT id FROM members WHERE age <> 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "数の <>",
+          "sql": "SELECT id FROM members WHERE age <> 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "数の !=",
+      "dialects": {
+        "sqlite": {
+          "name": "数の !=",
+          "sql": "SELECT id FROM members WHERE age != 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "数の !=",
+          "sql": "SELECT id FROM members WHERE age != 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "数の !=",
+          "sql": "SELECT id FROM members WHERE age != 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "数の !=",
+          "sql": "SELECT id FROM members WHERE age != 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "数の大小",
+      "dialects": {
+        "sqlite": {
+          "name": "数の大小",
+          "sql": "SELECT id FROM members WHERE age > 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "数の大小",
+          "sql": "SELECT id FROM members WHERE age > 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "数の大小",
+          "sql": "SELECT id FROM members WHERE age > 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "数の大小",
+          "sql": "SELECT id FROM members WHERE age > 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "数の以下",
+      "dialects": {
+        "sqlite": {
+          "name": "数の以下",
+          "sql": "SELECT id FROM members WHERE age <= 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "数の以下",
+          "sql": "SELECT id FROM members WHERE age <= 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "数の以下",
+          "sql": "SELECT id FROM members WHERE age <= 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "数の以下",
+          "sql": "SELECT id FROM members WHERE age <= 25 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "数の列と文字列の定数",
+      "dialects": {
+        "sqlite": {
+          "name": "数の列と文字列の定数",
+          "sql": "SELECT id FROM members WHERE age = '25' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "数の列と文字列の定数",
+          "sql": "SELECT id FROM members WHERE age = '25' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "数の列と文字列の定数",
+          "sql": "SELECT id FROM members WHERE age = '25' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "数の列と文字列の定数",
+          "sql": "SELECT id FROM members WHERE age = '25' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "列どうしの式の比較",
+      "dialects": {
+        "sqlite": {
+          "name": "列どうしの式の比較",
+          "sql": "SELECT id FROM members WHERE id * 10 > age ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "列どうしの式の比較",
+          "sql": "SELECT id FROM members WHERE id * 10 > age ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "列どうしの式の比較",
+          "sql": "SELECT id FROM members WHERE id * 10 > age ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "列どうしの式の比較",
+          "sql": "SELECT id FROM members WHERE id * 10 > age ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

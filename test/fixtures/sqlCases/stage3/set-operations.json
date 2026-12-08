@@ -1,0 +1,461 @@
+{
+  "setup": "CREATE TABLE spring (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO spring VALUES (1, 'Aoki');\nINSERT INTO spring VALUES (2, 'Baba');\nINSERT INTO spring VALUES (3, 'Chiba');\nINSERT INTO spring VALUES (4, NULL);\nCREATE TABLE autumn (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO autumn VALUES (1, 'Baba');\nINSERT INTO autumn VALUES (2, 'chiba');\nINSERT INTO autumn VALUES (3, 'Doi');\nINSERT INTO autumn VALUES (4, NULL);\nINSERT INTO autumn VALUES (5, 'Doi');",
+  "queries": [
+    {
+      "name": "列の数が違う UNION",
+      "dialects": {
+        "sqlite": {
+          "name": "列の数が違う UNION",
+          "sql": "SELECT id, name FROM spring UNION SELECT name FROM autumn;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_ERROR",
+            "message": "SELECTs to the left and right of UNION do not have the same number of result columns"
+          }
+        },
+        "postgresql": {
+          "name": "列の数が違う UNION",
+          "sql": "SELECT id, name FROM spring UNION SELECT name FROM autumn;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "42601",
+            "message": "each UNION query must have the same number of columns"
+          }
+        },
+        "mysql": {
+          "name": "列の数が違う UNION",
+          "sql": "SELECT id, name FROM spring UNION SELECT name FROM autumn;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_WRONG_NUMBER_OF_COLUMNS_IN_SELECT",
+            "message": "The used SELECT statements have a different number of columns"
+          }
+        },
+        "oracle": {
+          "name": "列の数が違う UNION",
+          "sql": "SELECT id, name FROM spring UNION SELECT name FROM autumn;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-01789",
+            "message": "ORA-01789: query block has incorrect number of result columns\nHelp: https://docs.oracle.com/error-help/db/ora-01789/"
+          }
+        }
+      }
+    },
+    {
+      "name": "整数と小数の UNION",
+      "dialects": {
+        "sqlite": {
+          "name": "整数と小数の UNION",
+          "sql": "SELECT id FROM spring WHERE id = 1 UNION ALL SELECT 2.5 FROM autumn WHERE id = 1 ORDER BY 1;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "float",
+                  "value": "2.5"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "整数と小数の UNION",
+          "sql": "SELECT id FROM spring WHERE id = 1 UNION ALL SELECT 2.5 FROM autumn WHERE id = 1 ORDER BY 1;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "decimal",
+                  "value": "2.5"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "整数と小数の UNION",
+          "sql": "SELECT id FROM spring WHERE id = 1 UNION ALL SELECT 2.5 FROM autumn WHERE id = 1 ORDER BY 1;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "1.0"
+                }
+              ],
+              [
+                {
+                  "type": "decimal",
+                  "value": "2.5"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "整数と小数の UNION",
+          "sql": "SELECT id FROM spring WHERE id = 1 UNION ALL SELECT 2.5 FROM autumn WHERE id = 1 ORDER BY 1;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "decimal",
+                  "value": "2.5"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "UNION の列名は最初の SELECT",
+      "dialects": {
+        "sqlite": {
+          "name": "UNION の列名は最初の SELECT",
+          "sql": "SELECT id AS first_id FROM spring WHERE id = 1 UNION SELECT id AS second_id FROM autumn WHERE id = 2 ORDER BY 1;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "first_id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "UNION の列名は最初の SELECT",
+          "sql": "SELECT id AS first_id FROM spring WHERE id = 1 UNION SELECT id AS second_id FROM autumn WHERE id = 2 ORDER BY 1;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "first_id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "UNION の列名は最初の SELECT",
+          "sql": "SELECT id AS first_id FROM spring WHERE id = 1 UNION SELECT id AS second_id FROM autumn WHERE id = 2 ORDER BY 1;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "first_id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "UNION の列名は最初の SELECT",
+          "sql": "SELECT id AS first_id FROM spring WHERE id = 1 UNION SELECT id AS second_id FROM autumn WHERE id = 2 ORDER BY 1;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "FIRST_ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "UNION の結果を別名で並べる",
+      "dialects": {
+        "sqlite": {
+          "name": "UNION の結果を別名で並べる",
+          "sql": "SELECT id AS n FROM spring UNION SELECT id FROM autumn ORDER BY n DESC;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "n",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "UNION の結果を別名で並べる",
+          "sql": "SELECT id AS n FROM spring UNION SELECT id FROM autumn ORDER BY n DESC;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "n",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "UNION の結果を別名で並べる",
+          "sql": "SELECT id AS n FROM spring UNION SELECT id FROM autumn ORDER BY n DESC;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "n",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "UNION の結果を別名で並べる",
+          "sql": "SELECT id AS n FROM spring UNION SELECT id FROM autumn ORDER BY n DESC;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "N",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

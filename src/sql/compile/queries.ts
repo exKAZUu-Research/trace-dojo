@@ -17,7 +17,15 @@ import type {
 } from '../ast';
 import { SqlRuntimeError, unsupported } from '../errors';
 import type { Row } from '../storage';
-import { compareNonNull, type SqlValue } from '../values';
+import {
+  compareNonNull,
+  compareNumbers,
+  isNumber,
+  type SqlDecimal,
+  type SqlNumber,
+  type SqlValue,
+  toDecimal,
+} from '../values';
 import { truthOf } from './conditions';
 import {
   compareKeys,
@@ -278,14 +286,17 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
     select.having !== undefined ||
     select.items.some((item) => item.kind === 'expression' && containsAggregate(item.expression, run)) ||
     orderBy.some((term) => containsAggregate(term.expression, run));
-  const groupBy = select.groupBy.map((expression) => compileExpression(expression, level.context(scope, 'GROUP BY')));
+  const groupExpressions = select.groupBy.map(
+    (expression) => selectedByAlias(expression, select, scope, run) ?? expression
+  );
+  const groupBy = groupExpressions.map((expression) => compileExpression(expression, level.context(scope, 'GROUP BY')));
   const named = new Map<string, WindowSpecification>();
   for (const window of select.windows) named.set(window.name.text.toUpperCase(), window.window);
   const windows = new WindowCollector(named);
   const outputContext: ExpressionContext = {
     run,
     scope,
-    grouping: grouped ? groupingOf(select.groupBy, scope, run) : undefined,
+    grouping: grouped ? groupingOf(groupExpressions, scope, run) : undefined,
     aggregatesForbidden: undefined,
     windows,
   };
@@ -331,6 +342,22 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
       return outputs.map(({ row }) => row);
     },
   };
+}
+
+/** The selected expression that a `GROUP BY` names by its alias, when no column of the `FROM` clause has that name. */
+function selectedByAlias(
+  expression: Expression,
+  select: SelectBody,
+  scope: Scope,
+  run: RunContext
+): Expression | undefined {
+  if (expression.kind !== 'column' || expression.table) return undefined;
+  const key = keyOf(run.semantics, expression.name);
+  if (scope.columns.some((column) => column.key === key && isVisible(column, undefined))) return undefined;
+  for (const item of select.items) {
+    if (item.kind === 'expression' && item.alias && keyOf(run.semantics, item.alias) === key) return item.expression;
+  }
+  return undefined;
 }
 
 function groupingOf(groupBy: readonly Expression[], scope: Scope, run: RunContext): ExpressionContext['grouping'] {
@@ -516,9 +543,10 @@ function computeWindows(frames: readonly Frame[], calls: readonly WindowCall[], 
         groupIndex++;
         index = end;
       }
+      const ordering = { keys: keyed.map(({ keys }) => keys[0] ?? null), descending: call.orderBy[0]?.descending };
       for (const [index, frame] of sorted.entries()) {
         const peers = { peerStart: peerStarts[index], peerEnd: peerEnds[index], peerGroup: peerGroups[index] };
-        const [frameStart, frameEnd] = frameBounds(call.specification, index, sorted, peers);
+        const [frameStart, frameEnd] = frameBounds(call.specification, index, ordering, peers);
         const value = call.evaluate(sorted, index, frameStart, frameEnd, peers);
         if (frame.windows) frame.windows[callIndex] = value;
       }
@@ -530,16 +558,30 @@ function computeWindows(frames: readonly Frame[], calls: readonly WindowCall[], 
 function frameBounds(
   specification: WindowSpecification,
   index: number,
-  rows: readonly Frame[],
+  ordering: WindowOrdering,
   peers: { peerStart: number; peerEnd: number }
 ): [number, number] {
   const { frame } = specification;
-  if (!frame) return specification.orderBy.length === 0 ? [0, rows.length] : [0, peers.peerEnd];
+  const rowCount = ordering.keys.length;
+  if (!frame) return specification.orderBy.length === 0 ? [0, rowCount] : [0, peers.peerEnd];
   if (frame.units === 'groups') throw unsupported('GROUPS の枠');
+  if (frame.units === 'range' && hasOffset(frame.start, frame.end) && specification.orderBy.length !== 1) {
+    throw new SqlRuntimeError('値の範囲で枠を決めるときは、ORDER BY に式を1つだけ書いてください。');
+  }
   return [
-    frameBound(frame.start, false, frame.units, index, rows.length, peers),
-    frameBound(frame.end, true, frame.units, index, rows.length, peers),
+    frameBound(frame.start, false, frame.units, index, ordering, peers),
+    frameBound(frame.end, true, frame.units, index, ordering, peers),
   ];
+}
+
+/** The first key of the window's `ORDER BY` for each sorted row of a partition, and the direction of that key. */
+interface WindowOrdering {
+  keys: readonly SqlValue[];
+  descending: boolean | undefined;
+}
+
+function hasOffset(...bounds: FrameBound[]): boolean {
+  return bounds.some((bound) => bound.kind === 'preceding' || bound.kind === 'following');
 }
 
 // code-gauge-allow functionCognitiveComplexity -- One case per kind of frame bound.
@@ -548,9 +590,10 @@ function frameBound(
   isEnd: boolean,
   units: 'rows' | 'range',
   index: number,
-  rowCount: number,
+  ordering: WindowOrdering,
   peers: { peerStart: number; peerEnd: number }
 ): number {
+  const rowCount = ordering.keys.length;
   switch (bound.kind) {
     case 'unboundedPreceding': {
       return 0;
@@ -564,8 +607,13 @@ function frameBound(
     }
     case 'preceding':
     case 'following': {
-      if (units === 'range') throw unsupported('RANGE の枠での行数の指定');
       const offset = bound.offset.kind === 'literal' ? bound.offset.value : undefined;
+      if (units === 'range') {
+        if (offset === null || offset === undefined || !isNumber(offset) || compareNumbers(offset, 0n) < 0) {
+          throw new SqlRuntimeError('枠の範囲には 0 以上の数を書いてください。', bound.offset);
+        }
+        return rangeBound(bound.kind === 'preceding', offset, isEnd, index, ordering, peers);
+      }
       if (typeof offset !== 'bigint' || offset < 0n) {
         throw new SqlRuntimeError('枠の行数には 0 以上の整数を書いてください。', bound.offset);
       }
@@ -573,6 +621,37 @@ function frameBound(
       return Math.min(Math.max(isEnd ? position + 1 : position, 0), rowCount);
     }
   }
+}
+
+/** A bound of a `RANGE` frame that lies `offset` away from the current row's key, among the rows whose key is not NULL. */
+function rangeBound(
+  preceding: boolean,
+  offset: SqlNumber,
+  isEnd: boolean,
+  index: number,
+  { keys, descending }: WindowOrdering,
+  peers: { peerStart: number; peerEnd: number }
+): number {
+  const current = keys[index] ?? null;
+  // Rows whose key is NULL are peers only of each other.
+  if (current === null) return isEnd ? peers.peerEnd : peers.peerStart;
+  const towardsEnd = preceding === Boolean(descending);
+  const target = towardsEnd ? rangeKey(current).plus(toDecimal(offset)) : rangeKey(current).minus(toDecimal(offset));
+  const direction = descending ? -1 : 1;
+  for (const [position, key] of keys.entries()) {
+    if (key === null) {
+      if (position > index) return position;
+      continue;
+    }
+    const order = direction * rangeKey(key).comparedTo(target);
+    if (order > 0 || (!isEnd && order === 0)) return position;
+  }
+  return keys.length;
+}
+
+function rangeKey(value: Exclude<SqlValue, null>): SqlDecimal {
+  if (!isNumber(value)) throw unsupported('数でない値での RANGE の枠');
+  return toDecimal(value);
 }
 
 function compileFrom(sources: readonly TableSource[], level: QueryLevel): Source {

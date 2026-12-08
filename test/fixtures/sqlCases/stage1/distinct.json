@@ -1,0 +1,399 @@
+{
+  "setup": "CREATE TABLE visits (id INTEGER PRIMARY KEY, city VARCHAR(20), shop VARCHAR(20), amount INTEGER);\nINSERT INTO visits VALUES (1, 'Tokyo', 'A', 100);\nINSERT INTO visits VALUES (2, 'Tokyo', 'A', 100);\nINSERT INTO visits VALUES (3, 'tokyo', 'B', 200);\nINSERT INTO visits VALUES (4, 'Osaka', 'A', NULL);\nINSERT INTO visits VALUES (5, NULL, 'B', NULL);\nINSERT INTO visits VALUES (6, NULL, 'B', 300);\nINSERT INTO visits VALUES (7, 'Tokyo ', 'A', 100);\nINSERT INTO visits VALUES (8, '', 'C', 0);",
+  "queries": [
+    {
+      "name": "1つの列（並べない）",
+      "dialects": {
+        "sqlite": {
+          "name": "1つの列（並べない）",
+          "sql": "SELECT DISTINCT shop FROM visits;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "1つの列（並べない）",
+          "sql": "SELECT DISTINCT shop FROM visits;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "1つの列（並べない）",
+          "sql": "SELECT DISTINCT shop FROM visits;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "1つの列（並べない）",
+          "sql": "SELECT DISTINCT shop FROM visits;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "SHOP",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ALL",
+      "dialects": {
+        "sqlite": {
+          "name": "ALL",
+          "sql": "SELECT ALL shop FROM visits ORDER BY shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "ALL",
+          "sql": "SELECT ALL shop FROM visits ORDER BY shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "ALL",
+          "sql": "SELECT ALL shop FROM visits ORDER BY shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "ALL",
+          "sql": "SELECT ALL shop FROM visits ORDER BY shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "SHOP",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

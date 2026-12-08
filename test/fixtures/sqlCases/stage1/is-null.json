@@ -1,0 +1,611 @@
+{
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, name VARCHAR(20), phone VARCHAR(20), points INTEGER);\nINSERT INTO members VALUES (1, 'Sato', '090-1111', 10);\nINSERT INTO members VALUES (2, 'Suzuki', NULL, NULL);\nINSERT INTO members VALUES (3, 'Takahashi', '', 0);\nINSERT INTO members VALUES (4, 'Tanaka', ' ', 5);",
+  "queries": [
+    {
+      "name": "= NULL",
+      "dialects": {
+        "sqlite": {
+          "name": "= NULL",
+          "sql": "SELECT id FROM members WHERE phone = NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "postgresql": {
+          "name": "= NULL",
+          "sql": "SELECT id FROM members WHERE phone = NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "mysql": {
+          "name": "= NULL",
+          "sql": "SELECT id FROM members WHERE phone = NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "oracle": {
+          "name": "= NULL",
+          "sql": "SELECT id FROM members WHERE phone = NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": []
+          }
+        }
+      }
+    },
+    {
+      "name": "<> NULL",
+      "dialects": {
+        "sqlite": {
+          "name": "<> NULL",
+          "sql": "SELECT id FROM members WHERE phone <> NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "postgresql": {
+          "name": "<> NULL",
+          "sql": "SELECT id FROM members WHERE phone <> NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "mysql": {
+          "name": "<> NULL",
+          "sql": "SELECT id FROM members WHERE phone <> NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "oracle": {
+          "name": "<> NULL",
+          "sql": "SELECT id FROM members WHERE phone <> NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": []
+          }
+        }
+      }
+    },
+    {
+      "name": "数の IS NULL",
+      "dialects": {
+        "sqlite": {
+          "name": "数の IS NULL",
+          "sql": "SELECT id FROM members WHERE points IS NULL ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "数の IS NULL",
+          "sql": "SELECT id FROM members WHERE points IS NULL ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "数の IS NULL",
+          "sql": "SELECT id FROM members WHERE points IS NULL ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "数の IS NULL",
+          "sql": "SELECT id FROM members WHERE points IS NULL ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "NULL と 0 は違う",
+      "dialects": {
+        "sqlite": {
+          "name": "NULL と 0 は違う",
+          "sql": "SELECT id FROM members WHERE points = 0 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "NULL と 0 は違う",
+          "sql": "SELECT id FROM members WHERE points = 0 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "NULL と 0 は違う",
+          "sql": "SELECT id FROM members WHERE points = 0 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "NULL と 0 は違う",
+          "sql": "SELECT id FROM members WHERE points = 0 ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "NULL の算術",
+      "dialects": {
+        "sqlite": {
+          "name": "NULL の算術",
+          "sql": "SELECT id, points + 1 AS p FROM members ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "p",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "11"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "NULL の算術",
+          "sql": "SELECT id, points + 1 AS p FROM members ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "p",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "11"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "NULL の算術",
+          "sql": "SELECT id, points + 1 AS p FROM members ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "p",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "11"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "NULL の算術",
+          "sql": "SELECT id, points + 1 AS p FROM members ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "P",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "11"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "NULL の値をそのまま",
+      "dialects": {
+        "sqlite": {
+          "name": "NULL の値をそのまま",
+          "sql": "SELECT NULL AS n;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "n",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "NULL の値をそのまま",
+          "sql": "SELECT NULL AS n;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "n",
+                "type": "text"
+              }
+            ],
+            "rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "NULL の値をそのまま",
+          "sql": "SELECT NULL AS n;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "n",
+                "type": "NULL"
+              }
+            ],
+            "rows": [
+              [
+                null
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "NULL の値をそのまま",
+          "sql": "SELECT NULL AS n;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "N",
+                "type": "VARCHAR2"
+              }
+            ],
+            "rows": [
+              [
+                null
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
