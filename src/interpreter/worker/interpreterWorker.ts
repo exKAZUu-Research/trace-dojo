@@ -1,4 +1,3 @@
-import { loadSqlInterpreter } from '../../sql/dialects';
 import type { SqlInterpreter } from '../../sql/execute';
 import { browserReadyInterpreters } from '../browserReadyInterpreters';
 import { type Interpreter, traceWith } from '../interpreter';
@@ -38,6 +37,9 @@ async function handle(request: InterpreterRequest): Promise<void> {
 async function handleSql(request: Extract<InterpreterRequest, { kind: 'sql' }>): Promise<void> {
   let interpreter: SqlInterpreter | undefined;
   try {
+    // Imported on demand like the other languages: a static import would put tree-sitter's top-level await before the
+    // message listener, so a request posted while the worker loads would arrive with no listener and be lost.
+    const { loadSqlInterpreter } = await import('../../sql/dialects');
     interpreter = await loadSqlInterpreter(request.dialect);
     respond({ type: 'started' });
     const prepared = interpreter.prepare(request.query);
