@@ -1059,7 +1059,8 @@ export class DeclarationBinder extends BinderBase {
     const operators = symbol.methods.filter((method) => method.kind === 'operator');
     for (const method of operators) {
       const pair = method.operatorToken ? OPERATOR_PAIRS[method.operatorToken] : undefined;
-      if (!pair) continue;
+      // A pair already rejected for its parameter count is reported once, there.
+      if (!pair || this.rejectedOperators.get(symbol)?.has(pair)) continue;
       // The operators of a generic extension block each take its type parameters as their own.
       const hasPair = operators.some((other) => {
         if (other.operatorToken !== pair || other.parameters.length !== method.parameters.length) return false;
@@ -2122,6 +2123,29 @@ export class DeclarationBinder extends BinderBase {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one kind of operator declaration.
+  /** The operator tokens of each type rejected for their parameter count, which still pair with their counterparts. */
+  private readonly rejectedOperators = new Map<TypeSymbol, Set<string>>();
+
+  /**
+   * Reports an operator whose parameter count its token does not take, as Roslyn does before declaring it: a unary-only
+   * token with two (CS1020), a binary-only one with one (CS1019), and any with none or three or more (CS1534, CS1535).
+   */
+  private reportsOperatorArity(member: Extract<TypeDeclaration['members'][number], { kind: 'operator' }>): boolean {
+    const { operator } = member;
+    const count = member.parameters.length;
+    if (operator === 'implicit' || operator === 'explicit') return false;
+    const isUnaryOnly = UNARY_ONLY_OPERATORS.has(operator);
+    const isBinaryOnly = !isUnaryOnly && operator !== '+' && operator !== '-';
+    if (count === 1 && isBinaryOnly) this.error(member, 'CS1019', 'オーバーロード可能な単項演算子が必要です');
+    else if (count === 2 && isUnaryOnly) this.error(member, 'CS1020', 'オーバーロード可能な 2 項演算子が必要です');
+    else if ((count === 0 || count > 2) && isUnaryOnly)
+      this.error(member, 'CS1535', `オーバーロードされた単項演算子 '${operator}' に指定できるパラメーター数は 1 です`);
+    else if (count === 0 || count > 2)
+      this.error(member, 'CS1534', `オーバーロードされた 2 項演算子 '${operator}' に指定できるパラメーター数は 2 です`);
+    else return false;
+    return true;
+  }
+
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   private declareOperator(
     type: DeclaredType,
@@ -2149,6 +2173,11 @@ export class DeclarationBinder extends BinderBase {
       assignmentName !== undefined &&
       !member.modifiers.set.has('static') &&
       member.parameters.length === (member.operator === '++' || member.operator === '--' ? 0 : 1);
+    if (!isInstanceAssignment && this.reportsOperatorArity(member)) {
+      const rejected = this.rejectedOperators.get(symbol) ?? new Set<string>();
+      this.rejectedOperators.set(symbol, rejected.add(member.operator));
+      return;
+    }
     const regularName = isInstanceAssignment
       ? assignmentName
       : ((isUnary ? UNARY_OPERATOR_NAMES[member.operator] : undefined) ?? OPERATOR_NAMES[member.operator]);
@@ -3684,6 +3713,9 @@ function invalidModifiers(member: Exclude<MemberDeclaration, DestructorDeclarati
       invalid.add(modifier);
   return invalid;
 }
+
+/** The operator tokens C# overloads with one parameter only. */
+const UNARY_ONLY_OPERATORS: ReadonlySet<string> = new Set(['~', '!', '++', '--', 'true', 'false']);
 
 /** The operators C# requires to be declared together. */
 const OPERATOR_PAIRS: Record<string, string> = {
