@@ -2592,22 +2592,32 @@ export class DeclarationBinder extends BinderBase {
 
   private addMember(symbol: TypeSymbol, member: FieldSymbol | PropertySymbol, position: Position): void {
     if (member instanceof PropertySymbol && member.isIndexer) {
-      const clash = symbol.properties.find(
+      const clashes = symbol.properties.filter(
         (other) =>
           other.isIndexer &&
           // An explicit implementation of an interface's indexer stands apart from the type's own indexer.
           sameInterface(other.explicitInterface, member.explicitInterface) &&
-          other.parameters.length === member.parameters.length &&
-          other.parameters.every((parameter, index) => sameUpToDynamic(parameter.type, member.parameters[index].type))
+          sameParameters(other.parameters, member.parameters)
       );
-      if (!clash) return;
-      // An interface's indexer implemented twice is reported at the type first, as an explicit property is.
-      if (member.explicitInterface)
+      if (clashes.length === 0) return;
+      const face = member.explicitInterface;
+      // An interface's indexer implemented twice is reported once at the type, by the interface's own signature, as an
+      // explicit property is.
+      if (face && clashes.length === 1) {
+        const substitution = substitutionOf(face);
+        const declaredTypes = face.symbol.properties
+          .filter((property) => property.isIndexer)
+          .map((property) =>
+            property.parameters.map((parameter) => ({ type: substitute(parameter.type, substitution) }))
+          )
+          .find((types) => sameParameters(types, member.parameters));
+        const parameters = (declaredTypes ?? member.parameters).map((parameter) => displayType(parameter.type));
         this.error(
           symbol.row,
           'CS8646',
-          `'${displayType(member.explicitInterface)}.this[${clash.parameters.map((parameter) => displayType(parameter.type)).join(', ')}]' が複数回、明示的に実装されています。`
+          `'${displayType(face)}.this[${parameters.join(', ')}]' が複数回、明示的に実装されています。`
         );
+      }
       this.error(
         position,
         'CS0111',
@@ -3428,6 +3438,14 @@ function isSameProperty(
 /** Whether two members implement the same interface explicitly, or neither implements one explicitly. */
 function sameInterface(first: NamedType | undefined, second: NamedType | undefined): boolean {
   return first === undefined || second === undefined ? first === second : sameType(first, second);
+}
+
+/** Whether two parameter lists are one signature, `dynamic` and `object` alike, as indexers clash. */
+function sameParameters(first: readonly { type: Type }[], second: readonly { type: Type }[]): boolean {
+  return (
+    first.length === second.length &&
+    first.every((parameter, index) => sameUpToDynamic(parameter.type, second[index].type))
+  );
 }
 
 function accessModifierCount(modifiers: Modifiers): number {
