@@ -487,6 +487,12 @@ export class DeclarationBinder extends BinderBase {
       const position = member.modifiers.positions.get(modifier) ?? member;
       if (modifier === 'async' && kind === 'const')
         this.error(position, 'CS1519', "メンバー宣言のトークン 'const' が無効です");
+      else if (modifier === 'abstract' && (kind === 'field' || kind === 'const'))
+        this.error(
+          position,
+          'CS0681',
+          "修飾子 'abstract' はフィールドで有効ではありません。プロパティを使用してください。"
+        );
       else this.error(position, 'CS0106', `修飾子 '${modifier}' がこの項目に対して有効ではありません`);
     }
     if (kind === 'field' && member.modifiers.set.has('partial'))
@@ -1833,6 +1839,26 @@ export class DeclarationBinder extends BinderBase {
       );
   }
 
+  /** Reports each accessor of an abstract property of a class that is not abstract, a private one's too (CS0513). */
+  private reportAbstractAccessors(
+    property: PropertySymbol,
+    member: Extract<TypeDeclaration['members'][number], { kind: 'property' | 'indexer' }>,
+    shownName: string
+  ): void {
+    const symbol = property.owner;
+    if (!property.isAbstract || symbol.isAbstract || symbol.kind !== 'class') return;
+    const name =
+      member.kind === 'indexer'
+        ? `this[${property.parameters.map((parameter) => displayType(parameter.type)).join(', ')}]`
+        : shownName;
+    for (const accessor of member.accessors)
+      this.error(
+        accessor,
+        'CS0513',
+        `'${displayTypeSymbol(symbol)}.${name}.${accessor.kind}' は抽象ですが、非抽象型の '${displayTypeSymbol(symbol)}' に含まれています`
+      );
+  }
+
   /**
    * A static property may be abstract or virtual only in an interface (C# 11), and overrides nothing there either,
    * which Roslyn reports as an invalid modifier.
@@ -1885,6 +1911,7 @@ export class DeclarationBinder extends BinderBase {
       if (property.isStatic) this.error(member, 'CS0106', "修飾子 'static' がこの項目に対して有効ではありません");
       property.parameters = this.resolveParameters(member.parameters, context, undefined);
     }
+    if (!this.isLibraryUnit) this.reportAbstractAccessors(property, member, shownName);
     if (property.type.kind === 'void')
       this.error(
         member,
@@ -3584,6 +3611,11 @@ const MODIFIER_KINDS: ReadonlyMap<Modifier, ReadonlySet<string>> = new Map([
   ['volatile', new Set(['field'])],
   ['required', new Set(['field', 'property'])],
   ['file', new Set(['type'])],
+  // An interface's static operators may be virtual or abstract (C# 11), so only their other uses are reported, later.
+  ['virtual', new Set(['method', 'property', 'indexer', 'event', 'eventAccessors', 'operator'])],
+  ['abstract', new Set(['method', 'property', 'indexer', 'event', 'eventAccessors', 'operator', 'type'])],
+  ['override', new Set(['method', 'property', 'indexer', 'event', 'eventAccessors'])],
+  ['sealed', new Set(['method', 'property', 'indexer', 'event', 'eventAccessors', 'type'])],
 ]);
 
 /** The modifiers of a declaration that its kind may not have. */
