@@ -987,9 +987,16 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return value;
   }
 
-  /** A typeless element converted to the other element's type, read from its hidden local when it was deferred. */
+  /**
+   * A typeless element converted to the other element's type, or to its nullable when only that takes it (as `b ? null
+   * : 2` against an `int`, which compares lifted), read from its hidden local when it was deferred.
+   */
   private typeDeferredElement(element: BoundExpression, type: Type, row: number): BoundExpression {
-    const converted = this.convert(element, type, row);
+    const lifted =
+      this.isNonNullableValueType(type) &&
+      !this.implicitConversionOf(element, type) &&
+      this.implicitConversionOf(element, this.nullableOf(type)) !== undefined;
+    const converted = this.convert(element, lifted ? this.nullableOf(type) : type, row);
     const deferred = this.deferredElements.get(element);
     if (!deferred) return converted;
     const { local, temporary, assignment } = deferred;
@@ -2640,12 +2647,15 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const isFixed = isFixedVariable(value);
     if (!isFixed && !inFixed)
       this.error(node, 'CS0212', 'fixed ステートメントの初期化子内の fixed でない式のアドレスのみを取得できます');
-    if (isFixed && inFixed)
+    if (isFixed && inFixed) {
       this.error(
         node,
         'CS0213',
         '既に fixed が使用されている式のアドレスを取得するために、fixed ステートメントを使用することはできません'
       );
+      // The rejected address converts to no pointer, which would report it again.
+      return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    }
     return { kind: 'addressOf', target: value as BoundLValue, type: this.pointerTo(value.type, node), row: node.row };
   }
 
