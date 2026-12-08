@@ -1600,7 +1600,8 @@ export abstract class StatementBinder extends PatternBinder {
   ): BoundStatement {
     const { row } = statement;
     const typed = this.deconstructedValue(statement.value, context);
-    if (!typed) this.reportTypelessDesignation(statement.designation);
+    // An erroneous value types no designation either, as `var (a, b) = missing;`.
+    if (!typed || typed.type.kind === 'error') this.reportTypelessDesignation(statement.designation);
     const value = typed ?? { kind: 'default', type: ERROR_TYPE, row };
     const target = this.declareDeconstructed(statement.designation, undefined, value.type, context);
     const expression: BoundExpression = { kind: 'deconstructAssign', targets: target, value, type: VOID_TYPE, row };
