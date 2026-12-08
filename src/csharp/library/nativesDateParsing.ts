@@ -154,7 +154,7 @@ function parseCultureDate(text: string, culture: Culture): ZonedTicks | undefine
 /** Reads `yyyy/M/d` or `yyyy-M-d` with an optional time and zone, with a weekday that must be the date's. */
 function parseDateParts(normalized: string, weekday?: number): ZonedTicks | undefined {
   const match =
-    /^\s*(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:(?:[Tt](?=\d{2})| )(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,7}))?)?(?:\s*([Zz]|[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?))?)?\s*$/.exec(
+    /^\s*(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:(?:[Tt](?=\d{2})| )(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?(?:\s*([Zz]|[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?))?)?\s*$/.exec(
       normalized
     );
   if (!match) return undefined;
@@ -169,13 +169,30 @@ function parseDateParts(normalized: string, weekday?: number): ZonedTicks | unde
       Number(minute),
       Number(second)
     );
-    // A fraction of a second has up to seven digits, one per tick (100 ns).
-    const ticks = whole + BigInt(fraction.padEnd(7, '0') || '0');
+    const ticks = whole + fractionTicks(fraction);
     if (weekday !== undefined && partsOf(ticks).dayOfWeek !== weekday) return undefined;
     return { ticks, offset };
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The ticks (100 ns) of a second's fraction: its first seven digits exactly, and a longer one rounded to the nearest
+ * tick, half to even, from the double that .NET sums digit by digit, which may make a whole second.
+ */
+function fractionTicks(digits: string): bigint {
+  if (digits.length <= 7) return BigInt(digits.padEnd(7, '0') || '0');
+  let fraction = 0;
+  let base = 0.1;
+  for (const digit of digits) {
+    fraction += Number(digit) * base;
+    base *= 0.1;
+  }
+  const scaled = fraction * 10_000_000;
+  const floor = Math.floor(scaled);
+  const rest = scaled - floor;
+  return BigInt(rest > 0.5 || (rest === 0.5 && floor % 2 === 1) ? floor + 1 : floor);
 }
 
 /** The ticks of a `+09:00`, `-0530`, `+09`, or similar UTC offset, whose minutes may be left out. */
