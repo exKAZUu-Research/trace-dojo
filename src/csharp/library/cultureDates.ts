@@ -85,23 +85,12 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     if (yearAt !== undefined && order[yearAt - 1] !== 'y') return true;
     const field = (letter: string): number => Number(date[order.indexOf(letter) + 1]);
     if (!isExistingDay(field('y'), field('M'), field('d'))) return false;
-    // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `2024/3/5 午後3:00`, or with a zone,
-    // as `1:02 PM +09:00`.
+    // A valid date and then a time this parser does not read, as `2024/3/5 12時` or `1:02 PM +09:00`, is refused,
+    // save a clock of numbers and marks out of .NET's ranges, as `2024/3/5 25:00`, which .NET leaves unread too.
     const time = text.slice(date[0].length).trim();
-    if (time.startsWith('T')) {
-      if (isIsoZonedOrCommaTime(time)) return true;
-    } else if (time !== '') {
-      // .NET reads no UTC offset with 60 minutes or more and no word but a designator or a zone.
-      if (/[+-]\d{1,2}:?[6-9]\d$/u.test(time) || hasStrayWord(time, culture)) return false;
-      // Only designators and zone names, as `2024/3/5 Z` or `2024/3/5 am`, which .NET reads and this parser does not.
-      if (!/\d/u.test(time)) return true;
-      const zoned = /^(.*?)\s*(?:[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?|Z|GMT)$/iu.exec(time);
-      const clock = timeParts(zoned?.[1] ?? time, culture);
-      // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it, and so are designators and
-      // numbers after a time, as `1:02 PM PM`. Punctuation beside a time, as `1:02 pm.` or `, 10:00`, which this
-      // parser does not read, is refused with the rest.
-      if (clock) return isTimeInRange(clock);
-      return /[^\p{L}\p{N}\s:]/u.test(time);
+    if (time !== '') {
+      const clock = timeParts(time, culture);
+      return clock ? isTimeInRange(clock) : true;
     }
   }
   if (isNumbersAndMarks(trimmed)) return true;
@@ -137,23 +126,6 @@ function isEraDate(text: string): boolean {
   const year = ERA_OFFSETS[era[1]] + Number(era[2]);
   if (era[4] !== undefined) return isExistingDay(year, Number(era[3]), Number(era[4]));
   return era[3] === undefined || isMonth(Number(era[3]));
-}
-
-/** Whether an ISO 8601 time after a date is one .NET reads there with an offset, `Z`, or a comma fraction. */
-function isIsoZonedOrCommaTime(text: string): boolean {
-  return (
-    /^T(?:\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*)?(?:[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?|Z)$/iu.test(text) ||
-    /^T\d{1,2}:\d{2}:\d{2},\d+$/u.test(text)
-  );
-}
-
-/** Whether a text after a date has a word other than an AM/PM designator, `Z`, `GMT`, or a mark of `時`, `分`, `秒`. */
-function hasStrayWord(text: string, culture: Culture): boolean {
-  const known = new Set(
-    [culture, INVARIANT].flatMap((each) => [each.amDesignator, each.pmDesignator]).map((name) => name.toLowerCase())
-  );
-  for (const name of ['z', 'gmt', '時', '分', '秒']) known.add(name);
-  return (text.match(/\p{L}+/gu) ?? []).some((word) => !known.has(word.toLowerCase()));
 }
 
 /**
