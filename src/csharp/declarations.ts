@@ -2611,12 +2611,13 @@ export class DeclarationBinder extends BinderBase {
             property.parameters.map((parameter) => ({ type: substitute(parameter.type, substitution) }))
           )
           .find((types) => sameParameters(types, member.parameters));
-        const parameters = (declaredTypes ?? member.parameters).map((parameter) => displayType(parameter.type));
-        this.error(
-          symbol.row,
-          'CS8646',
-          `'${displayType(face)}.this[${parameters.join(', ')}]' が複数回、明示的に実装されています。`
-        );
+        // Only an indexer the named interface declares is one implemented twice; Roslyn names no other in CS8646.
+        if (declaredTypes)
+          this.error(
+            symbol.row,
+            'CS8646',
+            `'${displayType(face)}.this[${declaredTypes.map((parameter) => displayType(parameter.type)).join(', ')}]' が複数回、明示的に実装されています。`
+          );
       }
       this.error(
         position,
