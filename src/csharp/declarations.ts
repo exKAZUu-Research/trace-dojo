@@ -482,7 +482,13 @@ export class DeclarationBinder extends BinderBase {
    * drops them, so that the member's other checks do not take it as having them.
    */
   private dropInvalidModifiers(member: Exclude<MemberDeclaration, DestructorDeclaration>): void {
-    const kind = member.kind === 'field' && member.modifiers.set.has('const') ? 'const' : member.kind;
+    // A type other than a class is its own kind, as `abstract`, `sealed`, and `static` are a class's alone.
+    const kind =
+      member.kind === 'field' && member.modifiers.set.has('const')
+        ? 'const'
+        : member.kind === 'type' && member.typeKind !== 'class'
+          ? member.typeKind
+          : member.kind;
     const invalid = invalidModifiers(member, kind);
     for (const modifier of invalid) {
       const position = member.modifiers.positions.get(modifier) ?? member;
@@ -3706,6 +3712,22 @@ const MODIFIER_KINDS: ReadonlyMap<Modifier, ReadonlySet<string>> = new Map([
   ['abstract', new Set(['method', 'property', 'indexer', 'event', 'eventAccessors', 'operator', 'type'])],
   ['override', new Set(['method', 'property', 'indexer', 'event', 'eventAccessors'])],
   ['sealed', new Set(['method', 'property', 'indexer', 'event', 'eventAccessors', 'type'])],
+  // A const's and a static indexer's are reported apart (CS0504, CS0106).
+  [
+    'static',
+    new Set([
+      'method',
+      'constructor',
+      'field',
+      'const',
+      'property',
+      'indexer',
+      'event',
+      'eventAccessors',
+      'operator',
+      'type',
+    ]),
+  ],
 ]);
 
 /** The modifiers of a declaration that its kind may not have. */
