@@ -2199,9 +2199,8 @@ export class DeclarationBinder extends BinderBase {
       this.checkConversionOperator(symbol, method, member);
     } else if (!isInstanceAssignment && !method.parameters.some((parameter) => isOwn(parameter.type))) {
       if (extended) return this.reportForeignExtensionOperator(member, isUnary);
-      const code = isUnary ? 'CS0562' : 'CS0563';
-      const what = isUnary ? '単項演算子のパラメーター' : '二項演算子のパラメーターのうち 1 つ';
-      this.error(member, code, `${what}は、それを含んでいる型でなければなりません`);
+      if (isUnary) this.error(member, 'CS0562', '単項演算子のパラメーターは、それを含む型でなければなりません');
+      else this.error(member, 'CS0563', 'バイナリ演算子のパラメーターの 1 つはそれを含む型でなければなりません');
     }
     this.attachNative(method, member.body === undefined);
     this.addMethod(symbol, method, member);
@@ -3554,6 +3553,13 @@ export function displayMethodIn(method: MethodSymbol, owner: NamedType, isFull =
     .join(', ');
   if (method.kind === 'getter' || method.kind === 'setter' || method.kind === 'localFunction')
     return displayMethod(method);
+  if (method.kind === 'operator')
+    return operatorSignature(
+      displayTypeSymbol(owner.symbol, owner.args),
+      method.operatorToken as string,
+      method,
+      parameters
+    );
   // Roslyn names a constructor after its type, as `A.A(int)`.
   const name = method.kind === 'constructor' ? owner.symbol.name : method.name;
   return `${displayTypeSymbol(owner.symbol, owner.args)}.${name}${method.typeParameters.length > 0 ? `<${method.typeParameters.map((parameter) => parameter.name).join(', ')}>` : ''}(${parameters})`;
