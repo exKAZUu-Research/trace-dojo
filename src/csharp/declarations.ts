@@ -2133,8 +2133,8 @@ export class DeclarationBinder extends BinderBase {
 
   /**
    * Reports an operator whose parameter count its token does not take, as Roslyn does before declaring it: a unary-only
-   * token with two (CS1020), a binary-only one or a conversion with other than one (CS1019), and any other with none
-   * or three or more (CS1534, CS1535).
+   * token with two parameters (CS1020), a binary-only token with one (CS1019), a conversion with other than one
+   * (CS1019), and any other token with none or three or more (CS1534 for a binary one, CS1535 for a unary one).
    */
   private reportsOperatorArity(member: Extract<TypeDeclaration['members'][number], { kind: 'operator' }>): boolean {
     const { operator } = member;
