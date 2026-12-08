@@ -3706,7 +3706,7 @@ const MODIFIER_KINDS: ReadonlyMap<Modifier, ReadonlySet<string>> = new Map([
   ['async', new Set(['method'])],
   ['volatile', new Set(['field'])],
   ['required', new Set(['field', 'property'])],
-  ['file', new Set(['type'])],
+  ['file', new Set(['type', 'struct', 'interface', 'enum', 'delegate'])],
   // An interface's static operators may be virtual or abstract (C# 11), so only their other uses are reported, later.
   ['virtual', new Set(['method', 'property', 'indexer', 'event', 'eventAccessors', 'operator'])],
   ['abstract', new Set(['method', 'property', 'indexer', 'event', 'eventAccessors', 'operator', 'type'])],
