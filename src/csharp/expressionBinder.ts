@@ -2716,7 +2716,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     target: BoundExpression,
     node: Extract<Expression, { kind: 'elementAccess' }>,
     context: BindContext
-  ): { value: BoundExpression; isRange: boolean; isFaulty: boolean } | undefined {
+  ): { value: BoundExpression; isRange: boolean; isFaulty: boolean; countName: 'Length' | 'Count' } | undefined {
     const [arg] = node.args;
     // The runtime binder that a `dynamic` access binds by lowers no Index or Range.
     if (this.isLateBinding) return undefined;
@@ -2734,17 +2734,21 @@ export abstract class ExpressionBinder extends LambdaBinder {
     }
     // Without a length property and either a slice method or an int indexer, the access binds as written, which
     // reports the argument's type.
+    const countName =
+      target.type.kind === 'array' || specialOf(target.type) === 'string'
+        ? 'Length'
+        : this.countName(target.type, context);
     const isSliceable =
       target.type.kind === 'array' ||
       specialOf(target.type) === 'string' ||
-      (this.countName(target.type, context) !== undefined &&
+      (countName !== undefined &&
         (isRangeSyntax
           ? this.hasIntSlice(target.type, context)
           : this.lookupIndexers(target.type, context.fn.typeContext).some(
               (indexer) =>
                 indexer.property.parameters.length === 1 && specialOf(indexer.property.parameters[0].type) === 'int'
             )));
-    if (!isSliceable) return undefined;
+    if (!isSliceable || countName === undefined) return undefined;
     // A type whose own indexer takes the Index or the Range uses it.
     const indexers = target.type.kind === 'array' ? [] : this.lookupIndexers(target.type, context.fn.typeContext);
     if (
@@ -2768,7 +2772,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       value = this.bindValue(syntax, context);
     }
     if (!isIndexOrRange(value.type)) return undefined;
-    return { value, isRange: sameType(value.type, rangeType), isFaulty };
+    return { value, isRange: sameType(value.type, rangeType), isFaulty, countName };
   }
 
   /**
@@ -2786,7 +2790,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
         !property.isRefReadonly &&
         property.getter !== undefined &&
         this.isAccessible(property.getter.access, property.owner, context.fn.typeContext, type) &&
-        specialOf(substitute(property.type, substitutionOf(found.owner))) === 'int'
+        // The declared type, as .NET counts by no `T Length` that a base closes to `int`.
+        specialOf(property.type) === 'int'
       );
     });
   }
@@ -2838,7 +2843,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
   ): BoundExpression | undefined {
     const argument = this.implicitIndexArgument(target, node, context);
     if (!argument) return undefined;
-    const { value, isRange } = argument;
+    const { value, isRange, countName: lengthName } = argument;
     // The lowering binds a written range's ends again, which would report the argument's errors twice.
     if (argument.isFaulty) return { kind: 'default', type: ERROR_TYPE, row: node.row };
     const scope = new LocalScope(context.scope, context.fn);
@@ -2897,15 +2902,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
     });
     const isArray = target.type.kind === 'array';
     const isString = specialOf(target.type) === 'string';
-    const lengthName = isArray || isString ? 'Length' : this.countName(target.type, context);
-    if (lengthName === undefined) {
-      this.error(
-        node,
-        'CS0021',
-        `角かっこ [] 付きインデックスを '${displayType(target.type)}' 型の式に適用することはできません`
-      );
-      return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    }
     const minus = (left: Expression, right: Expression): Expression => ({
       kind: 'binary',
       operator: '-',
