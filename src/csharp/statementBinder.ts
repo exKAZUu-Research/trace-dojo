@@ -1747,7 +1747,10 @@ export abstract class StatementBinder extends PatternBinder {
     const isVar = refType.type.kind === 'varType' && !this.findTypeInScope('var', 0, context.fn.typeContext);
     const declaredType = isVar ? undefined : this.resolveType(refType.type, context.fn.typeContext);
     const statements = statement.declarators.map((declarator): BoundStatement => {
-      const target = this.bindRefLocalTarget(statement, declarator, refType.isReadonly, declaredType, context);
+      // A value for an initializer still initializes the local, as Roslyn takes it, so its uses report no CS0165.
+      const target =
+        this.bindRefLocalTarget(statement, declarator, refType.isReadonly, declaredType, context) ??
+        (declarator.initializer ? ({ kind: 'discard', type: ERROR_TYPE, row: declarator.row } as const) : undefined);
       const type = declaredType ?? (target?.kind === 'discard' ? undefined : target?.type) ?? ERROR_TYPE;
       const local = this.declareLocal(declarator.name, type, declarator, context);
       local.isRefLocal = true;
