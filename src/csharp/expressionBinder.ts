@@ -1241,6 +1241,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
       whenFalse &&
       whenTrue.kind !== 'unbound' &&
       whenFalse.kind !== 'unbound' &&
+      // Two branches of one type, as `null` and `null`, are no pair that converts both ways.
+      !sameType(whenTrue.type, whenFalse.type) &&
       this.implicitConversionOf(whenTrue, whenFalse.type) !== undefined &&
       this.implicitConversionOf(whenFalse, whenTrue.type) !== undefined
     ) {
