@@ -93,6 +93,8 @@ export function isUnreadDateForm(text: string, culture: Culture): boolean {
     } else if (time !== '') {
       // .NET reads no UTC offset with 60 minutes or more and no word but a designator or a zone.
       if (/[+-]\d{1,2}:?[6-9]\d$/u.test(time) || hasStrayWord(time, culture)) return false;
+      // Only designators and zone names, as `2024/3/5 Z` or `2024/3/5 am`, which .NET reads and this parser does not.
+      if (!/\d/u.test(time)) return true;
       const zoned = /^(.*?)\s*(?:[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?|Z|GMT)$/iu.exec(time);
       const clock = timeParts(zoned?.[1] ?? time, culture);
       // A time of numbers and marks out of .NET's ranges is left unread, as .NET leaves it, and so are designators and
