@@ -2772,16 +2772,21 @@ export abstract class ExpressionBinder extends LambdaBinder {
   }
 
   /**
-   * The property that counts a type for an implicit Index or Range: `Length`, else `Count`, either an `int` with a
-   * getter, as C# requires of a countable type.
+   * The property that counts a type for an implicit Index or Range: `Length`, else `Count`, either an instance `int`
+   * returned by value with a getter the code may call, as Roslyn requires of a countable type.
    */
   private countName(type: Type, context: BindContext): 'Length' | 'Count' | undefined {
     return (['Length', 'Count'] as const).find((name) => {
       const found = this.lookupMember(type, name, context.fn.typeContext).found;
+      if (found?.kind !== 'property') return false;
+      const { property } = found;
       return (
-        found?.kind === 'property' &&
-        found.property.getter !== undefined &&
-        specialOf(substitute(found.property.type, substitutionOf(found.owner))) === 'int'
+        !property.isStatic &&
+        property.returnsByRef === undefined &&
+        !property.isRefReadonly &&
+        property.getter !== undefined &&
+        this.isAccessible(property.getter.access, property.owner, context.fn.typeContext, type) &&
+        specialOf(substitute(property.type, substitutionOf(found.owner))) === 'int'
       );
     });
   }
