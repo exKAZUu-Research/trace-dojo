@@ -2130,8 +2130,18 @@ export class DeclarationBinder extends BinderBase {
     const { symbol } = type;
     const isUnary = member.parameters.length === 1;
     const assignmentName = ASSIGNMENT_OPERATOR_NAMES[member.operator];
-    if (member.operator.endsWith('=') && assignmentName && member.modifiers.set.has('static')) {
+    const isCompound = member.operator.endsWith('=') && assignmentName !== undefined;
+    // A compound assignment operator is an instance method of one parameter; Roslyn names other shapes by their arity.
+    if (isCompound && (member.modifiers.set.has('static') || member.parameters.length > 1)) {
       this.error(member, 'CS1020', 'オーバーロード可能な 2 項演算子が必要です');
+      return;
+    }
+    if (isCompound && member.parameters.length === 0) {
+      this.error(
+        member,
+        'CS9313',
+        `オーバーロードされた複合代入演算子 '${member.operator}' は 1 つのパラメーターを受け取ります`
+      );
       return;
     }
     // C# 14's compound assignment and `++`/`--` operators are instance methods that change the operand in place.
