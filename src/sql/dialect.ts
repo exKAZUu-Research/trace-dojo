@@ -6,7 +6,7 @@ import { standardFunctions } from './functions';
 import type { SqlFunctions } from './functions';
 import type { AutoIncrement } from './storage';
 import { type SqlType, standardColumnType, type TypedOperand } from './types';
-import { type SqlValue, textOf } from './values';
+import { exactQuotient, type SqlDecimal, type SqlValue, textOf } from './values';
 
 /** The grammars of `@willbooster/tree-sitter-sql`, one per database. */
 export const SQL_GRAMMARS = ['sqlite', 'postgresql', 'mysql', 'oracle'] as const;
@@ -74,6 +74,11 @@ export interface SqlSemantics {
   ungroupedColumns: 'none' | 'primaryKey' | 'any';
   /** Whether a whole number in `GROUP BY` names an item of the select list by its position. */
   groupByPosition: boolean;
+  /**
+   * What `ORDER BY` under `SELECT DISTINCT` may sort by: only what the select list outputs, as the standard says, or
+   * any expression, as SQLite allows.
+   */
+  distinctOrderBy: 'selected' | 'any';
   /** Whether `*` over a `USING` or `NATURAL` join puts the merged columns first, as the standard does. */
   usingColumnsFirst: boolean;
   /** What a scalar subquery that returns several rows gives: an error, or its first row. */
@@ -98,6 +103,8 @@ export interface SqlSemantics {
   nullsFirstWhenAscending: boolean;
   /** Whether dividing two integers truncates (`7 / 2 = 3`) or gives the exact quotient (`3.5`). */
   integerDivision: 'truncate' | 'exact';
+  /** The quotient of exact numbers, whose scale dialects pick differently. */
+  exactQuotient: (dividend: SqlDecimal, divisor: SqlDecimal) => SqlDecimal;
   /** Whether dividing by zero is an error or gives null. */
   divisionByZero: 'error' | 'null';
   /** What `a || b` gives. */
@@ -119,6 +126,11 @@ export interface SqlSemantics {
   recursionNeedsKeyword: boolean;
   /** Whether primary key columns accept null, as SQLite's do. */
   primaryKeyAllowsNull: boolean;
+  /**
+   * What an `INSERT` without a column list does with values fewer than the table's columns: reject them, or fill the
+   * remaining columns with their defaults, as PostgreSQL does.
+   */
+  missingInsertValues: 'error' | 'default';
   /** Which foreign keys are enforced: all, those of table constraints (not `REFERENCES` on a column), or none. */
   foreignKeys: 'all' | 'tableConstraints' | 'none';
   /** When unique keys are checked: once after a statement, as the standard says, or after each row it changes. */
@@ -149,6 +161,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     aliasesInHaving: false,
     ungroupedColumns: 'primaryKey',
     groupByPosition: false,
+    distinctOrderBy: 'selected',
     usingColumnsFirst: true,
     scalarSubqueryRows: 'error',
     emptyStringIsNull: false,
@@ -158,6 +171,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     caseInsensitiveLike: false,
     nullsFirstWhenAscending: false,
     integerDivision: 'truncate',
+    exactQuotient,
     divisionByZero: 'error',
     concatenate: (left, right) => (left === null || right === null ? null : textOf(left) + textOf(right)),
     dateArithmetic: standardDateArithmetic,
@@ -170,6 +184,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
         : undefined,
     recursionNeedsKeyword: true,
     primaryKeyAllowsNull: false,
+    missingInsertValues: 'error',
     foreignKeys: 'all',
     uniqueCheck: 'statement',
     ddlCommitsTransaction: false,

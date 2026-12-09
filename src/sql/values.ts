@@ -70,7 +70,7 @@ export type ArithmeticOperator = '+' | '-' | '*' | '/' | '%';
 
 /**
  * Exact operands give an exact result and an approximate operand an approximate one. `integerDivision` decides what
- * dividing two integers gives, which dialects disagree on.
+ * dividing two integers gives, and `quotient` how exact numbers divide, which dialects disagree on.
  */
 // code-gauge-allow functionCognitiveComplexity -- Floats, integers and decimals each need their own operations, which keeps the three switches alike.
 // code-gauge-allow functionNcss -- Floats, integers and decimals each need their own operations, which keeps the three switches alike.
@@ -79,7 +79,8 @@ export function arithmetic(
   operator: ArithmeticOperator,
   left: SqlNumber,
   right: SqlNumber,
-  integerDivision: 'truncate' | 'exact'
+  integerDivision: 'truncate' | 'exact',
+  quotient: (dividend: SqlDecimal, divisor: SqlDecimal) => SqlDecimal = exactQuotient
 ): SqlNumber {
   if (typeof left === 'number' || typeof right === 'number') {
     const a = toFloat(left);
@@ -116,7 +117,7 @@ export function arithmetic(
         return left * right;
       }
       case '/': {
-        return integerDivision === 'truncate' ? left / right : exactQuotient(toDecimal(left), toDecimal(right));
+        return integerDivision === 'truncate' ? left / right : quotient(toDecimal(left), toDecimal(right));
       }
       case '%': {
         return left % right;
@@ -137,7 +138,7 @@ export function arithmetic(
       return a.times(b);
     }
     case '/': {
-      return exactQuotient(a, b);
+      return quotient(a, b);
     }
     case '%': {
       // SQL's remainder keeps the sign of the dividend, as truncating division does.
@@ -146,8 +147,8 @@ export function arithmetic(
   }
 }
 
-/** The quotient of exact numbers, to the precision of {@link SqlDecimal} without trailing zeros. */
-function exactQuotient(left: SqlDecimal, right: SqlDecimal): SqlDecimal {
+/** The quotient of exact numbers to 20 significant digits, without trailing zeros. */
+export function exactQuotient(left: SqlDecimal, right: SqlDecimal): SqlDecimal {
   return left.dividedBy(right).toSignificantDigits(20);
 }
 
@@ -214,7 +215,8 @@ export function textOf(value: Exclude<SqlValue, null>): string {
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'number') return formatFloat(value);
-  return value.toFixed(0);
+  // `toFixed` needs no argument to write every digit, but the linter's fix adds `0`, which rounds to an integer.
+  return value.toString();
 }
 
 function formatFloat(value: number): string {

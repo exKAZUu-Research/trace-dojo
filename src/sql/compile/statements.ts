@@ -400,13 +400,25 @@ function insertSource(statement: InsertStatement, width: number, run: RunContext
   ) {
     const context = emptyContext(run, 'VALUES');
     return source.body.rows.map((row) => {
-      if (row.length !== width) throw new SqlRuntimeError('INSERT の列の数と値の数が合いません。', source);
-      return row.map((value) => (value ? compileExpression(value, context)({ row: [], outer: undefined }) : DEFAULT));
+      const missing = missingValues(row.length, width, statement, run);
+      return [
+        ...row.map((value) => (value ? compileExpression(value, context)({ row: [], outer: undefined }) : DEFAULT)),
+        ...missing,
+      ];
     });
   }
   const compiled = compileQuery(source, undefined, run);
-  if (compiled.columns.length !== width) throw new SqlRuntimeError('INSERT の列の数と値の数が合いません。', source);
-  return compiled.evaluate(undefined).rows.map((row) => [...row]);
+  const missing = missingValues(compiled.columns.length, width, statement, run);
+  return compiled.evaluate(undefined).rows.map((row) => [...row, ...missing]);
+}
+
+/** The defaults for the target columns that an INSERT's source rows of `length` values leave out, which only some dialects fill. */
+function missingValues(length: number, width: number, statement: InsertStatement, run: RunContext): (typeof DEFAULT)[] {
+  if (length === width) return [];
+  if (length > width || statement.columns || run.semantics.missingInsertValues === 'error') {
+    throw new SqlRuntimeError('INSERT の列の数と値の数が合いません。', statement.source ?? statement);
+  }
+  return Array.from({ length: width - length }, () => DEFAULT);
 }
 
 /** Changes an `UPDATE`'s rows, returning them as they are after the change. */

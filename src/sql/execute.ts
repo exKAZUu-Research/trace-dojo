@@ -9,13 +9,18 @@ import type { SqlDialect } from './dialect';
 import { SqlRuntimeError } from './errors';
 import { loadSqlParser, parseSql, SqlSourceError, statementBoundaries } from './parse';
 import { Database } from './storage';
-import { isNumber, type SqlValue, toFloat } from './values';
+import { isNumber, type SqlValue, toDecimal, toFloat } from './values';
 
 /**
- * A cell of a result: numbers of every SQL type become JavaScript numbers, except integers beyond
- * `Number.MAX_SAFE_INTEGER`, which stay bigints to keep their digits, and dates and times are text.
+ * A cell of a result: numbers of every SQL type become JavaScript numbers, except those a number cannot hold exactly,
+ * which keep their digits: integers as bigints and exact decimals as {@link SqlDecimalCell}. Dates and times are text.
  */
-export type SqlCell = null | boolean | number | bigint | string;
+export type SqlCell = null | boolean | number | bigint | string | SqlDecimalCell;
+
+/** An exact decimal with more digits than a JavaScript number holds, such as `72.3333333333333333`. */
+export interface SqlDecimalCell {
+  decimal: string;
+}
 
 /** The rows of the last query that the learner's SQL ran. */
 export interface SqlResultTable {
@@ -164,8 +169,10 @@ function run(
 
 function cellOf(dialect: SqlDialect, value: SqlValue): SqlCell {
   const presented = dialect.semantics.presentValue(value);
-  if (typeof presented === 'bigint' && !Number.isSafeInteger(Number(presented))) return presented;
-  return isNumber(presented) ? toFloat(presented) : presented;
+  if (!isNumber(presented)) return presented;
+  const number = toFloat(presented);
+  if (typeof presented === 'number' || toDecimal(presented).equals(number)) return number;
+  return typeof presented === 'bigint' ? presented : { decimal: presented.toString() };
 }
 
 function errorAt(part: SqlPart, source: string, statement: number, index: number, message: string): SqlError {

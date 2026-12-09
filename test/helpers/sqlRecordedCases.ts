@@ -142,13 +142,16 @@ function tableKey<Cell>(
 function cellKey(cell: SqlCell): string {
   if (cell === null) return 'null';
   if (typeof cell === 'number' || typeof cell === 'bigint') return `number:${normalizeNumber(String(cell))}`;
+  if (typeof cell === 'object') return `number:${normalizeNumber(cell.decimal)}`;
   return `${typeof cell}:${String(cell)}`;
 }
 
 function recordedValueKey(value: RecordedValue): string {
   if (value === null) return 'null';
   if (NUMBER_TYPES.has(value.type)) return `number:${normalizeNumber(value.value)}`;
-  return `${value.type === 'boolean' ? 'boolean' : 'string'}:${value.value}`;
+  // PostgreSQL records truth values as `t` and `f`.
+  if (value.type === 'boolean') return `boolean:${value.value === 't'}`;
+  return `string:${value.value}`;
 }
 
 /** Writes a number's text without exponent, a plus sign, or redundant zeros, so that `1.50` and `1.5` read alike. */

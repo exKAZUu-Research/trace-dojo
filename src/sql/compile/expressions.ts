@@ -540,7 +540,7 @@ function arithmeticOf(
   ) {
     return null;
   }
-  return arithmetic(operator, leftNumber, rightNumber, semantics.integerDivision);
+  return arithmetic(operator, leftNumber, rightNumber, semantics.integerDivision, semantics.exactQuotient);
 }
 
 /** `value IN (candidates)` in three-valued logic: unknown when no candidate matches but one is null. */
