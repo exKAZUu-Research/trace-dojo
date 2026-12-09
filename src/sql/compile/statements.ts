@@ -5,6 +5,7 @@ import type {
   ColumnDefinition,
   ConflictAction,
   CreateIndexStatement,
+  CreateSequenceStatement,
   CreateTableStatement,
   CreateViewStatement,
   DeleteStatement,
@@ -74,6 +75,7 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
     case 'createTable':
     case 'createView':
     case 'createIndex':
+    case 'createSequence':
     case 'drop':
     case 'alterTable': {
       // Some databases end the open transaction before and after a statement that defines objects.
@@ -119,7 +121,13 @@ function assertTransaction(run: RunContext): void {
 }
 
 function define(
-  statement: CreateTableStatement | CreateViewStatement | CreateIndexStatement | DropStatement | AlterTableStatement,
+  statement:
+    | CreateTableStatement
+    | CreateViewStatement
+    | CreateIndexStatement
+    | CreateSequenceStatement
+    | DropStatement
+    | AlterTableStatement,
   run: RunContext
 ): void {
   switch (statement.kind) {
@@ -133,6 +141,10 @@ function define(
     }
     case 'createIndex': {
       createIndex(statement, run);
+      break;
+    }
+    case 'createSequence': {
+      createSequence(statement, run);
       break;
     }
     case 'drop': {
@@ -543,9 +555,18 @@ function targetPositions(
 }
 
 function assertNameFree(run: RunContext, key: string, name: ObjectName): void {
-  if (run.database.table(key) || run.database.view(key)) {
-    throw new SqlRuntimeError(`「${objectText(name)}」という名前の表かビューがすでにあります。`, name);
+  if (run.database.table(key) || run.database.view(key) || run.database.sequence(key)) {
+    throw new SqlRuntimeError(`「${objectText(name)}」という名前の表かビューかシーケンスがすでにあります。`, name);
   }
+}
+
+function createSequence(statement: CreateSequenceStatement, run: RunContext): void {
+  const key = objectKey(run, statement.name);
+  assertNameFree(run, key, statement.name);
+  const increment = statement.increment ?? 1n;
+  if (increment === 0n) throw new SqlRuntimeError('シーケンスの増分に 0 は使えません。', statement);
+  const name = nameOf(run.semantics, statement.name.parts.at(-1) as Identifier);
+  run.database.setSequence(key, { name, next: statement.first ?? 1n, increment, current: undefined });
 }
 
 /** A standard type name of each kind, which the columns of a table made from a query take from the query's columns. */
@@ -794,22 +815,34 @@ function createIndex(statement: CreateIndexStatement, run: RunContext): void {
   run.database.setIndex(key, { name: objectText(statement.name), table: table.schema.key, constraint });
 }
 
-// code-gauge-allow functionCognitiveComplexity -- One message per kind of object.
 function drop(statement: DropStatement, run: RunContext): void {
   for (const name of statement.names) {
     const key = objectKey(run, name);
-    const dropped =
-      statement.objectKind === 'table'
-        ? dropTable(run, key, name)
-        : statement.objectKind === 'view'
-          ? dropView(run, key)
-          : dropIndex(run, key);
+    const dropped = DROPS[statement.objectKind](run, key, name);
     if (!dropped && !statement.ifExists) {
-      const kind = statement.objectKind === 'table' ? '表' : statement.objectKind === 'view' ? 'ビュー' : '索引';
-      throw new SqlRuntimeError(`${kind}「${objectText(name)}」がありません。`, name);
+      throw new SqlRuntimeError(
+        `${OBJECT_KIND_NAMES[statement.objectKind]}「${objectText(name)}」がありません。`,
+        name
+      );
     }
   }
 }
+
+const DROPS: Readonly<
+  Record<DropStatement['objectKind'], (run: RunContext, key: string, name: ObjectName) => boolean>
+> = {
+  table: dropTable,
+  view: dropView,
+  index: dropIndex,
+  sequence: dropSequence,
+};
+
+const OBJECT_KIND_NAMES: Readonly<Record<DropStatement['objectKind'], string>> = {
+  table: '表',
+  view: 'ビュー',
+  index: '索引',
+  sequence: 'シーケンス',
+};
 
 function dropTable(run: RunContext, key: string, name: ObjectName): boolean {
   const table = run.database.table(key);
@@ -832,6 +865,12 @@ function dropTable(run: RunContext, key: string, name: ObjectName): boolean {
 function dropView(run: RunContext, key: string): boolean {
   if (!run.database.view(key)) return false;
   run.database.dropView(key);
+  return true;
+}
+
+function dropSequence(run: RunContext, key: string): boolean {
+  if (!run.database.sequence(key)) return false;
+  run.database.dropSequence(key);
   return true;
 }
 

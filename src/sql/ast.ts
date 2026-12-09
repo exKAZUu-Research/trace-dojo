@@ -28,6 +28,7 @@ export type Statement =
   | CreateTableStatement
   | CreateViewStatement
   | CreateIndexStatement
+  | CreateSequenceStatement
   | DropStatement
   | AlterTableStatement
   | TransactionStatement
@@ -174,9 +175,19 @@ export interface CreateIndexStatement extends Span {
   columns: Identifier[];
 }
 
+/** A sequence that numbers rows on request, through functions such as Oracle's `NEXTVAL` that a dialect provides. */
+export interface CreateSequenceStatement extends Span {
+  kind: 'createSequence';
+  name: ObjectName;
+  /** The first number it gives, 1 when left out. */
+  first: bigint | undefined;
+  /** What each number adds to the last, 1 when left out. */
+  increment: bigint | undefined;
+}
+
 export interface DropStatement extends Span {
   kind: 'drop';
-  objectKind: 'table' | 'view' | 'index';
+  objectKind: 'table' | 'view' | 'index' | 'sequence';
   names: ObjectName[];
   ifExists: boolean;
 }
