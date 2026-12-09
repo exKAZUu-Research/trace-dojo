@@ -1,0 +1,946 @@
+{
+  "case": "stage3/create-table.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10));\nINSERT INTO items VALUES (1, 'pen');\n",
+  "queries": [
+    {
+      "name": "表を作って入れる",
+      "sql": "CREATE TABLE tags (id INTEGER PRIMARY KEY, label VARCHAR(10));\nINSERT INTO tags VALUES (1, 'new');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "tags",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "label",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "new"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "同じ名前の表を作る",
+      "sql": "CREATE TABLE items (id INTEGER);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "42P07",
+        "message": "relation \"items\" already exists"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "IF NOT EXISTS",
+      "sql": "CREATE TABLE IF NOT EXISTS items (id INTEGER);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列を足す",
+      "sql": "ALTER TABLE items ADD price INTEGER;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "既定値のある列を足す",
+      "sql": "ALTER TABLE items ADD stock INTEGER DEFAULT 5;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "stock",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列を足して値を入れる",
+      "sql": "ALTER TABLE items ADD price INTEGER;\nUPDATE items SET price = 100;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列を消す",
+      "sql": "ALTER TABLE items DROP COLUMN name;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "表を消す",
+      "sql": "DROP TABLE items;",
+      "ordered": false,
+      "tables": []
+    },
+    {
+      "name": "ない表を消す",
+      "sql": "DROP TABLE missing_table;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "42P01",
+        "message": "table \"missing_table\" does not exist"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "IF EXISTS で消す",
+      "sql": "DROP TABLE IF EXISTS missing_table;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "SELECT の結果で表を作る",
+      "sql": "CREATE TABLE copy AS SELECT id, name FROM items;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "copy",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "型の書き方（SMALLINT・NUMERIC）",
+      "sql": "CREATE TABLE t (a SMALLINT, c NUMERIC(5, 2));\nINSERT INTO t VALUES (1, 3.456);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int2"
+            },
+            {
+              "name": "c",
+              "type": "numeric"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "decimal",
+                "value": "3.46"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "型の書き方（BIGINT）",
+      "sql": "CREATE TABLE t (b BIGINT);\nINSERT INTO t VALUES (9000000000);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "b",
+              "type": "int8"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "9000000000"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "型の書き方（REAL・DOUBLE PRECISION・FLOAT）",
+      "sql": "CREATE TABLE t (d REAL, e DOUBLE PRECISION, f FLOAT);\nINSERT INTO t VALUES (0.1, 0.1, 0.1);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "d",
+              "type": "float4"
+            },
+            {
+              "name": "e",
+              "type": "float8"
+            },
+            {
+              "name": "f",
+              "type": "float8"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "float",
+                "value": "0.1"
+              },
+              {
+                "type": "float",
+                "value": "0.1"
+              },
+              {
+                "type": "float",
+                "value": "0.1"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "型の書き方（CHAR と VARCHAR）",
+      "sql": "CREATE TABLE t (a CHAR(5), b VARCHAR(5));\nINSERT INTO t VALUES ('ab', 'ab');\nSELECT a, LENGTH(a) AS la, b, LENGTH(b) AS lb FROM t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "bpchar"
+          },
+          {
+            "name": "la",
+            "type": "int4"
+          },
+          {
+            "name": "b",
+            "type": "varchar"
+          },
+          {
+            "name": "lb",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "ab   "
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "ab"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "a",
+              "type": "bpchar"
+            },
+            {
+              "name": "b",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "ab   "
+              },
+              {
+                "type": "text",
+                "value": "ab"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "型の書き方（TEXT）",
+      "sql": "CREATE TABLE t (c TEXT);\nINSERT INTO t VALUES ('ab');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "c",
+              "type": "text"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "ab"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "CHAR の比較",
+      "sql": "CREATE TABLE t (a CHAR(5));\nINSERT INTO t VALUES ('ab');\nSELECT COUNT(*) AS c FROM t WHERE a = 'ab';",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "a",
+              "type": "bpchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "ab   "
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "型の書き方（真偽値）",
+      "sql": "CREATE TABLE t (flag BOOLEAN);\nINSERT INTO t VALUES (TRUE);\nINSERT INTO t VALUES (FALSE);\nSELECT flag FROM t ORDER BY flag;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "flag",
+            "type": "bool"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "boolean",
+              "value": "f"
+            }
+          ],
+          [
+            {
+              "type": "boolean",
+              "value": "t"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "flag",
+              "type": "bool"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "boolean",
+                "value": "f"
+              }
+            ],
+            [
+              {
+                "type": "boolean",
+                "value": "t"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "型の書き方（日付と時刻）",
+      "sql": "CREATE TABLE t (d DATE, ts TIMESTAMP);\nINSERT INTO t VALUES ('2024-01-15', '2024-01-15 10:30:00');\nSELECT d, ts FROM t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "d",
+            "type": "date"
+          },
+          {
+            "name": "ts",
+            "type": "timestamp"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "date",
+              "value": "2024-01-15"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-01-15 10:30:00"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "d",
+              "type": "date"
+            },
+            {
+              "name": "ts",
+              "type": "timestamp"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "date",
+                "value": "2024-01-15"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-01-15 10:30:00"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

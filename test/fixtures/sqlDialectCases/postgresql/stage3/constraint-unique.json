@@ -1,0 +1,986 @@
+{
+  "case": "stage3/constraint-unique.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE users (id INTEGER PRIMARY KEY, email VARCHAR(30) UNIQUE, code VARCHAR(10));\nINSERT INTO users VALUES (1, 'a@example.com', 'X1');\nINSERT INTO users VALUES (2, NULL, 'X2');\nCREATE TABLE pairs (a INTEGER, b INTEGER, note VARCHAR(10), PRIMARY KEY (a, b));\nINSERT INTO pairs VALUES (1, 1, 'first');\n",
+  "queries": [
+    {
+      "name": "UNIQUE の重複",
+      "sql": "INSERT INTO users VALUES (3, 'a@example.com', 'X3');",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "23505",
+        "message": "duplicate key value violates unique constraint \"users_email_key\""
+      },
+      "tables": [
+        {
+          "name": "pairs",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int4"
+            },
+            {
+              "name": "b",
+              "type": "int4"
+            },
+            {
+              "name": "note",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "users",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "email",
+              "type": "varchar"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X2"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "UNIQUE で大文字と小文字だけが違う",
+      "sql": "INSERT INTO users VALUES (3, 'A@example.com', 'X3');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "pairs",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int4"
+            },
+            {
+              "name": "b",
+              "type": "int4"
+            },
+            {
+              "name": "note",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "users",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "email",
+              "type": "varchar"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X2"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "A@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X3"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "UNIQUE の列に NULL を2つ",
+      "sql": "INSERT INTO users VALUES (3, NULL, 'X3');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "pairs",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int4"
+            },
+            {
+              "name": "b",
+              "type": "int4"
+            },
+            {
+              "name": "note",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "users",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "email",
+              "type": "varchar"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X2"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X3"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "主キーに NULL",
+      "sql": "INSERT INTO users VALUES (NULL, 'b@example.com', 'X3');",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "23502",
+        "message": "null value in column \"id\" of relation \"users\" violates not-null constraint"
+      },
+      "tables": [
+        {
+          "name": "pairs",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int4"
+            },
+            {
+              "name": "b",
+              "type": "int4"
+            },
+            {
+              "name": "note",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "users",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "email",
+              "type": "varchar"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X2"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "複数の列の主キー（片方だけ同じ）",
+      "sql": "INSERT INTO pairs VALUES (1, 2, 'second');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "pairs",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int4"
+            },
+            {
+              "name": "b",
+              "type": "int4"
+            },
+            {
+              "name": "note",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "second"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "users",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "email",
+              "type": "varchar"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X2"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "複数の列の主キー（重複）",
+      "sql": "INSERT INTO pairs VALUES (1, 1, 'dup');",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "23505",
+        "message": "duplicate key value violates unique constraint \"pairs_pkey\""
+      },
+      "tables": [
+        {
+          "name": "pairs",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int4"
+            },
+            {
+              "name": "b",
+              "type": "int4"
+            },
+            {
+              "name": "note",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "users",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "email",
+              "type": "varchar"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X2"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "複数の列の主キーに NULL",
+      "sql": "INSERT INTO pairs VALUES (1, NULL, 'null');",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "23502",
+        "message": "null value in column \"b\" of relation \"pairs\" violates not-null constraint"
+      },
+      "tables": [
+        {
+          "name": "pairs",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int4"
+            },
+            {
+              "name": "b",
+              "type": "int4"
+            },
+            {
+              "name": "note",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "users",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "email",
+              "type": "varchar"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X2"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "名前を付けた UNIQUE 制約",
+      "sql": "CREATE TABLE codes (id INTEGER, code VARCHAR(10), CONSTRAINT uq_code UNIQUE (code));\nINSERT INTO codes VALUES (1, 'A');\nINSERT INTO codes VALUES (2, 'A');",
+      "ordered": false,
+      "error": {
+        "statement": 3,
+        "code": "23505",
+        "message": "duplicate key value violates unique constraint \"uq_code\""
+      },
+      "tables": [
+        {
+          "name": "codes",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "A"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "pairs",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int4"
+            },
+            {
+              "name": "b",
+              "type": "int4"
+            },
+            {
+              "name": "note",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "users",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "email",
+              "type": "varchar"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X2"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "UPDATE で UNIQUE を重複させる",
+      "sql": "UPDATE users SET email = 'a@example.com' WHERE id = 2;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "23505",
+        "message": "duplicate key value violates unique constraint \"users_email_key\""
+      },
+      "tables": [
+        {
+          "name": "pairs",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int4"
+            },
+            {
+              "name": "b",
+              "type": "int4"
+            },
+            {
+              "name": "note",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "users",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "email",
+              "type": "varchar"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X2"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "主キーのない表に同じ行",
+      "sql": "CREATE TABLE notes (body VARCHAR(10));\nINSERT INTO notes VALUES ('x');\nINSERT INTO notes VALUES ('x');\nSELECT body FROM notes;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "body",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "x"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "x"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "notes",
+          "columns": [
+            {
+              "name": "body",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "x"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "value": "x"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "pairs",
+          "columns": [
+            {
+              "name": "a",
+              "type": "int4"
+            },
+            {
+              "name": "b",
+              "type": "int4"
+            },
+            {
+              "name": "note",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "users",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "email",
+              "type": "varchar"
+            },
+            {
+              "name": "code",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a@example.com"
+              },
+              {
+                "type": "text",
+                "value": "X1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              {
+                "type": "text",
+                "value": "X2"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
