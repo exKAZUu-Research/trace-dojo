@@ -1,0 +1,149 @@
+{
+  "case": "dialect/oracle/data-types.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "",
+  "queries": [
+    {
+      "name": "NUMBER と VARCHAR2 の表",
+      "sql": "CREATE TABLE t (n NUMBER(5, 2), m NUMBER, s VARCHAR2(10), c CHAR(3));\nINSERT INTO t VALUES (123.456, 1 / 3, 'abc', 'x');\nSELECT n, m, s, c, LENGTH(c) AS lc FROM t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "N",
+            "type": "NUMBER(5,2)"
+          },
+          {
+            "name": "M",
+            "type": "NUMBER"
+          },
+          {
+            "name": "S",
+            "type": "VARCHAR2(10)"
+          },
+          {
+            "name": "C",
+            "type": "CHAR(3)"
+          },
+          {
+            "name": "LC",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "123.46"
+            },
+            {
+              "type": "decimal",
+              "value": ".3333333333333333333333333333333333333333"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            },
+            {
+              "type": "text",
+              "value": "x  "
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "T",
+          "columns": [
+            {
+              "name": "N",
+              "type": "NUMBER(5,2)"
+            },
+            {
+              "name": "M",
+              "type": "NUMBER"
+            },
+            {
+              "name": "S",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "C",
+              "type": "CHAR(3)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "decimal",
+                "value": "123.46"
+              },
+              {
+                "type": "decimal",
+                "value": ".3333333333333333333333333333333333333333"
+              },
+              {
+                "type": "text",
+                "value": "abc"
+              },
+              {
+                "type": "text",
+                "value": "x  "
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NUMBER の桁あふれ",
+      "sql": "CREATE TABLE t (n NUMBER(3));\nINSERT INTO t VALUES (1000);",
+      "ordered": false,
+      "error": {
+        "statement": 2,
+        "code": "ORA-01438",
+        "message": "ORA-01438: value 1000 greater than specified precision (3, 0) for column\nHelp: https://docs.oracle.com/error-help/db/ora-01438/"
+      },
+      "tables": [
+        {
+          "name": "T",
+          "columns": [
+            {
+              "name": "N",
+              "type": "NUMBER(3,0)"
+            }
+          ],
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "NUMBER の負の桁",
+      "sql": "CREATE TABLE t (n NUMBER(5, -2));\nINSERT INTO t VALUES (12345);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "T",
+          "columns": [
+            {
+              "name": "N",
+              "type": "NUMBER(5,-2)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "decimal",
+                "value": "12300"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,440 @@
+{
+  "case": "dialect/oracle/format-models.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE d (id INTEGER PRIMARY KEY, held DATE, fee DECIMAL(8, 2));\nINSERT INTO d VALUES (1, '2024-01-16 13:05:09', 1234.5);\nINSERT INTO d VALUES (2, '2023-12-31 00:00:00', -0.25);\n",
+  "queries": [
+    {
+      "name": "数の書式",
+      "sql": "SELECT TO_CHAR(0, '999') AS a, TO_CHAR(-1234.5, '9,999.99') AS b, TO_CHAR(12345, '999') AS c, TO_CHAR(1.5, 'FM9.990') AS e, TO_CHAR(0.5, '0.99') AS f, TO_CHAR(7, '$99') AS g FROM d WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "A",
+            "type": "VARCHAR2(4)"
+          },
+          {
+            "name": "B",
+            "type": "VARCHAR2(9)"
+          },
+          {
+            "name": "C",
+            "type": "VARCHAR2(4)"
+          },
+          {
+            "name": "E",
+            "type": "VARCHAR2(6)"
+          },
+          {
+            "name": "F",
+            "type": "VARCHAR2(5)"
+          },
+          {
+            "name": "G",
+            "type": "VARCHAR2(4)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "   0"
+            },
+            {
+              "type": "text",
+              "value": "-1,234.50"
+            },
+            {
+              "type": "text",
+              "value": "####"
+            },
+            {
+              "type": "text",
+              "value": "1.500"
+            },
+            {
+              "type": "text",
+              "value": " 0.50"
+            },
+            {
+              "type": "text",
+              "value": "  $7"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "列の数の書式",
+      "sql": "SELECT id, TO_CHAR(fee, 'FM99,990.00') AS s FROM d ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "S",
+            "type": "VARCHAR2(10)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "1,234.50"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "-0.25"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付の書式",
+      "sql": "SELECT TO_CHAR(held, 'Day') AS a, TO_CHAR(held, 'FMMonth DD, YYYY') AS b, TO_CHAR(held, 'HH24:MI:SS') AS c, TO_CHAR(held, 'HH:MI AM') AS d, TO_CHAR(held, 'Q DDD') AS e FROM d WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "A",
+            "type": "VARCHAR2(36)"
+          },
+          {
+            "name": "B",
+            "type": "VARCHAR2(45)"
+          },
+          {
+            "name": "C",
+            "type": "VARCHAR2(8)"
+          },
+          {
+            "name": "D",
+            "type": "VARCHAR2(8)"
+          },
+          {
+            "name": "E",
+            "type": "VARCHAR2(5)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Tuesday  "
+            },
+            {
+              "type": "text",
+              "value": "January 16, 2024"
+            },
+            {
+              "type": "text",
+              "value": "13:05:09"
+            },
+            {
+              "type": "text",
+              "value": "01:05 PM"
+            },
+            {
+              "type": "text",
+              "value": "1 016"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "時刻つきの TO_DATE",
+      "sql": "SELECT TO_DATE('2024-03-05 14:30', 'YYYY-MM-DD HH24:MI') AS a, TO_DATE('05 MAR 2024', 'DD MON YYYY') AS b FROM d WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "A",
+            "type": "DATE"
+          },
+          {
+            "name": "B",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "datetime",
+              "value": "2024-03-05 14:30:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-03-05 00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付の ROUND と TRUNC",
+      "sql": "SELECT ROUND(held, 'MM') AS a, TRUNC(held) AS b, ROUND(held) AS c, TRUNC(held, 'Q') AS d FROM d WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "A",
+            "type": "DATE"
+          },
+          {
+            "name": "B",
+            "type": "DATE"
+          },
+          {
+            "name": "C",
+            "type": "DATE"
+          },
+          {
+            "name": "D",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "datetime",
+              "value": "2024-02-01 00:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-01-16 00:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-01-17 00:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-01-01 00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "小数の月の差",
+      "sql": "SELECT MONTHS_BETWEEN(DATE '2024-03-20', DATE '2024-01-05') AS m FROM d WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "M",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "2.48387096774193548387096774193548387097"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列の関数の細部",
+      "sql": "SELECT INSTR('banana', 'an', -3, 2) AS a, REGEXP_REPLACE('banana', 'a', '') AS b, LPAD('abc', 2) AS c, RPAD('x', 0, '-') AS d, SUBSTR('abc', 5) AS e FROM d WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "A",
+            "type": "NUMBER"
+          },
+          {
+            "name": "B",
+            "type": "VARCHAR2(3)"
+          },
+          {
+            "name": "C",
+            "type": "VARCHAR2(2)"
+          },
+          {
+            "name": "D",
+            "type": "VARCHAR2"
+          },
+          {
+            "name": "E",
+            "type": "VARCHAR2"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "bnn"
+            },
+            {
+              "type": "text",
+              "value": "ab"
+            },
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列の長さはバイトで数える",
+      "sql": "CREATE TABLE b (s VARCHAR(8));\nINSERT INTO b VALUES ('あいう');",
+      "ordered": false,
+      "error": {
+        "statement": 2,
+        "code": "ORA-12899",
+        "message": "ORA-12899: value too large for column \"SQLREF\".\"B\".\"S\" (actual: 9, maximum: 8)\nHelp: https://docs.oracle.com/error-help/db/ora-12899/"
+      },
+      "tables": [
+        {
+          "name": "B",
+          "columns": [
+            {
+              "name": "S",
+              "type": "VARCHAR2(8)"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "D",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "HELD",
+              "type": "DATE"
+            },
+            {
+              "name": "FEE",
+              "type": "NUMBER(8,2)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-01-16 13:05:09"
+              },
+              {
+                "type": "decimal",
+                "value": "1234.5"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "datetime",
+                "value": "2023-12-31 00:00:00"
+              },
+              {
+                "type": "decimal",
+                "value": "-.25"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "後ろの空白も長さに数える",
+      "sql": "CREATE TABLE b (s VARCHAR(3));\nINSERT INTO b VALUES ('ab  ');",
+      "ordered": false,
+      "error": {
+        "statement": 2,
+        "code": "ORA-12899",
+        "message": "ORA-12899: value too large for column \"SQLREF\".\"B\".\"S\" (actual: 4, maximum: 3)\nHelp: https://docs.oracle.com/error-help/db/ora-12899/"
+      },
+      "tables": [
+        {
+          "name": "B",
+          "columns": [
+            {
+              "name": "S",
+              "type": "VARCHAR2(3)"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "D",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "HELD",
+              "type": "DATE"
+            },
+            {
+              "name": "FEE",
+              "type": "NUMBER(8,2)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-01-16 13:05:09"
+              },
+              {
+                "type": "decimal",
+                "value": "1234.5"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "datetime",
+                "value": "2023-12-31 00:00:00"
+              },
+              {
+                "type": "decimal",
+                "value": "-.25"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

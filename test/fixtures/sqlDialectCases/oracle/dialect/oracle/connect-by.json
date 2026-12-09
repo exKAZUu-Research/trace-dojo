@@ -1,0 +1,243 @@
+{
+  "case": "dialect/oracle/connect-by.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE staff (id INTEGER PRIMARY KEY, name VARCHAR(10), boss_id INTEGER);\nINSERT INTO staff VALUES (1, 'Aoki', NULL);\nINSERT INTO staff VALUES (2, 'Baba', 1);\nINSERT INTO staff VALUES (3, 'Chiba', 2);\nINSERT INTO staff VALUES (4, 'Doi', 1);\n",
+  "queries": [
+    {
+      "name": "START WITH と CONNECT BY PRIOR",
+      "sql": "SELECT id, name, LEVEL AS lv FROM staff START WITH boss_id IS NULL CONNECT BY PRIOR id = boss_id ORDER BY lv, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(10)"
+          },
+          {
+            "name": "LV",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": "Doi"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "Chiba"
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "階層の順に並べる",
+      "sql": "SELECT id, LEVEL AS lv FROM staff START WITH boss_id IS NULL CONNECT BY PRIOR id = boss_id ORDER SIBLINGS BY id;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "LV",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SYS_CONNECT_BY_PATH",
+      "sql": "SELECT id, SYS_CONNECT_BY_PATH(name, '/') AS path FROM staff START WITH boss_id IS NULL CONNECT BY PRIOR id = boss_id ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "PATH",
+            "type": "VARCHAR2(4000)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "/Aoki"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "/Aoki/Baba"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "/Aoki/Baba/Chiba"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": "/Aoki/Doi"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LEVEL で数を並べる",
+      "sql": "SELECT LEVEL AS n FROM dual CONNECT BY LEVEL <= 4 ORDER BY n;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "N",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "decimal",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

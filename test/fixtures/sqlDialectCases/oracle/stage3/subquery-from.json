@@ -1,0 +1,204 @@
+{
+  "case": "stage3/subquery-from.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE sales (id INTEGER PRIMARY KEY, shop VARCHAR(10), amount INTEGER);\nINSERT INTO sales VALUES (1, 'A', 100);\nINSERT INTO sales VALUES (2, 'A', 300);\nINSERT INTO sales VALUES (3, 'B', 200);\nINSERT INTO sales VALUES (4, 'C', 50);\nINSERT INTO sales VALUES (5, 'C', 50);\n",
+  "queries": [
+    {
+      "name": "集計した結果をさらに集計",
+      "sql": "SELECT AVG(total) AS avg_total FROM (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop) t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "AVG_TOTAL",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "233.333333333333333333333333333333333333"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "派生表に別名なし",
+      "sql": "SELECT COUNT(*) AS c FROM (SELECT shop FROM sales GROUP BY shop);",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "C",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "派生表の別名に AS",
+      "sql": "SELECT t.shop FROM (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop) AS t WHERE t.total > 150 ORDER BY t.shop;",
+      "ordered": true,
+      "error": {
+        "statement": 1,
+        "code": "ORA-03048",
+        "message": "ORA-03048: SQL reserved word 'AS' is not syntactically valid following '...FROM sales GROUP BY shop) '\nHelp: https://docs.oracle.com/error-help/db/ora-03048/"
+      }
+    },
+    {
+      "name": "派生表と結合",
+      "sql": "SELECT s.id, t.total FROM sales s JOIN (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop) t ON s.shop = t.shop ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "TOTAL",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "400"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "400"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "200"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "decimal",
+              "value": "100"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "派生表の列の別名",
+      "sql": "SELECT x FROM (SELECT amount * 2 AS x FROM sales) t WHERE x > 300;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "X",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "600"
+            }
+          ],
+          [
+            {
+              "type": "decimal",
+              "value": "400"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "別名のない式の列を派生表の外で使う",
+      "sql": "SELECT * FROM (SELECT shop, COUNT(*) FROM sales GROUP BY shop) t ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "SHOP",
+            "type": "VARCHAR2(10)"
+          },
+          {
+            "name": "COUNT(*)",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

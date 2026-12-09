@@ -1,0 +1,530 @@
+{
+  "case": "stage3/left-join.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE depts (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO depts VALUES (10, 'Sales');\nINSERT INTO depts VALUES (20, 'Dev');\nINSERT INTO depts VALUES (30, 'HR');\nCREATE TABLE staff (id INTEGER PRIMARY KEY, name VARCHAR(20), dept_id INTEGER, salary INTEGER);\nINSERT INTO staff VALUES (1, 'Aoki', 10, 300);\nINSERT INTO staff VALUES (2, 'Baba', 20, NULL);\nINSERT INTO staff VALUES (3, 'Chiba', 10, 250);\nINSERT INTO staff VALUES (4, 'Doi', NULL, 200);\nINSERT INTO staff VALUES (5, 'Endo', 40, 280);\n",
+  "queries": [
+    {
+      "name": "LEFT JOIN",
+      "sql": "SELECT s.name, d.name AS dept FROM staff s LEFT JOIN depts d ON s.dept_id = d.id ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "DEPT",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "text",
+              "value": "Dev"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Doi"
+            },
+            null
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Endo"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LEFT OUTER JOIN",
+      "sql": "SELECT s.name, d.name AS dept FROM staff s LEFT OUTER JOIN depts d ON s.dept_id = d.id ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "DEPT",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "text",
+              "value": "Dev"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Doi"
+            },
+            null
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Endo"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "相手がいない行を探す",
+      "sql": "SELECT d.name FROM depts d LEFT JOIN staff s ON s.dept_id = d.id WHERE s.id IS NULL ORDER BY d.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "HR"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "右の表の条件を ON に書く",
+      "sql": "SELECT d.name, s.name AS staff_name FROM depts d LEFT JOIN staff s ON s.dept_id = d.id AND s.salary >= 260 ORDER BY d.id, s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "STAFF_NAME",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Dev"
+            },
+            null
+          ],
+          [
+            {
+              "type": "text",
+              "value": "HR"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "右の表の条件を WHERE に書く",
+      "sql": "SELECT d.name, s.name AS staff_name FROM depts d LEFT JOIN staff s ON s.dept_id = d.id WHERE s.salary >= 260 ORDER BY d.id, s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "STAFF_NAME",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "相手がいない行を数える",
+      "sql": "SELECT d.name, COUNT(s.id) AS n, COUNT(*) AS rows_n FROM depts d LEFT JOIN staff s ON s.dept_id = d.id GROUP BY d.id, d.name ORDER BY d.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "N",
+            "type": "NUMBER"
+          },
+          {
+            "name": "ROWS_N",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Dev"
+            },
+            {
+              "type": "decimal",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "HR"
+            },
+            {
+              "type": "decimal",
+              "value": "0"
+            },
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "相手がいない行の合計",
+      "sql": "SELECT d.name, SUM(s.salary) AS total FROM depts d LEFT JOIN staff s ON s.dept_id = d.id GROUP BY d.id, d.name ORDER BY d.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "TOTAL",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "decimal",
+              "value": "550"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Dev"
+            },
+            null
+          ],
+          [
+            {
+              "type": "text",
+              "value": "HR"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "相手がいない行の合計を 0 に",
+      "sql": "SELECT d.name, COALESCE(SUM(s.salary), 0) AS total FROM depts d LEFT JOIN staff s ON s.dept_id = d.id GROUP BY d.id, d.name ORDER BY d.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "TOTAL",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "decimal",
+              "value": "550"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Dev"
+            },
+            {
+              "type": "decimal",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "HR"
+            },
+            {
+              "type": "decimal",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "3つの表の LEFT JOIN",
+      "sql": "SELECT s.name, d.name AS dept, b.name AS buddy FROM staff s LEFT JOIN depts d ON s.dept_id = d.id LEFT JOIN staff b ON b.id = s.id + 1 ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "DEPT",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "BUDDY",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "text",
+              "value": "Dev"
+            },
+            {
+              "type": "text",
+              "value": "Chiba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "text",
+              "value": "Doi"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Doi"
+            },
+            null,
+            {
+              "type": "text",
+              "value": "Endo"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Endo"
+            },
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "相手がいない行の列で並べる",
+      "sql": "SELECT s.id, d.name FROM staff s LEFT JOIN depts d ON s.dept_id = d.id ORDER BY d.name, s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Dev"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            null
+          ]
+        ]
+      }
+    }
+  ]
+}

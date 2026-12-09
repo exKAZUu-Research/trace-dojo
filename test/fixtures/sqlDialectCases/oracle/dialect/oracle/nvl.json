@@ -1,0 +1,164 @@
+{
+  "case": "dialect/oracle/nvl.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, name VARCHAR(20), phone VARCHAR(20), points INTEGER);\nINSERT INTO members VALUES (1, 'Aoki', '090-1', 10);\nINSERT INTO members VALUES (2, 'Baba', NULL, NULL);\nINSERT INTO members VALUES (3, 'Chiba', '', 0);\n",
+  "queries": [
+    {
+      "name": "NVL",
+      "sql": "SELECT id, NVL(phone, 'none') AS tel FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "TEL",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "090-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "none"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "none"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NVL で数",
+      "sql": "SELECT id, NVL(points, 0) + 1 AS p FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "P",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "11"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NVL2",
+      "sql": "SELECT id, NVL2(phone, 'has', 'none') AS tel FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "TEL",
+            "type": "VARCHAR2(4)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "has"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "none"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "none"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NVL の型が混ざる",
+      "sql": "SELECT id, NVL(points, 'none') AS p FROM members ORDER BY id;",
+      "ordered": true,
+      "error": {
+        "statement": 1,
+        "code": "ORA-01722",
+        "message": "ORA-01722: unable to convert string value containing 'n' to a number: \nORA-03302: (ORA-01722 details) invalid string value: none\nHelp: https://docs.oracle.com/error-help/db/ora-01722/"
+      }
+    }
+  ]
+}
