@@ -42,5 +42,6 @@ export function integerOf(value: Exclude<SqlValue, null>): number {
 
 /** The characters of text as PostgreSQL counts them in a UTF-8 database: one per code point. */
 export function codePoints(text: string): string[] {
+  // oxlint-disable-next-line typescript/no-misused-spread -- PostgreSQL counts code points, not grapheme clusters.
   return [...text];
 }
