@@ -15,9 +15,6 @@ const UNSUPPORTED: UnsupportedQueries = {
     'dialect/mysql/update-join/UPDATE と JOIN',
     'dialect/mysql/update-join/DELETE と JOIN',
   ],
-  'The alias of the new row before ON DUPLICATE KEY UPDATE is rejected; VALUES(column) reads the new row instead.': [
-    'dialect/mysql/upsert/新しい行の別名で ON DUPLICATE KEY UPDATE',
-  ],
   'INSERT IGNORE skips rows with duplicate keys but still rejects values that do not fit, which MySQL truncates.': [
     'dialect/mysql/upsert/INSERT IGNORE（長すぎる文字列）',
   ],
@@ -27,9 +24,8 @@ const UNSUPPORTED: UnsupportedQueries = {
       'stage1/null-functions/COALESCE で型が混ざる',
       'stage3/set-operations/型の違う列の UNION',
     ],
-  'Table names ignore case as column names do; MySQL on Linux distinguishes the case of table names.': [
-    'stage1/literals/識別子の大文字と小文字（表名）',
-  ],
+  'Table names ignore case as column names do. Whether MySQL distinguishes them depends on the platform (lower_case_table_names), which is not reproduced.':
+    ['stage1/literals/識別子の大文字と小文字（表名）'],
   'Views are read only.': [
     'stage4/view-update/ビューを通して UPDATE',
     'stage4/view-update/ビューに見えない行の UPDATE',
@@ -38,9 +34,8 @@ const UNSUPPORTED: UnsupportedQueries = {
     'stage4/view-update/ビューを通して DELETE',
     'stage4/view-update/WITH CHECK OPTION',
   ],
-  'Reserved words are not checked, so an alias such as rank, which MySQL reserves, is accepted.': [
-    'stage4/window-ranking/別名に rank',
-  ],
+  "Reserved words are not checked, which would need MySQL's table of about 260 words, so an alias such as rank is accepted.":
+    ['stage4/window-ranking/別名に rank'],
 };
 
 describeDialectCases('mysql', UNSUPPORTED);
