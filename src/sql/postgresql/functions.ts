@@ -62,7 +62,12 @@ export const postgresqlFunctions: SqlFunctions = {
     const n = integerOf(count);
     return characters.slice(n < 0 ? Math.min(-n, characters.length) : Math.max(characters.length - n, 0)).join('');
   }),
-  REPEAT: strict(2, 2, ([value, count]) => postgresqlText(value).repeat(Math.max(integerOf(count), 0))),
+  REPEAT: strict(2, 2, ([value, count]) => {
+    const text = postgresqlText(value);
+    const times = Math.max(integerOf(count), 0);
+    checkLength(text.length * times);
+    return text.repeat(times);
+  }),
   REVERSE: strict(1, 1, ([value]) => codePoints(postgresqlText(value)).toReversed().join('')),
   INITCAP: strict(1, 1, ([value]) =>
     postgresqlText(value).replaceAll(
@@ -178,6 +183,7 @@ function roundHalfEven(value: number): number {
 }
 
 function pad(text: string, length: number, fill: Exclude<SqlValue, null> | undefined, side: 'left' | 'right'): string {
+  checkLength(length);
   const characters = codePoints(text);
   if (length <= 0) return '';
   if (characters.length >= length) return characters.slice(0, length).join('');
@@ -189,9 +195,16 @@ function pad(text: string, length: number, fill: Exclude<SqlValue, null> | undef
   return side === 'left' ? padding + text : text + padding;
 }
 
+/** Text longer than the runtime can hold, which PostgreSQL makes up to 1 GB, is refused before it is built. */
+const MAX_TEXT_LENGTH = 10_000_000;
+
+function checkLength(length: number): void {
+  if (length > MAX_TEXT_LENGTH) throw unsupported(`${MAX_TEXT_LENGTH.toLocaleString('en-US')} 文字を超える文字列`);
+}
+
 function position(text: string, search: string): bigint {
   const index = text.indexOf(search);
-  return index === -1 ? 0n : BigInt(text.slice(0, index).length + 1);
+  return index === -1 ? 0n : BigInt(codePoints(text.slice(0, index)).length + 1);
 }
 
 /** A regular expression of PostgreSQL's flavor, whose common forms JavaScript reads alike. */
@@ -199,10 +212,20 @@ function regex(pattern: string, flags: string, global = false): RegExp {
   if (/[^ig]/.test(flags)) throw unsupported(`正規表現のフラグ「${flags}」`);
   if (/\[\[:|\\[mMyY]|\(\?[#:=!]/.test(pattern)) throw unsupported('この正規表現の書き方');
   try {
-    return new RegExp(pattern, `u${flags.includes('i') ? 'i' : ''}${global ? 'g' : ''}`);
+    return new RegExp(unicodeEscapes(pattern), `u${flags.includes('i') ? 'i' : ''}${global ? 'g' : ''}`);
   } catch {
     throw new SqlRuntimeError(`正規表現「${pattern}」に誤りがあります。`);
   }
+}
+
+/**
+ * A pattern whose escaped punctuation, such as `\-`, the `u` flag accepts: that flag allows escaping only the characters
+ * that have a meaning in a pattern, where PostgreSQL allows escaping any character that is not a letter or a digit.
+ */
+function unicodeEscapes(pattern: string): string {
+  return pattern.replaceAll(/\\(.)/gsu, (escape, character: string) =>
+    /[\p{L}\p{N}^$\\.*+?()[\]{}|/]/u.test(character) ? escape : `\\u{${character.codePointAt(0)?.toString(16)}}`
+  );
 }
 
 /** A replacement where PostgreSQL's `\1` and `\&` become JavaScript's `$1` and `$&`. */

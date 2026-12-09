@@ -3,7 +3,7 @@ import { defineDialect, type SqlDialect } from '../dialect';
 import { SqlRuntimeError } from '../errors';
 import type { SqlType, TypedOperand } from '../types';
 import { isNumber, type SqlValue } from '../values';
-import { postgresqlColumnName } from './columnNames';
+import { identifierText, postgresqlColumnName } from './columnNames';
 import { parseDate, parseTimestamp, postgresqlDateArithmetic } from './dates';
 import { postgresqlFunctions } from './functions';
 import { postgresqlSyntax } from './syntax';
@@ -18,8 +18,7 @@ export function postgresqlDialect(): SqlDialect {
   return defineDialect('postgresql', {
     syntax: postgresqlSyntax,
     semantics: {
-      // PostgreSQL folds unquoted names to lower case, unlike the standard.
-      identifierName: (identifier) => (identifier.quoted ? identifier.text : identifier.text.toLowerCase()),
+      identifierName: identifierText,
       expressionColumnName: (expression) => postgresqlColumnName(expression),
       compareText,
       concatenate: (left, right) =>
@@ -76,6 +75,10 @@ function operandFor(operand: TypedOperand, other: TypedOperand): SqlValue {
   }
   if (!comparable(kind, otherKind)) {
     throw new SqlRuntimeError('型の違う値どうしは比べられません。');
+  }
+  // A date compares with a timestamp as its midnight, and `+00` marks the session's zone, UTC.
+  if ((kind === 'timestamp' || otherKind === 'timestamp') && typeof operand.value === 'string') {
+    return parseTimestamp(operand.value) ?? operand.value;
   }
   return operand.value;
 }

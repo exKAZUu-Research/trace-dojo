@@ -51,8 +51,11 @@ function figureName(expression: Expression): FiguredName | undefined {
   }
 }
 
-function identifierText(identifier: { text: string; quoted: boolean }): string {
-  return identifier.quoted ? identifier.text : identifier.text.toLowerCase();
+/** A name as PostgreSQL folds it in a UTF-8 database: unquoted ASCII letters to lower case, and nothing else. */
+export function identifierText(identifier: { text: string; quoted: boolean }): string {
+  return identifier.quoted
+    ? identifier.text
+    : identifier.text.replaceAll(/[A-Z]+/g, (letters) => letters.toLowerCase());
 }
 
 /** The name of a scalar subquery's only column. */

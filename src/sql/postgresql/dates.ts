@@ -18,6 +18,8 @@ interface DateTime {
   day: number;
   /** Seconds since midnight, with a fraction. */
   seconds: number;
+  /** A `timestamp with time zone` in the session's zone, UTC, which shows as `+00`. */
+  utc?: boolean;
 }
 
 interface Interval {
@@ -48,15 +50,15 @@ export function parseDate(text: string): string | undefined {
   return parsed && dateText(parsed);
 }
 
-/** `TIMESTAMP` input, in the forms {@link parseDate} reads, with an optional time. */
+/** `TIMESTAMP` input, in the forms {@link parseDate} reads, with an optional time, dropping a `+00` zone. */
 export function parseTimestamp(text: string): string | undefined {
   const parsed = parseDateTime(text);
-  return parsed && timestampText(parsed);
+  return parsed && timestampText({ ...parsed, utc: false });
 }
 
-// code-gauge-allow functionNcss -- One pattern per date form that PostgreSQL reads.
 function parseDateTime(text: string): DateTime | undefined {
-  const trimmed = text.trim();
+  const zone = /\s*\+00(?::00)?$/.exec(text.trim());
+  const trimmed = zone ? text.trim().slice(0, zone.index) : text.trim();
   const timeMatch = /(?:^|[\sT])(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?$/.exec(trimmed);
   const datePart = timeMatch ? trimmed.slice(0, timeMatch.index).trim() : trimmed;
   let year: number;
@@ -78,13 +80,15 @@ function parseDateTime(text: string): DateTime | undefined {
     return undefined;
   }
   if (!isValidDate(year, month, day)) return undefined;
-  let seconds = 0;
-  if (timeMatch) {
-    const [hour, minute, second] = [Number(timeMatch[1]), Number(timeMatch[2]), Number(timeMatch[3] ?? 0)];
-    if (hour > 24 || minute > 59 || second >= 60 || (hour === 24 && (minute > 0 || second > 0))) return undefined;
-    seconds = hour * 3600 + minute * 60 + second;
-  }
-  return { year, month, day, seconds };
+  const seconds = timeMatch ? secondsOfTime(timeMatch) : 0;
+  return seconds === undefined ? undefined : { year, month, day, seconds, utc: zone !== null };
+}
+
+/** The seconds since midnight of a matched `hh:mm[:ss]`, up to `24:00:00`. */
+function secondsOfTime(match: RegExpExecArray): number | undefined {
+  const [hour, minute, second] = [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
+  if (hour > 24 || minute > 59 || second >= 60 || (hour === 24 && (minute > 0 || second > 0))) return undefined;
+  return hour * 3600 + minute * 60 + second;
 }
 
 function monthIndex(name: string): number | undefined {
@@ -110,7 +114,7 @@ function timestampText(value: DateTime): string {
   const whole = Math.floor(value.seconds);
   const fraction = value.seconds - whole;
   const fractionText = fraction > 0 ? new SqlDecimal(fraction).toFixed(6).slice(1).replace(/0+$/, '') : '';
-  return `${dateText(value)} ${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}${fractionText}`;
+  return `${dateText(value)} ${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}${fractionText}${value.utc ? '+00' : ''}`;
 }
 
 function pad(value: number, length = 2): string {
@@ -209,6 +213,7 @@ function addInterval(base: DateTime, interval: Interval, sign: 1 | -1): DateTime
     month: date.getUTCMonth() + 1,
     day: date.getUTCDate(),
     seconds: (milliseconds - midnight) / 1000,
+    utc: base.utc,
   };
 }
 
@@ -558,9 +563,9 @@ export const postgresqlDateFunctions: SqlFunctions = {
     ([field, value]) => {
       const unit = fieldName(field);
       if (!TRUNCATE_FIELDS.has(unit)) throw new SqlRuntimeError(`DATE_TRUNC の単位「${unit}」は正しくありません。`);
-      const truncated = timestampText(truncateTo(unit, readDateTime(value)));
+      const dateTime = readDateTime(value);
       // A date becomes a `timestamp with time zone`, which shows the session's zone, UTC.
-      return isDateValue(value) ? `${truncated}+00` : truncated;
+      return timestampText({ ...truncateTo(unit, dateTime), utc: dateTime.utc || isDateValue(value) });
     },
     'timestamp'
   ),
@@ -579,7 +584,7 @@ export const postgresqlDateFunctions: SqlFunctions = {
   TO_TIMESTAMP: strict(
     2,
     2,
-    ([text, format]) => `${timestampText(parseByFormat(postgresqlText(text), postgresqlText(format)))}+00`,
+    ([text, format]) => timestampText({ ...parseByFormat(postgresqlText(text), postgresqlText(format)), utc: true }),
     'timestamp'
   ),
   MAKE_DATE: strict(

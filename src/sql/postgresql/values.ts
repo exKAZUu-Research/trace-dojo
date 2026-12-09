@@ -32,12 +32,14 @@ export function numberOf(value: Exclude<SqlValue, null>): SqlNumber {
   throw new SqlRuntimeError('数でない値を数として使っています。');
 }
 
-/** A whole number from an argument, rejecting a fraction as PostgreSQL rejects it for an `integer` parameter. */
+/**
+ * A whole number from an argument, rejecting other numbers as PostgreSQL finds no function that takes them for an
+ * `integer` parameter.
+ */
 export function integerOf(value: Exclude<SqlValue, null>): number {
   const number = numberOf(value);
-  if (typeof number === 'bigint') return Number(number);
-  const rounded = typeof number === 'number' ? Math.round(number) : Number(number.toDecimalPlaces(0).toFixed(0));
-  return rounded;
+  if (typeof number !== 'bigint') throw new SqlRuntimeError('整数を渡す引数に整数でない数を渡しています。');
+  return Number(number);
 }
 
 /** The characters of text as PostgreSQL counts them in a UTF-8 database: one per code point. */

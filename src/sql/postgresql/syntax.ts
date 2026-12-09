@@ -205,7 +205,12 @@ function positionCall(
   return named('POSITION', [c.expression(rightNode), c.expression(leftNode)]);
 }
 
-/** `INTERVAL '1 day'`, besides the `DATE` and `TIMESTAMP` literals of the standard. */
+const INTERVAL_UNITS: ReadonlySet<string> = new Set(['YEAR', 'MONTH', 'DAY', 'HOUR', 'MINUTE', 'SECOND']);
+
+/**
+ * `INTERVAL '1 day'` and `INTERVAL '1' DAY`, besides the `DATE` and `TIMESTAMP` literals of the standard. A unit after
+ * the text applies to a whole number in it; other uses of a unit there are refused.
+ */
 function typedLiteral(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
   const value = node.namedChildren.find((child) => child.type === 'string_literal');
   if (!value) return undefined;
@@ -215,9 +220,13 @@ function typedLiteral(node: SyntaxNode, c: SyntaxConverter): Expression | undefi
     .toUpperCase();
   if (typeText !== 'INTERVAL') return undefined;
   const span = spanOf(node);
+  const text = c.stringLiteral(value);
+  const fields = node.namedChildren.find((child) => child.type === 'interval_fields');
+  const unit = fields?.text.trim().toUpperCase();
+  if (fields && unit && (!INTERVAL_UNITS.has(unit) || !/^\s*[+-]?\d+\s*$/.test(text))) throw unexpected(fields);
   return {
     kind: 'literal',
-    value: c.stringLiteral(value),
+    value: unit === undefined ? text : `${text.trim()} ${unit.toLowerCase()}`,
     type: { name: 'INTERVAL', arguments: [], ...span },
     ...span,
   };
