@@ -415,6 +415,12 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
     const descending = term.descending;
     const first = nullsFirst(term, run);
     if (position !== undefined) return { position, evaluate: undefined, descending, nullsFirst: first };
+    if (select.distinct && semantics.distinctOrderBy === 'selected' && !isSelected(term.expression, select, run)) {
+      throw new SqlRuntimeError(
+        'SELECT DISTINCT では、ORDER BY に SELECT で選んだ列を書いてください。',
+        term.expression
+      );
+    }
     return {
       position: undefined,
       evaluate: compileExpression(term.expression, outputContext),
@@ -467,6 +473,14 @@ function aliasesOf(select: SelectBody, run: RunContext): ReadonlyMap<string, Exp
  * The selected expression that a `GROUP BY` term names by its alias, when no column of the `FROM` clause has that name,
  * or by its position, where the dialect reads a whole number so.
  */
+/** Whether an `ORDER BY` term repeats an item of the select list, or may name a column that a `*` outputs. */
+function isSelected(expression: Expression, select: SelectBody, run: RunContext): boolean {
+  const key = expressionKey(expression, { run });
+  return select.items.some((item) =>
+    item.kind === 'expression' ? expressionKey(item.expression, { run }) === key : expression.kind === 'column'
+  );
+}
+
 function selectedExpression(
   expression: Expression,
   select: SelectBody,
