@@ -22,7 +22,7 @@ import type { SqlType } from '../types';
 import type { SqlValue } from '../values';
 import { truthOf } from './conditions';
 import { checkNotNull, checkRowKeys, conflictingRows, enforceConstraints, type Modification } from './constraints';
-import { compileExpression, type ExpressionContext } from './expressions';
+import { compileExpression, type ExpressionContext, rejectUnsupportedColumn } from './expressions';
 import { compileQuery, selectList } from './queries';
 import { type Evaluate, keyOf, nameOf, type Relation, type RunContext, Scope } from './scope';
 
@@ -172,7 +172,10 @@ function tableContext(run: RunContext, table: Table, alias: Identifier | undefin
 function columnIndex(table: Table, run: RunContext, name: Identifier): number {
   const key = keyOf(run.semantics, name);
   const index = table.schema.columns.findIndex((column) => column.key === key);
-  if (index === -1) throw new SqlRuntimeError(`表「${table.schema.name}」に列「${name.text}」がありません。`, name);
+  if (index === -1) {
+    rejectUnsupportedColumn(name, run.semantics);
+    throw new SqlRuntimeError(`表「${table.schema.name}」に列「${name.text}」がありません。`, name);
+  }
   return index;
 }
 

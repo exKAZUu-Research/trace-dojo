@@ -56,6 +56,11 @@ export interface SqlSemantics {
   emptyStringIsNull: boolean;
   /** The name of a result column that names a column, given the name as written and the name the column has. */
   columnResultName?: (written: Identifier, defined: string) => string;
+  /**
+   * Whether a name that names no column is one the dialect rejects as unsupported, such as SQLite's `rowid`, instead
+   * of reporting a missing column. A table's own column of the name is found first.
+   */
+  unsupportedColumnName?: (name: Identifier) => boolean;
   /** Whether a double-quoted name that names no column is text, as in SQLite, instead of an error. */
   quotedUnknownNameIsText: boolean;
   /** Whether `WHERE` may name an expression of the select list by its alias, when no column has the name. */
