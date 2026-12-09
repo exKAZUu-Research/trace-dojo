@@ -1,9 +1,5 @@
+import { rowsKey, type SqlRows } from '../../sql/compare';
 import type { SqlCell } from '../../sql/execute';
-
-export interface SqlRows {
-  columns: string[];
-  rows: SqlCell[][];
-}
 
 /** Where a table differs from the one it should equal, for showing learners what to fix. */
 export interface SqlRowsDifferences {
@@ -21,6 +17,7 @@ export interface SqlRowsComparison {
   columnNames: boolean;
 }
 
+/** Marks what `resultsMatch` and `tablesMatch` of `src/sql/compare.ts` find unequal, comparing cells as they do. */
 export function rowsDifferences(
   expected: SqlRows,
   actual: SqlRows,
@@ -37,40 +34,25 @@ export function rowsDifferences(
         const expectedRow = expected.rows[rowIndex];
         return row.map(
           (cell, columnIndex) =>
-            !expectedRow || columnIndex >= expectedRow.length || !cellsEqual(expectedRow[columnIndex], cell)
+            !expectedRow || columnIndex >= expectedRow.length || cellKey(expectedRow[columnIndex]) !== cellKey(cell)
         );
       }),
       missingRows: Math.max(0, expected.rows.length - actual.rows.length),
     };
   }
-  const unmatched = [...expected.rows];
-  const cells = actual.rows.map((row) => {
-    const index = unmatched.findIndex((expectedRow) => rowsEqual(expectedRow, row));
-    if (index === -1) return row.map(() => true);
-    unmatched.splice(index, 1);
-    return row.map(() => false);
+  const unmatched = rowKeys(expected);
+  const cells = rowKeys(actual).map((key, rowIndex) => {
+    const index = unmatched.indexOf(key);
+    if (index !== -1) unmatched.splice(index, 1);
+    return actual.rows[rowIndex].map(() => index === -1);
   });
   return { columnsDiffer, cells, missingRows: unmatched.length };
 }
 
-export function hasDifferences({ columnsDiffer, cells, missingRows }: SqlRowsDifferences): boolean {
-  return columnsDiffer || missingRows > 0 || cells.some((row) => row.includes(true));
+function rowKeys(table: SqlRows): string[] {
+  return [...rowsKey(table, { ordered: true, columnNames: false }).rows];
 }
 
-/** Compares numbers by value whatever their representation, and `NULL` as equal to `NULL`. */
-export function cellsEqual(left: SqlCell, right: SqlCell): boolean {
-  const leftNumber = numberText(left);
-  const rightNumber = numberText(right);
-  if (leftNumber !== undefined || rightNumber !== undefined) return leftNumber === rightNumber;
-  return left === right;
-}
-
-function rowsEqual(left: SqlCell[], right: SqlCell[]): boolean {
-  return left.length === right.length && left.every((cell, index) => cellsEqual(cell, right[index]));
-}
-
-function numberText(cell: SqlCell): string | undefined {
-  if (typeof cell === 'number' || typeof cell === 'bigint') return String(cell);
-  if (cell !== null && typeof cell === 'object') return cell.decimal;
-  return undefined;
+function cellKey(cell: SqlCell): string | undefined {
+  return rowsKey({ columns: [], rows: [[cell]] }, { ordered: true, columnNames: false }).rows[0];
 }

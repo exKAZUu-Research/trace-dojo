@@ -1,5 +1,5 @@
+import { resultsMatch, tablesMatch } from '../../sql/compare';
 import type { SqlExecution, SqlResultTable, SqlTableContents } from '../../sql/execute';
-import { hasDifferences, rowsDifferences } from './differences';
 
 /**
  * What a problem compares: the rows of the last query, or every table after the SQL. The model answer decides which,
@@ -20,26 +20,7 @@ export function outcomeLike(
   return execution.result && { kind: 'result', table: execution.result };
 }
 
-/**
- * Whether `actual` equals `expected`: a result has the same number of columns, whatever their names, and the same
- * rows, in the same order only when `expected` orders them; tables have the same names, columns and rows in any order.
- */
 export function outcomesMatch(expected: SqlOutcome, actual: SqlOutcome | undefined): boolean {
-  if (!actual) return false;
-  if (expected.kind === 'result') {
-    return (
-      actual.kind === 'result' &&
-      !hasDifferences(
-        rowsDifferences(expected.table, actual.table, { ordered: expected.table.ordered, columnNames: false })
-      )
-    );
-  }
-  if (actual.kind !== 'tables' || actual.tables.length !== expected.tables.length) return false;
-  return expected.tables.every((expectedTable) => {
-    const actualTable = actual.tables.find((table) => table.name === expectedTable.name);
-    return (
-      actualTable !== undefined &&
-      !hasDifferences(rowsDifferences(expectedTable, actualTable, { ordered: false, columnNames: true }))
-    );
-  });
+  if (expected.kind === 'result') return actual?.kind === 'result' && resultsMatch(expected.table, actual.table);
+  return actual?.kind === 'tables' && tablesMatch(expected.tables, actual.tables);
 }

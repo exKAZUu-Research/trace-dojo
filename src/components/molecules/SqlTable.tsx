@@ -11,7 +11,8 @@ import {
   Tr,
   VStack,
 } from '@/infrastructures/useClient/chakra';
-import type { SqlRows, SqlRowsDifferences } from '@/problems/sql/differences';
+import type { SqlRowsDifferences } from '@/problems/sql/differences';
+import type { SqlRows } from '@/sql/compare';
 import type { SqlCell } from '@/sql/execute';
 
 interface Props extends SqlRows {

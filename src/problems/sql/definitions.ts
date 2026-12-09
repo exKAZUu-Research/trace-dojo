@@ -166,7 +166,7 @@ export const sqlProblems: SqlProblem[] = [
     title: '店舗ごとの売上',
     dialect: 'postgresql',
     statement:
-      '売上の表 sales から、店舗 store ごとに売上 amount の合計を求めて、店舗と合計を、合計の多い順に取り出してください。合計の列には total という名前を付けてください。',
+      '売上の表 sales から、店舗 store ごとに売上 amount の合計を求めて、店舗と合計を、合計の多い順に取り出してください。',
     schema: `CREATE TABLE sales (
   id INTEGER PRIMARY KEY,
   store VARCHAR(10) NOT NULL,
