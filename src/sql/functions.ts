@@ -15,11 +15,11 @@ import {
   textOf,
   toDecimal,
   toFloat,
+  type ValueOrder,
 } from './values';
 
 /** What a function may read besides its arguments. */
-export interface FunctionContext {
-  compareText: (left: string, right: string) => number;
+export interface FunctionContext extends ValueOrder {
   integerDivision: 'truncate' | 'exact';
   /** The fixed time that `CURRENT_TIMESTAMP` and the like return, as `YYYY-MM-DD HH:MM:SS`, so every run agrees. */
   now: string;
@@ -176,7 +176,7 @@ function extremum(sign: 1 | -1): AggregateFunction {
       return {
         add: ([value]) => {
           if (value === null) return;
-          if (best === null || sign * compareNonNull(value, best, context.compareText) > 0) best = value;
+          if (best === null || sign * compareNonNull(value, best, context) > 0) best = value;
         },
         result: () => best,
       };
@@ -286,7 +286,7 @@ export const standardFunctions: SqlFunctions = {
     call: ([left, right], context) => {
       const value = left();
       const other = right();
-      return value !== null && other !== null && compareNonNull(value, other, context.compareText) === 0 ? null : value;
+      return value !== null && other !== null && compareNonNull(value, other, context) === 0 ? null : value;
     },
   },
   CURRENT_DATE: {

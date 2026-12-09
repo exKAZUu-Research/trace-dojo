@@ -4,7 +4,7 @@ import type { SyntaxConverter, SyntaxNode } from './convert/converter';
 import { type DateArithmetic, standardDateArithmetic } from './dates';
 import { standardFunctions } from './functions';
 import type { SqlFunctions } from './functions';
-import { type SqlType, standardColumnType } from './types';
+import { type SqlType, standardColumnType, type TypedOperand } from './types';
 import { type SqlValue, textOf } from './values';
 
 /** The grammars of `@willbooster/tree-sitter-sql`, one per database. */
@@ -53,8 +53,37 @@ export interface SqlSemantics {
   expressionColumnName: (expression: Expression, sourceText: string) => string;
   /** Whether `''` is null, as in Oracle. */
   emptyStringIsNull: boolean;
+  /** The name of a result column that names a column, given the name as written and the name the column has. */
+  columnResultName?: (written: Identifier, defined: string) => string;
+  /** Whether a double-quoted name that names no column is text, as in SQLite, instead of an error. */
+  quotedUnknownNameIsText: boolean;
+  /** Whether `WHERE` may name an expression of the select list by its alias, when no column has the name. */
+  aliasesInWhere: boolean;
+  /** Whether `HAVING` may name an expression of the select list by its alias, when no column has the name. */
+  aliasesInHaving: boolean;
+  /**
+   * Which columns outside `GROUP BY` and aggregates a grouped query may name: none; those of a table whose primary key
+   * it groups by, as the standard allows; or any, which takes the value of one of the group's rows.
+   */
+  ungroupedColumns: 'none' | 'primaryKey' | 'any';
+  /** Whether a whole number in `GROUP BY` names an item of the select list by its position. */
+  groupByPosition: boolean;
+  /** Whether `*` over a `USING` or `NATURAL` join puts the merged columns first, as the standard does. */
+  usingColumnsFirst: boolean;
+  /** What a scalar subquery that returns several rows gives: an error, or its first row. */
+  scalarSubqueryRows: 'error' | 'first';
   /** Compares text for `=`, `<`, `ORDER BY`, `GROUP BY`, `DISTINCT`, and unique keys. */
   compareText: (left: string, right: string) => number;
+  /**
+   * Orders two values that are not null and differ in type, such as a number and text, or gives `undefined` to
+   * convert text beside a number to a number, as the standard does.
+   */
+  compareMixed: (left: Exclude<SqlValue, null>, right: Exclude<SqlValue, null>) => number | undefined;
+  /**
+   * Converts the operands of a comparison by the kinds of type the query fixes for them before comparing, as SQLite
+   * applies a column's affinity to the other operand.
+   */
+  comparisonOperands?: (left: TypedOperand, right: TypedOperand) => readonly [SqlValue, SqlValue];
   /** A key that is equal for texts that {@link compareText} finds equal, for grouping and unique keys. */
   textKey: (text: string) => string;
   /** Whether `LIKE` ignores the case of letters. */
@@ -73,6 +102,14 @@ export interface SqlSemantics {
   functions: SqlFunctions;
   /** The type that a column or `CAST` of a type name has, or `undefined` for a type the database lacks. */
   columnType: (type: TypeName | undefined) => SqlType | undefined;
+  /** The type that `CAST` converts to, where it converts otherwise than a column of the type stores a value. */
+  castType?: (type: TypeName) => SqlType | undefined;
+  /** Whether primary key columns accept null, as SQLite's do. */
+  primaryKeyAllowsNull: boolean;
+  /** Which foreign keys are enforced: all, those of table constraints (not `REFERENCES` on a column), or none. */
+  foreignKeys: 'all' | 'tableConstraints' | 'none';
+  /** When unique keys are checked: once after a statement, as the standard says, or after each row it changes. */
+  uniqueCheck: 'statement' | 'row';
   /** Whether a statement that defines tables or views first commits the open transaction, as in MySQL and Oracle. */
   ddlCommitsTransaction: boolean;
   /**
@@ -80,6 +117,8 @@ export interface SqlSemantics {
    * statement since the last `COMMIT` belongs to an open transaction that `ROLLBACK` undoes.
    */
   autocommit: boolean;
+  /** What `COMMIT` and `ROLLBACK` do under autocommit when no transaction is open: nothing, or an error. */
+  endOutsideTransaction: 'ignore' | 'error';
   /** The value that a cell of a type shows in the result, such as `1` for `TRUE` in MySQL. */
   presentValue: (value: SqlValue) => SqlValue;
 }
@@ -92,8 +131,16 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     identifierName: (identifier) => (identifier.quoted ? identifier.text : identifier.text.toUpperCase()),
     identifierKey: (name) => name,
     expressionColumnName: (_expression, sourceText) => sourceText,
+    quotedUnknownNameIsText: false,
+    aliasesInWhere: false,
+    aliasesInHaving: false,
+    ungroupedColumns: 'primaryKey',
+    groupByPosition: false,
+    usingColumnsFirst: true,
+    scalarSubqueryRows: 'error',
     emptyStringIsNull: false,
     compareText: (left, right) => (left < right ? -1 : left > right ? 1 : 0),
+    compareMixed: () => {},
     textKey: (text) => text,
     caseInsensitiveLike: false,
     nullsFirstWhenAscending: false,
@@ -103,8 +150,12 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     dateArithmetic: standardDateArithmetic,
     functions: standardFunctions,
     columnType: standardColumnType,
+    primaryKeyAllowsNull: false,
+    foreignKeys: 'all',
+    uniqueCheck: 'statement',
     ddlCommitsTransaction: false,
     autocommit: false,
+    endOutsideTransaction: 'ignore',
     presentValue: (value) => value,
   },
 });

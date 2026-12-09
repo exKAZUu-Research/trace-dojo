@@ -13,6 +13,7 @@ import type {
   WindowSpecification,
 } from '../ast';
 import { isDateKind } from '../dates';
+import type { SqlSemantics } from '../dialect';
 import { SqlRuntimeError, unsupported } from '../errors';
 import type { AggregateFunction, ScalarFunction, WindowFunction } from '../functions';
 import type { SqlType } from '../types';
@@ -33,7 +34,9 @@ import {
   columnReader,
   type Evaluate,
   type Frame,
+  keyOf,
   type Relation,
+  type ResolvedColumn,
   resolvedColumn,
   type RunContext,
   type Scope,
@@ -49,6 +52,8 @@ export interface ExpressionContext {
   readonly aggregatesForbidden: string | undefined;
   /** Collects window function calls where they are allowed. */
   readonly windows: WindowCollector | undefined;
+  /** The select list's expressions by the keys of their aliases, where the dialect lets a clause name them. */
+  readonly aliases?: ReadonlyMap<string, Expression>;
 }
 
 export interface Grouping {
@@ -157,14 +162,44 @@ export function compileExpression(expression: Expression, context: ExpressionCon
 }
 
 function columnExpression(expression: ExpressionOf<'column'>, context: ExpressionContext): Evaluate {
-  const resolved = context.scope.resolve(context.run.semantics, expression.table, expression.name);
-  if (context.grouping && resolved.depth === 0 && !context.grouping.columns.has(resolved.index)) {
-    throw new SqlRuntimeError(
-      `列「${expression.name.text}」は、GROUP BY に書くか、集約関数（COUNT や SUM など）の中で使ってください。`,
-      expression
-    );
+  const reference = columnReference(expression, context);
+  switch (reference.kind) {
+    case 'alias': {
+      return compileExpression(reference.expression, { ...context, aliases: undefined });
+    }
+    case 'text': {
+      const { text } = expression.name;
+      return () => text;
+    }
+    case 'column': {
+      const { resolved } = reference;
+      if (context.grouping && resolved.depth === 0 && !context.grouping.columns.has(resolved.index)) {
+        throw new SqlRuntimeError(
+          `列「${expression.name.text}」は、GROUP BY に書くか、集約関数（COUNT や SUM など）の中で使ってください。`,
+          expression
+        );
+      }
+      return columnReader(resolved);
+    }
   }
-  return columnReader(resolved);
+}
+
+type ColumnReference =
+  | { kind: 'column'; resolved: ResolvedColumn }
+  | { kind: 'alias'; expression: Expression }
+  | { kind: 'text' };
+
+/** What a name refers to: a column, or where the dialect allows and no column has the name, an alias or text. */
+function columnReference(expression: ExpressionOf<'column'>, context: ExpressionContext): ColumnReference {
+  const { semantics } = context.run;
+  const resolved = context.scope.find(semantics, expression.table, expression.name);
+  if (resolved) return { kind: 'column', resolved };
+  if (!expression.table) {
+    const aliased = context.aliases?.get(keyOf(semantics, expression.name));
+    if (aliased) return { kind: 'alias', expression: aliased };
+    if (expression.name.quoted && semantics.quotedUnknownNameIsText) return { kind: 'text' };
+  }
+  return { kind: 'column', resolved: context.scope.resolve(semantics, expression.table, expression.name) };
 }
 
 function unaryExpression(expression: ExpressionOf<'unary'>, context: ExpressionContext): Evaluate {
@@ -196,8 +231,8 @@ function isExpression(expression: ExpressionOf<'is'>, context: ExpressionContext
     }
     case 'distinctFrom': {
       const other = compileExpression(test.other, context);
-      const { compareText } = context.run.semantics;
-      return (frame) => sameValue(operand(frame), other(frame), compareText) === not;
+      const { semantics } = context.run;
+      return (frame) => sameValue(operand(frame), other(frame), semantics) === not;
     }
   }
 }
@@ -206,11 +241,11 @@ function betweenExpression(expression: ExpressionOf<'between'>, context: Express
   const operand = compileExpression(expression.operand, context);
   const low = compileExpression(expression.low, context);
   const high = compileExpression(expression.high, context);
+  const compareLow = expressionComparison(expression.low, expression.operand, context);
+  const compareHigh = expressionComparison(expression.operand, expression.high, context);
   return located(expression, (frame) => {
     const value = operand(frame);
-    const result = and(compareValues(low(frame), value, context, '<='), () =>
-      compareValues(value, high(frame), context, '<=')
-    );
+    const result = and(compareLow(low(frame), value, '<='), () => compareHigh(value, high(frame), '<='));
     return negatedUnless(result, expression.not);
   });
 }
@@ -218,32 +253,47 @@ function betweenExpression(expression: ExpressionOf<'between'>, context: Express
 function inExpression(expression: ExpressionOf<'inList' | 'inQuery'>, context: ExpressionContext): Evaluate {
   const operandItems = expression.operand.kind === 'row' ? expression.operand.items : [expression.operand];
   const operand = operandItems.map((item) => compileExpression(item, context));
-  const candidates = inCandidates(expression, operand.length, context);
+  const candidates = inCandidates(expression, operandItems, context);
   return located(expression, (frame) => {
     const values = operand.map((item) => item(frame));
-    return negatedUnless(membership(values, candidates(frame), context), expression.not);
+    return negatedUnless(membership(values, candidates(frame)), expression.not);
   });
 }
 
-/** The candidates of an `IN`, each a list of `width` values that compute only when compared. */
+/** A candidate of an `IN`: values that compute only when compared, and how each compares with the operand's. */
+interface Candidate {
+  values: () => readonly SqlValue[];
+  compare: readonly Compare[];
+}
+
+/** The candidates of an `IN`, each as many values as the operand has. */
 function inCandidates(
   expression: ExpressionOf<'inList' | 'inQuery'>,
-  width: number,
+  operandItems: readonly Expression[],
   context: ExpressionContext
-): (frame: Frame) => (() => readonly SqlValue[])[] {
+): (frame: Frame) => Candidate[] {
+  const width = operandItems.length;
   if (expression.kind === 'inQuery') {
     const { columns, evaluate } = subquery(expression.query, context);
     if (columns !== width) {
       throw new SqlRuntimeError(`副問い合わせは列を${width}つ返すようにしてください。`, expression.query);
     }
-    return (frame) => evaluate(frame).rows.map((row) => () => row);
+    const converts = context.run.semantics.comparisonOperands !== undefined;
+    const compare = operandItems.map((item) =>
+      typedComparison(converts ? staticKind(item, context) : undefined, undefined, context)
+    );
+    return (frame) => evaluate(frame).rows.map((row) => ({ values: () => row, compare }));
   }
   const list = expression.list.map((item) => {
     const items = item.kind === 'row' ? item.items : [item];
     if (items.length !== width) throw new SqlRuntimeError('IN の左右で値の数が違います。', item);
-    return items.map((part) => compileExpression(part, context));
+    return {
+      evaluate: items.map((part) => compileExpression(part, context)),
+      compare: items.map((part, index) => expressionComparison(operandItems[index], part, context)),
+    };
   });
-  return (frame) => list.map((items) => () => items.map((item) => item(frame)));
+  return (frame) =>
+    list.map(({ evaluate, compare }) => ({ values: () => evaluate.map((item) => item(frame)), compare }));
 }
 
 function negatedUnless(result: boolean | null, not: boolean): boolean | null {
@@ -252,9 +302,10 @@ function negatedUnless(result: boolean | null, not: boolean): boolean | null {
 
 function scalarSubquery(expression: ExpressionOf<'subquery'>, context: ExpressionContext): Evaluate {
   const query = singleColumnSubquery(expression.query, context);
+  const firstRow = context.run.semantics.scalarSubqueryRows === 'first';
   return located(expression, (frame) => {
     const { rows } = query(frame);
-    if (rows.length > 1)
+    if (rows.length > 1 && !firstRow)
       throw new SqlRuntimeError('副問い合わせが2行以上を返しました。1行だけ返すようにしてください。');
     return rows[0]?.[0] ?? null;
   });
@@ -267,23 +318,31 @@ function caseExpression(expression: ExpressionOf<'case'>, context: ExpressionCon
     result: compileExpression(result, context),
   }));
   const otherwise = expression.else ? compileExpression(expression.else, context) : () => null;
+  const comparisons = expression.branches.map(({ when }) =>
+    expression.operand ? expressionComparison(expression.operand, when, context) : undefined
+  );
   return located(expression, (frame) => {
     const subject = operand?.(frame) ?? null;
-    const branch = branches.find(
-      ({ when }) => (operand ? compareValues(subject, when(frame), context, '=') : truthOf(when(frame))) === true
-    );
+    const branch = branches.find(({ when }, index) => {
+      const compare = comparisons[index];
+      return (compare ? compare(subject, when(frame), '=') : truthOf(when(frame))) === true;
+    });
     return branch ? branch.result(frame) : otherwise(frame);
   });
 }
 
 function castExpression(expression: ExpressionOf<'cast'>, context: ExpressionContext): Evaluate {
-  const type = context.run.semantics.columnType(expression.type);
+  const type = castType(expression, context.run.semantics);
   if (!type) throw unsupported(`型「${expression.type.name}」`, expression.type);
   const operand = compileExpression(expression.operand, context);
   return located(expression, (frame) => {
     const value = operand(frame);
     return value === null ? null : type.coerce(value);
   });
+}
+
+function castType(expression: ExpressionOf<'cast'>, semantics: SqlSemantics): SqlType | undefined {
+  return (semantics.castType ?? semantics.columnType)(expression.type);
 }
 
 function literalValue(expression: ExpressionOf<'literal'>, context: ExpressionContext): SqlValue {
@@ -324,8 +383,31 @@ export function compareValues(
   operator: Comparison
 ): boolean | null {
   if (left === null || right === null) return null;
-  const order = compareNonNull(left, right, context.run.semantics.compareText);
+  const order = compareNonNull(left, right, context.run.semantics);
   return holdsForOrder(operator === '=' ? '==' : operator === '<>' ? '!=' : operator, order);
+}
+
+type Compare = (left: SqlValue, right: SqlValue, operator: Comparison) => boolean | null;
+
+/** Compares two expressions' values, which the dialect's `comparisonOperands` may convert first. */
+function expressionComparison(left: Expression, right: Expression, context: ExpressionContext): Compare {
+  if (!context.run.semantics.comparisonOperands) return typedComparison(undefined, undefined, context);
+  return typedComparison(staticKind(left, context), staticKind(right, context), context);
+}
+
+/** Compares two values after the dialect's `comparisonOperands` converts them by the kinds of their types. */
+function typedComparison(
+  leftKind: SqlType['kind'] | undefined,
+  rightKind: SqlType['kind'] | undefined,
+  context: ExpressionContext
+): Compare {
+  const convert = context.run.semantics.comparisonOperands;
+  if (!convert) return (left, right, operator) => compareValues(left, right, context, operator);
+  return (left, right, operator) => {
+    if (left === null || right === null) return null;
+    const [a, b] = convert({ value: left, kind: leftKind }, { value: right, kind: rightKind });
+    return compareValues(a, b, context, operator);
+  };
 }
 
 function binary(expression: BinaryExpression, context: ExpressionContext): Evaluate {
@@ -352,7 +434,8 @@ function binary(expression: BinaryExpression, context: ExpressionContext): Evalu
       if (expression.left.kind === 'row' || expression.right.kind === 'row') {
         throw unsupported('行の値（括弧で囲んだ値の組）', expression);
       }
-      return located(expression, (frame) => compareValues(left(frame), right(frame), context, operator));
+      const compare = expressionComparison(expression.left, expression.right, context);
+      return located(expression, (frame) => compare(left(frame), right(frame), operator));
     }
     default: {
       return (
@@ -393,14 +476,15 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
   const { semantics } = context.run;
   switch (expression.kind) {
     case 'column': {
-      const resolved = context.scope.resolve(semantics, expression.table, expression.name);
-      return resolvedColumn(context.scope, resolved)?.kind;
+      const reference = columnReference(expression, context);
+      if (reference.kind === 'alias') return staticKind(reference.expression, { ...context, aliases: undefined });
+      return reference.kind === 'text' ? 'text' : resolvedColumn(context.scope, reference.resolved)?.kind;
     }
     case 'literal': {
       return expression.type && semantics.columnType(expression.type)?.kind;
     }
     case 'cast': {
-      return semantics.columnType(expression.type)?.kind;
+      return castType(expression, semantics)?.kind;
     }
     case 'function': {
       return functionKind(expression, context);
@@ -455,14 +539,10 @@ function arithmeticOf(
 }
 
 /** `value IN (candidates)` in three-valued logic: unknown when no candidate matches but one is null. */
-function membership(
-  values: readonly SqlValue[],
-  candidates: readonly (() => readonly SqlValue[])[],
-  context: ExpressionContext
-): boolean | null {
+function membership(values: readonly SqlValue[], candidates: readonly Candidate[]): boolean | null {
   let unknown = false;
   for (const candidate of candidates) {
-    const result = rowsEqual(values, candidate(), context);
+    const result = rowsEqual(values, candidate.values(), candidate.compare);
     if (result === true) return true;
     if (result === null) unknown = true;
   }
@@ -470,10 +550,10 @@ function membership(
 }
 
 /** Whether two lists of values are equal, unknown when no pair differs but some pair involves NULL. */
-function rowsEqual(left: readonly SqlValue[], right: readonly SqlValue[], context: ExpressionContext): boolean | null {
+function rowsEqual(left: readonly SqlValue[], right: readonly SqlValue[], compare: readonly Compare[]): boolean | null {
   let unknown = false;
   for (const [index, value] of left.entries()) {
-    const result = compareValues(value, right[index] ?? null, context, '=');
+    const result = compare[index](value, right[index] ?? null, '=');
     if (result === false) return false;
     if (result === null) unknown = true;
   }
@@ -734,7 +814,7 @@ export function compareKeys(
       if (a === b) continue;
       return (a === null) === first ? -1 : 1;
     }
-    const order = compareNonNull(a, b, run.semantics.compareText);
+    const order = compareNonNull(a, b, run.semantics);
     if (order !== 0) return descending ? -order : order;
   }
   return 0;

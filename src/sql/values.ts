@@ -155,22 +155,33 @@ function divisionByZero(): SqlRuntimeError {
   return new SqlRuntimeError('0 で割ることはできません。');
 }
 
-/** Whether two values are the same for `DISTINCT`, `GROUP BY`, `UNION`, and unique keys, where nulls are alike. */
-export function sameValue(left: SqlValue, right: SqlValue, compareText: (a: string, b: string) => number): boolean {
-  if (left === null || right === null) return left === right;
-  return compareNonNull(left, right, compareText) === 0;
+/** How a dialect orders text, and values of different types. */
+export interface ValueOrder {
+  compareText: (left: string, right: string) => number;
+  compareMixed: (left: Exclude<SqlValue, null>, right: Exclude<SqlValue, null>) => number | undefined;
 }
 
-/** Compares two values that are not null, converting text to a number when the other side is a number. */
+/** Whether two values are the same for `DISTINCT`, `GROUP BY`, `UNION`, and unique keys, where nulls are alike. */
+export function sameValue(left: SqlValue, right: SqlValue, order: ValueOrder): boolean {
+  if (left === null || right === null) return left === right;
+  return compareNonNull(left, right, order) === 0;
+}
+
+/**
+ * Compares two values that are not null. Values of different types go to the dialect's `compareMixed` first; by default,
+ * text beside a number converts to a number.
+ */
 // code-gauge-allow functionCognitiveComplexity -- One case per pair of value types that SQL compares.
 export function compareNonNull(
   left: Exclude<SqlValue, null>,
   right: Exclude<SqlValue, null>,
-  compareText: (a: string, b: string) => number
+  order: ValueOrder
 ): number {
   if (isNumber(left) && isNumber(right)) return compareNumbers(left, right);
-  if (typeof left === 'string' && typeof right === 'string') return compareText(left, right);
+  if (typeof left === 'string' && typeof right === 'string') return order.compareText(left, right);
   if (typeof left === 'boolean' && typeof right === 'boolean') return Number(left) - Number(right);
+  const mixed = order.compareMixed(left, right);
+  if (mixed !== undefined) return mixed;
   if (isNumber(left) && typeof right === 'string') return compareNumbers(left, numberFromText(right));
   if (typeof left === 'string' && isNumber(right)) return compareNumbers(numberFromText(left), right);
   if (typeof left === 'boolean' && isNumber(right)) return compareNumbers(BigInt(left), right);

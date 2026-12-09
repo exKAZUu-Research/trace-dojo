@@ -12,6 +12,12 @@ import {
   toFloat,
 } from './values';
 
+/** An operand that is not null, with the kind of type the query fixes for it, if any. */
+export interface TypedOperand {
+  value: Exclude<SqlValue, null>;
+  kind: SqlType['kind'] | undefined;
+}
+
 /** A column's or `CAST`'s type: what it is called and how a value becomes one of its values. */
 export interface SqlType {
   /** The type as the source wrote it, for messages. */

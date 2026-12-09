@@ -146,6 +146,11 @@ export class Database {
     return count;
   }
 
+  /** Whether `BEGIN` or `SAVEPOINT` opened the current transaction. */
+  get inExplicitTransaction(): boolean {
+    return this.explicit;
+  }
+
   begin(): void {
     this.explicit = true;
   }

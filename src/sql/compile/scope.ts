@@ -53,6 +53,14 @@ export interface ScopeColumn extends ResultColumn {
    * each side's own.
    */
   access: 'any' | 'qualified' | 'unqualified';
+  /** The table whose rows give the column, shared by the columns of one table in a `FROM` clause. */
+  origin?: TableOrigin;
+}
+
+/** A table in a `FROM` clause, whose primary key decides which columns grouping by it fixes. */
+export interface TableOrigin {
+  /** The keys of the primary key's columns, empty when the table has none. */
+  readonly primaryKey: readonly string[];
 }
 
 /** A named query of `WITH` that later parts of the query refer to like a table. */
@@ -78,8 +86,16 @@ export class Scope {
     readonly commonTables: ReadonlyMap<string, CommonTable> = parent?.commonTables ?? new Map()
   ) {}
 
-  // code-gauge-allow functionCognitiveComplexity -- Each scope from the innermost outwards is searched for exactly one match.
   resolve(semantics: SqlSemantics, table: ObjectName | undefined, name: Identifier): ResolvedColumn {
+    const resolved = this.find(semantics, table, name);
+    if (resolved) return resolved;
+    const qualified = table ? `${table.parts.map((part) => part.text).join('.')}.` : '';
+    throw new SqlRuntimeError(`列「${qualified}${name.text}」がありません。`, name);
+  }
+
+  /** The column a name refers to, or `undefined` when no scope has one. */
+  // code-gauge-allow functionCognitiveComplexity -- Each scope from the innermost outwards is searched for exactly one match.
+  find(semantics: SqlSemantics, table: ObjectName | undefined, name: Identifier): ResolvedColumn | undefined {
     const key = semantics.identifierKey(semantics.identifierName(name));
     const tableKey = table ? keyOf(semantics, table.parts.at(-1) as Identifier) : undefined;
     const chain = scopeChain(this);
@@ -96,8 +112,7 @@ export class Scope {
         return { depth, index: matches[0] };
       }
     }
-    const qualified = table ? `${table.parts.map((part) => part.text).join('.')}.` : '';
-    throw new SqlRuntimeError(`列「${qualified}${name.text}」がありません。`, name);
+    return undefined;
   }
 }
 

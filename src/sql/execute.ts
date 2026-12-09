@@ -114,6 +114,7 @@ function run(
   const random = seedrandom(RANDOM_SEED);
   const functions = {
     compareText: dialect.semantics.compareText,
+    compareMixed: dialect.semantics.compareMixed,
     integerDivision: dialect.semantics.integerDivision,
     now: options.now ?? DEFAULT_NOW,
     random: () => random(),

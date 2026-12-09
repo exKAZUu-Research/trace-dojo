@@ -20,7 +20,7 @@ import type { ColumnSchema, ForeignKey, KeyConstraint, Row, Table, TableSchema }
 import type { SqlType } from '../types';
 import type { SqlValue } from '../values';
 import { truthOf } from './conditions';
-import { checkNotNull, enforceConstraints, type Modification } from './constraints';
+import { checkNotNull, checkRowKeys, enforceConstraints, type Modification } from './constraints';
 import { compileExpression, type ExpressionContext } from './expressions';
 import { compileQuery } from './queries';
 import { type Evaluate, keyOf, nameOf, type Relation, type RunContext, Scope } from './scope';
@@ -67,10 +67,12 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
       break;
     }
     case 'commit': {
+      assertTransaction(run);
       run.database.commit();
       break;
     }
     case 'rollback': {
+      if (!statement.savepoint) assertTransaction(run);
       if (statement.savepoint) {
         run.database.rollbackTo(keyOf(run.semantics, statement.savepoint), statement.savepoint.text);
       } else run.database.rollback();
@@ -86,6 +88,14 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
     }
   }
   return undefined;
+}
+
+/** Rejects ending a transaction that is not open, where autocommit applies and the dialect says so. */
+function assertTransaction(run: RunContext): void {
+  const { semantics, database } = run;
+  if (semantics.autocommit && semantics.endOutsideTransaction === 'error' && !database.inExplicitTransaction) {
+    throw new SqlRuntimeError('トランザクションが始まっていません。');
+  }
 }
 
 function define(
@@ -263,16 +273,19 @@ function update(statement: UpdateStatement, run: RunContext): void {
     throw new SqlRuntimeError('UPDATE で同じ列に2回代入しています。', statement);
   }
   const check = rowChecker(run, table);
+  const checkEachRow = run.semantics.uniqueCheck === 'row';
   // Every assignment reads the row as it was before the statement, so all new rows are computed first.
-  const rows = table.rows.map((row) => {
+  const rows = [...table.rows];
+  for (const [position, row] of table.rows.entries()) {
     run.budget.spend();
     const frame = { row, outer: undefined };
-    if (where && truthOf(where(frame)) !== true) return row;
+    if (where && truthOf(where(frame)) !== true) continue;
     const updated = [...row];
     for (const { index, column, value } of assignments) updated[index] = storedValue(run, column, value(frame));
     check(updated);
-    return updated;
-  });
+    rows[position] = updated;
+    if (checkEachRow) checkRowKeys(run, table.schema, rows, position);
+  }
   replaceRows(run, table, rows, 'update');
 }
 
@@ -387,6 +400,7 @@ function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunCo
         break;
       }
       case 'references': {
+        if (semantics.foreignKeys === 'tableConstraints') break;
         addConstraint(
           schema,
           {
@@ -420,7 +434,9 @@ function addConstraint(schema: TableSchema, constraint: TableConstraint, run: Ru
       if (schema.keys.some((key) => key.primary))
         throw new SqlRuntimeError('主キーは1つの表に1つだけ定義できます。', constraint.span);
       const columns = columnKeys(constraint.columns);
-      for (const column of schema.columns) if (columns.includes(column.key)) column.notNull = true;
+      if (!semantics.primaryKeyAllowsNull) {
+        for (const column of schema.columns) if (columns.includes(column.key)) column.notNull = true;
+      }
       schema.keys.push({ name, columns, primary: true });
       break;
     }
@@ -435,7 +451,8 @@ function addConstraint(schema: TableSchema, constraint: TableConstraint, run: Ru
       break;
     }
     case 'foreignKey': {
-      schema.foreignKeys.push(foreignKeyOf(schema, constraint, columnKeys(constraint.columns), name, run));
+      if (semantics.foreignKeys !== 'none')
+        schema.foreignKeys.push(foreignKeyOf(schema, constraint, columnKeys(constraint.columns), name, run));
       break;
     }
   }
