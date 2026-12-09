@@ -1,12 +1,28 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
-import type { ColumnDefinition, Expression, Identifier, Query, Statement, TableSource, TypeName } from './ast';
+import type {
+  ColumnDefinition,
+  Expression,
+  Identifier,
+  Query,
+  SelectBody,
+  Statement,
+  TableSource,
+  TypeName,
+} from './ast';
 import type { SyntaxConverter, SyntaxNode } from './convert/converter';
 import { type DateArithmetic, standardDateArithmetic } from './dates';
 import { standardFunctions } from './functions';
 import type { SqlFunctions } from './functions';
 import type { AutoIncrement } from './storage';
 import { type SqlType, standardColumnType, type TypedOperand } from './types';
-import { exactQuotient, type SqlDecimal, type SqlValue, textOf } from './values';
+import {
+  type ArithmeticOperator,
+  exactQuotient,
+  type SqlDecimal,
+  type SqlNumber,
+  type SqlValue,
+  textOf,
+} from './values';
 
 /** The grammars of `@willbooster/tree-sitter-sql`, one per database. */
 export const SQL_GRAMMARS = ['sqlite', 'postgresql', 'mysql', 'oracle'] as const;
@@ -35,9 +51,16 @@ export interface SqlSyntax {
   tableSources: Readonly<Record<string, NodeConverter<TableSource>>>;
   /**
    * Clauses that follow a query's body, such as `LIMIT`, which update the query in place and return whether they
-   * recognized the node.
+   * recognized the node; a clause they do not recognize goes to the common converter.
    */
   queryClauses: Readonly<Record<string, (node: SyntaxNode, query: Query, converter: SyntaxConverter) => boolean>>;
+  /**
+   * Clauses of a `SELECT` after its select list, such as Oracle's `CONNECT BY`, which update the select in place and
+   * return whether they recognized the node; a clause they do not recognize goes to the common converter.
+   */
+  selectClauses: Readonly<
+    Record<string, (node: SyntaxNode, select: SelectBody, converter: SyntaxConverter) => boolean>
+  >;
 }
 
 export type NodeConverter<T> = (node: SyntaxNode, converter: SyntaxConverter) => T | undefined;
@@ -105,6 +128,15 @@ export interface SqlSemantics {
   integerDivision: 'truncate' | 'exact';
   /** The quotient of exact numbers, whose scale dialects pick differently. */
   exactQuotient: (dividend: SqlDecimal, divisor: SqlDecimal) => SqlDecimal;
+  /**
+   * Adjusts the result of `+`, `-`, `*` or `/` on numbers, as MySQL gives a product of decimals the sum of their scales.
+   */
+  arithmeticResult?: (operator: ArithmeticOperator, left: SqlNumber, right: SqlNumber, result: SqlNumber) => SqlNumber;
+  /**
+   * Reads text where arithmetic or a condition needs a number, as MySQL reads the number text starts with; by default,
+   * text that is no number is an error, and text is no condition.
+   */
+  textToNumber?: (text: string) => SqlNumber;
   /** Whether dividing by zero is an error or gives null. */
   divisionByZero: 'error' | 'null';
   /** What `a || b` gives. */
@@ -135,6 +167,11 @@ export interface SqlSemantics {
   foreignKeys: 'all' | 'tableConstraints' | 'none';
   /** When unique keys are checked: once after a statement, as the standard says, or after each row it changes. */
   uniqueCheck: 'statement' | 'row';
+  /**
+   * Whether an `UPDATE`'s assignment reads the values that the assignments before it set, as MySQL's do, or the row as
+   * it was, as the standard says.
+   */
+  sequentialAssignments: boolean;
   /** Whether a statement that defines tables or views first commits the open transaction, as in MySQL and Oracle. */
   ddlCommitsTransaction: boolean;
   /**
@@ -150,7 +187,7 @@ export interface SqlSemantics {
 
 export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
   grammar,
-  syntax: { statements: {}, expressions: {}, tableSources: {}, queryClauses: {} },
+  syntax: { statements: {}, expressions: {}, tableSources: {}, queryClauses: {}, selectClauses: {} },
   semantics: {
     // The standard folds unquoted names to upper case.
     identifierName: (identifier) => (identifier.quoted ? identifier.text : identifier.text.toUpperCase()),
@@ -187,6 +224,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     missingInsertValues: 'error',
     foreignKeys: 'all',
     uniqueCheck: 'statement',
+    sequentialAssignments: false,
     ddlCommitsTransaction: false,
     autocommit: false,
     endOutsideTransaction: 'ignore',

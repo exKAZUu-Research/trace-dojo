@@ -262,10 +262,12 @@ export function createIndexStatement(node: Node, c: SyntaxConverter): CreateInde
   return { kind: 'createIndex', name, table, unique, columns, ...spanOf(node) };
 }
 
+const DROPPED_KINDS = { TABLE: 'table', VIEW: 'view', INDEX: 'index', SEQUENCE: 'sequence' } as const;
+
 export function dropStatement(node: Node, c: SyntaxConverter): DropStatement {
   const cursor = TokenCursor.of(node);
   cursor.expectKeyword('DROP');
-  const kind = cursor.acceptOneOf('TABLE', 'VIEW', 'INDEX');
+  const kind = cursor.acceptOneOf('TABLE', 'VIEW', 'INDEX', 'SEQUENCE');
   if (!kind) throw unexpected(cursor.peek() ?? node);
   const ifExists = cursor.acceptType('if_exists') !== undefined;
   const names: ObjectName[] = [];
@@ -274,7 +276,7 @@ export function dropStatement(node: Node, c: SyntaxConverter): DropStatement {
   cursor.expectEnd();
   return {
     kind: 'drop',
-    objectKind: kind === 'TABLE' ? 'table' : kind === 'VIEW' ? 'view' : 'index',
+    objectKind: DROPPED_KINDS[kind as keyof typeof DROPPED_KINDS],
     names,
     ifExists,
     ...spanOf(node),

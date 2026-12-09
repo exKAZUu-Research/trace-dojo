@@ -21,7 +21,6 @@ const UNSUPPORTED: UnsupportedQueries = {
     'stage3/create-table/CHAR の比較',
     'dialect/postgresql/text-conversion/長い文字列を短い型に CAST',
   ],
-  'FETCH FIRST ... WITH TIES is not supported.': ['stage1/limit/同順位も含めて先頭の1行'],
   'The PostgreSQL grammar does not parse SELECT ALL, which only restates the default.': ['stage1/distinct/ALL'],
   'Views are read-only.': [
     'stage4/view-update/ビューを通して UPDATE',
@@ -33,13 +32,6 @@ const UNSUPPORTED: UnsupportedQueries = {
   ],
   'Dropping a table that a view reads is not rejected.': ['stage4/view/もとの表を消してからビューを使う'],
   'DISTINCT ON is not supported.': ['dialect/postgresql/distinct-on/グループごとの最高点の行'],
-  'CREATE SEQUENCE, nextval and currval are not supported.': [
-    'dialect/postgresql/serial-sequence/SERIAL で番号が振られる',
-    'dialect/postgresql/serial-sequence/nextval',
-    'dialect/postgresql/serial-sequence/nextval を続けて',
-    'dialect/postgresql/serial-sequence/currval',
-    'dialect/postgresql/serial-sequence/nextval の前の currval',
-  ],
 };
 
 describeDialectCases('postgresql', UNSUPPORTED);

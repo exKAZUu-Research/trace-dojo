@@ -11,6 +11,7 @@ import {
 import { arithmetic, compareNonNull, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { postgresqlDateFunctions } from './dates';
 import { divideNumeric } from './numeric';
+import { CURRENT_VALUE, NEXT_VALUE } from './sequences';
 import { codePoints, integerOf, numberOf, postgresqlText } from './values';
 
 /** The standard functions as PostgreSQL computes them, with PostgreSQL's own functions. */
@@ -118,6 +119,10 @@ export const postgresqlFunctions: SqlFunctions = {
     return matches[nth - 1]?.[0] ?? null;
   }),
   SIMILAR_TO_ESCAPE: strict(1, 1, ([pattern]) => similarToRegex(postgresqlText(pattern))),
+  [NEXT_VALUE]: strict(2, 2, ([key, name], context) => context.nextValue(postgresqlText(key), postgresqlText(name))),
+  [CURRENT_VALUE]: strict(2, 2, ([key, name], context) =>
+    context.currentValue(postgresqlText(key), postgresqlText(name))
+  ),
   GREATEST: extremumOfArguments(1),
   LEAST: extremumOfArguments(-1),
   AVG: aggregate(1, 1, (context) => {
