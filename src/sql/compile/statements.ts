@@ -259,8 +259,9 @@ function insert(statement: InsertStatement, run: RunContext): Row[] {
   for (const values of sourceRows) {
     run.budget.spend();
     const row = givenRow(values, positions, defaults);
-    if (numbering !== -1)
-      firstGenerated ??= numberRow(run, table.schema, rows, row, values[positions.indexOf(numbering)]);
+    const generated =
+      numbering === -1 ? undefined : numberRow(run, table.schema, rows, row, values[positions.indexOf(numbering)]);
+    firstGenerated ??= generated;
     const stored = row.map((value, index) => storedValue(run, columns[index], value));
     if (numbering !== -1) noteNumber(run, table.schema, numbering, stored[numbering]);
     check(stored);
