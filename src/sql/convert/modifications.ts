@@ -7,10 +7,11 @@ import type {
   Identifier,
   InsertStatement,
   Query,
+  SelectItem,
   UpdateStatement,
 } from '../ast';
 import type { SyntaxConverter } from './converter';
-import { valuesBody } from './queries';
+import { selectItem, valuesBody } from './queries';
 import { spanOf, TokenCursor, unexpected } from './tokens';
 
 /** The nodes that wrap a statement's target table with its alias. */
@@ -38,12 +39,14 @@ export function insertStatement(node: Node, c: SyntaxConverter): InsertStatement
             ...spanOf(sourceNode),
           };
   }
+  const returning = returningOf(cursor, c);
   cursor.expectEnd();
   return {
     kind: 'insert',
     table,
     columns: columnList ? c.columnNames(columnList) : undefined,
     source,
+    returning,
     ...spanOf(node),
   };
 }
@@ -57,8 +60,9 @@ export function updateStatement(node: Node, c: SyntaxConverter): UpdateStatement
   do assignments.push(assignment(cursor.expectType('assignment'), c));
   while (cursor.acceptKeyword(','));
   const where = whereOf(cursor, c);
+  const returning = returningOf(cursor, c);
   cursor.expectEnd();
-  return { kind: 'update', table, alias, assignments, where, ...spanOf(node) };
+  return { kind: 'update', table, alias, assignments, where, returning, ...spanOf(node) };
 }
 
 export function deleteStatement(node: Node, c: SyntaxConverter): DeleteStatement {
@@ -67,8 +71,21 @@ export function deleteStatement(node: Node, c: SyntaxConverter): DeleteStatement
   cursor.expectKeyword('FROM');
   const { table, alias } = targetTable(cursor, c);
   const where = whereOf(cursor, c);
+  const returning = returningOf(cursor, c);
   cursor.expectEnd();
-  return { kind: 'delete', table, alias, where, ...spanOf(node) };
+  return { kind: 'delete', table, alias, where, returning, ...spanOf(node) };
+}
+
+function returningOf(cursor: TokenCursor, c: SyntaxConverter): SelectItem[] | undefined {
+  const node = cursor.acceptType('returning_clause');
+  if (!node) return undefined;
+  const clause = TokenCursor.of(node);
+  clause.expectKeyword('RETURNING');
+  const items: SelectItem[] = [];
+  do items.push(selectItem(clause.next(), c));
+  while (clause.acceptKeyword(','));
+  clause.expectEnd();
+  return items;
 }
 
 function targetTable(

@@ -402,7 +402,7 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
     aggregatesForbidden: undefined,
     windows,
   };
-  const { columns, values } = selectList(select, scope, outputContext);
+  const { columns, values } = selectList(select.items, scope, outputContext);
   const having =
     select.having &&
     compileExpression(select.having, {
@@ -548,8 +548,8 @@ function group(
   return [...groups.values()].map((rows) => ({ row: rows[0], group: rows, outer }));
 }
 
-function selectList(
-  select: SelectBody,
+export function selectList(
+  items: readonly SelectItem[],
   scope: Scope,
   context: ExpressionContext
 ): { columns: ResultColumn[]; values: Evaluate[] } {
@@ -557,7 +557,7 @@ function selectList(
   const { semantics } = run;
   const columns: ResultColumn[] = [];
   const values: Evaluate[] = [];
-  for (const item of select.items) {
+  for (const item of items) {
     if (item.kind === 'all') {
       for (const { column, index } of starColumns(item, scope, context)) {
         columns.push({ name: column.name, key: column.key, kind: column.kind });

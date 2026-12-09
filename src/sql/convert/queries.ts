@@ -232,7 +232,7 @@ function singleExpression(node: Node, keyword: string, c: SyntaxConverter): Expr
   return expression;
 }
 
-function selectItem(node: Node, c: SyntaxConverter): SelectItem {
+export function selectItem(node: Node, c: SyntaxConverter): SelectItem {
   const span = spanOf(node);
   switch (node.type) {
     case 'all_columns':

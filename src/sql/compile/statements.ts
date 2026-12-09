@@ -22,7 +22,7 @@ import type { SqlValue } from '../values';
 import { truthOf } from './conditions';
 import { checkNotNull, checkRowKeys, enforceConstraints, type Modification } from './constraints';
 import { compileExpression, type ExpressionContext } from './expressions';
-import { compileQuery } from './queries';
+import { compileQuery, selectList } from './queries';
 import { type Evaluate, keyOf, nameOf, type Relation, type RunContext, Scope } from './scope';
 
 /** What a statement that returns rows gave. */
@@ -40,16 +40,22 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
       return { ...relation, ordered: statement.query.orderBy.length > 0 };
     }
     case 'insert': {
-      insert(statement, run);
-      break;
+      const returning = returningOf(statement, undefined, run);
+      // The statement runs whether or not it returns its rows.
+      const rows = insert(statement, run);
+      return returning?.(rows);
     }
     case 'update': {
-      update(statement, run);
-      break;
+      const returning = returningOf(statement, statement.alias, run);
+      // The statement runs whether or not it returns its rows.
+      const rows = update(statement, run);
+      return returning?.(rows);
     }
     case 'delete': {
-      remove(statement, run);
-      break;
+      const returning = returningOf(statement, statement.alias, run);
+      // The statement runs whether or not it returns its rows.
+      const rows = remove(statement, run);
+      return returning?.(rows);
     }
     case 'createTable':
     case 'createView':
@@ -207,7 +213,24 @@ function replaceRows(run: RunContext, table: Table, rows: Row[], modification: M
   enforceConstraints(run, table.schema.key, table.rows, modification);
 }
 
-function insert(statement: InsertStatement, run: RunContext): void {
+/** Compiles a statement's `RETURNING` list, before the statement runs, into what makes its result of the rows. */
+function returningOf(
+  statement: InsertStatement | UpdateStatement | DeleteStatement,
+  alias: Identifier | undefined,
+  run: RunContext
+): ((rows: readonly Row[]) => QueryResult) | undefined {
+  if (!statement.returning) return undefined;
+  const context = tableContext(run, tableOf(run, statement.table), alias, 'RETURNING');
+  const { columns, values } = selectList(statement.returning, context.scope, context);
+  return (rows) => ({
+    columns,
+    rows: rows.map((row) => values.map((value) => value({ row, outer: undefined }))),
+    ordered: false,
+  });
+}
+
+/** Adds an `INSERT`'s rows, returning them. */
+function insert(statement: InsertStatement, run: RunContext): Row[] {
   const table = tableOf(run, statement.table);
   const { columns } = table.schema;
   const positions = statement.columns
@@ -220,6 +243,7 @@ function insert(statement: InsertStatement, run: RunContext): void {
   const check = rowChecker(run, table);
   const numbering = columns.findIndex((column) => column.autoIncrement);
   const rows = [...table.rows];
+  const added: Row[] = [];
   for (const values of sourceRows) {
     run.budget.spend();
     const row: SqlValue[] = columns.map((_, index) => defaults[index]({ row: [], outer: undefined }));
@@ -235,8 +259,10 @@ function insert(statement: InsertStatement, run: RunContext): void {
     if (numbering !== -1) noteNumber(run, table.schema, numbering, stored[numbering]);
     check(stored);
     rows.push(stored);
+    added.push(stored);
   }
   replaceRows(run, table, rows, 'insert');
+  return added;
 }
 
 /** The number an auto-increment column gives the next row that leaves it out. */
@@ -286,7 +312,8 @@ function insertSource(statement: InsertStatement, width: number, run: RunContext
   return compiled.evaluate(undefined).rows.map((row) => [...row]);
 }
 
-function update(statement: UpdateStatement, run: RunContext): void {
+/** Changes an `UPDATE`'s rows, returning them as they are after the change. */
+function update(statement: UpdateStatement, run: RunContext): Row[] {
   const table = tableOf(run, statement.table);
   const context = tableContext(run, table, statement.alias, 'UPDATE');
   const where = statement.where && compileExpression(statement.where, context);
@@ -306,6 +333,7 @@ function update(statement: UpdateStatement, run: RunContext): void {
   const checkEachRow = run.semantics.uniqueCheck === 'row';
   // Every assignment reads the row as it was before the statement, so all new rows are computed first.
   const rows = [...table.rows];
+  const changed: Row[] = [];
   for (const [position, row] of table.rows.entries()) {
     run.budget.spend();
     const frame = { row, outer: undefined };
@@ -314,20 +342,27 @@ function update(statement: UpdateStatement, run: RunContext): void {
     for (const { index, column, value } of assignments) updated[index] = storedValue(run, column, value(frame));
     check(updated);
     rows[position] = updated;
+    changed.push(updated);
     if (checkEachRow) checkRowKeys(run, table.schema, rows, position);
   }
   replaceRows(run, table, rows, 'update');
+  return changed;
 }
 
-function remove(statement: DeleteStatement, run: RunContext): void {
+/** Removes a `DELETE`'s rows, returning them. */
+function remove(statement: DeleteStatement, run: RunContext): Row[] {
   const table = tableOf(run, statement.table);
   const where =
     statement.where && compileExpression(statement.where, tableContext(run, table, statement.alias, 'DELETE'));
-  const rows = table.rows.filter((row) => {
+  const kept: Row[] = [];
+  const removed: Row[] = [];
+  for (const row of table.rows) {
     run.budget.spend();
-    return where !== undefined && truthOf(where({ row, outer: undefined })) !== true;
-  });
-  replaceRows(run, table, rows, 'delete');
+    const keep = where !== undefined && truthOf(where({ row, outer: undefined })) !== true;
+    (keep ? kept : removed).push(row);
+  }
+  replaceRows(run, table, kept, 'delete');
+  return removed;
 }
 
 function assertNameFree(run: RunContext, key: string, name: ObjectName): void {

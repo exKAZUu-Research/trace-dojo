@@ -43,6 +43,8 @@ export interface InsertStatement extends Span {
   columns: Identifier[] | undefined;
   /** `undefined` for `DEFAULT VALUES`. */
   source: Query | undefined;
+  /** The `RETURNING` list, which makes the statement return the rows it added. */
+  returning?: SelectItem[];
 }
 
 export interface UpdateStatement extends Span {
@@ -51,6 +53,8 @@ export interface UpdateStatement extends Span {
   alias: Identifier | undefined;
   assignments: Assignment[];
   where: Expression | undefined;
+  /** The `RETURNING` list, which makes the statement return the rows it changed, as they are after the change. */
+  returning?: SelectItem[];
 }
 
 export interface Assignment extends Span {
@@ -64,6 +68,8 @@ export interface DeleteStatement extends Span {
   table: ObjectName;
   alias: Identifier | undefined;
   where: Expression | undefined;
+  /** The `RETURNING` list, which makes the statement return the rows it removed. */
+  returning?: SelectItem[];
 }
 
 export interface CreateTableStatement extends Span {
