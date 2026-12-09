@@ -1,0 +1,487 @@
+{
+  "case": "stage3/auto-number.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, title VARCHAR(20));\nINSERT INTO tickets (title) VALUES ('first');\nINSERT INTO tickets (title) VALUES ('second');\n",
+  "queries": [
+    {
+      "name": "番号を省いて入れる",
+      "sql": "INSERT INTO tickets (title) VALUES ('third');\nSELECT id, title FROM tickets ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "title",
+            "type": "VARCHAR(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "first"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "second"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "third"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "tickets",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "title",
+              "type": "VARCHAR(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "second"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "third"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "番号を指定して入れる",
+      "sql": "INSERT INTO tickets (id, title) VALUES (10, 'ten');\nSELECT id, title FROM tickets ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "title",
+            "type": "VARCHAR(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "first"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "second"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "10"
+            },
+            {
+              "type": "text",
+              "value": "ten"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "tickets",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "title",
+              "type": "VARCHAR(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "ten"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "second"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "消した番号は使い直さない",
+      "sql": "DELETE FROM tickets WHERE id = 2;\nINSERT INTO tickets (title) VALUES ('third');\nSELECT id, title FROM tickets ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "title",
+            "type": "VARCHAR(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "first"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "third"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "tickets",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "title",
+              "type": "VARCHAR(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "third"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "番号を指定した後に省いて入れる",
+      "sql": "INSERT INTO tickets (id, title) VALUES (5, 'five');\nINSERT INTO tickets (title) VALUES ('next');\nSELECT id, title FROM tickets ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "title",
+            "type": "VARCHAR(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "first"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "second"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "five"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "next"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "tickets",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "title",
+              "type": "VARCHAR(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "second"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "5"
+              },
+              {
+                "type": "text",
+                "value": "five"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "6"
+              },
+              {
+                "type": "text",
+                "value": "next"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "番号に NULL を書く",
+      "sql": "INSERT INTO tickets (id, title) VALUES (NULL, 'null');\nSELECT id, title FROM tickets ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "title",
+            "type": "VARCHAR(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "first"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "second"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "null"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "tickets",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "title",
+              "type": "VARCHAR(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "second"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "null"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

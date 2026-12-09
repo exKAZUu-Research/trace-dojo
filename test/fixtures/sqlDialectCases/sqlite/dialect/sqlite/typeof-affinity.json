@@ -1,0 +1,583 @@
+{
+  "case": "dialect/sqlite/typeof-affinity.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER, r REAL, s VARCHAR(10), d DECIMAL(5, 2), x);\n",
+  "queries": [
+    {
+      "name": "typeof",
+      "sql": "SELECT typeof(1) AS a, typeof(1.5) AS b, typeof('x') AS c, typeof(NULL) AS d, typeof(1 / 2) AS e, typeof(1.0 / 2) AS f;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": ""
+          },
+          {
+            "name": "b",
+            "type": ""
+          },
+          {
+            "name": "c",
+            "type": ""
+          },
+          {
+            "name": "d",
+            "type": ""
+          },
+          {
+            "name": "e",
+            "type": ""
+          },
+          {
+            "name": "f",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "integer"
+            },
+            {
+              "type": "text",
+              "value": "real"
+            },
+            {
+              "type": "text",
+              "value": "text"
+            },
+            {
+              "type": "text",
+              "value": "null"
+            },
+            {
+              "type": "text",
+              "value": "integer"
+            },
+            {
+              "type": "text",
+              "value": "real"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "整数の列に数の文字列を入れる",
+      "sql": "INSERT INTO t (id, n) VALUES (1, '42');\nSELECT n, typeof(n) AS t FROM t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "n",
+            "type": "INTEGER"
+          },
+          {
+            "name": "t",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "42"
+            },
+            {
+              "type": "text",
+              "value": "integer"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "n",
+              "type": "INTEGER"
+            },
+            {
+              "name": "r",
+              "type": "REAL"
+            },
+            {
+              "name": "s",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "d",
+              "type": "DECIMAL(5, 2)"
+            },
+            {
+              "name": "x",
+              "type": ""
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "42"
+              },
+              null,
+              null,
+              null,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "整数の列に数でない文字列を入れる",
+      "sql": "INSERT INTO t (id, n) VALUES (1, 'abc');\nSELECT n, typeof(n) AS t FROM t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "n",
+            "type": "INTEGER"
+          },
+          {
+            "name": "t",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "abc"
+            },
+            {
+              "type": "text",
+              "value": "text"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "n",
+              "type": "INTEGER"
+            },
+            {
+              "name": "r",
+              "type": "REAL"
+            },
+            {
+              "name": "s",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "d",
+              "type": "DECIMAL(5, 2)"
+            },
+            {
+              "name": "x",
+              "type": ""
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "abc"
+              },
+              null,
+              null,
+              null,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "文字列の列に数を入れる",
+      "sql": "INSERT INTO t (id, s) VALUES (1, 42);\nSELECT s, typeof(s) AS t FROM t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "VARCHAR(10)"
+          },
+          {
+            "name": "t",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "42"
+            },
+            {
+              "type": "text",
+              "value": "text"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "n",
+              "type": "INTEGER"
+            },
+            {
+              "name": "r",
+              "type": "REAL"
+            },
+            {
+              "name": "s",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "d",
+              "type": "DECIMAL(5, 2)"
+            },
+            {
+              "name": "x",
+              "type": ""
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              null,
+              null,
+              {
+                "type": "text",
+                "value": "42"
+              },
+              null,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "DECIMAL の列の値の型",
+      "sql": "INSERT INTO t (id, d) VALUES (1, 1.50);\nINSERT INTO t (id, d) VALUES (2, 3);\nSELECT d, typeof(d) AS t FROM t ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "d",
+            "type": "DECIMAL(5, 2)"
+          },
+          {
+            "name": "t",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "float",
+              "value": "1.5"
+            },
+            {
+              "type": "text",
+              "value": "real"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "integer"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "n",
+              "type": "INTEGER"
+            },
+            {
+              "name": "r",
+              "type": "REAL"
+            },
+            {
+              "name": "s",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "d",
+              "type": "DECIMAL(5, 2)"
+            },
+            {
+              "name": "x",
+              "type": ""
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              null,
+              null,
+              null,
+              {
+                "type": "float",
+                "value": "1.5"
+              },
+              null
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              null,
+              null,
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "型のない列",
+      "sql": "INSERT INTO t (id, x) VALUES (1, '42');\nINSERT INTO t (id, x) VALUES (2, 42);\nSELECT x, typeof(x) AS t FROM t ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "x",
+            "type": ""
+          },
+          {
+            "name": "t",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "42"
+            },
+            {
+              "type": "text",
+              "value": "text"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "42"
+            },
+            {
+              "type": "text",
+              "value": "integer"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "n",
+              "type": "INTEGER"
+            },
+            {
+              "name": "r",
+              "type": "REAL"
+            },
+            {
+              "name": "s",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "d",
+              "type": "DECIMAL(5, 2)"
+            },
+            {
+              "name": "x",
+              "type": ""
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              null,
+              null,
+              null,
+              null,
+              {
+                "type": "text",
+                "value": "42"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              null,
+              null,
+              null,
+              null,
+              {
+                "type": "integer",
+                "value": "42"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "文字列と数の比べ方",
+      "sql": "INSERT INTO t (id, x, n) VALUES (1, '10', 10);\nSELECT x = 10 AS a, n = '10' AS b, x < 9 AS c FROM t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": ""
+          },
+          {
+            "name": "b",
+            "type": ""
+          },
+          {
+            "name": "c",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "n",
+              "type": "INTEGER"
+            },
+            {
+              "name": "r",
+              "type": "REAL"
+            },
+            {
+              "name": "s",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "d",
+              "type": "DECIMAL(5, 2)"
+            },
+            {
+              "name": "x",
+              "type": ""
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              null,
+              null,
+              null,
+              {
+                "type": "text",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

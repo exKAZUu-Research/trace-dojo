@@ -1,0 +1,77 @@
+{
+  "case": "dialect/mysql/auto-increment.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE tickets (id INTEGER AUTO_INCREMENT PRIMARY KEY, title VARCHAR(20));\nINSERT INTO tickets (title) VALUES ('first');\n",
+  "queries": [
+    {
+      "name": "番号に 0 を書く",
+      "sql": "INSERT INTO tickets (id, title) VALUES (0, 'zero');\nSELECT id, title FROM tickets ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER AUTO_INCREMENT"
+          },
+          {
+            "name": "title",
+            "type": "VARCHAR(20)"
+          }
+        ],
+        "rows": [
+          [
+            null,
+            {
+              "type": "text",
+              "value": "first"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "text",
+              "value": "zero"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "tickets",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER AUTO_INCREMENT"
+            },
+            {
+              "name": "title",
+              "type": "VARCHAR(20)"
+            }
+          ],
+          "rows": [
+            [
+              null,
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "zero"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
