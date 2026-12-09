@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 
+import { rowsKey, type SqlRows, type SqlRowsKey, type SqlTableKey, tablesKey } from '../../src/sql/compare';
 import { loadSqlInterpreter, type SqlDialectName } from '../../src/sql/dialects';
 import type { SqlCell, SqlExecution } from '../../src/sql/execute';
 
@@ -85,11 +86,11 @@ export async function expectRecordedOutcome(
   expect(outcomeOf(execution, recorded, columnNames)).toEqual(recordedOutcome(recorded, columnNames));
 }
 
-/** An outcome in a form where equal outcomes are equal strings. */
+/** An outcome in a form where equal outcomes are deeply equal. */
 interface Outcome {
   error?: number;
-  result?: string;
-  tables?: string[];
+  result?: SqlRowsKey;
+  tables?: SqlTableKey[];
 }
 
 function outcomeOf(execution: SqlExecution, recorded: RecordedQuery, columnNames: boolean): Outcome | string {
@@ -100,74 +101,38 @@ function outcomeOf(execution: SqlExecution, recorded: RecordedQuery, columnNames
       : `setup failed: ${execution.error.message}`;
   }
   const outcome: Outcome = {};
-  if (execution.result) outcome.result = tableKey(execution.result, recorded.ordered, columnNames, cellKey);
-  if (recorded.tables) {
-    outcome.tables = execution.tables
-      .map((table) => `${table.name.toLowerCase()}=${tableKey(table, false, columnNames, cellKey)}`)
-      .toSorted();
-  }
+  if (execution.result) outcome.result = rowsKey(execution.result, { ordered: recorded.ordered, columnNames });
+  if (recorded.tables) outcome.tables = tablesKey(execution.tables.map(lowerCaseName), { columnNames });
   return outcome;
 }
 
 function recordedOutcome(recorded: RecordedQuery, columnNames: boolean): Outcome {
   if (recorded.error) return { error: recorded.error.statement };
   const outcome: Outcome = {};
-  if (recorded.result) {
-    outcome.result = tableKey(named(recorded.result), recorded.ordered, columnNames, recordedValueKey);
-  }
+  if (recorded.result) outcome.result = rowsKey(rowsOf(recorded.result), { ordered: recorded.ordered, columnNames });
   if (recorded.tables) {
-    outcome.tables = recorded.tables
-      .map((table) => `${table.name.toLowerCase()}=${tableKey(named(table), false, columnNames, recordedValueKey)}`)
-      .toSorted();
+    outcome.tables = tablesKey(
+      recorded.tables.map((table) => lowerCaseName({ name: table.name, ...rowsOf(table) })),
+      { columnNames }
+    );
   }
   return outcome;
 }
 
-function named(table: z.infer<typeof recordedTable>): { columns: string[]; rows: RecordedValue[][] } {
-  return { columns: table.columns.map((column) => column.name), rows: table.rows };
+/** Databases record unquoted table names in their own case, such as Oracle in upper case. */
+function lowerCaseName<Table extends { name: string }>(table: Table): Table {
+  return { ...table, name: table.name.toLowerCase() };
 }
 
-function tableKey<Cell>(
-  table: { columns: readonly string[]; rows: readonly (readonly Cell[])[] },
-  ordered: boolean,
-  columnNames: boolean,
-  key: (cell: Cell) => string
-): string {
-  const rows = table.rows.map((row) => row.map(key).join(' | '));
-  if (!ordered) rows.sort();
-  const columns = columnNames ? JSON.stringify(table.columns) : `${table.columns.length} columns`;
-  return `${columns}: ${rows.join(' / ')}`;
+function rowsOf(table: z.infer<typeof recordedTable>): SqlRows {
+  return { columns: table.columns.map((column) => column.name), rows: table.rows.map((row) => row.map(cellOf)) };
 }
 
-function cellKey(cell: SqlCell): string {
-  if (cell === null) return 'null';
-  if (typeof cell === 'number' || typeof cell === 'bigint') return `number:${normalizeNumber(String(cell))}`;
-  if (typeof cell === 'object') return `number:${normalizeNumber(cell.decimal)}`;
-  return `${typeof cell}:${String(cell)}`;
-}
-
-function recordedValueKey(value: RecordedValue): string {
-  if (value === null) return 'null';
-  if (NUMBER_TYPES.has(value.type)) return `number:${normalizeNumber(value.value)}`;
+function cellOf(value: RecordedValue): SqlCell {
+  // oxlint-disable-next-line unicorn/no-null -- A result cell holds SQL NULL as null.
+  if (value === null) return null;
+  if (NUMBER_TYPES.has(value.type)) return { decimal: value.value };
   // PostgreSQL records truth values as `t` and `f`, and Oracle as `true` and `false`.
-  if (value.type === 'boolean') return `boolean:${value.value === 't' || value.value === 'true'}`;
-  return `string:${value.value}`;
-}
-
-/** Writes a number's text without exponent, a plus sign, or redundant zeros, so that `1.50` and `1.5` read alike. */
-function normalizeNumber(text: string): string {
-  const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text.trim());
-  if (!match) return text.trim().toLowerCase();
-  const [, sign = '', integer = '', fraction = '', exponent = '0'] = match;
-  let digits = integer + fraction;
-  let point = integer.length + Number(exponent);
-  if (point < 0) {
-    digits = '0'.repeat(-point) + digits;
-    point = 0;
-  }
-  digits = digits.padEnd(point, '0');
-  const whole = digits.slice(0, point).replace(/^0+/, '') || '0';
-  const decimals = digits.slice(point).replace(/0+$/, '');
-  const negative = sign === '-' && (whole !== '0' || decimals !== '');
-  return `${negative ? '-' : ''}${whole}${decimals ? `.${decimals}` : ''}`;
+  if (value.type === 'boolean') return value.value === 't' || value.value === 'true';
+  return value.value;
 }
