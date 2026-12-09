@@ -211,7 +211,7 @@ function unaryExpression(expression: ExpressionOf<'unary'>, context: ExpressionC
   const operand = compileExpression(expression.operand, context);
   if (expression.operator === 'not') {
     return (frame) => {
-      const truth = truthOf(operand(frame));
+      const truth = truthOf(operand(frame), context.run.semantics);
       return truth === null ? null : !truth;
     };
   }
@@ -219,7 +219,7 @@ function unaryExpression(expression: ExpressionOf<'unary'>, context: ExpressionC
   return located(expression, (frame) => {
     const value = operand(frame);
     if (value === null) return null;
-    const number = numberOperand(value);
+    const number = numberOperand(value, context.run.semantics);
     return sign === '-' ? negate(number) : number;
   });
 }
@@ -232,7 +232,7 @@ function isExpression(expression: ExpressionOf<'is'>, context: ExpressionContext
       return (frame) => (operand(frame) === null) !== not;
     }
     case 'boolean': {
-      return (frame) => (truthOf(operand(frame)) === test.value) !== not;
+      return (frame) => (truthOf(operand(frame), context.run.semantics) === test.value) !== not;
     }
     case 'distinctFrom': {
       const other = compileExpression(test.other, context);
@@ -330,7 +330,7 @@ function caseExpression(expression: ExpressionOf<'case'>, context: ExpressionCon
     const subject = operand?.(frame) ?? null;
     const branch = branches.find(({ when }, index) => {
       const compare = comparisons[index];
-      return (compare ? compare(subject, when(frame), '=') : truthOf(when(frame))) === true;
+      return (compare ? compare(subject, when(frame), '=') : truthOf(when(frame), context.run.semantics)) === true;
     });
     return branch ? branch.result(frame) : otherwise(frame);
   });
@@ -422,10 +422,10 @@ function binary(expression: BinaryExpression, context: ExpressionContext): Evalu
   const { operator } = expression;
   switch (operator) {
     case 'and': {
-      return (frame) => and(truthOf(left(frame)), () => truthOf(right(frame)));
+      return (frame) => and(truthOf(left(frame), semantics), () => truthOf(right(frame), semantics));
     }
     case 'or': {
-      return (frame) => or(truthOf(left(frame)), () => truthOf(right(frame)));
+      return (frame) => or(truthOf(left(frame), semantics), () => truthOf(right(frame), semantics));
     }
     case '||': {
       return located(expression, (frame) => semantics.concatenate(left(frame), right(frame)));
@@ -531,8 +531,8 @@ function arithmeticOf(
 ): SqlValue {
   if (leftValue === null || rightValue === null) return null;
   const { semantics } = context.run;
-  const leftNumber = numberOperand(leftValue);
-  const rightNumber = numberOperand(rightValue);
+  const leftNumber = numberOperand(leftValue, semantics);
+  const rightNumber = numberOperand(rightValue, semantics);
   if (
     (operator === '/' || operator === '%') &&
     semantics.divisionByZero === 'null' &&
@@ -540,7 +540,8 @@ function arithmeticOf(
   ) {
     return null;
   }
-  return arithmetic(operator, leftNumber, rightNumber, semantics.integerDivision, semantics.exactQuotient);
+  const result = arithmetic(operator, leftNumber, rightNumber, semantics.integerDivision, semantics.exactQuotient);
+  return semantics.arithmeticResult ? semantics.arithmeticResult(operator, leftNumber, rightNumber, result) : result;
 }
 
 /** `value IN (candidates)` in three-valued logic: unknown when no candidate matches but one is null. */
@@ -716,7 +717,7 @@ function compileAggregate(
   const { star } = call;
   const inputOf = (frame: Frame): { values: SqlValue[]; keys: SqlValue[] } | undefined => {
     run.budget.spend();
-    if (filter && truthOf(filter(frame)) !== true) return undefined;
+    if (filter && truthOf(filter(frame), run.semantics) !== true) return undefined;
     const values = star ? [] : args.map((arg) => arg(frame));
     if (values.includes(null)) return undefined;
     return { values, keys: orderBy?.map(({ evaluate }) => evaluate(frame)) ?? [] };

@@ -22,7 +22,13 @@ import type { SqlType } from '../types';
 import type { SqlValue } from '../values';
 import { truthOf } from './conditions';
 import { checkNotNull, checkRowKeys, conflictingRows, enforceConstraints, type Modification } from './constraints';
-import { compileExpression, type ExpressionContext, rejectUnsupportedColumn } from './expressions';
+import {
+  compareKeys,
+  compileExpression,
+  compileOrdering,
+  type ExpressionContext,
+  rejectUnsupportedColumn,
+} from './expressions';
 import { compileQuery, selectList } from './queries';
 import { type Evaluate, keyOf, nameOf, type Relation, type RunContext, Scope } from './scope';
 
@@ -203,7 +209,7 @@ function rowChecker(run: RunContext, table: Table): (row: Row) => void {
     checkNotNull(table, [row]);
     for (const check of checks) {
       // A condition that is unknown passes, as the standard says.
-      if (truthOf(check.evaluate({ row, outer: undefined })) === false) {
+      if (truthOf(check.evaluate({ row, outer: undefined }), run.semantics) === false) {
         throw new SqlRuntimeError(
           `表「${table.schema.name}」の検査制約（CHECK${check.name ? ` ${check.name}` : ''}）に反する行です。`
         );
@@ -249,12 +255,12 @@ function insert(statement: InsertStatement, run: RunContext): Row[] {
   const settle = statement.conflict ? conflictSettler(statement.conflict, table, check, run) : appendRow;
   const rows = [...table.rows];
   const added: Row[] = [];
+  let firstGenerated: bigint | undefined;
   for (const values of sourceRows) {
     run.budget.spend();
     const row = givenRow(values, positions, defaults);
-    if (numbering !== -1 && numbers(columns[numbering], values[positions.indexOf(numbering)])) {
-      row[numbering] = nextNumber(run, table.schema, rows, numbering);
-    }
+    if (numbering !== -1)
+      firstGenerated ??= numberRow(run, table.schema, rows, row, values[positions.indexOf(numbering)]);
     const stored = row.map((value, index) => storedValue(run, columns[index], value));
     if (numbering !== -1) noteNumber(run, table.schema, numbering, stored[numbering]);
     check(stored);
@@ -262,7 +268,23 @@ function insert(statement: InsertStatement, run: RunContext): Row[] {
     if (touched) added.push(touched);
   }
   replaceRows(run, table, rows, 'insert');
+  if (firstGenerated !== undefined) run.database.noteGeneratedNumber(firstGenerated);
   return added;
+}
+
+/** Numbers a row that leaves its auto-increment column out, or writes a value the column numbers, returning the number. */
+function numberRow(
+  run: RunContext,
+  schema: TableSchema,
+  rows: readonly Row[],
+  row: SqlValue[],
+  given: SqlValue | typeof DEFAULT | undefined
+): bigint | undefined {
+  const index = schema.columns.findIndex((column) => column.autoIncrement);
+  if (!numbers(schema.columns[index], given)) return undefined;
+  const number = nextNumber(run, schema, rows, index);
+  row[index] = number;
+  return number;
 }
 
 /** A row of the values an `INSERT` gives its columns at `positions`, and of defaults for the other columns. */
@@ -353,9 +375,14 @@ function conflictUpdate(
   return (rows, position, proposed) => {
     const existing = rows[position];
     const frame = { row: [...existing, ...proposed], outer: undefined };
-    if (where && truthOf(where(frame)) !== true) return;
+    if (where && truthOf(where(frame), run.semantics) !== true) return;
     const updated = [...existing];
-    for (const { index, column, value } of assignments) updated[index] = storedValue(run, column, value(frame));
+    for (const { index, column, value } of assignments) {
+      const reading = run.semantics.sequentialAssignments
+        ? { row: [...updated, ...proposed], outer: undefined }
+        : frame;
+      updated[index] = storedValue(run, column, value(reading));
+    }
     check(updated);
     rows[position] = updated;
     return updated;
@@ -440,15 +467,21 @@ function update(statement: UpdateStatement, run: RunContext): Row[] {
   }
   const check = rowChecker(run, table);
   const checkEachRow = run.semantics.uniqueCheck === 'row';
-  // Every assignment reads the row as it was before the statement, so all new rows are computed first.
+  const { sequentialAssignments } = run.semantics;
   const rows = [...table.rows];
   const changed: Row[] = [];
-  for (const [position, row] of table.rows.entries()) {
-    run.budget.spend();
+  for (const position of targetPositions(statement, table, where, context)) {
+    const row = table.rows[position];
     const frame = { row, outer: undefined };
-    if (where && truthOf(where(frame)) !== true) continue;
     const updated = [...row];
-    for (const { index, column, value } of assignments) updated[index] = storedValue(run, column, value(frame));
+    for (const { index, column, value } of assignments) {
+      // The standard's assignments all read the row as it was; MySQL's read what the ones before them set.
+      updated[index] = storedValue(
+        run,
+        column,
+        value(sequentialAssignments ? { row: updated, outer: undefined } : frame)
+      );
+    }
     check(updated);
     rows[position] = updated;
     changed.push(updated);
@@ -461,17 +494,44 @@ function update(statement: UpdateStatement, run: RunContext): Row[] {
 /** Removes a `DELETE`'s rows, returning them. */
 function remove(statement: DeleteStatement, run: RunContext): Row[] {
   const table = tableOf(run, statement.table);
-  const where =
-    statement.where && compileExpression(statement.where, tableContext(run, table, statement.alias, 'DELETE'));
-  const kept: Row[] = [];
-  const removed: Row[] = [];
-  for (const row of table.rows) {
-    run.budget.spend();
-    const keep = where !== undefined && truthOf(where({ row, outer: undefined })) !== true;
-    (keep ? kept : removed).push(row);
-  }
+  const context = tableContext(run, table, statement.alias, 'DELETE');
+  const where = statement.where && compileExpression(statement.where, context);
+  const removing = new Set(targetPositions(statement, table, where, context));
+  const kept = table.rows.filter((_, position) => !removing.has(position));
   replaceRows(run, table, kept, 'delete');
-  return removed;
+  return [...removing].map((position) => table.rows[position]);
+}
+
+/**
+ * The positions of the rows that an `UPDATE` or `DELETE` changes: those its `WHERE` holds for, in the order of its
+ * `ORDER BY` and at most as many as its `LIMIT`.
+ */
+function targetPositions(
+  statement: UpdateStatement | DeleteStatement,
+  table: Table,
+  where: Evaluate | undefined,
+  context: ExpressionContext
+): number[] {
+  const { run } = context;
+  const positions = table.rows.flatMap((row, position) => {
+    run.budget.spend();
+    return !where || truthOf(where({ row, outer: undefined }), run.semantics) === true ? [position] : [];
+  });
+  if (statement.orderBy) {
+    const orderings = compileOrdering(statement.orderBy, context);
+    const keys = new Map(
+      positions.map((position) => [
+        position,
+        orderings.map(({ evaluate }) => evaluate({ row: table.rows[position], outer: undefined })),
+      ])
+    );
+    positions.sort((a, b) => compareKeys(keys.get(a) ?? [], keys.get(b) ?? [], orderings, run));
+  }
+  if (!statement.limit) return positions;
+  const limit = compileExpression(statement.limit, emptyContext(run, 'LIMIT'))({ row: [], outer: undefined });
+  if (typeof limit !== 'bigint' || limit < 0n)
+    throw new SqlRuntimeError('LIMIT には 0 以上の整数を書いてください。', statement.limit);
+  return positions.slice(0, Number(limit));
 }
 
 function assertNameFree(run: RunContext, key: string, name: ObjectName): void {

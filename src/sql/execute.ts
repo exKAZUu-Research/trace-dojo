@@ -126,6 +126,7 @@ function run(
     integerDivision: dialect.semantics.integerDivision,
     now: options.now ?? DEFAULT_NOW,
     random: () => random(),
+    firstGeneratedNumber: () => database.firstGeneratedNumber,
   };
   const runPart = (part: SqlPart, source: string, parsed: ParsedPart): SqlExecution | QueryResult | undefined => {
     if ('error' in parsed) return { kind: 'error', error: parsed.error };

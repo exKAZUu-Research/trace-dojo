@@ -70,6 +70,9 @@ export interface UpdateStatement extends Span {
   where: Expression | undefined;
   /** The `RETURNING` list, which makes the statement return the rows it changed, as they are after the change. */
   returning?: SelectItem[];
+  /** The order to change rows in and the most rows to change, as MySQL's `ORDER BY ... LIMIT n` says. */
+  orderBy?: OrderingTerm[];
+  limit?: Expression;
 }
 
 export interface Assignment extends Span {
@@ -85,6 +88,9 @@ export interface DeleteStatement extends Span {
   where: Expression | undefined;
   /** The `RETURNING` list, which makes the statement return the rows it removed. */
   returning?: SelectItem[];
+  /** The order to remove rows in and the most rows to remove, as MySQL's `ORDER BY ... LIMIT n` says. */
+  orderBy?: OrderingTerm[];
+  limit?: Expression;
 }
 
 export interface CreateTableStatement extends Span {

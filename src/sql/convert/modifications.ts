@@ -7,6 +7,7 @@ import type {
   Expression,
   Identifier,
   InsertStatement,
+  OrderingTerm,
   Query,
   SelectItem,
   UpdateStatement,
@@ -132,9 +133,10 @@ export function updateStatement(node: Node, c: SyntaxConverter): UpdateStatement
   do assignments.push(assignment(cursor.expectType('assignment'), c));
   while (cursor.acceptKeyword(','));
   const where = whereOf(cursor, c);
+  const limited = orderAndLimit(cursor, c);
   const returning = returningOf(cursor, c);
   cursor.expectEnd();
-  return { kind: 'update', table, alias, assignments, where, returning, ...spanOf(node) };
+  return { kind: 'update', table, alias, assignments, where, ...limited, returning, ...spanOf(node) };
 }
 
 export function deleteStatement(node: Node, c: SyntaxConverter): DeleteStatement {
@@ -143,9 +145,24 @@ export function deleteStatement(node: Node, c: SyntaxConverter): DeleteStatement
   cursor.expectKeyword('FROM');
   const { table, alias } = targetTable(cursor, c);
   const where = whereOf(cursor, c);
+  const limited = orderAndLimit(cursor, c);
   const returning = returningOf(cursor, c);
   cursor.expectEnd();
-  return { kind: 'delete', table, alias, where, returning, ...spanOf(node) };
+  return { kind: 'delete', table, alias, where, ...limited, returning, ...spanOf(node) };
+}
+
+/** MySQL's `ORDER BY ... LIMIT n` after the `WHERE` of `UPDATE` and `DELETE`, which takes no offset. */
+function orderAndLimit(cursor: TokenCursor, c: SyntaxConverter): { orderBy?: OrderingTerm[]; limit?: Expression } {
+  const order = cursor.acceptType('order_by_clause');
+  const limitNode = cursor.acceptType('limit_clause');
+  let limit: Expression | undefined;
+  if (limitNode) {
+    const clause = TokenCursor.of(limitNode);
+    clause.expectKeyword('LIMIT');
+    limit = c.expression(clause.expectNamed());
+    clause.expectEnd();
+  }
+  return { orderBy: order ? c.orderBy(order) : undefined, limit };
 }
 
 function returningOf(cursor: TokenCursor, c: SyntaxConverter): SelectItem[] | undefined {

@@ -434,9 +434,9 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
     evaluate: (outer) => {
       // Each step is one clause, in the order the standard evaluates them.
       let frames: Frame[] = source.rows(outer).map((row) => ({ row, outer }));
-      if (where) frames = frames.filter((frame) => truthOf(where(frame)) === true);
+      if (where) frames = frames.filter((frame) => truthOf(where(frame), run.semantics) === true);
       if (grouped) frames = group(frames, groupBy, source.columns.length, outer, level);
-      if (having) frames = frames.filter((frame) => truthOf(having(frame)) === true);
+      if (having) frames = frames.filter((frame) => truthOf(having(frame), run.semantics) === true);
       if (windowCalls.length > 0) computeWindows(frames, windowCalls, run);
       let outputs = frames.map((frame) => {
         run.budget.spend();
@@ -968,7 +968,7 @@ function compileJoin(join: Join, level: QueryLevel): Source {
         right.rows(outer),
         left.columns.length,
         right.columns.length,
-        on && ((row) => truthOf(on({ row, outer })) === true),
+        on && ((row) => truthOf(on({ row, outer }), level.run.semantics) === true),
         level
       ),
   };

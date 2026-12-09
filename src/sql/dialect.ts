@@ -6,7 +6,14 @@ import { standardFunctions } from './functions';
 import type { SqlFunctions } from './functions';
 import type { AutoIncrement } from './storage';
 import { type SqlType, standardColumnType, type TypedOperand } from './types';
-import { exactQuotient, type SqlDecimal, type SqlValue, textOf } from './values';
+import {
+  type ArithmeticOperator,
+  exactQuotient,
+  type SqlDecimal,
+  type SqlNumber,
+  type SqlValue,
+  textOf,
+} from './values';
 
 /** The grammars of `@willbooster/tree-sitter-sql`, one per database. */
 export const SQL_GRAMMARS = ['sqlite', 'postgresql', 'mysql', 'oracle'] as const;
@@ -105,6 +112,15 @@ export interface SqlSemantics {
   integerDivision: 'truncate' | 'exact';
   /** The quotient of exact numbers, whose scale dialects pick differently. */
   exactQuotient: (dividend: SqlDecimal, divisor: SqlDecimal) => SqlDecimal;
+  /**
+   * Adjusts the result of `+`, `-`, `*` or `/` on numbers, as MySQL gives a product of decimals the sum of their scales.
+   */
+  arithmeticResult?: (operator: ArithmeticOperator, left: SqlNumber, right: SqlNumber, result: SqlNumber) => SqlNumber;
+  /**
+   * Reads text where arithmetic or a condition needs a number, as MySQL reads the number text starts with; by default,
+   * text that is no number is an error, and text is no condition.
+   */
+  textToNumber?: (text: string) => SqlNumber;
   /** Whether dividing by zero is an error or gives null. */
   divisionByZero: 'error' | 'null';
   /** What `a || b` gives. */
@@ -135,6 +151,11 @@ export interface SqlSemantics {
   foreignKeys: 'all' | 'tableConstraints' | 'none';
   /** When unique keys are checked: once after a statement, as the standard says, or after each row it changes. */
   uniqueCheck: 'statement' | 'row';
+  /**
+   * Whether an `UPDATE`'s assignment reads the values that the assignments before it set, as MySQL's do, or the row as
+   * it was, as the standard says.
+   */
+  sequentialAssignments: boolean;
   /** Whether a statement that defines tables or views first commits the open transaction, as in MySQL and Oracle. */
   ddlCommitsTransaction: boolean;
   /**
@@ -187,6 +208,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     missingInsertValues: 'error',
     foreignKeys: 'all',
     uniqueCheck: 'statement',
+    sequentialAssignments: false,
     ddlCommitsTransaction: false,
     autocommit: false,
     endOutsideTransaction: 'ignore',

@@ -94,6 +94,7 @@ export class Database {
   private indexes = new Map<string, Index>();
   /** The last number each table's auto-increment column gave or took, by the table's key. */
   private lastNumbers = new Map<string, bigint>();
+  private generated: bigint | undefined;
   /** The state that `ROLLBACK` returns to. */
   private committed: CatalogState = this.state();
   private savepoints: { key: string; state: CatalogState }[] = [];
@@ -148,6 +149,18 @@ export class Database {
 
   setLastNumber(tableKey: string, value: bigint): void {
     this.lastNumbers.set(tableKey, value);
+  }
+
+  /**
+   * The first number that the last `INSERT` to number rows gave an auto-increment column. It belongs to the session,
+   * so a rollback keeps it.
+   */
+  get firstGeneratedNumber(): bigint | undefined {
+    return this.generated;
+  }
+
+  noteGeneratedNumber(value: bigint): void {
+    this.generated = value;
   }
 
   setView(view: View): void {
