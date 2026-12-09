@@ -30,7 +30,17 @@ export type Statement =
   | CreateIndexStatement
   | DropStatement
   | AlterTableStatement
-  | TransactionStatement;
+  | TransactionStatement
+  | StatementGroup;
+
+/**
+ * Changes that run in order as one statement, which is how a dialect writes a statement that changes rows in several
+ * ways, such as Oracle's `MERGE` (an UPDATE and an INSERT) and `INSERT ALL` (several INSERTs).
+ */
+export interface StatementGroup extends Span {
+  kind: 'group';
+  statements: (InsertStatement | UpdateStatement | DeleteStatement)[];
+}
 
 export interface QueryStatement extends Span {
   kind: 'query';

@@ -64,6 +64,13 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
       const rows = remove(statement, run);
       return returning?.(rows);
     }
+    case 'group': {
+      for (const part of statement.statements) {
+        if (part.returning) throw unsupported('RETURNING', part);
+        executeStatement(part, run);
+      }
+      break;
+    }
     case 'createTable':
     case 'createView':
     case 'createIndex':
