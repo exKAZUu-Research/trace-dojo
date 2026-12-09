@@ -11,8 +11,11 @@ import { loadSqlParser, parseSql, SqlSourceError, statementBoundaries } from './
 import { Database } from './storage';
 import { isNumber, type SqlValue, toFloat } from './values';
 
-/** A cell of a result: numbers of every SQL type become JavaScript numbers, and dates and times are text. */
-export type SqlCell = null | boolean | number | string;
+/**
+ * A cell of a result: numbers of every SQL type become JavaScript numbers, except integers beyond
+ * `Number.MAX_SAFE_INTEGER`, which stay bigints to keep their digits, and dates and times are text.
+ */
+export type SqlCell = null | boolean | number | bigint | string;
 
 /** The rows of the last query that the learner's SQL ran. */
 export interface SqlResultTable {
@@ -161,6 +164,7 @@ function run(
 
 function cellOf(dialect: SqlDialect, value: SqlValue): SqlCell {
   const presented = dialect.semantics.presentValue(value);
+  if (typeof presented === 'bigint' && !Number.isSafeInteger(Number(presented))) return presented;
   return isNumber(presented) ? toFloat(presented) : presented;
 }
 
