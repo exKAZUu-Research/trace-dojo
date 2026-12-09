@@ -57,7 +57,7 @@ export function convertQuery(node: Node, c: SyntaxConverter): Query {
         break;
       }
       case 'fetch_clause': {
-        query.limit = fetchFirst(clause, c);
+        Object.assign(query, fetchFirst(clause, c));
         break;
       }
       default: {
@@ -68,17 +68,18 @@ export function convertQuery(node: Node, c: SyntaxConverter): Query {
   return query;
 }
 
-/** `FETCH FIRST n ROWS ONLY`, the standard's way to limit a query's rows. */
-function fetchFirst(node: Node, c: SyntaxConverter): Expression {
+/** `FETCH FIRST n ROWS ONLY` and `FETCH FIRST n ROWS WITH TIES`, the standard's ways to limit a query's rows. */
+function fetchFirst(node: Node, c: SyntaxConverter): Pick<Query, 'limit' | 'withTies'> {
   const cursor = TokenCursor.of(node);
   cursor.expectKeyword('FETCH');
   if (!cursor.acceptOneOf('FIRST', 'NEXT')) throw unexpected(cursor.peek() ?? node);
   const count = cursor.isKeyword('ROW') || cursor.isKeyword('ROWS') ? undefined : c.expression(cursor.expectNamed());
   if (!cursor.acceptOneOf('ROW', 'ROWS')) throw unexpected(cursor.peek() ?? node);
-  cursor.expectKeyword('ONLY');
+  const withTies = cursor.acceptKeyword('WITH', 'TIES');
+  if (!withTies) cursor.expectKeyword('ONLY');
   cursor.expectEnd();
   const span = spanOf(node);
-  return count ?? { kind: 'literal', value: 1n, ...span };
+  return { limit: count ?? { kind: 'literal', value: 1n, ...span }, withTies: withTies || undefined };
 }
 
 function withClause(node: Node, c: SyntaxConverter): CommonTableExpression[] {

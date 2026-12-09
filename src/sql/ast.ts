@@ -202,6 +202,8 @@ export interface Query extends Span {
   offset: Expression | undefined;
   /** The most rows to return, from `FETCH FIRST` and its dialects' spellings. */
   limit: Expression | undefined;
+  /** Whether the limit also returns the rows that tie with the last one in `ORDER BY`, as `WITH TIES` says. */
+  withTies?: boolean;
 }
 
 export interface CommonTableExpression extends Span {
