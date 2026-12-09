@@ -648,7 +648,7 @@ function functionCall(call: FunctionCall, context: ExpressionContext): Evaluate 
   if (definition.kind === 'aggregate') {
     if (call.star && !definition.acceptsStar)
       throw new SqlRuntimeError(`関数「${call.name}」に * は使えません。`, call);
-  } else if (call.star || call.distinct || call.filter) {
+  } else if (call.star || call.distinct || call.filter || call.orderBy) {
     throw new SqlRuntimeError(`関数「${call.name}」のこの書き方は使えません。`, call);
   }
   if (call.over) {
@@ -694,8 +694,10 @@ function aggregateCall(call: FunctionCall, definition: AggregateFunction, contex
   return located(call, (frame) => aggregate((frame.group ?? [frame.row]).map((row) => ({ row, outer: frame.outer }))));
 }
 
-/** Compiles an aggregate over the frames of its input rows, applying `FILTER`, `DISTINCT` and the skipping of NULLs. */
-// code-gauge-allow functionCognitiveComplexity -- FILTER, NULL skipping and DISTINCT apply in this order to each input row.
+/**
+ * Compiles an aggregate over the frames of its input rows, applying `FILTER`, the skipping of NULLs, the call's
+ * `ORDER BY` and `DISTINCT`.
+ */
 function compileAggregate(
   call: FunctionCall,
   definition: AggregateFunction,
@@ -703,16 +705,22 @@ function compileAggregate(
 ): (frames: readonly Frame[]) => SqlValue {
   const args = call.arguments.map((argument) => compileExpression(argument, inner));
   const filter = call.filter && compileExpression(call.filter, inner);
+  const orderBy = call.orderBy && compileOrdering(call.orderBy, inner);
   const { run } = inner;
   const { distinct, star } = call;
   return (frames) => {
-    const accumulator = definition.start(run.functions);
-    const seen = distinct ? new Set<string>() : undefined;
+    const inputs: { values: SqlValue[]; keys: SqlValue[] }[] = [];
     for (const frame of frames) {
       run.budget.spend();
       if (filter && truthOf(filter(frame)) !== true) continue;
       const values = star ? [] : args.map((arg) => arg(frame));
       if (values.includes(null)) continue;
+      inputs.push({ values, keys: orderBy?.map(({ evaluate }) => evaluate(frame)) ?? [] });
+    }
+    if (orderBy) inputs.sort((left, right) => compareKeys(left.keys, right.keys, orderBy, run));
+    const accumulator = definition.start(run.functions);
+    const seen = distinct ? new Set<string>() : undefined;
+    for (const { values } of inputs) {
       if (seen) {
         const key = values.map((value) => keyOfValue(value, inner)).join('\u0000');
         if (seen.has(key)) continue;

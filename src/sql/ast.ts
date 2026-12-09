@@ -402,6 +402,8 @@ export interface FunctionCall extends Span {
   /** `COUNT(*)`. */
   star: boolean;
   distinct: boolean;
+  /** The order in which an aggregate takes its rows, as `STRING_AGG(x, ',' ORDER BY x)` writes it. */
+  orderBy?: OrderingTerm[];
   filter: Expression | undefined;
   over: WindowSpecification | undefined;
 }
