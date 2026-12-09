@@ -1,0 +1,221 @@
+// oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
+import { SqlRuntimeError, unsupported } from '../errors';
+import type { SqlValue } from '../values';
+
+/** A date and time read from a value, in UTC so that no time zone shifts it. */
+interface DateTime {
+  date: Date;
+  /** Whether the value had a time part, which keeps results as date and time. */
+  hasTime: boolean;
+}
+
+const MILLISECONDS_PER_DAY = 86_400_000;
+
+/** Reads a date or a date and time as MySQL does, or `undefined` for a value that is no valid date. */
+export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefined {
+  const text = typeof value === 'string' ? value.trim() : String(value);
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/.exec(text);
+  if (!match) return undefined;
+  const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1).map((part) => Number(part ?? 0));
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
+  if (hour > 23 || minute > 59 || second > 59) return undefined;
+  return { date, hasTime: match[4] !== undefined };
+}
+
+export function formatDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function formatDateTime(date: Date): string {
+  return `${formatDate(date)} ${date.toISOString().slice(11, 19)}`;
+}
+
+/** The days between two dates' days, ignoring their times. */
+export function dayDifference(left: Date, right: Date): bigint {
+  return BigInt(dayNumber(left) - dayNumber(right));
+}
+
+function dayNumber(date: Date): number {
+  return Math.floor(date.getTime() / MILLISECONDS_PER_DAY);
+}
+
+const INTERVAL_UNITS = new Set(['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR']);
+
+/** `date + INTERVAL amount unit`, which keeps the day within the month when adding months or years. */
+export function addInterval(value: DateTime, amount: number, unit: string): string {
+  if (!INTERVAL_UNITS.has(unit)) throw unsupported(`INTERVAL の単位「${unit}」`);
+  const date = new Date(value.date);
+  switch (unit) {
+    case 'SECOND':
+    case 'MINUTE':
+    case 'HOUR': {
+      const seconds = { SECOND: 1, MINUTE: 60, HOUR: 3600 }[unit];
+      date.setTime(date.getTime() + amount * seconds * 1000);
+      return formatDateTime(date);
+    }
+    case 'DAY':
+    case 'WEEK': {
+      date.setUTCDate(date.getUTCDate() + amount * (unit === 'WEEK' ? 7 : 1));
+      break;
+    }
+    default: {
+      const months = amount * (unit === 'YEAR' ? 12 : unit === 'QUARTER' ? 3 : 1);
+      const day = date.getUTCDate();
+      date.setUTCDate(1);
+      date.setUTCMonth(date.getUTCMonth() + months);
+      date.setUTCDate(Math.min(day, daysInMonth(date)));
+    }
+  }
+  return value.hasTime ? formatDateTime(date) : formatDate(date);
+}
+
+export function daysInMonth(date: Date): number {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** `DATE_FORMAT`'s specifiers that learners use; any other is rejected. */
+// code-gauge-allow functionNcss -- One case per format specifier.
+export function formatWithSpecifiers(date: Date, format: string): string {
+  return format.replaceAll(/%(.)/gs, (_whole, specifier: string) => {
+    const hour = date.getUTCHours();
+    switch (specifier) {
+      case 'Y': {
+        return String(date.getUTCFullYear()).padStart(4, '0');
+      }
+      case 'y': {
+        return two(date.getUTCFullYear() % 100);
+      }
+      case 'm': {
+        return two(date.getUTCMonth() + 1);
+      }
+      case 'c': {
+        return String(date.getUTCMonth() + 1);
+      }
+      case 'd': {
+        return two(date.getUTCDate());
+      }
+      case 'e': {
+        return String(date.getUTCDate());
+      }
+      case 'H': {
+        return two(hour);
+      }
+      case 'h':
+      case 'I': {
+        return two(((hour + 11) % 12) + 1);
+      }
+      case 'i': {
+        return two(date.getUTCMinutes());
+      }
+      case 's':
+      case 'S': {
+        return two(date.getUTCSeconds());
+      }
+      case 'p': {
+        return hour < 12 ? 'AM' : 'PM';
+      }
+      case 'T': {
+        return date.toISOString().slice(11, 19);
+      }
+      case 'M': {
+        return MONTH_NAMES[date.getUTCMonth()];
+      }
+      case 'b': {
+        return MONTH_NAMES[date.getUTCMonth()].slice(0, 3);
+      }
+      case 'W': {
+        return DAY_NAMES[date.getUTCDay()];
+      }
+      case 'a': {
+        return DAY_NAMES[date.getUTCDay()].slice(0, 3);
+      }
+      case 'j': {
+        const start = Date.UTC(date.getUTCFullYear(), 0, 1);
+        return String(Math.floor((date.getTime() - start) / MILLISECONDS_PER_DAY) + 1).padStart(3, '0');
+      }
+      case '%': {
+        return '%';
+      }
+      default: {
+        throw unsupported(`日付の書式「%${specifier}」`);
+      }
+    }
+  });
+}
+
+function two(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** `STR_TO_DATE`: reads text by a format of `%Y`, `%m`, `%d`, `%H`, `%i` and `%s`, or gives NULL when it does not fit. */
+export function parseWithSpecifiers(text: string, format: string): string | null {
+  const fields: Record<string, number> = {};
+  let pattern = '';
+  const order: string[] = [];
+  for (const [index, part] of format.split(/(%.)/s).entries()) {
+    if (index % 2 === 0) {
+      pattern += part.replaceAll(/[$()*+.?[\\\]^{|}-]/g, String.raw`\$&`);
+      continue;
+    }
+    const specifier = part[1];
+    if (!'YmcdeHisS'.includes(specifier)) throw unsupported(`日付の書式「${part}」`);
+    pattern += specifier === 'Y' ? String.raw`(\d{4})` : String.raw`(\d{1,2})`;
+    order.push(specifier);
+  }
+  const match = new RegExp(`^${pattern}`).exec(text);
+  if (!match) return null;
+  for (const [index, specifier] of order.entries()) fields[specifier] = Number(match[index + 1]);
+  const year = fields.Y ?? 0;
+  const month = fields.m ?? fields.c ?? 0;
+  const day = fields.d ?? fields.e ?? 0;
+  const hasTime = ['H', 'i', 's', 'S'].some((specifier) => specifier in fields);
+  const date = readDateTime(`${year}-${month}-${day}`);
+  if (!date) return null;
+  if (!hasTime) return formatDate(date.date);
+  date.date.setUTCHours(fields.H ?? 0, fields.i ?? 0, fields.s ?? fields.S ?? 0);
+  return formatDateTime(date.date);
+}
+
+/** The part of a date that `EXTRACT` and the functions named after the parts give. */
+export function datePart(date: Date, unit: string): bigint {
+  switch (unit) {
+    case 'YEAR': {
+      return BigInt(date.getUTCFullYear());
+    }
+    case 'MONTH': {
+      return BigInt(date.getUTCMonth() + 1);
+    }
+    case 'DAY': {
+      return BigInt(date.getUTCDate());
+    }
+    case 'HOUR': {
+      return BigInt(date.getUTCHours());
+    }
+    case 'MINUTE': {
+      return BigInt(date.getUTCMinutes());
+    }
+    case 'SECOND': {
+      return BigInt(date.getUTCSeconds());
+    }
+    default: {
+      throw new SqlRuntimeError(`EXTRACT の単位「${unit}」は、この採点環境では使えません。`);
+    }
+  }
+}

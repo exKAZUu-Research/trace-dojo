@@ -1,0 +1,437 @@
+// oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
+import type { Decimal } from 'decimal.js';
+
+import { SqlRuntimeError } from '../errors';
+import {
+  type AggregateFunction,
+  type FunctionContext,
+  type ScalarFunction,
+  type SqlFunctions,
+  standardFunctions,
+} from '../functions';
+import { arithmetic, isNumber, negate, SqlDecimal, type SqlNumber, type SqlValue, toDecimal, toFloat } from '../values';
+import { collationKey } from './collation';
+import {
+  addInterval,
+  datePart,
+  dayDifference,
+  daysInMonth,
+  formatDate,
+  formatWithSpecifiers,
+  parseWithSpecifiers,
+  readDateTime,
+} from './dates';
+import { DIVISION_SCALE_INCREMENT, mysqlText, numberPrefixOfText, scaleOf, withScale } from './values';
+
+/** The function behind `a DIV b`, named so that no query can call it by name. */
+export const DIV_OPERATOR = 'a DIV b';
+/** The functions behind `TRIM(LEADING s FROM t)` and its kin, named so that no query can call them by name. */
+export const TRIM_OPERATORS = { BOTH: 'TRIM BOTH', LEADING: 'TRIM LEADING', TRAILING: 'TRIM TRAILING' } as const;
+/** The aggregate behind `GROUP_CONCAT(... SEPARATOR s)`, which takes the separator as its last argument. */
+export const GROUP_CONCAT_WITH_SEPARATOR = 'GROUP_CONCAT SEPARATOR';
+/** The functions behind `date + INTERVAL n unit` and `date - INTERVAL n unit`, which take the unit as text. */
+export const DATE_ADD_INTERVAL = 'DATE_ADD INTERVAL';
+
+/** A function that returns null when an argument is null. */
+function strict(
+  minArguments: number,
+  maxArguments: number,
+  call: (args: Exclude<SqlValue, null>[], context: FunctionContext) => SqlValue
+): ScalarFunction {
+  return {
+    kind: 'scalar',
+    minArguments,
+    maxArguments,
+    call: (thunks, context) => {
+      const args = thunks.map((thunk) => thunk());
+      return args.every((arg) => arg !== null) ? call(args as Exclude<SqlValue, null>[], context) : null;
+    },
+  };
+}
+
+/** A number from a value as MySQL converts it, reading the number that text starts with. */
+export function numberOf(value: Exclude<SqlValue, null>): SqlNumber {
+  if (isNumber(value)) return value;
+  if (typeof value === 'boolean') return BigInt(value);
+  return numberPrefixOfText(value);
+}
+
+function integerOf(value: Exclude<SqlValue, null>): number {
+  return Number(toDecimal(numberOf(value)).toDecimalPlaces(0, SqlDecimal.ROUND_HALF_UP).toFixed(0));
+}
+
+const encoder = new TextEncoder();
+
+/** MySQL's `SUBSTRING`: a start of 0 gives an empty string, and a negative start counts from the end. */
+function substring(text: string, start: number, length: number | undefined): string {
+  const characters = [...text];
+  if (start === 0 || (length !== undefined && length <= 0)) return '';
+  const from = start > 0 ? start - 1 : characters.length + start;
+  if (from < 0) return '';
+  return characters.slice(from, length === undefined ? undefined : from + length).join('');
+}
+
+/** The position (from 1) of `needle` in `haystack` from the position `start`, comparing as the collation does. */
+function locate(needle: string, haystack: string, start = 1): bigint {
+  if (start < 1) return 0n;
+  const characters = [...haystack];
+  const needleKey = collationKey(needle);
+  const width = [...needle].length;
+  for (let index = start - 1; index + width <= characters.length; index++) {
+    if (collationKey(characters.slice(index, index + width).join('')) === needleKey) return BigInt(index + 1);
+  }
+  return 0n;
+}
+
+function pad(side: 'left' | 'right'): ScalarFunction {
+  return strict(3, 3, ([value, lengthValue, fillValue]) => {
+    const characters = [...mysqlText(value)];
+    const length = integerOf(lengthValue);
+    if (length < 0) return null;
+    if (characters.length >= length) return characters.slice(0, length).join('');
+    const fill = [...mysqlText(fillValue)];
+    if (fill.length === 0) return null;
+    const padding = Array.from({ length: length - characters.length }, (_, index) => fill[index % fill.length]);
+    return (side === 'left' ? [...padding, ...characters] : [...characters, ...padding]).join('');
+  });
+}
+
+/** `TRIM` and its kin: with `remove`, a call of the string to remove and the text; without, a call of the text. */
+function trim(side: 'both' | 'leading' | 'trailing', remove?: string): ScalarFunction {
+  const count = remove === undefined ? 2 : 1;
+  return strict(count, count, ([value, removeValue]) =>
+    stripRepeated(mysqlText(value), remove ?? mysqlText(removeValue as Exclude<SqlValue, null>), side)
+  );
+}
+
+/** Removes a whole string, repeated, from the ends: `TRIM(BOTH 'ab' FROM 'ababc')` is `'c'`. */
+function stripRepeated(text: string, remove: string, side: 'both' | 'leading' | 'trailing'): string {
+  if (remove === '') return text;
+  let result = text;
+  if (side !== 'trailing') while (result.startsWith(remove)) result = result.slice(remove.length);
+  if (side !== 'leading') while (result.endsWith(remove)) result = result.slice(0, -remove.length);
+  return result;
+}
+
+/** Rounds or truncates to `places` digits after the point, which may be negative. */
+function roundTo(value: SqlNumber, places: number, rounding: Decimal.Rounding): SqlNumber {
+  const unit = new SqlDecimal(10).pow(-places);
+  const rounded = toDecimal(value).dividedBy(unit).toDecimalPlaces(0, rounding).times(unit);
+  if (typeof value === 'number') return rounded.toNumber();
+  if (typeof value === 'bigint') return BigInt(rounded.toFixed(0));
+  return rounded;
+}
+
+function dateFunction(
+  call: (date: Date, hasTime: boolean, args: Exclude<SqlValue, null>[]) => SqlValue,
+  max = 1
+): ScalarFunction {
+  return strict(1, max, ([value, ...rest]) => {
+    const date = readDateTime(value);
+    return date ? call(date.date, date.hasTime, rest) : null;
+  });
+}
+
+function datePartFunction(unit: string): ScalarFunction {
+  return dateFunction((date) => datePart(date, unit));
+}
+
+function intervalFunction(sign: 1 | -1): ScalarFunction {
+  return strict(3, 3, ([value, amount, unit]) => {
+    const date = readDateTime(value);
+    return date ? addInterval(date, sign * integerOf(amount), mysqlText(unit)) : null;
+  });
+}
+
+/** `GROUP_CONCAT`, which joins the non-null rows' values, each the concatenation of its arguments. */
+function groupConcat(withSeparator: boolean): AggregateFunction {
+  return {
+    kind: 'aggregate',
+    minArguments: withSeparator ? 2 : 1,
+    maxArguments: Number.POSITIVE_INFINITY,
+    start: () => {
+      const parts: string[] = [];
+      let separator = ',';
+      return {
+        add: (args) => {
+          const values = (withSeparator ? args.slice(0, -1) : args) as Exclude<SqlValue, null>[];
+          if (withSeparator) separator = mysqlText(args.at(-1) as Exclude<SqlValue, null>);
+          parts.push(values.map((value) => mysqlText(value)).join(''));
+        },
+        result: () => (parts.length === 0 ? null : parts.join(separator)),
+      };
+    },
+  };
+}
+
+/** A regular expression of MySQL, which ignores case as the collation does unless the match type says `c`. */
+function regexOf(pattern: Exclude<SqlValue, null>, matchType: Exclude<SqlValue, null> | undefined, flags = ''): RegExp {
+  let caseInsensitive = true;
+  for (const flag of matchType === undefined ? '' : mysqlText(matchType)) {
+    if (flag === 'c') caseInsensitive = false;
+    else if (flag === 'i') caseInsensitive = true;
+    else throw new SqlRuntimeError(`正規表現の指定「${flag}」は、この採点環境では使えません。`);
+  }
+  try {
+    return new RegExp(mysqlText(pattern), `${flags}u${caseInsensitive ? 'i' : ''}`);
+  } catch {
+    throw new SqlRuntimeError(`正規表現「${mysqlText(pattern)}」の書き方に誤りがあります。`);
+  }
+}
+
+/** The `occurrence`th match (from 1) of `pattern` in `value` at or after the character `position` (from 1). */
+function nthMatch(
+  value: Exclude<SqlValue, null>,
+  pattern: Exclude<SqlValue, null>,
+  position: Exclude<SqlValue, null> | undefined,
+  occurrence: Exclude<SqlValue, null> | undefined,
+  matchType?: Exclude<SqlValue, null>
+): { position: number; text: string } | undefined {
+  const characters = [...mysqlText(value)];
+  const start = position === undefined ? 0 : integerOf(position) - 1;
+  if (start < 0 || start > characters.length) throw new SqlRuntimeError('正規表現の関数の開始位置が範囲の外です。');
+  const wanted = occurrence === undefined ? 1 : integerOf(occurrence);
+  const text = characters.slice(start).join('');
+  let count = 0;
+  for (const match of text.matchAll(regexOf(pattern, matchType, 'g'))) {
+    if (++count === wanted) return { position: start + text.slice(0, match.index).length, text: match[0] };
+  }
+  return undefined;
+}
+
+/** The functions of MySQL 8.4 that learners use, which replace the standard ones where MySQL differs. */
+export const mysqlFunctions: SqlFunctions = {
+  ...standardFunctions,
+  [DIV_OPERATOR]: strict(2, 2, ([left, right]) => {
+    const divisor = toDecimal(numberOf(right));
+    if (divisor.isZero()) return null;
+    return BigInt(toDecimal(numberOf(left)).dividedBy(divisor).truncated().toFixed(0));
+  }),
+  MOD: strict(2, 2, ([left, right], context) => {
+    const divisor = numberOf(right);
+    if (toDecimal(divisor).isZero()) return null;
+    return arithmetic('%', numberOf(left), divisor, context.integerDivision);
+  }),
+  ROUND: strict(1, 2, ([value, places]) =>
+    roundTo(numberOf(value), places === undefined ? 0 : integerOf(places), SqlDecimal.ROUND_HALF_UP)
+  ),
+  TRUNCATE: strict(2, 2, ([value, places]) => roundTo(numberOf(value), integerOf(places), SqlDecimal.ROUND_DOWN)),
+  ABS: strict(1, 1, ([value]) => {
+    const number = numberOf(value);
+    return toDecimal(number).isNegative() ? negate(number) : number;
+  }),
+  SQRT: strict(1, 1, ([value]) => {
+    const number = toFloat(numberOf(value));
+    return number < 0 ? null : Math.sqrt(number);
+  }),
+  POW: standardFunctions.POWER,
+  IFNULL: {
+    kind: 'scalar',
+    minArguments: 2,
+    maxArguments: 2,
+    lazy: true,
+    resultKind: 'argument',
+    call: ([value, otherwise]) => value() ?? otherwise(),
+  },
+  IF: {
+    kind: 'scalar',
+    minArguments: 3,
+    maxArguments: 3,
+    lazy: true,
+    call: ([condition, then, otherwise]) => {
+      const value = condition();
+      const truth = value !== null && !toDecimal(numberOf(value)).isZero();
+      return truth ? then() : otherwise();
+    },
+  },
+  CONCAT: strict(1, Number.POSITIVE_INFINITY, (args) => args.map((value) => mysqlText(value)).join('')),
+  CONCAT_WS: {
+    kind: 'scalar',
+    minArguments: 2,
+    maxArguments: Number.POSITIVE_INFINITY,
+    call: ([separator, ...args]) => {
+      const separatorValue = separator();
+      if (separatorValue === null) return null;
+      return args
+        .map((arg) => arg())
+        .filter((value) => value !== null)
+        .map((value) => mysqlText(value))
+        .join(mysqlText(separatorValue));
+    },
+  },
+  LENGTH: strict(1, 1, ([value]) => BigInt(encoder.encode(mysqlText(value)).length)),
+  OCTET_LENGTH: strict(1, 1, ([value]) => BigInt(encoder.encode(mysqlText(value)).length)),
+  UCASE: standardFunctions.UPPER,
+  LCASE: standardFunctions.LOWER,
+  SUBSTRING: strict(2, 3, ([value, start, length]) =>
+    substring(mysqlText(value), integerOf(start), length === undefined ? undefined : integerOf(length))
+  ),
+  SUBSTR: strict(2, 3, ([value, start, length]) =>
+    substring(mysqlText(value), integerOf(start), length === undefined ? undefined : integerOf(length))
+  ),
+  MID: strict(3, 3, ([value, start, length]) => substring(mysqlText(value), integerOf(start), integerOf(length))),
+  LEFT: strict(2, 2, ([value, length]) => [...mysqlText(value)].slice(0, Math.max(integerOf(length), 0)).join('')),
+  RIGHT: strict(2, 2, ([value, length]) => {
+    const count = integerOf(length);
+    return count <= 0 ? '' : [...mysqlText(value)].slice(-count).join('');
+  }),
+  LOCATE: strict(2, 3, ([needle, haystack, start]) =>
+    locate(mysqlText(needle), mysqlText(haystack), start === undefined ? 1 : integerOf(start))
+  ),
+  POSITION: strict(2, 2, ([needle, haystack]) => locate(mysqlText(needle), mysqlText(haystack))),
+  INSTR: strict(2, 2, ([haystack, needle]) => locate(mysqlText(needle), mysqlText(haystack))),
+  SUBSTRING_INDEX: strict(3, 3, ([value, delimiterValue, countValue]) => {
+    const text = mysqlText(value);
+    const delimiter = mysqlText(delimiterValue);
+    const count = integerOf(countValue);
+    if (delimiter === '' || count === 0) return '';
+    const parts = text.split(delimiter);
+    return (count > 0 ? parts.slice(0, count) : parts.slice(count)).join(delimiter);
+  }),
+  LPAD: pad('left'),
+  RPAD: pad('right'),
+  REPEAT: strict(2, 2, ([value, count]) => mysqlText(value).repeat(Math.max(integerOf(count), 0))),
+  REVERSE: strict(1, 1, ([value]) => [...mysqlText(value)].toReversed().join('')),
+  TRIM: trim('both', ' '),
+  LTRIM: trim('leading', ' '),
+  RTRIM: trim('trailing', ' '),
+  [TRIM_OPERATORS.BOTH]: trim('both'),
+  [TRIM_OPERATORS.LEADING]: trim('leading'),
+  [TRIM_OPERATORS.TRAILING]: trim('trailing'),
+  GROUP_CONCAT: groupConcat(false),
+  [GROUP_CONCAT_WITH_SEPARATOR]: groupConcat(true),
+  LAST_INSERT_ID: {
+    kind: 'scalar',
+    minArguments: 0,
+    maxArguments: 0,
+    call: (_args, context) => context.firstGeneratedNumber() ?? 0n,
+  },
+  SUM: {
+    kind: 'aggregate',
+    minArguments: 1,
+    maxArguments: 1,
+    start: () => {
+      const values: SqlNumber[] = [];
+      return {
+        add: ([value]) => {
+          if (value !== null) values.push(numberOf(value));
+        },
+        result: () => sum(values),
+      };
+    },
+  },
+  NOW: standardFunctions.CURRENT_TIMESTAMP,
+  CURDATE: standardFunctions.CURRENT_DATE,
+  DATE: { ...dateFunction((date) => formatDate(date)), resultKind: 'date' },
+  YEAR: datePartFunction('YEAR'),
+  MONTH: datePartFunction('MONTH'),
+  DAY: datePartFunction('DAY'),
+  DAYOFMONTH: datePartFunction('DAY'),
+  HOUR: datePartFunction('HOUR'),
+  MINUTE: datePartFunction('MINUTE'),
+  SECOND: datePartFunction('SECOND'),
+  EXTRACT: strict(2, 2, ([unit, value]) => {
+    const date = readDateTime(value);
+    return date ? datePart(date.date, mysqlText(unit)) : null;
+  }),
+  DAYOFWEEK: dateFunction((date) => BigInt(date.getUTCDay() + 1)),
+  LAST_DAY: {
+    ...dateFunction((date) =>
+      formatDate(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), daysInMonth(date))))
+    ),
+    resultKind: 'date',
+  },
+  DATEDIFF: strict(2, 2, ([left, right]) => {
+    const leftDate = readDateTime(left);
+    const rightDate = readDateTime(right);
+    return leftDate && rightDate ? dayDifference(leftDate.date, rightDate.date) : null;
+  }),
+  DATE_FORMAT: dateFunction(
+    (date, _hasTime, [format]) => formatWithSpecifiers(date, mysqlText(format as Exclude<SqlValue, null>)),
+    2
+  ),
+  STR_TO_DATE: strict(2, 2, ([text, format]) => parseWithSpecifiers(mysqlText(text), mysqlText(format))),
+  [DATE_ADD_INTERVAL]: intervalFunction(1),
+  DATE_ADD: intervalFunction(1),
+  DATE_SUB: intervalFunction(-1),
+  ADDDATE: intervalFunction(1),
+  SUBDATE: intervalFunction(-1),
+  REGEXP_LIKE: strict(2, 3, ([value, pattern, matchType]) => regexOf(pattern, matchType).test(mysqlText(value))),
+  REGEXP_INSTR: strict(2, 4, ([value, pattern, position, occurrence]) => {
+    const match = nthMatch(value, pattern, position, occurrence);
+    return match ? BigInt(match.position + 1) : 0n;
+  }),
+  REGEXP_SUBSTR: strict(2, 5, ([value, pattern, position, occurrence, matchType]) => {
+    const match = nthMatch(value, pattern, position, occurrence, matchType);
+    return match ? match.text : null;
+  }),
+  REGEXP_REPLACE: strict(3, 6, ([value, pattern, replacement, position, occurrence, matchType]) => {
+    const characters = [...mysqlText(value)];
+    const start = position === undefined ? 0 : integerOf(position) - 1;
+    if (start < 0 || start > characters.length) throw new SqlRuntimeError('REGEXP_REPLACE の開始位置が範囲の外です。');
+    const target = occurrence === undefined ? 0 : integerOf(occurrence);
+    const regex = regexOf(pattern, matchType, 'g');
+    let count = 0;
+    const replaced = characters
+      .slice(start)
+      .join('')
+      .replace(regex, (...match: unknown[]) => {
+        count++;
+        if (target !== 0 && count !== target) return match[0] as string;
+        return mysqlText(replacement).replaceAll(
+          /\$(\d)/g,
+          (_whole, group: string) => (match[Number(group)] as string | undefined) ?? ''
+        );
+      });
+    return characters.slice(0, start).join('') + replaced;
+  }),
+  FORMAT: strict(2, 2, ([value, places]) => {
+    const digits = Math.min(Math.max(integerOf(places), 0), 30);
+    const [whole, fraction] = toDecimal(numberOf(value)).toFixed(digits, SqlDecimal.ROUND_HALF_UP).split('.');
+    const grouped = whole.replaceAll(/\B(?=(\d{3})+$)/g, ',');
+    return fraction === undefined ? grouped : `${grouped}.${fraction}`;
+  }),
+  AVG: {
+    kind: 'aggregate',
+    minArguments: 1,
+    maxArguments: 1,
+    start: () => {
+      const values: SqlNumber[] = [];
+      return {
+        add: ([value]) => {
+          if (value !== null) values.push(numberOf(value));
+        },
+        result: () => average(values),
+      };
+    },
+  },
+};
+
+/** MySQL's `SUM`, whose result keeps the largest scale of the decimals it adds. */
+function sum(values: readonly SqlNumber[]): SqlValue {
+  if (values.length === 0) return null;
+  const total = totalOf(values);
+  return total.value instanceof SqlDecimal ? withScale(total.value, total.scale) : total.value;
+}
+
+/** MySQL's `AVG`: of exact numbers, with four more digits after the point than its argument; of floats, a float. */
+function average(values: readonly SqlNumber[]): SqlValue {
+  if (values.length === 0) return null;
+  const { value, scale } = totalOf(values);
+  if (typeof value === 'number') return value / values.length;
+  const digits = scale + DIVISION_SCALE_INCREMENT;
+  return withScale(toDecimal(value).dividedBy(values.length).toDecimalPlaces(digits, SqlDecimal.ROUND_HALF_UP), digits);
+}
+
+/** The sum of numbers, a float if any is one, and the largest scale among them. */
+function totalOf(values: readonly SqlNumber[]): { value: SqlNumber; scale: number } {
+  let value: SqlNumber = 0n;
+  let scale = 0;
+  for (const number of values) {
+    if (number instanceof SqlDecimal) scale = Math.max(scale, scaleOf(number));
+    if (typeof value === 'number' || typeof number === 'number') value = toFloat(value) + toFloat(number);
+    else if (typeof value === 'bigint' && typeof number === 'bigint') value = value + number;
+    else value = toDecimal(value).plus(toDecimal(number));
+  }
+  return { value, scale };
+}

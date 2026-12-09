@@ -1,0 +1,124 @@
+import type { TypeName } from '../ast';
+import { SqlRuntimeError } from '../errors';
+import { dateType, decimalType, floatType, integerType, type SqlType, textType, timestampType } from '../types';
+import { isNumber, type SqlDecimal, type SqlValue, textOf } from '../values';
+import { mysqlText, numberPrefixOfText, withScale } from './values';
+
+const INTEGER_BITS: Readonly<Record<string, number>> = {
+  TINYINT: 8,
+  SMALLINT: 16,
+  MEDIUMINT: 24,
+  INT: 32,
+  INTEGER: 32,
+  BIGINT: 64,
+};
+
+type TypeOf = (name: string, args: readonly number[]) => SqlType | undefined;
+
+/** MySQL's column types by name. */
+const MYSQL_TYPES: Readonly<Record<string, TypeOf>> = {
+  // MySQL's BOOLEAN is TINYINT(1), which stores truth values as 1 and 0.
+  ...namesOf(['BOOLEAN', 'BOOL'], (name) => rangedInteger(name, 8)),
+  // MySQL's DECIMAL without a precision is DECIMAL(10, 0).
+  ...namesOf(['DECIMAL', 'NUMERIC', 'DEC'], (name, [precision = 10, scale = 0]) =>
+    scaledDecimal(name, precision, scale)
+  ),
+  ...namesOf(['FLOAT', 'DOUBLE', 'DOUBLE PRECISION', 'REAL'], (name) => floatType(name)),
+  ...namesOf(['CHAR', 'CHARACTER', 'NCHAR'], (name, [length = 1]) => charType(name, length)),
+  // VARCHAR needs a length in MySQL.
+  ...namesOf(['VARCHAR', 'CHARACTER VARYING', 'NVARCHAR'], (name, [length]) =>
+    length === undefined ? undefined : mysqlTextType(name, length)
+  ),
+  ...namesOf(['TEXT', 'TINYTEXT', 'MEDIUMTEXT', 'LONGTEXT'], (name) => mysqlTextType(name, undefined)),
+  DATE: (name) => mysqlDateType(name),
+  ...namesOf(['DATETIME', 'TIMESTAMP'], (name) => datetimeType(name)),
+};
+
+function namesOf(names: readonly string[], typeOf: TypeOf): Record<string, TypeOf> {
+  return Object.fromEntries(names.map((name) => [name, typeOf]));
+}
+
+/** MySQL's column types. */
+export function mysqlColumnType(type: TypeName | undefined): SqlType | undefined {
+  if (!type) return undefined;
+  const bits = INTEGER_BITS[type.name];
+  if (bits !== undefined) return rangedInteger(type.name, bits);
+  return MYSQL_TYPES[type.name]?.(type.name, type.arguments);
+}
+
+/** The types that `CAST` converts to, which convert text by its leading number instead of rejecting it. */
+export function mysqlCastType(type: TypeName): SqlType | undefined {
+  if (['SIGNED', 'SIGNED INTEGER', 'SIGNED INT'].includes(type.name)) return castToInteger(type.name);
+  return mysqlColumnType(type);
+}
+
+function rangedInteger(name: string, bits: number): SqlType {
+  const base = integerType(name);
+  const limit = 2n ** BigInt(bits - 1);
+  return {
+    ...base,
+    coerce: (value) => {
+      const integer = base.coerce(typeof value === 'boolean' ? BigInt(value) : value);
+      if (typeof integer === 'bigint' && (integer < -limit || integer >= limit)) {
+        throw new SqlRuntimeError(`${textOf(value)} は ${name} の範囲を超えています。`);
+      }
+      return integer;
+    },
+  };
+}
+
+/** `CAST(x AS SIGNED)`, which reads the number that text starts with and rounds a number to an integer. */
+function castToInteger(name: string): SqlType {
+  const integer = integerType(name);
+  return {
+    name,
+    kind: 'integer',
+    coerce: (value) => {
+      if (typeof value === 'boolean') return BigInt(value);
+      if (isNumber(value)) return integer.coerce(value);
+      // Text converts by its leading integer, so that '1.9' gives 1.
+      const match = /^\s*[+-]?\d+/.exec(value as string);
+      return match ? BigInt(match[0].trim()) : integer.coerce(numberPrefixOfText(value as string));
+    },
+  };
+}
+
+function scaledDecimal(name: string, precision: number, scale: number): SqlType {
+  const decimal = decimalType(name, precision, scale);
+  return {
+    ...decimal,
+    coerce: (value) =>
+      withScale(decimal.coerce(typeof value === 'boolean' ? BigInt(value) : value) as SqlDecimal, scale),
+  };
+}
+
+/** Text of at most `length` characters, which converts numbers and truth values as MySQL does. */
+function mysqlTextType(name: string, length: number | undefined): SqlType {
+  const text = textType(name, length, false);
+  return { ...text, coerce: (value) => text.coerce(mysqlText(value)) };
+}
+
+/** MySQL's CHAR, which pads values to its length when storing them and removes trailing spaces when reading them. */
+function charType(name: string, length: number): SqlType {
+  const text = mysqlTextType(name, length);
+  return { ...text, coerce: (value) => (text.coerce(value) as string).replace(/ +$/, '') };
+}
+
+/** MySQL's DATE, which also reads dates whose parts are separated by other punctuation, such as `2024/03/01`. */
+function mysqlDateType(name: string): SqlType {
+  const date = dateType(name);
+  return {
+    ...date,
+    coerce: (value) =>
+      date.coerce(typeof value === 'string' ? value.replace(/^(\s*\d{4})[^\d\s](\d{1,2})[^\d\s]/, '$1-$2-') : value),
+  };
+}
+
+/** MySQL's DATETIME, which shows a date without a time as midnight. */
+function datetimeType(name: string): SqlType {
+  const timestamp = timestampType(name);
+  return {
+    ...timestamp,
+    coerce: (value: Exclude<SqlValue, null>) => (timestamp.coerce(value) as string).replace(/\.\d*$/, ''),
+  };
+}
