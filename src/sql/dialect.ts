@@ -1,9 +1,10 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
-import type { Expression, Identifier, Query, Statement, TableSource, TypeName } from './ast';
+import type { ColumnDefinition, Expression, Identifier, Query, Statement, TableSource, TypeName } from './ast';
 import type { SyntaxConverter, SyntaxNode } from './convert/converter';
 import { type DateArithmetic, standardDateArithmetic } from './dates';
 import { standardFunctions } from './functions';
 import type { SqlFunctions } from './functions';
+import type { AutoIncrement } from './storage';
 import { type SqlType, standardColumnType, type TypedOperand } from './types';
 import { type SqlValue, textOf } from './values';
 
@@ -104,6 +105,11 @@ export interface SqlSemantics {
   columnType: (type: TypeName | undefined) => SqlType | undefined;
   /** The type that `CAST` converts to, where it converts otherwise than a column of the type stores a value. */
   castType?: (type: TypeName) => SqlType | undefined;
+  /**
+   * How a column numbers the rows that give it no value, or `undefined` for a column that does not, such as one
+   * without an auto-increment constraint. SQLite also numbers an `INTEGER PRIMARY KEY`.
+   */
+  autoIncrement: (column: ColumnDefinition) => AutoIncrement | undefined;
   /** Whether primary key columns accept null, as SQLite's do. */
   primaryKeyAllowsNull: boolean;
   /** Which foreign keys are enforced: all, those of table constraints (not `REFERENCES` on a column), or none. */
@@ -150,6 +156,11 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     dateArithmetic: standardDateArithmetic,
     functions: standardFunctions,
     columnType: standardColumnType,
+    // The standard's identity column counts on from the last number it gave, whatever rows were written.
+    autoIncrement: (column) =>
+      column.constraints.some((constraint) => constraint.kind === 'autoIncrement')
+        ? { next: 'sequence', numbers: () => false }
+        : undefined,
     primaryKeyAllowsNull: false,
     foreignKeys: 'all',
     uniqueCheck: 'statement',

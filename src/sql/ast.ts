@@ -94,6 +94,8 @@ export type ColumnConstraint =
   | { kind: 'primaryKey'; name: Identifier | undefined; span: Span }
   | { kind: 'unique'; name: Identifier | undefined; span: Span }
   | { kind: 'default'; name: Identifier | undefined; span: Span; value: Expression }
+  /** A column that numbers the rows that give it no value, such as `AUTO_INCREMENT` and `GENERATED AS IDENTITY`. */
+  | { kind: 'autoIncrement'; name: Identifier | undefined; span: Span }
   | { kind: 'check'; name: Identifier | undefined; span: Span; condition: Expression }
   | { kind: 'references'; name: Identifier | undefined; span: Span; references: ForeignKeyTarget };
 

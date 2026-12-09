@@ -15,6 +15,18 @@ export interface ColumnSchema {
   type: SqlType | undefined;
   notNull: boolean;
   default: Expression | undefined;
+  /** How the column numbers rows that give it no value, if it does. */
+  autoIncrement?: AutoIncrement;
+}
+
+export interface AutoIncrement {
+  /**
+   * What the next number follows: the last number given, ignoring written values (`sequence`); the largest number
+   * given or written (`afterLargest`); or the largest value the table holds now (`afterCurrentLargest`).
+   */
+  next: 'sequence' | 'afterLargest' | 'afterCurrentLargest';
+  /** Whether a written value is numbered as if left out, as null is in SQLite and MySQL. */
+  numbers: (value: SqlValue) => boolean;
 }
 
 /** A primary key or a unique constraint, by the keys of its columns. */
@@ -73,12 +85,15 @@ interface CatalogState {
   readonly tables: ReadonlyMap<string, Table>;
   readonly views: ReadonlyMap<string, View>;
   readonly indexes: ReadonlyMap<string, Index>;
+  readonly lastNumbers: ReadonlyMap<string, bigint>;
 }
 
 export class Database {
   private tables = new Map<string, Table>();
   private views = new Map<string, View>();
   private indexes = new Map<string, Index>();
+  /** The last number each table's auto-increment column gave or took, by the table's key. */
+  private lastNumbers = new Map<string, bigint>();
   /** The state that `ROLLBACK` returns to. */
   private committed: CatalogState = this.state();
   private savepoints: { key: string; state: CatalogState }[] = [];
@@ -116,11 +131,23 @@ export class Database {
       // Indexes are replaced, not changed, because a savepoint's snapshot shares them.
       if (index.table === oldKey) this.indexes.set(indexKey, { ...index, table: table.schema.key });
     }
+    const lastNumber = this.lastNumbers.get(oldKey);
+    this.lastNumbers.delete(oldKey);
+    if (lastNumber !== undefined) this.lastNumbers.set(table.schema.key, lastNumber);
   }
 
   dropTable(key: string): void {
     this.tables.delete(key);
+    this.lastNumbers.delete(key);
     for (const [indexKey, index] of this.indexes) if (index.table === key) this.indexes.delete(indexKey);
+  }
+
+  lastNumber(tableKey: string): bigint | undefined {
+    return this.lastNumbers.get(tableKey);
+  }
+
+  setLastNumber(tableKey: string, value: bigint): void {
+    this.lastNumbers.set(tableKey, value);
   }
 
   setView(view: View): void {
@@ -194,12 +221,18 @@ export class Database {
   }
 
   private state(): CatalogState {
-    return { tables: new Map(this.tables), views: new Map(this.views), indexes: new Map(this.indexes) };
+    return {
+      tables: new Map(this.tables),
+      views: new Map(this.views),
+      indexes: new Map(this.indexes),
+      lastNumbers: new Map(this.lastNumbers),
+    };
   }
 
   private restore(state: CatalogState): void {
     this.tables = new Map(state.tables);
     this.views = new Map(state.views);
     this.indexes = new Map(state.indexes);
+    this.lastNumbers = new Map(state.lastNumbers);
   }
 }

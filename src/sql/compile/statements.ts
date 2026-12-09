@@ -218,18 +218,48 @@ function insert(statement: InsertStatement, run: RunContext): void {
   const defaults = columns.map((column) => defaultOf(run, column));
   const sourceRows = insertSource(statement, positions.length, run);
   const check = rowChecker(run, table);
-  const newRows = sourceRows.map((values) => {
+  const numbering = columns.findIndex((column) => column.autoIncrement);
+  const rows = [...table.rows];
+  for (const values of sourceRows) {
     run.budget.spend();
     const row: SqlValue[] = columns.map((_, index) => defaults[index]({ row: [], outer: undefined }));
+    let numbered = numbering !== -1;
     for (const [position, index] of positions.entries()) {
       const value = values[position];
-      if (value !== DEFAULT) row[index] = value;
+      if (value === DEFAULT) continue;
+      row[index] = value;
+      if (index === numbering && !columns[index].autoIncrement?.numbers(value)) numbered = false;
     }
+    if (numbered) row[numbering] = nextNumber(run, table.schema, rows, numbering);
     const stored = row.map((value, index) => storedValue(run, columns[index], value));
+    if (numbering !== -1) noteNumber(run, table.schema, numbering, stored[numbering]);
     check(stored);
-    return stored;
-  });
-  replaceRows(run, table, [...table.rows, ...newRows], 'insert');
+    rows.push(stored);
+  }
+  replaceRows(run, table, rows, 'insert');
+}
+
+/** The number an auto-increment column gives the next row that leaves it out. */
+function nextNumber(run: RunContext, schema: TableSchema, rows: readonly Row[], index: number): bigint {
+  const { autoIncrement } = schema.columns[index];
+  if (autoIncrement?.next === 'afterCurrentLargest') {
+    let largest = 0n;
+    for (const row of rows) {
+      const value = row[index];
+      if (typeof value === 'bigint' && value > largest) largest = value;
+    }
+    return largest + 1n;
+  }
+  const next = (run.database.lastNumber(schema.key) ?? 0n) + 1n;
+  run.database.setLastNumber(schema.key, next);
+  return next;
+}
+
+/** Lets a written number move on the numbers that follow, where the column counts on from the largest one. */
+function noteNumber(run: RunContext, schema: TableSchema, index: number, value: SqlValue): void {
+  if (schema.columns[index].autoIncrement?.next !== 'afterLargest' || typeof value !== 'bigint') return;
+  const last = run.database.lastNumber(schema.key);
+  if (last === undefined || value > last) run.database.setLastNumber(schema.key, value);
 }
 
 const DEFAULT = Symbol('DEFAULT');
@@ -365,6 +395,7 @@ function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunCo
     type,
     notNull: false,
     default: undefined,
+    autoIncrement: semantics.autoIncrement(definition),
   };
   schema.columns.push(column);
   for (const constraint of definition.constraints) {
@@ -373,7 +404,8 @@ function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunCo
         column.notNull = true;
         break;
       }
-      case 'null': {
+      case 'null':
+      case 'autoIncrement': {
         break;
       }
       case 'default': {
