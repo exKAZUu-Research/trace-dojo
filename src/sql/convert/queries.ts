@@ -84,7 +84,7 @@ function fetchFirst(node: Node, c: SyntaxConverter): Expression {
 function withClause(node: Node, c: SyntaxConverter): CommonTableExpression[] {
   const cursor = TokenCursor.of(node);
   cursor.expectKeyword('WITH');
-  if (cursor.isKeyword('RECURSIVE')) throw unexpected(cursor.next());
+  const recursive = cursor.acceptKeyword('RECURSIVE');
   const ctes: CommonTableExpression[] = [];
   do {
     const cte = TokenCursor.of(cursor.expectType('common_table_expression'));
@@ -95,7 +95,13 @@ function withClause(node: Node, c: SyntaxConverter): CommonTableExpression[] {
     const query = c.query(cte.expectType('select_statement'));
     cte.expectKeyword(')');
     cte.expectEnd();
-    ctes.push({ name, columns: columnList ? c.columnNames(columnList) : undefined, query, ...spanOf(cte.parent) });
+    ctes.push({
+      name,
+      columns: columnList ? c.columnNames(columnList) : undefined,
+      query,
+      recursive,
+      ...spanOf(cte.parent),
+    });
   } while (cursor.acceptKeyword(','));
   cursor.expectEnd();
   return ctes;

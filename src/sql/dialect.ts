@@ -110,6 +110,8 @@ export interface SqlSemantics {
    * without an auto-increment constraint. SQLite also numbers an `INTEGER PRIMARY KEY`.
    */
   autoIncrement: (column: ColumnDefinition) => AutoIncrement | undefined;
+  /** Whether a common table may refer to itself only after `WITH RECURSIVE`; SQLite and Oracle need no keyword. */
+  recursionNeedsKeyword: boolean;
   /** Whether primary key columns accept null, as SQLite's do. */
   primaryKeyAllowsNull: boolean;
   /** Which foreign keys are enforced: all, those of table constraints (not `REFERENCES` on a column), or none. */
@@ -161,6 +163,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
       column.constraints.some((constraint) => constraint.kind === 'autoIncrement')
         ? { next: 'sequence', numbers: () => false }
         : undefined,
+    recursionNeedsKeyword: true,
     primaryKeyAllowsNull: false,
     foreignKeys: 'all',
     uniqueCheck: 'statement',

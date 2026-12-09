@@ -1,6 +1,7 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 // code-gauge-allow-file fileNcss -- Query bodies, joins and windows share the query level and its correlation tracking.
 import type {
+  CommonTableExpression,
   Expression,
   FrameBound,
   Identifier,
@@ -105,7 +106,10 @@ export function compileQuery(
   const commonTables = new Map(inheritedTables);
   let cteCorrelated = false;
   for (const cte of query.with) {
-    const compiled = compileQuery(cte.query, parent, run, commonTables);
+    const recursive = recursiveParts(cte, run);
+    const compiled = recursive
+      ? compileRecursive(cte, recursive, parent, run, commonTables)
+      : compileQuery(cte.query, parent, run, commonTables);
     if (compiled.correlated) cteCorrelated = true;
     const columns = renameColumns(compiled.columns, cte.columns, run, cte.name);
     commonTables.set(keyOf(run.semantics, cte.name), {
@@ -135,6 +139,96 @@ export function compileQuery(
       return { columns, rows };
     },
   };
+}
+
+/** The anchor and the recursive member of a common table that refers to itself, where the dialect lets it. */
+function recursiveParts(cte: CommonTableExpression, run: RunContext): SetOperation | undefined {
+  if (!cte.recursive && run.semantics.recursionNeedsKeyword) return undefined;
+  const { body } = cte.query;
+  if (body.kind !== 'setOperation' || body.operator !== 'union') return undefined;
+  const name = keyOf(run.semantics, cte.name);
+  if (!tableNames(body.right, run).includes(name)) return undefined;
+  if (
+    tableNames(body.left, run).includes(name) ||
+    cte.query.orderBy.length > 0 ||
+    cte.query.offset ||
+    cte.query.limit
+  ) {
+    throw unsupported('この形の再帰の WITH', cte);
+  }
+  return body;
+}
+
+/** The names of the tables a query body reads, at any depth. */
+function tableNames(body: QueryBody, run: RunContext): string[] {
+  const names: string[] = [];
+  JSON.stringify(body, (_key, value: unknown) => {
+    if (typeof value === 'bigint') return 0;
+    if (isTableSource(value) && value.name.parts.length === 1) {
+      names.push(keyOf(run.semantics, value.name.parts[0] as Identifier));
+    }
+    return value;
+  });
+  return names;
+}
+
+function isTableSource(value: unknown): value is Extract<TableSource, { kind: 'table' }> {
+  return typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'table' && 'name' in value;
+}
+
+/**
+ * Compiles a recursive common table: the anchor's rows, then the rows that the recursive member computes from the rows
+ * the last step added, until a step adds none. `UNION` without `ALL` drops rows already found.
+ */
+function compileRecursive(
+  cte: CommonTableExpression,
+  body: SetOperation,
+  parent: Scope | undefined,
+  run: RunContext,
+  commonTables: Map<string, CommonTable>
+): CompiledQuery {
+  const anchor = compileQuery(queryOf(body.left), parent, run, commonTables);
+  const columns = renameColumns(anchor.columns, cte.columns, run, cte.name);
+  let added: readonly Row[] = [];
+  const inner = new Map([
+    ...commonTables,
+    [keyOf(run.semantics, cte.name), { columns, evaluate: () => ({ columns, rows: added }) }],
+  ]);
+  const member = compileQuery(queryOf(body.right), parent, run, inner);
+  if (member.columns.length !== columns.length) {
+    throw new SqlRuntimeError('UNION の両側の列の数をそろえてください。', body);
+  }
+  const keyOfRow = (row: Row): string => row.map((value) => keyOfValue(value, { run })).join('\u0000');
+  return {
+    columns: anchor.columns,
+    get correlated() {
+      return anchor.correlated || member.correlated;
+    },
+    evaluate: (outer) => {
+      const seen = new Set<string>();
+      const fresh = (rows: readonly Row[]): Row[] =>
+        body.all
+          ? [...rows]
+          : rows.filter((row) => {
+              const key = keyOfRow(row);
+              if (seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
+      const rows = fresh(anchor.evaluate(outer).rows);
+      added = rows;
+      while (added.length > 0) {
+        run.budget.spend(added.length);
+        added = fresh(member.evaluate(outer).rows);
+        rows.push(...added);
+      }
+      return { columns: anchor.columns, rows };
+    },
+  };
+}
+
+function queryOf(body: QueryBody): Query {
+  return { with: [], body, orderBy: [], offset: undefined, limit: undefined, start: body.start, end: body.end };
 }
 
 interface CompiledBody {

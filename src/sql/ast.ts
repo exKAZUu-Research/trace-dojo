@@ -181,6 +181,8 @@ export interface CommonTableExpression extends Span {
   name: Identifier;
   columns: Identifier[] | undefined;
   query: Query;
+  /** Whether `WITH RECURSIVE` introduced it. */
+  recursive: boolean;
 }
 
 export type QueryBody = SelectBody | SetOperation | ValuesBody | NestedQuery;
