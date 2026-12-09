@@ -3,6 +3,7 @@
 import type {
   AlterTableStatement,
   ColumnDefinition,
+  ConflictAction,
   CreateIndexStatement,
   CreateTableStatement,
   CreateViewStatement,
@@ -20,7 +21,7 @@ import type { ColumnSchema, ForeignKey, KeyConstraint, Row, Table, TableSchema }
 import type { SqlType } from '../types';
 import type { SqlValue } from '../values';
 import { truthOf } from './conditions';
-import { checkNotNull, checkRowKeys, enforceConstraints, type Modification } from './constraints';
+import { checkNotNull, checkRowKeys, conflictingRows, enforceConstraints, type Modification } from './constraints';
 import { compileExpression, type ExpressionContext } from './expressions';
 import { compileQuery, selectList } from './queries';
 import { type Evaluate, keyOf, nameOf, type Relation, type RunContext, Scope } from './scope';
@@ -242,6 +243,7 @@ function insert(statement: InsertStatement, run: RunContext): Row[] {
   const sourceRows = insertSource(statement, positions.length, run);
   const check = rowChecker(run, table);
   const numbering = columns.findIndex((column) => column.autoIncrement);
+  const settle = statement.conflict && conflictSettler(statement.conflict, table, check, run);
   const rows = [...table.rows];
   const added: Row[] = [];
   for (const values of sourceRows) {
@@ -258,11 +260,93 @@ function insert(statement: InsertStatement, run: RunContext): Row[] {
     const stored = row.map((value, index) => storedValue(run, columns[index], value));
     if (numbering !== -1) noteNumber(run, table.schema, numbering, stored[numbering]);
     check(stored);
-    rows.push(stored);
-    added.push(stored);
+    if (settle) {
+      const touched = settle(rows, stored);
+      if (touched) added.push(touched);
+    } else {
+      rows.push(stored);
+      added.push(stored);
+    }
   }
   replaceRows(run, table, rows, 'insert');
   return added;
+}
+
+/**
+ * Compiles what adds a row to `rows` as an `INSERT`'s conflict clause says when the row shares a unique key with one of
+ * them, returning the row the statement added or changed, if any.
+ */
+function conflictSettler(
+  conflict: ConflictAction,
+  table: Table,
+  check: (row: Row) => void,
+  run: RunContext
+): (rows: Row[], row: Row) => Row | undefined {
+  const target = conflict.kind === 'replace' ? undefined : conflict.target;
+  const targetKeys = target && new Set(target.map((name) => keyOf(run.semantics, name)));
+  const handles = (constraint: KeyConstraint): boolean =>
+    !targetKeys ||
+    (constraint.columns.length === targetKeys.size && constraint.columns.every((key) => targetKeys.has(key)));
+  if (target && !table.schema.keys.some((constraint) => handles(constraint))) {
+    throw new SqlRuntimeError('ON CONFLICT に書いた列には、主キーも一意性制約もありません。', target[0]);
+  }
+  const update = conflict.kind === 'update' ? conflictUpdate(conflict, table, check, run) : undefined;
+  return (rows, row) => {
+    const conflicts = conflictingRows(run, table.schema, rows, row).filter(({ constraint }) => handles(constraint));
+    if (conflicts.length === 0) {
+      rows.push(row);
+      return row;
+    }
+    if (update) return update(rows, conflicts[0].position, row);
+    if (conflict.kind === 'ignore') return;
+    const positions = [...new Set(conflicts.map(({ position }) => position))].toSorted((a, b) => b - a);
+    for (const position of positions) rows.splice(position, 1);
+    rows.push(row);
+    return row;
+  };
+}
+
+/** Compiles the change of a row that a new row conflicts with, whose expressions read the new row as `excluded`. */
+function conflictUpdate(
+  conflict: Extract<ConflictAction, { kind: 'update' }>,
+  table: Table,
+  check: (row: Row) => void,
+  run: RunContext
+): (rows: Row[], position: number, proposed: Row) => Row | undefined {
+  const { semantics } = run;
+  const tableColumns = tableContext(run, table, undefined, 'ON CONFLICT').scope.columns;
+  const excluded = semantics.identifierKey(nameOf(semantics, { text: 'excluded', quoted: false, start: 0, end: 0 }));
+  const scope = new Scope(
+    [...tableColumns, ...tableColumns.map((column) => ({ ...column, table: excluded, access: 'qualified' as const }))],
+    undefined
+  );
+  const context: ExpressionContext = {
+    run,
+    scope,
+    grouping: undefined,
+    aggregatesForbidden: 'ON CONFLICT',
+    windows: undefined,
+  };
+  const assignments = conflict.assignments.map((assignment) => {
+    const index = columnIndex(table, run, assignment.column);
+    const column = table.schema.columns[index];
+    return {
+      index,
+      column,
+      value: assignment.value ? compileExpression(assignment.value, context) : defaultOf(run, column),
+    };
+  });
+  const where = conflict.where && compileExpression(conflict.where, context);
+  return (rows, position, proposed) => {
+    const existing = rows[position];
+    const frame = { row: [...existing, ...proposed], outer: undefined };
+    if (where && truthOf(where(frame)) !== true) return;
+    const updated = [...existing];
+    for (const { index, column, value } of assignments) updated[index] = storedValue(run, column, value(frame));
+    check(updated);
+    rows[position] = updated;
+    return updated;
+  };
 }
 
 /** The number an auto-increment column gives the next row that leaves it out. */

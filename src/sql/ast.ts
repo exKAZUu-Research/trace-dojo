@@ -43,9 +43,24 @@ export interface InsertStatement extends Span {
   columns: Identifier[] | undefined;
   /** `undefined` for `DEFAULT VALUES`. */
   source: Query | undefined;
-  /** The `RETURNING` list, which makes the statement return the rows it added. */
+  /** What a row does that has the same unique key as a row of the table, instead of failing the statement. */
+  conflict?: ConflictAction;
+  /** The `RETURNING` list, which makes the statement return the rows it added or, on a conflict, changed. */
   returning?: SelectItem[];
 }
+
+/**
+ * - `ignore`: the row is not added, as `INSERT OR IGNORE`, `INSERT IGNORE` and `ON CONFLICT DO NOTHING` say.
+ * - `replace`: the rows it conflicts with are removed first, as `INSERT OR REPLACE` and `REPLACE INTO` say.
+ * - `update`: the row it conflicts with is changed, as `ON CONFLICT DO UPDATE` and `ON DUPLICATE KEY UPDATE` say. Its
+ *   expressions read the row that would have been added as the table `excluded`.
+ *
+ * `target` names the columns of the unique key whose conflicts the action handles; `undefined` handles every key.
+ */
+export type ConflictAction =
+  | { kind: 'ignore'; target: Identifier[] | undefined }
+  | { kind: 'replace' }
+  | { kind: 'update'; target: Identifier[] | undefined; assignments: Assignment[]; where: Expression | undefined };
 
 export interface UpdateStatement extends Span {
   kind: 'update';

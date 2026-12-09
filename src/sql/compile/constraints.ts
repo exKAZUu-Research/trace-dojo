@@ -73,6 +73,25 @@ export function checkRowKeys(run: RunContext, schema: TableSchema, rows: readonl
   }
 }
 
+/** The rows that share a unique key with `row`, with the key they share. */
+export function conflictingRows(
+  run: RunContext,
+  schema: TableSchema,
+  rows: readonly Row[],
+  row: Row
+): { position: number; constraint: KeyConstraint }[] {
+  const table: Table = { schema, rows };
+  return schema.keys.flatMap((constraint) => {
+    const indices = indicesOf(table, constraint.columns);
+    const key = rowKey(row, indices, run);
+    if (key === undefined) return [];
+    return rows.flatMap((other, position) => {
+      run.budget.spend();
+      return rowKey(other, indices, run) === key ? [{ position, constraint }] : [];
+    });
+  });
+}
+
 function duplicateKey(table: Table, constraint: KeyConstraint, row: Row, indices: readonly number[]): SqlRuntimeError {
   const what = constraint.primary ? '主キー' : '一意性制約（UNIQUE）';
   return new SqlRuntimeError(`表「${table.schema.name}」の${what}の値（${describe(row, indices)}）が重複しています。`);
