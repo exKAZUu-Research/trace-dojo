@@ -356,7 +356,7 @@ function isAliasNode(node: Node | undefined): node is Node {
 function sourceWithAlias(cursor: TokenCursor, c: SyntaxConverter): TableSource {
   if (cursor.isKeyword('(')) return parenthesizedJoin(cursor, c);
   const node = cursor.next();
-  if (!SOURCE_TYPES.has(node.type)) throw unexpected(node);
+  if (!SOURCE_TYPES.has(node.type) && !Object.hasOwn(c.dialect.syntax.tableSources, node.type)) throw unexpected(node);
   const source = c.tableSource(node);
   const hasAs = cursor.acceptKeyword('AS');
   const aliasNode = isAliasNode(cursor.peek()) ? cursor.next() : undefined;
