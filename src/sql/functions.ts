@@ -123,7 +123,7 @@ function textArgument(value: Exclude<SqlValue, null>): string {
 function roundNumber(value: SqlNumber, places: number): SqlNumber {
   if (typeof value === 'bigint') {
     if (places >= 0) return value;
-    return BigInt(toDecimal(value).toDecimalPlaces(places, SqlDecimal.ROUND_HALF_UP).toFixed(0));
+    return BigInt(roundDecimal(toDecimal(value), places, SqlDecimal.ROUND_HALF_UP).toFixed(0));
   }
   const rounded = roundDecimal(toDecimal(value), places, SqlDecimal.ROUND_HALF_UP);
   return typeof value === 'number' ? rounded.toNumber() : rounded;

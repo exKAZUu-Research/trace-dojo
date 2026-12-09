@@ -227,7 +227,7 @@ const DEFAULT = Symbol('DEFAULT');
 /** The rows an INSERT adds, whose `VALUES` may say `DEFAULT` for a column. */
 function insertSource(statement: InsertStatement, width: number, run: RunContext): (SqlValue | typeof DEFAULT)[][] {
   const { source } = statement;
-  if (!source) return [[]];
+  if (!source) return [Array.from({ length: width }, () => DEFAULT)];
   if (
     source.body.kind === 'values' &&
     source.with.length === 0 &&
