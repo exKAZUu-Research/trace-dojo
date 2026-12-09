@@ -25,6 +25,12 @@ export interface FunctionContext extends ValueOrder {
   now: string;
   /** A generator seeded the same in every run, for the dialects' random functions. */
   random: () => number;
+  /** Gives the next number of the sequence of key `key`, named `name` in messages. */
+  nextValue: (key: string, name: string) => bigint;
+  /** The number that the sequence of key `key` gave last. */
+  currentValue: (key: string, name: string) => bigint;
+  /** The first number that the last `INSERT` to number rows gave an auto-increment column, as MySQL's `LAST_INSERT_ID()` reads it. */
+  firstGeneratedNumber: () => bigint | undefined;
 }
 
 /**

@@ -168,8 +168,10 @@ export class SyntaxConverter {
     const args: number[] = [];
     if (cursor.acceptKeyword('(')) {
       do {
+        // A scale may be negative, as in Oracle's `NUMBER(5, -2)`, which rounds to hundreds.
+        const negative = cursor.acceptKeyword('-');
         const argument = cursor.expectType('numeric_literal');
-        args.push(Number(argument.text));
+        args.push(negative ? -Number(argument.text) : Number(argument.text));
       } while (cursor.acceptKeyword(','));
       cursor.expectKeyword(')');
     }

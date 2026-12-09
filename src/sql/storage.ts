@@ -88,12 +88,26 @@ interface CatalogState {
   readonly lastNumbers: ReadonlyMap<string, bigint>;
 }
 
+/** A sequence and the number it gave last, which is `undefined` until it gives one. */
+export interface Sequence {
+  name: string;
+  next: bigint;
+  increment: bigint;
+  current: bigint | undefined;
+}
+
 export class Database {
   private tables = new Map<string, Table>();
   private views = new Map<string, View>();
   private indexes = new Map<string, Index>();
   /** The last number each table's auto-increment column gave or took, by the table's key. */
   private lastNumbers = new Map<string, bigint>();
+  private generated: bigint | undefined;
+  /**
+   * The sequences by key, outside the transactions' state: a number a sequence gave stays used after `ROLLBACK`, as
+   * databases keep it.
+   */
+  private sequences = new Map<string, Sequence>();
   /** The state that `ROLLBACK` returns to. */
   private committed: CatalogState = this.state();
   private savepoints: { key: string; state: CatalogState }[] = [];
@@ -148,6 +162,53 @@ export class Database {
 
   setLastNumber(tableKey: string, value: bigint): void {
     this.lastNumbers.set(tableKey, value);
+  }
+
+  /**
+   * The first number that the last `INSERT` to number rows gave an auto-increment column. It belongs to the session,
+   * so a rollback keeps it.
+   */
+  get firstGeneratedNumber(): bigint | undefined {
+    return this.generated;
+  }
+
+  noteGeneratedNumber(value: bigint): void {
+    this.generated = value;
+  }
+
+  sequence(key: string): Sequence | undefined {
+    return this.sequences.get(key);
+  }
+
+  setSequence(key: string, sequence: Sequence): void {
+    this.sequences.set(key, sequence);
+  }
+
+  dropSequence(key: string): void {
+    this.sequences.delete(key);
+  }
+
+  /** Gives the next number of a sequence, which it then holds as its current number. */
+  nextValue(key: string, name: string): bigint {
+    const sequence = this.existingSequence(key, name);
+    sequence.current = sequence.next;
+    sequence.next += sequence.increment;
+    return sequence.current;
+  }
+
+  /** The number a sequence gave last, which a run must ask the sequence for first. */
+  currentValue(key: string, name: string): bigint {
+    const { current } = this.existingSequence(key, name);
+    if (current === undefined) {
+      throw new SqlRuntimeError(`シーケンス「${name}」の現在の値は、次の値を取り出すまで決まりません。`);
+    }
+    return current;
+  }
+
+  private existingSequence(key: string, name: string): Sequence {
+    const sequence = this.sequences.get(key);
+    if (!sequence) throw new SqlRuntimeError(`シーケンス「${name}」がありません。`);
+    return sequence;
   }
 
   setView(view: View): void {

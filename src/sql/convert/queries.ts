@@ -42,6 +42,7 @@ export function convertQuery(node: Node, c: SyntaxConverter): Query {
   const query: Query = { with: ctes, body, orderBy: [], offset: undefined, limit: undefined, ...spanOf(node) };
   while (!cursor.done) {
     const clause = cursor.next();
+    if (c.dialect.syntax.queryClauses[clause.type]?.(clause, query, c)) continue;
     switch (clause.type) {
       case 'order_by_clause': {
         query.orderBy = orderBy(clause, c);
@@ -56,29 +57,29 @@ export function convertQuery(node: Node, c: SyntaxConverter): Query {
         break;
       }
       case 'fetch_clause': {
-        query.limit = fetchFirst(clause, c);
+        Object.assign(query, fetchFirst(clause, c));
         break;
       }
       default: {
-        const convert = c.dialect.syntax.queryClauses[clause.type];
-        if (!convert?.(clause, query, c)) throw unexpected(clause);
+        throw unexpected(clause);
       }
     }
   }
   return query;
 }
 
-/** `FETCH FIRST n ROWS ONLY`, the standard's way to limit a query's rows. */
-function fetchFirst(node: Node, c: SyntaxConverter): Expression {
+/** `FETCH FIRST n ROWS ONLY` and `FETCH FIRST n ROWS WITH TIES`, the standard's ways to limit a query's rows. */
+function fetchFirst(node: Node, c: SyntaxConverter): Pick<Query, 'limit' | 'withTies'> {
   const cursor = TokenCursor.of(node);
   cursor.expectKeyword('FETCH');
   if (!cursor.acceptOneOf('FIRST', 'NEXT')) throw unexpected(cursor.peek() ?? node);
   const count = cursor.isKeyword('ROW') || cursor.isKeyword('ROWS') ? undefined : c.expression(cursor.expectNamed());
   if (!cursor.acceptOneOf('ROW', 'ROWS')) throw unexpected(cursor.peek() ?? node);
-  cursor.expectKeyword('ONLY');
+  const withTies = cursor.acceptKeyword('WITH', 'TIES');
+  if (!withTies) cursor.expectKeyword('ONLY');
   cursor.expectEnd();
   const span = spanOf(node);
-  return count ?? { kind: 'literal', value: 1n, ...span };
+  return { limit: count ?? { kind: 'literal', value: 1n, ...span }, withTies: withTies || undefined };
 }
 
 function withClause(node: Node, c: SyntaxConverter): CommonTableExpression[] {
@@ -174,6 +175,7 @@ export function valuesBody(node: Node, c: SyntaxConverter): ValuesBody {
   return { kind: 'values', rows, ...spanOf(node) };
 }
 
+// code-gauge-allow functionNcss -- One case per clause of SELECT, after the dialect's own clauses.
 function selectBody(node: Node, c: SyntaxConverter): SelectBody {
   const cursor = TokenCursor.of(node);
   cursor.expectKeyword('SELECT');
@@ -194,6 +196,7 @@ function selectBody(node: Node, c: SyntaxConverter): SelectBody {
   while (cursor.acceptKeyword(','));
   while (!cursor.done) {
     const clause = cursor.next();
+    if (c.dialect.syntax.selectClauses[clause.type]?.(clause, select, c)) continue;
     switch (clause.type) {
       case 'from_clause': {
         select.from = fromClause(clause, c);
