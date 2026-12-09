@@ -1,0 +1,192 @@
+{
+  "case": "dialect/postgresql/string-functions.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'hello world');\nINSERT INTO texts VALUES (2, 'a,b,c');\n",
+  "queries": [
+    {
+      "name": "INITCAP",
+      "sql": "SELECT INITCAP(s) AS s FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Hello World"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "A,B,C"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SPLIT_PART",
+      "sql": "SELECT SPLIT_PART(s, ',', 2) AS p FROM texts WHERE id = 2;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "p",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "b"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LEFT と RIGHT",
+      "sql": "SELECT LEFT(s, 3) AS l, RIGHT(s, 3) AS r FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "l",
+            "type": "text"
+          },
+          {
+            "name": "r",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "hel"
+            },
+            {
+              "type": "text",
+              "value": "rld"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a,b"
+            },
+            {
+              "type": "text",
+              "value": "b,c"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "STRPOS",
+      "sql": "SELECT STRPOS(s, 'o') AS p FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "p",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CONCAT_WS",
+      "sql": "SELECT CONCAT_WS('-', 'a', NULL, 'b') AS s;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a-b"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "REPEAT と REVERSE",
+      "sql": "SELECT REPEAT('ab', 3) AS r, REVERSE('abc') AS v;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "r",
+            "type": "text"
+          },
+          {
+            "name": "v",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "ababab"
+            },
+            {
+              "type": "text",
+              "value": "cba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "正規表現で置き換え",
+      "sql": "SELECT REGEXP_REPLACE(s, '[aeiou]', '*', 'g') AS r FROM texts WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "r",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "h*ll* w*rld"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "case": "dialect/oracle/conversion-functions.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE events (id INTEGER PRIMARY KEY, held DATE, fee DECIMAL(8, 2));\nINSERT INTO events VALUES (1, DATE '2024-01-31', 1234.5);\nINSERT INTO events VALUES (2, DATE '2024-02-29', 0.75);\n",
+  "queries": [
+    {
+      "name": "日付の TO_CHAR",
+      "sql": "SELECT id, TO_CHAR(held, 'YYYY/MM/DD') AS s, TO_CHAR(held, 'DY') AS dow FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "s",
+            "type": "text"
+          },
+          {
+            "name": "dow",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "2024/01/31"
+            },
+            {
+              "type": "text",
+              "value": "WED"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "2024/02/29"
+            },
+            {
+              "type": "text",
+              "value": "THU"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,274 @@
+{
+  "case": "dialect/postgresql/date-functions.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE events (id INTEGER PRIMARY KEY, held DATE);\nINSERT INTO events VALUES (1, '2024-01-31');\nINSERT INTO events VALUES (2, '2024-02-29');\n",
+  "queries": [
+    {
+      "name": "INTERVAL を足す",
+      "sql": "SELECT id, held + INTERVAL '1 day' AS d1, held + INTERVAL '1 month' AS m1 FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "d1",
+            "type": "timestamp"
+          },
+          {
+            "name": "m1",
+            "type": "timestamp"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-02-01 00:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-02-29 00:00:00"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-03-01 00:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-03-29 00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付に整数を足す",
+      "sql": "SELECT id, held + 1 AS d1 FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "d1",
+            "type": "date"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "date",
+              "value": "2024-02-01"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "date",
+              "value": "2024-03-01"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "date_trunc",
+      "sql": "SELECT id, date_trunc('month', held) AS m FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "m",
+            "type": "timestamptz"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-01-01 00:00:00+00"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-02-01 00:00:00+00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TO_CHAR",
+      "sql": "SELECT id, TO_CHAR(held, 'YYYY/MM/DD') AS s, TO_CHAR(held, 'Mon DD') AS t FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "s",
+            "type": "text"
+          },
+          {
+            "name": "t",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "2024/01/31"
+            },
+            {
+              "type": "text",
+              "value": "Jan 31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "2024/02/29"
+            },
+            {
+              "type": "text",
+              "value": "Feb 29"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TO_DATE",
+      "sql": "SELECT TO_DATE('2024/03/05', 'YYYY/MM/DD') AS d;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "d",
+            "type": "date"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "date",
+              "value": "2024-03-05"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "AGE（2つの日付）",
+      "sql": "SELECT AGE(DATE '2024-03-01', held) AS a FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "interval"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "interval",
+              "value": "1 mon 1 day"
+            }
+          ],
+          [
+            {
+              "type": "interval",
+              "value": "1 day"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "DATE_PART",
+      "sql": "SELECT DATE_PART('dow', held) AS dow, DATE_PART('doy', held) AS doy FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "dow",
+            "type": "float8"
+          },
+          {
+            "name": "doy",
+            "type": "float8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "float",
+              "value": "3"
+            },
+            {
+              "type": "float",
+              "value": "31"
+            }
+          ],
+          [
+            {
+              "type": "float",
+              "value": "4"
+            },
+            {
+              "type": "float",
+              "value": "60"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+import { describeDialectCases, type UnsupportedQueries } from '../helpers/sqlRecordedCases';
+
+const UNSUPPORTED: UnsupportedQueries = {
+  'PostgreSQL records truth values as t and f, which the comparison with recordings does not equate with true and false.':
+    [
+      'dialect/postgresql/boolean/IS TRUE と IS NOT TRUE',
+      'dialect/postgresql/boolean/文字列で真偽値を入れる',
+      'dialect/postgresql/boolean/BOOL_AND と BOOL_OR',
+      'dialect/postgresql/boolean/真偽値で並べる',
+      'dialect/postgresql/column-names/定数',
+      'dialect/postgresql/column-names/関数と副問い合わせ',
+      'dialect/postgresql/column-names/演算子',
+      'stage1/in/IN の結果を列に',
+      'stage1/is-null/NULL どうしの等号を列に',
+      'stage1/literals/TRUE と FALSE の値',
+      'stage1/where-compare/NULL との比較の結果を列に',
+      'stage1/where-logic/AND と OR の結果を列に',
+    ],
+  'Result cells hold exact decimals as JavaScript numbers, which keep about 16 significant digits.': [
+    'stage1/arithmetic/定数の割り算',
+  ],
+  'Dividing exact numbers keeps 20 significant digits, where PostgreSQL picks the scale from the leading digits.': [
+    'stage1/arithmetic/小数どうしの割り算',
+  ],
+  'Exact decimals do not keep their display scale, so 1.50 converts to text as 1.5.': [
+    'stage1/cast/数を文字列に',
+    'dialect/postgresql/text-conversion/小数の連結',
+  ],
+  'The types of CASE and COALESCE results, UNION columns and LIKE operands are not resolved before running.': [
+    'stage1/case-expression/結果の型が混ざる',
+    'stage1/null-functions/COALESCE で型が混ざる',
+    'stage1/date/日付の列を文字列と LIKE',
+    'stage1/like/数の列に LIKE',
+  ],
+  'Integer arithmetic is 64-bit whatever the operands’ types, so INTEGER does not overflow at 32 bits.': [
+    'stage1/arithmetic/整数の上限を超える',
+    'stage1/arithmetic/整数の上限を超える掛け算',
+  ],
+  'CHAR values are padded text, so comparisons, LENGTH and casts to text keep the trailing spaces.': [
+    'dialect/postgresql/text-conversion/長い文字列を短い型に CAST',
+  ],
+  'SELECT DISTINCT accepts ORDER BY terms outside its select list.': ['stage1/distinct/SELECT にない列で並べる'],
+  'INSERT needs a value for every column it names or the table has.': ['stage1/insert/値の数が足りない'],
+  'FETCH FIRST ... WITH TIES is not supported.': ['stage1/limit/同順位も含めて先頭の1行'],
+  'The PostgreSQL grammar does not parse SELECT ALL, which only restates the default.': ['stage1/distinct/ALL'],
+};
+
+describeDialectCases('postgresql', UNSUPPORTED);
