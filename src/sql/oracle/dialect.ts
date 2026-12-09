@@ -1,0 +1,67 @@
+// oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
+import { defineDialect, type SqlDialect } from '../dialect';
+import type { TypedOperand } from '../types';
+import { SqlDecimal, type SqlValue } from '../values';
+import { formatDate, oracleDateArithmetic, parseDateText, validDateParts } from './dates';
+import { CURRENT_VALUE, NEXT_VALUE, oracleFunctions } from './functions';
+import { oracleSyntax } from './syntax';
+import { oracleColumnType } from './types';
+import { nullIfEmpty, oracleDecimal, oracleQuotient, oracleText } from './values';
+
+/**
+ * Oracle Database 23ai: `''` is null, names without quotes are upper case, dividing integers gives a decimal of up to
+ * 40 digits, a DATE holds a time of day, statements do not commit until `COMMIT`, and statements that define tables
+ * commit. The settings follow the recorded results: `NLS_DATE_FORMAT` is `YYYY-MM-DD HH24:MI:SS`, and text compares
+ * by its binary value (`NLS_COMP` and `NLS_SORT` are `BINARY`).
+ */
+export function oracleDialect(): SqlDialect {
+  return defineDialect('oracle', {
+    syntax: oracleSyntax,
+    semantics: {
+      expressionColumnName: (expression, sourceText) =>
+        expression.kind === 'function' && (expression.name === NEXT_VALUE || expression.name === CURRENT_VALUE)
+          ? expression.name
+          : expressionColumnName(sourceText),
+      emptyStringIsNull: true,
+      comparisonOperands,
+      integerDivision: 'exact',
+      exactQuotient: oracleQuotient,
+      arithmeticResult: (_operator, _left, _right, result) =>
+        result instanceof SqlDecimal ? oracleDecimal(result) : result,
+      concatenate: (left, right) =>
+        nullIfEmpty((left === null ? '' : oracleText(left)) + (right === null ? '' : oracleText(right))),
+      dateArithmetic: oracleDateArithmetic,
+      functions: oracleFunctions,
+      columnType: oracleColumnType,
+      ungroupedColumns: 'none',
+      aliasesInHaving: true,
+      recursionNeedsKeyword: false,
+      ddlCommitsTransaction: true,
+    },
+  });
+}
+
+/**
+ * Oracle names a select-list item without an alias by its text without whitespace, in upper case outside quoted names:
+ * `a + b` is `A+B`, and `'a b'` is `'AB'`.
+ */
+function expressionColumnName(sourceText: string): string {
+  return sourceText.replaceAll(/"(?:[^"]|"")*"|\s+|[^"\s]+/g, (part) =>
+    part.startsWith('"') ? part : /^\s/.test(part) ? '' : part.toUpperCase()
+  );
+}
+
+/** Oracle converts text compared with a DATE or TIMESTAMP to a date in the session's format. */
+function isDate(kind: TypedOperand['kind']): boolean {
+  return kind === 'date' || kind === 'timestamp';
+}
+
+function comparisonOperands(left: TypedOperand, right: TypedOperand): readonly [SqlValue, SqlValue] {
+  return [asDate(left, right), asDate(right, left)];
+}
+
+function asDate(operand: TypedOperand, other: TypedOperand): SqlValue {
+  if (isDate(operand.kind) || !isDate(other.kind) || typeof operand.value !== 'string') return operand.value;
+  const parts = parseDateText(operand.value);
+  return parts ? formatDate(validDateParts(parts, operand.value)) : operand.value;
+}

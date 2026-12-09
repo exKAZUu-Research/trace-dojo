@@ -1,0 +1,319 @@
+import type {
+  Assignment,
+  ColumnExpression,
+  CreateSequenceStatement,
+  Expression,
+  Identifier,
+  InsertStatement,
+  ObjectName,
+  Query,
+  SelectBody,
+  SelectItem,
+  Span,
+  StatementGroup,
+  TableSource,
+  UpdateStatement,
+} from '../ast';
+import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
+import { valuesBody } from '../convert/queries';
+import { SqlSyntaxError } from '../convert/syntaxError';
+import { flattenChildren, spanOf, TokenCursor, unexpected } from '../convert/tokens';
+import type { SqlSemantics } from '../dialect';
+import { CURRENT_VALUE, NEXT_VALUE } from './functions';
+import { callOf } from './syntax';
+
+const NAME_TYPES = ['qualified_name', 'object_name', 'identifier', 'quoted_identifier'];
+
+/** `CREATE SEQUENCE name [START WITH n] [INCREMENT BY n]`, which Oracle's grammar reads as a statement of words. */
+export function createSequence(node: SyntaxNode, c: SyntaxConverter): CreateSequenceStatement | undefined {
+  const cursor = TokenCursor.of(node);
+  if (!cursor.acceptKeyword('CREATE', 'SEQUENCE')) return undefined;
+  const name = c.objectName(cursor.expectType(...NAME_TYPES));
+  const statement: CreateSequenceStatement = {
+    kind: 'createSequence',
+    name,
+    first: undefined,
+    increment: undefined,
+    ...spanOf(node),
+  };
+  while (!cursor.done && !cursor.isKeyword(';')) {
+    if (cursor.acceptKeyword('START', 'WITH')) statement.first = sequenceNumber(cursor);
+    else if (cursor.acceptKeyword('INCREMENT', 'BY')) statement.increment = sequenceNumber(cursor);
+    else throw unexpected(cursor.next());
+  }
+  return statement;
+}
+
+function sequenceNumber(cursor: TokenCursor): bigint {
+  const negative = cursor.acceptKeyword('-');
+  const number = cursor.expectType('numeric_literal');
+  if (!/^\d+$/.test(number.text)) throw unexpected(number);
+  return negative ? -BigInt(number.text) : BigInt(number.text);
+}
+
+/** `sequence.NEXTVAL` and `sequence.CURRVAL`, which the grammar reads as a qualified column. */
+export function sequenceValue(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
+  const parts = flattenChildren(node).filter((child) => child.type !== '.');
+  if (parts.length !== 2 || parts[1].type !== 'identifier') return undefined;
+  const pseudoColumn = parts[1].text.toUpperCase();
+  if (pseudoColumn !== 'NEXTVAL' && pseudoColumn !== 'CURRVAL') return undefined;
+  const sequence = c.identifier(parts[0]);
+  const { semantics } = c.dialect;
+  const span = spanOf(node);
+  const key: Expression = { kind: 'literal', value: keyOf(sequence, semantics), ...spanOf(parts[0]) };
+  const name: Expression = { kind: 'literal', value: semantics.identifierName(sequence), ...spanOf(parts[0]) };
+  return callOf(pseudoColumn === 'NEXTVAL' ? NEXT_VALUE : CURRENT_VALUE, [key, name], spanOf(parts[1]), span);
+}
+
+function keyOf(identifier: Identifier, semantics: SqlSemantics): string {
+  return semantics.identifierKey(semantics.identifierName(identifier));
+}
+
+/**
+ * `INSERT ALL INTO t1 [(columns)] [VALUES (...)] INTO t2 ... SELECT ...`, which inserts the values of each `INTO` for
+ * every row of the query: one INSERT per `INTO`, each from the query.
+ */
+export function insertAll(node: SyntaxNode, c: SyntaxConverter): StatementGroup | undefined {
+  const cursor = TokenCursor.of(node);
+  cursor.expectKeyword('INSERT');
+  if (!cursor.acceptKeyword('ALL')) return undefined;
+  const targets: IntoClause[] = [];
+  while (cursor.isKeyword('INTO')) targets.push(intoClause(cursor, c));
+  if (targets.length === 0) throw unexpected(cursor.peek() ?? node);
+  const sourceNode = cursor.expectType('select_statement');
+  cursor.expectEnd();
+  const source: TableSource = {
+    kind: 'derived',
+    query: c.query(sourceNode),
+    alias: undefined,
+    columns: undefined,
+    ...spanOf(sourceNode),
+  };
+  const statements = targets.map(({ table, columns, values, span }): InsertStatement => {
+    const items: SelectItem[] = values
+      ? values.map((expression) => ({
+          kind: 'expression',
+          expression,
+          alias: undefined,
+          start: expression.start,
+          end: expression.end,
+        }))
+      : [{ kind: 'all', table: undefined, ...span }];
+    return { kind: 'insert', table, columns, source: queryOf(selectOf(items, [source], undefined, span)), ...span };
+  });
+  return { kind: 'group', statements, ...spanOf(node) };
+}
+
+/** An `INTO` of `INSERT ALL`; without `VALUES`, it inserts the query's columns. */
+interface IntoClause {
+  table: ObjectName;
+  columns: Identifier[] | undefined;
+  values: Expression[] | undefined;
+  span: Span;
+}
+
+function intoClause(cursor: TokenCursor, c: SyntaxConverter): IntoClause {
+  const into = cursor.next();
+  const table = c.objectName(cursor.expectType(...NAME_TYPES));
+  const columnList = cursor.acceptType('column_list');
+  const valuesNode = cursor.acceptType('values_clause');
+  const [row, ...rest] = valuesNode ? valuesBody(valuesNode, c).rows : [];
+  if (valuesNode && (!row || rest.length > 0)) throw unexpected(valuesNode);
+  if (row?.includes(undefined)) {
+    throw new SqlSyntaxError(
+      'INSERT ALL の VALUES の DEFAULT は、この採点環境では使えません。',
+      spanOf(valuesNode ?? into)
+    );
+  }
+  return {
+    table,
+    columns: columnList ? c.columnNames(columnList) : undefined,
+    values: row as Expression[] | undefined,
+    span: { start: into.startIndex, end: (valuesNode ?? columnList)?.endIndex ?? table.end },
+  };
+}
+
+/** The target, source and condition of a MERGE, which its WHEN clauses read. */
+interface MergeParts {
+  table: ObjectName;
+  alias: Identifier | undefined;
+  source: Exclude<TableSource, { kind: 'join' }>;
+  condition: Expression;
+  span: Span;
+}
+
+/**
+ * `MERGE INTO target USING source ON (condition) WHEN MATCHED THEN UPDATE SET ... WHEN NOT MATCHED THEN INSERT ...`:
+ * an UPDATE of the target rows that a source row matches, from that row, and then an INSERT of the source rows that
+ * match no target row. Oracle forbids updating the columns of the condition, so the INSERT sees the same matches.
+ */
+export function merge(node: SyntaxNode, c: SyntaxConverter): StatementGroup {
+  const cursor = TokenCursor.of(node);
+  cursor.expectKeyword('MERGE');
+  cursor.expectKeyword('INTO');
+  const table = c.objectName(cursor.expectType(...NAME_TYPES));
+  const alias = cursor.peek()?.type === 'identifier' ? c.identifier(cursor.next()) : undefined;
+  cursor.expectKeyword('USING');
+  const source = mergeSource(cursor, c);
+  cursor.expectKeyword('ON');
+  const parts: MergeParts = {
+    table,
+    alias,
+    source,
+    condition: c.expression(cursor.expectType('parenthesized_expression')),
+    span: spanOf(node),
+  };
+  let update: UpdateStatement | undefined;
+  let insert: InsertStatement | undefined;
+  while (cursor.peek()?.type === 'merge_when_clause') {
+    const clause = TokenCursor.of(cursor.next(), new Set(['set_clause']));
+    clause.expectKeyword('WHEN');
+    const matched = !clause.acceptKeyword('NOT');
+    clause.expectKeyword('MATCHED');
+    clause.expectKeyword('THEN');
+    if (matched && !update) update = whenMatched(clause, parts, c);
+    else if (!matched && !insert) insert = whenNotMatched(clause, parts, c);
+    else throw unexpected(clause.parent);
+  }
+  cursor.expectEnd();
+  const statements = [update, insert].filter((statement) => statement !== undefined);
+  if (statements.length === 0) throw unexpected(node);
+  return { kind: 'group', statements, ...parts.span };
+}
+
+function mergeSource(cursor: TokenCursor, c: SyntaxConverter): MergeParts['source'] {
+  const node = cursor.expectType('table_reference', 'subquery');
+  const source = c.tableSource(node);
+  if (source.kind === 'join') throw unexpected(node);
+  if (cursor.peek()?.type !== 'identifier') return source;
+  if (source.alias) throw unexpected(cursor.next());
+  return { ...source, alias: c.identifier(cursor.next()) };
+}
+
+/** `UPDATE SET ... [WHERE condition]`: each assignment takes its value from the source row that matches. */
+function whenMatched(clause: TokenCursor, parts: MergeParts, c: SyntaxConverter): UpdateStatement {
+  clause.expectKeyword('UPDATE');
+  clause.expectKeyword('SET');
+  const assignments: Assignment[] = [];
+  do assignments.push(mergeAssignment(clause.expectType('assignment'), c));
+  while (clause.acceptKeyword(','));
+  const where = whereOf(clause, c);
+  if (clause.isKeyword('DELETE')) {
+    throw new SqlSyntaxError('MERGE の DELETE は、この採点環境では使えません。', spanOf(clause.next()));
+  }
+  clause.expectEnd();
+  assertConditionUnchanged(assignments, parts, c.dialect.semantics);
+  const { table, alias, source, condition, span } = parts;
+  const matching = (items: SelectItem[]): SelectBody =>
+    selectOf(items, [source], where ? and(condition, where) : condition, span);
+  const updated = assignments.map(({ value, ...assignment }): Assignment => {
+    const expression = value as Expression;
+    const item: SelectItem = {
+      kind: 'expression',
+      expression,
+      alias: undefined,
+      start: expression.start,
+      end: expression.end,
+    };
+    return {
+      ...assignment,
+      value: { kind: 'subquery', query: queryOf(matching([item])), start: assignment.start, end: assignment.end },
+    };
+  });
+  return { kind: 'update', table, alias, assignments: updated, where: exists(matching([one(span)]), span), ...span };
+}
+
+/** `INSERT [(columns)] VALUES (...) [WHERE condition]`, for the source rows that match no target row. */
+function whenNotMatched(clause: TokenCursor, parts: MergeParts, c: SyntaxConverter): InsertStatement {
+  clause.expectKeyword('INSERT');
+  const columnList = clause.acceptType('column_list');
+  const values = clause.expectType('values_clause');
+  const [row, ...rest] = valuesBody(values, c).rows;
+  if (!row || rest.length > 0 || row.includes(undefined)) throw unexpected(values);
+  const where = whereOf(clause, c);
+  clause.expectEnd();
+  const { table, alias, source, condition, span } = parts;
+  const target: TableSource = { kind: 'table', name: table, alias, start: table.start, end: table.end };
+  const notMatched: Expression = {
+    kind: 'unary',
+    operator: 'not',
+    operand: exists(selectOf([one(span)], [target], condition, span), span),
+    ...span,
+  };
+  const items = (row as Expression[]).map((expression): SelectItem => ({
+    kind: 'expression',
+    expression,
+    alias: undefined,
+    start: expression.start,
+    end: expression.end,
+  }));
+  return {
+    kind: 'insert',
+    table,
+    columns: columnList ? c.columnNames(columnList) : undefined,
+    source: queryOf(selectOf(items, [source], where ? and(notMatched, where) : notMatched, span)),
+    ...span,
+  };
+}
+
+function mergeAssignment(node: SyntaxNode, c: SyntaxConverter): Assignment {
+  const left = node.childForFieldName('left');
+  const right = node.childForFieldName('right');
+  if (!left || !right) throw unexpected(node);
+  const target = c.expression(left);
+  if (target.kind !== 'column') throw unexpected(left);
+  return { column: target.name, value: c.expression(right), ...spanOf(node) };
+}
+
+function whereOf(cursor: TokenCursor, c: SyntaxConverter): Expression | undefined {
+  const where = cursor.acceptType('where_clause');
+  if (!where) return undefined;
+  const clause = TokenCursor.of(where);
+  clause.expectKeyword('WHERE');
+  const condition = c.expression(clause.expectNamed());
+  clause.expectEnd();
+  return condition;
+}
+
+/** Oracle rejects a MERGE that updates a column its condition reads (ORA-38104). */
+function assertConditionUnchanged(
+  assignments: readonly Assignment[],
+  parts: MergeParts,
+  semantics: SqlSemantics
+): void {
+  const target = keyOf(parts.alias ?? (parts.table.parts.at(-1) as Identifier), semantics);
+  const read = new Set(
+    columnsOf(parts.condition)
+      .filter((column) => !column.table || keyOf(column.table.parts.at(-1) as Identifier, semantics) === target)
+      .map((column) => keyOf(column.name, semantics))
+  );
+  const changed = assignments.find((assignment) => read.has(keyOf(assignment.column, semantics)));
+  if (changed) throw new SqlSyntaxError(`MERGE の ON に使う列「${changed.column.text}」は更新できません。`, changed);
+}
+
+function columnsOf(tree: unknown): ColumnExpression[] {
+  if (Array.isArray(tree)) return tree.flatMap(columnsOf);
+  if (!tree || typeof tree !== 'object') return [];
+  if ((tree as Expression).kind === 'column') return [tree as ColumnExpression];
+  return Object.values(tree).flatMap(columnsOf);
+}
+
+function one(span: Span): SelectItem {
+  return { kind: 'expression', expression: { kind: 'literal', value: 1n, ...span }, alias: undefined, ...span };
+}
+
+function exists(select: SelectBody, span: Span): Expression {
+  return { kind: 'exists', query: queryOf(select), ...span };
+}
+
+function and(left: Expression, right: Expression): Expression {
+  return { kind: 'binary', operator: 'and', left, right, start: left.start, end: right.end };
+}
+
+function selectOf(items: SelectItem[], from: TableSource[], where: Expression | undefined, span: Span): SelectBody {
+  return { kind: 'select', distinct: false, items, from, where, groupBy: [], having: undefined, windows: [], ...span };
+}
+
+function queryOf(body: SelectBody): Query {
+  return { with: [], body, orderBy: [], offset: undefined, limit: undefined, start: body.start, end: body.end };
+}

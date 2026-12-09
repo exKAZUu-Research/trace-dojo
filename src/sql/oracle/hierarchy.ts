@@ -1,0 +1,309 @@
+import type {
+  ColumnExpression,
+  CommonTableExpression,
+  Expression,
+  FunctionCall,
+  Identifier,
+  OrderingTerm,
+  Query,
+  SelectBody,
+  SelectItem,
+  Span,
+  TableSource,
+} from '../ast';
+import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
+import { SqlSyntaxError } from '../convert/syntaxError';
+import { spanOf, TokenCursor, unexpected } from '../convert/tokens';
+import { callOf } from './syntax';
+
+// Oracle's hierarchical queries (`START WITH ... CONNECT BY PRIOR ...`), rewritten into a recursive common table: the
+// rows of `START WITH` are level 1, and each level adds the rows that `CONNECT BY` connects to a row of the level
+// before, reading `PRIOR` columns from that row.
+
+/** The function behind `PRIOR x`, which the rewrite replaces with the parent row's `x`. */
+const PRIOR = 'PRIOR OF';
+
+interface Hierarchy {
+  start: Expression | undefined;
+  connect: Expression | undefined;
+  span: Span;
+}
+
+const hierarchies = new WeakMap<SelectBody, Hierarchy>();
+
+/** `START WITH condition` and `CONNECT BY condition`, which Oracle's grammar reads as hierarchical clauses. */
+export function hierarchicalClause(node: SyntaxNode, select: SelectBody, c: SyntaxConverter): boolean {
+  const cursor = TokenCursor.of(node);
+  const hierarchy = hierarchies.get(select) ?? { start: undefined, connect: undefined, span: spanOf(node) };
+  if (cursor.acceptKeyword('START', 'WITH')) {
+    if (hierarchy.start) throw unexpected(node);
+    hierarchy.start = c.expression(cursor.expectNamed());
+  } else {
+    cursor.expectKeyword('CONNECT');
+    cursor.expectKeyword('BY');
+    if (cursor.isKeyword('NOCYCLE')) throw unexpected(cursor.next());
+    if (hierarchy.connect) throw unexpected(node);
+    hierarchy.connect = c.expression(cursor.expectNamed());
+  }
+  cursor.expectEnd();
+  hierarchy.span = {
+    start: Math.min(hierarchy.span.start, node.startIndex),
+    end: Math.max(hierarchy.span.end, node.endIndex),
+  };
+  hierarchies.set(select, hierarchy);
+  return true;
+}
+
+/** `PRIOR x`, the value of `x` in the parent row. */
+export function priorExpression(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
+  const operator = node.childForFieldName('operator');
+  const operand = node.childForFieldName('operand');
+  if (operator?.text.toUpperCase() !== 'PRIOR' || !operand) return undefined;
+  return callOf(PRIOR, [c.expression(operand)], spanOf(operator), spanOf(node));
+}
+
+/** The name of the column that orders siblings, which `ORDER SIBLINGS BY` sorts the query by. */
+const SIBLING_ORDER: Identifier = { text: 'SIBLING ORDER', quoted: true, start: 0, end: 0 };
+
+const siblingOrders = new WeakMap<SelectBody, OrderingTerm[]>();
+
+/** `ORDER SIBLINGS BY terms`, which orders the rows of a level under their parent, keeping the hierarchy's order. */
+export function orderSiblingsBy(node: SyntaxNode, query: Query, c: SyntaxConverter): boolean {
+  const cursor = TokenCursor.of(node);
+  if (!cursor.acceptKeyword('ORDER', 'SIBLINGS', 'BY')) return false;
+  if (query.body.kind !== 'select') throw unexpected(node);
+  const terms: OrderingTerm[] = [];
+  do {
+    const term = TokenCursor.of(cursor.expectType('ordering_term'));
+    const expression = c.expression(term.expectNamed());
+    const descending = term.acceptOneOf('ASC', 'DESC') === 'DESC';
+    let nullsFirst: boolean | undefined;
+    if (term.acceptKeyword('NULLS')) nullsFirst = term.acceptOneOf('FIRST', 'LAST') === 'FIRST';
+    term.expectEnd();
+    terms.push({ expression, descending, nullsFirst, ...spanOf(term.parent) });
+  } while (cursor.acceptKeyword(','));
+  cursor.expectEnd();
+  siblingOrders.set(query.body, terms);
+  const span = spanOf(node);
+  query.orderBy = [
+    { expression: column(SIBLING_ORDER, undefined, span), descending: false, nullsFirst: undefined, ...span },
+  ];
+  return true;
+}
+
+/** The names the rewrite reads a hierarchy's rows by. */
+interface Names {
+  /** The source's name or alias, which the select list and the conditions read the child row by. */
+  child: Identifier;
+  /** The parent row in the recursive member. */
+  parent: Identifier;
+  /** The recursive common table. */
+  table: Identifier;
+  span: Span;
+}
+
+/** A `SYS_CONNECT_BY_PATH` call and the column that accumulates its path. */
+interface Path {
+  call: FunctionCall;
+  alias: Identifier;
+}
+
+/**
+ * Rewrites a SELECT with `START WITH` or `CONNECT BY` into a SELECT from a derived table that holds the recursive common
+ * table, which keeps the source's name or alias so that the select list reads it as before.
+ */
+export function rewriteHierarchy(original: SelectBody, select: SelectBody): SelectBody {
+  const hierarchy = hierarchies.get(original);
+  if (!hierarchy) return select;
+  const { span, connect } = hierarchy;
+  const [source, ...others] = select.from;
+  if (!connect) throw new SqlSyntaxError('START WITH には CONNECT BY も書いてください。', span);
+  if (!source || others.length > 0 || source.kind === 'join' || select.items.some((entry) => entry.kind === 'all')) {
+    throw new SqlSyntaxError('この CONNECT BY の書き方は、この採点環境では使えません。', span);
+  }
+  const names: Names = {
+    child:
+      source.alias ??
+      (source.kind === 'table' ? source.name.parts.at(-1) : undefined) ??
+      quoted('CONNECT BY ROW', span),
+    parent: quoted('CONNECT BY PRIOR', span),
+    table: quoted('CONNECT BY', span),
+    span,
+  };
+  const paths: Path[] = [];
+  const replacePaths = (expression: Expression): Expression =>
+    mapTree(expression, (node) =>
+      node.kind === 'function' && node.name === 'SYS_CONNECT_BY_PATH' ? pathColumn(node, paths, span) : undefined
+    );
+  const items = select.items.map((entry) =>
+    entry.kind === 'expression' ? { ...entry, expression: replacePaths(entry.expression) } : entry
+  );
+  const where = select.where && replacePaths(select.where);
+  const columns = hierarchyColumns(names, paths, siblingOrders.get(original));
+  const asChild = (expression: Expression): Expression => qualify(expression, names);
+  const anchor = selectOf(columns.anchor, [source], hierarchy.start && asChild(hierarchy.start), span);
+  const join: TableSource = {
+    kind: 'join',
+    type: 'inner',
+    natural: false,
+    left: source,
+    right: tableOf(names.table, names.parent, span),
+    on: asChild(connect),
+    using: undefined,
+    ...span,
+  };
+  const cte: CommonTableExpression = {
+    name: names.table,
+    columns: undefined,
+    query: queryOf({
+      kind: 'setOperation',
+      operator: 'union',
+      all: true,
+      left: anchor,
+      right: selectOf(columns.step, [join], undefined, span),
+      ...span,
+    }),
+    recursive: true,
+    ...span,
+  };
+  const all: SelectItem = { kind: 'all', table: undefined, ...span };
+  const derived: TableSource = {
+    kind: 'derived',
+    query: { ...queryOf(selectOf([all], [tableOf(names.table, names.table, span)], undefined, span)), with: [cte] },
+    alias: names.child,
+    columns: undefined,
+    ...span,
+  };
+  return { ...select, items, from: [derived], where };
+}
+
+function quoted(text: string, span: Span): Identifier {
+  return { text, quoted: true, start: span.start, end: span.end };
+}
+
+function tableOf(name: Identifier, alias: Identifier, span: Span): TableSource {
+  return { kind: 'table', name: { parts: [name], ...span }, alias, ...span };
+}
+
+/** The column that a `SYS_CONNECT_BY_PATH` call reads, which the common table accumulates level by level. */
+function pathColumn(call: FunctionCall, paths: Path[], span: Span): Expression {
+  if (call.arguments.length !== 2) throw new SqlSyntaxError('SYS_CONNECT_BY_PATH の引数は2つです。', call);
+  const alias = quoted(`CONNECT BY PATH ${paths.length + 1}`, span);
+  paths.push({ call, alias });
+  return column(alias, undefined, call);
+}
+
+/**
+ * The columns the anchor and the recursive member add to the source's: `LEVEL`, each path, and, for `ORDER SIBLINGS BY`,
+ * the positions of the row and its ancestors among their siblings.
+ */
+function hierarchyColumns(
+  names: Names,
+  paths: readonly Path[],
+  siblings: readonly OrderingTerm[] | undefined
+): { anchor: SelectItem[]; step: SelectItem[] } {
+  const { child, parent, span } = names;
+  const levelName: Identifier = { text: 'LEVEL', quoted: false, ...span };
+  const one: Expression = { kind: 'literal', value: 1n, ...span };
+  const childColumns: SelectItem = { kind: 'all', table: { parts: [child], ...span }, ...span };
+  const anchor: SelectItem[] = [childColumns, item(one, levelName)];
+  const step: SelectItem[] = [
+    childColumns,
+    item({ kind: 'binary', operator: '+', left: column(levelName, parent, span), right: one, ...span }, levelName),
+  ];
+  for (const { call, alias } of paths) {
+    const segment = concat(call.arguments[1], qualify(call.arguments[0], names));
+    anchor.push(item(segment, alias));
+    step.push(item(concat(column(alias, parent, span), segment), alias));
+  }
+  if (siblings) {
+    const parentOrder = column(SIBLING_ORDER, parent, span);
+    anchor.push(item(siblingPosition([], siblings, names), SIBLING_ORDER));
+    step.push(item(concat(parentOrder, siblingPosition([parentOrder], siblings, names)), SIBLING_ORDER));
+  }
+  return { anchor, step };
+}
+
+/** A row's position among its siblings, as fixed-width text that sorts as the number does. */
+function siblingPosition(partition: Expression[], siblings: readonly OrderingTerm[], names: Names): Expression {
+  const { span } = names;
+  const rowNumber: FunctionCall = {
+    ...callOf('ROW_NUMBER', [], span, span),
+    over: {
+      base: undefined,
+      partitionBy: partition,
+      orderBy: siblings.map((term) => ({ ...term, expression: qualify(term.expression, names) })),
+      frame: undefined,
+      ...span,
+    },
+  };
+  const width: Expression = { kind: 'literal', value: 10n, ...span };
+  return callOf('LPAD', [rowNumber, width, { kind: 'literal', value: '0', ...span }], span, span);
+}
+
+function item(expression: Expression, alias: Identifier): SelectItem {
+  return { kind: 'expression', expression, alias, start: expression.start, end: expression.end };
+}
+
+function column(name: Identifier, table: Identifier | undefined, { start, end }: Span): ColumnExpression {
+  return { kind: 'column', table: table && { parts: [table], start, end }, name: { ...name, start, end }, start, end };
+}
+
+function concat(left: Expression, right: Expression): Expression {
+  return { kind: 'binary', operator: '||', left, right, start: left.start, end: right.end };
+}
+
+/**
+ * Reads an expression of `CONNECT BY`, `START WITH` or `ORDER SIBLINGS BY` in the recursive member: unqualified columns
+ * are the child row's, `PRIOR x` reads `x` from the parent row, and `LEVEL` is the child's level.
+ */
+function qualify(expression: Expression, { child, parent, span }: Names): Expression {
+  return mapTree(expression, (node) => {
+    if (node.kind === 'function' && node.name === PRIOR) {
+      return mapTree(node.arguments[0], (inner) =>
+        inner.kind === 'column' && !isLevel(inner) ? column(inner.name, parent, inner) : undefined
+      );
+    }
+    if (isLevel(node)) {
+      const one: Expression = { kind: 'literal', value: 1n, start: node.start, end: node.end };
+      const parentLevel = column({ text: 'LEVEL', quoted: false, ...span }, parent, node);
+      return { kind: 'binary', operator: '+', left: parentLevel, right: one, start: node.start, end: node.end };
+    }
+    if (node.kind === 'column' && !node.table) return column(node.name, child, node);
+    return;
+  });
+}
+
+function isLevel(expression: Expression): boolean {
+  return (
+    expression.kind === 'column' &&
+    !expression.table &&
+    !expression.name.quoted &&
+    expression.name.text.toUpperCase() === 'LEVEL'
+  );
+}
+
+const NESTED_QUERIES = new Set(['subquery', 'exists', 'inQuery', 'quantified']);
+
+/** Replaces the expressions for which `replace` gives one, outside subqueries, which have their own rows. */
+function mapTree(expression: Expression, replace: (node: Expression) => Expression | undefined): Expression {
+  const visit = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(visit);
+    if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) return value;
+    const node = value as Expression;
+    const replaced = typeof node.kind === 'string' ? replace(node) : undefined;
+    if (replaced) return replaced;
+    // The operand of `IN` and of a quantified comparison is outside their subquery.
+    if (NESTED_QUERIES.has(node.kind)) return 'operand' in node ? { ...node, operand: visit(node.operand) } : node;
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, visit(inner)]));
+  };
+  return visit(expression) as Expression;
+}
+
+function selectOf(items: SelectItem[], from: TableSource[], where: Expression | undefined, span: Span): SelectBody {
+  return { kind: 'select', distinct: false, items, from, where, groupBy: [], having: undefined, windows: [], ...span };
+}
+
+function queryOf(body: Query['body']): Query {
+  return { with: [], body, orderBy: [], offset: undefined, limit: undefined, start: body.start, end: body.end };
+}
