@@ -1,13 +1,14 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
-import type { Expression, Query } from '../ast';
+import type { Expression, Query, TypeName } from '../ast';
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
 import { spanOf, TokenCursor } from '../convert/tokens';
 import type { DateArithmetic } from '../dates';
 import { defineDialect, type SqlDialect } from '../dialect';
+import type { SqlType, TypedOperand } from '../types';
 import { arithmetic, isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
 import { sqliteFunctions } from './functions';
 import { sqliteColumnType } from './types';
-import { numberPrefixOfText, sqliteText } from './values';
+import { integralReal, numberOfText, numberPrefixOfText, sqliteText } from './values';
 
 /**
  * SQLite: values carry their own type (integer, real, or text) whatever the column says, a column's type only converts
@@ -39,6 +40,29 @@ export function sqliteDialect(): SqlDialect {
       columnType: sqliteColumnType,
       autocommit: true,
       presentValue,
+      columnResultName: (_written, defined) => defined,
+      quotedUnknownNameIsText: true,
+      aliasesInWhere: true,
+      aliasesInHaving: true,
+      ungroupedColumns: 'any',
+      groupByPosition: true,
+      usingColumnsFirst: false,
+      scalarSubqueryRows: 'first',
+      compareMixed: (left, right) => rank(left) - rank(right),
+      comparisonOperands: (left, right) => [withAffinityOf(right, left), withAffinityOf(left, right)],
+      castType: sqliteCastType,
+      autoIncrement: (column) => {
+        const has = (kind: string): boolean => column.constraints.some((constraint) => constraint.kind === kind);
+        if (has('autoIncrement')) return { next: 'afterLargest', numbers: (value) => value === null };
+        return column.type?.name === 'INTEGER' && has('primaryKey')
+          ? { next: 'afterCurrentLargest', numbers: (value) => value === null }
+          : undefined;
+      },
+      recursionNeedsKeyword: false,
+      primaryKeyAllowsNull: true,
+      foreignKeys: 'none',
+      uniqueCheck: 'row',
+      endOutsideTransaction: 'error',
     },
   });
 }
@@ -95,4 +119,44 @@ function limitClause(node: SyntaxNode, query: Query, converter: SyntaxConverter)
   }
   cursor.expectEnd();
   return true;
+}
+
+/** SQLite orders numbers before text. */
+function rank(value: Exclude<SqlValue, null>): number {
+  return typeof value === 'string' ? 2 : 1;
+}
+
+const NUMERIC_KINDS = new Set(['integer', 'float', 'decimal', 'date', 'timestamp']);
+
+/** `operand` converted by the affinity of `other`, as SQLite converts the operands of a comparison. */
+function withAffinityOf(other: TypedOperand, operand: TypedOperand): SqlValue {
+  const otherNumeric = other.kind !== undefined && NUMERIC_KINDS.has(other.kind);
+  const operandNumeric = operand.kind !== undefined && NUMERIC_KINDS.has(operand.kind);
+  if (otherNumeric && !operandNumeric && typeof operand.value === 'string') {
+    return numberOfText(operand.value) ?? operand.value;
+  }
+  if (
+    other.kind === 'text' &&
+    (operand.kind === undefined || operand.kind === 'any') &&
+    typeof operand.value !== 'string'
+  ) {
+    return sqliteText(operand.value);
+  }
+  return operand.value;
+}
+
+/** `CAST`, which converts the numeric prefix of text and truncates reals, unlike storing into a column. */
+function sqliteCastType(type: TypeName): SqlType | undefined {
+  const column = sqliteColumnType(type);
+  if (!column) return undefined;
+  return { ...column, coerce: (value) => castValue(value, column.kind, type.name) };
+}
+
+function castValue(value: Exclude<SqlValue, null>, kind: SqlType['kind'], typeName: string): SqlValue {
+  if (kind === 'text') return sqliteText(typeof value === 'boolean' ? BigInt(value) : value);
+  if (kind === 'any' && !/NUM|DEC|DATE|BOOL/.test(typeName)) return value;
+  const number = numberOf(value);
+  if (kind === 'float') return toFloat(number);
+  if (typeof number === 'bigint') return number;
+  return kind === 'integer' ? BigInt(Math.trunc(toFloat(number))) : integralReal(toFloat(number));
 }
