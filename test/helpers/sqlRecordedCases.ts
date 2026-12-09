@@ -149,8 +149,8 @@ function cellKey(cell: SqlCell): string {
 function recordedValueKey(value: RecordedValue): string {
   if (value === null) return 'null';
   if (NUMBER_TYPES.has(value.type)) return `number:${normalizeNumber(value.value)}`;
-  // PostgreSQL records truth values as `t` and `f`.
-  if (value.type === 'boolean') return `boolean:${value.value === 't'}`;
+  // PostgreSQL records truth values as `t` and `f`, and Oracle as `true` and `false`.
+  if (value.type === 'boolean') return `boolean:${value.value === 't' || value.value === 'true'}`;
   return `string:${value.value}`;
 }
 
