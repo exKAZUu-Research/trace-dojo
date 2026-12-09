@@ -1,0 +1,477 @@
+{
+  "case": "stage3/constraint-not-null-default.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, name VARCHAR(20) NOT NULL, points INTEGER DEFAULT 0 NOT NULL, rank_name VARCHAR(10) DEFAULT 'normal', joined DATE DEFAULT '2024-04-01');\nINSERT INTO members (id, name) VALUES (1, 'Aoki');\n",
+  "queries": [
+    {
+      "name": "既定値が入る",
+      "sql": "INSERT INTO members (id, name) VALUES (2, 'Baba');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "members",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "points",
+              "type": "LONG"
+            },
+            {
+              "name": "rank_name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "joined",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "date",
+                "value": "2024-04-01"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "date",
+                "value": "2024-04-01"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "既定値のある列に NULL を書く",
+      "sql": "INSERT INTO members (id, name, rank_name) VALUES (2, 'Baba', NULL);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "members",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "points",
+              "type": "LONG"
+            },
+            {
+              "name": "rank_name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "joined",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "date",
+                "value": "2024-04-01"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              null,
+              {
+                "type": "date",
+                "value": "2024-04-01"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NOT NULL で既定値のある列に NULL を書く",
+      "sql": "INSERT INTO members (id, name, points) VALUES (2, 'Baba', NULL);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_BAD_NULL_ERROR",
+        "message": "Column 'points' cannot be null"
+      },
+      "tables": [
+        {
+          "name": "members",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "points",
+              "type": "LONG"
+            },
+            {
+              "name": "rank_name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "joined",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "date",
+                "value": "2024-04-01"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NOT NULL の列を省く",
+      "sql": "INSERT INTO members (id) VALUES (2);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_NO_DEFAULT_FOR_FIELD",
+        "message": "Field 'name' doesn't have a default value"
+      },
+      "tables": [
+        {
+          "name": "members",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "points",
+              "type": "LONG"
+            },
+            {
+              "name": "rank_name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "joined",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "date",
+                "value": "2024-04-01"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NOT NULL の列を空文字に",
+      "sql": "INSERT INTO members (id, name) VALUES (2, '');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "members",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "points",
+              "type": "LONG"
+            },
+            {
+              "name": "rank_name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "joined",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "date",
+                "value": "2024-04-01"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": ""
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "date",
+                "value": "2024-04-01"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "UPDATE で NOT NULL の列を NULL に",
+      "sql": "UPDATE members SET name = NULL WHERE id = 1;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_BAD_NULL_ERROR",
+        "message": "Column 'name' cannot be null"
+      },
+      "tables": [
+        {
+          "name": "members",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "points",
+              "type": "LONG"
+            },
+            {
+              "name": "rank_name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "joined",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "date",
+                "value": "2024-04-01"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "UPDATE で DEFAULT に戻す",
+      "sql": "UPDATE members SET points = 5 WHERE id = 1;\nUPDATE members SET points = DEFAULT WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "members",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "points",
+              "type": "LONG"
+            },
+            {
+              "name": "rank_name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "joined",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "date",
+                "value": "2024-04-01"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

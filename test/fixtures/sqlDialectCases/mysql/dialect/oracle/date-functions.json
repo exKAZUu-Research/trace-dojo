@@ -1,0 +1,67 @@
+{
+  "case": "dialect/oracle/date-functions.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE events (id INTEGER PRIMARY KEY, held DATE);\nINSERT INTO events VALUES (1, DATE '2024-01-31');\nINSERT INTO events VALUES (2, DATE '2024-02-29');\n",
+  "queries": [
+    {
+      "name": "LAST_DAY",
+      "sql": "SELECT id, LAST_DAY(held) AS e FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "e",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "date",
+              "value": "2024-01-31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "date",
+              "value": "2024-02-29"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付に小数を足す",
+      "sql": "SELECT held + 0.5 AS noon FROM events WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "noon",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "20240131.5"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

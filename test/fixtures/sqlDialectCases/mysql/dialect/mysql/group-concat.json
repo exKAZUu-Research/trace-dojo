@@ -1,0 +1,210 @@
+{
+  "case": "dialect/mysql/group-concat.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, team VARCHAR(5), name VARCHAR(10));\nINSERT INTO members VALUES (1, 'A', 'Chiba');\nINSERT INTO members VALUES (2, 'A', 'Aoki');\nINSERT INTO members VALUES (3, 'B', 'Baba');\nINSERT INTO members VALUES (4, 'B', NULL);\nINSERT INTO members VALUES (5, 'A', 'Aoki');\n",
+  "queries": [
+    {
+      "name": "GROUP_CONCAT（ORDER BY つき）",
+      "sql": "SELECT team, GROUP_CONCAT(name ORDER BY name) AS names FROM members GROUP BY team ORDER BY team;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "names",
+            "type": "LONG_BLOB"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "Aoki,Aoki,Chiba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "GROUP_CONCAT の区切り",
+      "sql": "SELECT team, GROUP_CONCAT(name ORDER BY name SEPARATOR ' / ') AS names FROM members GROUP BY team ORDER BY team;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "names",
+            "type": "LONG_BLOB"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "Aoki / Aoki / Chiba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "GROUP_CONCAT と DISTINCT",
+      "sql": "SELECT team, GROUP_CONCAT(DISTINCT name ORDER BY name) AS names FROM members GROUP BY team ORDER BY team;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "names",
+            "type": "LONG_BLOB"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "Aoki,Chiba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "数の GROUP_CONCAT",
+      "sql": "SELECT team, GROUP_CONCAT(id ORDER BY id DESC) AS ids FROM members GROUP BY team ORDER BY team;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "ids",
+            "type": "LONG_BLOB"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "5,2,1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "4,3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "すべて NULL の GROUP_CONCAT",
+      "sql": "SELECT GROUP_CONCAT(name) AS names FROM members WHERE name IS NULL;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "names",
+            "type": "LONG_BLOB"
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "区切りを2つ目の引数に",
+      "sql": "SELECT team, GROUP_CONCAT(name, '-') AS names FROM members WHERE team = 'B' GROUP BY team;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "names",
+            "type": "LONG_BLOB"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "Baba-"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

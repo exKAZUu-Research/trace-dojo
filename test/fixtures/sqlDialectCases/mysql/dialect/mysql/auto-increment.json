@@ -1,0 +1,209 @@
+{
+  "case": "dialect/mysql/auto-increment.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE tickets (id INTEGER AUTO_INCREMENT PRIMARY KEY, title VARCHAR(20));\nINSERT INTO tickets (title) VALUES ('first');\n",
+  "queries": [
+    {
+      "name": "LAST_INSERT_ID",
+      "sql": "INSERT INTO tickets (title) VALUES ('second');\nSELECT LAST_INSERT_ID() AS last_id;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "last_id",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "tickets",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "title",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "second"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "番号に 0 を書く",
+      "sql": "INSERT INTO tickets (id, title) VALUES (0, 'zero');\nSELECT id, title FROM tickets ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "title",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "first"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "zero"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "tickets",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "title",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "zero"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "複数の行を入れた後の LAST_INSERT_ID",
+      "sql": "INSERT INTO tickets (title) VALUES ('a'), ('b');\nSELECT LAST_INSERT_ID() AS last_id;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "last_id",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "tickets",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "title",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "b"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

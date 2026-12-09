@@ -1,0 +1,128 @@
+{
+  "case": "dialect/mysql/number-operators.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "",
+  "queries": [
+    {
+      "name": "DIV",
+      "sql": "SELECT 7 DIV 2 AS a, -7 DIV 2 AS b, 7.5 DIV 2 AS c;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "b",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "-3"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "MOD の演算子",
+      "sql": "SELECT 7 MOD 3 AS a, -7 MOD 3 AS b;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "b",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "-1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "0 で DIV",
+      "sql": "SELECT 7 DIV 0 AS a;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TRUNCATE",
+      "sql": "SELECT TRUNCATE(3.789, 2) AS a, TRUNCATE(-3.789, 0) AS b, TRUNCATE(1234, -2) AS c;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "b",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "3.78"
+            },
+            {
+              "type": "decimal",
+              "value": "-3"
+            },
+            {
+              "type": "integer",
+              "value": "1200"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

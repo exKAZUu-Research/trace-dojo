@@ -1,0 +1,743 @@
+{
+  "case": "stage1/arithmetic.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE nums (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, d DECIMAL(6, 2));\nINSERT INTO nums VALUES (1, 7, 2, 1.50);\nINSERT INTO nums VALUES (2, -7, 2, 0.10);\nINSERT INTO nums VALUES (3, 10, 3, 2.00);\nINSERT INTO nums VALUES (4, 1, 0, NULL);\nINSERT INTO nums VALUES (5, 2147483647, 1, 99.99);\n",
+  "queries": [
+    {
+      "name": "足し算・引き算・掛け算",
+      "sql": "SELECT id, a + b, a - b, a * b FROM nums WHERE id <= 3 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "a + b",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "a - b",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "a * b ",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "9"
+            },
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "14"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "-5"
+            },
+            {
+              "type": "integer",
+              "value": "-9"
+            },
+            {
+              "type": "integer",
+              "value": "-14"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "13"
+            },
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "integer",
+              "value": "30"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "整数どうしの割り算",
+      "sql": "SELECT id, a / b FROM nums WHERE id <= 3 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "a / b ",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "3.5000"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "-3.5000"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "3.3333"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "整数と小数の割り算",
+      "sql": "SELECT id, a / 2.0 FROM nums WHERE id <= 3 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "a / 2.0",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "3.5000"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "-3.5000"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "5.0000"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "小数どうしの割り算",
+      "sql": "SELECT id, d / 3 FROM nums WHERE id <= 3 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "d / 3",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "0.500000"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "0.033333"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "0.666667"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "整数と小数の掛け算",
+      "sql": "SELECT id, a * d FROM nums WHERE id <= 3 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "a * d ",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "10.50"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "-0.70"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "20.00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "小数の足し算",
+      "sql": "SELECT id, d + d FROM nums WHERE id <= 3 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "d + d ",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "3.00"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "0.20"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "4.00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "0 で割る",
+      "sql": "SELECT a / b FROM nums WHERE id = 4;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a / b ",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "剰余 %",
+      "sql": "SELECT id, a % b FROM nums WHERE id <= 3 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "a % b ",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "剰余 MOD",
+      "sql": "SELECT id, MOD(a, b) FROM nums WHERE id <= 3 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "MOD(a, b)",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "0 で割った剰余",
+      "sql": "SELECT MOD(a, b) FROM nums WHERE id = 4;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "MOD(a, b)",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "演算の順番",
+      "sql": "SELECT 2 + 3 * 4 AS x, (2 + 3) * 4 AS y, 10 - 2 - 3 AS z, 12 / 2 / 3 AS w;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "x",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "y",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "z",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "w",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "14"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            },
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "decimal",
+              "value": "2.00000000"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "単項のマイナス",
+      "sql": "SELECT id, -a FROM nums WHERE id <= 2 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "-a ",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "-7"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "7"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL の算術",
+      "sql": "SELECT id, d * 2 FROM nums WHERE id = 4;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "d * 2",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "整数の上限を超える",
+      "sql": "SELECT a + 1 FROM nums WHERE id = 5;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a + 1",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2147483648"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "整数の上限を超える掛け算",
+      "sql": "SELECT a * 2 FROM nums WHERE id = 5;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a * 2",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "4294967294"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "定数の割り算",
+      "sql": "SELECT 1 / 3 AS x, 1.0 / 3 AS y, 1 / 3.0 AS z;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "x",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "y",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "z",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "0.3333"
+            },
+            {
+              "type": "decimal",
+              "value": "0.33333"
+            },
+            {
+              "type": "decimal",
+              "value": "0.3333"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "割り算の結果を掛け戻す",
+      "sql": "SELECT 10 / 4 * 4 AS x, 10 * 4 / 4 AS y;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "x",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "y",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "10.0000"
+            },
+            {
+              "type": "decimal",
+              "value": "10.0000"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "小数の桁",
+      "sql": "SELECT 0.1 + 0.2 AS x, 1.10 * 3 AS y, 2.50 AS z;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "x",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "y",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "z",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "0.3"
+            },
+            {
+              "type": "decimal",
+              "value": "3.30"
+            },
+            {
+              "type": "decimal",
+              "value": "2.50"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列の数との算術",
+      "sql": "SELECT '3' + 4 AS x;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "x",
+            "type": "DOUBLE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "float",
+              "value": "7"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

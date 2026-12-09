@@ -1,0 +1,96 @@
+{
+  "case": "dialect/postgresql/string-functions.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'hello world');\nINSERT INTO texts VALUES (2, 'a,b,c');\n",
+  "queries": [
+    {
+      "name": "LEFT と RIGHT",
+      "sql": "SELECT LEFT(s, 3) AS l, RIGHT(s, 3) AS r FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "l",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "r",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "hel"
+            },
+            {
+              "type": "text",
+              "value": "rld"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a,b"
+            },
+            {
+              "type": "text",
+              "value": "b,c"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CONCAT_WS",
+      "sql": "SELECT CONCAT_WS('-', 'a', NULL, 'b') AS s;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a-b"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "REPEAT と REVERSE",
+      "sql": "SELECT REPEAT('ab', 3) AS r, REVERSE('abc') AS v;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "r",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "v",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "ababab"
+            },
+            {
+              "type": "text",
+              "value": "cba"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

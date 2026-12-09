@@ -1,0 +1,363 @@
+{
+  "case": "stage3/constraint-check.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE products (id INTEGER PRIMARY KEY, name VARCHAR(20), price INTEGER CHECK (price >= 0), stock INTEGER, CONSTRAINT ck_stock CHECK (stock BETWEEN 0 AND 100));\nINSERT INTO products VALUES (1, 'pen', 100, 10);\n",
+  "queries": [
+    {
+      "name": "条件を満たす",
+      "sql": "INSERT INTO products VALUES (2, 'note', 0, 100);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "products",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "LONG"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "条件を満たさない",
+      "sql": "INSERT INTO products VALUES (2, 'note', -1, 5);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_CHECK_CONSTRAINT_VIOLATED",
+        "message": "Check constraint 'products_chk_1' is violated."
+      },
+      "tables": [
+        {
+          "name": "products",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "LONG"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "名前を付けた CHECK を満たさない",
+      "sql": "INSERT INTO products VALUES (2, 'note', 10, 101);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_CHECK_CONSTRAINT_VIOLATED",
+        "message": "Check constraint 'ck_stock' is violated."
+      },
+      "tables": [
+        {
+          "name": "products",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "LONG"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NULL は CHECK を通る",
+      "sql": "INSERT INTO products VALUES (2, 'note', NULL, NULL);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "products",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "LONG"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              null,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "UPDATE で条件を満たさない",
+      "sql": "UPDATE products SET stock = stock - 20 WHERE id = 1;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_CHECK_CONSTRAINT_VIOLATED",
+        "message": "Check constraint 'ck_stock' is violated."
+      },
+      "tables": [
+        {
+          "name": "products",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "LONG"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "複数の列の CHECK",
+      "sql": "CREATE TABLE periods (id INTEGER PRIMARY KEY, start_day INTEGER, end_day INTEGER, CHECK (start_day <= end_day));\nINSERT INTO periods VALUES (1, 5, 3);",
+      "ordered": false,
+      "error": {
+        "statement": 2,
+        "code": "ER_CHECK_CONSTRAINT_VIOLATED",
+        "message": "Check constraint 'periods_chk_1' is violated."
+      },
+      "tables": [
+        {
+          "name": "periods",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "start_day",
+              "type": "LONG"
+            },
+            {
+              "name": "end_day",
+              "type": "LONG"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "products",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "LONG"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
