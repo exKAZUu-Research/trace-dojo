@@ -5,6 +5,7 @@ import type {
   BinaryExpression,
   Expression,
   FunctionCall,
+  Identifier,
   LikeExpression,
   OrderingTerm,
   QuantifiedExpression,
@@ -194,12 +195,16 @@ function columnReference(expression: ExpressionOf<'column'>, context: Expression
   const { semantics } = context.run;
   const resolved = context.scope.find(semantics, expression.table, expression.name);
   if (resolved) return { kind: 'column', resolved };
-  if (!expression.table) {
-    const aliased = context.aliases?.get(keyOf(semantics, expression.name));
-    if (aliased) return { kind: 'alias', expression: aliased };
-    if (expression.name.quoted && semantics.quotedUnknownNameIsText) return { kind: 'text' };
-  }
+  const aliased = expression.table ? undefined : context.aliases?.get(keyOf(semantics, expression.name));
+  if (aliased) return { kind: 'alias', expression: aliased };
+  rejectUnsupportedColumn(expression.name, semantics);
+  if (!expression.table && expression.name.quoted && semantics.quotedUnknownNameIsText) return { kind: 'text' };
   return { kind: 'column', resolved: context.scope.resolve(semantics, expression.table, expression.name) };
+}
+
+/** Rejects a name that names no column when the dialect does not support what the name means. */
+export function rejectUnsupportedColumn(name: Identifier, semantics: SqlSemantics): void {
+  if (semantics.unsupportedColumnName?.(name)) throw unsupported(`「${name.text}」`, name);
 }
 
 function unaryExpression(expression: ExpressionOf<'unary'>, context: ExpressionContext): Evaluate {
