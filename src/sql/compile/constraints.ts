@@ -1,6 +1,6 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 import { SqlRuntimeError } from '../errors';
-import type { ForeignKey, Row, Table } from '../storage';
+import type { ForeignKey, KeyConstraint, Row, Table, TableSchema } from '../storage';
 import type { SqlValue } from '../values';
 import { keyOfValue } from './expressions';
 import type { RunContext } from './scope';
@@ -53,15 +53,48 @@ function checkKeys(run: RunContext, table: Table): void {
       run.budget.spend();
       const key = rowKey(row, indices, run);
       if (key === undefined) continue;
-      if (seen.has(key)) {
-        const what = constraint.primary ? '主キー' : '一意性制約（UNIQUE）';
-        throw new SqlRuntimeError(
-          `表「${table.schema.name}」の${what}の値（${describe(row, indices)}）が重複しています。`
-        );
-      }
+      if (seen.has(key)) throw duplicateKey(table, constraint, row, indices);
       seen.add(key);
     }
   }
+}
+
+/** Checks that the row at `position` of a table's rows, which a statement just changed, keeps its keys unique. */
+export function checkRowKeys(run: RunContext, schema: TableSchema, rows: readonly Row[], position: number): void {
+  const table: Table = { schema, rows };
+  for (const constraint of schema.keys) {
+    const indices = indicesOf(table, constraint.columns);
+    const key = rowKey(rows[position], indices, run);
+    if (key === undefined) continue;
+    for (const [other, row] of rows.entries()) {
+      run.budget.spend();
+      if (other !== position && rowKey(row, indices, run) === key) throw duplicateKey(table, constraint, row, indices);
+    }
+  }
+}
+
+/** The rows that share a unique key with `row`, with the key they share. */
+export function conflictingRows(
+  run: RunContext,
+  schema: TableSchema,
+  rows: readonly Row[],
+  row: Row
+): { position: number; constraint: KeyConstraint }[] {
+  const table: Table = { schema, rows };
+  return schema.keys.flatMap((constraint) => {
+    const indices = indicesOf(table, constraint.columns);
+    const key = rowKey(row, indices, run);
+    if (key === undefined) return [];
+    return rows.flatMap((other, position) => {
+      run.budget.spend();
+      return rowKey(other, indices, run) === key ? [{ position, constraint }] : [];
+    });
+  });
+}
+
+function duplicateKey(table: Table, constraint: KeyConstraint, row: Row, indices: readonly number[]): SqlRuntimeError {
+  const what = constraint.primary ? '主キー' : '一意性制約（UNIQUE）';
+  return new SqlRuntimeError(`表「${table.schema.name}」の${what}の値（${describe(row, indices)}）が重複しています。`);
 }
 
 function checkForeignKey(run: RunContext, table: Table, foreignKey: ForeignKey): void {

@@ -4,6 +4,7 @@ import type {
   Expression,
   Identifier,
   ObjectName,
+  OrderingTerm,
   Query,
   Statement,
   TableSource,
@@ -20,7 +21,7 @@ import {
 } from './definitions';
 import { convertExpression } from './expressions';
 import { deleteStatement, insertStatement, updateStatement } from './modifications';
-import { convertQuery, convertTableSource, windowOver } from './queries';
+import { convertQuery, convertTableSource, orderBy, windowOver } from './queries';
 import { SqlSyntaxError } from './syntaxError';
 import { flattenChildren, namedChildren, spanOf, TokenCursor, unexpected } from './tokens';
 import { transactionStatement } from './transactions';
@@ -99,6 +100,10 @@ export class SyntaxConverter {
 
   windowOver(cursor: TokenCursor): WindowSpecification {
     return windowOver(cursor, this);
+  }
+
+  orderBy(node: Node): OrderingTerm[] {
+    return orderBy(node, this);
   }
 
   identifier(node: Node): Identifier {

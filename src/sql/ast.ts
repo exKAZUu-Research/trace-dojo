@@ -43,7 +43,24 @@ export interface InsertStatement extends Span {
   columns: Identifier[] | undefined;
   /** `undefined` for `DEFAULT VALUES`. */
   source: Query | undefined;
+  /** What a row does that has the same unique key as a row of the table, instead of failing the statement. */
+  conflict?: ConflictAction;
+  /** The `RETURNING` list, which makes the statement return the rows it added or, on a conflict, changed. */
+  returning?: SelectItem[];
 }
+
+/**
+ * - `ignore`: the row is not added, as `INSERT OR IGNORE`, `INSERT IGNORE` and `ON CONFLICT DO NOTHING` say.
+ * - `replace`: the rows it conflicts with are removed first, as `INSERT OR REPLACE` and `REPLACE INTO` say.
+ * - `update`: the row it conflicts with is changed, as `ON CONFLICT DO UPDATE` and `ON DUPLICATE KEY UPDATE` say. Its
+ *   expressions read the row that would have been added as the table `excluded`.
+ *
+ * `target` names the columns of the unique key whose conflicts the action handles; `undefined` handles every key.
+ */
+export type ConflictAction =
+  | { kind: 'ignore'; target: Identifier[] | undefined }
+  | { kind: 'replace' }
+  | { kind: 'update'; target: Identifier[] | undefined; assignments: Assignment[]; where: Expression | undefined };
 
 export interface UpdateStatement extends Span {
   kind: 'update';
@@ -51,6 +68,8 @@ export interface UpdateStatement extends Span {
   alias: Identifier | undefined;
   assignments: Assignment[];
   where: Expression | undefined;
+  /** The `RETURNING` list, which makes the statement return the rows it changed, as they are after the change. */
+  returning?: SelectItem[];
 }
 
 export interface Assignment extends Span {
@@ -64,6 +83,8 @@ export interface DeleteStatement extends Span {
   table: ObjectName;
   alias: Identifier | undefined;
   where: Expression | undefined;
+  /** The `RETURNING` list, which makes the statement return the rows it removed. */
+  returning?: SelectItem[];
 }
 
 export interface CreateTableStatement extends Span {
@@ -94,6 +115,8 @@ export type ColumnConstraint =
   | { kind: 'primaryKey'; name: Identifier | undefined; span: Span }
   | { kind: 'unique'; name: Identifier | undefined; span: Span }
   | { kind: 'default'; name: Identifier | undefined; span: Span; value: Expression }
+  /** A column that numbers the rows that give it no value, such as `AUTO_INCREMENT` and `GENERATED AS IDENTITY`. */
+  | { kind: 'autoIncrement'; name: Identifier | undefined; span: Span }
   | { kind: 'check'; name: Identifier | undefined; span: Span; condition: Expression }
   | { kind: 'references'; name: Identifier | undefined; span: Span; references: ForeignKeyTarget };
 
@@ -179,6 +202,8 @@ export interface CommonTableExpression extends Span {
   name: Identifier;
   columns: Identifier[] | undefined;
   query: Query;
+  /** Whether `WITH RECURSIVE` introduced it. */
+  recursive: boolean;
 }
 
 export type QueryBody = SelectBody | SetOperation | ValuesBody | NestedQuery;
@@ -400,6 +425,8 @@ export interface FunctionCall extends Span {
   /** `COUNT(*)`. */
   star: boolean;
   distinct: boolean;
+  /** The order in which an aggregate takes its rows, as `STRING_AGG(x, ',' ORDER BY x)` writes it. */
+  orderBy?: OrderingTerm[];
   filter: Expression | undefined;
   over: WindowSpecification | undefined;
 }

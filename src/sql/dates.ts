@@ -1,12 +1,6 @@
 import { unsupported } from './errors';
-import { dateType, type SqlType } from './types';
+import { dateType, type SqlType, type TypedOperand } from './types';
 import type { SqlValue } from './values';
-
-/** An operand of `+` or `-` that is not null, with the kind of type the query fixes for it, if any. */
-export interface TypedOperand {
-  value: Exclude<SqlValue, null>;
-  kind: SqlType['kind'] | undefined;
-}
 
 /** What `left + right` or `left - right` gives when an operand is a date or a timestamp. */
 export type DateArithmetic = (operator: '+' | '-', left: TypedOperand, right: TypedOperand) => SqlValue;

@@ -2,15 +2,17 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type {
   Assignment,
+  ConflictAction,
   DeleteStatement,
   Expression,
   Identifier,
   InsertStatement,
   Query,
+  SelectItem,
   UpdateStatement,
 } from '../ast';
 import type { SyntaxConverter } from './converter';
-import { valuesBody } from './queries';
+import { selectItem, valuesBody } from './queries';
 import { spanOf, TokenCursor, unexpected } from './tokens';
 
 /** The nodes that wrap a statement's target table with its alias. */
@@ -18,7 +20,7 @@ const TARGET_WRAPPERS: ReadonlySet<string> = new Set(['table_target', 'table']);
 
 export function insertStatement(node: Node, c: SyntaxConverter): InsertStatement {
   const cursor = TokenCursor.of(node, TARGET_WRAPPERS);
-  cursor.expectKeyword('INSERT');
+  let conflict = conflictBeforeInto(cursor);
   cursor.expectKeyword('INTO');
   const table = c.objectName(cursor.expectType('qualified_name', 'object_name', 'identifier', 'quoted_identifier'));
   const columnList = cursor.acceptType('column_list');
@@ -38,14 +40,87 @@ export function insertStatement(node: Node, c: SyntaxConverter): InsertStatement
             ...spanOf(sourceNode),
           };
   }
+  conflict = conflictAfterValues(cursor, c) ?? conflict;
+  const returning = returningOf(cursor, c);
   cursor.expectEnd();
   return {
     kind: 'insert',
     table,
     columns: columnList ? c.columnNames(columnList) : undefined,
     source,
+    conflict,
+    returning,
     ...spanOf(node),
   };
+}
+
+/** `INSERT OR REPLACE`, `INSERT OR IGNORE` (SQLite), `REPLACE` and `INSERT IGNORE` (MySQL), or a plain `INSERT`. */
+function conflictBeforeInto(cursor: TokenCursor): ConflictAction | undefined {
+  if (cursor.acceptKeyword('REPLACE')) return { kind: 'replace' };
+  cursor.expectKeyword('INSERT');
+  if (cursor.acceptKeyword('IGNORE')) return { kind: 'ignore', target: undefined };
+  if (!cursor.acceptKeyword('OR')) return undefined;
+  const action = cursor.acceptOneOf('REPLACE', 'IGNORE');
+  if (!action) throw unexpected(cursor.peek() ?? cursor.parent);
+  return action === 'REPLACE' ? { kind: 'replace' } : { kind: 'ignore', target: undefined };
+}
+
+/** `ON CONFLICT ... DO ...` (SQLite and PostgreSQL) or `ON DUPLICATE KEY UPDATE` (MySQL). */
+function conflictAfterValues(cursor: TokenCursor, c: SyntaxConverter): ConflictAction | undefined {
+  const clause = cursor.acceptType('upsert_clause', 'on_conflict_clause');
+  if (clause) return onConflict(clause, c);
+  if (!cursor.acceptKeyword('ON')) return undefined;
+  cursor.expectKeyword('DUPLICATE', 'KEY', 'UPDATE');
+  const assignments: Assignment[] = [];
+  do {
+    const { value, ...rest } = assignment(cursor.expectType('assignment'), c);
+    assignments.push({ ...rest, value: value && insertedValues(value) });
+  } while (cursor.acceptKeyword(','));
+  return { kind: 'update', target: undefined, assignments, where: undefined };
+}
+
+function onConflict(node: Node, c: SyntaxConverter): ConflictAction {
+  const cursor = TokenCursor.of(node, new Set(['conflict_target', 'set_clause']));
+  cursor.expectKeyword('ON', 'CONFLICT');
+  let target: Identifier[] | undefined;
+  if (cursor.acceptKeyword('(')) {
+    target = [];
+    do target.push(c.columnName(cursor.expectType('indexed_column', 'index_element')));
+    while (cursor.acceptKeyword(','));
+    cursor.expectKeyword(')');
+  }
+  cursor.expectKeyword('DO');
+  if (cursor.acceptKeyword('NOTHING')) {
+    cursor.expectEnd();
+    return { kind: 'ignore', target };
+  }
+  cursor.expectKeyword('UPDATE', 'SET');
+  const assignments: Assignment[] = [];
+  do assignments.push(assignment(cursor.expectType('assignment'), c));
+  while (cursor.acceptKeyword(','));
+  const where = whereOf(cursor, c);
+  cursor.expectEnd();
+  return { kind: 'update', target, assignments, where };
+}
+
+/** Rewrites MySQL's `VALUES(column)`, the value the row would have inserted, to `excluded.column`. */
+function insertedValues<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((item: unknown) => insertedValues(item)) as T;
+  if (typeof value !== 'object' || value === null) return value;
+  if (isValuesCall(value)) {
+    const [column] = value.arguments;
+    const excluded = { text: 'excluded', quoted: false, start: value.start, end: value.start };
+    return { ...column, table: { parts: [excluded], start: value.start, end: value.start } } as T;
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, insertedValues(item)])) as T;
+}
+
+function isValuesCall(
+  value: object
+): value is Extract<Expression, { kind: 'function' }> & { arguments: [Extract<Expression, { kind: 'column' }>] } {
+  if (!('kind' in value) || value.kind !== 'function') return false;
+  const call = value as Extract<Expression, { kind: 'function' }>;
+  return call.name === 'VALUES' && call.arguments.length === 1 && call.arguments[0].kind === 'column';
 }
 
 export function updateStatement(node: Node, c: SyntaxConverter): UpdateStatement {
@@ -57,8 +132,9 @@ export function updateStatement(node: Node, c: SyntaxConverter): UpdateStatement
   do assignments.push(assignment(cursor.expectType('assignment'), c));
   while (cursor.acceptKeyword(','));
   const where = whereOf(cursor, c);
+  const returning = returningOf(cursor, c);
   cursor.expectEnd();
-  return { kind: 'update', table, alias, assignments, where, ...spanOf(node) };
+  return { kind: 'update', table, alias, assignments, where, returning, ...spanOf(node) };
 }
 
 export function deleteStatement(node: Node, c: SyntaxConverter): DeleteStatement {
@@ -67,8 +143,21 @@ export function deleteStatement(node: Node, c: SyntaxConverter): DeleteStatement
   cursor.expectKeyword('FROM');
   const { table, alias } = targetTable(cursor, c);
   const where = whereOf(cursor, c);
+  const returning = returningOf(cursor, c);
   cursor.expectEnd();
-  return { kind: 'delete', table, alias, where, ...spanOf(node) };
+  return { kind: 'delete', table, alias, where, returning, ...spanOf(node) };
+}
+
+function returningOf(cursor: TokenCursor, c: SyntaxConverter): SelectItem[] | undefined {
+  const node = cursor.acceptType('returning_clause');
+  if (!node) return undefined;
+  const clause = TokenCursor.of(node);
+  clause.expectKeyword('RETURNING');
+  const items: SelectItem[] = [];
+  do items.push(selectItem(clause.next(), c));
+  while (clause.acceptKeyword(','));
+  clause.expectEnd();
+  return items;
 }
 
 function targetTable(

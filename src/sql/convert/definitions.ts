@@ -32,6 +32,7 @@ const CONSTRAINT_WRAPPERS: ReadonlySet<string> = new Set([
   'unique_constraint',
   'default_constraint',
   'check_constraint',
+  'generated_constraint',
   'table_constraint',
   'foreign_key_constraint',
   'table_element_list',
@@ -103,10 +104,20 @@ function columnConstraint(cursor: TokenCursor, c: SyntaxConverter): ColumnConstr
     return { kind: 'unique', name, span: at() };
   }
   if (cursor.acceptKeyword('DEFAULT')) return { kind: 'default', name, value: defaultValue(cursor, c), span: at() };
+  if (acceptAutoIncrement(cursor)) return { kind: 'autoIncrement', name, span: at() };
   if (cursor.acceptKeyword('CHECK')) return { kind: 'check', name, condition: parenthesized(cursor, c), span: at() };
   const references = cursor.acceptType('references_clause', 'foreign_key_clause');
   if (references) return { kind: 'references', name, references: foreignKeyTarget(references, cursor, c), span: at() };
   throw unexpected(cursor.peek() ?? cursor.parent);
+}
+
+/** SQLite's AUTOINCREMENT, MySQL's AUTO_INCREMENT, or the standard's identity column. */
+function acceptAutoIncrement(cursor: TokenCursor): boolean {
+  if (cursor.acceptOneOf('AUTOINCREMENT', 'AUTO_INCREMENT')) return true;
+  if (!cursor.acceptKeyword('GENERATED')) return false;
+  if (!cursor.acceptKeyword('ALWAYS')) cursor.expectKeyword('BY', 'DEFAULT');
+  cursor.expectKeyword('AS', 'IDENTITY');
+  return true;
 }
 
 function constraintName(cursor: TokenCursor, c: SyntaxConverter): Identifier | undefined {

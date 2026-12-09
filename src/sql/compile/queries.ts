@@ -1,6 +1,7 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 // code-gauge-allow-file fileNcss -- Query bodies, joins and windows share the query level and its correlation tracking.
 import type {
+  CommonTableExpression,
   Expression,
   FrameBound,
   Identifier,
@@ -15,6 +16,7 @@ import type {
   ValuesBody,
   WindowSpecification,
 } from '../ast';
+import type { SqlSemantics } from '../dialect';
 import { SqlRuntimeError, unsupported } from '../errors';
 import type { Row } from '../storage';
 import {
@@ -46,10 +48,12 @@ import {
   keyOf,
   nameOf,
   type Relation,
+  resolvedColumn,
   type ResultColumn,
   type RunContext,
   Scope,
   type ScopeColumn,
+  type TableOrigin,
 } from './scope';
 
 export interface CompiledQuery {
@@ -102,7 +106,10 @@ export function compileQuery(
   const commonTables = new Map(inheritedTables);
   let cteCorrelated = false;
   for (const cte of query.with) {
-    const compiled = compileQuery(cte.query, parent, run, commonTables);
+    const recursive = recursiveParts(cte, run);
+    const compiled = recursive
+      ? compileRecursive(cte, recursive, parent, run, commonTables)
+      : compileQuery(cte.query, parent, run, commonTables);
     if (compiled.correlated) cteCorrelated = true;
     const columns = renameColumns(compiled.columns, cte.columns, run, cte.name);
     commonTables.set(keyOf(run.semantics, cte.name), {
@@ -132,6 +139,96 @@ export function compileQuery(
       return { columns, rows };
     },
   };
+}
+
+/** The anchor and the recursive member of a common table that refers to itself, where the dialect lets it. */
+function recursiveParts(cte: CommonTableExpression, run: RunContext): SetOperation | undefined {
+  if (!cte.recursive && run.semantics.recursionNeedsKeyword) return undefined;
+  const { body } = cte.query;
+  if (body.kind !== 'setOperation' || body.operator !== 'union') return undefined;
+  const name = keyOf(run.semantics, cte.name);
+  if (!tableNames(body.right, run).includes(name)) return undefined;
+  if (
+    tableNames(body.left, run).includes(name) ||
+    cte.query.orderBy.length > 0 ||
+    cte.query.offset ||
+    cte.query.limit
+  ) {
+    throw unsupported('この形の再帰の WITH', cte);
+  }
+  return body;
+}
+
+/** The names of the tables a query body reads, at any depth. */
+function tableNames(body: QueryBody, run: RunContext): string[] {
+  const names: string[] = [];
+  JSON.stringify(body, (_key, value: unknown) => {
+    if (typeof value === 'bigint') return 0;
+    if (isTableSource(value) && value.name.parts.length === 1) {
+      names.push(keyOf(run.semantics, value.name.parts[0] as Identifier));
+    }
+    return value;
+  });
+  return names;
+}
+
+function isTableSource(value: unknown): value is Extract<TableSource, { kind: 'table' }> {
+  return typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'table' && 'name' in value;
+}
+
+/**
+ * Compiles a recursive common table: the anchor's rows, then the rows that the recursive member computes from the rows
+ * the last step added, until a step adds none. `UNION` without `ALL` drops rows already found.
+ */
+function compileRecursive(
+  cte: CommonTableExpression,
+  body: SetOperation,
+  parent: Scope | undefined,
+  run: RunContext,
+  commonTables: Map<string, CommonTable>
+): CompiledQuery {
+  const anchor = compileQuery(queryOf(body.left), parent, run, commonTables);
+  const columns = renameColumns(anchor.columns, cte.columns, run, cte.name);
+  let added: readonly Row[] = [];
+  const inner = new Map([
+    ...commonTables,
+    [keyOf(run.semantics, cte.name), { columns, evaluate: () => ({ columns, rows: added }) }],
+  ]);
+  const member = compileQuery(queryOf(body.right), parent, run, inner);
+  if (member.columns.length !== columns.length) {
+    throw new SqlRuntimeError('UNION の両側の列の数をそろえてください。', body);
+  }
+  const keyOfRow = (row: Row): string => row.map((value) => keyOfValue(value, { run })).join('\u0000');
+  return {
+    columns: anchor.columns,
+    get correlated() {
+      return anchor.correlated || member.correlated;
+    },
+    evaluate: (outer) => {
+      const seen = new Set<string>();
+      const fresh = (rows: readonly Row[]): Row[] =>
+        body.all
+          ? [...rows]
+          : rows.filter((row) => {
+              const key = keyOfRow(row);
+              if (seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
+      const rows = fresh(anchor.evaluate(outer).rows);
+      added = rows;
+      while (added.length > 0) {
+        run.budget.spend(added.length);
+        added = fresh(member.evaluate(outer).rows);
+        rows.push(...added);
+      }
+      return { columns: anchor.columns, rows };
+    },
+  };
+}
+
+function queryOf(body: QueryBody): Query {
+  return { with: [], body, orderBy: [], offset: undefined, limit: undefined, start: body.start, end: body.end };
 }
 
 interface CompiledBody {
@@ -280,15 +377,19 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
   const { run } = level;
   const source = compileFrom(select.from, level);
   const scope = level.scope(source.columns);
+  const { semantics } = run;
+  const aliases = aliasesOf(select, run);
   const rowContext = level.context(scope, 'WHERE');
-  const where = select.where && compileExpression(select.where, rowContext);
+  const where =
+    select.where &&
+    compileExpression(select.where, { ...rowContext, aliases: semantics.aliasesInWhere ? aliases : undefined });
   const grouped =
     select.groupBy.length > 0 ||
     select.having !== undefined ||
     select.items.some((item) => item.kind === 'expression' && containsAggregate(item.expression, run)) ||
     orderBy.some((term) => containsAggregate(term.expression, run));
   const groupExpressions = select.groupBy.map(
-    (expression) => selectedByAlias(expression, select, scope, run) ?? expression
+    (expression) => selectedExpression(expression, select, scope, run) ?? expression
   );
   const groupBy = groupExpressions.map((expression) => compileExpression(expression, level.context(scope, 'GROUP BY')));
   const named = new Map<string, WindowSpecification>();
@@ -301,8 +402,14 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
     aggregatesForbidden: undefined,
     windows,
   };
-  const { columns, values } = selectList(select, scope, outputContext);
-  const having = select.having && compileExpression(select.having, { ...outputContext, windows: undefined });
+  const { columns, values } = selectList(select.items, scope, outputContext);
+  const having =
+    select.having &&
+    compileExpression(select.having, {
+      ...outputContext,
+      windows: undefined,
+      aliases: semantics.aliasesInHaving ? aliases : undefined,
+    });
   const ordering = orderBy.map((term) => {
     const position = outputPosition(term.expression, columns, run);
     const descending = term.descending;
@@ -345,13 +452,34 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
   };
 }
 
-/** The selected expression that a `GROUP BY` names by its alias, when no column of the `FROM` clause has that name. */
-function selectedByAlias(
+/** The select list's expressions by the keys of their aliases; the first of equal aliases wins. */
+function aliasesOf(select: SelectBody, run: RunContext): ReadonlyMap<string, Expression> {
+  const aliases = new Map<string, Expression>();
+  for (const item of select.items) {
+    if (item.kind !== 'expression' || !item.alias) continue;
+    const key = keyOf(run.semantics, item.alias);
+    if (!aliases.has(key)) aliases.set(key, item.expression);
+  }
+  return aliases;
+}
+
+/**
+ * The selected expression that a `GROUP BY` term names by its alias, when no column of the `FROM` clause has that name,
+ * or by its position, where the dialect reads a whole number so.
+ */
+function selectedExpression(
   expression: Expression,
   select: SelectBody,
   scope: Scope,
   run: RunContext
 ): Expression | undefined {
+  if (expression.kind === 'literal' && typeof expression.value === 'bigint' && run.semantics.groupByPosition) {
+    const item = select.items[Number(expression.value) - 1];
+    if (item?.kind !== 'expression') {
+      throw new SqlRuntimeError(`GROUP BY の ${expression.value} 番目の列はありません。`, expression);
+    }
+    return item.expression;
+  }
   if (expression.kind !== 'column' || expression.table) return undefined;
   const key = keyOf(run.semantics, expression.name);
   if (scope.columns.some((column) => column.key === key && isVisible(column, undefined))) return undefined;
@@ -369,7 +497,27 @@ function groupingOf(groupBy: readonly Expression[], scope: Scope, run: RunContex
       if (resolved.depth === 0) columns.add(resolved.index);
     }
   }
+  const { ungroupedColumns } = run.semantics;
+  if (ungroupedColumns === 'any') for (const index of scope.columns.keys()) columns.add(index);
+  if (ungroupedColumns === 'primaryKey') for (const index of dependentColumns(scope, columns)) columns.add(index);
   return { expressionKeys: new Set(groupBy.map((expression) => expressionKey(expression, { run }))), columns };
+}
+
+/** The columns of the tables whose whole primary key is among the grouped columns, which have one value per group. */
+function dependentColumns(scope: Scope, grouped: ReadonlySet<number>): number[] {
+  const groupedKeys = new Map<TableOrigin, Set<string>>();
+  for (const index of grouped) {
+    const { origin, key } = scope.columns[index];
+    if (!origin) continue;
+    const keys = groupedKeys.get(origin) ?? new Set();
+    keys.add(key);
+    groupedKeys.set(origin, keys);
+  }
+  return scope.columns.flatMap(({ origin }, index) => {
+    if (!origin || origin.primaryKey.length === 0) return [];
+    const keys = groupedKeys.get(origin);
+    return origin.primaryKey.every((key) => keys?.has(key)) ? [index] : [];
+  });
 }
 
 /** Splits rows into groups by their `GROUP BY` values; without `GROUP BY`, all rows form one group, even none. */
@@ -400,8 +548,8 @@ function group(
   return [...groups.values()].map((rows) => ({ row: rows[0], group: rows, outer }));
 }
 
-function selectList(
-  select: SelectBody,
+export function selectList(
+  items: readonly SelectItem[],
   scope: Scope,
   context: ExpressionContext
 ): { columns: ResultColumn[]; values: Evaluate[] } {
@@ -409,7 +557,7 @@ function selectList(
   const { semantics } = run;
   const columns: ResultColumn[] = [];
   const values: Evaluate[] = [];
-  for (const item of select.items) {
+  for (const item of items) {
     if (item.kind === 'all') {
       for (const { column, index } of starColumns(item, scope, context)) {
         columns.push({ name: column.name, key: column.key, kind: column.kind });
@@ -422,11 +570,24 @@ function selectList(
     const name = item.alias
       ? nameOf(semantics, item.alias)
       : item.expression.kind === 'column'
-        ? nameOf(semantics, item.expression.name)
+        ? columnResultName(item.expression, scope, semantics)
         : semantics.expressionColumnName(item.expression, run.source.slice(item.expression.start, item.expression.end));
     columns.push({ name, key: semantics.identifierKey(name), kind });
   }
   return { columns, values };
+}
+
+/** The name of a result column that names a column, which the dialect may take from the column it finds. */
+function columnResultName(
+  expression: Extract<Expression, { kind: 'column' }>,
+  scope: Scope,
+  semantics: SqlSemantics
+): string {
+  const resolved = semantics.columnResultName && scope.find(semantics, expression.table, expression.name);
+  const column = resolved && resolvedColumn(scope, resolved);
+  return column && semantics.columnResultName
+    ? semantics.columnResultName(expression.name, column.name)
+    : nameOf(semantics, expression.name);
 }
 
 function starColumns(
@@ -717,6 +878,9 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
           `表「${source.name.parts.map((part) => part.text).join('.')}」がありません。`,
           source.name
         );
+      const origin: TableOrigin = {
+        primaryKey: table.schema.keys.find((constraint) => constraint.primary)?.columns ?? [],
+      };
       return {
         columns: table.schema.columns.map((column) => ({
           name: column.name,
@@ -724,6 +888,7 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
           kind: column.type?.kind,
           table: qualifier,
           access: 'any',
+          origin,
         })),
         rows: () => {
           const rows = run.database.table(nameKey)?.rows ?? [];
@@ -797,57 +962,69 @@ function compileJoin(join: Join, level: QueryLevel): Source {
 
 /** A join on equal columns by name, whose merged columns come first and take the value of whichever side has one. */
 function usingJoin(join: Join, left: Source, right: Source, keys: readonly string[], level: QueryLevel): Source {
-  const find = (source: Source, key: string, side: string): number => {
-    const indices = source.columns.flatMap((column, index) =>
-      column.key === key && column.access !== 'qualified' ? [index] : []
-    );
-    if (indices.length !== 1) {
-      throw new SqlRuntimeError(
-        indices.length === 0
-          ? `結合の${side}の表に列「${key}」がありません。`
-          : `結合の${side}の表で列「${key}」が決まりません。`,
-        join
-      );
-    }
-    return indices[0];
-  };
-  const pairs = keys.map((key) => [find(left, key, '左'), find(right, key, '右')] as const);
+  const pairs = keys.map((key) => [usingColumn(join, left, key, '左'), usingColumn(join, right, key, '右')] as const);
   const leftWidth = left.columns.length;
+  const { semantics } = level.run;
+  const matches = (row: Row): boolean =>
+    pairs.every(([leftIndex, rightIndex]) => {
+      const a = row[leftIndex];
+      const b = row[leftWidth + rightIndex];
+      return a !== null && b !== null && compareNonNull(a, b, semantics) === 0;
+    });
+  const type = join.type === 'cross' ? 'inner' : join.type;
+  const joined = (outer: Frame | undefined): Row[] =>
+    joinRows(type, left.rows(outer), right.rows(outer), leftWidth, right.columns.length, matches, level);
+  const mergedValue = (row: Row, [leftIndex, rightIndex]: readonly [number, number]): SqlValue =>
+    row[leftIndex] ?? row[leftWidth + rightIndex];
+  const rightColumns = right.columns.map((column, index) =>
+    qualifiedOnly(
+      column,
+      pairs.some(([, rightIndex]) => rightIndex === index)
+    )
+  );
+  if (!semantics.usingColumnsFirst) {
+    // Each merged column takes the place of the left table's column of the name.
+    return {
+      columns: [...left.columns, ...rightColumns],
+      rows: (outer) =>
+        joined(outer).map((row) => {
+          const merged = [...row];
+          for (const pair of pairs) merged[pair[0]] = mergedValue(row, pair);
+          return merged;
+        }),
+    };
+  }
   const merged: ScopeColumn[] = pairs.map(([leftIndex]) => ({
     ...left.columns[leftIndex],
     table: undefined,
     access: 'unqualified',
   }));
-  const columns = [
-    ...merged,
-    ...left.columns.map((column, index) =>
-      qualifiedOnly(
-        column,
-        pairs.some(([leftIndex]) => leftIndex === index)
-      )
-    ),
-    ...right.columns.map((column, index) =>
-      qualifiedOnly(
-        column,
-        pairs.some(([, rightIndex]) => rightIndex === index)
-      )
-    ),
-  ];
-  const { compareText } = level.run.semantics;
-  const matches = (row: Row): boolean =>
-    pairs.every(([leftIndex, rightIndex]) => {
-      const a = row[leftIndex];
-      const b = row[leftWidth + rightIndex];
-      return a !== null && b !== null && compareNonNull(a, b, compareText) === 0;
-    });
-  const type = join.type === 'cross' ? 'inner' : join.type;
+  const leftColumns = left.columns.map((column, index) =>
+    qualifiedOnly(
+      column,
+      pairs.some(([leftIndex]) => leftIndex === index)
+    )
+  );
   return {
-    columns,
-    rows: (outer) =>
-      joinRows(type, left.rows(outer), right.rows(outer), leftWidth, right.columns.length, matches, level).map(
-        (row) => [...pairs.map(([leftIndex, rightIndex]) => row[leftIndex] ?? row[leftWidth + rightIndex]), ...row]
-      ),
+    columns: [...merged, ...leftColumns, ...rightColumns],
+    rows: (outer) => joined(outer).map((row) => [...pairs.map((pair) => mergedValue(row, pair)), ...row]),
   };
+}
+
+/** The position of the column of one side of a `USING` join that the join's column names. */
+function usingColumn(join: Join, source: Source, key: string, side: string): number {
+  const indices = source.columns.flatMap((column, index) =>
+    column.key === key && column.access !== 'qualified' ? [index] : []
+  );
+  if (indices.length !== 1) {
+    throw new SqlRuntimeError(
+      indices.length === 0
+        ? `結合の${side}の表に列「${key}」がありません。`
+        : `結合の${side}の表で列「${key}」が決まりません。`,
+      join
+    );
+  }
+  return indices[0];
 }
 
 function qualifiedOnly(column: ScopeColumn, hidden: boolean): ScopeColumn {

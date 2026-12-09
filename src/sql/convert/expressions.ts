@@ -8,6 +8,7 @@ import type {
   FunctionCall,
   Identifier,
   IsExpression,
+  OrderingTerm,
   QuantifiedExpression,
   Query,
   Span,
@@ -426,29 +427,59 @@ function functionCall(node: Node, c: SyntaxConverter): Expression {
   if (!distinct) cursor.acceptKeyword('ALL');
   const args: Expression[] = [];
   let star = false;
+  let ordering: OrderingTerm[] = [];
   if (cursor.acceptType('all_columns') ?? cursor.acceptKeyword('*')) star = true;
   else {
     while (!cursor.isKeyword(')')) {
+      const orderNode = cursor.acceptType('order_by_clause');
+      if (orderNode) {
+        ordering = c.orderBy(orderNode);
+        break;
+      }
       const argument = cursor.expectNamed();
       args.push(argumentExpression(argument, name, c));
-      if (!cursor.isKeyword(')')) cursor.expectKeyword(',');
+      if (!cursor.isKeyword(')') && cursor.peek()?.type !== 'order_by_clause') cursor.expectKeyword(',');
     }
   }
   cursor.expectKeyword(')');
-  let filter: Expression | undefined;
-  const filterNode = cursor.acceptType('filter_clause');
-  if (filterNode) {
-    const filterCursor = TokenCursor.of(filterNode);
-    filterCursor.expectKeyword('FILTER');
-    filterCursor.expectKeyword('(');
-    filterCursor.expectKeyword('WHERE');
-    filter = c.expression(filterCursor.expectNamed());
-    filterCursor.expectKeyword(')');
-    filterCursor.expectEnd();
+  // Oracle's LISTAGG orders its rows in a WITHIN GROUP clause after the call.
+  if (ordering.length === 0 && cursor.acceptKeyword('WITHIN')) {
+    cursor.expectKeyword('GROUP');
+    cursor.expectKeyword('(');
+    ordering = c.orderBy(cursor.expectType('order_by_clause'));
+    cursor.expectKeyword(')');
   }
+  const filterNode = cursor.acceptType('filter_clause');
+  const filterCursor = filterNode ? TokenCursor.of(filterNode) : cursor;
+  const filter = filterCursor.isKeyword('FILTER') ? filterCondition(filterCursor, c) : undefined;
+  if (filterNode) filterCursor.expectEnd();
   const over = cursor.done ? undefined : c.windowOver(cursor);
   cursor.expectEnd();
-  return { kind: 'function', name, nameSpan: spanOf(nameNode), arguments: args, star, distinct, filter, over, ...span };
+  return {
+    kind: 'function',
+    name,
+    nameSpan: spanOf(nameNode),
+    arguments: args,
+    star,
+    distinct,
+    orderBy: ordering.length > 0 ? ordering : undefined,
+    filter,
+    over,
+    ...span,
+  };
+}
+
+/** The condition of `FILTER (WHERE ...)`, which the SQLite and PostgreSQL grammars wrap in a `where_clause` node. */
+function filterCondition(cursor: TokenCursor, c: SyntaxConverter): Expression {
+  cursor.expectKeyword('FILTER');
+  cursor.expectKeyword('(');
+  const whereNode = cursor.acceptType('where_clause');
+  const where = whereNode ? TokenCursor.of(whereNode) : cursor;
+  where.expectKeyword('WHERE');
+  const condition = c.expression(where.expectNamed());
+  if (whereNode) where.expectEnd();
+  cursor.expectKeyword(')');
+  return condition;
 }
 
 /** Wrappers that only group a call's arguments. */

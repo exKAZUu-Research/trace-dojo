@@ -3,6 +3,7 @@
 import type {
   AlterTableStatement,
   ColumnDefinition,
+  ConflictAction,
   CreateIndexStatement,
   CreateTableStatement,
   CreateViewStatement,
@@ -20,9 +21,9 @@ import type { ColumnSchema, ForeignKey, KeyConstraint, Row, Table, TableSchema }
 import type { SqlType } from '../types';
 import type { SqlValue } from '../values';
 import { truthOf } from './conditions';
-import { checkNotNull, enforceConstraints, type Modification } from './constraints';
+import { checkNotNull, checkRowKeys, conflictingRows, enforceConstraints, type Modification } from './constraints';
 import { compileExpression, type ExpressionContext } from './expressions';
-import { compileQuery } from './queries';
+import { compileQuery, selectList } from './queries';
 import { type Evaluate, keyOf, nameOf, type Relation, type RunContext, Scope } from './scope';
 
 /** What a statement that returns rows gave. */
@@ -40,16 +41,22 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
       return { ...relation, ordered: statement.query.orderBy.length > 0 };
     }
     case 'insert': {
-      insert(statement, run);
-      break;
+      const returning = returningOf(statement, undefined, run);
+      // The statement runs whether or not it returns its rows.
+      const rows = insert(statement, run);
+      return returning?.(rows);
     }
     case 'update': {
-      update(statement, run);
-      break;
+      const returning = returningOf(statement, statement.alias, run);
+      // The statement runs whether or not it returns its rows.
+      const rows = update(statement, run);
+      return returning?.(rows);
     }
     case 'delete': {
-      remove(statement, run);
-      break;
+      const returning = returningOf(statement, statement.alias, run);
+      // The statement runs whether or not it returns its rows.
+      const rows = remove(statement, run);
+      return returning?.(rows);
     }
     case 'createTable':
     case 'createView':
@@ -67,10 +74,12 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
       break;
     }
     case 'commit': {
+      assertTransaction(run);
       run.database.commit();
       break;
     }
     case 'rollback': {
+      if (!statement.savepoint) assertTransaction(run);
       if (statement.savepoint) {
         run.database.rollbackTo(keyOf(run.semantics, statement.savepoint), statement.savepoint.text);
       } else run.database.rollback();
@@ -86,6 +95,14 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
     }
   }
   return undefined;
+}
+
+/** Rejects ending a transaction that is not open, where autocommit applies and the dialect says so. */
+function assertTransaction(run: RunContext): void {
+  const { semantics, database } = run;
+  if (semantics.autocommit && semantics.endOutsideTransaction === 'error' && !database.inExplicitTransaction) {
+    throw new SqlRuntimeError('トランザクションが始まっていません。');
+  }
 }
 
 function define(
@@ -197,7 +214,24 @@ function replaceRows(run: RunContext, table: Table, rows: Row[], modification: M
   enforceConstraints(run, table.schema.key, table.rows, modification);
 }
 
-function insert(statement: InsertStatement, run: RunContext): void {
+/** Compiles a statement's `RETURNING` list, before the statement runs, into what makes its result of the rows. */
+function returningOf(
+  statement: InsertStatement | UpdateStatement | DeleteStatement,
+  alias: Identifier | undefined,
+  run: RunContext
+): ((rows: readonly Row[]) => QueryResult) | undefined {
+  if (!statement.returning) return undefined;
+  const context = tableContext(run, tableOf(run, statement.table), alias, 'RETURNING');
+  const { columns, values } = selectList(statement.returning, context.scope, context);
+  return (rows) => ({
+    columns,
+    rows: rows.map((row) => values.map((value) => value({ row, outer: undefined }))),
+    ordered: false,
+  });
+}
+
+/** Adds an `INSERT`'s rows, returning them. */
+function insert(statement: InsertStatement, run: RunContext): Row[] {
   const table = tableOf(run, statement.table);
   const { columns } = table.schema;
   const positions = statement.columns
@@ -208,18 +242,144 @@ function insert(statement: InsertStatement, run: RunContext): void {
   const defaults = columns.map((column) => defaultOf(run, column));
   const sourceRows = insertSource(statement, positions.length, run);
   const check = rowChecker(run, table);
-  const newRows = sourceRows.map((values) => {
+  const numbering = columns.findIndex((column) => column.autoIncrement);
+  const settle = statement.conflict ? conflictSettler(statement.conflict, table, check, run) : appendRow;
+  const rows = [...table.rows];
+  const added: Row[] = [];
+  for (const values of sourceRows) {
     run.budget.spend();
-    const row: SqlValue[] = columns.map((_, index) => defaults[index]({ row: [], outer: undefined }));
-    for (const [position, index] of positions.entries()) {
-      const value = values[position];
-      if (value !== DEFAULT) row[index] = value;
+    const row = givenRow(values, positions, defaults);
+    if (numbering !== -1 && numbers(columns[numbering], values[positions.indexOf(numbering)])) {
+      row[numbering] = nextNumber(run, table.schema, rows, numbering);
     }
     const stored = row.map((value, index) => storedValue(run, columns[index], value));
+    if (numbering !== -1) noteNumber(run, table.schema, numbering, stored[numbering]);
     check(stored);
-    return stored;
+    const touched = settle(rows, stored);
+    if (touched) added.push(touched);
+  }
+  replaceRows(run, table, rows, 'insert');
+  return added;
+}
+
+/** A row of the values an `INSERT` gives its columns at `positions`, and of defaults for the other columns. */
+function givenRow(
+  values: readonly (SqlValue | typeof DEFAULT)[],
+  positions: readonly number[],
+  defaults: readonly Evaluate[]
+): SqlValue[] {
+  const row = defaults.map((evaluate) => evaluate({ row: [], outer: undefined }));
+  for (const [position, index] of positions.entries()) {
+    const value = values[position];
+    if (value !== DEFAULT) row[index] = value;
+  }
+  return row;
+}
+
+function appendRow(rows: Row[], row: Row): Row {
+  rows.push(row);
+  return row;
+}
+
+/** Whether an auto-increment column numbers a row that gives it `value`, which is `undefined` when the row leaves it out. */
+function numbers(column: ColumnSchema, value: SqlValue | typeof DEFAULT | undefined): boolean {
+  return value === undefined || value === DEFAULT || column.autoIncrement?.numbers(value) === true;
+}
+
+/**
+ * Compiles what adds a row to `rows` as an `INSERT`'s conflict clause says when the row shares a unique key with one of
+ * them, returning the row the statement added or changed, if any.
+ */
+function conflictSettler(
+  conflict: ConflictAction,
+  table: Table,
+  check: (row: Row) => void,
+  run: RunContext
+): (rows: Row[], row: Row) => Row | undefined {
+  const target = conflict.kind === 'replace' ? undefined : conflict.target;
+  const targetKeys = target && new Set(target.map((name) => keyOf(run.semantics, name)));
+  const handles = (constraint: KeyConstraint): boolean =>
+    !targetKeys ||
+    (constraint.columns.length === targetKeys.size && constraint.columns.every((key) => targetKeys.has(key)));
+  if (target && !table.schema.keys.some((constraint) => handles(constraint))) {
+    throw new SqlRuntimeError('ON CONFLICT に書いた列には、主キーも一意性制約もありません。', target[0]);
+  }
+  const update = conflict.kind === 'update' ? conflictUpdate(conflict, table, check, run) : undefined;
+  return (rows, row) => {
+    const conflicts = conflictingRows(run, table.schema, rows, row).filter(({ constraint }) => handles(constraint));
+    if (conflicts.length === 0) return appendRow(rows, row);
+    if (update) return update(rows, conflicts[0].position, row);
+    if (conflict.kind === 'ignore') return;
+    const positions = [...new Set(conflicts.map(({ position }) => position))].toSorted((a, b) => b - a);
+    for (const position of positions) rows.splice(position, 1);
+    return appendRow(rows, row);
+  };
+}
+
+/** Compiles the change of a row that a new row conflicts with, whose expressions read the new row as `excluded`. */
+function conflictUpdate(
+  conflict: Extract<ConflictAction, { kind: 'update' }>,
+  table: Table,
+  check: (row: Row) => void,
+  run: RunContext
+): (rows: Row[], position: number, proposed: Row) => Row | undefined {
+  const { semantics } = run;
+  const tableColumns = tableContext(run, table, undefined, 'ON CONFLICT').scope.columns;
+  const excluded = semantics.identifierKey(nameOf(semantics, { text: 'excluded', quoted: false, start: 0, end: 0 }));
+  const scope = new Scope(
+    [...tableColumns, ...tableColumns.map((column) => ({ ...column, table: excluded, access: 'qualified' as const }))],
+    undefined
+  );
+  const context: ExpressionContext = {
+    run,
+    scope,
+    grouping: undefined,
+    aggregatesForbidden: 'ON CONFLICT',
+    windows: undefined,
+  };
+  const assignments = conflict.assignments.map((assignment) => {
+    const index = columnIndex(table, run, assignment.column);
+    const column = table.schema.columns[index];
+    return {
+      index,
+      column,
+      value: assignment.value ? compileExpression(assignment.value, context) : defaultOf(run, column),
+    };
   });
-  replaceRows(run, table, [...table.rows, ...newRows], 'insert');
+  const where = conflict.where && compileExpression(conflict.where, context);
+  return (rows, position, proposed) => {
+    const existing = rows[position];
+    const frame = { row: [...existing, ...proposed], outer: undefined };
+    if (where && truthOf(where(frame)) !== true) return;
+    const updated = [...existing];
+    for (const { index, column, value } of assignments) updated[index] = storedValue(run, column, value(frame));
+    check(updated);
+    rows[position] = updated;
+    return updated;
+  };
+}
+
+/** The number an auto-increment column gives the next row that leaves it out. */
+function nextNumber(run: RunContext, schema: TableSchema, rows: readonly Row[], index: number): bigint {
+  const { autoIncrement } = schema.columns[index];
+  if (autoIncrement?.next === 'afterCurrentLargest') {
+    let largest = 0n;
+    for (const row of rows) {
+      const value = row[index];
+      if (typeof value === 'bigint' && value > largest) largest = value;
+    }
+    return largest + 1n;
+  }
+  const next = (run.database.lastNumber(schema.key) ?? 0n) + 1n;
+  run.database.setLastNumber(schema.key, next);
+  return next;
+}
+
+/** Lets a written number move on the numbers that follow, where the column counts on from the largest one. */
+function noteNumber(run: RunContext, schema: TableSchema, index: number, value: SqlValue): void {
+  if (schema.columns[index].autoIncrement?.next !== 'afterLargest' || typeof value !== 'bigint') return;
+  const last = run.database.lastNumber(schema.key);
+  if (last === undefined || value > last) run.database.setLastNumber(schema.key, value);
 }
 
 const DEFAULT = Symbol('DEFAULT');
@@ -227,7 +387,7 @@ const DEFAULT = Symbol('DEFAULT');
 /** The rows an INSERT adds, whose `VALUES` may say `DEFAULT` for a column. */
 function insertSource(statement: InsertStatement, width: number, run: RunContext): (SqlValue | typeof DEFAULT)[][] {
   const { source } = statement;
-  if (!source) return [[]];
+  if (!source) return [Array.from({ length: width }, () => DEFAULT)];
   if (
     source.body.kind === 'values' &&
     source.with.length === 0 &&
@@ -246,7 +406,8 @@ function insertSource(statement: InsertStatement, width: number, run: RunContext
   return compiled.evaluate(undefined).rows.map((row) => [...row]);
 }
 
-function update(statement: UpdateStatement, run: RunContext): void {
+/** Changes an `UPDATE`'s rows, returning them as they are after the change. */
+function update(statement: UpdateStatement, run: RunContext): Row[] {
   const table = tableOf(run, statement.table);
   const context = tableContext(run, table, statement.alias, 'UPDATE');
   const where = statement.where && compileExpression(statement.where, context);
@@ -263,28 +424,39 @@ function update(statement: UpdateStatement, run: RunContext): void {
     throw new SqlRuntimeError('UPDATE で同じ列に2回代入しています。', statement);
   }
   const check = rowChecker(run, table);
+  const checkEachRow = run.semantics.uniqueCheck === 'row';
   // Every assignment reads the row as it was before the statement, so all new rows are computed first.
-  const rows = table.rows.map((row) => {
+  const rows = [...table.rows];
+  const changed: Row[] = [];
+  for (const [position, row] of table.rows.entries()) {
     run.budget.spend();
     const frame = { row, outer: undefined };
-    if (where && truthOf(where(frame)) !== true) return row;
+    if (where && truthOf(where(frame)) !== true) continue;
     const updated = [...row];
     for (const { index, column, value } of assignments) updated[index] = storedValue(run, column, value(frame));
     check(updated);
-    return updated;
-  });
+    rows[position] = updated;
+    changed.push(updated);
+    if (checkEachRow) checkRowKeys(run, table.schema, rows, position);
+  }
   replaceRows(run, table, rows, 'update');
+  return changed;
 }
 
-function remove(statement: DeleteStatement, run: RunContext): void {
+/** Removes a `DELETE`'s rows, returning them. */
+function remove(statement: DeleteStatement, run: RunContext): Row[] {
   const table = tableOf(run, statement.table);
   const where =
     statement.where && compileExpression(statement.where, tableContext(run, table, statement.alias, 'DELETE'));
-  const rows = table.rows.filter((row) => {
+  const kept: Row[] = [];
+  const removed: Row[] = [];
+  for (const row of table.rows) {
     run.budget.spend();
-    return where !== undefined && truthOf(where({ row, outer: undefined })) !== true;
-  });
-  replaceRows(run, table, rows, 'delete');
+    const keep = where !== undefined && truthOf(where({ row, outer: undefined })) !== true;
+    (keep ? kept : removed).push(row);
+  }
+  replaceRows(run, table, kept, 'delete');
+  return removed;
 }
 
 function assertNameFree(run: RunContext, key: string, name: ObjectName): void {
@@ -352,6 +524,7 @@ function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunCo
     type,
     notNull: false,
     default: undefined,
+    autoIncrement: semantics.autoIncrement(definition),
   };
   schema.columns.push(column);
   for (const constraint of definition.constraints) {
@@ -360,7 +533,8 @@ function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunCo
         column.notNull = true;
         break;
       }
-      case 'null': {
+      case 'null':
+      case 'autoIncrement': {
         break;
       }
       case 'default': {
@@ -387,6 +561,7 @@ function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunCo
         break;
       }
       case 'references': {
+        if (semantics.foreignKeys === 'tableConstraints') break;
         addConstraint(
           schema,
           {
@@ -407,21 +582,12 @@ function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunCo
 function addConstraint(schema: TableSchema, constraint: TableConstraint, run: RunContext): void {
   const { semantics } = run;
   const name = constraint.name && nameOf(semantics, constraint.name);
-  const columnKeys = (names: readonly Identifier[]): string[] =>
-    names.map((columnName) => {
-      const key = keyOf(semantics, columnName);
-      if (!schema.columns.some((column) => column.key === key)) {
-        throw new SqlRuntimeError(`表「${schema.name}」に列「${columnName.text}」がありません。`, columnName);
-      }
-      return key;
-    });
+  const columnKeys = (names: readonly Identifier[]): string[] => schemaColumnKeys(schema, names, run);
   switch (constraint.kind) {
     case 'primaryKey': {
       if (schema.keys.some((key) => key.primary))
         throw new SqlRuntimeError('主キーは1つの表に1つだけ定義できます。', constraint.span);
-      const columns = columnKeys(constraint.columns);
-      for (const column of schema.columns) if (columns.includes(column.key)) column.notNull = true;
-      schema.keys.push({ name, columns, primary: true });
+      addPrimaryKey(schema, name, columnKeys(constraint.columns), run);
       break;
     }
     case 'unique': {
@@ -435,10 +601,28 @@ function addConstraint(schema: TableSchema, constraint: TableConstraint, run: Ru
       break;
     }
     case 'foreignKey': {
-      schema.foreignKeys.push(foreignKeyOf(schema, constraint, columnKeys(constraint.columns), name, run));
+      if (semantics.foreignKeys !== 'none')
+        schema.foreignKeys.push(foreignKeyOf(schema, constraint, columnKeys(constraint.columns), name, run));
       break;
     }
   }
+}
+
+function schemaColumnKeys(schema: TableSchema, names: readonly Identifier[], run: RunContext): string[] {
+  return names.map((columnName) => {
+    const key = keyOf(run.semantics, columnName);
+    if (!schema.columns.some((column) => column.key === key)) {
+      throw new SqlRuntimeError(`表「${schema.name}」に列「${columnName.text}」がありません。`, columnName);
+    }
+    return key;
+  });
+}
+
+function addPrimaryKey(schema: TableSchema, name: string | undefined, columns: string[], run: RunContext): void {
+  if (!run.semantics.primaryKeyAllowsNull) {
+    for (const column of schema.columns) if (columns.includes(column.key)) column.notNull = true;
+  }
+  schema.keys.push({ name, columns, primary: true });
 }
 
 function foreignKeyOf(
