@@ -9,7 +9,9 @@ const UNSUPPORTED: UnsupportedQueries = {
     'dialect/mysql/limit-comma/UPDATE の ORDER BY と LIMIT',
     'dialect/mysql/limit-comma/DELETE の ORDER BY と LIMIT',
   ],
-  'BLOB values are not modelled.': ['dialect/sqlite/string-functions/hex と length（バイト）'],
+  'BLOB values are not modelled, so a cast to BLOB is rejected.': [
+    'dialect/sqlite/string-functions/hex と length（バイト）',
+  ],
   'A negative scale in a type name, as Oracle writes NUMBER(5, -2), is rejected.': [
     'dialect/oracle/data-types/NUMBER の負の桁',
   ],

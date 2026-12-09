@@ -147,6 +147,8 @@ function withAffinityOf(other: TypedOperand, operand: TypedOperand): SqlValue {
 
 /** `CAST`, which converts the numeric prefix of text and truncates reals, unlike storing into a column. */
 function sqliteCastType(type: TypeName): SqlType | undefined {
+  // Values are never bytes, so a cast to BLOB, which would make them bytes, is rejected.
+  if (type.name.includes('BLOB')) return undefined;
   const column = sqliteColumnType(type);
   if (!column) return undefined;
   return { ...column, coerce: (value) => castValue(value, column.kind, type.name) };
