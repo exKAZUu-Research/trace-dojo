@@ -214,7 +214,8 @@ export function textOf(value: Exclude<SqlValue, null>): string {
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'bigint') return value.toString();
   if (typeof value === 'number') return formatFloat(value);
-  return value.toFixed(0);
+  // `toFixed` needs no argument to write every digit, but the linter's fix adds `0`, which rounds to an integer.
+  return value.toString();
 }
 
 function formatFloat(value: number): string {
