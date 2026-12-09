@@ -41,7 +41,10 @@ export function insertStatement(node: Node, c: SyntaxConverter): InsertStatement
             ...spanOf(sourceNode),
           };
   }
-  conflict = conflictAfterValues(cursor, c) ?? conflict;
+  // MySQL names the new row with `AS alias`, which ON DUPLICATE KEY UPDATE reads as `alias.column`.
+  const rowAlias =
+    source && cursor.acceptKeyword('AS') ? cursor.expectType('identifier', 'quoted_identifier') : undefined;
+  conflict = conflictAfterValues(cursor, c, rowAlias && c.identifier(rowAlias)) ?? conflict;
   const returning = returningOf(cursor, c);
   cursor.expectEnd();
   return {
@@ -67,7 +70,11 @@ function conflictBeforeInto(cursor: TokenCursor): ConflictAction | undefined {
 }
 
 /** `ON CONFLICT ... DO ...` (SQLite and PostgreSQL) or `ON DUPLICATE KEY UPDATE` (MySQL). */
-function conflictAfterValues(cursor: TokenCursor, c: SyntaxConverter): ConflictAction | undefined {
+function conflictAfterValues(
+  cursor: TokenCursor,
+  c: SyntaxConverter,
+  rowAlias: Identifier | undefined
+): ConflictAction | undefined {
   const clause = cursor.acceptType('upsert_clause', 'on_conflict_clause');
   if (clause) return onConflict(clause, c);
   if (!cursor.acceptKeyword('ON')) return undefined;
@@ -75,7 +82,7 @@ function conflictAfterValues(cursor: TokenCursor, c: SyntaxConverter): ConflictA
   const assignments: Assignment[] = [];
   do {
     const { value, ...rest } = assignment(cursor.expectType('assignment'), c);
-    assignments.push({ ...rest, value: value && insertedValues(value) });
+    assignments.push({ ...rest, value: value && insertedValues(value, rowAlias) });
   } while (cursor.acceptKeyword(','));
   return { kind: 'update', target: undefined, assignments, where: undefined };
 }
@@ -104,16 +111,30 @@ function onConflict(node: Node, c: SyntaxConverter): ConflictAction {
   return { kind: 'update', target, assignments, where };
 }
 
-/** Rewrites MySQL's `VALUES(column)`, the value the row would have inserted, to `excluded.column`. */
-function insertedValues<T>(value: T): T {
-  if (Array.isArray(value)) return value.map((item: unknown) => insertedValues(item)) as T;
+/**
+ * Rewrites MySQL's `VALUES(column)` and `alias.column`, where `alias` names the new row, to `excluded.column`: the value
+ * the row would have inserted.
+ */
+function insertedValues<T>(value: T, rowAlias: Identifier | undefined): T {
+  if (Array.isArray(value)) return value.map((item: unknown) => insertedValues(item, rowAlias)) as T;
   if (typeof value !== 'object' || value === null) return value;
-  if (isValuesCall(value)) {
-    const [column] = value.arguments;
-    const excluded = { text: 'excluded', quoted: false, start: value.start, end: value.start };
-    return { ...column, table: { parts: [excluded], start: value.start, end: value.start } } as T;
+  const call = isValuesCall(value) ? value : undefined;
+  const column = call ? call.arguments[0] : isAliasColumn(value, rowAlias) ? value : undefined;
+  if (column) {
+    const at = (call ?? column).start;
+    const excluded = { text: 'excluded', quoted: false, start: at, end: at };
+    return { ...column, table: { parts: [excluded], start: at, end: at } } as T;
   }
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, insertedValues(item)])) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, insertedValues(item, rowAlias)])) as T;
+}
+
+function isAliasColumn(
+  value: object,
+  rowAlias: Identifier | undefined
+): value is Extract<Expression, { kind: 'column' }> {
+  if (!rowAlias || !('kind' in value) || value.kind !== 'column') return false;
+  const { table } = value as Extract<Expression, { kind: 'column' }>;
+  return table?.parts.length === 1 && table.parts[0].text === rowAlias.text;
 }
 
 function isValuesCall(
