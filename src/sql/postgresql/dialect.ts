@@ -5,7 +5,8 @@ import type { SqlType, TypedOperand } from '../types';
 import { isNumber, type SqlValue } from '../values';
 import { identifierText, postgresqlColumnName } from './columnNames';
 import { parseDate, parseTimestamp, postgresqlDateArithmetic } from './dates';
-import { postgresqlFunctions } from './functions';
+import { postgresqlFunctions, scaleOf } from './functions';
+import { divideNumeric } from './numeric';
 import { postgresqlSyntax } from './syntax';
 import { postgresqlCastType, postgresqlColumnType, SERIAL_TYPES } from './types';
 import { postgresqlText } from './values';
@@ -34,6 +35,8 @@ export function postgresqlDialect(): SqlDialect {
           ? { next: 'sequence', numbers: () => false }
           : undefined,
       groupByPosition: true,
+      exactQuotient: (dividend, divisor) => divideNumeric(dividend, divisor, [scaleOf(dividend), scaleOf(divisor)]),
+      missingInsertValues: 'default',
       // A unique constraint that is not deferrable is checked as each row changes.
       uniqueCheck: 'row',
       autocommit: true,

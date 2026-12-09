@@ -2,6 +2,7 @@ import type { Expression, FunctionCall, Query, Span } from '../ast';
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
 import { flattenChildren, spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import type { SqlSyntax } from '../dialect';
+import { generateSeriesSource } from './series';
 
 /** How PostgreSQL writes what the common converter reads otherwise, or not at all. */
 export const postgresqlSyntax: Partial<SqlSyntax> = {
@@ -11,6 +12,7 @@ export const postgresqlSyntax: Partial<SqlSyntax> = {
     function_call: specialFunctionCall,
     typed_literal: typedLiteral,
   },
+  tableSources: { function_call: generateSeriesSource },
   queryClauses: { limit_clause: limitClause },
 };
 
