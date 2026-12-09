@@ -18,6 +18,8 @@ const UNSUPPORTED: UnsupportedQueries = {
     ],
   'Result cells hold exact decimals as JavaScript numbers, which keep about 16 significant digits.': [
     'stage1/arithmetic/定数の割り算',
+    'stage2/conditional-aggregate/正答率（小数を掛ける）',
+    'stage2/join-aggregate/結合してから平均',
   ],
   'Dividing exact numbers keeps 20 significant digits, where PostgreSQL picks the scale from the leading digits.': [
     'stage1/arithmetic/小数どうしの割り算',
@@ -43,6 +45,12 @@ const UNSUPPORTED: UnsupportedQueries = {
   'INSERT needs a value for every column it names or the table has.': ['stage1/insert/値の数が足りない'],
   'FETCH FIRST ... WITH TIES is not supported.': ['stage1/limit/同順位も含めて先頭の1行'],
   'The PostgreSQL grammar does not parse SELECT ALL, which only restates the default.': ['stage1/distinct/ALL'],
+  'DISTINCT ON is not supported.': ['dialect/postgresql/distinct-on/グループごとの最高点の行'],
+  'A function in FROM, such as generate_series, is not supported.': [
+    'dialect/postgresql/generate-series/数の並び',
+    'dialect/postgresql/generate-series/増やす幅',
+    'dialect/postgresql/generate-series/抜けた日を 0 で埋める',
+  ],
 };
 
 describeDialectCases('postgresql', UNSUPPORTED);

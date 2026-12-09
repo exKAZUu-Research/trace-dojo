@@ -1,0 +1,79 @@
+{
+  "case": "dialect/postgresql/filter-clause.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE answers (id INTEGER PRIMARY KEY, q VARCHAR(5), ok INTEGER);\nINSERT INTO answers VALUES (1, 'q1', 1);\nINSERT INTO answers VALUES (2, 'q1', 0);\nINSERT INTO answers VALUES (3, 'q2', 1);\nINSERT INTO answers VALUES (4, 'q2', 1);\n",
+  "queries": [
+    {
+      "name": "COUNT の FILTER",
+      "sql": "SELECT q, COUNT(*) FILTER (WHERE ok = 1) AS correct, COUNT(*) AS total FROM answers GROUP BY q ORDER BY q;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "q",
+            "type": "varchar"
+          },
+          {
+            "name": "correct",
+            "type": "int8"
+          },
+          {
+            "name": "total",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "q1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "q2"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SUM の FILTER",
+      "sql": "SELECT SUM(id) FILTER (WHERE q = 'q2') AS s FROM answers;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

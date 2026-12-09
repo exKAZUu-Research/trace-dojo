@@ -1,0 +1,264 @@
+{
+  "case": "stage2/join-multiple.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO customers VALUES (1, 'Aoki');\nINSERT INTO customers VALUES (2, 'Baba');\nINSERT INTO customers VALUES (3, 'Chiba');\nCREATE TABLE products (id INTEGER PRIMARY KEY, name VARCHAR(20), price INTEGER);\nINSERT INTO products VALUES (1, 'pen', 100);\nINSERT INTO products VALUES (2, 'note', 250);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, product_id INTEGER, qty INTEGER);\nINSERT INTO orders VALUES (1, 1, 1, 2);\nINSERT INTO orders VALUES (2, 1, 2, 1);\nINSERT INTO orders VALUES (3, 2, 1, 5);\nINSERT INTO orders VALUES (4, 2, 3, 1);\n",
+  "queries": [
+    {
+      "name": "3つの表",
+      "sql": "SELECT o.id, c.name, p.name AS product, o.qty * p.price AS amount FROM orders o JOIN customers c ON o.customer_id = c.id JOIN products p ON o.product_id = p.id ORDER BY o.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "product",
+            "type": "varchar"
+          },
+          {
+            "name": "amount",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "integer",
+              "value": "200"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "note"
+            },
+            {
+              "type": "integer",
+              "value": "250"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "integer",
+              "value": "500"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "カンマで3つの表",
+      "sql": "SELECT o.id, c.name, p.name AS product FROM orders o, customers c, products p WHERE o.customer_id = c.id AND o.product_id = p.id ORDER BY o.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "product",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "note"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "結合の順番を変える",
+      "sql": "SELECT o.id FROM products p JOIN orders o ON o.product_id = p.id JOIN customers c ON c.id = o.customer_id ORDER BY o.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "括弧で結合をまとめる",
+      "sql": "SELECT o.id FROM orders o JOIN (customers c JOIN products p ON c.id = p.id) ON o.customer_id = c.id ORDER BY o.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "3つの表で集計",
+      "sql": "SELECT c.name, SUM(o.qty * p.price) AS total FROM customers c JOIN orders o ON o.customer_id = c.id JOIN products p ON p.id = o.product_id GROUP BY c.name ORDER BY c.name;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "total",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "integer",
+              "value": "450"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "integer",
+              "value": "500"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}
