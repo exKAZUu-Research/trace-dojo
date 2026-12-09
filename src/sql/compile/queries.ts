@@ -962,21 +962,7 @@ function compileJoin(join: Join, level: QueryLevel): Source {
 
 /** A join on equal columns by name, whose merged columns come first and take the value of whichever side has one. */
 function usingJoin(join: Join, left: Source, right: Source, keys: readonly string[], level: QueryLevel): Source {
-  const find = (source: Source, key: string, side: string): number => {
-    const indices = source.columns.flatMap((column, index) =>
-      column.key === key && column.access !== 'qualified' ? [index] : []
-    );
-    if (indices.length !== 1) {
-      throw new SqlRuntimeError(
-        indices.length === 0
-          ? `結合の${side}の表に列「${key}」がありません。`
-          : `結合の${side}の表で列「${key}」が決まりません。`,
-        join
-      );
-    }
-    return indices[0];
-  };
-  const pairs = keys.map((key) => [find(left, key, '左'), find(right, key, '右')] as const);
+  const pairs = keys.map((key) => [usingColumn(join, left, key, '左'), usingColumn(join, right, key, '右')] as const);
   const leftWidth = left.columns.length;
   const { semantics } = level.run;
   const matches = (row: Row): boolean =>
@@ -1023,6 +1009,22 @@ function usingJoin(join: Join, left: Source, right: Source, keys: readonly strin
     columns: [...merged, ...leftColumns, ...rightColumns],
     rows: (outer) => joined(outer).map((row) => [...pairs.map((pair) => mergedValue(row, pair)), ...row]),
   };
+}
+
+/** The position of the column of one side of a `USING` join that the join's column names. */
+function usingColumn(join: Join, source: Source, key: string, side: string): number {
+  const indices = source.columns.flatMap((column, index) =>
+    column.key === key && column.access !== 'qualified' ? [index] : []
+  );
+  if (indices.length !== 1) {
+    throw new SqlRuntimeError(
+      indices.length === 0
+        ? `結合の${side}の表に列「${key}」がありません。`
+        : `結合の${side}の表で列「${key}」が決まりません。`,
+      join
+    );
+  }
+  return indices[0];
 }
 
 function qualifiedOnly(column: ScopeColumn, hidden: boolean): ScopeColumn {

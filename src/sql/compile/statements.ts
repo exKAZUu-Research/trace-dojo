@@ -243,33 +243,47 @@ function insert(statement: InsertStatement, run: RunContext): Row[] {
   const sourceRows = insertSource(statement, positions.length, run);
   const check = rowChecker(run, table);
   const numbering = columns.findIndex((column) => column.autoIncrement);
-  const settle = statement.conflict && conflictSettler(statement.conflict, table, check, run);
+  const settle = statement.conflict ? conflictSettler(statement.conflict, table, check, run) : appendRow;
   const rows = [...table.rows];
   const added: Row[] = [];
   for (const values of sourceRows) {
     run.budget.spend();
-    const row: SqlValue[] = columns.map((_, index) => defaults[index]({ row: [], outer: undefined }));
-    let numbered = numbering !== -1;
-    for (const [position, index] of positions.entries()) {
-      const value = values[position];
-      if (value === DEFAULT) continue;
-      row[index] = value;
-      if (index === numbering && !columns[index].autoIncrement?.numbers(value)) numbered = false;
+    const row = givenRow(values, positions, defaults);
+    if (numbering !== -1 && numbers(columns[numbering], values[positions.indexOf(numbering)])) {
+      row[numbering] = nextNumber(run, table.schema, rows, numbering);
     }
-    if (numbered) row[numbering] = nextNumber(run, table.schema, rows, numbering);
     const stored = row.map((value, index) => storedValue(run, columns[index], value));
     if (numbering !== -1) noteNumber(run, table.schema, numbering, stored[numbering]);
     check(stored);
-    if (settle) {
-      const touched = settle(rows, stored);
-      if (touched) added.push(touched);
-    } else {
-      rows.push(stored);
-      added.push(stored);
-    }
+    const touched = settle(rows, stored);
+    if (touched) added.push(touched);
   }
   replaceRows(run, table, rows, 'insert');
   return added;
+}
+
+/** A row of the values an `INSERT` gives its columns at `positions`, and of defaults for the other columns. */
+function givenRow(
+  values: readonly (SqlValue | typeof DEFAULT)[],
+  positions: readonly number[],
+  defaults: readonly Evaluate[]
+): SqlValue[] {
+  const row = defaults.map((evaluate) => evaluate({ row: [], outer: undefined }));
+  for (const [position, index] of positions.entries()) {
+    const value = values[position];
+    if (value !== DEFAULT) row[index] = value;
+  }
+  return row;
+}
+
+function appendRow(rows: Row[], row: Row): Row {
+  rows.push(row);
+  return row;
+}
+
+/** Whether an auto-increment column numbers a row that gives it `value`, which is `undefined` when the row leaves it out. */
+function numbers(column: ColumnSchema, value: SqlValue | typeof DEFAULT | undefined): boolean {
+  return value === undefined || value === DEFAULT || column.autoIncrement?.numbers(value) === true;
 }
 
 /**
@@ -293,16 +307,12 @@ function conflictSettler(
   const update = conflict.kind === 'update' ? conflictUpdate(conflict, table, check, run) : undefined;
   return (rows, row) => {
     const conflicts = conflictingRows(run, table.schema, rows, row).filter(({ constraint }) => handles(constraint));
-    if (conflicts.length === 0) {
-      rows.push(row);
-      return row;
-    }
+    if (conflicts.length === 0) return appendRow(rows, row);
     if (update) return update(rows, conflicts[0].position, row);
     if (conflict.kind === 'ignore') return;
     const positions = [...new Set(conflicts.map(({ position }) => position))].toSorted((a, b) => b - a);
     for (const position of positions) rows.splice(position, 1);
-    rows.push(row);
-    return row;
+    return appendRow(rows, row);
   };
 }
 
@@ -572,23 +582,12 @@ function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunCo
 function addConstraint(schema: TableSchema, constraint: TableConstraint, run: RunContext): void {
   const { semantics } = run;
   const name = constraint.name && nameOf(semantics, constraint.name);
-  const columnKeys = (names: readonly Identifier[]): string[] =>
-    names.map((columnName) => {
-      const key = keyOf(semantics, columnName);
-      if (!schema.columns.some((column) => column.key === key)) {
-        throw new SqlRuntimeError(`表「${schema.name}」に列「${columnName.text}」がありません。`, columnName);
-      }
-      return key;
-    });
+  const columnKeys = (names: readonly Identifier[]): string[] => schemaColumnKeys(schema, names, run);
   switch (constraint.kind) {
     case 'primaryKey': {
       if (schema.keys.some((key) => key.primary))
         throw new SqlRuntimeError('主キーは1つの表に1つだけ定義できます。', constraint.span);
-      const columns = columnKeys(constraint.columns);
-      if (!semantics.primaryKeyAllowsNull) {
-        for (const column of schema.columns) if (columns.includes(column.key)) column.notNull = true;
-      }
-      schema.keys.push({ name, columns, primary: true });
+      addPrimaryKey(schema, name, columnKeys(constraint.columns), run);
       break;
     }
     case 'unique': {
@@ -607,6 +606,23 @@ function addConstraint(schema: TableSchema, constraint: TableConstraint, run: Ru
       break;
     }
   }
+}
+
+function schemaColumnKeys(schema: TableSchema, names: readonly Identifier[], run: RunContext): string[] {
+  return names.map((columnName) => {
+    const key = keyOf(run.semantics, columnName);
+    if (!schema.columns.some((column) => column.key === key)) {
+      throw new SqlRuntimeError(`表「${schema.name}」に列「${columnName.text}」がありません。`, columnName);
+    }
+    return key;
+  });
+}
+
+function addPrimaryKey(schema: TableSchema, name: string | undefined, columns: string[], run: RunContext): void {
+  if (!run.semantics.primaryKeyAllowsNull) {
+    for (const column of schema.columns) if (columns.includes(column.key)) column.notNull = true;
+  }
+  schema.keys.push({ name, columns, primary: true });
 }
 
 function foreignKeyOf(

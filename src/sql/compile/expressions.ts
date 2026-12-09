@@ -698,6 +698,7 @@ function aggregateCall(call: FunctionCall, definition: AggregateFunction, contex
  * Compiles an aggregate over the frames of its input rows, applying `FILTER`, the skipping of NULLs, the call's
  * `ORDER BY` and `DISTINCT`.
  */
+// code-gauge-allow functionCognitiveComplexity -- FILTER, NULL skipping, ORDER BY and DISTINCT apply in this order to the input rows.
 function compileAggregate(
   call: FunctionCall,
   definition: AggregateFunction,
@@ -707,29 +708,35 @@ function compileAggregate(
   const filter = call.filter && compileExpression(call.filter, inner);
   const orderBy = call.orderBy && compileOrdering(call.orderBy, inner);
   const { run } = inner;
-  const { distinct, star } = call;
+  const { star } = call;
+  const inputOf = (frame: Frame): { values: SqlValue[]; keys: SqlValue[] } | undefined => {
+    run.budget.spend();
+    if (filter && truthOf(filter(frame)) !== true) return undefined;
+    const values = star ? [] : args.map((arg) => arg(frame));
+    if (values.includes(null)) return undefined;
+    return { values, keys: orderBy?.map(({ evaluate }) => evaluate(frame)) ?? [] };
+  };
   return (frames) => {
-    const inputs: { values: SqlValue[]; keys: SqlValue[] }[] = [];
-    for (const frame of frames) {
-      run.budget.spend();
-      if (filter && truthOf(filter(frame)) !== true) continue;
-      const values = star ? [] : args.map((arg) => arg(frame));
-      if (values.includes(null)) continue;
-      inputs.push({ values, keys: orderBy?.map(({ evaluate }) => evaluate(frame)) ?? [] });
-    }
+    const inputs = frames.flatMap((frame) => inputOf(frame) ?? []);
     if (orderBy) inputs.sort((left, right) => compareKeys(left.keys, right.keys, orderBy, run));
     const accumulator = definition.start(run.functions);
-    const seen = distinct ? new Set<string>() : undefined;
-    for (const { values } of inputs) {
-      if (seen) {
-        const key = values.map((value) => keyOfValue(value, inner)).join('\u0000');
-        if (seen.has(key)) continue;
-        seen.add(key);
-      }
-      accumulator.add(values);
-    }
+    for (const { values } of call.distinct ? distinctInputs(inputs, inner) : inputs) accumulator.add(values);
     return accumulator.result();
   };
+}
+
+/** The inputs whose values no earlier input's values equal. */
+function distinctInputs<T extends { values: readonly SqlValue[] }>(
+  inputs: readonly T[],
+  context: ExpressionContext
+): T[] {
+  const seen = new Set<string>();
+  return inputs.filter(({ values }) => {
+    const key = values.map((value) => keyOfValue(value, context)).join('\u0000');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** A key that is equal for values that compare equal, with text compared as the dialect compares it. */

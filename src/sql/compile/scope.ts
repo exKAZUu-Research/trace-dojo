@@ -94,7 +94,6 @@ export class Scope {
   }
 
   /** The column a name refers to, or `undefined` when no scope has one. */
-  // code-gauge-allow functionCognitiveComplexity -- Each scope from the innermost outwards is searched for exactly one match.
   find(semantics: SqlSemantics, table: ObjectName | undefined, name: Identifier): ResolvedColumn | undefined {
     const key = semantics.identifierKey(semantics.identifierName(name));
     const tableKey = table ? keyOf(semantics, table.parts.at(-1) as Identifier) : undefined;
