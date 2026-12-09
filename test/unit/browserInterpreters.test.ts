@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { browserReadyInterpreters, type BrowserReadyLanguage } from '../../src/interpreter/browserReadyInterpreters';
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
+import { loadSqlInterpreter, type SqlDialectName } from '../../src/sql/dialects';
 import { SAMPLE_PROGRAMS } from '../helpers/browserInterpreterSamples';
 import {
   browserEngines,
@@ -45,6 +46,36 @@ describe.each(browserEngines)('%s', (engine) => {
       expect(execution.kind === 'executed' && execution.stdout + execution.stderr).toBe('42\n');
       expect(execution).toEqual(executeProgram(language, source));
       expect(trace).toEqual(traceProgram(language, source, source));
+    },
+    60_000
+  );
+
+  test.each(['sqlite', 'postgresql', 'mysql', 'oracle'] satisfies SqlDialectName[])(
+    'a browser runs %s SQL as Node.js does',
+    async (dialect) => {
+      const setups = [
+        `CREATE TABLE item (id INTEGER PRIMARY KEY, name VARCHAR(10), price INTEGER);
+INSERT INTO item (id, name, price) VALUES (1, 'pen', 120);
+INSERT INTO item (id, name, price) VALUES (2, 'ink', 80);`,
+        `CREATE TABLE item (id INTEGER PRIMARY KEY, name VARCHAR(10), price INTEGER);
+INSERT INTO item (id, name, price) VALUES (1, 'cup', 300);`,
+      ];
+      const query = `UPDATE item SET price = price * 2 WHERE price < 100;
+SELECT name, price FROM item ORDER BY price DESC;`;
+      const executions = await page.evaluate(
+        async ([dialect, setups, query]) => {
+          const runner = globalThis.createRunner();
+          try {
+            return await runner.executeSql(dialect, setups, query);
+          } finally {
+            runner.terminate();
+          }
+        },
+        [dialect, setups, query] as const
+      );
+      const interpreter = await loadSqlInterpreter(dialect);
+      expect(executions).toEqual(setups.map((setup) => interpreter.execute(setup, query)));
+      expect(executions.map((execution) => execution.kind)).toEqual(['executed', 'executed']);
     },
     60_000
   );

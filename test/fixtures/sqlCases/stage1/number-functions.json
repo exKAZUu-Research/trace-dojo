@@ -1,0 +1,2059 @@
+{
+  "setup": "CREATE TABLE vals (id INTEGER PRIMARY KEY, x DECIMAL(8, 3), n INTEGER);\nINSERT INTO vals VALUES (1, 2.5, 7);\nINSERT INTO vals VALUES (2, -2.5, -7);\nINSERT INTO vals VALUES (3, 3.456, 15);\nINSERT INTO vals VALUES (4, -3.456, 0);\nINSERT INTO vals VALUES (5, NULL, NULL);\nINSERT INTO vals VALUES (6, 1234.5, 1234);",
+  "queries": [
+    {
+      "name": "ROUND（整数に）",
+      "dialects": {
+        "sqlite": {
+          "name": "ROUND（整数に）",
+          "sql": "SELECT id, ROUND(x) AS r FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "r",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "float",
+                  "value": "1235"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "ROUND（整数に）",
+          "sql": "SELECT id, ROUND(x) AS r FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "r",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1235"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "ROUND（整数に）",
+          "sql": "SELECT id, ROUND(x) AS r FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "r",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1235"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "ROUND（整数に）",
+          "sql": "SELECT id, ROUND(x) AS r FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "R",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1235"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ROUND（小数の桁）",
+      "dialects": {
+        "sqlite": {
+          "name": "ROUND（小数の桁）",
+          "sql": "SELECT id, ROUND(x, 2) AS r FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "r",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "2.5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "-2.5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "3.46"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "-3.46"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "float",
+                  "value": "1234.5"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "ROUND（小数の桁）",
+          "sql": "SELECT id, ROUND(x, 2) AS r FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "r",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2.50"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-2.50"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.46"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3.46"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1234.50"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "ROUND（小数の桁）",
+          "sql": "SELECT id, ROUND(x, 2) AS r FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "r",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2.50"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-2.50"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.46"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3.46"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1234.50"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "ROUND（小数の桁）",
+          "sql": "SELECT id, ROUND(x, 2) AS r FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "R",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2.5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-2.5"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.46"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3.46"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1234.5"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ABS",
+      "dialects": {
+        "sqlite": {
+          "name": "ABS",
+          "sql": "SELECT id, ABS(x) AS a, ABS(n) AS b FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "a",
+                "type": ""
+              },
+              {
+                "name": "b",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "2.5"
+                },
+                {
+                  "type": "integer",
+                  "value": "7"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "2.5"
+                },
+                {
+                  "type": "integer",
+                  "value": "7"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "3.456"
+                },
+                {
+                  "type": "integer",
+                  "value": "15"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "3.456"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null,
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "float",
+                  "value": "1234.5"
+                },
+                {
+                  "type": "integer",
+                  "value": "1234"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "ABS",
+          "sql": "SELECT id, ABS(x) AS a, ABS(n) AS b FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "a",
+                "type": "numeric"
+              },
+              {
+                "name": "b",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2.500"
+                },
+                {
+                  "type": "integer",
+                  "value": "7"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2.500"
+                },
+                {
+                  "type": "integer",
+                  "value": "7"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.456"
+                },
+                {
+                  "type": "integer",
+                  "value": "15"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.456"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null,
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1234.500"
+                },
+                {
+                  "type": "integer",
+                  "value": "1234"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "ABS",
+          "sql": "SELECT id, ABS(x) AS a, ABS(n) AS b FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "a",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "b",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2.500"
+                },
+                {
+                  "type": "integer",
+                  "value": "7"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2.500"
+                },
+                {
+                  "type": "integer",
+                  "value": "7"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.456"
+                },
+                {
+                  "type": "integer",
+                  "value": "15"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.456"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null,
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1234.500"
+                },
+                {
+                  "type": "integer",
+                  "value": "1234"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "ABS",
+          "sql": "SELECT id, ABS(x) AS a, ABS(n) AS b FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "A",
+                "type": "NUMBER"
+              },
+              {
+                "name": "B",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2.5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "7"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2.5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "7"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.456"
+                },
+                {
+                  "type": "decimal",
+                  "value": "15"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.456"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null,
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1234.5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1234"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "CEIL と FLOOR",
+      "dialects": {
+        "sqlite": {
+          "name": "CEIL と FLOOR",
+          "sql": "SELECT id, CEIL(x) AS c, FLOOR(x) AS f FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "c",
+                "type": ""
+              },
+              {
+                "name": "f",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "-2"
+                },
+                {
+                  "type": "float",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "-3"
+                },
+                {
+                  "type": "float",
+                  "value": "-4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null,
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "float",
+                  "value": "1235"
+                },
+                {
+                  "type": "float",
+                  "value": "1234"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "CEIL と FLOOR",
+          "sql": "SELECT id, CEIL(x) AS c, FLOOR(x) AS f FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "c",
+                "type": "numeric"
+              },
+              {
+                "name": "f",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null,
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1235"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1234"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "CEIL と FLOOR",
+          "sql": "SELECT id, CEIL(x) AS c, FLOOR(x) AS f FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "c",
+                "type": "LONGLONG"
+              },
+              {
+                "name": "f",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "-2"
+                },
+                {
+                  "type": "integer",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "-3"
+                },
+                {
+                  "type": "integer",
+                  "value": "-4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null,
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "integer",
+                  "value": "1235"
+                },
+                {
+                  "type": "integer",
+                  "value": "1234"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "CEIL と FLOOR",
+          "sql": "SELECT id, CEIL(x) AS c, FLOOR(x) AS f FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "C",
+                "type": "NUMBER"
+              },
+              {
+                "name": "F",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null,
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1235"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1234"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "MOD（負の数）",
+      "dialects": {
+        "sqlite": {
+          "name": "MOD（負の数）",
+          "sql": "SELECT id, MOD(n, 4) AS m FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "m",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "float",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "MOD（負の数）",
+          "sql": "SELECT id, MOD(n, 4) AS m FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "m",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "MOD（負の数）",
+          "sql": "SELECT id, MOD(n, 4) AS m FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "m",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "MOD（負の数）",
+          "sql": "SELECT id, MOD(n, 4) AS m FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "M",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "SIGN",
+      "dialects": {
+        "sqlite": {
+          "name": "SIGN",
+          "sql": "SELECT id, SIGN(n) AS s FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "s",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "-1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "SIGN",
+          "sql": "SELECT id, SIGN(n) AS s FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "s",
+                "type": "float8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "-1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "float",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "SIGN",
+          "sql": "SELECT id, SIGN(n) AS s FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "s",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "-1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "SIGN",
+          "sql": "SELECT id, SIGN(n) AS s FROM vals ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "S",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "-1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                null
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

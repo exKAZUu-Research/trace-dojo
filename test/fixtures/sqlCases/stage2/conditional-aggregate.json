@@ -1,0 +1,786 @@
+{
+  "setup": "CREATE TABLE answers (id INTEGER PRIMARY KEY, q VARCHAR(5), ok INTEGER, points INTEGER);\nINSERT INTO answers VALUES (1, 'q1', 1, 10);\nINSERT INTO answers VALUES (2, 'q1', 0, 0);\nINSERT INTO answers VALUES (3, 'q1', 1, 7);\nINSERT INTO answers VALUES (4, 'q2', 0, NULL);\nINSERT INTO answers VALUES (5, 'q2', 0, 3);",
+  "queries": [
+    {
+      "name": "CASE で数える",
+      "dialects": {
+        "sqlite": {
+          "name": "CASE で数える",
+          "sql": "SELECT q, SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS correct, COUNT(*) AS total FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "VARCHAR(5)"
+              },
+              {
+                "name": "correct",
+                "type": ""
+              },
+              {
+                "name": "total",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "CASE で数える",
+          "sql": "SELECT q, SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS correct, COUNT(*) AS total FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "varchar"
+              },
+              {
+                "name": "correct",
+                "type": "int8"
+              },
+              {
+                "name": "total",
+                "type": "int8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "CASE で数える",
+          "sql": "SELECT q, SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS correct, COUNT(*) AS total FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "correct",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "total",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "CASE で数える",
+          "sql": "SELECT q, SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS correct, COUNT(*) AS total FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "Q",
+                "type": "VARCHAR2(5)"
+              },
+              {
+                "name": "CORRECT",
+                "type": "NUMBER"
+              },
+              {
+                "name": "TOTAL",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "COUNT と CASE（ELSE なし）",
+      "dialects": {
+        "sqlite": {
+          "name": "COUNT と CASE（ELSE なし）",
+          "sql": "SELECT q, COUNT(CASE WHEN ok = 1 THEN 1 END) AS correct FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "VARCHAR(5)"
+              },
+              {
+                "name": "correct",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "COUNT と CASE（ELSE なし）",
+          "sql": "SELECT q, COUNT(CASE WHEN ok = 1 THEN 1 END) AS correct FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "varchar"
+              },
+              {
+                "name": "correct",
+                "type": "int8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "COUNT と CASE（ELSE なし）",
+          "sql": "SELECT q, COUNT(CASE WHEN ok = 1 THEN 1 END) AS correct FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "correct",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "COUNT と CASE（ELSE なし）",
+          "sql": "SELECT q, COUNT(CASE WHEN ok = 1 THEN 1 END) AS correct FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "Q",
+                "type": "VARCHAR2(5)"
+              },
+              {
+                "name": "CORRECT",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "正答率を百分率で丸める",
+      "dialects": {
+        "sqlite": {
+          "name": "正答率を百分率で丸める",
+          "sql": "SELECT q, ROUND(100.0 * SUM(ok) / COUNT(*), 1) AS pct FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "VARCHAR(5)"
+              },
+              {
+                "name": "pct",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "float",
+                  "value": "66.7"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "float",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "正答率を百分率で丸める",
+          "sql": "SELECT q, ROUND(100.0 * SUM(ok) / COUNT(*), 1) AS pct FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "varchar"
+              },
+              {
+                "name": "pct",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "66.7"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0.0"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "正答率を百分率で丸める",
+          "sql": "SELECT q, ROUND(100.0 * SUM(ok) / COUNT(*), 1) AS pct FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "pct",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "66.7"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0.0"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "正答率を百分率で丸める",
+          "sql": "SELECT q, ROUND(100.0 * SUM(ok) / COUNT(*), 1) AS pct FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "Q",
+                "type": "VARCHAR2(5)"
+              },
+              {
+                "name": "PCT",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "66.7"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "集計どうしの計算",
+      "dialects": {
+        "sqlite": {
+          "name": "集計どうしの計算",
+          "sql": "SELECT q, MAX(points) - MIN(points) AS spread FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "VARCHAR(5)"
+              },
+              {
+                "name": "spread",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "集計どうしの計算",
+          "sql": "SELECT q, MAX(points) - MIN(points) AS spread FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "varchar"
+              },
+              {
+                "name": "spread",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "集計どうしの計算",
+          "sql": "SELECT q, MAX(points) - MIN(points) AS spread FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "spread",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "集計どうしの計算",
+          "sql": "SELECT q, MAX(points) - MIN(points) AS spread FROM answers GROUP BY q ORDER BY q;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "Q",
+                "type": "VARCHAR2(5)"
+              },
+              {
+                "name": "SPREAD",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "q1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "q2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "平均と比べた件数",
+      "dialects": {
+        "sqlite": {
+          "name": "平均と比べた件数",
+          "sql": "SELECT COUNT(*) AS c FROM answers WHERE points > (SELECT AVG(points) FROM answers);",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "平均と比べた件数",
+          "sql": "SELECT COUNT(*) AS c FROM answers WHERE points > (SELECT AVG(points) FROM answers);",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": "int8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "平均と比べた件数",
+          "sql": "SELECT COUNT(*) AS c FROM answers WHERE points > (SELECT AVG(points) FROM answers);",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "平均と比べた件数",
+          "sql": "SELECT COUNT(*) AS c FROM answers WHERE points > (SELECT AVG(points) FROM answers);",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "C",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

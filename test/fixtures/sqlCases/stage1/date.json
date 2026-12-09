@@ -1,0 +1,328 @@
+{
+  "setup": "CREATE TABLE events (id INTEGER PRIMARY KEY, title VARCHAR(20), held DATE);\nINSERT INTO events VALUES (1, 'open', '2024-01-15');\nINSERT INTO events VALUES (2, 'sale', '2024-02-29');\nINSERT INTO events VALUES (3, 'close', '2023-12-31');\nINSERT INTO events VALUES (4, 'tbd', NULL);",
+  "queries": [
+    {
+      "name": "日付の比較",
+      "dialects": {
+        "sqlite": {
+          "name": "日付の比較",
+          "sql": "SELECT id FROM events WHERE held >= '2024-01-01' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "日付の比較",
+          "sql": "SELECT id FROM events WHERE held >= '2024-01-01' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "日付の比較",
+          "sql": "SELECT id FROM events WHERE held >= '2024-01-01' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "日付の比較",
+          "sql": "SELECT id FROM events WHERE held >= '2024-01-01' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "日付の等号",
+      "dialects": {
+        "sqlite": {
+          "name": "日付の等号",
+          "sql": "SELECT id FROM events WHERE held = '2024-02-29';",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "日付の等号",
+          "sql": "SELECT id FROM events WHERE held = '2024-02-29';",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "日付の等号",
+          "sql": "SELECT id FROM events WHERE held = '2024-02-29';",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "日付の等号",
+          "sql": "SELECT id FROM events WHERE held = '2024-02-29';",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "日付どうしの引き算",
+      "dialects": {
+        "sqlite": {
+          "name": "日付どうしの引き算",
+          "sql": "SELECT id, held - held AS zero FROM events WHERE id = 1;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "zero",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "日付どうしの引き算",
+          "sql": "SELECT id, held - held AS zero FROM events WHERE id = 1;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "zero",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "日付どうしの引き算",
+          "sql": "SELECT id, held - held AS zero FROM events WHERE id = 1;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "zero",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "日付どうしの引き算",
+          "sql": "SELECT id, held - held AS zero FROM events WHERE id = 1;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "ZERO",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
