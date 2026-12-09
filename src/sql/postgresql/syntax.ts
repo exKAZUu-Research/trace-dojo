@@ -2,10 +2,12 @@ import type { Expression, FunctionCall, Query, Span } from '../ast';
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
 import { flattenChildren, spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import type { SqlSyntax } from '../dialect';
+import { createSequence, CURRENT_VALUE, NEXT_VALUE, sequenceArguments } from './sequences';
 import { generateSeriesSource } from './series';
 
 /** How PostgreSQL writes what the common converter reads otherwise, or not at all. */
 export const postgresqlSyntax: Partial<SqlSyntax> = {
+  statements: { create_sequence_statement: createSequence },
   expressions: {
     cast_expression: castOperator,
     binary_expression: binaryExpression,
@@ -146,13 +148,14 @@ function specialFunctionCall(node: SyntaxNode, c: SyntaxConverter): Expression |
   const argumentList = node.namedChildren.find((child) => child.type === 'argument_list');
   if (!nameNode || !argumentList || !name) return undefined;
   const items = flattenChildren(argumentList).slice(1, -1);
-  if (!items.some((item) => !item.isNamed && item.type !== ',') && name !== 'POSITION') return undefined;
-  const cursor = new TokenCursor(argumentList, items);
   const span = spanOf(node);
   const named = (callName: string, args: Expression[]): FunctionCall => ({
     ...call(callName, args, span),
     nameSpan: spanOf(nameNode),
   });
+  if (name === NEXT_VALUE || name === CURRENT_VALUE) return named(name, sequenceArguments(argumentList, items, c));
+  if (!items.some((item) => !item.isNamed && item.type !== ',') && name !== 'POSITION') return undefined;
+  const cursor = new TokenCursor(argumentList, items);
   switch (name) {
     case 'EXTRACT': {
       const field = cursor.next();
