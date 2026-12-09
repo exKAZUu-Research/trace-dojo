@@ -1,7 +1,7 @@
 import { describeDialectCases, type UnsupportedQueries } from '../helpers/sqlRecordedCases';
 
 const UNSUPPORTED: UnsupportedQueries = {
-  'The rowid pseudo-column is not modelled.': [
+  'The rowid pseudo-column is not modelled, so a reference to it is rejected.': [
     'dialect/sqlite/rowid/rowid',
     'dialect/sqlite/rowid/INTEGER PRIMARY KEY は rowid',
   ],

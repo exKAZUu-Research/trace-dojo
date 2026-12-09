@@ -42,6 +42,8 @@ export function sqliteDialect(): SqlDialect {
       presentValue,
       columnResultName: (_written, defined) => defined,
       quotedUnknownNameIsText: true,
+      // Every SQLite table has a hidden rowid column, which this runtime does not model.
+      unsupportedColumnName: (name) => ['rowid', 'oid', '_rowid_'].includes(name.text.toLowerCase()),
       aliasesInWhere: true,
       aliasesInHaving: true,
       ungroupedColumns: 'any',
