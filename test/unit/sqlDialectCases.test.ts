@@ -23,9 +23,12 @@ const UNSUPPORTED: UnsupportedQueries = {
     'stage2/conditional-aggregate/正答率（小数を掛ける）',
     'stage2/join-aggregate/結合してから平均',
     'stage3/subquery-from/集計した結果をさらに集計',
+    'stage4/window-aggregate/グループの平均',
+    'stage4/window-frame/前後の行の移動平均',
   ],
   'Dividing exact numbers keeps 20 significant digits, where PostgreSQL picks the scale from the leading digits.': [
     'stage1/arithmetic/小数どうしの割り算',
+    'stage4/window-aggregate/割合',
   ],
   'Exact decimals do not keep their display scale, so 1.50 converts to text as 1.5.': [
     'stage1/cast/数を文字列に',
@@ -51,6 +54,15 @@ const UNSUPPORTED: UnsupportedQueries = {
   'INSERT needs a value for every column it names or the table has.': ['stage1/insert/値の数が足りない'],
   'FETCH FIRST ... WITH TIES is not supported.': ['stage1/limit/同順位も含めて先頭の1行'],
   'The PostgreSQL grammar does not parse SELECT ALL, which only restates the default.': ['stage1/distinct/ALL'],
+  'Views are read-only.': [
+    'stage4/view-update/ビューを通して UPDATE',
+    'stage4/view-update/ビューに見えない行の UPDATE',
+    'stage4/view-update/ビューを通して INSERT',
+    'stage4/view-update/ビューの条件に合わない行を INSERT',
+    'stage4/view-update/ビューを通して DELETE',
+    'stage4/view-update/WITH CHECK OPTION',
+  ],
+  'Dropping a table that a view reads is not rejected.': ['stage4/view/もとの表を消してからビューを使う'],
   'DISTINCT ON is not supported.': ['dialect/postgresql/distinct-on/グループごとの最高点の行'],
   'A function in FROM, such as generate_series, is not supported.': [
     'dialect/postgresql/generate-series/数の並び',
