@@ -48,6 +48,7 @@ export function sqliteDialect(): SqlDialect {
       aliasesInHaving: true,
       ungroupedColumns: 'any',
       groupByPosition: true,
+      distinctOrderBy: 'any',
       usingColumnsFirst: false,
       scalarSubqueryRows: 'first',
       compareMixed: (left, right) => rank(left) - rank(right),
