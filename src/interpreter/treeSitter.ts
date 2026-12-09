@@ -7,6 +7,12 @@ import { CompileError, type SourceDiagnostic, sourceDiagnostic } from './diagnos
 const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm');
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
 
+/**
+ * Names for learners of the grammar's named tokens that error recovery may insert, by token type or by the inserted
+ * node; punctuation, and a token left unnamed, names itself.
+ */
+export type MissingTokenNames = Readonly<Record<string, string>> | ((missing: Node) => string | undefined);
+
 /** @param languageWasmSpecifier One of the grammars that `#interpreterWasm` resolves. */
 export async function loadParser(languageWasmSpecifier: string): Promise<Parser> {
   const parser = new Parser();
@@ -17,14 +23,12 @@ export async function loadParser(languageWasmSpecifier: string): Promise<Parser>
 /**
  * Parses a program and converts its tree while the tree is alive, throwing a {@link CompileError} for syntax errors.
  *
- * @param missingTokenNames Names for learners of the grammar's named tokens that error recovery may insert;
- * punctuation names itself.
  * @param options.isBenignError Tells the error nodes of constructs that the language rejects only when it runs them.
  */
 export function parseSource<T>(
   parser: Parser,
   source: string,
-  missingTokenNames: Record<string, string>,
+  missingTokenNames: MissingTokenNames,
   convert: (root: Node) => T,
   {
     maxNestingDepth = MAX_NESTING_DEPTH,
@@ -94,7 +98,7 @@ export function parseTree(parser: Parser, source: string, progress?: (cost?: num
 export function findSyntaxErrors(
   parser: Parser,
   source: string,
-  missingTokenNames: Record<string, string>,
+  missingTokenNames: MissingTokenNames,
   includeHidden = true
 ): SourceDiagnostic[] {
   const tree = parser.parse(source);
@@ -161,7 +165,7 @@ function findTooDeepNode(root: Node, maxDepth: number, progress?: () => void): N
  */
 function collectSyntaxErrors(
   root: Node,
-  missingTokenNames: Record<string, string>,
+  missingTokenNames: MissingTokenNames,
   includeHidden: boolean,
   isBenignError: (node: Node) => boolean = () => false,
   progress?: (cost?: number) => void
@@ -199,15 +203,20 @@ export function isExplainedError(node: Node, isBenignError: (node: Node) => bool
 }
 
 /** The error a node is itself: a token the parser inserted, or text it could not parse. */
-function ownError(node: Node, missingTokenNames: Record<string, string>): SourceDiagnostic | undefined {
+function ownError(node: Node, missingTokenNames: MissingTokenNames): SourceDiagnostic | undefined {
   if (node.isMissing) {
-    // An own name only, as a token type such as `constructor` would otherwise find Object.prototype's.
-    const name = Object.hasOwn(missingTokenNames, node.type) ? missingTokenNames[node.type] : node.type;
+    const name = missingTokenName(missingTokenNames, node) ?? node.type;
     return sourceDiagnostic(rowBeforeMissing(node), node.startIndex, `「${name}」が足りません。`);
   }
   return node.isError
     ? sourceDiagnostic(node.startPosition.row, node.startIndex, '書き方に誤りがあります。')
     : undefined;
+}
+
+function missingTokenName(names: MissingTokenNames, missing: Node): string | undefined {
+  if (typeof names === 'function') return names(missing);
+  // An own name only, as a token type such as `constructor` would otherwise find Object.prototype's.
+  return Object.hasOwn(names, missing.type) ? names[missing.type] : undefined;
 }
 
 /**

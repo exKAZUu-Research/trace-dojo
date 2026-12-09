@@ -66,3 +66,9 @@ test.each(SQL_GRAMMARS)(
     );
   }
 );
+
+test.each(SQL_GRAMMARS)('the %s grammar names a missing condition as a condition', async (grammar) => {
+  const interpreter = await createSqlInterpreter(standardDialect(grammar));
+  const execution = interpreter.execute('CREATE TABLE t (a INTEGER);', 'SELECT a FROM t WHERE a = 1 AND');
+  expect(execution).toMatchObject({ kind: 'error', error: { message: '「条件」が足りません。' } });
+});
