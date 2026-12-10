@@ -1,11 +1,19 @@
 /**
  * MySQL 8.4's default collation, `utf8mb4_0900_ai_ci`: letters compare without case or accents, kana without the
- * difference between hiragana and katakana or voicing marks, and trailing spaces count (`NO PAD`). The order follows the
- * Unicode Collation Algorithm, which `Intl.Collator` implements with the root locale's data.
+ * difference between hiragana and katakana, small and normal kana, or voicing marks, and trailing spaces count
+ * (`NO PAD`). The order follows the Unicode Collation Algorithm, which `Intl.Collator` implements with the root
+ * locale's data.
  */
 const collator = new Intl.Collator('und', { sensitivity: 'base' });
 
 const KATAKANA_TO_HIRAGANA = 0x60;
+
+/** Small kana and the kana they are small forms of, which the collation finds equal. */
+const SMALL_KANA = new Map(
+  ['ぁあ', 'ぃい', 'ぅう', 'ぇえ', 'ぉお', 'っつ', 'ゃや', 'ゅゆ', 'ょよ', 'ゎわ', 'ゕか', 'ゖけ'].map(
+    ([small, normal]) => [small, normal]
+  )
+);
 
 export function compareCollated(left: string, right: string): number {
   if (left === right) return 0;
@@ -22,5 +30,6 @@ export function collationKey(text: string): string {
     .normalize('NFKD')
     .replaceAll(/\p{M}/gu, '')
     .toLowerCase()
-    .replaceAll(/[ァ-ヶ]/g, (katakana) => String.fromCodePoint((katakana.codePointAt(0) ?? 0) - KATAKANA_TO_HIRAGANA));
+    .replaceAll(/[ァ-ヶ]/g, (katakana) => String.fromCodePoint((katakana.codePointAt(0) ?? 0) - KATAKANA_TO_HIRAGANA))
+    .replaceAll(/[ぁぃぅぇぉっゃゅょゎゕゖ]/g, (small) => SMALL_KANA.get(small) ?? small);
 }
