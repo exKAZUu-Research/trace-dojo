@@ -126,8 +126,16 @@ export const mysqlFunctions: SqlFunctions = {
   },
   LENGTH: strict(1, 1, ([value]) => BigInt(encoder.encode(mysqlText(value)).length)),
   OCTET_LENGTH: strict(1, 1, ([value]) => BigInt(encoder.encode(mysqlText(value)).length)),
-  UCASE: standardFunctions.UPPER,
-  LCASE: standardFunctions.LOWER,
+  UPPER: strict(1, 1, ([value]) => mysqlText(value).toUpperCase()),
+  UCASE: strict(1, 1, ([value]) => mysqlText(value).toUpperCase()),
+  LOWER: strict(1, 1, ([value]) => mysqlText(value).toLowerCase()),
+  LCASE: strict(1, 1, ([value]) => mysqlText(value).toLowerCase()),
+  CHAR_LENGTH: strict(1, 1, ([value]) => BigInt([...mysqlText(value)].length)),
+  CHARACTER_LENGTH: strict(1, 1, ([value]) => BigInt([...mysqlText(value)].length)),
+  REPLACE: strict(3, 3, ([value, from, to]) => {
+    const search = mysqlText(from);
+    return search === '' ? mysqlText(value) : mysqlText(value).replaceAll(search, mysqlText(to));
+  }),
   SUBSTRING: strict(2, 3, ([value, start, length]) =>
     substring(mysqlText(value), integerOf(start), length === undefined ? undefined : integerOf(length))
   ),

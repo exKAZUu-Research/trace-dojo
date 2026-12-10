@@ -97,6 +97,7 @@ export function mysqlDialect(): SqlDialect {
       textKey: collationKey,
       caseInsensitiveLike: true,
       likeCharacterKey: collationKey,
+      valueText: mysqlText,
       nullsFirstWhenAscending: true,
       integerDivision: 'exact',
       divisionByZero: 'null',
