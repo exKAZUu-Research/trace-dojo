@@ -190,6 +190,19 @@ export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefin
   return { date, hasTime: match[4] !== undefined };
 }
 
+/**
+ * The hour, minute or second of a value as `HOUR`, `MINUTE`, `SECOND` and `EXTRACT` read it: of a date and time, or of
+ * a time of day such as `12:30:45`, whose hours may pass 23. Other units of a time of day give `undefined`.
+ */
+export function timePart(value: Exclude<SqlValue, null>, unit: string): bigint | undefined {
+  const dateTime = readDateTime(value);
+  if (dateTime) return datePart(dateTime.date, unit);
+  const index = ['HOUR', 'MINUTE', 'SECOND'].indexOf(unit);
+  const time = /^-?(\d+):(\d{1,2})(?::(\d{1,2}))?$/.exec(typeof value === 'string' ? value.trim() : '');
+  if (index === -1 || !time || Number(time[2]) > 59 || Number(time[3] ?? 0) > 59) return undefined;
+  return BigInt(time[index + 1] ?? 0);
+}
+
 export function formatDateTime(date: Date): string {
   return `${formatDate(date)} ${date.toISOString().slice(11, 19)}`;
 }

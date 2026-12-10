@@ -20,6 +20,7 @@ import {
   formatWithSpecifiers,
   parseWithSpecifiers,
   readDateTime,
+  timePart,
 } from './dates';
 import { arithmeticResult, mysqlQuotient, mysqlText, numberPrefixOfText, scaleOf, withScale } from './values';
 
@@ -173,13 +174,10 @@ export const mysqlFunctions: SqlFunctions = {
   MONTH: datePartFunction('MONTH'),
   DAY: datePartFunction('DAY'),
   DAYOFMONTH: datePartFunction('DAY'),
-  HOUR: datePartFunction('HOUR'),
-  MINUTE: datePartFunction('MINUTE'),
-  SECOND: datePartFunction('SECOND'),
-  EXTRACT: strict(2, 2, ([unit, value]) => {
-    const date = readDateTime(value);
-    return date ? datePart(date.date, mysqlText(unit)) : null;
-  }),
+  HOUR: strict(1, 1, ([value]) => timePart(value, 'HOUR') ?? null),
+  MINUTE: strict(1, 1, ([value]) => timePart(value, 'MINUTE') ?? null),
+  SECOND: strict(1, 1, ([value]) => timePart(value, 'SECOND') ?? null),
+  EXTRACT: strict(2, 2, ([unit, value]) => timePart(value, mysqlText(unit)) ?? null),
   DAYOFWEEK: dateFunction((date) => BigInt(date.getUTCDay() + 1)),
   LAST_DAY: {
     ...dateFunction((date) =>
