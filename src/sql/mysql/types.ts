@@ -63,7 +63,7 @@ export function mysqlCastType(type: TypeName): SqlType | undefined {
       return {
         ...column,
         // oxlint-disable-next-line unicorn/no-null -- SQL NULL is represented as null.
-        coerce: (value) => (typeof value === 'string' && !readDateTime(value) ? null : column.coerce(value)),
+        coerce: (value) => (readDateTime(value) ? column.coerce(value) : null),
       };
     }
     default: {
@@ -164,7 +164,7 @@ function mysqlDateType(name: string): SqlType {
   return {
     ...date,
     coerce: (value) => {
-      const dateTime = typeof value === 'string' ? readDateTime(value) : undefined;
+      const dateTime = readDateTime(value);
       return dateTime ? formatDate(dateTime.date) : date.coerce(value);
     },
   };
@@ -179,7 +179,7 @@ function datetimeType(name: string): SqlType {
   return {
     ...timestamp,
     coerce: (value) => {
-      const dateTime = typeof value === 'string' ? readDateTime(value) : undefined;
+      const dateTime = readDateTime(value);
       if (!dateTime) return timestamp.coerce(value);
       return formatDateTime(new Date(Math.round(dateTime.date.getTime() / 1000) * 1000));
     },

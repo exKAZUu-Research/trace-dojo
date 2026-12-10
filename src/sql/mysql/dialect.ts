@@ -156,7 +156,6 @@ function comparisonOperands(left: TypedOperand, right: TypedOperand): readonly [
 
 /** The milliseconds of an operand's date and time, or `undefined` for a value that reads as no date. */
 function dateTimeOperand(operand: TypedOperand): bigint | undefined {
-  if (typeof operand.value === 'boolean') return undefined;
   const dateTime = readDateTime(operand.value);
   return dateTime && BigInt(dateTime.date.getTime());
 }
