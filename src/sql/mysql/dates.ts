@@ -43,6 +43,13 @@ export function dayOfYear(date: Date): number {
   return Math.floor((date.getTime() - Date.UTC(date.getUTCFullYear(), 0, 1)) / MILLISECONDS_PER_DAY) + 1;
 }
 
+/** MySQL's `WEEK(date)` in its default mode 0: weeks start on Sunday, and days before the year's first Sunday are week 0. */
+export function weekOfYear(date: Date): number {
+  const daysBeforeFirstSunday = (7 - new Date(Date.UTC(date.getUTCFullYear(), 0, 1)).getUTCDay()) % 7;
+  const dayIndex = dayOfYear(date) - 1;
+  return dayIndex < daysBeforeFirstSunday ? 0 : Math.floor((dayIndex - daysBeforeFirstSunday) / 7) + 1;
+}
+
 export function monthName(date: Date): string {
   return MONTH_NAMES[date.getUTCMonth()];
 }
@@ -297,6 +304,9 @@ export function datePart(date: Date, unit: string): bigint {
     }
     case 'MONTH': {
       return BigInt(date.getUTCMonth() + 1);
+    }
+    case 'QUARTER': {
+      return BigInt(Math.floor(date.getUTCMonth() / 3) + 1);
     }
     case 'DAY': {
       return BigInt(date.getUTCDate());

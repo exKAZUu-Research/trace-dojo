@@ -35,6 +35,7 @@ import {
   readDateTime,
   timePart,
   timestampDifference,
+  weekOfYear,
 } from './dates';
 import { expandReplacement, groupCount, regexOf } from './regex';
 import { arithmeticResult, mysqlQuotient, mysqlText, numberPrefixOfText, scaleOf, withScale } from './values';
@@ -185,7 +186,9 @@ export const mysqlFunctions: SqlFunctions = {
     },
   },
   NOW: standardFunctions.CURRENT_TIMESTAMP,
+  SYSDATE: standardFunctions.CURRENT_TIMESTAMP,
   CURDATE: standardFunctions.CURRENT_DATE,
+  CURTIME: standardFunctions.CURRENT_TIME,
   DATE: { ...dateFunction((date) => formatDate(date)), resultKind: 'date' },
   YEAR: datePartFunction('YEAR'),
   MONTH: datePartFunction('MONTH'),
@@ -199,7 +202,12 @@ export const mysqlFunctions: SqlFunctions = {
   WEEKDAY: dateFunction((date) => BigInt((date.getUTCDay() + 6) % 7)),
   DAYNAME: dateFunction((date) => dayName(date)),
   MONTHNAME: dateFunction((date) => monthName(date)),
-  QUARTER: dateFunction((date) => BigInt(Math.floor(date.getUTCMonth() / 3) + 1)),
+  QUARTER: datePartFunction('QUARTER'),
+  WEEK: strict(1, 2, ([value, mode]) => {
+    if (mode !== undefined && integerOf(mode) !== 0) throw unsupported('WEEK のモード（0 以外）');
+    const date = readDateTime(value);
+    return date ? BigInt(weekOfYear(date.date)) : null;
+  }),
   DAYOFYEAR: dateFunction((date) => BigInt(dayOfYear(date))),
   LAST_DAY: {
     ...dateFunction((date) =>
