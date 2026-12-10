@@ -254,11 +254,13 @@ export const standardFunctions: SqlFunctions = {
   TRIM: trimFunction('both'),
   LTRIM: trimFunction('leading'),
   RTRIM: trimFunction('trailing'),
-  REPLACE: strict(3, 3, ([value, from, to]) =>
-    textArgument(from) === ''
+  REPLACE: strict(3, 3, ([value, from, to]) => {
+    const replacement = textArgument(to);
+    // A function keeps `$&` and `$$` in the replacement as written, as the databases do.
+    return textArgument(from) === ''
       ? textArgument(value)
-      : textArgument(value).replaceAll(textArgument(from), textArgument(to))
-  ),
+      : textArgument(value).replaceAll(textArgument(from), () => replacement);
+  }),
   CONCAT: {
     kind: 'scalar',
     minArguments: 1,
