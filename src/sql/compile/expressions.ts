@@ -520,10 +520,14 @@ function functionKind(call: FunctionCall, context: ExpressionContext): SqlType['
   return resultKind === 'argument' ? first && staticKind(first, context) : resultKind;
 }
 
-/** The kind of a result that may be any of `expressions`: a date kind if any has one, else the first's. */
+/**
+ * The kind of a result that may be any of `expressions`: the kind they all have, leaving out `NULL`, or none when they
+ * differ, as databases convert a mix of kinds differently.
+ */
 function commonKind(expressions: readonly Expression[], context: ExpressionContext): SqlType['kind'] | undefined {
-  const kinds = expressions.map((expression) => staticKind(expression, context));
-  return kinds.find((kind) => isDateKind(kind)) ?? kinds[0];
+  const candidates = expressions.filter((expression) => !(expression.kind === 'literal' && expression.value === null));
+  const kinds = new Set(candidates.map((expression) => staticKind(expression, context)));
+  return kinds.size === 1 ? [...kinds][0] : undefined;
 }
 
 /** A date or timestamp plus or minus a number keeps the date's kind. */
