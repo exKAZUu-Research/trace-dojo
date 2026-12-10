@@ -49,6 +49,18 @@ export const DATE_ADD_INTERVAL = 'DATE_ADD INTERVAL';
 
 const encoder = new TextEncoder();
 
+/** The POSIX classes of MySQL's regular expressions that learners use, as JavaScript's classes. */
+const POSIX_CLASSES: Readonly<Record<string, string>> = {
+  alpha: String.raw`\p{L}`,
+  digit: String.raw`\p{Nd}`,
+  alnum: String.raw`\p{L}\p{Nd}`,
+  upper: String.raw`\p{Lu}`,
+  lower: String.raw`\p{Ll}`,
+  space: String.raw`\s`,
+  punct: String.raw`\p{P}`,
+  xdigit: '0-9A-Fa-f',
+};
+
 /** The longest text that `REPEAT`, `LPAD` and `RPAD` build, beyond which a typo would exhaust the browser's memory. */
 const MAX_TEXT_LENGTH = 10_000_000;
 
@@ -462,11 +474,32 @@ function regexOf(pattern: Exclude<SqlValue, null>, matchType: Exclude<SqlValue, 
     else if (flag === 'i') caseInsensitive = true;
     else throw new SqlRuntimeError(`正規表現の指定「${flag}」は、この採点環境では使えません。`);
   }
+  const source = mysqlText(pattern);
+  const translated = javaScriptRegex(source);
   try {
-    return new RegExp(mysqlText(pattern), `${flags}u${caseInsensitive ? 'i' : ''}`);
+    return new RegExp(translated, `${flags}u${caseInsensitive ? 'i' : ''}`);
   } catch {
-    throw new SqlRuntimeError(`正規表現「${mysqlText(pattern)}」の書き方に誤りがあります。`);
+    throw new SqlRuntimeError(`正規表現「${source}」の書き方に誤りがあります。`);
   }
+}
+
+/**
+ * A pattern of MySQL's ICU engine in JavaScript's syntax: a backslash before punctuation (`\-`), which JavaScript's
+ * `u` flag rejects, becomes the character's code, and POSIX classes (`[[:digit:]]`) become property escapes. Inline
+ * flags and `\Q` quoting, which JavaScript lacks, are rejected.
+ */
+function javaScriptRegex(pattern: string): string {
+  const escaped = pattern.replaceAll(
+    /\\([^\p{L}\p{N}])/gu,
+    (_whole, character: string) => `\\u{${character.codePointAt(0)?.toString(16)}}`
+  );
+  const missing = /\(\?[^:=!<]|\\Q/.exec(escaped);
+  if (missing) throw unsupported(`正規表現の「${missing[0]}」`);
+  return escaped.replaceAll(/\[:(\w+):\]/g, (whole, name: string) => {
+    const property = POSIX_CLASSES[name];
+    if (property === undefined) throw unsupported(`正規表現の「${whole}」`);
+    return property;
+  });
 }
 
 /** MySQL's `SUM`, whose result keeps the largest scale of the decimals it adds. */
