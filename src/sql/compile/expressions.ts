@@ -573,9 +573,8 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
   const pattern = compileExpression(expression.pattern, context);
   const escape = expression.escape && compileExpression(expression.escape, context);
   const { caseInsensitiveLike, likeCharacterKey } = context.run.semantics;
-  const flags = caseInsensitiveLike ? 'isu' : 'su';
-  const keyOf = likeCharacterKey ? (text: string) => [...text].map(likeCharacterKey).join('') : undefined;
-  const cache = new Map<string, RegExp>();
+  const keyOf = likeCharacterKey ? (text: string) => [...text].map(likeCharacterKey).join('') : (text: string) => text;
+  const regexOf = likeRegexCache(caseInsensitiveLike ? 'isu' : 'su', keyOf);
   const { not } = expression;
   return located(expression, (frame) => {
     const value = operand(frame);
@@ -586,19 +585,28 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
     if (escapeText !== undefined && [...escapeText].length !== 1) {
       throw new SqlRuntimeError('ESCAPE には1文字を書いてください。');
     }
-    const patternText = textOf(patternValue);
-    const cacheKey = `${escapeText ?? ''}\u0000${patternText}`;
-    let regex = cache.get(cacheKey);
-    if (!regex) {
-      regex = new RegExp(`^${likeToRegex(patternText, escapeText, keyOf)}$`, flags);
-      cache.set(cacheKey, regex);
-    }
-    const text = textOf(value);
-    return regex.test(keyOf ? keyOf(text) : text) !== not;
+    return regexOf(textOf(patternValue), escapeText).test(keyOf(textOf(value))) !== not;
   });
 }
 
-function likeToRegex(pattern: string, escape: string | undefined, keyOf?: (text: string) => string): string {
+/** Makes each pattern's regular expression once per `LIKE`, as rows usually share the pattern. */
+function likeRegexCache(
+  flags: string,
+  keyOf: (text: string) => string
+): (pattern: string, escape: string | undefined) => RegExp {
+  const cache = new Map<string, RegExp>();
+  return (pattern, escape) => {
+    const cacheKey = `${escape ?? ''}\u0000${pattern}`;
+    let regex = cache.get(cacheKey);
+    if (!regex) {
+      regex = new RegExp(`^${likeToRegex(pattern, escape, keyOf)}$`, flags);
+      cache.set(cacheKey, regex);
+    }
+    return regex;
+  };
+}
+
+function likeToRegex(pattern: string, escape: string | undefined, keyOf: (text: string) => string): string {
   let regex = '';
   const characters = [...pattern];
   for (let index = 0; index < characters.length; index++) {
@@ -606,10 +614,10 @@ function likeToRegex(pattern: string, escape: string | undefined, keyOf?: (text:
     if (character === escape) {
       const next = characters[++index];
       if (next === undefined) throw new SqlRuntimeError('LIKE のパターンがエスケープ文字で終わっています。');
-      regex += escapeRegex(keyOf ? keyOf(next) : next);
+      regex += escapeRegex(keyOf(next));
     } else if (character === '%') regex += '.*';
     else if (character === '_') regex += '.';
-    else regex += escapeRegex(keyOf ? keyOf(character) : character);
+    else regex += escapeRegex(keyOf(character));
   }
   return regex;
 }
