@@ -219,7 +219,11 @@ export const mysqlFunctions: SqlFunctions = {
     (date, _hasTime, [format]) => formatWithSpecifiers(date, mysqlText(format as Exclude<SqlValue, null>)),
     2
   ),
-  STR_TO_DATE: strict(2, 2, ([text, format]) => parseWithSpecifiers(mysqlText(text), mysqlText(format))),
+  // A date, or a date and time, which date arithmetic reads the same way.
+  STR_TO_DATE: {
+    ...strict(2, 2, ([text, format]) => parseWithSpecifiers(mysqlText(text), mysqlText(format))),
+    resultKind: 'date',
+  },
   [DATE_ADD_INTERVAL]: intervalFunction(1),
   DATE_ADD: intervalFunction(1),
   DATE_SUB: intervalFunction(-1),
@@ -373,11 +377,15 @@ function dateFunction(
   });
 }
 
+/** `DATE_ADD` and its kin, whose result date arithmetic reads as a date, whether the date was given as one or as text. */
 function intervalFunction(sign: 1 | -1): ScalarFunction {
-  return strict(3, 3, ([value, amount, unit]) => {
-    const date = readDateTime(value);
-    return date ? addInterval(date, sign * integerOf(amount), mysqlText(unit)) : null;
-  });
+  return {
+    ...strict(3, 3, ([value, amount, unit]) => {
+      const date = readDateTime(value);
+      return date ? addInterval(date, sign * integerOf(amount), mysqlText(unit)) : null;
+    }),
+    resultKind: 'date',
+  };
 }
 
 /**
