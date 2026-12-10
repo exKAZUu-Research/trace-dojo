@@ -82,6 +82,7 @@ export function mysqlDialect(): SqlDialect {
       },
       tableSources: { table: dualTable },
       queryClauses: { limit_clause: limitClause },
+      tableOptions,
     },
     semantics: {
       // Column names ignore case and keep the case the query writes them in.
@@ -204,6 +205,27 @@ function tableReference(node: unknown, name: string | undefined): TableReference
     if (reference.name.parts.at(-1)?.text.toLowerCase() === name?.toLowerCase()) return reference;
   }
   return tableReference(Object.values(object), name);
+}
+
+/**
+ * The table options that keep the table's behavior: any `ENGINE`, the default character set `utf8mb4` and its
+ * collation `utf8mb4_0900_ai_ci`, and `COMMENT`. Others, such as `AUTO_INCREMENT=100`, are not supported.
+ */
+function tableOptions(node: SyntaxNode): void {
+  const cursor = TokenCursor.of(node);
+  while (!cursor.done) {
+    cursor.acceptKeyword('DEFAULT');
+    const option = cursor.peek() ?? node;
+    const name = cursor.acceptOneOf('ENGINE', 'CHARSET', 'CHARACTER', 'COLLATE', 'COMMENT');
+    if (name === 'CHARACTER') cursor.expectKeyword('SET');
+    cursor.acceptKeyword('=');
+    const value = cursor.next();
+    const keeps =
+      name === 'ENGINE' ||
+      (name === 'COMMENT' && value.type === 'string_literal') ||
+      (name === 'COLLATE' ? /^utf8mb4_0900_ai_ci$/i : /^utf8mb4$/i).test(value.text);
+    if (!name || !keeps) throw unexpected(option);
+  }
 }
 
 /** `FROM DUAL`, which MySQL reads as a query without tables. */

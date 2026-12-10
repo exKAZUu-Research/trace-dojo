@@ -21,7 +21,7 @@ type TypeOf = (name: string, args: readonly number[]) => SqlType | undefined;
 /** MySQL's column types by name. */
 const MYSQL_TYPES: Readonly<Record<string, TypeOf>> = {
   // MySQL's BOOLEAN is TINYINT(1), which stores truth values as 1 and 0.
-  ...namesOf(['BOOLEAN', 'BOOL'], (name) => rangedInteger(name, 8)),
+  ...namesOf(['BOOLEAN', 'BOOL'], (name) => rangedInteger(name, -128n, 128n)),
   // MySQL's DECIMAL without a precision is DECIMAL(10, 0).
   ...namesOf(['DECIMAL', 'NUMERIC', 'DEC'], (name, [precision = 10, scale = 0]) =>
     scaledDecimal(name, precision, scale)
@@ -76,7 +76,11 @@ export function mysqlCastType(type: TypeName): SqlType | undefined {
 export function mysqlColumnType(type: TypeName | undefined): SqlType | undefined {
   if (!type) return undefined;
   const bits = INTEGER_BITS[type.name];
-  if (bits !== undefined) return rangedInteger(type.name, bits);
+  if (bits !== undefined) return rangedInteger(type.name, -(2n ** BigInt(bits - 1)), 2n ** BigInt(bits - 1));
+  const unsignedBits = INTEGER_BITS[type.name.replace(/ UNSIGNED$/, '')];
+  if (unsignedBits !== undefined && type.name.endsWith(' UNSIGNED')) {
+    return rangedInteger(type.name, 0n, 2n ** BigInt(unsignedBits));
+  }
   return MYSQL_TYPES[type.name]?.(type.name, type.arguments);
 }
 
@@ -95,14 +99,14 @@ function castToText(name: string, length: number | undefined): SqlType {
   };
 }
 
-function rangedInteger(name: string, bits: number): SqlType {
+/** An integer type whose values lie from `minimum` up to but not including `limit`. */
+function rangedInteger(name: string, minimum: bigint, limit: bigint): SqlType {
   const base = integerType(name);
-  const limit = 2n ** BigInt(bits - 1);
   return {
     ...base,
     coerce: (value) => {
       const integer = base.coerce(typeof value === 'boolean' ? BigInt(value) : value);
-      if (typeof integer === 'bigint' && (integer < -limit || integer >= limit)) {
+      if (typeof integer === 'bigint' && (integer < minimum || integer >= limit)) {
         throw new SqlRuntimeError(`${textOf(value)} は ${name} の範囲を超えています。`);
       }
       return integer;
