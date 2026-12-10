@@ -35,9 +35,10 @@ export interface FunctionContext extends ValueOrder {
 
 /**
  * The kind of type of a function's result, for functions that return dates, which date arithmetic depends on:
- * `'argument'` for a result of the first argument's kind, as `MAX` and `COALESCE` give.
+ * `'argument'` for a result of the first argument's kind, as `MAX` and `NULLIF` give, and `'arguments'` for a result
+ * that may be any argument, as `COALESCE` gives, which is a date when any argument is one.
  */
-export type ResultKind = SqlType['kind'] | 'argument';
+export type ResultKind = SqlType['kind'] | 'argument' | 'arguments';
 
 export interface ScalarFunction {
   kind: 'scalar';
@@ -278,7 +279,7 @@ export const standardFunctions: SqlFunctions = {
     kind: 'scalar',
     minArguments: 1,
     maxArguments: Number.POSITIVE_INFINITY,
-    resultKind: 'argument',
+    resultKind: 'arguments',
     lazy: true,
     call: (args) => {
       for (const arg of args) {
