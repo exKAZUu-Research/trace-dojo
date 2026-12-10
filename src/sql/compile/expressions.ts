@@ -615,7 +615,7 @@ function likeToRegex(pattern: string, escape: string | undefined, keyOf?: (text:
 }
 
 function escapeRegex(character: string): string {
-  return character.replaceAll(/[$()*+.?[\\\]^{|}-]/g, String.raw`\$&`);
+  return character.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 }
 
 /** A subquery, evaluated once when it refers to no outer column. */
