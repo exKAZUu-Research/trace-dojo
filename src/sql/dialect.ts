@@ -61,6 +61,11 @@ export interface SqlSyntax {
   selectClauses: Readonly<
     Record<string, (node: SyntaxNode, select: SelectBody, converter: SyntaxConverter) => boolean>
   >;
+  /**
+   * Reads the options after a table's columns, such as MySQL's `ENGINE=InnoDB`, throwing for one that changes what the
+   * table does; without it, any option is rejected.
+   */
+  tableOptions?: (node: SyntaxNode, converter: SyntaxConverter) => void;
 }
 
 export type NodeConverter<T> = (node: SyntaxNode, converter: SyntaxConverter) => T | undefined;
