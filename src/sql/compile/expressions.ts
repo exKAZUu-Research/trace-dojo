@@ -500,6 +500,9 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
       const result = expression.branches[0]?.result ?? expression.else;
       return result && staticKind(result, context);
     }
+    case 'subquery': {
+      return compileQuery(expression.query, context.scope, context.run).columns[0]?.kind;
+    }
     case 'binary': {
       return binaryKind(expression, context);
     }
