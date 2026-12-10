@@ -14,6 +14,8 @@ const INTEGER_BITS: Readonly<Record<string, number>> = {
   BIGINT: 64,
 };
 
+const UNSIGNED_RANGE = 2n ** 64n;
+
 type TypeOf = (name: string, args: readonly number[]) => SqlType | undefined;
 
 /** MySQL's column types by name. */
@@ -44,7 +46,8 @@ function namesOf(names: readonly string[], typeOf: TypeOf): Record<string, TypeO
  * where a column rejects them.
  */
 export function mysqlCastType(type: TypeName): SqlType | undefined {
-  if (['SIGNED', 'SIGNED INTEGER', 'SIGNED INT'].includes(type.name)) return castToInteger(type.name);
+  if (['SIGNED', 'SIGNED INTEGER', 'SIGNED INT'].includes(type.name)) return castToInteger(type.name, false);
+  if (['UNSIGNED', 'UNSIGNED INTEGER', 'UNSIGNED INT'].includes(type.name)) return castToInteger(type.name, true);
   if (type.name === 'CHAR' || type.name === 'NCHAR') return castToText(type.name, type.arguments[0]);
   const column = mysqlColumnType(type);
   switch (column?.kind) {
@@ -107,18 +110,25 @@ function rangedInteger(name: string, bits: number): SqlType {
   };
 }
 
-/** `CAST(x AS SIGNED)`, which reads the number that text starts with and rounds a number to an integer. */
-function castToInteger(name: string): SqlType {
+/**
+ * `CAST(x AS SIGNED)` and `CAST(x AS UNSIGNED)`, which read the number that text starts with and round a number to an
+ * integer. UNSIGNED wraps a negative integer around 2^64, as MySQL's unsigned 64-bit integers do.
+ */
+function castToInteger(name: string, unsigned: boolean): SqlType {
   const integer = integerType(name);
+  const signed = (value: Exclude<SqlValue, null>): SqlValue => {
+    if (typeof value === 'boolean') return BigInt(value);
+    if (isNumber(value)) return integer.coerce(value);
+    // Text converts by its leading integer, so that '1.9' gives 1.
+    const match = /^\s*[+-]?\d+/.exec(value as string);
+    return match ? BigInt(match[0].trim()) : integer.coerce(numberPrefixOfText(value as string));
+  };
   return {
     name,
     kind: 'integer',
     coerce: (value) => {
-      if (typeof value === 'boolean') return BigInt(value);
-      if (isNumber(value)) return integer.coerce(value);
-      // Text converts by its leading integer, so that '1.9' gives 1.
-      const match = /^\s*[+-]?\d+/.exec(value as string);
-      return match ? BigInt(match[0].trim()) : integer.coerce(numberPrefixOfText(value as string));
+      const result = signed(value);
+      return unsigned && typeof result === 'bigint' && result < 0n ? result + UNSIGNED_RANGE : result;
     },
   };
 }

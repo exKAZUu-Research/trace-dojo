@@ -28,6 +28,7 @@ const KEYWORD_CALLS: Readonly<Record<string, (call: CallReader) => Expression | 
   ADDDATE: dateInterval,
   SUBDATE: dateInterval,
   GROUP_CONCAT: groupConcat,
+  TIMESTAMPDIFF: timestampDiff,
 };
 
 /** The types that `CAST` and `CONVERT` convert to in MySQL, which differ from the types of columns. */
@@ -35,6 +36,9 @@ const CAST_TYPES = new Set([
   'SIGNED',
   'SIGNED INTEGER',
   'SIGNED INT',
+  'UNSIGNED',
+  'UNSIGNED INTEGER',
+  'UNSIGNED INT',
   'CHAR',
   'NCHAR',
   'DATE',
@@ -151,6 +155,17 @@ function groupConcat({ cursor, c, finish }: CallReader): Expression {
   if (!cursor.acceptKeyword('SEPARATOR')) return { ...finish('GROUP_CONCAT', args), distinct, orderBy };
   const separator = c.expression(cursor.expectType('string_literal'));
   return { ...finish(GROUP_CONCAT_WITH_SEPARATOR, [...args, separator]), distinct, orderBy };
+}
+
+/** `TIMESTAMPDIFF(unit, from, to)`, which takes the unit as text. */
+function timestampDiff({ cursor, c, finish }: CallReader): Expression {
+  const unit = cursor.expectType('column_reference');
+  const args: Expression[] = [{ kind: 'literal', value: unit.text.toUpperCase(), ...spanOf(unit) }];
+  cursor.expectKeyword(',');
+  args.push(c.expression(cursor.expectNamed()));
+  cursor.expectKeyword(',');
+  args.push(c.expression(cursor.expectNamed()));
+  return finish('TIMESTAMPDIFF', args);
 }
 
 /** The amount and the unit (as text) of `INTERVAL amount unit`. */

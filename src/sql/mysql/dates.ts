@@ -39,6 +39,36 @@ function dayNumber(date: Date): number {
   return Math.floor(date.getTime() / MILLISECONDS_PER_DAY);
 }
 
+const SECONDS_PER_UNIT: Readonly<Record<string, number>> = {
+  SECOND: 1,
+  MINUTE: 60,
+  HOUR: 3600,
+  DAY: 86_400,
+  WEEK: 604_800,
+};
+
+const MONTHS_PER_UNIT: Readonly<Record<string, number>> = { MONTH: 1, QUARTER: 3, YEAR: 12 };
+
+/** `TIMESTAMPDIFF`: the whole units from `from` to `to`, counting a month only once its day and time are reached. */
+export function timestampDifference(unit: string, from: Date, to: Date): bigint {
+  const seconds = SECONDS_PER_UNIT[unit];
+  if (seconds !== undefined) return BigInt(Math.trunc((to.getTime() - from.getTime()) / 1000 / seconds));
+  const months = MONTHS_PER_UNIT[unit];
+  if (months === undefined) throw unsupported(`TIMESTAMPDIFF の単位「${unit}」`);
+  const whole = to < from ? -wholeMonths(to, from) : wholeMonths(from, to);
+  return BigInt(Math.trunc(whole / months));
+}
+
+function wholeMonths(from: Date, to: Date): number {
+  const months = (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth();
+  return restOfMonth(to) < restOfMonth(from) ? months - 1 : months;
+}
+
+/** The time since the start of a date's month. */
+function restOfMonth(date: Date): number {
+  return date.getTime() - Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+}
+
 /** `date + INTERVAL amount unit`, which keeps the day within the month when adding months or years. */
 export function addInterval(value: DateTime, amount: number, unit: string): string {
   if (!INTERVAL_UNITS.has(unit)) throw unsupported(`INTERVAL の単位「${unit}」`);

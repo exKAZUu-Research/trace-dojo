@@ -9,8 +9,18 @@ import {
   type SqlFunctions,
   standardFunctions,
 } from '../functions';
-import { arithmetic, isNumber, negate, SqlDecimal, type SqlNumber, type SqlValue, toDecimal, toFloat } from '../values';
-import { collationKey } from './collation';
+import {
+  arithmetic,
+  compareNumbers,
+  isNumber,
+  negate,
+  SqlDecimal,
+  type SqlNumber,
+  type SqlValue,
+  toDecimal,
+  toFloat,
+} from '../values';
+import { collationKey, compareCollated } from './collation';
 import {
   addInterval,
   datePart,
@@ -21,6 +31,7 @@ import {
   parseWithSpecifiers,
   readDateTime,
   timePart,
+  timestampDifference,
 } from './dates';
 import { arithmeticResult, mysqlQuotient, mysqlText, numberPrefixOfText, scaleOf, withScale } from './values';
 
@@ -200,6 +211,12 @@ export const mysqlFunctions: SqlFunctions = {
   DATE_SUB: intervalFunction(-1),
   ADDDATE: intervalFunction(1),
   SUBDATE: intervalFunction(-1),
+  TIMESTAMPDIFF: strict(3, 3, ([unit, from, to]) => {
+    const [fromDate, toDate] = [readDateTime(from), readDateTime(to)];
+    return fromDate && toDate ? timestampDifference(mysqlText(unit), fromDate.date, toDate.date) : null;
+  }),
+  GREATEST: extreme(1),
+  LEAST: extreme(-1),
   REGEXP_LIKE: strict(2, 3, ([value, pattern, matchType]) => regexOf(pattern, matchType).test(mysqlText(value))),
   REGEXP_INSTR: strict(2, 4, ([value, pattern, position, occurrence]) => {
     const match = nthMatch(value, pattern, position, occurrence);
@@ -338,6 +355,34 @@ function intervalFunction(sign: 1 | -1): ScalarFunction {
     const date = readDateTime(value);
     return date ? addInterval(date, sign * integerOf(amount), mysqlText(unit)) : null;
   });
+}
+
+/**
+ * `GREATEST` (`sign` 1) and `LEAST` (`sign` -1), which compare text by the collation when any argument is text, and
+ * numbers otherwise, giving the type that all the numbers fit.
+ */
+function extreme(sign: 1 | -1): ScalarFunction {
+  return strict(2, Number.POSITIVE_INFINITY, (args) => {
+    if (args.some((value) => typeof value === 'string')) {
+      return extremeOf(
+        args.map((value) => mysqlText(value)),
+        (left, right) => sign * compareCollated(left, right)
+      );
+    }
+    const numbers = args.map((value) => numberOf(value));
+    const best = extremeOf(numbers, (left, right) => sign * compareNumbers(left, right));
+    if (numbers.some((number) => typeof number === 'number')) return toFloat(best);
+    const decimals = numbers.filter((number) => number instanceof SqlDecimal);
+    if (decimals.length === 0) return best;
+    return withScale(new SqlDecimal(toDecimal(best)), Math.max(...decimals.map((decimal) => scaleOf(decimal))));
+  });
+}
+
+/** The first of `values` that no later value exceeds by `compare`. */
+function extremeOf<T>(values: readonly T[], compare: (left: T, right: T) => number): T {
+  let best = values[0];
+  for (const value of values.slice(1)) if (compare(value, best) > 0) best = value;
+  return best;
 }
 
 /** A function that returns null when an argument is null. */

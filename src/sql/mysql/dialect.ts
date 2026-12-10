@@ -337,11 +337,28 @@ function unaryExpression(node: SyntaxNode, c: SyntaxConverter): Expression | und
   return { kind: 'unary', operator: 'not', operand, ...spanOf(node) };
 }
 
-/** `LIKE`, whose escape character is a backslash unless `ESCAPE` names another. */
+/**
+ * `LIKE`, whose escape character is a backslash unless `ESCAPE` names another, and `[NOT] REGEXP` and `[NOT] RLIKE`,
+ * which the grammar reads as `LIKE` and which are calls of `REGEXP_LIKE`.
+ */
 function likeExpression(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
+  const regexp = regexpMatch(node, c);
+  if (regexp) return regexp;
   const expression = convertExpression(node, c);
   if (expression.kind !== 'like' || expression.escape) return expression;
   return { ...expression, escape: { kind: 'literal', value: '\\', start: expression.end, end: expression.end } };
+}
+
+function regexpMatch(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
+  const cursor = TokenCursor.of(node);
+  const operand = cursor.expectNamed();
+  const not = cursor.acceptKeyword('NOT');
+  if (!cursor.acceptOneOf('REGEXP', 'RLIKE')) return undefined;
+  const pattern = c.expression(cursor.expectNamed());
+  cursor.expectEnd();
+  const span = spanOf(node);
+  const match = callOf('REGEXP_LIKE', [c.expression(operand), pattern], span, span);
+  return not ? { kind: 'unary', operator: 'not', operand: match, ...span } : match;
 }
 
 /** `LIMIT count [OFFSET skip]` and `LIMIT skip, count`. */
