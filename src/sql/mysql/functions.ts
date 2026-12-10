@@ -484,22 +484,69 @@ function regexOf(pattern: Exclude<SqlValue, null>, matchType: Exclude<SqlValue, 
 }
 
 /**
- * A pattern of MySQL's ICU engine in JavaScript's syntax: a backslash before punctuation (`\-`), which JavaScript's
- * `u` flag rejects, becomes the character's code, and POSIX classes (`[[:digit:]]`) become property escapes. Inline
- * flags and `\Q` quoting, which JavaScript lacks, are rejected.
+ * A pattern of MySQL's ICU engine in JavaScript's syntax. A backslash before punctuation (`\-`), which JavaScript's `u`
+ * flag rejects, becomes the character's code; `\A`, `\z`, `\Z` and `\h` become JavaScript's forms; POSIX classes
+ * (`[[:digit:]]`) become property escapes. What JavaScript lacks, such as inline flags, possessive quantifiers and
+ * `\R`, is rejected.
  */
+// code-gauge-allow functionCognitiveComplexity -- One scan that tracks escapes and character classes together.
 function javaScriptRegex(pattern: string): string {
-  const escaped = pattern.replaceAll(
-    /\\([^\p{L}\p{N}])/gu,
-    (_whole, character: string) => `\\u{${character.codePointAt(0)?.toString(16)}}`
-  );
-  const missing = /\(\?[^:=!<]|\\Q/.exec(escaped);
-  if (missing) throw unsupported(`正規表現の「${missing[0]}」`);
-  return escaped.replaceAll(/\[:(\w+):\]/g, (whole, name: string) => {
-    const property = POSIX_CLASSES[name];
-    if (property === undefined) throw unsupported(`正規表現の「${whole}」`);
-    return property;
-  });
+  const characters = [...pattern];
+  let result = '';
+  // Where the open character class's members start in `result`, or undefined outside a class.
+  let classStart: number | undefined;
+  for (let index = 0; index < characters.length; index++) {
+    const [character, next] = [characters[index], characters[index + 1]];
+    if (character === '\\' && next !== undefined) {
+      result += regexEscape(next, classStart !== undefined);
+      index++;
+    } else if (classStart === undefined) {
+      rejectOutsideClass(character, next, characters[index + 2]);
+      result += character;
+      if (character === '[') classStart = result.length + (next === '^' ? 1 : 0);
+    } else {
+      const member = classMember(characters.slice(index, index + 10).join(''), result.length === classStart);
+      result += member.text;
+      index += member.length - 1;
+      if (member.closes) classStart = undefined;
+    }
+  }
+  return result;
+}
+
+/** Rejects ICU's inline flags (`(?i)`) and possessive quantifiers (`a*+`), which JavaScript lacks. */
+function rejectOutsideClass(character: string, next: string | undefined, afterNext: string | undefined): void {
+  if (character === '(' && next === '?' && !/[:=!<]/.test(afterNext ?? '')) throw unsupported('正規表現の「(?」');
+  if (/[*+?}]/.test(character) && next === '+') throw unsupported(`正規表現の「${character}+」`);
+}
+
+/** The member of a character class at the start of `rest`: a POSIX class, a character, or the closing `]`. */
+function classMember(rest: string, first: boolean): { text: string; length: number; closes: boolean } {
+  const posix = /^\[:(\w+):\]/.exec(rest);
+  if (posix) return { text: posixClass(posix[0], posix[1]), length: posix[0].length, closes: false };
+  const character = [...rest][0];
+  // A `]` first in a class is a member, as in ICU.
+  if (character === ']')
+    return first ? { text: String.raw`\]`, length: 1, closes: false } : { text: ']', length: 1, closes: true };
+  return { text: character, length: 1, closes: false };
+}
+
+/** ICU's escape of `character`, in JavaScript's syntax. */
+function regexEscape(character: string, inClass: boolean): string {
+  if (!/[\p{L}\p{N}]/u.test(character)) return `\\u{${character.codePointAt(0)?.toString(16)}}`;
+  if (character === 'h') return inClass ? String.raw`\t\p{Zs}` : String.raw`[\t\p{Zs}]`;
+  if (!inClass && character === 'A') return '^';
+  if (!inClass && character === 'z') return '$';
+  if (!inClass && character === 'Z') return String.raw`(?=\n?$)`;
+  // The escapes that JavaScript reads as ICU does.
+  if (!/^[dDwWsSbBnrtfvcxupPk\d]$/.test(character)) throw unsupported(`正規表現の「\\${character}」`);
+  return `\\${character}`;
+}
+
+function posixClass(whole: string, name: string): string {
+  const property = POSIX_CLASSES[name];
+  if (property === undefined) throw unsupported(`正規表現の「${whole}」`);
+  return property;
 }
 
 /** MySQL's `SUM`, whose result keeps the largest scale of the decimals it adds. */
