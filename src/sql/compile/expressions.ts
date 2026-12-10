@@ -514,7 +514,7 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
 
 function functionKind(call: FunctionCall, context: ExpressionContext): SqlType['kind'] | undefined {
   const definition = context.run.semantics.functions[call.name];
-  const resultKind = definition?.kind === 'window' ? undefined : definition?.resultKind;
+  const resultKind = definition?.resultKind;
   const [first] = call.arguments;
   return resultKind === 'argument' ? first && staticKind(first, context) : resultKind;
 }
