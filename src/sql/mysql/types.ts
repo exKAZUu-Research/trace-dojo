@@ -108,7 +108,7 @@ function scaledDecimal(name: string, precision: number, scale: number): SqlType 
   };
 }
 
-/** MySQL's CHAR, which pads values to its length when storing them and removes trailing spaces when reading them. */
+/** MySQL's CHAR, whose values lose their trailing spaces, as MySQL removes them when reading a CHAR. */
 function charType(name: string, length: number): SqlType {
   const text = mysqlTextType(name, length);
   return { ...text, coerce: (value) => (text.coerce(value) as string).replace(/ +$/, '') };
