@@ -236,7 +236,8 @@ function tableOptions(node: SyntaxNode): void {
     const keeps =
       name === 'COMMENT'
         ? value.type === 'string_literal'
-        : name !== undefined && TABLE_OPTION_VALUES[name].test(value.text);
+        : name !== undefined &&
+          TABLE_OPTION_VALUES[name].test(value.type === 'string_literal' ? mysqlStringText(value.text) : value.text);
     if (!name || !keeps) throw unexpected(option);
   }
 }
