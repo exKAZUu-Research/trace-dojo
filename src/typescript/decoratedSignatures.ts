@@ -1,8 +1,8 @@
-import type { Node, Parser, Tree } from '@willbooster/web-tree-sitter';
+import type { Node, Tree } from '@willbooster/web-tree-sitter';
 
 import { type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
 import type { ExecutionBudget } from '../interpreter/limits';
-import { parseTree } from '../interpreter/treeSitter';
+import { type LanguageParser, parseTree } from '../interpreter/treeSitter';
 import { hasToken, isConstructorName } from './checker/syntax';
 
 const INVALID_DECORATOR = 'デコレーターはここでは無効です。';
@@ -13,7 +13,7 @@ const OVERLOAD_DECORATOR = 'デコレーターが装飾できるのは、オー�
  * tree-sitter grammar cannot parse, recording tsc's placement diagnostic for each repaired signature.
  */
 export function repairDecoratedSignatures(
-  parser: Parser,
+  parser: LanguageParser,
   source: string,
   budget: ExecutionBudget
 ): { source: string; diagnostics: SourceDiagnostic[] } {
@@ -43,7 +43,7 @@ export function repairDecoratedSignatures(
 }
 
 function repairNextSignature(
-  parser: Parser,
+  parser: LanguageParser,
   current: string,
   tree: Tree,
   rejected: Set<number>,

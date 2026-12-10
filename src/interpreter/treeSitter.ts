@@ -1,4 +1,11 @@
-import { Language, type Node, Parser, type Tree } from '@willbooster/web-tree-sitter';
+import {
+  Language,
+  type LogCallback,
+  type Node,
+  type ParseOptions,
+  Parser,
+  type Tree,
+} from '@willbooster/web-tree-sitter';
 
 import { readWasm } from '#interpreterWasm';
 
@@ -7,11 +14,45 @@ import { CompileError, type SourceDiagnostic } from './diagnostics';
 const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm');
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
 
-/** @param languageWasmSpecifier One of the grammars that `#interpreterWasm` resolves. */
-export async function loadParser(languageWasmSpecifier: string): Promise<Parser> {
-  const parser = new Parser();
-  parser.setLanguage(await Language.load(await readWasm(languageWasmSpecifier)));
-  return parser;
+export interface LanguageParser {
+  parse(source: string, options?: ParseOptions, logger?: LogCallback): Tree | null;
+}
+
+const parser = new Parser();
+const languages = new Map<string, Promise<Language>>();
+let parsing = false;
+
+export async function loadParser(languageWasmSpecifier: string): Promise<LanguageParser> {
+  let pending = languages.get(languageWasmSpecifier);
+  if (!pending) {
+    pending = readWasm(languageWasmSpecifier)
+      .then((bytes) => Language.load(bytes))
+      .catch((error: unknown) => {
+        languages.delete(languageWasmSpecifier);
+        throw error;
+      });
+    languages.set(languageWasmSpecifier, pending);
+  }
+  const language = await pending;
+  return { parse: (source, options, logger) => parseLanguage(language, source, options, logger) };
+}
+
+function parseLanguage(language: Language, source: string, options?: ParseOptions, logger?: LogCallback): Tree | null {
+  if (parsing) throw new Error('Cannot start a parse inside a Tree-sitter callback');
+  parsing = true;
+  try {
+    if (parser.language !== language) parser.setLanguage(language);
+    if (logger) parser.setLogger(logger);
+    const tree = parser.parse(source, options);
+    if (!tree) parser.reset();
+    return tree;
+  } catch (error) {
+    parser.reset();
+    throw error;
+  } finally {
+    if (logger) parser.setLogger(false);
+    parsing = false;
+  }
 }
 
 /**
@@ -22,7 +63,7 @@ export async function loadParser(languageWasmSpecifier: string): Promise<Parser>
  * @param options.isBenignError Tells the error nodes of constructs that the language rejects only when it runs them.
  */
 export function parseSource<T>(
-  parser: Parser,
+  parser: LanguageParser,
   source: string,
   missingTokenNames: Record<string, string>,
   convert: (root: Node) => T,
@@ -58,7 +99,7 @@ export function parseSource<T>(
   }
 }
 
-export function parseTree(parser: Parser, source: string, progress?: (cost?: number) => void): Tree {
+export function parseTree(parser: LanguageParser, source: string, progress?: (cost?: number) => void): Tree {
   let parsingFailure: { error: unknown } | undefined;
   const tree = parser.parse(
     source,
@@ -77,8 +118,6 @@ export function parseTree(parser: Parser, source: string, progress?: (cost?: num
       : undefined
   );
   if (!tree) {
-    // A cancelled parse retains resumable state, which must not be reused for another program.
-    parser.reset();
     if (parsingFailure) throw parsingFailure.error;
     throw new Error('The parser returned no tree');
   }
@@ -92,7 +131,7 @@ export function parseTree(parser: Parser, source: string, progress?: (cost?: num
  * after converting.
  */
 export function findSyntaxErrors(
-  parser: Parser,
+  parser: LanguageParser,
   source: string,
   missingTokenNames: Record<string, string>,
   includeHidden = true
@@ -107,7 +146,7 @@ export function findSyntaxErrors(
 }
 
 /** The `comment` tokens of `source`, in source order. */
-export function commentTokens(parser: Parser, source: string): { index: number; text: string }[] {
+export function commentTokens(parser: LanguageParser, source: string): { index: number; text: string }[] {
   const tree = parser.parse(source);
   if (!tree) throw new Error('The parser returned no tree');
   try {
