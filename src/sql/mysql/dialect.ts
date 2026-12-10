@@ -259,10 +259,21 @@ function withLexerColumnNames(
       type,
       (node: SyntaxNode, converter: SyntaxConverter) => {
         const expression = converters[type]?.(node, converter) ?? convertExpression(node, converter);
+        rejectLimitInQuantifiedSubquery(expression);
         return endsWithWord(node) ? { ...expression, end: node.endIndex + trailingWhitespace(node) } : expression;
       },
     ])
   );
+}
+
+/** MySQL rejects `LIMIT` in the subquery of `IN`, `ANY`, `ALL` and `SOME` (error 1235), though not in a derived table. */
+function rejectLimitInQuantifiedSubquery(expression: Expression): void {
+  if (expression.kind !== 'inQuery' && expression.kind !== 'quantified') return;
+  const { limit, offset } = expression.query;
+  const clause = limit ?? offset;
+  if (clause) {
+    throw new SqlSyntaxError('IN、ANY、ALL、SOME の副問い合わせには LIMIT を書けません。', clause);
+  }
 }
 
 function endsWithWord(node: SyntaxNode): boolean {
