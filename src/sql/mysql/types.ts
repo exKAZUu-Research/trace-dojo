@@ -2,6 +2,7 @@ import type { TypeName } from '../ast';
 import { SqlRuntimeError } from '../errors';
 import { dateType, decimalType, floatType, integerType, type SqlType, textType, timestampType } from '../types';
 import { isNumber, type SqlDecimal, type SqlValue, textOf } from '../values';
+import { formatDate, readDateTime } from './dates';
 import { mysqlText, numberPrefixOfText, withScale } from './values';
 
 const INTEGER_BITS: Readonly<Record<string, number>> = {
@@ -120,13 +121,15 @@ function mysqlTextType(name: string, length: number | undefined): SqlType {
   return { ...text, coerce: (value) => text.coerce(mysqlText(value)) };
 }
 
-/** MySQL's DATE, which also reads dates whose parts are separated by other punctuation, such as `2024/03/01`. */
+/** MySQL's DATE, which reads the dates and times that MySQL reads (`2024/03/01`) and keeps a time's date. */
 function mysqlDateType(name: string): SqlType {
   const date = dateType(name);
   return {
     ...date,
-    coerce: (value) =>
-      date.coerce(typeof value === 'string' ? value.replace(/^(\s*\d{4})[^\d\s](\d{1,2})[^\d\s]/, '$1-$2-') : value),
+    coerce: (value) => {
+      const dateTime = typeof value === 'string' ? readDateTime(value) : undefined;
+      return dateTime ? formatDate(dateTime.date) : date.coerce(value);
+    },
   };
 }
 
