@@ -11,10 +11,13 @@ interface DateTime {
 
 const MILLISECONDS_PER_DAY = 86_400_000;
 
+/**
+ * The years of the dates supported: MySQL's dates before year 1000 (year 0 as a common year, and the zero date
+ * `0000-00-00`) are niche, so they are refused instead of modelled.
+ */
+const MIN_YEAR = 1000;
 const MAX_YEAR = 9999;
-
-/** MySQL counts year 0 as a common year, where JavaScript's calendar has it leap, so its dates are not supported. */
-const YEAR_ZERO = '西暦 0 年の日付';
+const BEFORE_MIN_YEAR = '西暦 1000 年より前の日付';
 
 const INTERVAL_UNITS = new Set(['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR']);
 
@@ -71,12 +74,12 @@ function wholeMonths(from: Date, to: Date): number {
 
 /** The time since the start of a date's month. */
 function restOfMonth(date: Date): number {
-  return date.getTime() - utcDate(date.getUTCFullYear(), date.getUTCMonth(), 1).getTime();
+  return date.getTime() - Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
 }
 
 /**
  * `date + INTERVAL amount unit`, which keeps the day within the month when adding months or years, and gives NULL past
- * year 9999 or before year 0, as MySQL does.
+ * year 9999, as MySQL does. A result before year 1000 is not supported.
  */
 export function addInterval(value: DateTime, amount: number, unit: string): string | null {
   if (!INTERVAL_UNITS.has(unit)) throw unsupported(`INTERVAL の単位「${unit}」`);
@@ -106,13 +109,13 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
   }
   // A year beyond what `Date` holds is NaN, which no range check of its own catches.
   const year = date.getUTCFullYear();
-  if (year === 0) throw unsupported(YEAR_ZERO);
-  if (!(year >= 1 && year <= MAX_YEAR)) return null;
+  if (year < MIN_YEAR) throw unsupported(BEFORE_MIN_YEAR);
+  if (!(year <= MAX_YEAR)) return null;
   return hasTime ? formatDateTime(date) : formatDate(date);
 }
 
 export function daysInMonth(date: Date): number {
-  return utcDate(date.getUTCFullYear(), date.getUTCMonth() + 1, 0).getUTCDate();
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
 }
 
 /** `DATE_FORMAT`'s specifiers that learners use; any other is rejected. */
@@ -172,7 +175,7 @@ export function formatWithSpecifiers(date: Date, format: string): string {
         return DAY_NAMES[date.getUTCDay()].slice(0, 3);
       }
       case 'j': {
-        const start = utcDate(date.getUTCFullYear(), 0, 1).getTime();
+        const start = Date.UTC(date.getUTCFullYear(), 0, 1);
         return String(Math.floor((date.getTime() - start) / MILLISECONDS_PER_DAY) + 1).padStart(3, '0');
       }
       case '%': {
@@ -199,7 +202,7 @@ export function parseWithSpecifiers(text: string, format: string): string | null
   }
   const fields = fieldsOf(text, format);
   if (!fields) return null;
-  const date = readDateTime(`${fields.Y}-${fields.m ?? fields.c}-${fields.d ?? fields.e}`);
+  const date = readDateTime(`${String(fields.Y).padStart(4, '0')}-${fields.m ?? fields.c}-${fields.d ?? fields.e}`);
   if (!date) return null;
   if (!['H', 'i', 's', 'S'].some((specifier) => specifier in fields)) return formatDate(date.date);
   const [hour = 0, minute = 0, second = fields.S ?? 0] = [fields.H, fields.i, fields.s];
@@ -229,7 +232,7 @@ function fieldsOf(text: string, format: string): Record<string, number> | undefi
 
 /**
  * Reads a date or a date and time to whole seconds as MySQL does, or `undefined` for a value that is no valid date. A
- * fraction of a second, which MySQL keeps through arithmetic and rounds when storing, and a valid date in year 0 are not
+ * fraction of a second, which MySQL keeps through arithmetic and rounds when storing, and a year before 1000 are not
  * supported.
  */
 export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefined {
@@ -242,10 +245,10 @@ export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefin
   if (!match) return undefined;
   const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
   if (match[7] !== undefined) throw unsupported(`秒の小数部がある日時「${text}」`);
-  const date = utcDate(year, month - 1, day, hour, minute, second);
+  if (year < MIN_YEAR) throw unsupported(BEFORE_MIN_YEAR);
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   if (hour > 23 || minute > 59 || second > 59) return undefined;
-  if (year === 0) throw unsupported(YEAR_ZERO);
   return { date, hasTime: match[4] !== undefined };
 }
 
@@ -264,13 +267,6 @@ export function timePart(value: Exclude<SqlValue, null>, unit: string): bigint |
   if (index === -1 || !time || Number(time[3]) > 59 || Number(time[4] ?? 0) > 59) return undefined;
   const [days = 0, hours, minutes, seconds = 0] = time.slice(1).map((part) => Number(part ?? 0));
   return BigInt([days * 24 + hours, minutes, seconds][index]);
-}
-
-/** A date in UTC from its parts, which `Date.UTC` alone would read as 1900 to 1999 for years 0 to 99. */
-export function utcDate(year: number, month: number, day: number, hour = 0, minute = 0, second = 0): Date {
-  const date = new Date(Date.UTC(2000, 0, 1, hour, minute, second));
-  date.setUTCFullYear(year, month, day);
-  return date;
 }
 
 export function formatDateTime(date: Date): string {

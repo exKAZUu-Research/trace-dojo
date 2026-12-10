@@ -32,7 +32,6 @@ import {
   readDateTime,
   timePart,
   timestampDifference,
-  utcDate,
 } from './dates';
 import { expandReplacement, groupCount, regexOf } from './regex';
 import { arithmeticResult, mysqlQuotient, mysqlText, numberPrefixOfText, scaleOf, withScale } from './values';
@@ -206,7 +205,9 @@ export const mysqlFunctions: SqlFunctions = {
   EXTRACT: strict(2, 2, ([unit, value]) => timePart(value, mysqlText(unit)) ?? null),
   DAYOFWEEK: dateFunction((date) => BigInt(date.getUTCDay() + 1)),
   LAST_DAY: {
-    ...dateFunction((date) => formatDate(utcDate(date.getUTCFullYear(), date.getUTCMonth(), daysInMonth(date)))),
+    ...dateFunction((date) =>
+      formatDate(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), daysInMonth(date))))
+    ),
     resultKind: 'date',
   },
   DATEDIFF: strict(2, 2, ([left, right]) => {
