@@ -7,6 +7,8 @@ interface DateTime {
   date: Date;
   /** Whether the value had a time part, which keeps results as date and time. */
   hasTime: boolean;
+  /** The six digits of a fraction of a second that the value had, which results of date arithmetic keep. */
+  fraction: string | undefined;
 }
 
 const MILLISECONDS_PER_DAY = 86_400_000;
@@ -79,7 +81,7 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
     case 'HOUR': {
       const seconds = { SECOND: 1, MINUTE: 60, HOUR: 3600 }[unit];
       date.setTime(date.getTime() + amount * seconds * 1000);
-      return formatDateTime(date);
+      return formatDateTime(date) + fractionText(value);
     }
     case 'DAY':
     case 'WEEK': {
@@ -94,7 +96,11 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
       date.setUTCDate(Math.min(day, daysInMonth(date)));
     }
   }
-  return value.hasTime ? formatDateTime(date) : formatDate(date);
+  return value.hasTime ? formatDateTime(date) + fractionText(value) : formatDate(date);
+}
+
+function fractionText(value: DateTime): string {
+  return value.fraction === undefined ? '' : `.${value.fraction}`;
 }
 
 export function daysInMonth(date: Date): number {
@@ -221,7 +227,7 @@ export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefin
   const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second, milliseconds));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   if (hour > 23 || minute > 59 || second > 59) return undefined;
-  return { date, hasTime: match[4] !== undefined };
+  return { date, hasTime: match[4] !== undefined, fraction: match[7]?.padEnd(6, '0').slice(0, 6) };
 }
 
 /**
