@@ -33,3 +33,12 @@ export function collationKey(text: string): string {
     .replaceAll(/[ァ-ヶ]/g, (katakana) => String.fromCodePoint((katakana.codePointAt(0) ?? 0) - KATAKANA_TO_HIRAGANA))
     .replaceAll(/[ぁぃぅぇぉっゃゅょゎゕゖ]/g, (small) => SMALL_KANA.get(small) ?? small);
 }
+
+/**
+ * The key by which `LIKE` matches one character, which stays one character so that `_` matches one: a character whose
+ * key is longer or empty (`㈱` is `(株)`, a half-width voicing mark has none) keeps itself.
+ */
+export function likeCharacterKey(character: string): string {
+  const key = collationKey(character);
+  return [...key].length === 1 ? key : character;
+}

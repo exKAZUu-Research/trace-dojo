@@ -19,7 +19,7 @@ import { SqlRuntimeError } from '../errors';
 import type { TypedOperand } from '../types';
 import { arithmetic, compareNumbers, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { callOf, intervalArguments, keywordCall } from './calls';
-import { collationKey, compareCollated } from './collation';
+import { collationKey, compareCollated, likeCharacterKey } from './collation';
 import { readDateTime } from './dates';
 import { DATE_ADD_INTERVAL, DIV_OPERATOR, mysqlFunctions } from './functions';
 import { mysqlCastType, mysqlColumnType } from './types';
@@ -96,7 +96,7 @@ export function mysqlDialect(): SqlDialect {
       compareText: compareCollated,
       textKey: collationKey,
       caseInsensitiveLike: true,
-      likeCharacterKey: collationKey,
+      likeCharacterKey,
       valueText: mysqlText,
       nullsFirstWhenAscending: true,
       integerDivision: 'exact',
