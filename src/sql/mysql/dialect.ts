@@ -15,27 +15,18 @@ import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import type { DateArithmetic } from '../dates';
 import { defineDialect, type NodeConverter, type SqlDialect } from '../dialect';
-import {
-  arithmetic,
-  compareNumbers,
-  isNumber,
-  type SqlDecimal,
-  type SqlNumber,
-  type SqlValue,
-  toDecimal,
-} from '../values';
+import { arithmetic, compareNumbers, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { callOf, intervalArguments, keywordCall } from './calls';
 import { collationKey, compareCollated } from './collation';
 import { DATE_ADD_INTERVAL, DIV_OPERATOR, mysqlFunctions } from './functions';
 import { mysqlCastType, mysqlColumnType } from './types';
 import {
   arithmeticResult,
-  DIVISION_SCALE_INCREMENT,
   mysqlNumericLiteral,
+  mysqlQuotient,
   mysqlStringText,
   numberPrefixOfText,
-  scaleOf,
-  withScale,
+  shownDecimal,
 } from './values';
 
 /** The expression node types of the grammar, which all may end a select-list item. */
@@ -108,7 +99,7 @@ export function mysqlDialect(): SqlDialect {
       columnType: mysqlColumnType,
       castType: mysqlCastType,
       compareMixed,
-      exactQuotient,
+      exactQuotient: mysqlQuotient,
       arithmeticResult,
       textToNumber: numberPrefixOfText,
       truthValuesAreNumbers: true,
@@ -127,15 +118,10 @@ export function mysqlDialect(): SqlDialect {
       uniqueCheck: 'row',
       ddlCommitsTransaction: true,
       autocommit: true,
-      presentValue: (value) => (typeof value === 'boolean' ? BigInt(value) : value),
+      presentValue: (value) =>
+        typeof value === 'boolean' ? BigInt(value) : value instanceof SqlDecimal ? shownDecimal(value) : value,
     },
   });
-}
-
-/** MySQL's quotient has four more digits after the point than the dividend: `1 / 3` is `0.3333`. */
-function exactQuotient(dividend: SqlDecimal, divisor: SqlDecimal): SqlDecimal {
-  const scale = scaleOf(dividend) + DIVISION_SCALE_INCREMENT;
-  return withScale(dividend.dividedBy(divisor).toDecimalPlaces(scale), scale);
 }
 
 /**

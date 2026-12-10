@@ -21,14 +21,7 @@ import {
   parseWithSpecifiers,
   readDateTime,
 } from './dates';
-import {
-  arithmeticResult,
-  DIVISION_SCALE_INCREMENT,
-  mysqlText,
-  numberPrefixOfText,
-  scaleOf,
-  withScale,
-} from './values';
+import { arithmeticResult, mysqlQuotient, mysqlText, numberPrefixOfText, scaleOf, withScale } from './values';
 
 /** The function behind `a DIV b`, named so that no query can call it by name. */
 export const DIV_OPERATOR = 'a DIV b';
@@ -440,13 +433,12 @@ function sum(values: readonly SqlNumber[]): SqlValue {
   return total.value instanceof SqlDecimal ? withScale(total.value, total.scale) : total.value;
 }
 
-/** MySQL's `AVG`: of exact numbers, with four more digits after the point than its argument; of floats, a float. */
+/** MySQL's `AVG`: of exact numbers, their sum divided as `/` divides; of floats, a float. */
 function average(values: readonly SqlNumber[]): SqlValue {
   if (values.length === 0) return null;
   const { value, scale } = totalOf(values);
   if (typeof value === 'number') return value / values.length;
-  const digits = scale + DIVISION_SCALE_INCREMENT;
-  return withScale(toDecimal(value).dividedBy(values.length).toDecimalPlaces(digits, SqlDecimal.ROUND_HALF_UP), digits);
+  return mysqlQuotient(withScale(new SqlDecimal(toDecimal(value)), scale), new SqlDecimal(values.length));
 }
 
 /** The sum of numbers, a float if any is one, and the largest scale among them. */

@@ -1,7 +1,10 @@
 import { type ArithmeticOperator, SqlDecimal, type SqlNumber, type SqlValue, textOf } from '../values';
 
 /** The digits that MySQL's `div_precision_increment` adds to the scale of a dividend: `1 / 3` is `0.3333`. */
-export const DIVISION_SCALE_INCREMENT = 4;
+const DIVISION_SCALE_INCREMENT = 4;
+
+/** MySQL stores the digits after a decimal's point in words of nine. */
+const DIGITS_PER_WORD = 9;
 
 /**
  * The scale (digits after the point) of DECIMAL values, which MySQL keeps (`3.70` stays `3.70` in text) but
@@ -40,6 +43,35 @@ export function arithmeticResult(
   if (!(result instanceof SqlDecimal) || operator === '/') return result;
   const [leftScale, rightScale] = [left, right].map((value) => (value instanceof SqlDecimal ? scaleOf(value) : 0));
   return withScale(result, operator === '*' ? leftScale + rightScale : Math.max(leftScale, rightScale));
+}
+
+/**
+ * MySQL's quotient of exact numbers, which shows four more digits after the point than the dividend (`1 / 3` is
+ * `0.3333`) but keeps the whole words of digits that MySQL's `do_div_mod` (`strings/decimal.cc`) computes, so that
+ * `1 / 3 * 3` is `1.0000` and `1 / 3 = 0.3333` does not hold.
+ */
+export function mysqlQuotient(dividend: SqlDecimal, divisor: SqlDecimal): SqlDecimal {
+  const [dividendScale, divisorScale] = [scaleOf(dividend), scaleOf(divisor)];
+  const [dividendDigits, divisorDigits] = [wholeWords(dividendScale), wholeWords(divisorScale)];
+  const increment = Math.max(
+    0,
+    DIVISION_SCALE_INCREMENT - (dividendDigits - dividendScale) - (divisorDigits - divisorScale)
+  );
+  const digits = wholeWords(dividendDigits + divisorDigits + increment);
+  return withScale(
+    dividend.dividedBy(divisor).toDecimalPlaces(digits, SqlDecimal.ROUND_DOWN),
+    dividendScale + DIVISION_SCALE_INCREMENT
+  );
+}
+
+function wholeWords(digits: number): number {
+  return Math.ceil(digits / DIGITS_PER_WORD) * DIGITS_PER_WORD;
+}
+
+/** A decimal rounded to the scale it shows, as MySQL sends it in a result. */
+export function shownDecimal(value: SqlDecimal): SqlDecimal {
+  const scale = scaleOf(value);
+  return value.decimalPlaces() > scale ? withScale(value.toDecimalPlaces(scale), scale) : value;
 }
 
 export function scaleOf(value: SqlDecimal): number {
