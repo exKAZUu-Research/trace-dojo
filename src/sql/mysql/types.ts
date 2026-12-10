@@ -39,11 +39,34 @@ function namesOf(names: readonly string[], typeOf: TypeOf): Record<string, TypeO
   return Object.fromEntries(names.map((name) => [name, typeOf]));
 }
 
-/** The types that `CAST` converts to, which convert text by its leading number instead of rejecting it. */
+/**
+ * The types that `CAST` converts to, which convert text by its leading number and give NULL for text that is no date,
+ * where a column rejects them.
+ */
 export function mysqlCastType(type: TypeName): SqlType | undefined {
   if (['SIGNED', 'SIGNED INTEGER', 'SIGNED INT'].includes(type.name)) return castToInteger(type.name);
   if (type.name === 'CHAR' || type.name === 'NCHAR') return castToText(type.name, type.arguments[0]);
-  return mysqlColumnType(type);
+  const column = mysqlColumnType(type);
+  switch (column?.kind) {
+    case 'decimal':
+    case 'float': {
+      return {
+        ...column,
+        coerce: (value) => column.coerce(typeof value === 'string' ? numberPrefixOfText(value) : value),
+      };
+    }
+    case 'date':
+    case 'timestamp': {
+      return {
+        ...column,
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL is represented as null.
+        coerce: (value) => (typeof value === 'string' && !readDateTime(value) ? null : column.coerce(value)),
+      };
+    }
+    default: {
+      return column;
+    }
+  }
 }
 
 /** MySQL's column types. */
