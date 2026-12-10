@@ -145,14 +145,19 @@ function compareMixed(left: Exclude<SqlValue, null>, right: Exclude<SqlValue, nu
 }
 
 /**
- * MySQL compares a date or a date and time with text or a number as dates and times, so `ts = '2024-03-15'` finds
- * midnight of that day. When either side reads as no date, as `COALESCE(d, '')` gives text that MySQL compares as
- * text, both sides compare as they are; MySQL rejects such text beside a date column, which this does not tell apart.
+ * MySQL compares a date or a date and time with text or a number that reads as one as dates and times, so
+ * `ts = '2024-03-15'` finds midnight of that day, and with another number as the number its digits make, so
+ * `d >= 2024` holds for `2023-05-01` (20230501). When either side reads as no date otherwise, as `COALESCE(d, '')` gives
+ * text that MySQL compares as text, both sides compare as they are; MySQL rejects such text beside a date column, which
+ * this does not tell apart.
  */
 function comparisonOperands(left: TypedOperand, right: TypedOperand): readonly [SqlValue, SqlValue] {
   if (!isDateKind(left.kind) && !isDateKind(right.kind)) return [left.value, right.value];
   const [leftTime, rightTime] = [dateTimeOperand(left), dateTimeOperand(right)];
-  return leftTime === undefined || rightTime === undefined ? [left.value, right.value] : [leftTime, rightTime];
+  if (leftTime !== undefined && rightTime !== undefined) return [leftTime, rightTime];
+  if (leftTime !== undefined && isNumber(right.value)) return [digitsOf(left.value), right.value];
+  if (rightTime !== undefined && isNumber(left.value)) return [left.value, digitsOf(right.value)];
+  return [left.value, right.value];
 }
 
 /** The milliseconds of an operand's date and time, or `undefined` for a value that reads as no date. */
