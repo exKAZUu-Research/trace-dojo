@@ -3,7 +3,7 @@ import type { SqlValue } from '../values';
 import { mysqlText } from './values';
 
 /** ICU's word characters, which include letters and digits of every script (`東`), unlike JavaScript's `\w`. */
-const WORD = String.raw`\p{L}\p{M}\p{Nd}\p{Pc}‌‍`;
+const WORD = String.raw`\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\u200C\u200D`;
 const SPACE = String.raw`\t\n\f\r\p{Z}`;
 
 /** ICU's escapes outside a character class that learners use, in JavaScript with ICU's meaning. */
