@@ -123,7 +123,9 @@ export const mysqlFunctions: SqlFunctions = {
   CHARACTER_LENGTH: strict(1, 1, ([value]) => BigInt([...mysqlText(value)].length)),
   REPLACE: strict(3, 3, ([value, from, to]) => {
     const search = mysqlText(from);
-    return search === '' ? mysqlText(value) : mysqlText(value).replaceAll(search, mysqlText(to));
+    const replacement = mysqlText(to);
+    // A function keeps `$&` and `$$` in the replacement as written, as MySQL does.
+    return search === '' ? mysqlText(value) : mysqlText(value).replaceAll(search, () => replacement);
   }),
   SUBSTRING: strict(2, 3, ([value, start, length]) =>
     substring(mysqlText(value), integerOf(start), length === undefined ? undefined : integerOf(length))
