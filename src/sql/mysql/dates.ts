@@ -237,7 +237,9 @@ export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefin
   if (!match) return undefined;
   const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
   if (match[7] !== undefined) throw unsupported(`秒の小数部がある日時「${text}」`);
-  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  const date = new Date(Date.UTC(2000, month - 1, day, hour, minute, second));
+  // `Date.UTC` reads years 0 to 99 as 1900 to 1999, so the year is set apart (2000 is a leap year, keeping February 29).
+  date.setUTCFullYear(year, month - 1, day);
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   if (hour > 23 || minute > 59 || second > 59) return undefined;
   return { date, hasTime: match[4] !== undefined };
