@@ -15,6 +15,7 @@ const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
 
 export interface LanguageParser {
+  /** Parses one program with an optional per-call logger. Callbacks must finish before starting another parse. */
   parse(source: string, options?: ParseOptions, logger?: LogCallback): Tree | null;
 }
 
@@ -22,6 +23,7 @@ const parser = new Parser();
 const languages = new Map<string, Promise<Language>>();
 let parsing = false;
 
+/** @param languageWasmSpecifier A grammar specifier supported by both implementations of `#interpreterWasm`. */
 export async function loadParser(languageWasmSpecifier: string): Promise<LanguageParser> {
   let pending = languages.get(languageWasmSpecifier);
   if (!pending) {
@@ -44,6 +46,7 @@ function parseLanguage(language: Language, source: string, options?: ParseOption
     if (parser.language !== language) parser.setLanguage(language);
     if (logger) parser.setLogger(logger);
     const tree = parser.parse(source, options);
+    // Tree-sitter would otherwise resume a cancelled parse when this language parses its next program.
     if (!tree) parser.reset();
     return tree;
   } catch (error) {
