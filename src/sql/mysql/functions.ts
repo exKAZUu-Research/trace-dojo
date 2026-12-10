@@ -33,7 +33,7 @@ import {
   timePart,
   timestampDifference,
 } from './dates';
-import { regexOf } from './regex';
+import { expandReplacement, groupCount, regexOf } from './regex';
 import { arithmeticResult, mysqlQuotient, mysqlText, numberPrefixOfText, scaleOf, withScale } from './values';
 
 /** The function behind `a DIV b`, named so that no query can call it by name. */
@@ -243,6 +243,7 @@ export const mysqlFunctions: SqlFunctions = {
     if (start < 0 || start > characters.length) throw new SqlRuntimeError('REGEXP_REPLACE の開始位置が範囲の外です。');
     const target = occurrence === undefined ? 0 : integerOf(occurrence);
     const regex = regexOf(pattern, matchType, 'g');
+    const groups = groupCount(regex);
     let count = 0;
     const replaced = characters
       .slice(start)
@@ -250,10 +251,7 @@ export const mysqlFunctions: SqlFunctions = {
       .replace(regex, (...match: unknown[]) => {
         count++;
         if (target !== 0 && count !== target) return match[0] as string;
-        return mysqlText(replacement).replaceAll(
-          /\$(\d)/g,
-          (_whole, group: string) => (match[Number(group)] as string | undefined) ?? ''
-        );
+        return expandReplacement(mysqlText(replacement), match.slice(0, groups + 1) as (string | undefined)[]);
       });
     return characters.slice(0, start).join('') + replaced;
   }),

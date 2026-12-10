@@ -132,3 +132,52 @@ function regexEscape(character: string, inClass: boolean): string {
   if (!SAME_ESCAPES.test(character)) throw unsupported(`正規表現の「\\${character}」`);
   return `\\${character}`;
 }
+
+/** The number of capturing groups of `regex`. */
+export function groupCount(regex: RegExp): number {
+  return (new RegExp(`${regex.source}|`, regex.flags.replace('g', '')).exec('')?.length ?? 1) - 1;
+}
+
+/**
+ * ICU's replacement text for one match, where `groups` holds the whole match and then each group: `$n` takes the group
+ * of the most digits that name one, and a backslash makes the next character literal. A `$` that names no group is an
+ * error, as in MySQL; `${name}` is not supported.
+ */
+export function expandReplacement(replacement: string, groups: readonly (string | undefined)[]): string {
+  const characters = [...replacement];
+  let result = '';
+  for (let index = 0; index < characters.length; index++) {
+    const character = characters[index];
+    if (character === '\\' && index + 1 < characters.length) {
+      result += characters[++index];
+    } else if (character === '$') {
+      const reference = groupReference(characters, index + 1, groups.length);
+      if (reference === undefined) {
+        throw new SqlRuntimeError(
+          `REGEXP_REPLACE の置換文字列「${replacement}」の「$」が、正規表現の組を指していません。`
+        );
+      }
+      result += groups[reference.number] ?? '';
+      index = reference.end - 1;
+    } else {
+      result += character;
+    }
+  }
+  return result;
+}
+
+/** The group that the digits from `start` name, taking the most digits that name one of `count` groups. */
+function groupReference(
+  characters: readonly string[],
+  start: number,
+  count: number
+): { number: number; end: number } | undefined {
+  if (characters[start] === '{') throw unsupported('REGEXP_REPLACE の置換文字列の「${」');
+  let end = start;
+  let number = 0;
+  while (/\d/.test(characters[end] ?? '') && number * 10 + Number(characters[end]) < count) {
+    number = number * 10 + Number(characters[end]);
+    end++;
+  }
+  return end === start ? undefined : { number, end };
+}
