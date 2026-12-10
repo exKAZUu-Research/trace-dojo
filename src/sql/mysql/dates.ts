@@ -68,7 +68,7 @@ function wholeMonths(from: Date, to: Date): number {
 
 /** The time since the start of a date's month. */
 function restOfMonth(date: Date): number {
-  return date.getTime() - Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  return date.getTime() - utcDate(date.getUTCFullYear(), date.getUTCMonth(), 1).getTime();
 }
 
 /**
@@ -108,7 +108,7 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
 }
 
 export function daysInMonth(date: Date): number {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  return utcDate(date.getUTCFullYear(), date.getUTCMonth() + 1, 0).getUTCDate();
 }
 
 /** `DATE_FORMAT`'s specifiers that learners use; any other is rejected. */
@@ -168,7 +168,7 @@ export function formatWithSpecifiers(date: Date, format: string): string {
         return DAY_NAMES[date.getUTCDay()].slice(0, 3);
       }
       case 'j': {
-        const start = Date.UTC(date.getUTCFullYear(), 0, 1);
+        const start = utcDate(date.getUTCFullYear(), 0, 1).getTime();
         return String(Math.floor((date.getTime() - start) / MILLISECONDS_PER_DAY) + 1).padStart(3, '0');
       }
       case '%': {
@@ -237,9 +237,7 @@ export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefin
   if (!match) return undefined;
   const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
   if (match[7] !== undefined) throw unsupported(`秒の小数部がある日時「${text}」`);
-  const date = new Date(Date.UTC(2000, month - 1, day, hour, minute, second));
-  // `Date.UTC` reads years 0 to 99 as 1900 to 1999, so the year is set apart (2000 is a leap year, keeping February 29).
-  date.setUTCFullYear(year, month - 1, day);
+  const date = utcDate(year, month - 1, day, hour, minute, second);
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   if (hour > 23 || minute > 59 || second > 59) return undefined;
   return { date, hasTime: match[4] !== undefined };
@@ -260,6 +258,13 @@ export function timePart(value: Exclude<SqlValue, null>, unit: string): bigint |
   if (index === -1 || !time || Number(time[3]) > 59 || Number(time[4] ?? 0) > 59) return undefined;
   const [days = 0, hours, minutes, seconds = 0] = time.slice(1).map((part) => Number(part ?? 0));
   return BigInt([days * 24 + hours, minutes, seconds][index]);
+}
+
+/** A date in UTC from its parts, which `Date.UTC` alone would read as 1900 to 1999 for years 0 to 99. */
+export function utcDate(year: number, month: number, day: number, hour = 0, minute = 0, second = 0): Date {
+  const date = new Date(Date.UTC(2000, 0, 1, hour, minute, second));
+  date.setUTCFullYear(year, month, day);
+  return date;
 }
 
 export function formatDateTime(date: Date): string {
