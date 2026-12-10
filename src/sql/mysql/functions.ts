@@ -351,9 +351,9 @@ function datePartFunction(unit: string): ScalarFunction {
 
 function dateFunction(
   call: (date: Date, hasTime: boolean, args: Exclude<SqlValue, null>[]) => SqlValue,
-  max = 1
+  argumentCount = 1
 ): ScalarFunction {
-  return strict(1, max, ([value, ...rest]) => {
+  return strict(argumentCount, argumentCount, ([value, ...rest]) => {
     const date = readDateTime(value);
     return date ? call(date.date, date.hasTime, rest) : null;
   });
