@@ -15,7 +15,6 @@ import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import { type DateArithmetic, isDateKind } from '../dates';
 import { defineDialect, type NodeConverter, type SqlDialect } from '../dialect';
-import { SqlRuntimeError } from '../errors';
 import type { TypedOperand } from '../types';
 import { arithmetic, compareNumbers, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { callOf, intervalArguments, keywordCall } from './calls';
@@ -145,22 +144,21 @@ function compareMixed(left: Exclude<SqlValue, null>, right: Exclude<SqlValue, nu
 }
 
 /**
- * MySQL compares a date or a date and time with text as dates and times, so `ts = '2024-03-15'` finds midnight of that
- * day, and rejects text that is no valid date.
+ * MySQL compares a date or a date and time with text or a number as dates and times, so `ts = '2024-03-15'` finds
+ * midnight of that day. When either side reads as no date, as `COALESCE(d, '')` gives text that MySQL compares as
+ * text, both sides compare as they are; MySQL rejects such text beside a date column, which this does not tell apart.
  */
 function comparisonOperands(left: TypedOperand, right: TypedOperand): readonly [SqlValue, SqlValue] {
   if (!isDateKind(left.kind) && !isDateKind(right.kind)) return [left.value, right.value];
-  return [dateTimeOperand(left, right), dateTimeOperand(right, left)];
+  const [leftTime, rightTime] = [dateTimeOperand(left), dateTimeOperand(right)];
+  return leftTime === undefined || rightTime === undefined ? [left.value, right.value] : [leftTime, rightTime];
 }
 
-/** An operand compared with a date as the milliseconds of its date and time. */
-function dateTimeOperand(operand: TypedOperand, other: TypedOperand): SqlValue {
-  if (!isDateKind(operand.kind) && (typeof operand.value !== 'string' || !isDateKind(other.kind))) return operand.value;
+/** The milliseconds of an operand's date and time, or `undefined` for a value that reads as no date. */
+function dateTimeOperand(operand: TypedOperand): bigint | undefined {
+  if (typeof operand.value === 'boolean') return undefined;
   const dateTime = readDateTime(operand.value);
-  if (!dateTime) {
-    throw new SqlRuntimeError(`「${mysqlText(operand.value)}」 は日付として比べられません。`);
-  }
-  return BigInt(dateTime.date.getTime());
+  return dateTime && BigInt(dateTime.date.getTime());
 }
 
 function numberOfOperand(value: Exclude<SqlValue, null>): SqlNumber {

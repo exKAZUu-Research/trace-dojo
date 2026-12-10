@@ -2,7 +2,7 @@ import type { TypeName } from '../ast';
 import { SqlRuntimeError } from '../errors';
 import { dateType, decimalType, floatType, integerType, type SqlType, textType, timestampType } from '../types';
 import { isNumber, type SqlDecimal, type SqlValue, textOf } from '../values';
-import { formatDate, readDateTime } from './dates';
+import { formatDate, formatDateTime, readDateTime } from './dates';
 import { mysqlText, numberPrefixOfText, withScale } from './values';
 
 const INTEGER_BITS: Readonly<Record<string, number>> = {
@@ -170,11 +170,14 @@ function mysqlDateType(name: string): SqlType {
   };
 }
 
-/** MySQL's DATETIME, which shows a date without a time as midnight. */
+/** MySQL's DATETIME, which reads the dates and times that MySQL reads and shows a date without a time as midnight. */
 function datetimeType(name: string): SqlType {
   const timestamp = timestampType(name);
   return {
     ...timestamp,
-    coerce: (value: Exclude<SqlValue, null>) => (timestamp.coerce(value) as string).replace(/\.\d*$/, ''),
+    coerce: (value) => {
+      const dateTime = typeof value === 'string' ? readDateTime(value) : undefined;
+      return dateTime ? formatDateTime(dateTime.date) : timestamp.coerce(value);
+    },
   };
 }

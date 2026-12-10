@@ -211,9 +211,10 @@ function fieldsOf(text: string, format: string): Record<string, number> | undefi
 export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefined {
   const text = typeof value === 'string' ? value.trim() : String(value);
   // MySQL separates a date's parts by any punctuation, as in `2024/03/01`.
-  const match = /^(\d{4})[^\d\s](\d{1,2})[^\d\s](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?)?$/.exec(
-    text
-  );
+  const match =
+    /^(\d{4})[^\d\s](\d{1,2})[^\d\s](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?)?$/.exec(text) ??
+    // MySQL also reads a date without separators, as text or a number: `20240131` or `20240131103000`.
+    /^(\d{4})(\d{2})(\d{2})(?:(\d{2})(\d{2})(\d{2})(?:\.(\d+))?)?$/.exec(text);
   if (!match) return undefined;
   const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
   const milliseconds = Math.trunc(Number(`0.${match[7] ?? 0}`) * 1000);
