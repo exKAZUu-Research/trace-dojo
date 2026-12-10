@@ -219,8 +219,10 @@ function unaryExpression(expression: ExpressionOf<'unary'>, context: ExpressionC
   return located(expression, (frame) => {
     const value = operand(frame);
     if (value === null) return null;
-    const number = numberOperand(value, context.run.semantics);
-    return sign === '-' ? negate(number) : number;
+    const { semantics } = context.run;
+    const number = numberOperand(value, semantics);
+    if (sign === '+') return number;
+    return semantics.arithmeticResult ? semantics.arithmeticResult('-', 0n, number, negate(number)) : negate(number);
   });
 }
 

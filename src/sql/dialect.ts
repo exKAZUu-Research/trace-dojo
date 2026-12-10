@@ -130,6 +130,7 @@ export interface SqlSemantics {
   exactQuotient: (dividend: SqlDecimal, divisor: SqlDecimal) => SqlDecimal;
   /**
    * Adjusts the result of `+`, `-`, `*` or `/` on numbers, as MySQL gives a product of decimals the sum of their scales.
+   * Negation `-x` comes here as `0 - x`.
    */
   arithmeticResult?: (operator: ArithmeticOperator, left: SqlNumber, right: SqlNumber, result: SqlNumber) => SqlNumber;
   /**
