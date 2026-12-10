@@ -1,8 +1,8 @@
-// code-gauge-allow-file fileNcss -- The file holds one layer of the compiler, whose parts share its private state.
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
 import { ExecutionBudget } from '../interpreter/limits';
+import { UTF8_ENCODER } from '../interpreter/programIo';
 import type {
   AssignOperator,
   BinaryOperator,
@@ -18,25 +18,31 @@ import type {
   FunctionDeclaration,
   Label,
   Parameter,
+  PointerQualifiers,
   SourceFile,
   Span,
   Statement,
   SwitchCase,
   SwitchItem,
+  TestDeclaration,
   UnaryOperator,
   VariableDeclaration,
 } from './ast';
 import { LiteralDecoder, parseFloatText, parseIntegerText, validateCommentText } from './literals';
+// code-gauge-allow-file fileNcss -- The file holds one layer of the compiler, whose parts share its private state.
+import { unavailableMessage } from './unavailable';
 
 /** Converts tree-sitter's tree of a file into the AST, rejecting the syntax this grader does not run. */
-export function convertFile(root: Node, budget = new ExecutionBudget()): SourceFile {
+export function convertFile(root: Node, text: string, budget = new ExecutionBudget()): SourceFile {
   conversionBudget = budget;
-  source = root.text;
+  // The root node starts at the first token, while every node's offsets count from the start of the text.
+  source = text;
   validateCommentText(root, source, budget);
+  checkDocComments(root);
   literals = new LiteralDecoder(budget);
   functions = [];
-  const { members, fields } = containerMembers(root);
-  return { members, fields, functions };
+  const { members, fields, tests, comptimeBlocks } = containerBody(root.namedChildren);
+  return { members, fields, functions, tests, comptimeBlocks };
 }
 
 /** The text of the file being converted, for checks of the spaces around operators. */
@@ -65,8 +71,8 @@ function fail(node: Node, message: string): never {
   throw new CompileError([{ row: node.startPosition.row, message }]);
 }
 
-export function unavailable(node: Node, what: string): never {
-  fail(node, `${what}は、この採点環境では使えません。`);
+export function unavailable(node: Node, key: string): never {
+  fail(node, unavailableMessage(key));
 }
 
 /** The children that stand for expressions: named nodes other than comments, and keyword values such as `null`. */
@@ -89,78 +95,159 @@ function hasToken(node: Node, token: string): boolean {
 
 // Containers ----------------------------------------------------------------------------------------------------------
 
-function containerMembers(node: Node): { members: ContainerMember[]; fields: ContainerField[] } {
-  const members: ContainerMember[] = [];
-  const fields: ContainerField[] = [];
-  conversionBudget.spend(node.namedChildCount);
-  for (const child of node.namedChildren) {
+interface ContainerBody {
+  members: ContainerMember[];
+  fields: ContainerField[];
+  tests: TestDeclaration[];
+  comptimeBlocks: Block[];
+}
+
+const CONTAINER_TYPES: ReadonlySet<string> = new Set([
+  'source_file',
+  'struct_declaration',
+  'enum_declaration',
+  'union_declaration',
+  'opaque_declaration',
+]);
+const DOCUMENTED_TYPES: ReadonlySet<string> = new Set([
+  'function_declaration',
+  'variable_declaration',
+  'container_field',
+]);
+/** The items that a `///` may document in the lists outside containers that hold them. */
+const DOCUMENTED_LIST_ITEMS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['error_set_declaration', new Set(['identifier'])],
+  ['parameters', new Set(['parameter'])],
+]);
+
+/** Rejects the documentation comments that Zig's parser does not attach to a declaration. */
+function checkDocComments(root: Node): void {
+  for (const node of root.descendantsOfType(['doc_comment', 'container_doc_comment'])) {
+    conversionBudget.spend();
+    if (source.slice(node.startIndex - node.startPosition.column, node.startIndex).trim() !== '')
+      fail(node, 'ドキュメントコメントは、コードと同じ行には書けません（行の先頭から書いてください）。');
+    const parent = node.parent as Node;
+    if (node.type === 'container_doc_comment') {
+      // A container's header (such as enum(u8)) precedes its body's opening brace.
+      let previous = node.previousSibling;
+      while (previous?.type === 'comment' || previous?.type === 'container_doc_comment')
+        previous = previous.previousSibling;
+      const atBodyStart = !previous || previous.type === '{';
+      if (!CONTAINER_TYPES.has(parent.type) || !atBodyStart)
+        fail(node, '//! のドキュメントコメントは、ファイルや型の宣言の先頭にだけ書けます。');
+      continue;
+    }
+    let next = node.nextNamedSibling;
+    while (next && isComment(next)) next = next.nextNamedSibling;
+    if (CONTAINER_TYPES.has(parent.type) && next?.type === 'test_declaration')
+      fail(node, '/// のドキュメントコメントは、test には付けられません。');
+    if (CONTAINER_TYPES.has(parent.type) && next?.type === 'comptime_declaration')
+      fail(node, '/// のドキュメントコメントは、comptime ブロックには付けられません。');
+    const documented = CONTAINER_TYPES.has(parent.type) ? DOCUMENTED_TYPES : DOCUMENTED_LIST_ITEMS.get(parent.type);
+    if (!next || !documented?.has(next.type))
+      fail(node, '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。');
+  }
+}
+
+function containerBody(children: readonly Node[], containerKind?: Container['containerKind']): ContainerBody {
+  const body: ContainerBody = { members: [], fields: [], tests: [], comptimeBlocks: [] };
+  conversionBudget.spend(children.length);
+  // Zig's parser rejects a declaration between two fields.
+  let declarationAfterField: Node | undefined;
+  for (const child of children) {
+    if (!child.isNamed || isComment(child)) continue;
+    if (child.type === 'container_field') {
+      if (declarationAfterField) fail(declarationAfterField, 'フィールドの間には、宣言を書けません。');
+    } else if (body.fields.length > 0) declarationAfterField ??= child;
     switch (child.type) {
       case 'function_declaration': {
-        members.push(functionDeclaration(child));
+        body.members.push(functionDeclaration(child));
         break;
       }
       case 'variable_declaration': {
-        members.push(containerVariable(child));
+        body.members.push(containerVariable(child));
         break;
       }
       case 'container_field': {
-        fields.push(containerField(child));
+        body.fields.push(containerField(child, containerKind === 'struct'));
         break;
       }
       case 'test_declaration': {
-        unavailable(child, 'test 宣言');
+        body.tests.push(testDeclaration(child));
         break;
       }
       case 'comptime_declaration': {
-        unavailable(child, 'comptime');
+        body.comptimeBlocks.push(block(child.namedChildren.find((part) => part.type === 'block') as Node));
         break;
       }
       default: {
-        if (!isComment(child)) fail(child, '書き方に誤りがあります。');
+        fail(child, '書き方に誤りがあります。');
       }
     }
   }
-  return { members, fields };
+  return body;
 }
 
-function rejectDeclarationModifiers(node: Node): void {
+function testDeclaration(node: Node): TestDeclaration {
+  const nameNode = node.namedChildren.find((child) => child.type === 'identifier');
+  const titleNode = node.namedChildren.find((child) => child.type === 'string');
+  const titleBytes = titleNode ? literals.decodeString(titleNode) : undefined;
+  if (titleBytes?.length === 0) fail(titleNode as Node, 'test の名前を空にするときは、名前を省いてください。');
+  if (titleBytes?.includes(0)) fail(titleNode as Node, 'test の名前には、ヌル文字を含められません。');
+  return {
+    ...spanOf(node),
+    decl: nameNode ? { ...spanOf(nameNode), name: literals.decodeIdentifier(nameNode) } : undefined,
+    title: titleBytes?.join(','),
+    body: block(node.namedChildren.find((child) => child.type === 'block') as Node),
+  };
+}
+
+function rejectExtern(node: Node): void {
   for (const child of node.children) {
-    if (child.isNamed) continue;
-    if (child.type === 'export') unavailable(child, 'export');
-    if (child.type === 'extern') unavailable(child, 'extern');
-    if (child.type === 'threadlocal') unavailable(child, 'threadlocal');
-    if (child.type === 'noinline') unavailable(child, 'noinline');
+    if (!child.isNamed && child.type === 'extern') unavailable(child, 'syntax:extern');
+    if (!child.isNamed && child.type === 'export') unavailable(child, 'syntax:export');
+    if (!child.isNamed && child.type === 'threadlocal' && node.children.some((part) => part.type === 'const'))
+      fail(child, 'threadlocal は、const の宣言には付けられません。');
   }
 }
 
-function rejectAttributes(node: Node): void {
+interface Attributes {
+  alignment?: Expression;
+  addressSpace?: Expression;
+}
+
+/** `align(...)` and `addrspace(...)`; `linksection` and `callconv` depend on the object file's format and the CPU. */
+function attributesOf(node: Node): Attributes {
+  const attributes: Attributes = {};
   for (const child of node.namedChildren) {
-    if (child.type === 'byte_alignment') unavailable(child, 'align による整列の指定');
-    if (child.type === 'address_space') unavailable(child, 'addrspace');
-    if (child.type === 'link_section') unavailable(child, 'linksection');
-    if (child.type === 'calling_convention') unavailable(child, 'callconv');
+    if (child.type === 'link_section') unavailable(child, 'syntax:linksection');
+    else if (child.type === 'byte_alignment') attributes.alignment = onlyChild(child);
+    else if (child.type === 'address_space') attributes.addressSpace = onlyChild(child);
+    else if (child.type === 'calling_convention') unavailable(child, 'syntax:callconv');
   }
+  return attributes;
 }
 
 function functionDeclaration(node: Node): FunctionDeclaration {
-  rejectDeclarationModifiers(node);
-  rejectAttributes(node);
+  rejectExtern(node);
   const nameNode = node.childForFieldName('name');
   const body = node.childForFieldName('body');
   if (!nameNode) fail(node, '関数の名前がありません。');
-  if (!body) unavailable(node, '本体のない関数の宣言');
+  if (!body) fail(node, '関数の本体がありません。');
   const { returnType, inferredErrorSet } = returnTypeOf(node);
+  const attributes = attributesOf(node);
   const declaration: FunctionDeclaration = {
     kind: 'fn',
     ...spanOf(node),
     ...identifierName(nameNode),
     isPub: hasToken(node, 'pub'),
-    isInline: hasToken(node, 'inline'),
+    inlineMode: hasToken(node, 'inline') ? 'inline' : hasToken(node, 'noinline') ? 'noinline' : undefined,
     params: parameters(node.childForFieldName('parameters') as Node),
     returnType,
     inferredErrorSet,
     body: block(body),
     bodyRow: body.startPosition.row,
+    ...attributes,
   };
   functions.push(declaration);
   return declaration;
@@ -178,28 +265,35 @@ function returnTypeOf(node: Node): { returnType: Expression; inferredErrorSet: b
   return { returnType: typeExpression(typeNode), inferredErrorSet: false };
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Keeps the parameter syntax variants together with their shared name and type extraction.
 function parameters(node: Node): Parameter[] {
-  return node.namedChildren
-    .filter((child) => child.type === 'parameter')
-    .map((child) => {
-      if (hasToken(child, 'comptime')) unavailable(child, 'comptime の引数');
-      if (hasToken(child, 'noalias')) unavailable(child, 'noalias');
-      if (hasToken(child, '...')) unavailable(child, '可変個の引数（...）');
-      const nameNode = child.childForFieldName('name');
-      const typeNode = child.childForFieldName('type');
-      if (!typeNode) fail(child, '引数の型がありません。');
-      const isAnytype = typeNode.type === 'builtin_type' && typeNode.text === 'anytype';
-      return {
-        ...spanOf(child),
-        ...(nameNode ? identifierName(nameNode) : { name: '_' }),
-        type: isAnytype ? undefined : typeExpression(typeNode),
-      };
+  const result: Parameter[] = [];
+  for (const child of node.namedChildren) {
+    if (child.type !== 'parameter') continue;
+    if (hasToken(child, '...')) {
+      result.push({ ...spanOf(child), name: '_', isComptime: false, isNoalias: false, isVarargs: true });
+      continue;
+    }
+    const nameNode = child.childForFieldName('name');
+    let typeNode = child.childForFieldName('type');
+    if (!typeNode) fail(child, '引数の型がありません。');
+    const unnamedComptime =
+      !nameNode && (typeNode.type === 'comptime_expression' || typeNode.type === 'comptime_type_expression');
+    if (unnamedComptime) typeNode = typeNode.namedChildren[0];
+    const isAnytype = typeNode.type === 'builtin_type' && typeNode.text === 'anytype';
+    result.push({
+      ...spanOf(child),
+      ...(nameNode ? identifierName(nameNode) : { name: '_' }),
+      type: isAnytype ? undefined : typeExpression(typeNode),
+      isComptime: unnamedComptime || hasToken(child, 'comptime'),
+      isNoalias: hasToken(child, 'noalias'),
     });
+  }
+  return result;
 }
 
 function containerVariable(node: Node): VariableDeclaration {
-  rejectDeclarationModifiers(node);
-  rejectAttributes(node);
+  rejectExtern(node);
   const declaration = variableHeader(node);
   if (!declaration) fail(node, '書き方に誤りがあります。');
   return declaration;
@@ -214,6 +308,7 @@ function variableHeader(node: Node): VariableDeclaration | undefined {
   const typeNode = node.childForFieldName('type');
   const equals = node.children.findIndex((child) => child.type === '=');
   const valueNode = equals === -1 ? undefined : node.children.slice(equals + 1).find((c) => isExpressionNode(c));
+  const { alignment, addressSpace } = attributesOf(node);
   return {
     kind: 'var',
     ...spanOf(node),
@@ -222,12 +317,14 @@ function variableHeader(node: Node): VariableDeclaration | undefined {
     isPub: hasToken(node, 'pub'),
     type: typeNode ? typeExpression(typeNode) : undefined,
     value: valueNode ? expression(valueNode) : undefined,
+    alignment,
+    addressSpace,
   };
 }
 
 function containerField(node: Node, tupleElement = false): ContainerField {
-  if (hasToken(node, 'comptime')) unavailable(node, 'comptime のフィールド');
-  rejectAttributes(node);
+  const { alignment } = attributesOf(node);
+  const isComptime = hasToken(node, 'comptime');
   const nameNode = node.childForFieldName('name');
   const typeNode = node.childForFieldName('type');
   const equals = node.children.findIndex((child) => child.type === '=');
@@ -239,19 +336,24 @@ function containerField(node: Node, tupleElement = false): ContainerField {
       ...identifierName(nameNode),
       type: typeExpression(typeNode),
       value,
+      isComptime,
+      alignment,
     };
   }
   if (!nameNode) fail(node, '書き方に誤りがあります。');
-  if (!tupleElement) return { ...spanOf(node), ...identifierName(nameNode), value };
-  return { ...spanOf(node), type: typeExpression(nameNode), value };
+  if (!tupleElement) return { ...spanOf(node), ...identifierName(nameNode), value, isComptime, alignment };
+  return { ...spanOf(node), type: typeExpression(nameNode), value, isComptime, alignment };
 }
 
-// code-gauge-allow functionNcss -- Walks the parts of one syntax node in source order.
-// code-gauge-allow functionCognitiveComplexity -- Walks the parts of one syntax node in source order.
 function container(node: Node): Container {
-  if (node.type === 'opaque_declaration') unavailable(node, 'opaque 型');
   const containerKind =
-    node.type === 'struct_declaration' ? 'struct' : node.type === 'enum_declaration' ? 'enum' : 'union';
+    node.type === 'struct_declaration'
+      ? 'struct'
+      : node.type === 'enum_declaration'
+        ? 'enum'
+        : node.type === 'union_declaration'
+          ? 'union'
+          : 'opaque';
   const layout = hasToken(node, 'extern') ? 'extern' : hasToken(node, 'packed') ? 'packed' : 'auto';
   // `union(enum)` holds the keyword `enum`, and `union(enum(u8))` an argument after it.
   const children = node.children;
@@ -259,18 +361,6 @@ function container(node: Node): Container {
   const header = children.slice(0, brace);
   const taggedByEnum = containerKind === 'union' && header.some((child) => child.type === 'enum');
   const argumentNode = header.find((child) => isExpressionNode(child));
-  const body = children.slice(brace + 1);
-  const members: ContainerMember[] = [];
-  const fields: ContainerField[] = [];
-  for (const child of body) {
-    if (!child.isNamed || isComment(child)) continue;
-    if (child.type === 'function_declaration') members.push(functionDeclaration(child));
-    else if (child.type === 'variable_declaration') members.push(containerVariable(child));
-    else if (child.type === 'container_field') fields.push(containerField(child, containerKind === 'struct'));
-    else if (child.type === 'test_declaration') unavailable(child, 'test 宣言');
-    else if (child.type === 'comptime_declaration') unavailable(child, 'comptime');
-    else fail(child, '書き方に誤りがあります。');
-  }
   return {
     kind: 'container',
     ...spanOf(node),
@@ -278,8 +368,7 @@ function container(node: Node): Container {
     layout,
     argument: argumentNode ? expression(argumentNode) : undefined,
     taggedByEnum,
-    fields,
-    members,
+    ...containerBody(children.slice(brace + 1), containerKind),
   };
 }
 
@@ -309,22 +398,35 @@ function statement(node: Node): Statement {
       return { kind: 'defer', ...spanOf(node), isErrdefer: node.type === 'errdefer_statement', body: deferBody(node) };
     }
     case 'comptime_statement': {
-      unavailable(node, 'comptime');
-      break;
+      return comptimeStatement(node);
     }
-    case 'nosuspend_statement': {
-      unavailable(node, 'nosuspend');
-      break;
-    }
+    case 'nosuspend_statement':
     case 'suspend_statement': {
-      unavailable(node, 'suspend');
-      break;
+      const span = spanOf(node);
+      const operand = deferBody(node);
+      return {
+        kind: 'expression',
+        ...span,
+        expression:
+          node.type === 'nosuspend_statement'
+            ? { kind: 'nosuspend', ...span, operand }
+            : { kind: 'async', syntax: 'suspend', ...span, operand },
+      };
     }
     default: {
       return { kind: 'expression', ...spanOf(node), expression: expression(node) };
     }
   }
-  return fail(node, '書き方に誤りがあります。');
+}
+
+function comptimeStatement(node: Node): Statement {
+  const inner = node.namedChildren.find((child) => !isComment(child)) as Node;
+  const span = spanOf(node);
+  if (inner.type !== 'variable_declaration') return { kind: 'comptime', ...span, body: deferBody(node) };
+  const converted = variableStatement(inner);
+  if (converted.kind === 'expression') return { kind: 'comptime', ...span, body: converted.expression };
+  if (converted.kind === 'var' || converted.kind === 'destructure') return { ...converted, ...span, isComptime: true };
+  return fail(node, 'comptime の後には、変数の宣言を書いてください。');
 }
 
 function deferBody(node: Node): Expression {
@@ -345,14 +447,36 @@ function deferBody(node: Node): Expression {
 }
 
 function expressionStatementBody(node: Node): Expression {
+  rejectSemicolonAfterBlock(node);
   const inner = expressionChildren(node)[0];
   if (!inner) fail(node, '書き方に誤りがあります。');
   return expression(inner);
 }
 
+const BLOCK_ENDINGS: ReadonlySet<string> = new Set(['block', 'block_expression', 'labeled_type_expression']);
+const SWITCH_STATEMENT_PARENTS: ReadonlySet<string> = new Set(['block', 'else_clause']);
+
+/**
+ * Rejects `;` after a statement that ends with a block, as in `if (c) {};`, which Zig's parser reports as a statement
+ * that it expected and found `;` in place of; tree-sitter-zig attaches that `;` to the statement.
+ */
+function rejectSemicolonAfterBlock(node: Node): void {
+  const children = node.children.filter((child) => !isComment(child));
+  const semicolon = children.findIndex((child) => child.type === ';');
+  if (semicolon <= 0) return;
+  const last = children[semicolon - 1].type;
+  // A `switch` ends only a statement of its own, in a block or after `else`; as the body of `if`, `while`, `for`,
+  // `defer`, `errdefer`, or `comptime`, `;` must follow it.
+  const endsWithBlock =
+    BLOCK_ENDINGS.has(last) ||
+    (last === 'switch_expression' &&
+      node.type === 'expression_statement' &&
+      SWITCH_STATEMENT_PARENTS.has(node.parent?.type ?? ''));
+  if (endsWithBlock) fail(children[semicolon], 'ブロックで終わる文の後には、; を書けません。');
+}
+
 function variableStatement(node: Node): Statement {
-  rejectDeclarationModifiers(node);
-  rejectAttributes(node);
+  rejectExtern(node);
   const equals = node.children.findIndex((child) => child.type === '=');
   const commas = node.children.filter((child) => child.type === ',');
   if (
@@ -446,13 +570,22 @@ function destructure(node: Node, equals: number): Statement {
 // Expressions ---------------------------------------------------------------------------------------------------------
 
 function typeExpression(node: Node): Expression {
-  if (node.type === 'if_type_expression') unavailable(node, '型の位置の if 式');
-  if (node.type === 'comptime_type_expression') unavailable(node, 'comptime');
   return expression(node);
 }
 
+const SUFFIX_EXPRESSIONS: ReadonlySet<string> = new Set([
+  'field_expression',
+  'call_expression',
+  'index_expression',
+  'dereference_expression',
+  'null_coercion_expression',
+]);
+
 export function expression(node: Node): Expression {
   const span = spanOf(node);
+  // Zig's grammar puts a typed initializer `T{...}` after the suffixes of its type, so it takes no suffix itself.
+  if (SUFFIX_EXPRESSIONS.has(node.type) && node.namedChildren[0]?.type === 'struct_initializer')
+    fail(node.namedChildren[0], '型を書いた初期化 T{...} の後には、括弧で囲まずに . や [ ] や ( ) を続けられません。');
   if (!node.isNamed) {
     switch (node.type) {
       case 'null': {
@@ -465,8 +598,7 @@ export function expression(node: Node): Expression {
         return { kind: 'unreachable', ...span };
       }
       case 'anyframe': {
-        unavailable(node, 'anyframe');
-        break;
+        return { kind: 'async', syntax: 'anyframe', ...span };
       }
       default: {
         fail(node, '書き方に誤りがあります。');
@@ -532,7 +664,12 @@ export function expression(node: Node): Expression {
       const name = (node.namedChildren.find((child) => child.type === 'builtin_identifier') as Node).text;
       const argsNode = node.namedChildren.find((child) => child.type === 'arguments');
       const args = argsNode ? expressionChildren(argsNode) : [];
-      return { kind: 'builtinCall', ...span, name, args: args.map((arg) => expression(arg)) };
+      let byteColumn: number | undefined;
+      if (name === '@src') {
+        conversionBudget.spend(span.col);
+        byteColumn = UTF8_ENCODER.encode(source.slice(node.startIndex - span.col, node.startIndex)).length;
+      }
+      return { kind: 'builtinCall', ...span, name, args: args.map((arg) => expression(arg)), byteColumn };
     }
     case 'unary_expression': {
       const operator = (node.childForFieldName('operator') as Node).type as UnaryOperator;
@@ -550,24 +687,13 @@ export function expression(node: Node): Expression {
       return { kind: 'try', ...span, operand: onlyChild(node) };
     }
     case 'catch_expression': {
-      checkOperatorSpacing(node.children.find((child) => child.type === 'catch') as Node);
-      const [operand, handler] = expressionChildren(node).filter((child) => child.type !== 'payload');
-      const capture = node.namedChildren.find((child) => child.type === 'payload');
-      return {
-        kind: 'catch',
-        ...span,
-        operand: expression(operand),
-        capture: capture ? single(payload(capture), capture) : undefined,
-        handler: expression(handler),
-      };
+      const [operand, handler] = catchParts(node);
+      return catchChain(expression(operand), node, handler, span);
     }
     case 'if_statement':
-    case 'if_expression': {
-      return ifExpression(node, span);
-    }
+    case 'if_expression':
     case 'if_type_expression': {
-      unavailable(node, '型の位置の if 式');
-      break;
+      return ifExpression(node, span);
     }
     case 'while_statement':
     case 'while_expression': {
@@ -646,7 +772,9 @@ export function expression(node: Node): Expression {
       return { kind: 'errorSetType', ...span, names };
     }
     case 'function_signature': {
-      rejectAttributes(node);
+      const { alignment, addressSpace } = attributesOf(node);
+      if (alignment) unavailable(node, 'syntax:fnTypeAlign');
+      if (addressSpace) unavailable(node, 'syntax:fnTypeAddrspace');
       const { returnType, inferredErrorSet } = returnTypeOf(node);
       if (inferredErrorSet) fail(node, '関数の型の戻り値に、推論されるエラー集合（!T）は書けません。');
       return {
@@ -669,24 +797,23 @@ export function expression(node: Node): Expression {
     case 'assignment_expression': {
       return assignment(node, span);
     }
-    case 'comptime_expression': {
-      unavailable(node, 'comptime');
-      break;
+    case 'comptime_expression':
+    case 'comptime_type_expression': {
+      return { kind: 'comptime', ...span, operand: onlyChild(node) };
     }
     case 'nosuspend_expression': {
-      unavailable(node, 'nosuspend');
-      break;
+      return { kind: 'nosuspend', ...span, operand: onlyChild(node) };
     }
     case 'resume_expression': {
-      unavailable(node, 'resume');
-      break;
+      return { kind: 'async', syntax: 'resume', ...span, operand: onlyChild(node) };
     }
     case 'anyframe_type': {
-      unavailable(node, 'anyframe');
-      break;
+      const result = node.namedChildren.find((child) => !isComment(child));
+      if (!result) fail(node, '書き方に誤りがあります。');
+      return { kind: 'async', syntax: 'anyframe', ...span, operand: typeExpression(result) };
     }
     case 'asm_expression': {
-      unavailable(node, 'インラインアセンブリ（asm）');
+      unavailable(node, 'syntax:asm');
       break;
     }
     case 'expression_statement': {
@@ -738,6 +865,37 @@ function intoPrefixType(object: Expression, build: (inner: Expression) => Expres
       return build(object);
     }
   }
+}
+
+const CATCH_LEVEL: ReadonlySet<string> = new Set(['orelse', '&', '^', '|']);
+
+function catchParts(node: Node): [operand: Node, handler: Node] {
+  const [operand, handler] = expressionChildren(node).filter((child) => child.type !== 'payload');
+  return [operand, handler];
+}
+
+/**
+ * `operand catch handler`, grouped as Zig groups `catch` with `orelse`, `&`, `^`, and `|`: left to right at one
+ * precedence. tree-sitter-zig parses `catch` right-associatively, so its handler swallows the operators that follow.
+ */
+function catchChain(operand: Expression, catchNode: Node, handler: Node, span: Span): Expression {
+  if (handler.type === 'binary_expression' && CATCH_LEVEL.has((handler.childForFieldName('operator') as Node).type)) {
+    const left = catchChain(operand, catchNode, handler.childForFieldName('left') as Node, span);
+    return binaryWith(handler, span, left, expression(handler.childForFieldName('right') as Node));
+  }
+  if (handler.type === 'catch_expression') {
+    const [innerOperand, innerHandler] = catchParts(handler);
+    return catchChain(catchChain(operand, catchNode, innerOperand, span), handler, innerHandler, span);
+  }
+  checkOperatorSpacing(catchNode.children.find((child) => child.type === 'catch') as Node);
+  const capture = catchNode.namedChildren.find((child) => child.type === 'payload');
+  return {
+    kind: 'catch',
+    ...span,
+    operand,
+    capture: capture ? single(payload(capture), capture) : undefined,
+    handler: expression(handler),
+  };
 }
 
 function binaryExpression(node: Node, span: Span): Expression {
@@ -895,6 +1053,7 @@ function afterHeader(node: Node): Node[] {
 // code-gauge-allow functionNcss -- Walks the parts of one syntax node in source order.
 // code-gauge-allow functionCognitiveComplexity -- Walks the parts of one syntax node in source order.
 function ifExpression(node: Node, span: Span): Expression {
+  rejectSemicolonAfterBlock(node);
   const condition = expression(node.childForFieldName('condition') as Node);
   const rest = afterHeader(node);
   let capture: Capture | undefined;
@@ -932,6 +1091,7 @@ function ifExpression(node: Node, span: Span): Expression {
 // code-gauge-allow functionNcss -- Walks the parts of one syntax node in source order.
 // code-gauge-allow functionCognitiveComplexity -- Walks the parts of one syntax node in source order.
 function whileExpression(node: Node, span: Span, outerLabel: Label | undefined): Expression {
+  rejectSemicolonAfterBlock(node);
   const condition = expression(node.childForFieldName('condition') as Node);
   const labelNode = node.namedChildren.find((child) => child.type === 'block_label');
   const label = outerLabel ?? (labelNode ? blockLabel(labelNode) : undefined);
@@ -982,6 +1142,7 @@ function whileExpression(node: Node, span: Span, outerLabel: Label | undefined):
 // code-gauge-allow functionNcss -- Walks the parts of one syntax node in source order.
 // code-gauge-allow functionCognitiveComplexity -- Walks the parts of one syntax node in source order.
 function forExpression(node: Node, span: Span, outerLabel: Label | undefined): Expression {
+  rejectSemicolonAfterBlock(node);
   const labelNode = node.namedChildren.find((child) => child.type === 'block_label');
   const label = outerLabel ?? (labelNode ? blockLabel(labelNode) : undefined);
   const open = node.children.findIndex((child) => child.type === '(');
@@ -1126,37 +1287,78 @@ function initializer(list: Node, span: Span, type: Expression | undefined): Expr
   return { kind: 'arrayInit', ...span, type, elements };
 }
 
-function pointerQualifiers(node: Node, after: number): { isConst: boolean } {
-  let isConst = false;
-  for (const child of node.children.slice(after)) {
-    if (child.type === 'const') isConst = true;
-    else if (child.type === 'volatile') unavailable(child, 'volatile');
-    else if (child.type === 'allowzero') unavailable(child, 'allowzero');
-    else if (child.type === 'align') unavailable(child, 'align による整列の指定');
-    else if (child.type === 'address_space') unavailable(child, 'addrspace');
-    else if (child.type === 'byte_alignment') unavailable(child, 'align による整列の指定');
+const POINTER_QUALIFIER_FLAG = { const: 'isConst', volatile: 'isVolatile', allowzero: 'allowZero' } as const;
+
+/** The qualifiers after a pointer's `*` or `[*]`, or a slice's `[]`, and the pointee type that ends them. */
+// code-gauge-allow functionNcss -- Walks the parts of one syntax node in source order.
+// code-gauge-allow functionCognitiveComplexity -- The source-order walk consumes alignment expressions with their qualifiers.
+function pointerParts(node: Node, after: number): PointerQualifiers & { child: Expression } {
+  const qualifiers: PointerQualifiers = { isConst: false, isVolatile: false, allowZero: false };
+  const children = node.children.slice(after);
+  let child: Node | undefined;
+  for (let index = 0; index < children.length; index++) {
+    const part = children[index];
+    switch (part.type) {
+      case 'const':
+      case 'volatile':
+      case 'allowzero': {
+        const flag = POINTER_QUALIFIER_FLAG[part.type];
+        if (qualifiers[flag]) fail(part, `ポインタの ${part.type} は1回だけ指定できます。`);
+        qualifiers[flag] = true;
+        break;
+      }
+      case 'align': {
+        if (qualifiers.alignment) fail(part, 'ポインタの align は1回だけ指定できます。');
+        const close = children.findIndex((each, position) => position > index && each.type === ')');
+        const operands = children.slice(index + 1, close).filter((each) => isExpressionNode(each));
+        qualifiers.alignment = expression(operands[0]);
+        if (operands.length === 3) qualifiers.bitRange = [expression(operands[1]), expression(operands[2])];
+        index = close;
+        break;
+      }
+      case 'byte_alignment': {
+        if (qualifiers.alignment) fail(part, 'ポインタの align は1回だけ指定できます。');
+        qualifiers.alignment = onlyChild(part);
+        break;
+      }
+      case 'address_space': {
+        if (qualifiers.addressSpace) fail(part, 'ポインタの addrspace は1回だけ指定できます。');
+        qualifiers.addressSpace = onlyChild(part);
+        break;
+      }
+      default: {
+        if (isExpressionNode(part)) child = part;
+      }
+    }
   }
-  return { isConst };
+  if (!child) fail(node, '書き方に誤りがあります。');
+  return { ...qualifiers, child: typeExpression(child) };
 }
 
 function pointerType(node: Node, span: Span): Expression {
-  if (node.children[0].type === '[') unavailable(node, '多要素のポインタ（[*]T）');
-  const childNode = expressionChildren(node).at(-1) as Node;
-  const { isConst } = pointerQualifiers(node, 1);
-  return { kind: 'pointerType', ...span, isConst, child: typeExpression(childNode) };
+  if (node.children[0].type !== '[') return { kind: 'pointerType', ...span, size: 'one', ...pointerParts(node, 1) };
+  // `[*]T`, `[*c]T`, or `[*:s]T`.
+  const close = node.children.findIndex((child) => child.type === ']');
+  const inside = node.children.slice(1, close);
+  const isC = inside.some((child) => child.type === 'c');
+  const sentinelNode = inside.find((child) => isExpressionNode(child));
+  return {
+    kind: 'pointerType',
+    ...span,
+    size: isC ? 'c' : 'many',
+    sentinel: sentinelNode ? expression(sentinelNode) : undefined,
+    ...pointerParts(node, close + 1),
+  };
 }
 
 function sliceType(node: Node, span: Span): Expression {
   const close = node.children.findIndex((child) => child.type === ']');
   const sentinelNode = node.childForFieldName('sentinel');
-  const { isConst } = pointerQualifiers(node, close + 1);
-  const childNode = expressionChildren(node).at(-1) as Node;
   return {
     kind: 'sliceType',
     ...span,
-    isConst,
     sentinel: sentinelNode ? expression(sentinelNode) : undefined,
-    child: typeExpression(childNode),
+    ...pointerParts(node, close + 1),
   };
 }
 

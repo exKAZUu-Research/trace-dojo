@@ -1,17 +1,18 @@
 import { utf8Length, utf8Reader } from './utf8';
 import { isPlace, type Place, StringValue, textOf, type Value } from './values';
 
-/**
- * The capacities of the collections: as `RawVec` grows a `Vec`, a `VecDeque`, and a `BinaryHeap`, whose arrays do not
- * hold it, and as hashbrown sizes the table of a `HashMap` and a `HashSet`. An array without an entry here has as
- * much capacity as length, as a `Vec` built at its size has (`vec!`, `clone`, an exact-size `collect`).
- */
+// The capacities of the collections: as `RawVec` grows a `Vec`, a `VecDeque`, and a `BinaryHeap`, whose arrays do not
+// hold it, and as hashbrown sizes the table of a `HashMap` and a `HashSet`. An array without an entry here has as
+// much capacity as length, as a `Vec` built at its size has (`vec!`, `clone`, an exact-size `collect`).
 
 const vecCapacities = new WeakMap<object, number>();
 
-/** The capacity of a `Vec`, a `VecDeque`, or a `BinaryHeap`, whose elements are `elemSize` bytes each. */
 export function vecCapacity(items: object, len: number, elemSize: number): number {
-  return elemSize === 0 ? Number.MAX_SAFE_INTEGER : (vecCapacities.get(items) ?? len);
+  return elemSize === 0 ? Number.MAX_SAFE_INTEGER : bufferCapacity(items, len);
+}
+
+export function bufferCapacity(items: object, len: number): number {
+  return vecCapacities.get(items) ?? len;
 }
 
 /** The buffer of a boxed slice, or of the `Vec` made from one: it has no spare capacity. */
@@ -31,7 +32,7 @@ export function keepVecCapacity(items: object, len: number): void {
 
 /** `RawVec::reserve`: when the spare capacity is too small, grows to `max(2 * capacity, len + additional)`. */
 export function reserveVec(items: object, len: number, additional: number, elemSize: number): void {
-  const capacity = vecCapacities.get(items) ?? len;
+  const capacity = bufferCapacity(items, len);
   vecCapacities.set(items, elemSize === 0 ? capacity : reservedCapacity(capacity, len, additional, elemSize));
 }
 
@@ -43,37 +44,14 @@ export function reservedCapacity(capacity: number, len: number, additional: numb
 
 /** `RawVec::reserve_exact`: when the spare capacity is too small, grows to exactly `len + additional`. */
 export function reserveVecExact(items: object, len: number, additional: number): void {
-  const capacity = vecCapacities.get(items) ?? len;
+  const capacity = bufferCapacity(items, len);
   vecCapacities.set(items, additional <= capacity - len ? capacity : len + additional);
 }
 
 /** `shrink_to`: lowers the capacity to `max(len, min)` when it is above that. */
 export function shrinkVec(items: object, len: number, min: number): void {
-  const capacity = vecCapacities.get(items) ?? len;
+  const capacity = bufferCapacity(items, len);
   vecCapacities.set(items, Math.min(capacity, Math.max(len, min)));
-}
-
-/** The buffer of each `Vec`'s `into_iter`, which `collect` may reuse in place. */
-const intoIterBuffers = new WeakMap<object, { capacity: number; elem: Layout }>();
-
-interface Layout {
-  size: number;
-  align: number;
-}
-
-export function setIntoIterBuffer(iter: object, capacity: number, elem: Layout): void {
-  intoIterBuffers.set(iter, { capacity, elem });
-}
-
-/**
- * The capacity of a `Vec` that `collect` makes in the buffer of the `Vec` whose `into_iter` it reads, as std does when
- * the elements have the same alignment and are no larger: all the bytes of that buffer.
- */
-export function inPlaceCapacity(iter: object, elem: Layout): number | undefined {
-  const buffer = intoIterBuffers.get(iter);
-  if (!buffer || elem.size === 0 || buffer.elem.size === 0) return undefined;
-  if (buffer.elem.align !== elem.align || buffer.elem.size < elem.size) return undefined;
-  return Math.floor((buffer.capacity * buffer.elem.size) / elem.size);
 }
 
 function minNonZeroCapacity(elemSize: number): number {
@@ -150,8 +128,8 @@ export function concatStrings(left: Value, right: Value): StringValue {
   return madeString(a.text + b.text, capacity, a.byteLength + b.byteLength);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// hashbrown
+/** The entry size a table assumes until it is told one, larger than the byte that decides its size class. */
+export const DEFAULT_ENTRY_SIZE = 8;
 
 /**
  * The entries of a `HashMap` or a `HashSet`, whose table grows and shrinks as hashbrown's does, which gives
@@ -159,10 +137,9 @@ export function concatStrings(left: Value, right: Value): StringValue {
  */
 export class TableMap<K, V> extends Map<K, V> {
   /** The size of a key and its value, by which hashbrown makes tables of tiny entries larger. */
-  entrySize = 8;
+  entrySize = DEFAULT_ENTRY_SIZE;
   /** The number of buckets, a power of two, or 0 for the empty table that allocates nothing. */
   private buckets = 0;
-  /** How many more elements fit before the table grows. */
   private growthLeft = 0;
 
   get capacity(): number {
@@ -228,7 +205,6 @@ export class TableMap<K, V> extends Map<K, V> {
   }
 }
 
-/** Gives a new map's or set's table the size of its entries, or the table it copies, when it has one. */
 export function sizeTable(entries: TableMap<unknown, unknown> | undefined, size: number): void {
   if (entries) entries.entrySize = size;
 }

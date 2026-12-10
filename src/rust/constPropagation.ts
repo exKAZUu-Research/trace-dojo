@@ -23,14 +23,12 @@ export function propagationModes(body: Block, annotations: Annotations): Map<Loc
   return modes;
 }
 
-/** How many times a body assigns each variable, and which it borrows. */
 class VariableUses {
   readonly assignments = new Map<LocalVar, number>();
   readonly borrowed = new Set<LocalVar>();
 
   constructor(private readonly annotations: Annotations) {}
 
-  /** The `let`s of a block assign their variables. */
   lets(block: Block): void {
     for (const stmt of block.stmts) {
       if (stmt.kind !== 'let') continue;
@@ -75,9 +73,18 @@ class VariableUses {
         return;
       }
       default: {
-        for (const pattern of patternsIn(expr)) this.bindings(pattern);
+        this.patternUses(expr);
       }
     }
+  }
+
+  private patternUses(expr: Expr): void {
+    for (const pattern of patternsIn(expr)) this.bindings(pattern);
+    // An arm with a guard binds by reference while the guard runs, which borrows the place matched on.
+    const guardBinds =
+      expr.kind === 'match' &&
+      expr.arms.some((arm) => arm.guard && patternBindings(arm.pattern, this.annotations).length > 0);
+    if (guardBinds) this.borrow(expr.scrutinee);
   }
 
   private bindings(pattern: Pattern): void {
@@ -121,7 +128,6 @@ function borrowedByMacro(macro: Extract<Expr, { kind: 'macro' }>['macro']): Expr
   }
 }
 
-/** The patterns that bind variables directly in an expression: `match` arms, `if let`, `while let`, `for`. */
 function patternsIn(expr: Expr): Pattern[] {
   switch (expr.kind) {
     case 'match': {

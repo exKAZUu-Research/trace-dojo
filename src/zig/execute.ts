@@ -1,29 +1,26 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import { type CompiledProgram, compileSource } from './compiler';
 import { ExitSignal, processInit } from './library/std';
 import { withMemoryAccounting } from './memoryAccounting';
 import { MemoryFault } from './memoryFault';
-import { type Frame, OutOfMemory, Runtime, StackOverflow, ZigPanic } from './runtime';
+import {
+  BranchQuotaExceeded,
+  CompileTimeCallDepthExceeded,
+  type Frame,
+  OutOfMemory,
+  Runtime,
+  StackOverflow,
+  ZigPanic,
+} from './runtime';
+import { UnavailableOperation } from './unavailable';
 import { ErrorValue } from './values';
 
 export function executeZigProgram(source: string, input?: ProgramInput): ProgramExecution {
-  let compiled: CompiledProgram;
-  try {
-    compiled = compileSource(source);
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
-  try {
-    return { kind: 'executed', ...runProgram(new Runtime(input), compiled) };
-  } catch (error) {
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => compileSource(source),
+    (compiled) => runProgram(new Runtime(input), compiled)
+  );
 }
 
 /**
@@ -63,19 +60,22 @@ function executeMain(runtime: Runtime, program: CompiledProgram, onEnd?: (frame:
   } catch (error) {
     uncaughtException = describeUncaught(error);
   }
-  runtime.finishOutput();
-  return {
-    finalBoard: runtime.world.boardText(),
-    finalTurtles: runtime.world.turtleTraces(),
-    uncaughtException,
-    ...runtime.io.output(),
-  };
+  try {
+    runtime.finishOutput();
+  } catch (error) {
+    const finishError = describeUncaught(error);
+    uncaughtException ??= finishError;
+  }
+  return programRunOf(runtime, uncaughtException);
 }
 
 function describeUncaught(error: unknown): string | undefined {
   if (error instanceof MemoryFault) return 'Segmentation fault';
   if (error instanceof ExitSignal) return undefined;
   if (error instanceof ZigPanic) return `panic: ${error.text}`;
+  if (error instanceof UnavailableOperation) return error.message;
+  // Analysis reports these as compile errors; one that reaches the run is described the same way.
+  if (error instanceof BranchQuotaExceeded || error instanceof CompileTimeCallDepthExceeded) return error.message;
   if (error instanceof OutOfMemory) return 'error: OutOfMemory';
   // Zig's guard page makes deep recursion crash, whose address differs on every run.
   if (error instanceof StackOverflow || (error instanceof RangeError && /call stack/i.test(error.message))) {

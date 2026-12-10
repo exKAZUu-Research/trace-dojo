@@ -1,16 +1,19 @@
 // code-gauge-allow-file fileNcss -- expression compilation shares name resolution, call dispatch, and type inference.
 import { CompileError } from '../interpreter/diagnostics';
-import type { Block, Expression, LambdaExpression } from './ast';
+import type { Block, Expression, LambdaExpression, ReferenceCall } from './ast';
 import {
+  allowsSuspendCalls,
   type ArgumentSyntax,
   CallCompiler,
   type CallLevel,
   type Candidate,
+  type DeclaredCallLevel,
   type DelegateContext,
   type FunctionValueCandidate,
   type ResolvedCall,
 } from './callCompiler';
 import {
+  coerce,
   type Compiled,
   convertRepr,
   type EnumFunctionName,
@@ -19,8 +22,10 @@ import {
   Flow,
   FunctionContext,
   Handoff,
+  type InlineParameterUse,
   nonNullFacts,
   nullableReceiverMessage,
+  OverloadAmbiguity,
   type PackageScope,
   ReceiverSymbol,
   type Repr,
@@ -28,7 +33,7 @@ import {
   Scope,
   typeMismatchMessage,
 } from './compilerBase';
-import { DEFAULT_IMPORTS, type MemberRef } from './compilerCore';
+import { type ClassBinding, DEFAULT_IMPORTS, type MemberRef } from './compilerCore';
 import { getPropertyValue, propertyRepr, receiverRepr } from './dispatch';
 import {
   extensionPropertySpecificity,
@@ -42,22 +47,39 @@ import { formatPrimitive, stringOf } from './format';
 import { mostSpecificProperties } from './inheritedMembers';
 import { invokeFunctionValue, lambdaValue } from './lambdaValue';
 import { isKnownLibraryPackage, unavailableLibraryMember, unavailableQualifiedLibraryMember } from './libraryApi';
-import { literalFits } from './literals';
+import { defaultIntegerKind, literalFits } from './literals';
+import { cloneArray } from './natives/arrays';
 import { floatRangeBounds } from './rangeBounds';
-import { type Frame, KotlinThrow, LoopSignal, ReturnSignal } from './runtime';
+import { type Frame, KotlinThrow, LoopSignal, ReturnSignal, SuspendCall, UNASSIGNED } from './runtime';
 import {
   type ClassSymbol,
-  type FunctionSymbol,
+  FunctionSymbol,
   type PropertySymbol,
+  type TypeAliasSymbol,
   type TypeParameterSymbol,
   type VariableSymbol,
 } from './symbols';
-import { checkedRead } from './typeChecks';
-import { acceptsInferredUnit, anyType, approximatedReadType, isSubtype, lambdaResultHint } from './typeRelations';
+import { TailCallSignal } from './tailCalls';
+import { checkedRead, convertErasedResult } from './typeChecks';
+import {
+  acceptsInferredUnit,
+  anyType,
+  approximatedReadType,
+  callableParameterType,
+  commonSupertype,
+  declaredSupertypes,
+  isSameType,
+  isSubtype,
+  lambdaResultHint,
+  memberSubstitutionOf,
+  openCallArgument,
+} from './typeRelations';
 import {
   type ClassType,
   classType,
+  type CommonClassContract,
   type FunctionType,
+  hasOpenVariables,
   isNonNullClass,
   isNullable,
   type KType,
@@ -69,7 +91,8 @@ import {
   substitute,
   typeToString,
 } from './types';
-import { box, type KObject, NULL, type PrimitiveKind, UNIT, type Value } from './values';
+import { uninitializedCheck } from './uninitialized';
+import { box, type KObject, NULL, UNIT, type Value } from './values';
 
 /** A place to store a value, with its receiver and indexes evaluated. */
 export interface BoundPlace {
@@ -89,12 +112,46 @@ export interface Place {
   type: KType;
   readType?: KType;
   canSkip?: true;
+  readsBackAfterUpdate?: true;
   repr: Repr;
   withBound: <T>(frame: Frame, use: (place: BoundPlace) => T) => T;
-  recordAssignment?: (type: KType) => void;
+  checkSetterOptIn?: () => void;
+  recordAssignment?: (value: Pick<Compiled, 'type' | 'stableKey'>) => void;
+  selectSetterFor?: (type: KType, valueRepr?: Repr) => void;
+}
+
+export type PlaceUse = 'assignment' | 'compound' | 'increment';
+
+type SuperExpression = Extract<Expression, { kind: 'super' }>;
+
+export interface InitializerAccess {
+  property: PropertySymbol;
+  row: number;
+}
+
+export interface InitializerReads {
+  read: (access: InitializerAccess, assigned: boolean) => void;
+  write: (access: InitializerAccess) => void;
+}
+
+export interface FreeProperty extends MemberRef<PropertySymbol> {
+  receiver?: ReceiverSymbol;
+  singleton?: ClassSymbol;
+}
+
+export class ExtensionPropertyAmbiguity extends OverloadAmbiguity {
+  constructor(
+    row: number,
+    name: string,
+    readonly candidates: MemberRef<PropertySymbol>[]
+  ) {
+    super(row, `${name} が、どの拡張プロパティか決められません。`);
+  }
 }
 
 export abstract class ExpressionCompiler extends CallCompiler {
+  protected readonly referenceProperties = new WeakMap<Expression, FreeProperty>();
+
   protected compileDelegateExpression(
     scope: Scope,
     context: FunctionContext,
@@ -115,21 +172,34 @@ export abstract class ExpressionCompiler extends CallCompiler {
     use: ExpressionUse
   ): Compiled;
 
-  /** Makes sure a property without a declared type has its type inferred from its initializer. */
-  protected abstract ensurePropertyType(property: PropertySymbol, row: number): KType;
-
   /**
    * While a class's initializer compiles, the properties whose initializers come later, which kotlinc does not let it
    * read by their simple names.
    */
-  protected uninitializedProperties: { context: FunctionContext; properties: Set<PropertySymbol> } | undefined;
+  protected uninitializedProperties:
+    | {
+        context: FunctionContext;
+        properties: Set<PropertySymbol>;
+        deferred?: InitializerReads;
+      }
+    | undefined;
 
   protected checkInitialized(context: FunctionContext, property: PropertySymbol, name: string, row: number): void {
     const pending = this.uninitializedProperties;
     if (pending?.context !== context.directExecutionContext()) return;
+    if (pending.deferred) {
+      if (!context.isProbe) pending.deferred.read({ property, row }, this.flow.assigned.has(property));
+      return;
+    }
+    if (property.isConst) return;
     const awaitsAssignment = this.mayInitializeVal(pending.context, property) && !this.flow.assigned.has(property);
     if (awaitsAssignment || pending.properties.has(property))
       this.error(row, `プロパティ ${name} には、まだ値が入っていません。`);
+  }
+
+  protected isCurrentClassInstance(receiver: Compiled, context: FunctionContext): boolean {
+    const binding = receiver.thisOf;
+    return binding?.cls !== undefined && !binding.outerPath && binding.context === context.directExecutionContext();
   }
 
   protected abstract checkGlobalInitialized(context: FunctionContext, property: PropertySymbol, row: number): void;
@@ -155,10 +225,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   protected get booleanType(): ClassType {
     return this.core.boolean.type;
-  }
-
-  protected primitiveType(kind: PrimitiveKind): ClassType {
-    return this.core.primitiveClasses[kind].type;
   }
 
   protected unitValue(eval_: Eval): Compiled {
@@ -189,7 +255,16 @@ export abstract class ExpressionCompiler extends CallCompiler {
         };
       }
     }
-    return convertRepr(compiled.eval, compiled.repr, reprOf(this.core, target));
+    return this.checkedResult(compiled, target) ?? convertRepr(compiled.eval, compiled.repr, reprOf(this.core, target));
+  }
+
+  private checkedResult(compiled: Compiled, target: KType): Eval | undefined {
+    const declared = compiled.calledFunction?.returnType ?? compiled.readProperty?.type;
+    if (!declared || compiled.repr !== 'ref') return undefined;
+    if (resolved(declared).kind === 'param') return convertErasedResult(this.core, compiled.eval, target);
+    if (this.isClass(target, this.core.array) && !isSameType(declared, target))
+      return checkedRead(this.core, compiled.eval, target);
+    return undefined;
   }
 
   protected reprConvert(eval_: Eval, from: Repr, to: Repr): Eval {
@@ -211,7 +286,21 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** Compiles an expression whose value is needed. */
-  compileExpression(scope: Scope, context: FunctionContext, expression: Expression, expected?: KType): Compiled {
+  compileExpression(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Expression,
+    expected?: KType,
+    inlineUse?: InlineParameterUse
+  ): Compiled {
+    const parameter = inlineUse && this.inlineParameterAt(scope, expression);
+    if (inlineUse && parameter) {
+      const read = (): Compiled =>
+        expression.kind === 'parenthesized'
+          ? this.compileExpression(scope, context, expression.expression, expected, inlineUse)
+          : this.readVariable(scope, context, parameter, expression.row, inlineUse);
+      return expression.annotations?.length ? this.withExpressionAnnotations(scope, expression, read) : read();
+    }
     return this.compileAny(scope, context, expression, expected, false);
   }
 
@@ -227,7 +316,22 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled {
-    return this.recordExpressionExit(this.compileExpressionKind(scope, context, expression, expected, use));
+    const compile = (value: Expression): Compiled => {
+      const compiled = this.compileExpressionKind(scope, context, value, expected, use);
+      if (!this.file.isLibrary && (value.kind === 'call' || value.kind === 'member' || value.kind === 'name')) {
+        const markers = new Set<ClassSymbol>();
+        this.collectTypeOptIns(compiled.type, markers, new Set());
+        if (markers.size > 0) this.requireOptIn([...markers], typeToString(compiled.type), value.row);
+      }
+      return this.recordExpressionExit(compiled);
+    };
+    if (!expression.annotations?.length) return compile(expression);
+    return this.withExpressionAnnotations(
+      scope,
+      expression,
+      () => compile(expression.kind === 'reference' ? expression : { ...expression, annotations: undefined }),
+      expected
+    );
   }
 
   private recordExpressionExit(compiled: Compiled): Compiled {
@@ -245,6 +349,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     use: ExpressionUse
   ): Compiled {
     switch (expression.kind) {
+      case 'spreadSnapshot': {
+        const operand = this.compileExpression(scope, context, expression.expression, expected);
+        return { type: operand.type, repr: 'ref', eval: (frame) => cloneArray(frame, operand.eval(frame)) };
+      }
       case 'integer': {
         return this.compileInteger(expression, expected);
       }
@@ -284,13 +392,24 @@ export abstract class ExpressionCompiler extends CallCompiler {
           constant: undefined,
         };
       }
+      case 'unit': {
+        return { type: this.unitType, repr: 'ref', eval: returnUnit };
+      }
       case 'string': {
         return this.compileString(scope, context, expression);
       }
       case 'parenthesized': {
-        return this.compileAny(scope, context, expression.expression, expected, use);
+        const innerUse = use === true || use === 'discardValue' ? 'discardValue' : false;
+        return this.compileAny(scope, context, expression.expression, expected, innerUse);
       }
       case 'name': {
+        const property = this.referenceProperties.get(expression);
+        if (property) {
+          const receiver = this.freePropertyReceiver(property, context);
+          return receiver
+            ? this.readProperty(scope, property, receiver, expression.row)
+            : this.readTopLevelProperty(context, property.symbol, expression.row);
+        }
         return this.compileName(scope, context, expression.name, expression.row);
       }
       case 'this': {
@@ -317,6 +436,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
       case 'index': {
         return this.compileOperatorExpression(scope, context, expression, expected);
       }
+      case 'reference': {
+        return this.compileReference(scope, context, expression, expected);
+      }
+      case 'collectionLiteral': {
+        return this.compileCollectionLiteral(scope, context, expression, expected);
+      }
+      case 'anonymousFunction': {
+        return this.compileAnonymousFunction(scope, context, expression, expected);
+      }
+      case 'object': {
+        return this.compileObjectExpression(scope, context, expression);
+      }
       default: {
         return this.compileControl(scope, context, expression, expected, use);
       }
@@ -337,7 +468,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     switch (expression.kind) {
       case 'index': {
-        return this.compileIndex(scope, context, expression);
+        return this.resolveIndexRead(scope, context, expression, expected).compiled;
       }
       case 'prefix': {
         return this.compilePrefix(scope, context, expression, expected);
@@ -399,14 +530,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
       }
       case 'break':
       case 'continue': {
-        return this.compileJump(context, expression.kind === 'break', expression.row);
+        return this.compileJump(context, expression.kind === 'break', expression.row, expression.label);
       }
     }
   }
 
   // Literals.
 
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   protected compileInteger(
     expression: Extract<Expression, { kind: 'integer' }>,
     expected: KType | undefined
@@ -420,12 +550,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
     const target = expected ? resolved(expected) : undefined;
     const expectedKind = target?.kind === 'class' ? this.core.primitives.get(target.cls) : undefined;
-    let kind: PrimitiveKind;
-    if (expectedKind && literalFits(literal, expectedKind)) kind = expectedKind;
-    else if (suffix === 'L') kind = 'Long';
-    else if (suffix === 'uL') kind = 'ULong';
-    else if (isUnsigned) kind = value <= 0xff_ff_ff_ffn ? 'UInt' : 'ULong';
-    else kind = BigInt.asIntN(32, value) === value ? 'Int' : 'Long';
+    const kind = expectedKind && literalFits(literal, expectedKind) ? expectedKind : defaultIntegerKind(literal);
     if (kind === 'Long' && BigInt.asIntN(64, value) !== value) this.error(row, '数が大きすぎます。');
     const runtimeValue = kind === 'Long' || kind === 'ULong' ? value : Number(value);
     return {
@@ -499,6 +624,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
   }
 
+  protected freePropertyReceiver(property: FreeProperty, context: FunctionContext): Compiled | undefined {
+    const { receiver, singleton } = property;
+    if (receiver)
+      return {
+        type: this.receiverTypeOf(receiver),
+        repr: reprOf(this.core, receiver.type),
+        eval: this.receiverAccess(context, receiver),
+        thisOf: receiver,
+      };
+    return singleton && this.singletonValue(singleton.type);
+  }
+
   protected compileName(scope: Scope, context: FunctionContext, name: string, row: number): Compiled {
     const variable = this.findVariable(scope, name);
     if (variable) return this.readVariable(scope, context, variable, row);
@@ -506,14 +643,22 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (member) return member;
     const staticMember = this.findStaticMember(scope, name, row);
     if (staticMember) return staticMember;
-    const property = this.topLevelPlainProperty(name);
-    if (property) return this.readTopLevelProperty(context, property, row);
-    const cls = this.findClass(scope, name);
-    if (cls) this.checkNestedAccessible(scope, cls, row);
-    const value = cls && this.classAsValue(cls, row);
-    if (value) return value;
+    const topLevel = this.topLevelPlainValue(name, row);
+    if (topLevel) {
+      if ('kind' in topLevel) return this.readTopLevelProperty(context, topLevel, row);
+      this.checkNestedAccessible(scope, topLevel.owner, row, topLevel.contract);
+      return this.readEnumEntry(topLevel.owner, topLevel.entry, row, topLevel.contract);
+    }
+    const binding = this.findClassBinding(scope, name);
+    if (binding) this.checkNestedAccessible(scope, binding.cls, row, binding.contract);
+    const alias = binding && this.findTypeAlias(scope, name);
+    const value = binding && this.classAsValue(binding.cls, row, binding.contract);
+    if (value) {
+      if (alias) this.checkTypeAliasUse(alias, row);
+      return value;
+    }
     this.rejectHeaderMember(name, row);
-    if (cls) this.error(row, `${name} はクラスなので、値としては使えません。`);
+    if (binding) this.error(row, `${name} はクラスなので、値としては使えません。`);
     this.rejectUnavailableLibraryReference(name, row);
     return this.error(row, `${name} が見つかりません。`);
   }
@@ -526,7 +671,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     row: number
   ): Compiled | undefined {
     for (const receiver of this.receiversOf(scope)) {
-      const property = this.findProperty(this.receiverTypeOf(receiver), name, row);
+      const property = this.findProperty(this.receiverTypeOf(receiver), name, row, scope);
       if (!property) continue;
       this.checkInitialized(context, property.symbol, name, row);
       const receiverCompiled: Compiled = {
@@ -534,6 +679,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         repr: reprOf(this.core, receiver.type),
         eval: this.receiverAccess(context, receiver),
         stableKey: keyOf(receiver),
+        thisOf: receiver,
       };
       return this.readProperty(scope, property, receiverCompiled, row);
     }
@@ -545,13 +691,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
     scope: Scope,
     name: string,
     row: number
-  ): { holder: ClassSymbol; property: MemberRef<PropertySymbol> } | undefined {
+  ): { holder: ClassType; property: MemberRef<PropertySymbol> } | undefined {
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (let cls = current.staticClass; cls; cls = cls.outer) {
-        for (const holder of staticHolders(cls)) {
-          const property = this.findProperty(holder.type, name, row);
-          if (property) return { holder, property };
-        }
+        const holder = this.singletonType(cls);
+        const property = holder && this.findProperty(holder, name, row, scope);
+        if (holder && property) return { holder, property };
       }
     }
     return undefined;
@@ -569,58 +714,65 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private findStaticMember(scope: Scope, name: string, row: number): Compiled | undefined {
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (let cls = current.staticClass; cls; cls = cls.outer) {
-        if (cls.kind === 'enum' && cls.enumEntries.some((entry) => entry.name === name)) {
-          return this.readEnumEntry(cls, name);
-        }
+        if (cls.kind === 'enum' && this.canNameEnumEntry(cls, name)) return this.readEnumEntry(cls, name, row);
         if (cls.kind === 'enum' && name === 'entries') return this.compileEnumEntries(cls);
-        for (const holder of staticHolders(cls)) {
-          const property = this.findProperty(holder.type, name, row);
-          if (!property) continue;
-          const instance = this.objectInstance(holder);
-          return this.readProperty(
-            scope,
-            property,
-            {
-              type: holder.type,
-              repr: 'ref',
-              eval: instance,
-              stableKey: keyOf(holder),
-            },
-            row
-          );
-        }
+        const holder = this.singletonType(cls);
+        const property = holder && this.findProperty(holder, name, row, scope);
+        if (holder && property) return this.readProperty(scope, property, this.singletonValue(holder), row);
       }
     }
     return undefined;
   }
 
   /** An object, a companion object through its class's name, or an enum entry used as a value. */
-  protected classAsValue(cls: ClassSymbol, row: number): Compiled | undefined {
-    if (cls.isObject)
-      return {
-        type: cls.type,
-        repr: 'ref',
-        eval: this.objectInstance(cls),
-        stableKey: keyOf(cls),
-      };
-    if (cls.companion) {
-      return {
-        type: cls.companion.type,
-        repr: 'ref',
-        eval: this.objectInstance(cls.companion),
-        stableKey: keyOf(cls.companion),
-      };
+  protected classAsValue(cls: ClassSymbol, row: number, contract = this.commonContractOf(cls)): Compiled | undefined {
+    if (!contract && !this.canName(cls)) return undefined;
+    if (contract) this.checkCommonClassifierAnnotations(cls, row, contract);
+    else {
+      this.checkDeprecated(cls, row);
+      this.requireOptIn(cls.optInMarkers, cls.name, row);
     }
-    void row;
-    return undefined;
+    const type = this.singletonType(cls, contract);
+    return type && this.singletonValue(type);
   }
 
-  protected readEnumEntry(cls: ClassSymbol, name: string): Compiled {
+  protected singletonType(cls: ClassSymbol, contract = this.commonContractOf(cls)): ClassType | undefined {
+    if (cls.isObject) return this.typeInSource({ ...cls.type, commonContract: contract });
+    const companion = cls.companion;
+    if (!companion) return undefined;
+    const companionContract = contract?.nested.get(companion.name);
+    if (contract && !companionContract) return undefined;
+    return this.typeInSource({ ...companion.type, commonContract: companionContract });
+  }
+
+  protected singletonValue(type: ClassType): Compiled {
+    return {
+      type,
+      repr: 'ref',
+      eval: this.objectInstance(type.cls),
+      stableKey: keyOf(type.cls),
+      isObjectQualifier: true,
+    };
+  }
+
+  protected readEnumEntry(
+    cls: ClassSymbol,
+    name: string,
+    row: number,
+    contract = this.commonContractOf(cls)
+  ): Compiled {
+    this.requireClassifierOptIn(cls, row, contract);
     const companionLike = this.objectInstance(cls);
     const ordinal = cls.enumEntries.findIndex((entry) => entry.name === name);
+    const annotations = this.enumEntryAnnotations(cls, name, contract);
+    if (annotations) {
+      this.checkDeprecationLevel(annotations.deprecation, name, row, cls.isLibrary);
+      this.requireOptIn(annotations.optInMarkers, name, row);
+    }
     return {
-      type: cls.type,
+      type: this.typeInSource({ ...cls.type, commonContract: contract }),
       repr: 'ref',
+      isEnumEntry: true,
       eval: (frame) => {
         companionLike(frame);
         return frame.runtime.enumEntries.get(cls)?.values[ordinal];
@@ -629,7 +781,24 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
   }
 
-  protected readVariable(scope: Scope, context: FunctionContext, variable: VariableSymbol, row: number): Compiled {
+  protected readVariable(
+    scope: Scope,
+    context: FunctionContext,
+    variable: VariableSymbol,
+    row: number,
+    inlineUse?: InlineParameterUse
+  ): Compiled {
+    const inlineMode = this.file.isLibrary ? undefined : variable.inlineMode;
+    if (inlineMode && !inlineUse) this.rejectInlineParameterValue(variable, row);
+    if (inlineMode === 'inline' && !context.isProbe && context.directExecutionContext() !== variable.owner)
+      this.error(row, `この場所でインライン引数 ${variable.name} を使うには、crossinline を付けてください。`);
+    const read = this.readVariableValue(scope, context, variable, row);
+    if (variable.suspendInvocable) read.suspending = true;
+    if (inlineMode && inlineUse === 'argument') read.inlineArgument = variable;
+    return read;
+  }
+
+  protected readVariableValue(scope: Scope, context: FunctionContext, variable: VariableSymbol, row: number): Compiled {
     const { backingField, delegateRead, localDelegate } = variable;
     const repr = reprOf(this.core, variable.type);
     if (backingField)
@@ -647,51 +816,90 @@ export abstract class ExpressionCompiler extends CallCompiler {
       };
     }
     if (delegateRead) return { type: variable.type, repr, eval: delegateRead };
-    if (!this.flow.assigned.has(variable) && !this.flow.isDead) {
+    if (!variable.isLateinit && !this.flow.assigned.has(variable)) {
       this.error(row, `変数 ${variable.name} に値が入っていません。`);
     }
     const key = keyOf(variable);
     const refinement = localRefinement(scope, context, variable);
     const narrowed = refineLocalType(refinement, variable, this.flow.narrowed.get(key));
-    const access = this.variableAccess(context, variable);
+    const { read: readSlot } = this.variableAccess(context, variable);
+    const read: Eval = variable.isLateinit
+      ? (frame) => {
+          const value = readSlot(frame);
+          return uninitializedCheck(frame, (value as unknown) === UNASSIGNED ? undefined : value, variable.name);
+        }
+      : readSlot;
     return {
       type: narrowed ?? variable.type,
       repr,
       // A local stored as a primitive always holds its type; only a reference can hold something else.
-      eval: narrowed && repr === 'ref' ? checkedRead(this.core, access.read, narrowed) : access.read,
+      eval: narrowed && repr === 'ref' ? checkedRead(this.core, read, narrowed) : read,
       stableKey: refinement ? key : undefined,
+      thisOf: variable.thisOf,
       unnarrowedType: narrowed && variable.type,
     };
   }
 
-  protected findProperty(receiverType: KType, name: string, row: number): MemberRef<PropertySymbol> | undefined {
-    const member = this.membersOf<PropertySymbol>(receiverType, name, 'property')[0];
+  protected findQualifiedProperty(
+    receiverType: KType,
+    name: string,
+    row: number,
+    scope: Scope
+  ): MemberRef<PropertySymbol> | undefined {
+    const property = this.findProperty(receiverType, name, row, scope);
+    if (property) return property;
+    const inaccessible = this.membersOf<PropertySymbol>(receiverType, name, 'property').find(
+      ({ symbol }) => !this.isHidden(symbol)
+    );
+    if (inaccessible) this.checkAccessible(scope, inaccessible.symbol, row, receiverType);
+    return undefined;
+  }
+
+  protected findProperty(
+    receiverType: KType,
+    name: string,
+    row: number,
+    scope: Scope
+  ): MemberRef<PropertySymbol> | undefined {
+    const visible = (symbol: PropertySymbol): boolean => this.isVisible(scope, symbol, receiverType);
+    const member = this.membersOf<PropertySymbol>(receiverType, name, 'property').find(
+      ({ symbol }) => !this.isHidden(symbol) && visible(symbol)
+    );
     if (member && !isNullable(resolved(receiverType))) return member;
     for (const level of this.topLevelProperties(name)) {
-      const matches = this.extensionPropertyCandidates(level, receiverType);
+      const matches = this.extensionPropertyCandidates(level.filter(visible), receiverType);
       if (matches.length === 0) continue;
       const best = mostSpecificReceivers(matches, extensionPropertySpecificity);
-      if (best.length > 1) this.error(row, `${name} が、どの拡張プロパティか決められません。`);
+      if (best.length > 1) throw new ExtensionPropertyAmbiguity(row, name, best);
       return best[0];
     }
     return member;
   }
 
   private extensionPropertyCandidates(properties: PropertySymbol[], receiverType: KType): MemberRef<PropertySymbol>[] {
+    const operand = openCallArgument(receiverType);
     return properties.flatMap((symbol) => {
       if (!symbol.extensionReceiver) return [];
-      const substitution = matchExtensionReceiver(symbol.typeParameters, symbol.extensionReceiver, receiverType);
-      return substitution ? [{ symbol, substitution }] : [];
+      const substitution = matchExtensionReceiver(
+        symbol.typeParameters,
+        symbol.extensionReceiver,
+        operand,
+        this.boundsInSource
+      );
+      if (!substitution || !isSubtype(operand, substitute(symbol.extensionReceiver, substitution))) return [];
+      return [{ symbol, substitution }];
     });
   }
 
   /** Reads a property on a compiled receiver, with smart casts for stable ones. */
   protected readProperty(scope: Scope, member: MemberRef<PropertySymbol>, receiver: Compiled, row: number): Compiled {
     const { symbol, substitution } = member;
-    this.checkAccessible(scope, symbol, row, receiver.type);
+    if (isLateinitQuery(symbol)) this.error(row, 'isInitialized は、プロパティの参照リテラルからだけ使えます。');
     const declaredType = this.ensurePropertyType(symbol, row);
+    this.checkAccessible(scope, symbol, row, receiver.type);
+    this.checkPrivateVarianceReceiver(symbol, receiver, row);
     const type = approximatedReadType(substitute(declaredType, substitution));
-    const receiverEval = convertRepr(receiver.eval, receiver.repr, receiverRepr(symbol));
+    const receiverEval = this.memberReceiverEval(receiver, symbol);
     const isStable = receiver.stableKey !== undefined && this.isStableProperty(symbol, receiver.type);
     const key = isStable ? `${receiver.stableKey}.${keyOf(symbol)}` : undefined;
     const narrowed = key ? this.flow.narrowed.get(key) : undefined;
@@ -699,7 +907,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
       type: narrowed ?? type,
       unnarrowedType: narrowed && type,
       repr: propertyRepr(symbol),
-      eval: (frame) => getPropertyValue(symbol, frame, receiverEval(frame)),
+      eval: (frame) => {
+        if (symbol.constantSlot === undefined) return getPropertyValue(symbol, frame, receiverEval(frame));
+        if (!receiver.isObjectQualifier) receiverEval(frame);
+        return frame.runtime.globals[symbol.constantSlot];
+      },
+      readProperty: symbol,
       stableKey: key,
     };
   }
@@ -715,14 +928,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   protected readTopLevelProperty(context: FunctionContext, symbol: PropertySymbol, row: number): Compiled {
+    this.checkDeprecated(symbol, row);
+    this.checkInlineVisibility(context, symbol, row);
     this.checkGlobalInitialized(context, symbol, row);
     const type = this.ensurePropertyType(symbol, row);
+    this.requireMemberOptIn(symbol, row);
     const key = keyOf(symbol);
     const narrowed = this.isStableProperty(symbol) ? this.flow.narrowed.get(key) : undefined;
     return {
       type: narrowed ?? type,
       repr: propertyRepr(symbol),
       eval: this.topLevelPropertyRead(symbol),
+      readProperty: symbol,
       stableKey: this.isStableProperty(symbol) ? key : undefined,
     };
   }
@@ -736,26 +953,26 @@ export abstract class ExpressionCompiler extends CallCompiler {
     consume: (member: Compiled) => Compiled = (member) => member
   ): Compiled {
     const { name, row, isSafe } = expression;
-    const qualified = this.compileQualifier(scope, expression.receiver);
-    if (qualified?.kind === 'class')
-      return safeResultIf(isSafe, consume(this.compileClassMember(scope, context, qualified.cls, name, row)));
+    const qualified = isSafe ? undefined : this.compileQualifier(scope, expression.receiver);
+    if (qualified?.kind === 'class') return consume(this.compileClassMember(scope, context, qualified, name, row));
     if (qualified) return consume(this.compilePackageMember(context, qualified, name, row));
     if (expression.receiver.kind === 'super') {
       if (expression.isSafe) this.error(row, 'super には ?. を使えません。');
-      return consume(this.compileSuperProperty(scope, context, name, row));
+      return consume(this.compileSuperProperty(scope, context, name, row, expression.receiver));
     }
     const receiver = this.compileExpression(scope, context, expression.receiver);
     return this.withSafeReceiver(receiver, isSafe, row, (target) => {
-      const property = this.findProperty(target.type, name, row);
+      const property = this.findQualifiedProperty(target.type, name, row, scope);
       if (!property) {
         if (this.membersOf(target.type, name, 'function').length > 0) {
           this.error(row, `${name} は関数なので、${name}() のように呼び出してください。`);
         }
-        this.reportMissingMember(target.type, name, row);
+        this.reportMissingMember(target.type, name, row, true);
       }
+      if (expression.receiver.kind === 'reference' && isLateinitQuery(property.symbol))
+        return consume(this.compileIsInitialized(scope, context, expression.receiver));
       this.requirePropertyReceiver(target, property.symbol, row);
-      if (expression.receiver.kind === 'this' && !expression.receiver.label)
-        this.checkInitialized(context, property.symbol, name, row);
+      if (this.isCurrentClassInstance(receiver, context)) this.checkInitialized(context, property.symbol, name, row);
       return consume(this.readProperty(scope, property, target, row));
     });
   }
@@ -773,35 +990,26 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private compileClassMember(
     scope: Scope,
     context: FunctionContext,
-    cls: ClassSymbol,
+    { cls, contract, throughOrdinaryAlias }: ClassQualifier,
     name: string,
     row: number
   ): Compiled {
-    if (cls.kind === 'enum' && cls.enumEntries.some((entry) => entry.name === name))
-      return this.readEnumEntry(cls, name);
-    const nested = cls.nested.get(name);
-    if (nested) this.checkNestedAccessible(scope, nested, row);
-    const nestedValue = nested && this.classAsValue(nested, row);
+    if (cls.kind === 'enum' && this.canNameEnumEntry(cls, name, contract))
+      return this.readEnumEntry(cls, name, row, contract);
+    const nestedContract = contract?.nested.get(name);
+    const nested = !throughOrdinaryAlias && (!contract || nestedContract) ? cls.nested.get(name) : undefined;
+    if (nested) this.checkNestedAccessible(scope, nested, row, nestedContract);
+    const nestedValue = nested && this.classAsValue(nested, row, nestedContract);
     if (nestedValue) return nestedValue;
-    const holder = cls.isObject ? cls : cls.companion;
-    const property = holder && this.findProperty(holder.type, name, row);
-    if (holder && property) {
+    const holderType = this.singletonType(cls, contract);
+    const property = holderType && this.findQualifiedProperty(holderType, name, row, scope);
+    if (holderType && property) {
       // Inside the object's own initializer, `O.y` reads a later property as soon as `y` would.
       this.checkInitialized(context, property.symbol, name, row);
-      return this.readProperty(
-        scope,
-        property,
-        {
-          type: holder.type,
-          repr: 'ref',
-          eval: this.objectInstance(holder),
-          stableKey: keyOf(holder),
-        },
-        row
-      );
+      return this.readProperty(scope, property, this.singletonValue(holderType), row);
     }
     if (cls.kind === 'enum' && name === 'entries') return this.compileEnumEntries(cls);
-    return this.reportMissingQualifiedMember(cls, holder, name, row);
+    return this.reportMissingQualifiedMember(cls, holderType?.cls, name, row);
   }
 
   /** `p.name` for a package `p`: a top-level property or an object. */
@@ -811,8 +1019,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     name: string,
     row: number
   ): Compiled {
-    const property = scope?.properties.get(name)?.find((candidate) => !candidate.extensionReceiver);
-    if (property) return this.readTopLevelProperty(context, property, row);
+    const property = scope?.properties
+      .get(name)
+      ?.find((candidate) => !candidate.extensionReceiver && !this.isHidden(candidate));
+    if (property) return this.readTopLevelProperty(context, this.memberInSource(property), row);
     const cls = scope?.classes.get(name);
     const value = cls && this.classAsValue(cls, row);
     if (value) return value;
@@ -875,41 +1085,86 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected abstract compileEnumEntries(cls: ClassSymbol): Compiled;
 
   /** What a qualifier such as `Color` in `Color.RED` or `kotlin.math` in `kotlin.math.PI` names, if not a value. */
+  // code-gauge-allow functionCognitiveComplexity -- Package and class qualification have different visibility and alias rules.
   protected compileQualifier(scope: Scope, expression: Expression): Qualifier | undefined {
     if (expression.kind === 'name') return this.nameQualifier(scope, expression.name, expression.row);
     if (expression.kind !== 'member' || expression.isSafe) return undefined;
     const outer = this.compileQualifier(scope, expression.receiver);
     if (!outer) return undefined;
     if (outer.kind === 'class') {
-      const nested = outer.cls.nested.get(expression.name);
-      if (nested) this.checkNestedAccessible(scope, nested, expression.row);
-      return nested ? { kind: 'class', cls: nested } : undefined;
+      if (outer.throughOrdinaryAlias) return undefined;
+      const contract = outer.contract?.nested.get(expression.name);
+      const nested = (!outer.contract || contract) && outer.cls.nested.get(expression.name);
+      return nested ? this.classQualifier(scope, { cls: nested, contract }, expression.row) : undefined;
     }
     const path = `${outer.path}.${expression.name}`;
     const packageScope = this.packages.get(path);
     // A library package that the prelude lacks qualifies names too, which then report as unavailable.
-    if (packageScope || isKnownLibraryPackage(path)) return { kind: 'package', path, scope: packageScope };
-    const cls = outer.scope?.classes.get(expression.name);
-    if (cls) return { kind: 'class', cls };
+    if (packageScope || this.packagePrefixes.has(path) || path === 'kotlinx.coroutines' || isKnownLibraryPackage(path))
+      return { kind: 'package', path, scope: packageScope };
+    const alias = outer.scope?.typeAliases.get(expression.name);
+    const expansion =
+      alias && this.canNameTypeAlias(alias) ? resolved(this.checkTypeAliasUse(alias, expression.row)) : undefined;
+    const cls = expansion?.kind === 'class' ? expansion.cls : outer.scope?.classes.get(expression.name);
+    if (cls && (expansion || this.canName(cls)))
+      return this.classQualifier(scope, { cls, contract: this.commonContractOf(alias ?? cls) }, expression.row, alias);
     this.rejectUnavailableLibraryReference(path, expression.row);
     return undefined;
   }
 
-  /** What a simple name names as a qualifier: a class or a package, unless a value of that name hides it. */
-  private nameQualifier(scope: Scope, name: string, row: number): Qualifier | undefined {
-    if (this.findVariable(scope, name)) return undefined;
-    for (const receiver of this.receiversOf(scope)) {
-      if (this.findProperty(this.receiverTypeOf(receiver), name, row)) return undefined;
+  protected compileReferenceQualifier(
+    scope: Scope,
+    expression: Expression
+  ): Qualifier | { kind: 'functionType'; type: FunctionType } | undefined {
+    const qualifier = this.compileQualifier(scope, expression);
+    if (qualifier) return qualifier;
+    let alias: TypeAliasSymbol | undefined;
+    if (expression.kind === 'name') {
+      alias = this.findTypeAlias(scope, expression.name);
+      if (!alias || this.qualifierHasValue(scope, expression.name, expression.row)) return undefined;
+    } else if (expression.kind === 'member' && !expression.isSafe) {
+      const outer = this.compileQualifier(scope, expression.receiver);
+      if (
+        outer?.kind === 'package' &&
+        !outer.scope?.properties
+          .get(expression.name)
+          ?.some((property) => !property.extensionReceiver && !this.isHidden(property))
+      )
+        alias = outer.scope?.typeAliases.get(expression.name);
     }
-    if (this.findStaticMember(scope, name, row)) return undefined;
-    if (this.topLevelProperties(name).length > 0) return undefined;
-    const cls = this.findClass(scope, name);
-    if (cls) this.checkNestedAccessible(scope, cls, row);
-    if (cls) return { kind: 'class', cls };
+    if (!alias || !this.canNameTypeAlias(alias)) return undefined;
+    const type = resolved(this.checkTypeAliasUse(alias, expression.row));
+    if (alias.typeParameters.length > 0) this.error(expression.row, `型の別名 ${alias.name} の型引数の数が違います。`);
+    return type.kind === 'function' ? { kind: 'functionType', type } : undefined;
+  }
+
+  private nameQualifier(scope: Scope, name: string, row: number): Qualifier | undefined {
+    if (this.qualifierHasValue(scope, name, row)) return undefined;
+    const binding = this.findClassBinding(scope, name);
+    if (binding) {
+      const alias = this.findTypeAlias(scope, name);
+      if (alias) this.checkTypeAliasUse(alias, row);
+      return this.classQualifier(scope, binding, row, alias);
+    }
     const packageScope = this.packages.get(name);
-    if (packageScope || name === 'java' || name === 'javax')
+    if (packageScope || this.packagePrefixes.has(name) || name === 'java' || name === 'javax' || name === 'kotlinx')
       return { kind: 'package', path: name, scope: packageScope };
     return undefined;
+  }
+
+  private qualifierHasValue(scope: Scope, name: string, row: number): boolean {
+    if (this.findVariable(scope, name)) return true;
+    for (const receiver of this.receiversOf(scope)) {
+      if (this.findProperty(this.receiverTypeOf(receiver), name, row, scope)) return true;
+    }
+    return this.findStaticMember(scope, name, row) !== undefined || this.topLevelPlainValue(name, row) !== undefined;
+  }
+
+  private classQualifier(scope: Scope, binding: ClassBinding, row: number, alias?: TypeAliasSymbol): ClassQualifier {
+    const { cls, contract } = binding;
+    this.checkNestedAccessible(scope, cls, row, contract);
+    if (!contract) this.requireOptIn(cls.optInMarkers, cls.name, row);
+    return { kind: 'class', ...binding, alias, throughOrdinaryAlias: !!alias && !this.commonContractOf(alias) };
   }
 
   /** The place of `a?.b`, which binds to nothing when `a` is null. */
@@ -921,7 +1176,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       eval: () => held.get(),
     };
     const inner = place(holder);
-    const receiverEval = convertRepr(receiver.eval, receiver.repr, 'ref');
+    const receiverEval = convertRepr(this.checkedArrayReceiver(receiver, receiver.type), receiver.repr, 'ref');
     return {
       ...inner,
       canSkip: true,
@@ -946,6 +1201,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
       type: nonNull(receiver.type),
       repr: receiver.repr,
       eval: () => held,
+      readProperty: receiver.readProperty,
+      calledFunction: receiver.calledFunction,
       stableKey: receiver.stableKey,
     };
     const skipped = this.flow.copy();
@@ -958,7 +1215,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     void row;
     const resultEval = convertRepr(result.eval, result.repr, 'ref');
-    const receiverEval = receiver.eval;
+    const receiverEval = this.checkedArrayReceiver(receiver, receiver.type);
     const whenNonNull = nonNullFacts(receiver);
     return {
       type: nullable(result.type),
@@ -978,7 +1235,30 @@ export abstract class ExpressionCompiler extends CallCompiler {
         }
       },
       isCall: result.isCall,
+      invocationSuspends: result.invocationSuspends,
     };
+  }
+
+  protected memberReceiverEval(receiver: Compiled, symbol: FunctionSymbol | PropertySymbol): Eval {
+    if (symbol.kind === 'property' || symbol.owner !== this.core.array) {
+      const target = symbol.extensionReceiver ?? symbol.owner?.type;
+      const checked = target && this.checkedResult(receiver, target);
+      if (checked && target) return convertRepr(checked, reprOf(this.core, target), receiverRepr(symbol));
+    }
+    return convertRepr(this.checkedMemberReceiver(receiver, symbol), receiver.repr, receiverRepr(symbol));
+  }
+
+  protected checkedMemberReceiver(receiver: Compiled, symbol: FunctionSymbol | PropertySymbol): Eval {
+    const target =
+      symbol.extensionReceiver ??
+      (symbol.owner === this.core.array && symbol.kind === 'function' ? receiver.type : undefined);
+    return this.checkedArrayReceiver(receiver, target);
+  }
+
+  private checkedArrayReceiver(receiver: Compiled, target: KType | undefined): Eval {
+    return target && this.isClass(target, this.core.array)
+      ? checkedRead(this.core, receiver.eval, target)
+      : receiver.eval;
   }
 
   /** Rejects a member access on a value that may be `null`, unless the member accepts `null`. */
@@ -988,8 +1268,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
   }
 
-  private compileSuperProperty(scope: Scope, context: FunctionContext, name: string, row: number): Compiled {
-    const { property, receiver } = this.resolveSuperProperty(scope, context, name, row);
+  private compileSuperProperty(
+    scope: Scope,
+    context: FunctionContext,
+    name: string,
+    row: number,
+    qualifier: SuperExpression
+  ): Compiled {
+    const { property, receiver } = this.resolveSuperProperty(scope, context, name, row, qualifier);
     const { symbol } = property;
     return {
       type: resolved(substitute(this.ensurePropertyType(symbol, row), property.substitution)),
@@ -1002,14 +1288,15 @@ export abstract class ExpressionCompiler extends CallCompiler {
     scope: Scope,
     context: FunctionContext,
     name: string,
-    row: number
+    row: number,
+    qualifier: SuperExpression
   ): {
     property: MemberRef<PropertySymbol> & { isSuper: true };
     receiver: Compiled;
   } {
-    const { cls, receiver } = this.superOf(scope, context, row);
+    const { cls, receiver, supertypes } = this.superOf(scope, context, row, qualifier);
     const mostSpecific = mostSpecificProperties(
-      cls.supertypes.flatMap((supertype) => this.membersOf<PropertySymbol>(supertype, name, 'property'))
+      supertypes.flatMap((supertype) => this.membersOf<PropertySymbol>(supertype, name, 'property'))
     );
     if (mostSpecific.length > 1) this.error(row, `super の ${name} が、どの親のプロパティか決められません。`);
     const property = mostSpecific[0];
@@ -1021,18 +1308,81 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
   }
 
-  protected superOf(scope: Scope, context: FunctionContext, row: number): { receiver: Eval; cls: ClassSymbol } {
-    const receiver = this.receiversOf(scope).find((candidate) => candidate.cls !== undefined);
-    if (!receiver?.cls) this.error(row, 'ここでは super を使えません。');
-    return {
-      receiver: this.receiverAccess(context, receiver),
-      cls: receiver.cls,
-    };
+  /**
+   * The instance `super` stands for and the supertypes it looks members up in: of the nearest class, or of the class
+   * `super@Outer` names, and all its supertypes, or the one `super<Base>` names.
+   */
+  protected superOf(
+    scope: Scope,
+    context: FunctionContext,
+    row: number,
+    qualifier?: SuperExpression
+  ): { receiver: Eval; cls: ClassSymbol; supertypes: ClassType[] } {
+    const label = qualifier?.label;
+    const receiver = this.receiversOf(scope).find(
+      (candidate) => candidate.cls !== undefined && (label === undefined || candidate.label === label)
+    );
+    if (!receiver?.cls)
+      this.error(row, label === undefined ? 'ここでは super を使えません。' : `super@${label} が見つかりません。`);
+    const { cls } = receiver;
+    for (let owner = this.publishedInlineCaller(context)?.symbol.owner; owner; owner = owner.outer) {
+      if (owner === cls) this.error(row, '公開されたインライン関数から super のメンバーにはアクセスできません。');
+    }
+    let supertypes = cls.supertypes.length > 0 ? cls.supertypes : [anyType()];
+    if (qualifier?.type) {
+      const explicitArguments =
+        qualifier.type.kind === 'named' && qualifier.type.parts.some(({ args }) => args.length > 0);
+      const named = resolved(this.resolveType(scope, qualifier.type, !explicitArguments));
+      const direct =
+        named.kind === 'class'
+          ? supertypes.find(
+              (supertype) => supertype.cls === named.cls && (!explicitArguments || isSameType(supertype, named))
+            )
+          : undefined;
+      if (!direct) this.error(row, `${typeToString(named)} は ${cls.name} の直接の親ではありません。`);
+      supertypes = [direct];
+    }
+    return { receiver: this.receiverAccess(context, receiver), cls, supertypes };
   }
 
   // Calls.
 
   protected compileCall(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'call' }>,
+    expected: KType | undefined,
+    delegate?: DelegateContext
+  ): Compiled {
+    const outerTailCall = this.tailCallSite;
+    const tailrec = context.tailrec;
+    const owner = tailrec?.owner ?? context;
+    this.tailCallSite = tailrec?.calls.has(expression)
+      ? {
+          symbol: tailrec.symbol,
+          receiver: tailrec.receiver,
+          dispatch: tailrec.dispatch,
+          frameOf: this.frameAccess(context, owner),
+        }
+      : undefined;
+    try {
+      return this.compileCallSite(scope, context, expression, expected, delegate);
+    } finally {
+      this.tailCallSite = outerTailCall;
+    }
+  }
+
+  /** A call of a `tailrec` function by itself in tail position, which `finishCall` makes restart the function. */
+  private tailCallSite:
+    | {
+        symbol: FunctionSymbol;
+        receiver: ReceiverSymbol | undefined;
+        dispatch: ReceiverSymbol | undefined;
+        frameOf: (frame: Frame) => Frame;
+      }
+    | undefined;
+
+  private compileCallSite(
     scope: Scope,
     context: FunctionContext,
     expression: Extract<Expression, { kind: 'call' }>,
@@ -1045,7 +1395,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
       name: argument.name,
       value: argument.value,
       isSpread: argument.isSpread,
+      preparedSpread: argument.preparedSpread,
+      referenceCall: expression.referenceCall,
     }));
+    if (expression.operatorSyntax) return this.compileOperatorSyntax(scope, context, expression, args);
+    if (expression.referenceCall?.typed) this.referenceCalls.set(args, expression.referenceCall);
     if (expression.trailingLambda)
       args.push({
         row: expression.trailingLambda.row,
@@ -1060,31 +1414,76 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     if (callee.kind === 'member') {
       if (callee.receiver.kind === 'super') {
-        return this.compileSuperCall(scope, context, callee.name, args, hasTrailingLambda, typeArgs, expected, row);
-      }
-      const qualified = this.compileQualifier(scope, callee.receiver);
-      if (qualified)
-        return safeResultIf(
-          callee.isSafe,
-          this.compileQualifiedCall(
-            scope,
-            context,
-            qualified,
-            callee.name,
-            args,
-            hasTrailingLambda,
-            typeArgs,
-            expected,
-            row
-          )
+        return this.compileSuperCall(
+          scope,
+          context,
+          callee.receiver,
+          callee,
+          args,
+          hasTrailingLambda,
+          typeArgs,
+          expected,
+          row
         );
-      const receiver = this.compileExpression(scope, context, callee.receiver);
-      return this.withSafeReceiver(receiver, callee.isSafe, row, (target) =>
-        this.compileMethodCall(scope, context, target, callee.name, args, hasTrailingLambda, typeArgs, expected, row)
+      }
+      const qualified = callee.isSafe ? undefined : this.compileQualifier(scope, callee.receiver);
+      if (qualified)
+        return this.compileQualifiedCall(
+          scope,
+          context,
+          qualified,
+          callee.name,
+          args,
+          hasTrailingLambda,
+          typeArgs,
+          expected,
+          row
+        );
+      const receiver = this.compileExpression(
+        scope,
+        context,
+        callee.receiver,
+        undefined,
+        callee.name === 'invoke' ? 'invoke' : undefined
+      );
+      return this.withSafeReceiver(
+        this.referenceLookupReceiver(receiver, expression.referenceCall, row),
+        callee.isSafe,
+        row,
+        (target) =>
+          this.compileMethodCall(scope, context, target, callee.name, args, hasTrailingLambda, typeArgs, expected, row)
       );
     }
-    const functionValue = this.compileExpression(scope, context, callee);
+    const functionValue = this.compileExpression(scope, context, callee, undefined, 'invoke');
     return this.compileInvoke(scope, context, functionValue, args, hasTrailingLambda, row);
+  }
+
+  private compileOperatorSyntax(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'call' }>,
+    args: ArgumentSyntax[]
+  ): Compiled {
+    const { callee, row } = expression;
+    if (callee.kind !== 'member') throw new Error('An operator call requires a receiver');
+    const receiver = this.compileExpression(scope, context, callee.receiver);
+    if (expression.operatorSyntax === 'indexedWrite') {
+      const { call, compiled } = this.resolveOperator(scope, context, receiver, callee.name, args, row, '[]=');
+      return { ...compiled, isCreation: call.compiledArgs.at(-1)?.isCreation };
+    }
+    const shown = callee.name === 'iterator' ? 'for の in' : `for の ${callee.name}`;
+    return this.compileOperatorCall(scope, context, receiver, callee.name, args, row, shown);
+  }
+
+  private referenceLookupReceiver(receiver: Compiled, reference: ReferenceCall | undefined, row: number): Compiled {
+    const writtenType = reference && this.referenceReceiverTypes.get(reference);
+    if (!writtenType) return receiver;
+    return {
+      ...receiver,
+      type: writtenType,
+      repr: reprOf(this.core, writtenType),
+      eval: this.expectType(receiver, writtenType, row),
+    };
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
@@ -1098,98 +1497,232 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected: KType | undefined,
     row: number
   ): Compiled {
-    const enumCall = this.reifiedEnumCall(scope, context, name, { args, typeArgs, expected }, row);
-    if (enumCall) return enumCall;
     const variable = this.findVariable(scope, name);
-    const local =
-      variable && typeArgs.length === 0 && resolved(variable.type).kind === 'function'
-        ? this.tryLocalFunction(scope, context, variable, args, hasTrailingLambda, row)
-        : undefined;
-    if (local && !(local instanceof CompileError)) return local;
     const receiverLevels = [
       ...this.receiverLevels(scope, context, name, row),
       ...this.companionLevels(scope, name, row),
     ];
-    const packageLevels = this.topLevelCallLevels(name, row);
-    const cls = this.findClass(scope, name);
-    if (cls) this.checkNestedAccessible(scope, cls, row);
-    const sam = cls && this.samConstructorCall(scope, context, cls, args, typeArgs, expected);
-    if (sam) return sam;
+    const packageLevels = this.topLevelCallLevels(scope, name, row);
+    const binding = this.findClassBinding(scope, name);
+    const cls = binding?.cls;
+    const alias = this.findTypeAlias(scope, name);
+    const outer = cls?.isInner ? this.outerInstance(scope, context, cls) : undefined;
+    const localLevels: CallLevel[] = [];
+    for (let current: Scope | undefined = scope; current; current = current.parent) {
+      const functions = current.functions.get(name)?.filter((symbol) => !this.isHidden(symbol)) ?? [];
+      const candidates = this.plainFunctionCandidates(functions);
+      if (candidates.length > 0) localLevels.push({ candidates, receiver: undefined });
+      if (variable && current.variables.get(name) === variable && typeArgs.length === 0) {
+        const refinement = localRefinement(scope, context, variable);
+        const narrowed = refineLocalType(refinement, variable, this.flow.narrowed.get(keyOf(variable)));
+        const type = callableParameterType(resolved(narrowed ?? variable.type));
+        if (type.kind === 'function' || this.hasInvokeOperator(scope, type, row)) {
+          localLevels.push({
+            functionValues: [
+              {
+                functionValue: (caller) =>
+                  caller.isProbe
+                    ? { type, repr: reprOf(this.core, type), suspending: variable.suspendInvocable, eval: () => UNIT }
+                    : this.readVariable(scope, caller, variable, row, 'invoke'),
+              },
+            ],
+          });
+        }
+      }
+    }
+    const { levels: topLevels, error: constructionError } = this.resolveConstructorLevels(
+      () =>
+        this.withConstructors(
+          scope,
+          name,
+          binding,
+          alias,
+          outer,
+          receiverLevels.length + packageLevels.length === 0,
+          row
+        ),
+      packageLevels,
+      localLevels.length > 0
+    );
     const levels = [
-      ...receiverLevels,
-      ...(this.withConstructors(scope, name, cls, receiverLevels.length + packageLevels.length === 0, row) ??
-        packageLevels),
+      ...localLevels,
+      ...receiverLevels.filter((level) => !('inaccessible' in level)),
+      ...topLevels,
+      ...this.singletonInvokeLevels(scope, cls, row, binding?.contract),
+      ...receiverLevels.filter((level) => 'inaccessible' in level),
     ];
     if (levels.length === 0) {
-      if (local) throw local;
+      if (cls?.isInner && !outer)
+        this.error(row, `内部クラス ${cls.name} は、${cls.outer?.name} のインスタンスから作ってください。`);
       return this.compileUnresolvedCall(scope, context, name, { args, typeArgs }, variable !== undefined, row);
     }
-    return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name, local);
+    return this.resolveInLevels(
+      scope,
+      context,
+      levels,
+      args,
+      hasTrailingLambda,
+      typeArgs,
+      expected,
+      row,
+      name,
+      constructionError
+    );
+  }
+
+  private resolveConstructorLevels(
+    resolve: () => CallLevel[] | undefined,
+    fallback: CallLevel[],
+    deferError: boolean
+  ): { levels: CallLevel[]; error?: CompileError } {
+    try {
+      return { levels: resolve() ?? fallback };
+    } catch (error) {
+      if (!(error instanceof CompileError) || !deferError) throw error;
+      return { levels: fallback, error };
+    }
+  }
+
+  protected aliasConstructors(alias: TypeAliasSymbol | undefined, candidates: Candidate[], row: number): Candidate[] {
+    if (!alias || candidates.length === 0) return candidates;
+    const expansion = resolved(this.typeAliasExpansion(alias, row));
+    if (expansion.kind !== 'class') return candidates;
+    const substitution = new Map<TypeParameterSymbol, KType>();
+    for (const [index, argument] of expansion.args.entries()) {
+      if (argument.variance !== 'inv') this.unavailable(row, '型投影を含む型の別名からのインスタンス生成');
+      substitution.set(expansion.cls.typeParameters[index], argument.type);
+    }
+    return candidates.map((candidate) => ({
+      ...candidate,
+      substitution: new Map([...candidate.substitution, ...substitution]),
+      typeAlias: { declaration: alias, parameters: alias.typeParameters, expansion },
+    }));
+  }
+
+  /** The instance of the class around an inner class that an implicit receiver gives its constructor. */
+  private outerInstance(scope: Scope, context: FunctionContext, cls: ClassSymbol): Compiled | undefined {
+    const outerClass = cls.outer as ClassSymbol;
+    for (const receiver of this.receiversOf(scope)) {
+      const type = resolved(this.receiverTypeOf(receiver));
+      if (!this.supertypeAs(type, outerClass)) continue;
+      return { type, repr: 'ref', eval: this.receiverAccess(context, receiver), thisOf: receiver };
+    }
+    return undefined;
+  }
+
+  /** An inner class that a receiver's class declares, which `receiver.Inner()` constructs. */
+  protected innerClassOf(type: KType, name: string): ClassQualifier | undefined {
+    const actual = resolved(type);
+    if (actual.kind === 'param') {
+      for (const bound of this.boundsInSource(actual.param)) {
+        const nested = this.innerClassOf(bound, name);
+        if (nested) return nested;
+      }
+      return undefined;
+    }
+    if (actual.kind !== 'class') return undefined;
+    for (let current: ClassType | undefined = actual; current;) {
+      const { cls, commonContract } = current;
+      const contract = commonContract?.nested.get(name);
+      const nested = !commonContract || contract ? cls.nested.get(name) : undefined;
+      if (nested) return nested.isInner ? { kind: 'class', cls: nested, contract } : undefined;
+      const parent: ClassType | undefined = declaredSupertypes(current).find((candidate) => !candidate.cls.isInterface);
+      current = parent && (substitute(parent, memberSubstitutionOf(current)) as ClassType);
+    }
+    return undefined;
+  }
+
+  protected innerConstructors(
+    cls: ClassSymbol,
+    outerType: KType,
+    row: number,
+    contract?: CommonClassContract
+  ): Candidate[] {
+    const owner = cls.outer && this.supertypeAs(outerType, cls.outer);
+    const substitution = owner ? memberSubstitutionOf(owner) : new Map<TypeParameterSymbol, KType>();
+    return this.constructorCandidates(cls, row, contract).map((candidate) => ({ ...candidate, substitution }));
+  }
+
+  private singletonInvokeLevels(
+    scope: Scope,
+    cls: ClassSymbol | undefined,
+    row: number,
+    contract?: CommonClassContract
+  ): DeclaredCallLevel[] {
+    const singleton = cls && this.singletonType(cls, contract);
+    if (!singleton) return [];
+    const receiver = this.singletonValue(singleton);
+    return this.memberCallLevels(scope, receiver, 'invoke', row).flatMap((level) => {
+      if (!('candidates' in level)) return [];
+      const candidates = level.candidates.filter((candidate) => candidate.symbol.isOperator);
+      return candidates.length > 0 ? [{ ...level, candidates }] : [];
+    });
+  }
+
+  /**
+   * The constructors a call of a class's name may call: none of a class that cannot be instantiated, unless nothing
+   * else answers the name, which then reports it; with a companion `invoke` operator, only those visible here, as a
+   * factory of a class with a private constructor is.
+   */
+  private callableConstructors(
+    scope: Scope,
+    cls: ClassSymbol,
+    hasNoOtherLevel: boolean,
+    row: number,
+    contract = this.commonContractOf(cls)
+  ): Candidate[] {
+    const sam = this.samOf({ ...cls.selfType, commonContract: contract });
+    if (sam) {
+      const symbol = new FunctionSymbol(cls.name);
+      symbol.owner = cls;
+      symbol.isLibrary = cls.isLibrary;
+      symbol.params = [{ name: 'function', type: sam.functionType, hasDefault: false, isVararg: false }];
+      return [
+        {
+          symbol,
+          kind: 'constructor',
+          isSamConstructor: true,
+          receiverType: undefined,
+          substitution: new Map(),
+          commonContract: contract,
+        },
+      ];
+    }
+    const instantiable = !cls.isInterface && !cls.isAbstract && cls.kind !== 'enum';
+    const hasInvoke = this.singletonInvokeLevels(scope, cls, row, contract).length > 0;
+    if (!instantiable) return hasNoOtherLevel && !hasInvoke ? this.constructorCandidates(cls, row, contract) : [];
+    const candidates = this.constructorCandidates(cls, row, contract);
+    if (!hasInvoke) return candidates;
+    return candidates.filter((candidate) => this.isVisible(scope, candidate.symbol, undefined));
   }
 
   /** The package levels with a class's constructors at the class's own level, if it can be constructed here. */
+  // code-gauge-allow functionParameterCount -- the call's scope, classifier, and enclosing receiver determine its level.
   private withConstructors(
     scope: Scope,
     name: string,
-    cls: ClassSymbol | undefined,
+    binding: ClassBinding | undefined,
+    alias: TypeAliasSymbol | undefined,
+    outer: Compiled | undefined,
     hasNoOtherLevel: boolean,
     row: number
   ): CallLevel[] | undefined {
-    if (!cls) return undefined;
-    const instantiable = !cls.isInterface && !cls.isAbstract && cls.kind !== 'enum';
-    const candidates = instantiable || hasNoOtherLevel ? this.constructorCandidates(cls, row) : [];
+    if (!binding) return undefined;
+    const { cls, contract } = binding;
+    const constructors = outer
+      ? this.innerConstructors(cls, outer.type, row, contract).map((candidate) => ({
+          ...candidate,
+          innerReceiver: outer,
+        }))
+      : cls.isInner
+        ? []
+        : this.callableConstructors(scope, cls, hasNoOtherLevel, row, contract);
+    const candidates = this.aliasConstructors(alias, constructors, row);
     if (candidates.length === 0) return undefined;
-    return this.topLevelCallLevels(name, row, {
+    return this.topLevelCallLevels(scope, name, row, {
       candidates,
-      level: this.classLevel(scope, name),
+      level: this.classLevel(scope, name, alias),
     });
-  }
-
-  private tryLocalFunction(
-    scope: Scope,
-    context: FunctionContext,
-    variable: VariableSymbol,
-    args: ArgumentSyntax[],
-    hasTrailingLambda: boolean,
-    row: number
-  ): Compiled | CompileError {
-    const narrowed = refineLocalType(
-      localRefinement(scope, context, variable),
-      variable,
-      this.flow.narrowed.get(keyOf(variable))
-    );
-    const unavailable = this.probeApplicability(context, (probe) => {
-      const candidate: Compiled = {
-        type: narrowed ?? variable.type,
-        repr: 'ref',
-        eval: returnUnit,
-      };
-      this.compileInvoke(scope, probe, candidate, args, hasTrailingLambda, row);
-    });
-    return (
-      unavailable ??
-      this.compileInvoke(scope, context, this.readVariable(scope, context, variable, row), args, hasTrailingLambda, row)
-    );
-  }
-
-  /** The reified enumValues<E>() and enumValueOf<E>(name), which are the enum's own values() and valueOf(name). */
-  private reifiedEnumCall(
-    scope: Scope,
-    context: FunctionContext,
-    name: string,
-    { args, typeArgs, expected }: { args: ArgumentSyntax[]; typeArgs: KType[]; expected: KType | undefined },
-    row: number
-  ): Compiled | undefined {
-    if (name !== 'enumValues' && name !== 'enumValueOf') return undefined;
-    if (typeArgs.length > 1) this.error(row, `${name} の型引数の数が違います。`);
-    // Without a type argument, the expected result names the enum: `E` of enumValueOf, `Array<E>` of enumValues.
-    const fromExpected = expected && resolved(expected);
-    const element = fromExpected?.kind === 'class' ? fromExpected.args[0] : undefined;
-    const inferred = name === 'enumValueOf' ? fromExpected : element?.variance === 'star' ? undefined : element?.type;
-    const argument = typeArgs.length === 1 ? resolved(typeArgs[0]) : inferred && resolved(inferred);
-    if (argument?.kind !== 'class' || argument.cls.kind !== 'enum') return undefined;
-    // The type argument names the enum, so the call passes none to the function it means.
-    return this.compileEnumFunction(scope, context, argument.cls, name, { args, typeArgs: [] }, row);
   }
 
   private receiverLevels(scope: Scope, context: FunctionContext, name: string, row: number): CallLevel[] {
@@ -1210,62 +1743,62 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   private companionLevels(scope: Scope, name: string, row: number): CallLevel[] {
-    const levels: CallLevel[] = [];
+    return this.implicitSingletons(scope).flatMap((holder) => {
+      const receiver: Compiled = {
+        type: holder.type,
+        repr: 'ref',
+        eval: this.objectInstance(holder),
+      };
+      return this.memberCallLevels(scope, receiver, name, row);
+    });
+  }
+
+  private implicitSingletons(scope: Scope): ClassSymbol[] {
+    const holders = new Set<ClassSymbol>();
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (let cls = current.staticClass; cls; cls = cls.outer) {
-        for (const holder of staticHolders(cls)) {
-          const receiver: Compiled = {
-            type: holder.type,
-            repr: 'ref',
-            eval: this.objectInstance(holder),
-          };
-          levels.push(...this.memberCallLevels(scope, receiver, name, row));
-        }
+        for (const holder of staticHolders(cls)) holders.add(holder);
       }
     }
-    return levels;
+    return [...holders];
   }
 
   /** @param constructors A class's constructors, which join the functions of the class's own level as one overload set. */
   private topLevelCallLevels(
+    scope: Scope,
     name: string,
     row: number,
     constructors?: { candidates: Candidate[]; level: number }
   ): CallLevel[] {
     const properties = this.topLevelProperties(name, true);
-    const constructorLevel: CallLevel[] = constructors
-      ? [{ candidates: constructors.candidates, receiver: undefined }]
-      : [];
     const levels = this.topLevelFunctions(name, true).flatMap((functions, index) => {
-      const own = this.packageCallLevels(functions, properties[index], row);
-      if (constructors?.level !== index) return own;
-      // Constructors and the functions of the same level form one overload set.
-      const [first, ...rest] = own;
-      return first && 'candidates' in first
-        ? [
-            {
-              candidates: [...constructors.candidates, ...first.candidates],
-              receiver: undefined,
-            },
-            ...rest,
-          ]
-        : [...constructorLevel, ...own];
+      const own = this.packageCallLevels(scope, functions, properties[index], row);
+      return constructors?.level === index ? this.withClassCall(own, constructors.candidates) : own;
     });
-    return constructors?.level === -1 ? [...constructorLevel, ...levels] : levels;
+    return constructors?.level === -1
+      ? [{ candidates: constructors.candidates, receiver: undefined }, ...levels]
+      : levels;
   }
 
-  private packageCallLevels(functions: FunctionSymbol[], properties: PropertySymbol[], row: number): CallLevel[] {
-    const candidates = functions
-      .filter((symbol) => !symbol.extensionReceiver)
-      .map((symbol): Candidate => ({
-        symbol,
-        kind: 'function',
-        substitution: new Map(),
-        receiverType: undefined,
-      }));
+  private withClassCall(levels: CallLevel[], candidates: Candidate[]): CallLevel[] {
+    const [first, ...rest] = levels;
+    if (!first || !('candidates' in first)) return [{ candidates, receiver: undefined }, ...levels];
+    return [{ candidates: [...candidates, ...first.candidates], receiver: undefined }, ...rest];
+  }
+
+  private packageCallLevels(
+    scope: Scope,
+    functions: FunctionSymbol[],
+    properties: PropertySymbol[],
+    row: number
+  ): CallLevel[] {
+    const candidates = this.plainFunctionCandidates(functions);
     const levels: CallLevel[] = candidates.length > 0 ? [{ candidates, receiver: undefined }] : [];
-    const property = properties.find((symbol) => !symbol.extensionReceiver);
-    if (property && (!property.type || resolved(property.type).kind === 'function')) {
+    const rawProperty = properties.find((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol));
+    const property = rawProperty && this.memberInSource(rawProperty);
+    // A property holding a function, or a value that an invoke operator calls, such as the KFunction1 of `val h = ::f`.
+    const type = property?.type && callableParameterType(resolved(property.type));
+    if (property && (!type || type.kind === 'function' || this.hasInvokeOperator(scope, type, row))) {
       levels.push({
         functionValues: [
           {
@@ -1275,6 +1808,17 @@ export abstract class ExpressionCompiler extends CallCompiler {
       });
     }
     return levels;
+  }
+
+  private plainFunctionCandidates(functions: FunctionSymbol[]): Candidate[] {
+    return functions
+      .filter((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol))
+      .map((symbol) => ({
+        symbol: this.memberInSource(symbol),
+        kind: 'function',
+        substitution: new Map(),
+        receiverType: undefined,
+      }));
   }
 
   /** Enum helpers and diagnostics for a name with no callable declaration. */
@@ -1294,62 +1838,127 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.reportUnknownFunction(name, row);
   }
 
-  protected abstract samConstructorCall(
-    scope: Scope,
-    context: FunctionContext,
-    cls: ClassSymbol,
-    args: ArgumentSyntax[],
-    typeArgs: KType[],
-    expected: KType | undefined
-  ): Compiled | undefined;
-
   /** Reports a call of a function that the program cannot use, naming the features that this environment lacks. */
   protected abstract reportUnknownFunction(name: string, row: number): never;
 
   protected memberCandidates(receiverType: KType, name: string): Candidate[] {
-    return this.membersOf<FunctionSymbol>(receiverType, name, 'function').map(({ symbol, substitution }) => ({
-      symbol,
-      kind: 'member',
-      substitution,
-      receiverType,
-    }));
+    return this.membersOf<FunctionSymbol>(receiverType, name, 'function')
+      .filter(({ symbol }) => !this.isHidden(symbol))
+      .map(({ symbol, substitution }) => ({
+        symbol,
+        kind: 'member',
+        substitution,
+        receiverType,
+      }));
   }
 
   protected extensionCandidateLevels(receiverType: KType, name: string): Candidate[][] {
     return this.topLevelFunctions(name).map((level) => this.extensionFunctionCandidates(level, receiverType));
   }
 
+  protected localExtensionCandidateLevels(scope: Scope, receiverType: KType, name: string): Candidate[][] {
+    return this.localFunctionLevels(scope, name).map((level) => this.extensionFunctionCandidates(level, receiverType));
+  }
+
   private extensionFunctionCandidates(functions: FunctionSymbol[], receiverType: KType): Candidate[] {
     return functions.flatMap((symbol): Candidate[] => {
       const declared = symbol.extensionReceiver;
-      if (!declared || !matchExtensionReceiver(symbol.typeParameters, declared, receiverType)) return [];
-      return [{ symbol, kind: 'extension', substitution: new Map(), receiverType }];
+      if (!declared || !matchExtensionReceiver(symbol.typeParameters, declared, receiverType, this.boundsInSource))
+        return [];
+      const dispatch = symbol.owner?.isObject ? symbol.owner : undefined;
+      return [
+        {
+          symbol,
+          kind: 'extension',
+          substitution: new Map(),
+          receiverType,
+          dispatch,
+          importedDispatch: dispatch && true,
+        },
+      ];
     });
   }
 
-  protected abstract constructorCandidates(cls: ClassSymbol, row: number): Candidate[];
+  protected abstract constructorCandidates(cls: ClassSymbol, row: number, contract?: CommonClassContract): Candidate[];
 
   /** Calls a resolved function on its receiver, checking that a receiver that may be `null` is accepted. */
+  // code-gauge-allow functionCognitiveComplexity -- Virtual dispatch and result handling use the same prepared call and receiver.
   protected finishCall(call: ResolvedCall, receiver: Compiled | undefined, row: number): Compiled {
     const { symbol } = call;
-    if (receiver && call.candidate.kind === 'member') {
+    if (call.candidate.isSamConstructor) {
+      const sam = this.samOf(call.type);
+      const lambda = call.compiledArgs[0];
+      if (!sam || !lambda) throw new Error('Missing SAM constructor argument');
+      return { ...this.samWrap(lambda, sam, call.type), isCreation: true, callArguments: call.callArguments };
+    }
+    if (call.candidate.kind === 'constructor' && symbol.owner?.isAbstract)
+      this.error(row, `abstract なクラス ${symbol.owner.name} のインスタンスは作れません。`);
+    const tailCall = this.tailCallSite;
+    if (tailCall && symbol === tailCall.symbol) {
+      if (!this.sameTailReceivers(tailCall, receiver, call.candidate.dispatch))
+        this.unavailable(row, 'レシーバーを変える末尾再帰');
+      this.tailCallSite = undefined;
+      const { evaluateArgs } = call;
+      return {
+        type: NOTHING,
+        repr: 'ref',
+        callArguments: call.callArguments,
+        eval: (frame) => {
+          throw new TailCallSignal(tailCall.frameOf(frame), evaluateArgs(frame));
+        },
+      };
+    }
+    const { kind } = call.candidate;
+    if (receiver && (kind === 'member' || (kind === 'constructor' && symbol.owner?.isInner))) {
       this.requireNonNullReceiver(receiver, row, false);
     }
-    const receiverEval: Eval = receiver ? convertRepr(receiver.eval, receiver.repr, call.receiverRepr) : () => NULL;
+    // A function imported from an object, as `describe` of `import demo.Config.describe`, runs on that object.
+    const owner = symbol.owner;
+    const holder =
+      !receiver && owner?.isObject && call.candidate.kind === 'function' ? this.objectInstance(owner) : undefined;
+    const receiverEval: Eval = receiver ? this.memberReceiverEval(receiver, symbol) : (holder ?? (() => NULL));
     const invoke = call.call;
+    const importedDispatch = call.candidate.importedDispatch && owner ? this.objectInstance(owner) : undefined;
+    const importedInvocation = importedDispatch && {
+      capture: importedDispatch,
+      invoke: (frame: Frame, target: Value) => invoke(frame, receiverEval(frame), target),
+      precedesReceiver: true as const,
+    };
     this.applyContracts(call);
     return {
       type: call.type,
       repr: call.repr,
-      eval: (frame) => invoke(frame, receiverEval(frame)),
+      eval: importedInvocation
+        ? (frame) => {
+            const target = importedInvocation.capture(frame);
+            return frame.runtime.withNativeRoots([target], () => importedInvocation.invoke(frame, target));
+          }
+        : (frame) => invoke(frame, receiverEval(frame)),
+      functionInvocation: importedInvocation ?? (receiver || holder ? { capture: receiverEval, invoke } : undefined),
       narrowing: nullOrEmptyNarrowing(call, receiver),
       floatRangeBounds: floatRangeBounds(call, receiverEval),
       isCall: true,
+      calledFunction: symbol,
+      invocationSuspends: symbol.isSuspend,
+      referenceArguments: call.referenceArguments,
+      callArguments: call.callArguments,
       isCreation:
         call.candidate.kind === 'constructor' ||
         symbol.isConstructor ||
         (symbol.isLibrary && COLLECTION_FACTORIES.has(symbol.name) && call.argumentsCreateObjects),
     };
+  }
+
+  private sameTailReceivers(
+    tailCall: NonNullable<ExpressionCompiler['tailCallSite']>,
+    receiver: Compiled | undefined,
+    dispatch: Candidate['dispatch']
+  ): boolean {
+    const binding = receiver?.thisOf;
+    if (receiver && (!binding || (binding.origin ?? binding) !== tailCall.receiver)) return false;
+    return dispatch instanceof ReceiverSymbol
+      ? (dispatch.origin ?? dispatch) === tailCall.dispatch
+      : dispatch === tailCall.dispatch?.cls;
   }
 
   /**
@@ -1385,9 +1994,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   private memberCallLevels(scope: Scope, receiver: Compiled, name: string, row: number, explicit = false): CallLevel[] {
     const memberType = nonNull(receiver.type);
-    const members = this.memberCandidates(memberType, name);
-    const memberProperty = this.membersOf<PropertySymbol>(memberType, name, 'property')[0];
-    const memberLevels: CallLevel[] = members.length === 0 ? [] : [{ candidates: members, receiver }];
+    // A member extension takes the call's receiver as its extension receiver, and an implicit receiver as the instance
+    // of its class, so it comes from the extensions in scope, not from the receiver's members.
+    const members = this.memberCandidates(memberType, name).filter(({ symbol }) => !symbol.extensionReceiver);
+    const inner = this.innerClassOf(memberType, name);
+    if (inner) members.push(...this.innerConstructors(inner.cls, receiver.type, row, inner.contract));
+    const memberProperty = this.membersOf<PropertySymbol>(memberType, name, 'property').find(
+      ({ symbol }) => !this.isHidden(symbol)
+    );
+    const { visible, inaccessible } = this.partitionCandidates(members, (candidate) =>
+      this.isVisible(scope, candidate.symbol, receiver.type)
+    );
+    const memberLevels: CallLevel[] = visible.length === 0 ? [] : [{ candidates: visible, receiver }];
     // Only the instance an initializer builds may be uninitialized: an implicit `this`, or an object, which is one.
     const building = this.uninitializedProperties?.context;
     const mayBeUninitialized = receiver.thisOf?.context === building || memberProperty?.symbol.owner?.isObject === true;
@@ -1395,11 +2013,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
       memberProperty && this.propertyCallCandidate(scope, memberProperty, receiver, row, mayBeUninitialized);
     if (memberValue) memberLevels.push({ functionValues: [memberValue] });
     const extensionLevels = this.extensionCallLevels(scope, receiver, name, row, explicit);
-    return isNullable(resolved(receiver.type))
+    const levels = isNullable(resolved(receiver.type))
       ? [...extensionLevels, ...memberLevels]
       : [...memberLevels, ...extensionLevels];
+    if (inaccessible.length > 0) levels.push({ candidates: inaccessible, receiver, inaccessible: true });
+    return levels;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private extensionCallLevels(
     scope: Scope,
     receiver: Compiled,
@@ -1420,6 +2041,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
         ],
       });
     }
+    for (const candidates of this.localExtensionCandidateLevels(scope, receiver.type, name)) {
+      if (candidates.length > 0) levels.push({ candidates, receiver });
+    }
+    const hidden: CallLevel[] = [];
+    for (const dispatch of [...this.receiversOf(scope), ...this.implicitSingletons(scope)]) {
+      const candidates = this.memberExtensionCandidates(dispatch, name, receiver.type);
+      const { visible, inaccessible } = this.partitionCandidates(candidates, (candidate) =>
+        this.isVisible(scope, candidate.symbol, candidate.receiverType)
+      );
+      if (visible.length > 0) levels.push({ candidates: visible, receiver });
+      if (inaccessible.length > 0) hidden.push({ candidates: inaccessible, receiver, inaccessible: true });
+    }
     const properties = this.topLevelProperties(name, true);
     for (const [index, functions] of this.topLevelFunctions(name, true).entries()) {
       const candidates = this.extensionFunctionCandidates(functions, receiver.type);
@@ -1432,7 +2065,25 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const topLevelValue = explicit && this.extensionValueCandidate(properties[index], receiver, row);
       if (topLevelValue) levels.push({ functionValues: [topLevelValue] });
     }
-    return levels;
+    return [...levels, ...hidden];
+  }
+
+  /** The member extensions an implicit receiver's class declares for a receiver of the type, as `with(b) { 3.f() }` calls. */
+  private memberExtensionCandidates(
+    dispatch: ReceiverSymbol | ClassSymbol,
+    name: string,
+    receiverType: KType
+  ): Candidate[] {
+    const dispatchType = dispatch instanceof ReceiverSymbol ? this.receiverTypeOf(dispatch) : dispatch.type;
+    return this.memberCandidates(dispatchType, name)
+      .filter(({ symbol, substitution }) => {
+        const declared = symbol.extensionReceiver && substitute(symbol.extensionReceiver, substitution);
+        return (
+          declared !== undefined &&
+          matchExtensionReceiver(symbol.typeParameters, declared, receiverType, this.boundsInSource)
+        );
+      })
+      .map((candidate): Candidate => ({ ...candidate, kind: 'extension', receiverType: dispatchType, dispatch }));
   }
 
   private extensionValueCandidate(
@@ -1442,7 +2093,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): FunctionValueCandidate | undefined {
     const property = properties.find((symbol) => !symbol.extensionReceiver);
     if (!property) return undefined;
-    const type = property.type && resolved(property.type);
+    const type = property.type && callableParameterType(resolved(property.type));
     if (type && (type.kind !== 'function' || !type.receiver)) return undefined;
     return {
       functionValue: (context) => this.readTopLevelProperty(context, property, row),
@@ -1458,7 +2109,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     mayBeUninitialized = false
   ): FunctionValueCandidate | undefined {
     const { symbol } = property;
-    if (symbol.type && resolved(substitute(symbol.type, property.substitution)).kind !== 'function') return undefined;
+    // A property holding a function, or a value that an invoke operator calls, as `holder.adder(1)` does.
+    const type = symbol.type && callableParameterType(resolved(substitute(symbol.type, property.substitution)));
+    if (type && type.kind !== 'function' && (symbol.name === 'invoke' || !this.hasInvokeOperator(scope, type, row)))
+      return undefined;
     return {
       specificity: symbol.extensionReceiver ? extensionPropertySpecificity(property) : undefined,
       functionValue: (context) => {
@@ -1483,9 +2137,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     hasTrailingLambda: boolean,
     row: number
   ): Compiled {
-    if (name === 'invoke' && resolved(receiver.type).kind === 'function') {
+    if (name === 'invoke' && callableParameterType(resolved(receiver.type)).kind === 'function') {
       this.requireNonNullReceiver(receiver, row, false);
-      return this.compileInvoke(scope, context, receiver, args, hasTrailingLambda, row);
+      return this.compileInvoke(scope, context, receiver, args, hasTrailingLambda, row, 'invoke');
     }
     if (
       isNullable(resolved(receiver.type)) &&
@@ -1496,11 +2150,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.reportMissingMember(receiver.type, name, row);
   }
 
-  private reportMissingMember(type: KType, name: string, row: number): never {
+  private reportMissingMember(type: KType, name: string, row: number, isProperty = false): never {
     const importable = importableExtension(this.packages, DEFAULT_IMPORTS, type, name);
     if (importable)
       this.error(row, `${typeToString(type)} の ${name} を使うには、import ${importable}.${name} を書いてください。`);
-    const unavailable = unavailableLibraryMember(type, name);
+    const unavailable = unavailableLibraryMember(type, name, isProperty);
     if (unavailable) this.unavailable(row, unavailable);
     const actual = resolved(type);
     if (actual.kind === 'class') this.rejectJavaStubMember(actual.cls, name, row);
@@ -1542,30 +2196,73 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     if (qualified.kind === 'package')
       return this.compilePackageCall(scope, context, qualified, name, args, hasTrailingLambda, typeArgs, expected, row);
-    const { cls } = qualified;
-    const nested = cls.nested.get(name);
-    if (nested) this.checkNestedAccessible(scope, nested, row);
-    const levels: CallLevel[] = [];
-    const holder = cls.isObject ? cls : cls.companion;
-    if (holder) {
-      const receiver: Compiled = {
-        type: holder.type,
-        repr: 'ref',
-        eval: this.objectInstance(holder),
-        stableKey: keyOf(holder),
-      };
-      levels.push(...this.memberCallLevels(scope, receiver, name, row));
-    }
-    if (nested)
-      levels.push({
-        candidates: this.constructorCandidates(nested, row),
-        receiver: undefined,
-      });
+    const { cls, contract } = qualified;
+    const holder = this.singletonType(cls, contract);
+    const memberLevels = holder ? this.memberCallLevels(scope, this.singletonValue(holder), name, row) : [];
     if (cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
       return this.compileEnumFunction(scope, context, cls, name, { args, typeArgs }, row);
     }
-    if (levels.length === 0) return this.reportMissingQualifiedMember(cls, holder, name, row);
+    const levels = this.withNestedCallables(scope, qualified, name, memberLevels, row);
+    if (levels.length === 0) {
+      const value = this.compileClassMember(scope, context, qualified, name, row);
+      levels.push({ functionValues: [{ functionValue: () => value }] });
+    }
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
+  }
+
+  private withNestedCallables(
+    scope: Scope,
+    { cls, contract, throughOrdinaryAlias }: ClassQualifier,
+    name: string,
+    levels: CallLevel[],
+    row: number
+  ): CallLevel[] {
+    const nestedContract = contract?.nested.get(name);
+    if (throughOrdinaryAlias || (contract && !nestedContract)) return levels;
+    const nested = cls.nested.get(name);
+    if (!nested) return levels;
+    const visible = !this.inaccessibleNestedClass(scope, nested, nestedContract);
+    if (visible || levels.length === 0) this.checkNestedAccessible(scope, nested, row, nestedContract);
+    if (nested.isInner) {
+      if (levels.length === 0)
+        this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);
+      return levels;
+    }
+    const candidates = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
+    const constructorLevel = { candidates, receiver: undefined };
+    if (!visible) return candidates.length > 0 ? [...levels, constructorLevel] : levels;
+    const invokes = this.singletonInvokeLevels(scope, nested, row, nestedContract);
+    return this.prioritizeVisibleClassCalls(scope, [constructorLevel, ...invokes], levels);
+  }
+
+  private prioritizeVisibleClassCalls(
+    scope: Scope,
+    classifierLevels: DeclaredCallLevel[],
+    fallback: CallLevel[]
+  ): CallLevel[] {
+    const preferred: DeclaredCallLevel[] = [];
+    const diagnostics: DeclaredCallLevel[] = [];
+    for (const { candidates, receiver } of classifierLevels) {
+      const { visible, inaccessible } = this.partitionCandidates(candidates, (candidate) =>
+        this.isVisible(scope, candidate.symbol, receiver?.type)
+      );
+      if (visible.length > 0) preferred.push({ candidates: visible, receiver });
+      if (inaccessible.length > 0) diagnostics.push({ candidates: inaccessible, receiver });
+    }
+    return [...preferred, ...fallback, ...diagnostics];
+  }
+
+  protected partitionCandidates(
+    candidates: Candidate[],
+    isVisible: (candidate: Candidate) => boolean
+  ): { visible: Candidate[]; inaccessible: Candidate[] } {
+    const visible: Candidate[] = [];
+    const inaccessible: Candidate[] = [];
+    for (const candidate of candidates) {
+      const level = isVisible(candidate) ? visible : inaccessible;
+      level.push(candidate);
+    }
+    return { visible, inaccessible };
   }
 
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
@@ -1582,16 +2279,21 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     const functions = qualified.scope?.functions.get(name) ?? [];
     const properties = qualified.scope?.properties.get(name) ?? [];
-    const levels = this.packageCallLevels(functions, properties, row);
-    const cls = qualified.scope?.classes.get(name);
-    const sam = cls && this.samConstructorCall(scope, context, cls, args, typeArgs, expected);
-    if (sam) return sam;
-    if (cls && !(cls.isAbstract && functions.some((symbol) => !symbol.extensionReceiver))) {
-      levels.push({
-        candidates: this.constructorCandidates(cls, row),
-        receiver: undefined,
-      });
-    }
+    const packageLevels = this.packageCallLevels(scope, functions, properties, row);
+    const alias = qualified.scope?.typeAliases.get(name);
+    const expanded = alias && this.canNameTypeAlias(alias) ? resolved(this.typeAliasExpansion(alias, row)) : undefined;
+    const declared = expanded?.kind === 'class' ? expanded.cls : qualified.scope?.classes.get(name);
+    const cls = declared && (expanded?.kind === 'class' || this.canName(declared)) ? declared : undefined;
+    const contract = cls && this.commonContractOf(alias ?? cls);
+    const invokes = this.singletonInvokeLevels(scope, cls, row, contract);
+    const constructors = cls ? this.callableConstructors(scope, cls, packageLevels.length === 0, row, contract) : [];
+    const candidates = this.aliasConstructors(alias, constructors, row);
+    const { visible, inaccessible } = this.partitionCandidates(candidates, (candidate) =>
+      this.isVisible(scope, candidate.symbol, undefined)
+    );
+    const levels = visible.length > 0 ? this.withClassCall(packageLevels, visible) : packageLevels;
+    levels.push(...invokes);
+    if (inaccessible.length > 0) levels.push({ candidates: inaccessible, receiver: undefined });
     if (levels.length === 0) {
       this.rejectUnavailableLibraryReference(`${qualified.path}.${name}`, row);
       this.error(row, `${name} が見つかりません。`);
@@ -1612,18 +2314,21 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private compileSuperCall(
     scope: Scope,
     context: FunctionContext,
-    name: string,
+    qualifier: SuperExpression,
+    { name, isSafe }: Pick<Extract<Expression, { kind: 'member' }>, 'name' | 'isSafe'>,
     args: ArgumentSyntax[],
     hasTrailingLambda: boolean,
     typeArgs: KType[],
     expected: KType | undefined,
     row: number
   ): Compiled {
-    const { cls, receiver } = this.superOf(scope, context, row);
-    const supertypes = cls.supertypes.length > 0 ? cls.supertypes : [anyType()];
+    if (isSafe) this.error(row, 'super には ?. を使えません。');
+    const { receiver, supertypes } = this.superOf(scope, context, row, qualifier);
     const candidates = supertypes
       .flatMap((type) => this.memberCandidates(type, name))
-      .filter((candidate) => !candidate.symbol.isAbstract)
+      // `super` is the receiver it names, so a member extension, which takes a receiver of its own, is not among
+      // them, as kotlinc reports `super.f()` for `Int.f()` unresolved.
+      .filter((candidate) => !candidate.symbol.isAbstract && !candidate.symbol.extensionReceiver)
       // Through super, a subclass may use the protected members of its parent.
       .map((candidate) => ({ ...candidate, receiverType: undefined }));
     if (candidates.length === 0) this.error(row, `super には ${name} がありません。`);
@@ -1642,19 +2347,29 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (resolvedCall.usesDefaultArguments) this.error(row, 'super の呼び出しで引数を省略できません。');
     // `super.f()` calls the superclass's implementation itself, without dispatching on the instance's class.
     const symbol = resolvedCall.symbol;
-    const staticCall = this.nonVirtualCall(resolvedCall);
+    const { nonVirtualCall } = resolvedCall;
     const receiverEval = convertRepr(receiver, 'ref', resolvedCall.receiverRepr);
     return {
       type: resolvedCall.type,
       repr: resolvedCall.repr,
-      eval: (frame) => staticCall(frame, receiverEval(frame)),
+      eval: (frame) => nonVirtualCall(frame, receiverEval(frame)),
       isCall: true,
       isCreation: symbol.isConstructor,
+      callArguments: resolvedCall.callArguments,
     };
   }
 
-  /** The call of a resolved function on a receiver, without virtual dispatch, as `super.f()` makes. */
-  protected abstract nonVirtualCall(call: ResolvedCall): (frame: Frame, receiver: Value) => Value;
+  /**
+   * Whether values of the type can be called as functions, through an `operator fun invoke` among the candidates a
+   * call of `invoke` on such a value resolves among: its members and the extensions in scope.
+   */
+  protected hasInvokeOperator(scope: Scope, type: KType, row: number): boolean {
+    if (type.kind !== 'class' && type.kind !== 'param') return false;
+    const value: Compiled = { type, repr: 'ref', eval: () => UNIT };
+    return this.memberCallLevels(scope, value, 'invoke', row).some(
+      (level) => 'candidates' in level && level.candidates.some(isOperator)
+    );
+  }
 
   /** Calls a value of a function type, such as a lambda held in a variable. */
   // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the call are each needed, and bundling them would only rename them.
@@ -1667,40 +2382,32 @@ export abstract class ExpressionCompiler extends CallCompiler {
     args: ArgumentSyntax[],
     hasTrailingLambda: boolean,
     row: number,
-    explicitReceiver?: Compiled
+    receiverSyntax?: Compiled | 'invoke'
   ): Compiled {
-    void hasTrailingLambda;
-    const type = resolved(functionValue.type);
-    if (type.kind !== 'function') {
-      if (type.kind === 'class' && type.nullable)
-        this.error(row, 'null かもしれない関数は、?.invoke() か !! を使って呼び出してください。');
-      return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
+    const explicitReceiver = receiverSyntax === 'invoke' ? undefined : receiverSyntax;
+    const type = callableParameterType(resolved(functionValue.type));
+    if (this.hasInvokeOperator(scope, type, row)) {
+      if (explicitReceiver) return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
+      return this.compileOperatorInvocation(scope, context, functionValue, args, hasTrailingLambda, row);
     }
+    if (type.kind !== 'function') return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
     if (type.nullable) this.error(row, 'null かもしれない関数は、?.invoke() か !! を使って呼び出してください。');
     if (args.some((argument) => argument.name !== undefined))
       this.error(row, '関数型の値の呼び出しには、引数の名前を書けません。');
+    const spread = args.find((argument) => argument.isSpread);
+    if (spread) this.error(spread.row, '* は vararg の引数にだけ使えます。');
     // A function type with a receiver takes it before its arguments: written as `r.f(x)`, or implicit as `f(x)`.
-    let receiverEval: Eval | undefined;
-    if (type.receiver) {
-      const receiverType = type.receiver;
-      const receiver =
-        explicitReceiver ??
-        (args.length === type.params.length
-          ? this.receiversOf(scope)
-              .map((candidate): Compiled => ({
-                type: this.flow.narrowed.get(keyOf(candidate)) ?? candidate.type,
-                repr: reprOf(this.core, candidate.type),
-                eval: this.receiverAccess(context, candidate),
-              }))
-              .find((candidate) => isSubtype(candidate.type, receiverType))
-          : undefined);
-      if (receiver)
-        receiverEval = convertRepr(
-          this.expectType(receiver, receiverType, row),
-          reprOf(this.core, receiverType),
-          'ref'
-        );
-    }
+    const receiverType = type.receiver;
+    const receiver =
+      receiverType &&
+      (explicitReceiver ??
+        (receiverSyntax !== 'invoke' && args.length === type.params.length
+          ? this.implicitFunctionReceiver(scope, context, receiverType)
+          : undefined));
+    const receiverEval =
+      receiverType && receiver
+        ? convertRepr(this.expectType(receiver, receiverType, row), reprOf(this.core, receiverType), 'ref')
+        : undefined;
     const params = type.receiver && !receiverEval ? [type.receiver, ...type.params] : type.params;
     if (args.length !== params.length) this.error(row, `引数の数が違います。${params.length} 個必要です。`);
     const argumentEvals = args.map((argument, index) => {
@@ -1719,44 +2426,117 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return convertRepr(converted, reprOf(this.core, paramType), 'ref');
     });
     const evals = receiverEval ? [receiverEval, ...argumentEvals] : argumentEvals;
-    const target = functionValue.eval;
+    const target = this.convertTo(functionValue, type, row);
+    const suspends = type.isSuspend === true || functionValue.suspending === true;
+    const receiverArgumentType = !receiverEval && receiverSyntax !== 'invoke' ? receiverType : undefined;
+    if (type.isSuspend) this.checkSuspendFunctionInvocation(context, row, receiver?.thisOf, receiverArgumentType);
+    if (suspends) this.noteSuspendCall(context);
+    const invoke = this.functionValueInvoker(evals, suspends, type.isSuspend === true);
     return {
       type: type.returnType,
       repr: 'ref',
-      eval: (frame) => {
-        const fn = target(frame) as KObject;
-        const { temporaries } = frame;
-        const mark = temporaries.length;
-        temporaries.push(fn);
-        try {
-          const values = evals.map((evaluate) => {
-            const value = evaluate(frame);
-            temporaries.push(value);
-            return value;
-          });
-          return invokeFunctionValue(frame, fn, values);
-        } finally {
-          temporaries.length = mark;
-        }
-      },
+      eval: (frame) => invoke(frame, target(frame)),
+      functionInvocation: { capture: target, invoke, precedesReceiver: explicitReceiver ? true : undefined },
       isCall: true,
+      invocationSuspends: suspends,
+      callArguments: { types: params, spreads: [] },
+    };
+  }
+
+  private checkSuspendFunctionInvocation(
+    context: FunctionContext,
+    row: number,
+    receiver: ReceiverSymbol | undefined,
+    receiverArgumentType: KType | undefined
+  ): void {
+    if (this.file.isLibrary) return;
+    if (!allowsSuspendCalls(context))
+      this.error(row, 'suspend 関数型の値は、suspend 関数かコルーチンの中でだけ呼べます。');
+    this.checkRestrictedSuspension(context, row, [receiver], receiverArgumentType);
+  }
+
+  private implicitFunctionReceiver(scope: Scope, context: FunctionContext, expected: KType): Compiled | undefined {
+    return this.receiversOf(scope)
+      .map((candidate): Compiled => ({
+        type: this.flow.narrowed.get(keyOf(candidate)) ?? candidate.type,
+        repr: reprOf(this.core, candidate.type),
+        eval: this.receiverAccess(context, candidate),
+        thisOf: candidate,
+      }))
+      .find((candidate) => isSubtype(candidate.type, expected));
+  }
+
+  private compileOperatorInvocation(
+    scope: Scope,
+    context: FunctionContext,
+    receiver: Compiled,
+    args: ArgumentSyntax[],
+    hasTrailingLambda: boolean,
+    row: number
+  ): Compiled {
+    const levels = this.syntaxCandidateLevels(scope, receiver, 'invoke', row, '()', 'isOperator');
+    const call = this.resolveCall(
+      scope,
+      context,
+      levels,
+      args,
+      hasTrailingLambda,
+      [],
+      undefined,
+      receiver,
+      row,
+      'invoke'
+    );
+    return this.finishCall(call, receiver, row);
+  }
+
+  private functionValueInvoker(
+    evals: Eval[],
+    suspends: boolean,
+    requiresSuspend: boolean
+  ): (frame: Frame, value: Value) => Value {
+    return (frame, value) => {
+      const fn = value as KObject;
+      const { temporaries } = frame;
+      const mark = temporaries.length;
+      temporaries.push(fn);
+      try {
+        const values = evals.map((evaluate) => {
+          const value = evaluate(frame);
+          temporaries.push(value);
+          return value;
+        });
+        if (suspends) {
+          return new SuspendCall((caller) => {
+            const run = fn.suspendFunction;
+            if (run) return run.call(caller, values);
+            // An inline function's suspend version also receives lambdas that do not suspend.
+            if (!requiresSuspend) return invokedAsStep(caller, fn, values);
+            throw new Error('A suspend function value without its function');
+          }) as unknown as Value;
+        }
+        return invokeFunctionValue(frame, fn, values);
+      } finally {
+        temporaries.length = mark;
+      }
     };
   }
 
   // Operators.
 
-  private compileIndex(
+  protected resolveIndexRead(
     scope: Scope,
     context: FunctionContext,
-    expression: Extract<Expression, { kind: 'index' }>
-  ): Compiled {
+    expression: Extract<Expression, { kind: 'index' }>,
+    expected?: KType
+  ): { call: ResolvedCall; compiled: Compiled } {
     const receiver = this.compileExpression(scope, context, expression.receiver);
     const args: ArgumentSyntax[] = expression.indices.map((index) => ({
       row: index.row,
       name: undefined,
       value: index,
     }));
-    return this.compileOperatorCall(scope, context, receiver, 'get', args, expression.row, '[]');
+    return this.resolveOperator(scope, context, receiver, 'get', args, expression.row, '[]', expected);
   }
 
   /** Calls an operator function such as `get` or `contains` on a compiled receiver. */
@@ -1768,9 +2548,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     name: string,
     args: ArgumentSyntax[],
     row: number,
-    shown: string
+    shown: string,
+    expected?: KType
   ): Compiled {
-    return this.resolveOperator(scope, context, receiver, name, args, row, shown).compiled;
+    return this.resolveOperator(scope, context, receiver, name, args, row, shown, expected).compiled;
   }
 
   /** Resolves an operator call, giving both the resolved function and its compiled call. */
@@ -1782,32 +2563,46 @@ export abstract class ExpressionCompiler extends CallCompiler {
     name: string,
     args: ArgumentSyntax[],
     row: number,
-    shown: string
+    shown: string,
+    expected?: KType
   ): { call: ResolvedCall; compiled: Compiled } {
-    const levels = this.syntaxCandidateLevels(receiver, name, row, shown, 'isOperator');
-    const call = this.resolveCall(scope, context, levels, args, false, [], undefined, receiver, row, shown);
+    const levels = this.syntaxCandidateLevels(scope, receiver, name, row, shown, 'isOperator');
+    const call = this.resolveCall(scope, context, levels, args, false, [], expected, receiver, row, shown);
+    if (call.symbol.isSuspend && !context.isProbeRoot) this.unavailable(row, 'suspend 演算子の暗黙の呼び出し');
     return {
       call,
       compiled: { ...this.finishCall(call, receiver, row), isCall: false },
     };
   }
 
+  /**
+   * The candidates an operator or an infix call resolves among: those a call of the function on the receiver does, its
+   * members first and then the extensions in scope (local, of implicit receivers, and top-level), that carry the
+   * modifier. A receiver that may be null takes only extensions, whose receiver may be.
+   */
   protected syntaxCandidateLevels(
+    scope: Scope,
     receiver: Compiled,
     name: string,
     row: number,
-    shown: string,
+    shown: string | undefined,
     modifier: 'isOperator' | 'isInfix'
   ): Candidate[][] {
+    const isNullableReceiver = isNullable(resolved(receiver.type));
+    const levels = this.memberCallLevels(scope, receiver, name, row).flatMap((level) =>
+      'candidates' in level && (shown !== undefined || !level.inaccessible)
+        ? [
+            level.candidates.filter(
+              (candidate) => candidate.symbol[modifier] && !(isNullableReceiver && candidate.kind === 'member')
+            ),
+          ]
+        : []
+    );
+    const fitting = levels.filter((level) => level.length > 0);
+    if (fitting.length > 0 || shown === undefined) return fitting;
     const members = this.memberCandidates(nonNull(receiver.type), name).filter(
       (candidate) => candidate.symbol[modifier]
     );
-    const extensions = this.extensionCandidateLevels(receiver.type, name).map((level) =>
-      level.filter((candidate) => candidate.symbol[modifier])
-    );
-    const isNullableReceiver = isNullable(resolved(receiver.type));
-    const levels = [isNullableReceiver ? [] : members, ...extensions].filter((level) => level.length > 0);
-    if (levels.length > 0) return levels;
     if (isNullableReceiver && members.length > 0) this.requireNonNullReceiver(receiver, row, false);
     return this.error(row, `${typeToString(resolved(receiver.type))} には ${shown} を使えません。`);
   }
@@ -1841,14 +2636,17 @@ export abstract class ExpressionCompiler extends CallCompiler {
     context: FunctionContext,
     expression: Extract<Expression, { kind: 'return' }>
   ): Compiled {
-    const target = context.isLambda ? context.returnTarget : context;
-    if (!target) this.error(expression.row, 'ここでは return を書けません。ラムダ式の値は、最後の式に書いてください。');
-    if (target.forbidsReturn) this.error(expression.row, 'ここでは return を書けません。');
-    if (!context.isLambda) target.hasDirectReturn = true;
+    const labeled =
+      expression.label === undefined ? undefined : this.labeledReturnTarget(context, expression.label, expression.row);
+    if (labeled?.isLambda) return this.compileLambdaReturn(scope, context, labeled, expression);
+    const target = this.functionReturnTarget(context, expression, labeled);
     const returnType = target.returnType;
     let evaluate: Eval = returnUnit;
     if (expression.value) {
-      const value = this.compileExpression(scope, context, expression.value, returnType);
+      const operand = expression.value;
+      const value = this.withReturnTailCalls(context, target, () =>
+        this.compileExpression(scope, context, operand, returnType)
+      );
       if (returnType) {
         evaluate = convertRepr(
           this.expectType(value, returnType, expression.value.row),
@@ -1867,6 +2665,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       target.returnedTypes.push(this.unitType);
     }
     const frameOf = this.frameAccess(context, target);
+    if (!context.isProbe && !this.flow.isDead) target.constructorReturns?.push(this.flow.copy());
     this.flow.isDead = true;
     return {
       type: NOTHING,
@@ -1877,8 +2676,99 @@ export abstract class ExpressionCompiler extends CallCompiler {
     };
   }
 
-  private compileJump(context: FunctionContext, isBreak: boolean, row: number): Compiled {
-    const loop = context.loops.at(-1);
+  protected withReturnTailCalls<T>(context: FunctionContext, target: FunctionContext, compile: () => T): T {
+    if (context === target || !target.tailrec) return compile();
+    const saved = context.tailrec;
+    context.tailrec = { ...target.tailrec, owner: target };
+    try {
+      return compile();
+    } finally {
+      context.tailrec = saved;
+    }
+  }
+
+  protected functionReturnTarget(
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'return' }>,
+    labeled: FunctionContext | undefined
+  ): FunctionContext {
+    const target = context.isLambda ? context.returnTarget : context;
+    if (labeled && labeled !== target) this.error(expression.row, `ここでは return@${expression.label} を書けません。`);
+    if (!target) this.error(expression.row, 'ここでは return を書けません。ラムダ式の値は、最後の式に書いてください。');
+    if (target.forbidsReturn) this.error(expression.row, 'ここでは return を書けません。');
+    if (!context.isLambda) target.hasDirectReturn = true;
+    return target;
+  }
+
+  /** The lambda or function that `return@label` leaves, which no lambda that is not inlined may stand between. */
+  protected labeledReturnTarget(context: FunctionContext, label: string, row: number): FunctionContext {
+    for (let current: FunctionContext | undefined = context; current; current = current.parent) {
+      if (current.label === label) return current;
+      if (!current.isLambda || !current.inlineLambda) break;
+    }
+    return this.error(row, `ラベル ${label}@ が見つかりません。`);
+  }
+
+  private compileLambdaReturn(
+    scope: Scope,
+    context: FunctionContext,
+    target: FunctionContext,
+    expression: Extract<Expression, { kind: 'return' }>
+  ): Compiled {
+    return this.compileLambdaReturnValue(
+      context,
+      target,
+      expression,
+      (expected) => expression.value && this.compileExpression(scope, context, expression.value, expected)
+    );
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- checks, type inference, and the control transfer share the lambda's result contract.
+  protected compileLambdaReturnValue(
+    context: FunctionContext,
+    target: FunctionContext,
+    expression: Extract<Expression, { kind: 'return' }>,
+    compileValue: (expected: KType | undefined) => Compiled | undefined
+  ): Compiled {
+    const result = target.lambdaResult;
+    if (!result) return this.error(expression.row, `ここでは return@${expression.label} を書けません。`);
+    let evaluate: Eval = returnUnit;
+    const value = compileValue(result.hint);
+    if (value) {
+      if (result.returnsUnit && !isSubtype(value.type, this.unitType))
+        this.error(expression.value?.row ?? expression.row, typeMismatchMessage(this.unitType, value.type));
+      const checked = result.expected
+        ? {
+            ...value,
+            repr: reprOf(this.core, result.expected),
+            eval: this.expectType(value, result.expected, expression.row),
+          }
+        : value;
+      if (!result.returnsUnit && (!context.isProbe || target.isProbe)) result.returned.push(value);
+      evaluate = result.returnsUnit ? (frame) => (checked.eval(frame), UNIT) : coerce(checked, 'ref');
+    } else if (!result.returnsUnit) {
+      if (result.expected && !isNonNullClass(result.expected, this.core.unit))
+        this.error(expression.row, `return@${expression.label} に値が必要です。`);
+      result.returned.push({ type: this.unitType, repr: 'ref', eval: returnUnit });
+    }
+    const frameOf = this.frameAccess(context, target);
+    if (target.invokesExactlyOnce && (!context.isProbe || target.isProbe) && !this.flow.isDead)
+      result.exits.push(this.flow.copy());
+    this.flow.isDead = true;
+    return {
+      type: NOTHING,
+      repr: 'ref',
+      eval: (frame) => {
+        throw new ReturnSignal(frameOf(frame), evaluate(frame));
+      },
+    };
+  }
+
+  private compileJump(context: FunctionContext, isBreak: boolean, row: number, label: string | undefined): Compiled {
+    const loop = context.loops.findLast(
+      (each) => !each.conditionWritesOnly && (label === undefined || each.label === label)
+    );
+    if (!loop && label !== undefined) this.error(row, `ラベル ${label}@ のループが見つかりません。`);
     if (!loop) this.error(row, `${isBreak ? 'break' : 'continue'} は、ループの中に書いてください。`);
     const exits = isBreak ? loop.breaks : loop.continues;
     if (!this.flow.isDead) exits.push(this.flow.copy());
@@ -1897,28 +2787,75 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   // code-gauge-allow functionNcss -- the parts of a lambda, from its parameters to its function value, which follow one another.
   // code-gauge-allow functionCognitiveComplexity -- parameter setup, body flow, and representation follow the lambda lifecycle.
+  // code-gauge-allow functionParameterCount -- the scope, the function context, and the parts of the construct are each needed, and bundling them would only rename them.
   compileLambda(
     scope: Scope,
     context: FunctionContext,
     lambda: LambdaExpression,
     expected: FunctionType | undefined,
     isInline: boolean,
-    invokesExactlyOnce = false
+    invokesExactlyOnce = false,
+    /** Whether the compiler wrote the lambda for a reference, whose frame traces leave out as a library's. */
+    isSynthetic = false,
+    receiverOrigin?: ReceiverSymbol
   ): Compiled {
+    if (lambda.annotations?.length) {
+      return this.withExpressionAnnotations(
+        scope,
+        lambda,
+        () =>
+          this.compileLambda(
+            scope,
+            context,
+            { ...lambda, annotations: undefined },
+            expected,
+            isInline,
+            invokesExactlyOnce,
+            isSynthetic,
+            receiverOrigin
+          ),
+        expected
+      );
+    }
+    if (expected?.isSuspend)
+      return this.compileSuspendLambda(
+        scope,
+        context,
+        lambda,
+        expected,
+        isInline,
+        invokesExactlyOnce,
+        isSynthetic,
+        receiverOrigin
+      );
+    // An inline function runs its lambda in place, so the lambda may suspend the coroutine that calls the function.
+    if (isInline && expected && allowsSuspendCalls(context)) {
+      const suspending = this.compileSuspendingInlineLambda(
+        scope,
+        context,
+        lambda,
+        expected,
+        invokesExactlyOnce,
+        receiverOrigin
+      );
+      if (suspending) return suspending;
+    }
     const lambdaContext = new FunctionContext(
       context,
       true,
       'lambda',
-      context.info.isLibrary,
+      context.info.isLibrary || isSynthetic,
       isInline ? (context.returnTarget ?? (context.isLambda ? undefined : context)) : undefined
     );
     lambdaContext.inlineLambda = isInline;
     lambdaContext.invokesExactlyOnce = invokesExactlyOnce;
+    lambdaContext.label = lambda.label;
     if (isInline) lambdaContext.loops = [...context.loops];
     const lambdaScope = new Scope(scope, lambdaContext);
     const params = this.lambdaParameters(scope, lambda, expected?.params);
     const receiverType = expected?.receiver;
-    if (receiverType) lambdaScope.receiver = new ReceiverSymbol(receiverType, lambdaContext, undefined);
+    if (receiverType) lambdaScope.receiver = new ReceiverSymbol(receiverType, lambdaContext, undefined, lambda.label);
+    if (lambdaScope.receiver) lambdaScope.receiver.origin = receiverOrigin;
     const outerFlow = this.flow;
     this.flow = outerFlow.copy();
     if (!invokesExactlyOnce) this.forgetAssignedIn(scope, lambda.statements);
@@ -1929,6 +2866,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
     });
     const expectedReturn = expected ? resolved(expected.returnType) : undefined;
     const returnsUnit = isNonNullClass(expectedReturn, this.core.unit);
+    lambdaContext.lambdaResult = {
+      expected: expectedReturn && !hasOpenVariables(expectedReturn) ? expectedReturn : undefined,
+      hint: lambdaResultHint(expectedReturn),
+      returnsUnit,
+      returned: [],
+      exits: [],
+    };
     const bodyBlock: Block = {
       row: lambda.row,
       endRow: lambda.endRow,
@@ -1940,17 +2884,19 @@ export abstract class ExpressionCompiler extends CallCompiler {
         lambdaScope,
         lambdaContext,
         bodyBlock,
-        returnsUnit ? undefined : lambdaResultHint(expectedReturn),
-        returnsUnit || (acceptsInferredUnit(this.unitType, expectedReturn) ? 'inferUnit' : false)
+        returnsUnit ? undefined : lambdaContext.lambdaResult.hint,
+        (!isSynthetic && returnsUnit) || (acceptsInferredUnit(this.unitType, expectedReturn) ? 'inferUnit' : false)
       ),
       expectedReturn,
       lambda.row
     );
-    // A lambda run exactly once keeps its definite assignments, but not its smart casts, which kotlinc drops.
-    if (invokesExactlyOnce) this.flow.replaceNarrowing(outerFlow);
-    else this.flow = outerFlow;
-    for (const variable of lambdaContext.inlineWrites) this.flow.forget(keyOf(variable));
-    const resultType = returnsUnit ? this.unitType : body.type;
+    this.finishLambdaFlow(lambdaContext, outerFlow);
+    const { returned } = lambdaContext.lambdaResult;
+    const resultType = returnsUnit
+      ? this.unitType
+      : returned.length === 0
+        ? body.type
+        : commonSupertype(this.joinedTypes([body, ...returned]));
     const resultEval = returnsUnit
       ? (frame: Frame): Value => {
           body.eval(frame);
@@ -1968,7 +2914,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const evaluate = lambdaValue({
       captureBuilder: this.captureBuilder(context, lambdaContext),
       info: lambdaContext.info,
-      arity: params.length + (hasReceiver ? 1 : 0),
+      arity: variables.length + (hasReceiver ? 1 : 0),
       hasReceiver,
       receiverIsUnboxed: hasReceiver && reprOf(this.core, receiverType) !== 'ref',
       paramReprs: variables.map((variable) => reprOf(this.core, variable.type)),
@@ -1978,12 +2924,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
       resultEval,
       functionClass: this.core.function,
     });
-    return { type, repr: 'ref', eval: evaluate };
+    return {
+      type,
+      repr: 'ref',
+      eval: evaluate,
+      calledFunction: isSynthetic ? body.calledFunction : undefined,
+      referenceArguments: isSynthetic ? body.referenceArguments : undefined,
+    };
   }
 
   /** The parameters of a lambda, declared or `it`, with the types that they declare or the expected type gives them. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
-  private lambdaParameters(
+  protected lambdaParameters(
     scope: Scope,
     lambda: LambdaExpression,
     expectedParams: KType[] | undefined
@@ -2065,6 +3017,99 @@ export abstract class ExpressionCompiler extends CallCompiler {
   /** The types of operands joined into one value, an integer literal taking its siblings' integer type. */
   protected abstract joinedTypes(operands: Compiled[]): KType[];
 
+  /**
+   * `[a, b]`, which only annotations may write: as an argument, or as the default value of an annotation class's
+   * parameter, where it is the array its type gives.
+   */
+  private compileCollectionLiteral(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'collectionLiteral' }>,
+    expected: KType | undefined
+  ): Compiled {
+    const actual = expected && resolved(expected);
+    if (!context.isAnnotationValue || actual?.kind !== 'class' || !actual.cls.name.endsWith('Array'))
+      return this.error(expression.row, '[...] は、アノテーションの引数にだけ書けます。');
+    const factory =
+      actual.cls === this.core.array ? 'arrayOf' : `${actual.cls.name[0].toLowerCase()}${actual.cls.name.slice(1)}Of`;
+    const functions = this.packages.get('kotlin')?.functions.get(factory) ?? [];
+    const candidates = this.plainFunctionCandidates(functions.filter((symbol) => symbol.isLibrary));
+    return this.resolveInLevels(
+      scope,
+      context,
+      [{ candidates, receiver: undefined }],
+      expression.elements.map((value) => ({ row: value.row, name: undefined, value, isSpread: false })),
+      false,
+      [],
+      expected,
+      expression.row,
+      factory
+    );
+  }
+
+  /** Exactly-once lambdas guarantee assignments, while Kotlin drops their smart casts. */
+  protected finishLambdaFlow(context: FunctionContext, outerFlow: Flow): void {
+    if (context.invokesExactlyOnce) {
+      const exits = context.lambdaResult?.exits;
+      if (exits?.length) this.flow = Flow.merge([this.flow, ...exits]);
+      this.flow.replaceNarrowing(outerFlow);
+    } else this.flow = outerFlow;
+    for (const variable of context.inlineWrites) this.flow.forget(keyOf(variable));
+  }
+
+  /** A lambda of a suspend function type, whose body runs as a coroutine's steps. */
+  protected abstract compileSuspendLambda(
+    scope: Scope,
+    context: FunctionContext,
+    lambda: LambdaExpression,
+    expected: FunctionType,
+    inline?: boolean,
+    invokesExactlyOnce?: boolean,
+    isSynthetic?: boolean,
+    receiverOrigin?: ReceiverSymbol
+  ): Compiled;
+
+  /**
+   * A lambda passed to an inline function that makes suspend calls, which runs as a coroutine's steps, or `undefined`
+   * when it makes none.
+   */
+  protected abstract compileSuspendingInlineLambda(
+    scope: Scope,
+    context: FunctionContext,
+    lambda: LambdaExpression,
+    expected: FunctionType,
+    invokesExactlyOnce: boolean,
+    receiverOrigin?: ReceiverSymbol
+  ): Compiled | undefined;
+
+  /** `::x.isInitialized` and `this::x.isInitialized`, which tell whether a `lateinit` property has a value. */
+  protected abstract compileIsInitialized(
+    scope: Scope,
+    context: FunctionContext,
+    reference: Extract<Expression, { kind: 'reference' }>
+  ): Compiled;
+
+  /** `::f`, `Type::member`, `value::member`, `::Class`, and `X::class`. */
+  protected abstract compileReference(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'reference' }>,
+    expected: KType | undefined
+  ): Compiled;
+
+  protected abstract compileAnonymousFunction(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'anonymousFunction' }>,
+    expected: KType | undefined
+  ): Compiled;
+
+  protected abstract compileObjectExpression(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'object' }>
+  ): Compiled;
+
   protected abstract compileIf(
     scope: Scope,
     context: FunctionContext,
@@ -2088,17 +3133,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled;
 }
 
-/** `O?.x` on an object, which is never null, still has the nullable type of a safe call's result. */
-function safeResultIf(isSafe: boolean, compiled: Compiled): Compiled {
-  if (!isSafe) return compiled;
-  return {
-    ...compiled,
-    type: nullable(compiled.type),
-    repr: 'ref',
-    eval: convertRepr(compiled.eval, compiled.repr, 'ref'),
-  };
-}
-
 function returnUnit(): Value {
   return UNIT;
 }
@@ -2107,6 +3141,10 @@ function returnUnit(): Value {
 const COLLECTION_FACTORIES = new Set(['arrayOf', 'listOf', 'mutableListOf', 'arrayListOf', 'setOf', 'mutableSetOf']);
 
 const PROBE_PARAM = new (class extends Object {})() as unknown as TypeParameterSymbol;
+
+function isOperator({ symbol }: { symbol: FunctionSymbol }): boolean {
+  return symbol.isOperator;
+}
 
 /** `s.isNullOrEmpty()` and `s.isNullOrBlank()` are false only for a receiver that is not null, as their contracts say. */
 function nullOrEmptyNarrowing(call: ResolvedCall, receiver: Compiled | undefined): Compiled['narrowing'] {
@@ -2123,7 +3161,11 @@ interface PackageQualifier {
   scope: PackageScope | undefined;
 }
 
-type Qualifier = { kind: 'class'; cls: ClassSymbol } | PackageQualifier;
+interface ClassQualifier extends ClassBinding {
+  throughOrdinaryAlias?: boolean;
+  kind: 'class';
+}
+type Qualifier = ClassQualifier | PackageQualifier;
 
 /**
  * The objects whose members the names in a class's body and in the declarations nested in it reach without a
@@ -2133,4 +3175,14 @@ function staticHolders(cls: ClassSymbol): ClassSymbol[] {
   const holders = cls.isObject ? [cls] : [];
   if (cls.companion) holders.push(cls.companion);
   return holders;
+}
+
+/** A call of a function value that does not suspend, as a coroutine's step. */
+// oxlint-disable-next-line require-yield -- a step that never suspends is still a coroutine's step.
+function* invokedAsStep(caller: Frame, fn: KObject, values: Value[]): Generator<Value, Value, undefined> {
+  return invokeFunctionValue(caller, fn, values);
+}
+
+function isLateinitQuery(symbol: PropertySymbol): boolean {
+  return symbol.isLibrary && !symbol.owner && symbol.packageName === 'kotlin' && symbol.name === 'isInitialized';
 }

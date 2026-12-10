@@ -2,8 +2,20 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations, FnContext, LocalVar, MethodRes } from './annotations';
 import type { Block, Condition, Expr, FormatArgs, Pattern, Span, Stmt } from './ast';
-import { patternBindings } from './astWalk';
+import { patternBindingParts, patternBindings } from './astWalk';
+import { checkAnnotatedParams, type ClosureSummary, relateSummaryCall, summarizeClosure } from './closureSummaries';
+import { isPlaceExpr } from './compilerCommon';
+import { dropImplTypes, dropSlots, hasDropGlue } from './dropGlue';
 import { normalize } from './infer';
+import {
+  hiddenParts,
+  requiredStaticInputs,
+  signatureLifetimeError,
+  type SignatureNames,
+  staticHiddenRegions,
+  staticInputError,
+  staticItemBoundError,
+} from './lifetimeRelations';
 import {
   type Access,
   type AccessKind,
@@ -14,11 +26,30 @@ import {
   type Point,
   type Var,
 } from './loanGraph';
-import { type BindingMode, matchDeref, project } from './loanPlaces';
+import { guardLoans } from './loanGuards';
+import {
+  type BindingMode,
+  borrowsComparisonOperands,
+  derefCoercedLayout,
+  derefCoercedPlace,
+  derefProjection,
+  matchDeref,
+  project,
+  reborrowedPointeeLayout,
+  refTarget,
+  relateArrayBorrow,
+  relateIteratorItem,
+  relateOperatorOperands,
+  staticPlace,
+  storedElement,
+  tupleElem,
+  variantOf,
+} from './loanPlaces';
+import { isSubsliceProjection, slicePatternElements } from './loanSlices';
 import { isMutableReference, reborrowedIteratorLayout, reborrowsIterator } from './receiverReborrow';
 import {
+  derefLayout,
   derefSteps,
-  dropSlots,
   elementLayout,
   fieldIndex,
   fieldLayout,
@@ -31,31 +62,30 @@ import {
   ownedDerefLayout,
   regionsOf,
   relate,
+  relateBorrowedPath,
   type RVar,
   typeAfter,
 } from './regions';
-import { relateCallThroughBound, relateOpaqueCall, SignatureInstance } from './signatureInstance';
+import { relateCallThroughBound, relateOpaqueCall, returnedClosureCall, SignatureInstance } from './signatureInstance';
 import { markExtendedTemporaries, promotable } from './temporaryScopes';
-import { arrayTryFrom } from './traitConversions';
 import type { TraitSolver } from './traits';
 import { relateReturnedError } from './tryErrors';
-import { type ClosureType, type FnDef, resolve, shallow, substitute, type Type } from './types';
+import {
+  type AdtDef,
+  type ClosureType,
+  type ConstDef,
+  type FnDef,
+  resolve,
+  shallow,
+  substitute,
+  type TraitRef,
+  type Type,
+  UNIT,
+} from './types';
 
 /** The temporary that holds a value with borrows, or undefined for a value without any. */
 type Value = Var | undefined;
 
-/**
- * Which regions of a closure's parameters its result may hold: `[param, region of the param, region of the result]`;
- * `captures` lists the regions of the result that may hold borrows of what the closure captures.
- */
-interface ClosureSummary {
-  edges: [number, number, number][];
-  captures: number[];
-  /** The closure's body, where rustc reports a result that outlives its parameters' borrows. */
-  body: Span;
-}
-
-/** What the builders of a function and of the closures in it share. */
 interface LoanCheck {
   budget: ExecutionBudget;
   errors: LoanError[];
@@ -63,9 +93,9 @@ interface LoanCheck {
 
 interface Shared extends LoanCheck {
   summaries: Map<ClosureType, ClosureSummary>;
+  dropImpls: ReadonlySet<AdtDef>;
 }
 
-/** What binding a pattern does at one point. */
 interface Binding {
   accesses: Access[];
   gens: Loan[];
@@ -77,6 +107,7 @@ interface Binding {
 
 interface LoopFrame {
   label: string | undefined;
+  isBlock: boolean;
   head: number;
   breaks: number[];
   result: Value;
@@ -98,6 +129,8 @@ export class LoanBuilder {
   private readonly layouts: Layout[] = [];
   private current: number | undefined;
   private readonly vars = new Map<LocalVar, Var>();
+  private readonly captureRegions = new Map<ClosureType, Map<LocalVar, RVar>>();
+  private readonly staticVars = new Map<ConstDef, Var>();
   private readonly locals = new Map<Var, LocalVar>();
   private readonly loops: LoopFrame[] = [];
   private readonly scopes: StorageScope[] = [];
@@ -118,28 +151,40 @@ export class LoanBuilder {
     this.graph = new LoanGraph(shared.budget);
   }
 
-  /** Checks a function's body, reporting the conflicts of borrows to `errors`. */
   static checkFn(
     annotations: Annotations,
     solver: TraitSolver,
     context: FnContext,
-    fn: { params: Pattern[]; body: Block; ret: Type; end: Span },
+    fn: { params: Pattern[]; body: Block; ret: Type; end: Span; signature: SignatureNames },
     check: LoanCheck
   ): void {
-    const builder = new LoanBuilder(annotations, solver, context, { ...check, summaries: new Map() });
+    const builder = new LoanBuilder(annotations, solver, context, {
+      ...check,
+      summaries: new Map(),
+      dropImpls: dropImplTypes(solver.program.impls),
+    });
     const params = fn.params.map((pattern) => ({ pattern, type: pattern.ty }));
-    builder.build(params, fn.body, fn.ret, fn.end);
+    builder.build(params, fn.body, fn.ret, fn.end, fn.signature);
   }
 
   /**
    * Builds and checks a body whose parameters (and `self`) hold their arguments at the entry, returning the variables
    * that hold the parameters.
    */
-  private build(params: { pattern: Pattern; type: Type | undefined }[], body: Expr, ret: Type, end: Span): Var[] {
+  // code-gauge-allow functionNcss -- Builds the entry, the body and the exit checks of a function in order.
+  private build(
+    params: { pattern: Pattern; type: Type | undefined }[],
+    body: Expr,
+    ret: Type,
+    end: Span,
+    signature?: SignatureNames
+  ): Var[] {
     this.current = this.graph.newPoint();
     this.returnVar = this.newVar('{return}', ret);
     this.returnType = ret;
     this.makeUniversal(this.returnVar);
+    const hidden = hiddenParts(signature?.declaredRet, this.layouts[this.returnVar]);
+    for (const region of staticHiddenRegions(hidden)) this.outlives(region, this.static());
     const receiver = this.context.locals.filter((local) => local.isSelf);
     const defs = receiver.map((local) => this.universalLocal(local));
     const parameterLocals = [
@@ -159,34 +204,32 @@ export class LoanBuilder {
     for (const [pattern, v] of destructured) this.bind(pattern, { root: v, proj: [] });
     const bodyResult = this.withinScope([], end, () => this.value(body));
     this.store(bodyResult, this.returnVar);
+    for (const { layout, bounds } of hidden) this.callReturnedClosure(layout, bounds);
     if (this.current !== undefined) this.exits.push(this.current);
     this.join(this.exits);
     this.endLocals(parameterLocals, end);
-    this.checkStaticInputs([...defs, ...paramVars], body.span);
-    this.graph.check(this.shared.errors);
-    return paramVars;
-  }
-
-  private checkStaticInputs(inputs: Var[], span: Span): void {
-    const root = this.staticRegion;
-    if (root === undefined || inputs.length === 0) return;
-    const reachable = new Set([root]);
-    const edges = new Map<RVar, RVar[]>();
-    this.shared.budget.spend(this.graph.outlives.length);
-    for (const [sup, sub] of this.graph.outlives) {
-      const destinations = edges.get(sub);
-      if (destinations) destinations.push(sup);
-      else edges.set(sub, [sup]);
-    }
-    for (const region of reachable) for (const next of edges.get(region) ?? []) reachable.add(next);
-    if (
-      inputs.some((input) => this.graph.varRegions[input].some((region) => region !== root && reachable.has(region)))
-    ) {
-      this.shared.errors.push({
-        span,
-        message: "引数から借りた参照を、この 'static が必要なトレイトオブジェクトには保存できません。",
+    const inputs = [...defs, ...paramVars].map((v) => this.layouts[v]);
+    const staticInputs = requiredStaticInputs(this.graph.outlives, inputs, this.staticRegion, this.shared.budget);
+    const relationError =
+      signature &&
+      signatureLifetimeError(signature, {
+        inputs,
+        inputTypes: [...receiver.map((local) => local.type), ...params.map(({ type }) => type ?? UNIT)],
+        receivers: receiver.length,
+        ret: { layout: this.layouts[this.returnVar], type: ret },
+        outlives: this.graph.outlives,
+        itemBounds: this.graph.itemBounds,
+        staticRegion: this.staticRegion,
+        requiredStaticInputs: staticInputs,
+        budget: this.shared.budget,
+        body,
       });
-    }
+    // The signature's own lifetime error explains the same flow better than the trait object's message.
+    if (!relationError && staticInputs.size > 0)
+      this.shared.errors.push(staticItemBoundError(params, body.span) ?? staticInputError(body.span));
+    this.graph.check(this.shared.errors);
+    if (relationError) this.shared.errors.push(relationError);
+    return paramVars;
   }
 
   private universalLocal(local: LocalVar): Var {
@@ -198,9 +241,6 @@ export class LoanBuilder {
   private makeUniversal(v: Var): void {
     for (const region of this.graph.varRegions[v]) this.graph.universal.add(region);
   }
-
-  // -------------------------------------------------------------------------------------------------------------------
-  // Points, variables, and regions
 
   private readonly outlives: Outlives = (sup, sub) => {
     if (sup !== sub) this.graph.outlives.push([sup, sub]);
@@ -228,7 +268,6 @@ export class LoanBuilder {
     if (local && this.context.captures.includes(local)) this.mutatedCaptures.add(local);
   }
 
-  /** Continues from any of the given points, or nowhere when none is reachable. */
   private join(preds: (number | undefined)[]): void {
     const reached = preds.filter((pred) => pred !== undefined);
     if (reached.length === 0) {
@@ -263,7 +302,6 @@ export class LoanBuilder {
     return v;
   }
 
-  /** A temporary for a value of a type, or undefined when the type holds no borrows. */
   private temp(type: Type | undefined): Value {
     const layout = layoutOf(type, this.fresh, () => this.static());
     return isNone(layout) ? undefined : this.newVarWithLayout('{temp}', layout);
@@ -273,7 +311,6 @@ export class LoanBuilder {
     return value === undefined ? NONE : this.layouts[value];
   }
 
-  /** Moves a value into a variable (a temporary, or the result of a branch or a block). */
   private store(value: Value, into: Value): void {
     if (value === undefined && into === undefined) return;
     this.point({ uses: value === undefined ? [] : [value], defs: into === undefined ? [] : [into] });
@@ -284,8 +321,11 @@ export class LoanBuilder {
     let v = this.vars.get(local);
     if (v === undefined) {
       v = this.newVar(local.name, local.type);
-      const slots = dropSlots(local.type);
-      if (slots.length > 0) this.graph.dropLive.set(v, slots);
+      this.graph.setDrops(
+        v,
+        dropSlots(local.type, this.shared.dropImpls),
+        hasDropGlue(local.type, this.shared.dropImpls)
+      );
       this.vars.set(local, v);
       this.locals.set(v, local);
       if (this.context.captures.includes(local)) this.makeUniversal(v);
@@ -297,14 +337,13 @@ export class LoanBuilder {
     return { place: { root: this.varOf(local), proj: [] }, kind: 'storageDead', span: end };
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Places
-
   /** The place an expression denotes, evaluating the indexes in it, or undefined for an expression that is no place. */
   private place(expr: Expr, mutable = false): Place | undefined {
     switch (expr.kind) {
       case 'path': {
         const res = this.annotations.paths.get(expr);
+        if (res?.kind === 'const' && res.def.ast.isStatic)
+          return staticPlace(this.staticVars, res.def, () => this.newVar(res.def.name, res.def.type));
         if (res?.kind !== 'local' && res?.kind !== 'capture') return undefined;
         return { root: this.varOf(res.local), proj: [] };
       }
@@ -319,7 +358,7 @@ export class LoanBuilder {
       case 'unary': {
         if (expr.op !== '*') return undefined;
         const base = this.placeOrTemp(expr.operand, mutable);
-        return { root: base.root, proj: [...base.proj, isReference(expr.operand.ty) ? '*' : '#'] };
+        return { root: base.root, proj: [...base.proj, derefProjection(expr.operand.ty)] };
       }
       default: {
         return undefined;
@@ -345,7 +384,6 @@ export class LoanBuilder {
     return project(place, '[]');
   }
 
-  /** The place an expression denotes, or a temporary that holds its value. */
   private placeOrTemp(expr: Expr, mutable = false): Place {
     return this.place(expr, mutable) ?? this.temporaryPlace(expr, mutable);
   }
@@ -360,7 +398,7 @@ export class LoanBuilder {
     const type = expr.ty && normalize(shallow(expr.ty));
     if (
       (!mutable || (type?.kind === 'array' && type.len === 0)) &&
-      promotable(expr, this.annotations, this.shared.budget)
+      promotable(expr, this.annotations, this.shared.budget, this.shared.dropImpls)
     )
       return;
     const scope = this.extendedTemporaries.get(expr) ?? this.scopes.at(-1);
@@ -386,15 +424,14 @@ export class LoanBuilder {
   }
 
   private project(layout: Layout, elem: string): Layout {
+    if (elem.startsWith('[')) return isSubsliceProjection(elem) ? layout : elementLayout(layout);
     switch (elem) {
       case '*': {
-        return layout.kind === 'ref' ? layout.target : layout.kind === 'opaque' ? layout : NONE;
+        return derefLayout(layout);
       }
-      case '#': {
+      case '#':
+      case '&': {
         return ownedDerefLayout(layout);
-      }
-      case '[]': {
-        return elementLayout(layout);
       }
       default: {
         if (layout.kind === 'tuple') return layout.elems[Number(elem)] ?? NONE;
@@ -405,7 +442,6 @@ export class LoanBuilder {
     }
   }
 
-  /** Reads a place by value, copying or moving it. */
   private read(place: Place, type: Type | undefined, span: Span, kind: AccessKind = this.readKind(type)): Value {
     const temp = this.temp(type);
     this.point({ uses: [place.root], defs: temp === undefined ? [] : [temp], accesses: [{ place, kind, span }] });
@@ -439,23 +475,15 @@ export class LoanBuilder {
   }
 
   /**
-   * A borrow of a place for `region` refers to the place's value, whose borrows must outlive it, and keeps the
-   * references it goes through valid, up to the first shared one, as rustc's reborrows do.
+   * A borrow of a place for `region` refers to the place's value, whose borrows must outlive it, and keeps what it
+   * goes through valid.
    */
   private relateBorrow(place: Place, mutable: boolean, target: Layout, region: RVar): void {
     const layouts = this.placeLayouts(place);
     const referenceObject = target.kind === 'opaque' && target.referenceObject;
     relate(this.outlives, layouts.at(-1) as Layout, target, mutable && !referenceObject);
     outlivesAll(this.outlives, target, region);
-    for (let index = place.proj.length - 1; index >= 0; index--) {
-      if (place.proj[index] !== '*') continue;
-      const base = layouts[index];
-      // A `Box` owns what it points to, so a borrow through it reborrows the references above it.
-      if (base.kind === 'adt' && base.def.builtin === 'Box') continue;
-      if (base.kind !== 'ref' && base.kind !== 'opaque') break;
-      this.outlives(base.region, region);
-      if (base.kind === 'opaque' || !base.mutable) break;
-    }
+    relateBorrowedPath(this.outlives, place.proj, layouts, region);
   }
 
   /** std's `&'b mut I` as an iterator, which reborrows it: the adapter a by-value method makes keeps only `'b`. */
@@ -467,9 +495,6 @@ export class LoanBuilder {
     this.point({ uses: [value], defs: [reborrowed] });
     return reborrowed;
   }
-
-  // -------------------------------------------------------------------------------------------------------------------
-  // Statements
 
   private block(block: Block): Value {
     const locals: LocalVar[] = [];
@@ -543,11 +568,11 @@ export class LoanBuilder {
       markExtendedTemporaries(init, this.annotations, (expr) => this.extendedTemporaries.set(expr, enclosing));
     // `let (a, b) = (x, y);` binds each element from its own expression.
     if (pattern.kind === 'tuple' && init.kind === 'tuple' && pattern.elems.length === init.elems.length) {
-      const values = init.elems.map((elem) => this.value(elem));
-      for (const [index, elem] of pattern.elems.entries()) this.bind(elem, this.valuePlace(values[index]));
+      const sources = init.elems.map((elem, index) => this.letSource(pattern.elems[index], elem, enclosing));
+      for (const [index, elem] of pattern.elems.entries()) this.bind(elem, sources[index]);
       return;
     }
-    const source = this.source(init);
+    const source = this.letSource(pattern, init, enclosing);
     if (stmt.else) {
       const before = this.current;
       this.block(stmt.else);
@@ -556,17 +581,25 @@ export class LoanBuilder {
     this.bind(pattern, source);
   }
 
-  /** What a pattern matching an expression matches: the place it denotes, or a temporary with its value. */
+  /**
+   * What a `let` binds from: a `ref` binding of a temporary (`let ref x = make();`) extends it, as `&make()` does, to
+   * the block the `let` is in.
+   */
+  private letSource(pattern: Pattern, init: Expr, enclosing: StorageScope | undefined): Place {
+    const byRef = patternBindingParts(pattern, this.annotations).some((part) => part.throughRef);
+    if (!enclosing || !byRef || isPlaceExpr(init, this.annotations)) return this.source(init);
+    this.extendedTemporaries.set(init, enclosing);
+    return this.temporaryPlace(init, false);
+  }
+
   private source(expr: Expr): Place {
+    const coerced = derefCoercedPlace(this.annotations, expr, (e) => this.place(e));
+    if (coerced) return coerced.place;
     const place = this.annotations.reborrows.has(expr) ? undefined : this.place(expr);
     return place ?? this.valuePlace(this.value(expr));
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Patterns
-
-  /** Binds a pattern's variables, moving, copying, or borrowing the parts of the place they bind. */
-  private bind(pattern: Pattern, source: Place): void {
+  private bind(pattern: Pattern, source: Place): Access[] {
     const binding: Binding = { accesses: [], gens: [], defs: [], relations: [], dropSources: [] };
     this.bindPart(binding, pattern, source, undefined);
     const kills = binding.defs.map((root): Place => ({ root, proj: [] }));
@@ -579,6 +612,7 @@ export class LoanBuilder {
     });
     for (const { into, from } of binding.dropSources) this.storeDrop(at, { root: into, proj: [] }, from);
     for (const relation of binding.relations) relation();
+    return binding.accesses;
   }
 
   private storeDrop(at: number, into: Place, from: Place): void {
@@ -590,26 +624,36 @@ export class LoanBuilder {
     }
   }
 
-  /** Binds a part of a pattern to a place, which bindings take by reference in the binding mode `byRef`. */
   // code-gauge-allow functionNcss -- One case per kind of pattern.
+  // code-gauge-allow functionCognitiveComplexity -- One case per kind of pattern.
   private bindPart(binding: Binding, p: Pattern, place: Place, byRef: BindingMode): void {
     switch (p.kind) {
       case 'binding': {
-        this.bindVariable(binding, p, place, byRef);
+        const explicit = p.byRef === 'refMut' ? 'mut' : p.byRef && 'shared';
+        this.bindVariable(binding, p, place, explicit ?? byRef);
         if (p.sub) this.bindPart(binding, p.sub, place, byRef);
+        return;
+      }
+      case 'slice': {
+        const [sub, mode] = matchDeref(p, place, byRef);
+        for (const [elem, proj] of slicePatternElements(p)) this.bindPart(binding, elem, project(sub, proj), mode);
+        return;
+      }
+      case 'range': {
+        binding.accesses.push({ place: matchDeref(p, place, byRef)[0], kind: 'read', span: p.span });
         return;
       }
       case 'tuple':
       case 'tupleStruct': {
         const [sub, mode] = matchDeref(p, place, byRef);
-        const prefix = p.kind === 'tuple' ? '' : `${this.variantOf(p)}:`;
+        const prefix = p.kind === 'tuple' ? '' : `${variantOf(this.annotations, p)}:`;
         for (const [index, elem] of p.elems.entries())
           this.bindPart(binding, elem, project(sub, `${prefix}${index}`), mode);
         return;
       }
       case 'struct': {
         const [sub, mode] = matchDeref(p, place, byRef);
-        const variant = this.variantOf(p);
+        const variant = variantOf(this.annotations, p);
         for (const field of p.fields) {
           this.bindPart(binding, field.pattern, project(sub, `${variant}:${field.name}`), mode);
         }
@@ -628,13 +672,13 @@ export class LoanBuilder {
         binding.accesses.push({ place: matchDeref(p, place, byRef)[0], kind: 'read', span: p.span });
         return;
       }
+      case 'rest':
       case 'wild': {
         return;
       }
     }
   }
 
-  /** A variable of a pattern borrows the place it binds in a binding mode by reference, and copies or moves it else. */
   private bindVariable(binding: Binding, p: Pattern, place: Place, mode: BindingMode): void {
     const local = this.annotations.bindings.get(p);
     if (!local) {
@@ -658,22 +702,34 @@ export class LoanBuilder {
     binding.relations.push(() => this.relateBorrow(place, mutable, target, region));
   }
 
-  private variantOf(pattern: Pattern): number {
-    const res = this.annotations.paths.get(pattern);
-    return res?.kind === 'ctor' ? res.variant : 0;
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-  // Expressions
-
-  /** Evaluates an expression for its value, moving or copying the place it denotes. */
   private value(expr: Expr): Value {
+    // A reference coerced to the shared reference it holds copies that one, rather than reborrowing the outer one.
+    const coerced = derefCoercedPlace(this.annotations, expr, (e) => this.place(e));
+    if (coerced) return this.read(coerced.place, coerced.type, expr.span);
     const mutable = this.annotations.reborrows.get(expr);
     if (mutable !== undefined && isMutableReference(expr.ty)) {
       const place = this.place(expr, mutable);
-      if (place) return this.borrow(project(place, '*'), mutable, expr.span, refTarget(expr.ty)).value;
+      if (place) {
+        const { value } = this.borrow(project(place, '*'), mutable, expr.span, refTarget(expr.ty));
+        return mutable ? value : this.derefCoercedValue(expr, value);
+      }
     }
-    return this.valueInner(expr);
+    return this.derefCoercedValue(expr, this.valueInner(expr));
+  }
+
+  /**
+   * A value no place holds (a call's result) or a shared reborrow, coerced through shared references (`&&'a str` or
+   * `&&'a String` to `&'a str`), is borrowed for the inner reference's region, not the outer one's.
+   */
+  private derefCoercedValue(expr: Expr, value: Value): Value {
+    if (value === undefined) return value;
+    const layout =
+      derefCoercedLayout(this.annotations, expr, this.layout(value)) ??
+      reborrowedPointeeLayout(this.annotations, expr, this.layout(value));
+    if (!layout) return value;
+    const inner = this.newVarWithLayout('{coerced}', layout);
+    this.point({ uses: [value], defs: [inner] });
+    return inner;
   }
 
   // code-gauge-allow functionNcss -- One case per kind of expression.
@@ -687,8 +743,8 @@ export class LoanBuilder {
       }
       case 'unary': {
         if (expr.op === '*') return this.read(this.place(expr) as Place, expr.ty, expr.span);
-        this.value(expr.operand);
-        return undefined;
+        const operand = this.value(expr.operand);
+        return this.annotations.operators.has(expr) ? this.operatorCall(expr, [operand]) : undefined;
       }
       case 'ref': {
         const place = this.placeOrTemp(expr.operand, expr.mutable);
@@ -793,7 +849,7 @@ export class LoanBuilder {
   private loopExpr(expr: Extract<Expr, { kind: 'loop' | 'while' | 'for' }>): Value {
     switch (expr.kind) {
       case 'loop': {
-        return this.loop(expr.label, expr.ty, () => this.block(expr.body));
+        return this.loop(expr.label, expr.ty, () => this.block(expr.body), expr.isBlock);
       }
       case 'while': {
         const pattern = expr.cond.kind === 'let' ? expr.cond.pattern : undefined;
@@ -811,7 +867,6 @@ export class LoanBuilder {
     }
   }
 
-  /** `break`, `continue`, and `return` go on elsewhere, after which nothing runs. */
   // code-gauge-allow functionCognitiveComplexity -- Each kind of jump goes on at its own point.
   private jump(expr: Extract<Expr, { kind: 'break' | 'continue' | 'return' }>): void {
     const value = expr.kind !== 'continue' && expr.value ? this.value(expr.value) : undefined;
@@ -861,17 +916,24 @@ export class LoanBuilder {
       this.join([skip, this.current]);
       return undefined;
     }
-    const isComparison = ['==', '!=', '<', '<=', '>', '>='].includes(expr.op);
-    const left = normalize(shallow(expr.left.ty!));
-    const right = normalize(shallow(expr.right.ty!));
-    const primitive = ['int', 'float', 'bool', 'char'];
-    const byReference = isComparison && !(left.kind === right.kind && primitive.includes(left.kind));
+    const byReference = borrowsComparisonOperands(expr);
     const operand = (e: Expr): Value => {
       const place = byReference ? this.place(e) : undefined;
       return place ? this.borrow(place, false, e.span, e.ty).value : this.value(e);
     };
-    const values = [operand(expr.left), operand(expr.right)];
-    return this.aggregate(values, expr.ty, (layout) => layout);
+    return this.operatorCall(expr, [operand(expr.left), operand(expr.right)]);
+  }
+
+  private operatorCall(expr: Expr, values: Value[]): Value {
+    const result = this.callPoint(expr, values, []);
+    relateOperatorOperands(
+      { outlives: this.outlives, fresh: this.fresh, staticRegion: () => this.static() },
+      this.solver,
+      this.annotations.operators.get(expr),
+      values.map((value) => this.layout(value)),
+      this.layout(result)
+    );
+    return result;
   }
 
   private assign(expr: Extract<Expr, { kind: 'assign' | 'compoundAssign' }>): void {
@@ -906,7 +968,7 @@ export class LoanBuilder {
 
   private compoundAssign(expr: Extract<Expr, { kind: 'compoundAssign' }>): void {
     // An operator that a type implements (`String`'s `+=`) borrows its left operand before the right one is evaluated.
-    const overloaded = expr.target.ty && normalize(shallow(expr.target.ty)).kind === 'adt';
+    const overloaded = this.annotations.compoundReceiverFirst(expr);
     const receiver = overloaded ? this.place(expr.target, true) : undefined;
     if (receiver) {
       const { value: target, loan } = this.borrow(receiver, true, expr.target.span, expr.target.ty, true);
@@ -929,7 +991,6 @@ export class LoanBuilder {
     this.point({ uses: [...values, place.root], accesses: [{ place, kind: 'deep', span: expr.span }] });
   }
 
-  /** Builds a value of `type` from parts, each of which flows into the part of the layout `part` picks. */
   private aggregate(parts: Value[], type: Type | undefined, part: (layout: Layout, index: number) => Layout): Value {
     const uses = parts.filter((v) => v !== undefined);
     const temp = this.temp(type);
@@ -1006,28 +1067,69 @@ export class LoanBuilder {
   private match(expr: Extract<Expr, { kind: 'match' }>): Value {
     const source = this.source(expr.scrutinee);
     this.point({ uses: [source.root], accesses: [{ place: source, kind: 'read', span: expr.scrutinee.span }] });
-    const start = this.current;
+    let start = this.current;
     const result = this.temp(expr.ty);
     const ends: (number | undefined)[] = [];
     for (const arm of expr.arms) {
       this.current = start;
+      const failures: (number | undefined)[] = [];
       this.patternScope(arm.pattern, arm.body, () => {
-        this.bind(arm.pattern, source);
-        const value = this.value(arm.body);
-        if (this.current !== undefined) this.store(value, result);
+        const reads = this.bind(arm.pattern, source);
+        const held = arm.guard ? this.holdForGuard(guardLoans(arm.pattern, source, reads, this.fresh)) : [];
+        this.guarded(arm.guard ?? [], arm.body, failures, () => {
+          if (held.length > 0) this.point({ uses: held });
+          const value = this.value(arm.body);
+          if (this.current !== undefined) this.store(value, result);
+        });
       });
       ends.push(this.current);
+      if (arm.guard) {
+        this.join([start, ...failures]);
+        start = this.current;
+      }
     }
     this.join(expr.arms.length === 0 ? [] : ends);
     return result;
   }
 
-  /** A loop whose body `body` builds, which goes round again from its end. */
-  private loop(label: string | undefined, type: Type | undefined, body: () => void): Value {
+  /** Keeps a guard's borrows from where it starts until it holds, returning the variables to use there. */
+  private holdForGuard(loans: Loan[]): Var[] {
+    // These borrows make no access: rustc takes them before the bindings' own borrows, which they would conflict with.
+    const held = loans.map(({ region }) =>
+      this.newVarWithLayout('{guard}', { kind: 'ref', region, mutable: false, target: NONE })
+    );
+    if (loans.length > 0) this.point({ defs: held, gens: loans });
+    return held;
+  }
+
+  /**
+   * Evaluates a match guard's conditions in order, each `let` binding for the rest and the arm's body, collecting the
+   * points from which the program goes on to the next arm when one does not hold.
+   */
+  private guarded(conds: Condition[], body: Expr, failures: (number | undefined)[], visit: () => void): void {
+    const [cond, ...rest] = conds;
+    if (!cond) {
+      visit();
+      return;
+    }
+    this.patternScope(cond.kind === 'let' ? cond.pattern : undefined, body, () => {
+      failures.push(this.condition(cond));
+      this.guarded(rest, body, failures, visit);
+    });
+  }
+
+  private loop(label: string | undefined, type: Type | undefined, body: () => void, isBlock = false): Value {
     const head = this.graph.newPoint();
     if (this.current !== undefined) this.graph.points[this.current].succ.push(head);
     this.current = head;
-    const frame: LoopFrame = { label, head, breaks: [], result: this.temp(type), scopeDepth: this.scopes.length };
+    const frame: LoopFrame = {
+      label,
+      isBlock,
+      head,
+      breaks: [],
+      result: this.temp(type),
+      scopeDepth: this.scopes.length,
+    };
     this.loops.push(frame);
     body();
     if (this.current !== undefined) this.graph.points[this.current].succ.push(head);
@@ -1040,13 +1142,16 @@ export class LoanBuilder {
     const iterable = this.value(expr.iterable);
     const iterator = this.newVarWithLayout('{iter}', this.layout(iterable));
     this.store(iterable, iterator);
-    const itemType = this.annotations.loops.get(expr)?.item;
+    const loop = this.annotations.loops.get(expr)!;
     return this.loop(expr.label, undefined, () => {
-      const item = this.temp(itemType);
+      const item = this.temp(loop.item);
       this.point({ uses: [iterator], defs: item === undefined ? [] : [item] });
-      for (const region of regionsOf(this.layout(item))) {
-        if (!this.graph.universal.has(region)) outlivesAll(this.outlives, this.layouts[iterator], region);
-      }
+      relateIteratorItem(
+        { fresh: this.fresh, outlives: this.outlives, staticRegion: () => this.static() },
+        loop.from,
+        this.layouts[iterator],
+        this.layout(item)
+      );
       if (this.current !== undefined) this.loops.at(-1)?.breaks.push(this.current);
       this.patternScope(expr.pattern, expr.body, () => {
         this.bind(expr.pattern, this.valuePlace(item));
@@ -1058,13 +1163,10 @@ export class LoanBuilder {
   private findLoop(label: string | undefined): LoopFrame | undefined {
     for (let index = this.loops.length - 1; index >= 0; index--) {
       const loop = this.loops[index];
-      if (label === undefined || loop.label === label) return loop;
+      if (label === undefined ? !loop.isBlock : loop.label === label) return loop;
     }
     return undefined;
   }
-
-  // -------------------------------------------------------------------------------------------------------------------
-  // Calls
 
   // code-gauge-allow functionCognitiveComplexity -- A call defines the result layout and relates it to its borrowed inputs.
   private call(expr: Extract<Expr, { kind: 'call' }>): Value {
@@ -1090,12 +1192,11 @@ export class LoanBuilder {
           fieldLayout(results, res.variant, index, () => this.static())
         );
       }
-    } else this.applyClosure(this.layout(callee), inputs, results, [], expr.callee.ty);
+    } else this.applyClosure(this.layout(callee), inputs, results, { calleeType: expr.callee.ty });
     if (fn && normalize(shallow(fn.ret)).kind === 'never') this.current = undefined;
     return result;
   }
 
-  /** The point of a call, which uses its inputs and defines its result. */
   private callPoint(expr: Expr, inputs: Value[], accesses: Access[]): Value {
     const result = this.temp(expr.ty);
     const uses = inputs.filter((v) => v !== undefined);
@@ -1110,8 +1211,8 @@ export class LoanBuilder {
     const accesses: Access[] = [];
     if (activation) accesses.push({ place: activation.place, kind: 'deep', span: expr.span, activates: activation });
     const result = this.callPoint(expr, [receiver, ...args], accesses);
-    if (target && method && this.current !== undefined)
-      this.storeCollectionElement(target, method.fn, args, this.current);
+    const stored = method && storedElement(method, args);
+    if (target && stored && this.current !== undefined) this.storeDrop(this.current, target, stored);
     if (activation && this.current !== undefined) activation.activation = this.current;
     const inputs = [receiver, ...args].map((v) => this.layout(v));
     if (method) this.relateCall(method.fn, method.typeArgs, inputs, this.layout(result));
@@ -1120,14 +1221,7 @@ export class LoanBuilder {
     return result;
   }
 
-  private storeCollectionElement(target: Place, fn: FnDef, args: Value[], point: number): void {
-    const key = fn.nativeKey;
-    if (!key || !/^(Vec|VecDeque|BinaryHeap)<_>::(push|push_back|push_front|insert|extend)$/.test(key)) return;
-    const argument = args[key.endsWith('::insert') ? 1 : 0];
-    if (argument !== undefined) this.storeDrop(point, target, { root: argument, proj: [] });
-  }
-
-  /** A method's receiver after its adjustment: autoref borrows it, and `&mut` references (also by value) are reborrowed. */
+  /** A method's receiver after its adjustment: autoref borrows it, and `&mut` references (also by value) reborrow. */
   private receiver(
     expr: Extract<Expr, { kind: 'methodCall' }>,
     method: MethodRes | undefined
@@ -1135,13 +1229,14 @@ export class LoanBuilder {
     const { receiver } = expr;
     if (!method) return { receiver: this.value(receiver) };
     const { derefs, autoref } = method.receiver;
+    const targetType = typeAfter(receiver.ty, derefs);
+    const iteratorReborrow = method.fn.selfMode === 'value' && reborrowsIterator(derefs, targetType);
     const stored = this.place(receiver, method.fn.selfMode === 'mutRef');
-    if (!stored && autoref === 'none' && method.fn.selfMode !== 'mutRef') {
+    if (!stored && autoref === 'none' && method.fn.selfMode !== 'mutRef' && !iteratorReborrow) {
       return { receiver: this.value(receiver) };
     }
     const place = stored ?? this.valuePlace(this.value(receiver));
     const target: Place = { root: place.root, proj: [...place.proj, ...derefSteps(derefs)] };
-    const targetType = typeAfter(receiver.ty, derefs);
     if (autoref !== 'none') {
       if (!stored && !target.proj.includes('*')) this.trackTemporary(place, receiver, autoref === 'mut');
       // A method of the type itself borrows it in two phases; one reached through `Deref` (a slice's) does not.
@@ -1149,7 +1244,7 @@ export class LoanBuilder {
       const { value, loan } = this.borrow(target, autoref === 'mut', receiver.span, targetType, twoPhase);
       return { receiver: value, activation: twoPhase ? loan : undefined, target };
     }
-    if (method.fn.selfMode === 'value' && reborrowsIterator(derefs, targetType)) {
+    if (iteratorReborrow) {
       return { receiver: this.iteratorReborrow(target, receiver.span, targetType), target };
     }
     if ((method.fn.selfMode === 'mutRef' || method.fn.selfMode === 'value') && isMutableReference(targetType)) {
@@ -1164,22 +1259,25 @@ export class LoanBuilder {
    * parameter stands for regions of its own, which the inputs outlive and which outlive the result.
    */
   private relateCall(fn: FnDef, typeArgs: readonly Type[], inputs: Layout[], result: Layout): void {
-    const signature = new SignatureInstance(fn, typeArgs, this.fresh, this.outlives, () => this.static());
+    const signature = new SignatureInstance(
+      fn,
+      typeArgs,
+      this.fresh,
+      this.outlives,
+      () => this.static(),
+      (sup, sub) => this.graph.itemBounds.push([sup, sub])
+    );
     signature.bindInputs(inputs);
     signature.bindOutput(result, inputs);
-    this.relateArrayBorrow(fn, typeArgs, inputs[0], result);
-    signature.relateBounds((callee, args, ret, higherRanked) => this.applyClosure(callee, args, ret, higherRanked));
-  }
-
-  private relateArrayBorrow(fn: FnDef, typeArgs: readonly Type[], input: Layout, result: Layout): void {
-    const name = fn.trait?.builtin;
-    if (name !== 'TryInto' && name !== 'TryFrom') return;
-    const [from, to] = name === 'TryInto' ? typeArgs : [typeArgs[1], typeArgs[0]];
-    if (arrayTryFrom(from, to)?.mode !== 'borrow') return;
-    relate(
+    relateArrayBorrow(
       this.outlives,
-      input,
+      fn,
+      typeArgs,
+      inputs[0],
       fieldLayout(result, 0, 0, () => this.static())
+    );
+    signature.relateBounds((callee, args, ret, higherRanked, higherRankedResult, higherRankedEscape) =>
+      this.applyClosure(callee, args, ret, { higherRanked, higherRankedResult, higherRankedEscape })
     );
   }
 
@@ -1187,47 +1285,57 @@ export class LoanBuilder {
    * Relates the arguments and the result of a call of a closure (or of what a type parameter or a trait object for one
    * stands for): as its summary says for a closure of this function, conservatively otherwise.
    */
-  // code-gauge-allow functionCognitiveComplexity -- Applies a closure's bound or summary, or relates every region.
   private applyClosure(
     callee: Layout,
     args: Layout[],
     result: Layout,
-    higherRanked: boolean[] = [],
-    calleeType?: Type
+    {
+      higherRanked = [],
+      calleeType,
+      higherRankedResult = new Set(),
+      higherRankedEscape,
+    }: {
+      higherRanked?: boolean[];
+      calleeType?: Type;
+      higherRankedResult?: ReadonlySet<RVar>;
+      higherRankedEscape?: boolean[];
+    } = {}
   ): void {
     // A callee known only by a closure bound relates them as the bound says.
     const regions = { fresh: this.fresh, outlives: this.outlives, staticRegion: () => this.static() };
-    if (relateCallThroughBound(calleeType, args, result, regions)) return;
+    if (relateCallThroughBound(calleeType, callee, args, result, regions)) return;
     const closure = callee.kind === 'opaque' ? callee.closure : undefined;
     const summary = closure && this.shared.summaries.get(closure);
     if (!closure || !summary || callee.kind !== 'opaque') {
       relateOpaqueCall(this.outlives, callee, args, result, higherRanked);
       return;
     }
-    const params = closure.params.map((type) => layoutOf(type, this.fresh, () => this.static()));
-    const ret = layoutOf(closure.ret, this.fresh);
-    for (const [index, arg] of args.entries()) relate(this.outlives, arg, params[index] ?? NONE);
-    relate(this.outlives, ret, result);
-    const retRegions = regionsOf(ret);
-    for (const [param, region, retRegion] of summary.edges) {
-      // A bound `F: FnMut(&T) -> K` takes every lifetime of its reference, which `K` cannot name.
-      if (higherRanked[param] && region === 0) {
-        this.shared.errors.push({
-          span: summary.body,
-          message:
-            'このクロージャーは、引数の参照から借りた値を返せません（呼び出すたびに違う寿命の参照を受け取るため）。',
-        });
-      }
-      const from = regionsOf(params[param] ?? NONE)[region];
-      if (from !== undefined && retRegions[retRegion] !== undefined) this.outlives(from, retRegions[retRegion]);
-    }
-    for (const retRegion of summary.captures) {
-      if (retRegions[retRegion] !== undefined) this.outlives(callee.region, retRegions[retRegion]);
-    }
+    const call = {
+      args,
+      result,
+      captureLoan: (local: LocalVar): RVar => this.captureRegions.get(closure)?.get(local) ?? callee.region,
+      higherRanked,
+      higherRankedResult,
+      higherRankedEscape,
+      captured: (local: LocalVar, region: number): RVar | undefined =>
+        this.reaches(local) ? this.graph.varRegions[this.varOf(local)][region] : callee.region,
+    };
+    relateSummaryCall(closure, summary, call, regions, this.shared.errors);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Closures and macros
+  /** Relates a returned closure as its callers call it, by the `impl Fn` bound it is returned as. */
+  private callReturnedClosure(layout: Layout, bounds: TraitRef[]): void {
+    const sig = bounds.find((bound) => bound.fnSig)?.fnSig;
+    if (!sig) return;
+    const regions = { fresh: this.fresh, outlives: this.outlives, staticRegion: () => this.static() };
+    const { args, result, ...facts } = returnedClosureCall(sig, regions);
+    this.applyClosure(layout, args, result, facts);
+  }
+
+  /** Whether this body has the variable of its own, or captures it, rather than reaching it through a closure. */
+  private reaches(local: LocalVar): boolean {
+    return local.owner === this.context || this.context.captures.includes(local);
+  }
 
   /** A closure borrows, or moves, the places it captures when it is created, and holds them while it lives. */
   // code-gauge-allow functionNcss -- Follows rustc's capture modes case by case.
@@ -1235,24 +1343,28 @@ export class LoanBuilder {
   private closure(expr: Extract<Expr, { kind: 'closure' }>): Value {
     const info = this.annotations.closures.get(expr);
     const type = expr.ty && normalize(shallow(expr.ty));
-    if (!info || type?.kind !== 'closure') return undefined;
-    const { context } = info;
+    if (!info || !type) return undefined;
+    const { context, signature } = info;
     const body = new LoanBuilder(this.annotations, this.solver, context, this.shared);
-    const params = expr.params.map((param, index) => ({ pattern: param.pattern, type: type.closure.params[index] }));
+    const params = expr.params.map((param, index) => ({ pattern: param.pattern, type: signature.params[index] }));
     const end = expr.body.kind === 'block' ? { row: expr.body.endRow, col: 0 } : expr.body.span;
-    const paramVars = body.build(params, expr.body, type.closure.ret, end);
-    this.shared.summaries.set(type.closure, body.summarize(paramVars, expr.body.span));
+    const paramVars = body.build(params, expr.body, signature.ret, end);
+    this.shared.summaries.set(signature, body.summarize(paramVars, expr, info.expectedSignature));
     const temp = this.newVar('{closure}', type);
     const closureRegion = (this.layouts[temp] as Layout & { kind: 'opaque' }).region;
     const uses: Var[] = [];
     const accesses: Access[] = [];
     const gens: Loan[] = [];
-    const captured: Place[] = [];
+    const byLocal = new Map<LocalVar, RVar>();
+    this.captureRegions.set(signature, byLocal);
     context.reborrowedCaptures = new Set();
     for (const local of context.captures) {
       const projections = context.projectedCaptures?.get(local) ?? [];
       if (projections.length === 0) continue;
       const root = this.varOf(local);
+      const region = this.fresh();
+      byLocal.set(local, region);
+      this.outlives(region, closureRegion);
       uses.push(root);
       const captureType = normalize(shallow(local.type));
       const reborrow =
@@ -1260,60 +1372,88 @@ export class LoanBuilder {
       if (reborrow) context.reborrowedCaptures.add(local);
       for (const { proj, type, mode } of projections) {
         const place: Place = { root, proj };
-        captured.push(reborrow ? { root, proj: [] } : place);
+        outlivesAll(this.outlives, this.placeLayout(reborrow ? { root, proj: [] } : place), region);
         if (mode === 'value') {
           accesses.push({ place, kind: this.readKind(type), span: expr.span });
           continue;
         }
         const mutable = mode === 'mut';
-        gens.push({ place, mutable, region: closureRegion, span: expr.span, point: -1 });
+        gens.push({ place, mutable, region, span: expr.span, point: -1, captured: true });
         accesses.push({ place, kind: mutable ? 'deep' : 'read', span: expr.span });
       }
     }
     this.point({ uses, defs: [temp], accesses, gens });
-    for (const place of captured) outlivesAll(this.outlives, this.placeLayout(place), closureRegion);
     return temp;
   }
 
-  /** Which regions of the parameters (and of the captures) the result of this closure's body may hold. */
-  // code-gauge-allow functionCognitiveComplexity -- Searches the outlives graph from each region of the parameters.
-  private summarize(paramVars: Var[], bodySpan: Span): ClosureSummary {
-    const edges = new Map<RVar, RVar[]>();
-    for (const [sup, sub] of this.graph.outlives) {
-      const list = edges.get(sup);
-      if (list) list.push(sub);
-      else edges.set(sup, [sub]);
-    }
-    const ret = this.graph.varRegions[this.returnVar];
-    const reached = (from: RVar[]): number[] => {
-      const seen = new Set(from);
-      const stack = [...from];
-      while (stack.length > 0) {
-        for (const next of edges.get(stack.pop() as RVar) ?? []) {
-          if (!seen.has(next)) {
-            seen.add(next);
-            stack.push(next);
-          }
-        }
-      }
-      return ret.flatMap((region, index) => (seen.has(region) ? [index] : []));
-    };
-    const summary: ClosureSummary = { edges: [], captures: [], body: bodySpan };
-    for (const [param, v] of paramVars.entries()) {
-      for (const [index, region] of this.graph.varRegions[v].entries()) {
-        for (const retRegion of reached([region])) summary.edges.push([param, index, retRegion]);
-      }
-    }
-    const captureRegions = this.context.captures.flatMap((local) => this.graph.varRegions[this.varOf(local)]);
-    const captureLoans = this.graph.points
+  private summarize(
+    paramVars: Var[],
+    closure: Extract<Expr, { kind: 'closure' }>,
+    expectedSignature: boolean
+  ): ClosureSummary {
+    const { varRegions } = this.graph;
+    const captures = this.context.captures.map((local): [LocalVar, RVar[]] => [local, varRegions[this.varOf(local)]]);
+    const loans = this.graph.points
       .flatMap((point) => point.gens)
       .filter((loan) => {
         const local = this.locals.get(loan.place.root);
-        return local !== undefined && this.context.captures.includes(local);
-      })
-      .map((loan) => loan.region);
-    summary.captures = reached([...captureRegions, ...captureLoans]);
-    return summary;
+        return local !== undefined && this.context.captures.includes(local) && !this.borrowsThroughShared(loan.place);
+      });
+    const body = {
+      outlives: this.graph.outlives,
+      ret: varRegions[this.returnVar],
+      params: paramVars.map((v) => varRegions[v]),
+      captures,
+      span: closure.body.span,
+    };
+    const escaping = loans.find(
+      (loan) =>
+        this.holdsCapturedPlace(loan.place) &&
+        summarizeClosure({ ...body, captureLoans: [[this.locals.get(loan.place.root)!, loan.region]] }).captures
+          .length > 0
+    );
+    if (escaping) {
+      const name = this.locals.get(escaping.place.root)?.name;
+      this.shared.errors.push({
+        span: body.span,
+        message:
+          closure.body.kind === 'closure' && closure.body.isAsync === 'fn'
+            ? '自身が持つ値を Future に貸し出す async クロージャーは、この採点環境では使えません。'
+            : `クロージャーが持っている ${name} を借りた参照は、クロージャーの外へ返せません（呼び出しが終わると、その借用は使えなくなります）。`,
+      });
+    }
+    const annotated = expectedSignature || closure.isAsync ? [] : closure.params;
+    return checkAnnotatedParams(
+      summarizeClosure({
+        ...body,
+        captureLoans: loans.map((loan) => [this.locals.get(loan.place.root)!, loan.region]),
+      }),
+      { params: annotated, layouts: paramVars.map((v) => this.layouts[v]), staticRegion: this.staticRegion },
+      this.shared.errors
+    );
+  }
+
+  /**
+   * Whether the closure holds the place itself, moved in, or a mutable borrow of it, which a reference the body
+   * returns cannot outlive (rustc's "captured variable cannot escape `FnMut` closure body"), unlike a shared borrow.
+   */
+  private holdsCapturedPlace(place: Place): boolean {
+    const local = this.locals.get(place.root);
+    const projections = (local && this.context.projectedCaptures?.get(local)) ?? [];
+    return projections.some(
+      ({ proj, mode }) => mode !== 'ref' && proj.every((part, index) => place.proj[index] === part)
+    );
+  }
+
+  /**
+   * Whether a place is behind a shared reference the variable holds, so that borrowing it borrows what the reference
+   * points to, as the reference's own regions say, not what a closure capturing the variable holds.
+   */
+  private borrowsThroughShared(place: Place): boolean {
+    const deref = place.proj.indexOf('*');
+    if (deref === -1) return false;
+    const layout = this.placeLayouts(place)[deref];
+    return layout.kind === 'ref' && !layout.mutable;
   }
 
   /** Formatting macros borrow each argument until they have formatted them all. */
@@ -1392,39 +1532,23 @@ export class LoanBuilder {
 
   /** `write!(f, ..)` calls `f.write_fmt(..)`, which borrows `f` (or what it refers to) in two phases. */
   private writeMacro(targetExpr: Expr, format: FormatArgs | undefined, span: Span): void {
-    const place = this.place(targetExpr);
+    const place = this.place(targetExpr, true);
     if (!place) {
       const value = this.value(targetExpr);
       const args = this.formatArgs(format);
       this.point({ uses: value === undefined ? args : [value, ...args] });
       return;
     }
-    const throughRef = isMutableReference(targetExpr.ty);
-    const target = throughRef ? refTarget(targetExpr.ty) : targetExpr.ty;
-    const { value, loan } = this.borrow(throughRef ? project(place, '*') : place, true, targetExpr.span, target, true);
+    const { derefs, type } = this.annotations.writers.get(targetExpr)!;
+    const target: Place = { root: place.root, proj: [...place.proj, ...derefSteps(derefs)] };
+    const { value, loan } = this.borrow(target, true, targetExpr.span, type, true);
     const args = this.formatArgs(format);
     this.point({ uses: [value, ...args], accesses: [{ place: loan.place, kind: 'deep', span, activates: loan }] });
     if (this.current !== undefined) loan.activation = this.current;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Helpers
-
   private isCopy(type: Type | undefined): boolean {
     if (!type) return true;
     return this.solver.isCopy(resolve(type, true));
   }
-}
-
-function tupleElem(layout: Layout, index: number): Layout {
-  return layout.kind === 'tuple' ? (layout.elems[index] ?? NONE) : NONE;
-}
-
-function refTarget(type: Type | undefined): Type | undefined {
-  const t = type && normalize(shallow(type));
-  return t?.kind === 'ref' ? t.target : undefined;
-}
-
-function isReference(type: Type | undefined): boolean {
-  return type !== undefined && normalize(shallow(type)).kind === 'ref';
 }

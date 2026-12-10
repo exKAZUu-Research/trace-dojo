@@ -13,12 +13,14 @@ import {
   fdlibmTan,
 } from '../../interpreter/fdlibm';
 import { fdlibmPow } from '../../interpreter/fdlibmPow';
+import { type ArrayComponent, arrayComponentOf } from '../arrayTypes';
 import { callFunction } from '../dispatch';
 import { hashOf, stringOf } from '../format';
 import { compareDoubles, compareNumbers, toInt32 } from '../operators';
 import { arrayFactoryName, UNSIGNED_ARRAYS } from '../prelude/arrays';
 import type { Frame } from '../runtime';
 import type { FunctionSymbol } from '../symbols';
+import type { KType } from '../types';
 import { box, type Boxed, indexedSize, KObject, listView, NULL, type PrimitiveKind, UNIT, type Value } from '../values';
 import { checkListView, elementsOf, joinRendered, newList, newPrimitiveArrayList, touch } from './collections';
 import {
@@ -30,7 +32,7 @@ import {
   objectsEqual,
 } from './collectionTraversal';
 import { arrayIterator, checkArrayIndex } from './core';
-import { defineNative, defineNativeProperty, libraryClass } from './registry';
+import { defineNative, defineNativeProperty, libraryClass, newObjectArray } from './registry';
 import { stableSort } from './timSort';
 
 /** The primitive arrays, with the default value of their elements. */
@@ -51,7 +53,6 @@ function checkSize(frame: Frame, size: number): void {
   frame.runtime.allocate(frame, size + 1);
 }
 
-// code-gauge-allow functionNcss -- registers the natives of one class together, in the order the prelude declares them.
 function defineArrays(): void {
   defineNative('kotlin.Array.clone()', cloneArray);
   for (const [name, kind, zero] of PRIMITIVE_ARRAYS) {
@@ -79,12 +80,9 @@ function defineArrays(): void {
   defineNative('kotlin.collections.NativeLists.of(Collection<T>)', (frame, _receiver, [elements]) =>
     newList(frame, 'ArraysList', elementsOf(frame, elements))
   );
-  defineNative('kotlin.collections.NativeLists.toArray(Iterable<T>)', (frame, _receiver, [elements]) => {
-    const array = new KObject(libraryClass('kotlin.Array'), 0);
-    array.items = elementsOf(frame, elements);
-    frame.runtime.allocate(frame, array.items.length + 1);
-    return array;
-  });
+  defineNative('kotlin.collections.NativeLists.toArray(Iterable<T>)', (frame, _receiver, [elements, reified]) =>
+    newObjectArray(frame, elementsOf(frame, elements), reifiedArrayComponent(reified))
+  );
   defineNative('kotlin.collections.MutableList<T>.sortWith(Comparator<in T>)', sortList);
   defineNative(
     'kotlin.collections.Array<out T>.sortWith(Comparator<in T>, Int, Int)',
@@ -291,9 +289,27 @@ const ARRAY_RECEIVERS: [receiver: string, kind: PrimitiveKind | 'Boolean' | unde
   ...PRIMITIVE_ARRAYS,
 ];
 
-export function arrayContentString(frame: Frame, array: Value, kind?: PrimitiveKind | 'Boolean'): string {
+export function arrayContentString(
+  frame: Frame,
+  array: Value,
+  kind?: PrimitiveKind | 'Boolean',
+  render = stringOf
+): string {
   if (array === NULL) return 'null';
-  return joinRendered(frame, boxedItems(array, kind), '[', ']', (value) => stringOf(frame, value));
+  return joinRendered(frame, boxedItems(array, kind), '[', ']', (value) => render(frame, value));
+}
+
+export function arrayContentEquals(
+  frame: Frame,
+  array: Value,
+  other: Value,
+  kind?: PrimitiveKind | 'Boolean'
+): boolean {
+  if (array === other) return true;
+  if (array === NULL || other === NULL) return false;
+  const a = boxedItems(array, kind);
+  const b = boxedItems(other, kind);
+  return a.length === b.length && a.every((value, index) => objectsEqual(frame, value, b[index]));
 }
 
 export function arrayContentHash(frame: Frame, array: Value, kind?: PrimitiveKind | 'Boolean'): number {
@@ -339,7 +355,7 @@ function arrayStorageValue(kind: PrimitiveKind, value: number | bigint): number 
 
 const SIGNED_STORAGE = { UByte: 'Byte', UShort: 'Short', UInt: 'Int', ULong: 'Long' } as const;
 
-function cloneArray(frame: Frame, array: Value): KObject {
+export function cloneArray(frame: Frame, array: Value): KObject {
   const items = (array as KObject).items as Value[];
   return copyArray(frame, array, items.length, () => [...items]);
 }
@@ -348,14 +364,17 @@ function copyArray(frame: Frame, array: Value, size: number, makeItems: () => Va
   checkSize(frame, size);
   const copy = new KObject((array as KObject).cls, 0);
   copy.items = makeItems();
+  copy.arrayComponent = (array as KObject).arrayComponent;
   return copy;
 }
 
 const fromVararg =
   (name: string) =>
   (frame: Frame, _receiver: Value, [elements]: Value[]): Value => {
+    const packed = elements as KObject;
     const array = new KObject(libraryClass(`kotlin.${name}`), 0);
-    array.items = [...((elements as KObject).items as Value[])];
+    array.items = [...(packed.items as Value[])];
+    array.arrayComponent = packed.arrayComponent;
     frame.runtime.allocate(frame, array.items.length + 1);
     return array;
   };
@@ -375,19 +394,26 @@ function defineArrayFunctions(): void {
     defineArrayReading(receiver, kind, zero);
     defineArrayChanging(receiver, kind);
   }
-  defineNative('kotlin.collections.arrayOf(vararg T)', fromVararg('Array'));
-  defineNative('kotlin.collections.emptyArray()', (frame) =>
-    fromVararg('Array')(frame, undefined, [Object.assign(new KObject(libraryClass('kotlin.Array'), 0), { items: [] })])
+  defineNative('kotlin.arrayOf(vararg T)', fromVararg('Array'));
+  defineNative('kotlin.emptyArray()', (frame, _receiver, [reified]) =>
+    newObjectArray(frame, [], reifiedArrayComponent(reified))
   );
-  defineNative('kotlin.collections.arrayOfNulls(Int)', (frame, _receiver, [size]) => {
+  defineNative('kotlin.arrayOfNulls(Int)', (frame, _receiver, [size, reified]) => {
     checkSize(frame, size as number);
     const array = new KObject(libraryClass('kotlin.Array'), 0);
     array.items = Array.from({ length: size as number }, (): Value => NULL);
+    array.arrayComponent = reifiedArrayComponent(reified);
     return array;
   });
   for (const [name, kind] of PRIMITIVE_ARRAYS) {
-    defineNative(`kotlin.collections.${arrayFactoryName(name)}(vararg ${kind})`, fromVararg(name));
+    defineNative(`kotlin.${arrayFactoryName(name)}(vararg ${kind})`, fromVararg(name));
   }
+}
+
+function reifiedArrayComponent(value: Value): ArrayComponent {
+  const [element] = value as unknown as KType[];
+  const core = { any: libraryClass('kotlin.Any'), array: libraryClass('kotlin.Array') };
+  return arrayComponentOf(core, element);
 }
 
 function defineArrayReading(receiver: string, kind: PrimitiveKind | 'Boolean' | undefined, zero: Value): void {
@@ -418,13 +444,9 @@ function defineArrayReading(receiver: string, kind: PrimitiveKind | 'Boolean' | 
   defineNative(`${prefix}.copyOfRange(Int, Int)`, (frame, array, [from, to]) =>
     copyArrayRange(frame, kind, array, from as number, to as number)
   );
-  defineNative(`${prefix}?.contentEquals(${receiver}?)`, (frame, array, [other]) => {
-    if (array === other) return true;
-    if (array === NULL || other === NULL) return false;
-    const a = boxedItems(array, kind);
-    const b = boxedItems(other, kind);
-    return a.length === b.length && a.every((value, index) => objectsEqual(frame, value, b[index]));
-  });
+  defineNative(`${prefix}?.contentEquals(${receiver}?)`, (frame, array, [other]) =>
+    arrayContentEquals(frame, array, other, kind)
+  );
 }
 
 function sliceArrayByIndex(frame: Frame, array: Value, indices: Value, zero: Value): Value {

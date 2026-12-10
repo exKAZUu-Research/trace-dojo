@@ -1,56 +1,94 @@
 // code-gauge-allow-file fileNcss -- Keeps the compilation that shares a function's context and step state together.
 import type { Annotations, Coercion, FnContext, LocalVar, PathRes } from './annotations';
 import type { Block, Expr, Pattern, Span, Stmt } from './ast';
-import { patternBindings } from './astWalk';
+import { patternBindingParts, patternBindings } from './astWalk';
 import type { Checker } from './checker';
+import { overloadedPlaceProjection } from './checkerPlaces';
 import { compileCall, compileMethodCall } from './compilerCalls';
-import { construct, derefAll, evaluateValues, isPlaceExpr, isRefType, LocalPlace } from './compilerCommon';
+import {
+  construct,
+  copyForType,
+  derefAll,
+  dropEvaluated,
+  evaluateValues,
+  isPlaceExpr,
+  isRefType,
+  LocalPlace,
+} from './compilerCommon';
 import { compileFor, compileIf, compileLoop, compileMatch, compileWhile } from './compilerControl';
 import { compileMacro } from './compilerMacros';
 import { compileBinary, compileCompoundAssign, compileUnary } from './compilerOperators';
 import { compileConstant, compileMatcher, compilePatternInput, type Matcher, takesWhole } from './compilerPatterns';
-import { compileField, compileIndex, compilePlace } from './compilerPlaces';
+import { compileField, compileIndex, compilePlace, readPlace, userDerefCall } from './compilerPlaces';
+import { dropsBorrowedTemporary, holdTemporary } from './compilerTemporaries';
+import { dropInTurn, type Dropper } from './drops';
 import type { Formatter } from './fmt';
 import { normalize } from './infer';
 import type { Program } from './items';
 import { type CaptureMode, captureStoragePlaces } from './loanCaptures';
-import { castValue, copyValue, needsCopy } from './ops';
-import { ControlSignal, type Frame, type FunctionInfo, MOVED, UNASSIGNED } from './runtime';
-import { runtimeType } from './runtimeTypes';
+import { derefOnce } from './methods';
+import { castValue, copyRepresentation, needsCopy } from './ops';
+import { isRawPointer } from './pointerCoercions';
+import { ControlSignal, type Frame, type FunctionInfo, MOVED, RustPanic, UNASSIGNED } from './runtime';
+import { concreteType, runtimeType } from './runtimeTypes';
+import { markExtendedTemporaries } from './temporaryScopes';
 import { trackCollectionStorage } from './turtleTypes';
-import { type ConstDef, type FnDef, isUnit, resolve, shallow, substitute, type Type } from './types';
+import {
+  constArgValue,
+  type ConstDef,
+  type FnDef,
+  isUnit,
+  type OpaqueType,
+  resolve,
+  shallow,
+  substitute,
+  type Type,
+  type TypeParam,
+} from './types';
 import {
   AccessorPlace,
+  type CellBox,
   CellPlace,
   DynValue,
   EnumValue,
   FnValue,
+  FutureValue,
+  isPlace,
   type Place,
   RangeValue,
+  RawPtr,
+  type SharedBox,
   StructValue,
   textOf,
   UNIT_VALUE,
   type Value,
+  valueBeforeWrite,
 } from './values';
 
 export { sliceRange } from './compilerPlaces';
 
-export type Eval = ((frame: Frame) => Value) & { valueType?: Type };
+/** `borrowed`: the value is lent (a method's autoref receiver), so what it belongs to drops it, not its reader. */
+export type Eval = ((frame: Frame) => Value) & { valueType?: Type; borrowed?: boolean };
 export type PlaceEval = (frame: Frame) => Place;
 
 export interface CompiledFn {
   info: FunctionInfo;
-  /** Stores the arguments in the parameters' slots. */
   bind: (frame: Frame, args: Value[]) => void;
   body: Eval;
+  /** The slots the body's own variables are in, in the order declared, which go the last declared first. */
+  bodySlots?: readonly number[];
+  /** The slots each parameter binds, in the order declared; the parameters go after the body, the last one first. */
+  paramSlots?: readonly (readonly number[])[];
 }
 
-/** What compiled code calls into: functions, closures, natives, conversions, and formatting. */
 type CaptureCopy = (value: Value, type: Type) => Value;
 
 export interface ClosureCapture {
   place: Place;
   duplicate?: (copy: CaptureCopy) => ClosureCapture;
+  /** For a variable the closure owns, its type, by which the closure drops it when it goes. */
+  owned?: Type;
+  ownedFields?: { path: number[]; type: Type }[];
 }
 
 interface FieldCapture {
@@ -61,13 +99,18 @@ interface FieldCapture {
 export interface CallSupport {
   callFn(def: FnDef, typeArgs: Type[], args: Value[], callRow: number | undefined, span: Span, frame: Frame): Value;
   callValue(callee: Value, args: Value[], callRow: number | undefined): Value;
-  makeClosure(compiled: CompiledFn, frame: Frame, captures: ClosureCapture[]): Value;
-  toIter(value: Value, from: Type): Value;
+  makeClosure(compiled: CompiledFn, frame: Frame, captures: ClosureCapture[]): FnValue;
+  toIter(value: Value, from: Type, span?: Span): Value;
+  /** A type with its `impl Trait`s replaced by the types they stand for. */
+  revealType(type: Type): Type;
   constValue(def: ConstDef, frame: Frame, typeArgs: Type[]): Value;
   builtinConst(name: string): Value;
   formatter: Formatter;
+  resolveOpaqueImplementation(opaque: OpaqueType): Type | undefined;
   convertError(value: Value, from: Type, to: Type, frame: Frame): Value;
   strSlice(text: string, range: RangeValue | undefined, span: Span): string;
+  dropper: Dropper;
+  staticPlace(def: ConstDef, frame: Frame): Place;
 }
 
 type ExprOf<K extends Expr['kind']> = Extract<Expr, { kind: K }>;
@@ -109,13 +152,15 @@ const READERS: { [K in Expr['kind']]: Reader<K> } = {
   macro: (c, expr) => compileMacro(c, expr, expr.macro),
 };
 
-/** Compiles the checked bodies of a program into closures over frames. */
 export class Compiler {
   readonly annotations: Annotations;
   private readonly compiled = new Map<FnContext, CompiledFn>();
   private fn!: FnContext;
   /** Whether the body being compiled records steps (tracing, and not an atomic function's body). */
   private recordsSteps = false;
+  /** The operands of `&` whose temporaries a `let` extends, with the slot of the variable they live as long as. */
+  private readonly extendedOperands = new WeakMap<Expr, number>();
+  private readonly temporaryHolders = new WeakMap<Stmt, number>();
 
   constructor(
     readonly program: Program,
@@ -145,19 +190,22 @@ export class Compiler {
       const params: { local: LocalVar | undefined; pattern: Pattern | undefined }[] = [];
       if (item.selfParam) params.push({ local: context.locals.find((local) => local.isSelf), pattern: undefined });
       for (const param of item.params) params.push({ local: undefined, pattern: param.pattern });
-      const binders = params.map(({ local, pattern }) => this.paramBinder(local, pattern));
+      const binders = params.map(({ local, pattern }, index) => this.paramBinder(local, pattern, index));
       compiled.bind = (frame, args) => {
         for (const [index, binder] of binders.entries()) binder(frame, args[index]);
       };
+      compiled.paramSlots = params.map(({ local, pattern }) => (local ? [local.slot] : this.patternSlots(pattern!)));
       const body = item.body!;
-      const run = this.compileBlock(body, isUnit(resolve(def.ret, true)), false);
-      compiled.body = run;
+      compiled.body = this.compileBlock(body, isUnit(resolve(def.ret, true)), false);
+      compiled.bodySlots = this.declaredSlots(body);
       this.fillInfo(info, context);
-    });
+    }, [
+      ...(def.wherePredicates ?? []),
+      ...(def.extraBounds ?? []).map(({ param, bound }) => ({ type: { kind: 'param' as const, param }, bound })),
+    ]);
     return compiled;
   }
 
-  /** Compiles a constant's initializer, which runs in a frame of its own. */
   compileConst(expr: Expr, context: FnContext): CompiledFn {
     const info: FunctionInfo = { name: 'const', slotCount: 0, locals: [], captures: [], isAtomic: true };
     const compiled: CompiledFn = { info, bind: () => {}, body: () => {} };
@@ -182,21 +230,18 @@ export class Compiler {
     info.captures = context.captures.map((local) => ({ name: local.name, type: runtimeTypeStatic(local.type) }));
   }
 
-  private withFn<T>(context: FnContext, run: () => T): T {
+  private withFn<T>(context: FnContext, run: () => T, assumptions = this.checker.solver.assumptions): T {
     const savedFn = this.fn;
     const savedSteps = this.recordsSteps;
     this.fn = context;
     this.recordsSteps = this.tracing && !context.isAtomic;
     try {
-      return run();
+      return this.checker.solver.withAssumptions(assumptions, run);
     } finally {
       this.fn = savedFn;
       this.recordsSteps = savedSteps;
     }
   }
-
-  // -------------------------------------------------------------------------------------------------------------------
-  // Steps
 
   stepRow(span: Span): number | undefined {
     return this.recordsSteps ? span.row : undefined;
@@ -214,31 +259,34 @@ export class Compiler {
     };
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Blocks and statements
-
   compileBlock(block: Block, tailAsStatement = false, clearsLocals = true): Eval {
     const stmts = block.stmts.map((stmt) => this.compileStmt(stmt));
-    const tail = block.tail && (tailAsStatement ? this.statement(block.tail) : this.value(block.tail));
-    const declared = block.stmts.flatMap((stmt) => (stmt.kind === 'let' ? this.patternSlots(stmt.pattern) : []));
+    // A tail whose value is not used is a statement, whose temporaries go at its end, as at each loop iteration's. Its
+    // value goes with the statement the block is, after the block's variables.
+    const tail =
+      block.tail && (tailAsStatement ? this.releasingTemporaries(this.statement(block.tail)) : this.value(block.tail));
+    const declared = this.declaredSlots(block);
     const count = stmts.length;
     const run: Eval = (frame) => {
       for (let index = 0; index < count; index++) stmts[index](frame);
       return tail ? tail(frame) : UNIT_VALUE;
     };
-    if (!clearsLocals || declared.length === 0) return run;
-    return (frame) => {
-      try {
-        return run(frame);
-      } finally {
-        frame.endScope(declared);
-      }
-    };
+    const evaluate = clearsLocals && (tail || declared.length > 0) ? scoped(run, declared) : run;
+    return evaluate;
+  }
+
+  /** The slots of a block's variables, and of the temporaries a `let` that binds none extends, in order. */
+  private declaredSlots(block: Block): number[] {
+    return block.stmts.flatMap((stmt) => {
+      if (stmt.kind !== 'let') return [];
+      const holder = this.temporaryHolders.get(stmt);
+      return holder === undefined ? this.patternSlots(stmt.pattern) : [holder];
+    });
   }
 
   statement(expr: Expr, span = expr.span): Eval {
     const value = this.value(expr, true);
-    if (isBlockLike(expr) || isDiverging(expr)) return value;
+    if ((isBlockLike(expr) && !(expr.kind === 'block' && expr.isAssignment)) || isDiverging(expr)) return value;
     return this.withStep(span, value, onlyCalls(expr, this.annotations));
   }
 
@@ -248,12 +296,8 @@ export class Compiler {
         return this.compileLet(stmt);
       }
       case 'expr': {
-        const value = this.statement(stmt.expr, stmt.span);
-        return (frame) => {
-          frame.runtime.spend();
-          value(frame);
-          return UNIT_VALUE;
-        };
+        const value = stmt.hidden ? this.value(stmt.expr, true) : this.statement(stmt.expr, stmt.span);
+        return this.expressionStatement(value, stmt.expr);
       }
       case 'empty': {
         return () => UNIT_VALUE;
@@ -261,7 +305,36 @@ export class Compiler {
     }
   }
 
+  /** Runs an expression as a statement: its value and its temporaries go at its end, also when it breaks out. */
+  private expressionStatement(value: Eval, expr: Expr): Eval {
+    const dropped = this.droppedType(expr.ty);
+    const run = this.releasingTemporaries(value, (frame, result) => {
+      if (dropped) frame.runtime.dropper?.drop(result, dropped(frame));
+    });
+    return (frame) => {
+      frame.runtime.spend();
+      run(frame);
+      return UNIT_VALUE;
+    };
+  }
+
+  /**
+   * Runs an expression whose temporaries go at its end, also when it breaks out, and gives its value; `before` takes
+   * the value before the temporaries go, as the value is the last of them.
+   */
+  releasingTemporaries(value: Eval, before?: (frame: Frame, result: Value) => void): Eval {
+    if (!before) return scoped(value);
+    return scoped((frame) => {
+      const result = value(frame);
+      before(frame, result);
+      return result;
+    });
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- One case per kind of let statement (plain, destructuring, let-else).
+  // code-gauge-allow functionNcss -- One case per kind of let statement (plain, destructuring, let-else).
   private compileLet(stmt: Extract<Stmt, { kind: 'let' }>): Eval {
+    if (stmt.init) this.extendTemporaries(stmt);
     if (!stmt.init) {
       const locals = patternBindings(stmt.pattern, this.annotations);
       return (frame) => {
@@ -269,37 +342,84 @@ export class Compiler {
         return UNIT_VALUE;
       };
     }
-    // Destructuring a place moves the parts its bindings take; the place keeps the rest.
-    if (stmt.pattern.kind !== 'binding' && isPlaceExpr(stmt.init, this.annotations)) return this.destructure(stmt);
+    // Destructuring a place moves the parts its bindings take; the place keeps the rest. `let ref x = place` borrows it.
+    const destructures = stmt.pattern.kind !== 'binding' || stmt.pattern.byRef !== undefined;
+    if (destructures && isPlaceExpr(stmt.init, this.annotations)) return this.destructure(stmt);
     if (stmt.else) {
       const init = this.value(stmt.init);
-      const matcher = this.compileMatcher(stmt.pattern);
+      const bindRest = this.compileTemporaryBinder(stmt.pattern, stmt.init);
       const elseBlock = this.compileBlock(stmt.else, true);
       const run: Eval = (frame) => {
         frame.runtime.spend();
-        const value = init(frame);
-        if (!matcher(frame, value, undefined)) elseBlock(frame);
+        const mark = frame.runtime.liveGuards.length;
+        const matched = bindRest(frame, init(frame));
+        // The initializer's temporaries go at the statement's end, or before `else`.
+        frame.runtime.releaseGuards(frame, mark);
+        if (!matched) elseBlock(frame);
         return UNIT_VALUE;
       };
       return this.withStep(stmt.span, run, isObjectCreation(stmt.init, this.annotations));
     }
-    const bind = this.compileBinder(stmt.pattern);
+    if (stmt.hidden) {
+      const bind =
+        stmt.pattern.kind === 'binding'
+          ? this.compileBinder(stmt.pattern)
+          : this.compileTemporaryBinder(stmt.pattern, stmt.init);
+      const init = this.value(stmt.init);
+      return (frame) => {
+        bind(frame, init(frame));
+        return UNIT_VALUE;
+      };
+    }
+    // A `ref` binding borrows a temporary, which the temporary binder keeps until the variable goes.
     const local =
-      stmt.pattern.kind === 'binding' && !stmt.pattern.sub ? this.annotations.bindings.get(stmt.pattern) : undefined;
+      stmt.pattern.kind === 'binding' && !stmt.pattern.sub && stmt.pattern.byRef === undefined
+        ? this.annotations.bindings.get(stmt.pattern)
+        : undefined;
+    const bind = local ? this.compileBinder(stmt.pattern) : this.compileTemporaryBinder(stmt.pattern, stmt.init);
     const init = this.bindingValue(stmt.init, local?.slot);
     const run: Eval = (frame) => {
       frame.runtime.spend();
+      const mark = frame.runtime.liveGuards.length;
       bind(frame, init(frame));
+      frame.runtime.releaseGuards(frame, mark);
       return UNIT_VALUE;
     };
     return this.withStep(stmt.span, run, isObjectCreation(stmt.init, this.annotations));
   }
 
-  private paramBinder(local: LocalVar | undefined, pattern: Pattern | undefined): (frame: Frame, value: Value) => void {
+  /**
+   * Keeps the temporaries a `let` extends (`let r = &make();`) until its variables go, after all of them; for a `let`
+   * that binds none (`let _ = &make();`), until its block ends, in a slot of their own.
+   */
+  private extendTemporaries(stmt: Extract<Stmt, { kind: 'let' }>): void {
+    const operands: Expr[] = [];
+    markExtendedTemporaries(stmt.init!, this.annotations, (operand) => operands.push(operand));
+    if (operands.length === 0) return;
+    let slot = patternBindings(stmt.pattern, this.annotations).at(0)?.slot;
+    if (slot === undefined) {
+      slot = this.fn.slotCount++;
+      this.temporaryHolders.set(stmt, slot);
+    }
+    for (const operand of operands) this.extendedOperands.set(operand, slot);
+  }
+
+  /**
+   * Binds a parameter. What a pattern parameter (`_`, `(a, _)`, `P { p, .. }`) does not bind goes with the parameter,
+   * after the variables it binds.
+   */
+  private paramBinder(
+    local: LocalVar | undefined,
+    pattern: Pattern | undefined,
+    index: number
+  ): (frame: Frame, value: Value) => void {
     if (local) return (frame, value) => void (frame.locals[local.slot] = value);
     const bind = this.compileOwnedBinder(pattern!);
+    const type = pattern!.ty && runtimeType(pattern!.ty);
     return (frame, value) => {
-      frame.temporaries.push(bind(frame, value));
+      const place = bind(frame, value);
+      frame.temporaries.add(place);
+      if (type) frame.paramLeftovers.set(index, () => frame.runtime.dropper?.drop(place.get(), type(frame)));
     };
   }
 
@@ -318,10 +438,13 @@ export class Compiler {
   private copiedBorrow(expr: Expr, slot: number, read: Eval): Eval {
     const res = expr.kind === 'path' ? this.annotations.paths.get(expr) : undefined;
     const coercedView = this.coercedView(expr);
+    const userCoercion = userDerefCoercion(this.annotations.coercions.get(expr));
     return (frame) => {
       const value = read(frame);
       const referent = res?.kind === 'local' ? frame.referents.get(res.local.slot) : undefined;
       if (!referent) frame.referents.delete(slot);
+      // The copy keeps following the source's owner, showing what the program's `Deref` gave once.
+      else if (userCoercion) frame.referents.set(slot, { ...referent, view: () => value });
       else if (!coercedView) frame.referents.set(slot, referent);
       else {
         // The copy shows the source's view of the referent, coerced again as this binding's type requires.
@@ -333,8 +456,13 @@ export class Compiler {
     };
   }
 
-  /** How a binding's coercion applies to a referent's current value in `frame`, when the binding coerces it. */
+  /** How a binding shows the referent it follows; none for a coercion through the program's own `Deref`. */
   private coercedView(expr: Expr): ((frame: Frame) => (value: Value) => Value) | undefined {
+    // The program's `Deref` runs once, at the coercion: a view would run it again for every snapshot of the binding.
+    return userDerefCoercion(this.annotations.coercions.get(expr)) ? undefined : this.coercer(expr);
+  }
+
+  private coercer(expr: Expr): ((frame: Frame) => (value: Value) => Value) | undefined {
     const coercion = this.annotations.coercions.get(expr);
     if (!coercion) return undefined;
     const pending: Value[] = [];
@@ -346,18 +474,27 @@ export class Compiler {
   }
 
   /**
-   * A shared borrow of an owned place, whose referent the variable in `slot` follows. A coercion (to a trait object, say)
-   * applies to the value read from that one evaluation of the place, so an index's expression runs once.
+   * A shared borrow of an owned place, whose referent the variable in `slot` follows. A coercion (to a trait object,
+   * say) applies to the value read from that one evaluation of the place, so an index's expression runs once.
    */
   private directBorrow(expr: Expr, operand: Expr, slot: number): Eval {
-    const place = this.place(operand);
+    const place = overloadedPlaceProjection(this, operand) ? readPlace(this.read(operand)) : this.place(operand);
     let root = operand;
     while (root.kind === 'field' || root.kind === 'index' || root.kind === 'unary') root = root.operand;
     const res = this.annotations.paths.get(root);
     const rootSlot = res?.kind === 'local' ? res.local.slot : -1;
     const coercedView = this.coercedView(expr);
+    // A coercion through the program's `Deref` runs once; the binding shows the value it returned.
+    const userCoercion = coercedView
+      ? undefined
+      : userDerefCoercion(this.annotations.coercions.get(expr)) && this.coercer(expr);
     return (frame) => {
       const target = place(frame);
+      if (userCoercion) {
+        const result = userCoercion(frame)(target.get());
+        frame.referents.set(slot, { place: target, root: rootSlot, view: () => result });
+        return result;
+      }
       if (!coercedView) {
         frame.referents.set(slot, { place: target, root: rootSlot });
         return target.get();
@@ -369,29 +506,48 @@ export class Compiler {
   }
 
   private destructure(stmt: Extract<Stmt, { kind: 'let' }>): Eval {
-    const input = compilePatternInput(this, stmt.init!);
+    const input = compilePatternInput(this, stmt.init!, [stmt.pattern]);
     const matcher = this.compileMatcher(stmt.pattern);
     const takeAll = takesWhole(this, stmt.init!, stmt.pattern);
     const elseBlock = stmt.else && this.compileBlock(stmt.else, true);
     const run: Eval = (frame) => {
       frame.runtime.spend();
+      const mark = frame.runtime.liveGuards.length;
       const { value, place } = input(frame);
       const matched = frame.runtime.withRoots([place], () => matcher(frame, value, () => place));
       if (matched) takeAll?.(frame);
-      else elseBlock?.(frame);
+      // The temporaries the place is read through (a `RefCell`'s guard) go at the statement's end, or before `else`.
+      frame.runtime.releaseGuards(frame, mark);
+      if (!matched) elseBlock?.(frame);
       return UNIT_VALUE;
     };
-    return this.withStep(stmt.span, run, false);
+    // A hidden `let` (a destructuring assignment's) is part of its assignment's step.
+    return stmt.hidden ? run : this.withStep(stmt.span, run, false);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Patterns
-
-  /** Binds an irrefutable pattern to a value. */
   compileBinder(pattern: Pattern): (frame: Frame, value: Value) => void {
     const matcher = this.compileMatcher(pattern);
     return (frame, value) => {
       matcher(frame, value, undefined);
+    };
+  }
+
+  /**
+   * Binds a pattern to a value no variable holds, telling whether it matched. What the bindings leave of the value goes
+   * at once, or before `else` when it does not match; with a `ref` binding into it, when the bindings go.
+   */
+  private compileTemporaryBinder(pattern: Pattern, init: Expr): (frame: Frame, value: Value) => boolean {
+    const matcher = this.compileMatcher(pattern);
+    const dropped = this.droppedType(init.ty);
+    if (!dropped) return (frame, value) => matcher(frame, value, undefined);
+    const parts = patternBindingParts(pattern, this.annotations);
+    const holder = parts.some((part) => part.throughRef) ? parts[0].local.slot : undefined;
+    return (frame, value) => {
+      const place = new CellPlace(value);
+      const matched = frame.runtime.withRoots([place], () => matcher(frame, value, () => place));
+      if (matched && holder !== undefined) holdTemporary(frame, place, dropped(frame), holder);
+      else frame.runtime.dropper?.drop(place.get(), dropped(frame));
+      return matched;
     };
   }
 
@@ -408,7 +564,6 @@ export class Compiler {
     return compileMatcher(this, pattern);
   }
 
-  /** The slots of the variables a pattern binds, which go out of scope with the pattern. */
   patternSlots(pattern: Pattern): number[] {
     return patternBindings(pattern, this.annotations).map((local) => local.slot);
   }
@@ -416,9 +571,6 @@ export class Compiler {
   isCopy(type: Type): boolean {
     return this.checker.solver.isCopy(resolve(type, true));
   }
-
-  // -------------------------------------------------------------------------------------------------------------------
-  // Expressions
 
   /** An expression's value where it is moved or copied: a `Copy` aggregate read from a place is copied. */
   value(expr: Expr, asStatement = false): Eval {
@@ -439,9 +591,12 @@ export class Compiler {
 
   private valueFromPlace(expr: Expr, read: Eval, type: Type): Eval {
     if (!isPlaceExpr(expr, this.annotations)) return read;
-    if (this.isCopy(type)) return needsCopy(type) ? (frame) => copyValue(read(frame)) : read;
-    // Moving a whole variable out leaves it without a value, which the trace no longer shows. A `&mut` is not `Copy`, so
-    // it moves too (where rustc reborrows it instead, `adjustedValue` has returned before this).
+    if (this.isCopy(type)) {
+      const copy = copyForType(type);
+      return copy ? (frame) => copy(read(frame), frame) : read;
+    }
+    // Moving a whole variable out leaves it without a value, which the trace no longer shows. A `&mut` is not `Copy`,
+    // so it moves too (where rustc reborrows it instead, `adjustedValue` has returned before this).
     if (expr.kind === 'path') {
       const res = this.annotations.paths.get(expr);
       const moves = !isRefType(res?.kind === 'local' ? res.local.type : type) || isMutableRef(type);
@@ -454,8 +609,7 @@ export class Compiler {
         };
       }
     }
-    // A closure moves out only what it captured by value, which its own storage holds.
-    if ((expr.kind === 'path' || expr.kind === 'field' || expr.kind === 'unary') && this.ownedPlace(expr)) {
+    if (this.movesOutOfPlace(expr)) {
       const place = this.place(expr);
       return (frame) => {
         const target = place(frame);
@@ -465,6 +619,15 @@ export class Compiler {
       };
     }
     return read;
+  }
+
+  /**
+   * Whether moving the value leaves its place without it: a closure moves out only what it captured by value, which
+   * its own storage holds, and a field moves out of a temporary (`make_pair().0`), which then drops only the rest.
+   */
+  private movesOutOfPlace(expr: Expr): boolean {
+    if (expr.kind === 'field' && !isPlaceExpr(fieldRoot(expr), this.annotations)) return true;
+    return (expr.kind === 'path' || expr.kind === 'field' || expr.kind === 'unary') && this.ownedPlace(expr);
   }
 
   ownedPlace(expr: Expr): boolean {
@@ -494,19 +657,33 @@ export class Compiler {
         const sourceMut = sourceType.kind === 'ref' && sourceType.mutable;
         const { derefs, fromMut, toStr } = coercion;
         const keepsPlace = sourceMut && !fromMut;
+        // The program's `Deref` impls run on each value they deref, from the referent of the reference.
+        let stepType: Type = sourceType.kind === 'ref' ? sourceType.target : sourceType;
+        const calls = derefs.map((step) => {
+          const self = stepType;
+          stepType = derefOnce(this.program, stepType)?.type ?? stepType;
+          // Into a `&mut` (`set(&mut w)`), the program's `DerefMut` gives the place written through.
+          return step === 'user' ? userDerefCall(this, self, keepsPlace, expr.span) : undefined;
+        });
         return (frame) => {
           let value = read(frame);
           if (fromMut) value = (value as Place).get();
-          for (const step of derefs) if (step === 'mutRef') value = (value as Place).get();
+          for (const [index, step] of derefs.entries()) {
+            if (step === 'mutRef') value = (value as Place).get();
+            else if (step === 'user') value = calls[index]!(frame, keepsPlace ? value : derefAll(value));
+          }
           return toStr && !keepsPlace ? textOf(value) : value;
         };
       }
       case 'dyn': {
-        return dynCoercion(read, runtimeType(coercion.type), coercion.mutable);
+        return dynCoercion(read, runtimeType(coercion.type), coercion, (type) => this.support.revealType(type));
       }
       case 'intoIter': {
         const from = runtimeType(coercion.from);
         return (frame) => this.support.toIter(read(frame), from(frame));
+      }
+      case 'rawPtr': {
+        return rawPointer(this, expr, read);
       }
     }
   }
@@ -563,14 +740,22 @@ export class Compiler {
         const value = this.support.builtinConst(res.name);
         return () => value;
       }
+      case 'constParam': {
+        const { param } = res;
+        return (frame) => {
+          const value = constArgValue(concreteType({ kind: 'param', param }, frame.typeArgs));
+          if (value === undefined) throw new Error(`No value for the const parameter ${param.name}`);
+          return value;
+        };
+      }
       case 'discard': {
         return () => UNIT_VALUE;
       }
     }
   }
 
-  place(expr: Expr): PlaceEval {
-    return compilePlace(this, expr);
+  place(expr: Expr, mutable = true): PlaceEval {
+    return compilePlace(this, expr, mutable);
   }
 
   struct(expr: Extract<Expr, { kind: 'struct' }>): Eval {
@@ -580,33 +765,89 @@ export class Compiler {
     const fields = def.variants[variant].fields;
     const values = expr.fields.map((field) => ({
       index: fields.findIndex((f) => f.name === field.name),
-      value: this.value(field.value),
+      read: this.value(field.value),
     }));
-    // The base gives up the fields it moves, and copies the `Copy` ones.
-    const base = expr.base ? this.read(expr.base) : undefined;
-    const given = new Set(values.map((v) => v.index));
     const subst = new Map(def.params.map((param, index) => [param, res.typeArgs[index]]));
-    const moved = fields.map((field, index) => !given.has(index) && !this.isCopy(substitute(field.type, subst)));
+    const base = expr.base && this.structBase(expr.base, fields, new Set(values.map((v) => v.index)), subst);
     return (frame) => {
       const result: Value[] = Array.from({ length: fields.length });
       return frame.runtime.withRoots(result, () => {
-        for (const { index, value } of values) result[index] = value(frame);
-        if (base) takeFromBase(base(frame) as StructValue, result, given, moved);
+        let completed = 0;
+        try {
+          for (const { index, read } of values) {
+            result[index] = read(frame);
+            completed++;
+          }
+          base?.(frame, result);
+        } catch (error) {
+          dropEvaluated(frame, error, { values: result }, values.slice(0, completed));
+          throw error;
+        }
         frame.runtime.allocate(fields.length);
         return def.kind === 'enum' ? new EnumValue(def, variant, result) : new StructValue(def, result);
       });
     };
   }
 
+  private structBase(
+    baseExpr: Expr,
+    fields: { type: Type }[],
+    given: ReadonlySet<number>,
+    subst: Map<TypeParam, Type>
+  ): (frame: Frame, result: Value[]) => void {
+    const read = this.read(baseExpr);
+    const inherited = fields.flatMap((field, index) => {
+      if (given.has(index)) return [];
+      const type = substitute(field.type, subst);
+      const move = !this.isCopy(type);
+      return [{ index, move, copy: move ? undefined : copyForType(type) }];
+    });
+    const temporary = isPlaceExpr(baseExpr, this.annotations) ? undefined : runtimeType(baseExpr.ty!);
+    return (frame, result) => {
+      const source = read(frame) as StructValue;
+      for (const { index, move, copy } of inherited) {
+        const value = source.fields[index];
+        result[index] = copy ? copy(value, frame) : value;
+        if (move) source.fields[index] = MOVED;
+      }
+      if (temporary) holdTemporary(frame, source, temporary(frame));
+    };
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- Drops, places and destructuring assignment follow Rust order.
+  // code-gauge-allow functionNcss -- Drops, places and destructuring assignment follow Rust order.
   assign(expr: Extract<Expr, { kind: 'assign' }>): Eval {
-    const value = this.value(expr.value);
     const res = expr.target.kind === 'path' ? this.annotations.paths.get(expr.target) : undefined;
-    if (res?.kind === 'discard') return (frame) => (value(frame), UNIT_VALUE);
+    // `_ = place` neither moves nor drops what the place holds, though evaluating the place still checks its indexes.
+    if (res?.kind === 'discard' && isPlaceExpr(expr.value, this.annotations)) {
+      const place = overloadedPlaceProjection(this, expr.value) ? this.read(expr.value) : this.place(expr.value);
+      return (frame) => {
+        place(frame);
+        return UNIT_VALUE;
+      };
+    }
+    const value = this.value(expr.value);
+    // A union's field holds no value that drops (std allows only `Copy` and `ManuallyDrop` ones), so writing it
+    // reads nothing, whichever field the union holds.
+    const unionField = expr.target.kind === 'field' && this.annotations.fields.get(expr.target)?.union;
+    const dropped = unionField ? undefined : this.droppedType(expr.target.ty);
+    if (res?.kind === 'discard') {
+      const discarded = this.droppedType(expr.value.ty);
+      return (frame) => {
+        const v = value(frame);
+        if (discarded) frame.runtime.dropper?.drop(v, discarded(frame));
+        return UNIT_VALUE;
+      };
+    }
     if (res?.kind === 'local' && res.local.mode === 'move') {
       const slot = res.local.slot;
       const assigned = this.bindingValue(expr.value, slot);
       return (frame) => {
-        frame.locals[slot] = assigned(frame);
+        const v = assigned(frame);
+        const old = frame.locals[slot];
+        frame.locals[slot] = v;
+        // Assigning replaces the old value, which goes as the variable's value would.
+        if (dropped && old !== UNASSIGNED) frame.runtime.dropper?.drop(old, dropped(frame));
         return UNIT_VALUE;
       };
     }
@@ -614,25 +855,55 @@ export class Compiler {
     return (frame) => {
       const v = value(frame);
       // Evaluating the place can run the program's code, during which only this assignment holds the value.
-      frame.runtime.withRoots([v], () => place(frame).set(v));
+      const values = [v];
+      frame.runtime.withRoots(values, () => {
+        let old: Value;
+        try {
+          const target = place(frame);
+          old = dropped ? valueBeforeWrite(target) : undefined;
+          target.set(v);
+        } catch (error) {
+          dropEvaluated(frame, error, { values }, [{ index: 0, read: value }]);
+          throw error;
+        }
+        if (dropped) frame.runtime.dropper?.drop(old, dropped(frame));
+      });
       return UNIT_VALUE;
     };
   }
 
+  extendedTemporarySlot(operand: Expr): number | undefined {
+    return this.extendedOperands.get(operand);
+  }
+
+  /** The concrete type of a value that may need dropping where code discards it, or undefined when none can. */
+  droppedType(type: Type | undefined): ((frame: Frame) => Type) | undefined {
+    // The dropper may switch on only once the program runs (a native activates it), so the check waits until then.
+    if (!type) return undefined;
+    const runtime = runtimeType(type);
+    return (frame) => runtime(frame);
+  }
+
+  // code-gauge-allow functionNcss -- Closures and async blocks share capture compilation.
   closure(expr: Extract<Expr, { kind: 'closure' }>): Eval {
     const info = this.annotations.closures.get(expr);
     if (!info) throw new Error('Unchecked closure');
     const { context } = info;
     const outer = this.fn;
     const functionInfo: FunctionInfo = { name: '{closure}', slotCount: 0, locals: [], captures: [], isAtomic: false };
-    const compiled: CompiledFn = { info: functionInfo, bind: () => {}, body: () => {} };
+    const compiled: CompiledFn = {
+      info: functionInfo,
+      bind: () => {},
+      body: () => {},
+    };
     this.withFn(context, () => {
       // A closure's steps are recorded as its function's are.
       this.recordsSteps = this.tracing && !outer.isAtomic && !context.isAtomic;
-      const binders = expr.params.map((param) => this.paramBinder(undefined, param.pattern));
+      const binders = expr.params.map((param, index) => this.paramBinder(undefined, param.pattern, index));
       compiled.bind = (frame, args) => {
         for (const [index, binder] of binders.entries()) binder(frame, args[index]);
       };
+      compiled.paramSlots = expr.params.map((param) => this.patternSlots(param.pattern));
       const body = expr.body;
       compiled.body = body.ty && isUnit(resolve(body.ty, true)) ? this.statement(body) : this.value(body);
       this.fillInfo(functionInfo, context);
@@ -643,15 +914,38 @@ export class Compiler {
           ? { kind: 'local', local }
           : { kind: 'capture', local, index: outer.captures.indexOf(local) };
       const places = captureStoragePlaces(context.projectedCaptures?.get(local) ?? [], local.type);
-      const fields = places.map(({ proj, mode }) => ({ path: captureFieldIndices(local.type, proj), mode }));
+      // A closure drops the fields it owns of one variable in their declaration order, wherever its body uses them.
+      const fields = places
+        .map(({ proj, mode }) => ({ path: captureFieldIndices(local.type, proj), mode }))
+        .toSorted((x, y) => comparePaths(x.path, y.path));
       return { res, local, fields };
     });
-    return (frame) =>
+    const make = (frame: Frame): FnValue =>
       this.support.makeClosure(
         compiled,
         frame,
         captures.map((capture) => this.capturePlace(frame, capture, context))
       );
+    if (!expr.isAsync) return make;
+    return (frame) => {
+      const closure = make(frame);
+      const { runtime } = frame;
+      let done = false;
+      const future = new FutureValue(
+        () => {
+          // rustc's one panic for every async body, blocks included.
+          if (done) throw new RustPanic('`async fn` resumed after completion', expr.span);
+          done = true;
+          return runtime.withCleanup(
+            () => this.support.callValue(closure, [], undefined),
+            () => future.release()
+          );
+        },
+        [closure],
+        closure.dropCaptures
+      );
+      return future;
+    };
   }
 
   private capturePlace(
@@ -674,7 +968,7 @@ export class Compiler {
     if (fields[0].path.length === 0) return this.captureEntireValue(place, value, type, local);
     const owned = this.captureFields(frame, value, type, fields, (source, field, fieldType) => {
       const item = source[field];
-      if (this.isCopy(fieldType)) return needsCopy(fieldType) ? copyValue(item) : item;
+      if (this.isCopy(fieldType)) return needsCopy(fieldType) ? copyRepresentation(item, fieldType) : item;
       source[field] = MOVED;
       return item;
     });
@@ -684,7 +978,7 @@ export class Compiler {
   private captureEntireValue(place: Place, value: Value, type: Type, local: LocalVar): ClosureCapture {
     let item = value;
     if (this.isCopy(type)) {
-      if (needsCopy(type)) item = copyValue(value);
+      if (needsCopy(type)) item = copyRepresentation(value, type);
     } else if (local.mode === 'move' && (!isRefType(type) || isMutableRef(type))) {
       // A `&mut` is not `Copy`, so capturing it by value moves it out as any other such value.
       place.set(MOVED);
@@ -694,13 +988,21 @@ export class Compiler {
 
   private ownedValue(value: Value, type: Type): ClosureCapture {
     const place = new CellPlace(value);
-    return { place, duplicate: (copy) => this.ownedValue(copy(place.get(), type), type) };
+    return { place, owned: type, duplicate: (copy) => this.ownedValue(copy(place.get(), type), type) };
   }
 
   private ownedCapture(frame: Frame, value: Value, type: Type, fields: FieldCapture[]): ClosureCapture {
     const place = new CellPlace(value);
+    const ownedFields = fields
+      .filter(({ mode }) => mode === 'value')
+      .map(({ path }) => {
+        let fieldType = type;
+        for (const index of path) fieldType = captureFieldType(fieldType, index);
+        return { path, type: fieldType };
+      });
     return {
       place,
+      ownedFields,
       duplicate: (copy) => {
         const cloned = this.captureFields(frame, place.get(), type, fields, (source, index, item) =>
           copy(source[index], item)
@@ -775,6 +1077,12 @@ function captureFieldIndices(type: Type, path: string[]): number[] {
   });
 }
 
+function comparePaths(x: readonly number[], y: readonly number[]): number {
+  const differing = x.findIndex((index, i) => i >= y.length || index !== y[i]);
+  if (differing === -1) return x.length - y.length;
+  return differing >= y.length ? 1 : x[differing] - y[differing];
+}
+
 function captureFieldType(type: Type, index: number): Type {
   const t = normalize(shallow(type));
   if (t.kind === 'tuple') return t.elems[index];
@@ -809,8 +1117,48 @@ function readLiteral(_c: Compiler, expr: ExprOf<'bool' | 'char' | 'str'>): Eval 
   return () => value;
 }
 
-function dynCoercion(read: Eval, type: (frame: Frame) => Type, mutable: boolean): Eval {
-  if (!mutable) return (frame) => new DynValue(type(frame), derefAll(read(frame)));
+/** A `Box`, `Rc` or `Arc` of a cell (a `RefCell`, a lock) made one of a cell of a trait object: the same cell. */
+function cellDyn(pointer: Value, type: Type, shared: boolean): Value {
+  const view = (cell: CellBox): CellBox => dynView(cell, type);
+  if (!shared) return view(pointer as CellBox);
+  return new Proxy(pointer as SharedBox, {
+    get: (target, key) => (key === 'value' ? view(target.value as CellBox) : Reflect.get(target, key)),
+  });
+}
+
+/** An object whose `value` shows as a trait object of `type`, the object itself holding the concrete value. */
+function dynView<T extends { value: Value }>(object: T, type: Type): T {
+  return new Proxy(object, {
+    get: (target, key) => (key === 'value' ? new DynValue(type, target.value) : Reflect.get(target, key)),
+    set: (target, key, value) =>
+      Reflect.set(target, key, key === 'value' && value instanceof DynValue ? value.value : value),
+  });
+}
+
+function userDerefCoercion(coercion: Coercion | undefined): boolean {
+  return coercion?.kind === 'deref' && coercion.derefs.includes('user');
+}
+
+function dynCoercion(
+  read: Eval,
+  type: (frame: Frame) => Type,
+  { mutable, shared, throughCell }: { mutable: boolean; shared?: boolean; throughCell?: boolean },
+  reveal: (type: Type) => Type
+): Eval {
+  if (throughCell) return (frame) => cellDyn(derefAll(read(frame)), type(frame), shared === true);
+  // An `Rc` or `Arc` of a trait object is the same allocation and counts, whose value shows as the trait object.
+  if (shared) return (frame) => dynView(derefAll(read(frame)) as SharedBox, type(frame));
+  if (!mutable) {
+    return (frame) => {
+      const concrete = type(frame);
+      // A reference as the trait object's value (`Box<dyn Write>` of `&mut s`, or an `impl Trait` that is one) keeps the
+      // place it refers to.
+      return new DynValue(
+        concrete,
+        shallow(reveal(concrete)).kind === 'ref' ? referredPlace(read(frame)) : derefAll(read(frame))
+      );
+    };
+  }
   return (frame) => {
     const target = read(frame) as Place;
     const concrete = type(frame);
@@ -822,15 +1170,82 @@ function dynCoercion(read: Eval, type: (frame: Frame) => Type, mutable: boolean)
   };
 }
 
+/** The innermost place a value reaches through places, which a reference's value is. */
+function referredPlace(value: Value): Value {
+  let current = value;
+  while (isPlace(current) && isPlace(current.get())) current = current.get();
+  return current;
+}
+
+function fieldRoot(expr: Expr): Expr {
+  let root = expr;
+  while (root.kind === 'field') root = root.operand;
+  return root;
+}
+
 function readRef(c: Compiler, expr: ExprOf<'ref'>): Eval {
-  if (expr.mutable) {
-    const place = c.place(expr.operand);
-    return (frame) => place(frame);
+  if (expr.raw) {
+    const operand = expr.operand;
+    if (operand.kind === 'unary' && operand.op === '*' && isRawPointer(normalize(shallow(operand.operand.ty!))))
+      return c.value(operand.operand);
+    const place = c.place(expr.operand, expr.mutable);
+    return (frame) => new RawPtr(place(frame));
   }
-  return c.read(expr.operand);
+  if (expr.mutable) return dropsBorrowedTemporary(c, expr.operand, c.place(expr.operand));
+  return dropsBorrowedTemporary(c, expr.operand, c.read(expr.operand));
+}
+
+/** Block tails and control-flow values transfer their guards before the ending scope releases its temporaries. */
+function scoped(run: Eval, declared?: number[]): Eval {
+  return (frame) => {
+    const mark = frame.runtime.liveGuards.length;
+    let kept: Value;
+    try {
+      const result = run(frame);
+      if (declared) kept = result;
+      return result;
+    } catch (error) {
+      frame.runtime.noteLeaving(error);
+      if (error instanceof ControlSignal) kept = error.value;
+      throw error;
+    } finally {
+      const release = (): void => frame.runtime.releaseGuards(frame, mark, kept);
+      frame.runtime.withOutgoingRoot(kept, () => {
+        if (declared) dropInTurn(frame, [release, () => frame.endScope(declared)]);
+        else release();
+      });
+    }
+  };
+}
+
+/**
+ * A raw pointer made of a reference: to the place a borrow written there borrows (so it reads what the place holds
+ * later), or else to the place a `&mut` is, or to the value a shared reference refers to.
+ */
+function rawPointer(c: Compiler, expr: Expr, read: Eval): Eval {
+  if (expr.kind === 'ref' && !expr.raw) {
+    const place = c.place(expr.operand, expr.mutable);
+    return (frame) => new RawPtr(place(frame));
+  }
+  const path = expr.kind === 'path' ? c.annotations.paths.get(expr) : undefined;
+  const local = path?.kind === 'local' ? path.local : undefined;
+  return (frame) => {
+    const value = read(frame);
+    if (value instanceof RawPtr) return value;
+    if (isPlace(value)) return new RawPtr(value);
+    const referent = local && frame.referents.get(local.slot);
+    if (referent && !referent.view) return new RawPtr(referent.place);
+    const place = new CellPlace(value);
+    if (local && !referent) frame.referents.set(local.slot, { place, root: -1 });
+    return new RawPtr(place);
+  };
 }
 
 function readCast(c: Compiler, expr: ExprOf<'cast'>): Eval {
+  const target = normalize(shallow(expr.ty!));
+  if (target.kind === 'adt' && (target.def.builtin === 'ConstPtr' || target.def.builtin === 'MutPtr')) {
+    return rawPointer(c, expr.operand, c.value(expr.operand));
+  }
   const operand = c.value(expr.operand);
   const to = resolve(expr.ty!, true);
   return (frame) => castValue(operand(frame), to);
@@ -862,14 +1277,22 @@ function readArrayRepeat(c: Compiler, expr: ExprOf<'arrayRepeat'>): Eval {
   if (c.annotations.unevaluatedRepeatOperands.has(expr.value)) return () => [];
   const value = c.value(expr.value);
   const count = c.value(expr.count);
-  const constant = c.annotations.paths.get(expr.value)?.kind === 'const';
+  const elementType = runtimeType(expr.value.ty!);
+  const constant = c.annotations.isConstantRepeatOperand(expr.value);
+  const dropped = c.droppedType(expr.value.ty);
   return (frame) => {
     const length = Number(count(frame) as bigint);
     frame.runtime.allocate(length);
     frame.runtime.spend(Math.ceil(length / 16));
     if (constant) return Array.from({ length }, () => value(frame));
     const item = value(frame);
-    return Array.from({ length }, () => copyValue(item));
+    if (length === 0) {
+      if (dropped) frame.runtime.dropper?.drop(item, dropped(frame));
+      return [];
+    }
+    if (length === 1) return [item];
+    const type = elementType(frame);
+    return Array.from({ length }, () => copyRepresentation(item, type));
   };
 }
 
@@ -931,13 +1354,4 @@ export function isObjectCreation(expr: Expr, annotations: Annotations): boolean 
   if (expr.kind === 'array')
     return expr.elems.length > 0 && expr.elems.every((elem) => isObjectCreation(elem, annotations));
   return false;
-}
-
-/** Fills the fields a struct expression does not give from its base: moving the moved ones, copying the others. */
-function takeFromBase(source: StructValue, result: Value[], given: ReadonlySet<number>, moved: boolean[]): void {
-  for (let index = 0; index < result.length; index++) {
-    if (given.has(index)) continue;
-    result[index] = moved[index] ? source.fields[index] : copyValue(source.fields[index]);
-    if (moved[index]) source.fields[index] = MOVED;
-  }
 }

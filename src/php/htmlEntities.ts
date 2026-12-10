@@ -1,6 +1,7 @@
 // oxlint-disable unicorn/prefer-code-point -- PHP strings hold bytes as code units 0–255, which charCodeAt reads as they are.
 import { codePointBytes, dec, enc } from './bytes';
 import html5Entities from './html5Entities.json';
+import { rt } from './runtime';
 
 /** The named entities of HTML 4.01, which `htmlentities` writes and `html_entity_decode` reads, by code point. */
 export const HTML401_ENTITIES: readonly (readonly [number, string])[] = [
@@ -287,9 +288,17 @@ const BASIC_CODES = new Map([...BASIC_ENTITIES].map(([code, name]) => [name, cod
  * Escapes text in the selected encoding as `htmlspecialchars` (`all` false) or `htmlentities` (`all` true) does.
  */
 // code-gauge-allow functionNcss -- Keeps the ordered PHP cases together; splitting them would only move the same dispatch into helpers.
+// code-gauge-allow functionCognitiveComplexity -- Handles invalid bytes, entities, and character pairs in input order.
 export function escapeHtml(text: string, flags: bigint, all: boolean, doubleEncode: boolean, latin1 = false): string {
   const doctype = doctypeOf(flags);
   let result = '';
+  const runtime = rt();
+  const append = (piece: string): void => {
+    const length = result.length + piece.length;
+    runtime.ensureStringFits(length);
+    if (length >> 6 !== result.length >> 6) runtime.spend((length >> 6) - (result.length >> 6));
+    result += piece;
+  };
   for (let index = 0; index < text.length;) {
     const [length, code] = latin1 ? [1, text.charCodeAt(index)] : nextChar(text, index);
     const char = text.slice(index, index + length);
@@ -297,29 +306,49 @@ export function escapeHtml(text: string, flags: bigint, all: boolean, doubleEnco
     if (code === undefined) {
       if (flags & IGNORE) continue;
       if (!(flags & SUBSTITUTE)) return '';
-      result += latin1 ? '?' : REPLACEMENT;
+      append(latin1 ? '?' : REPLACEMENT);
     } else if (code === 0x26) {
       const entityLength = doubleEncode ? 0 : validEntityLength(text, index, flags);
-      result += entityLength > 0 ? text.slice(index - 1, index + entityLength) : '&amp;';
+      append(entityLength > 0 ? text.slice(index - 1, index + entityLength) : '&amp;');
       index += entityLength;
     } else {
-      if (all && doctype === Doctype.Html5 && index < text.length) {
-        const [nextLength] = latin1 ? [1] : nextChar(text, index);
-        const characters = char + text.slice(index, index + nextLength);
-        const pair = HTML5_CANONICAL.get(latin1 ? enc(characters) : characters);
-        if (pair) {
-          result += pair;
-          index += nextLength;
-          continue;
-        }
-      }
-      const name = entityFor(code, flags, all);
-      if (name) result += `&${name};`;
-      else if (flags & DISALLOWED && !isAllowed(code, doctype)) result += latin1 ? '&#xFFFD;' : REPLACEMENT;
-      else result += char;
+      const pair = html5Pair(text, index, char, latin1, all, doctype);
+      if (pair) {
+        append(pair[0]);
+        index += pair[1];
+      } else append(escapeCharacter(code, char, flags, all, doctype, latin1));
     }
   }
   return result;
+}
+
+function html5Pair(
+  text: string,
+  index: number,
+  char: string,
+  latin1: boolean,
+  all: boolean,
+  doctype: Doctype
+): [string, number] | undefined {
+  if (!all || doctype !== Doctype.Html5 || index >= text.length) return undefined;
+  const [length] = latin1 ? [1] : nextChar(text, index);
+  const characters = char + text.slice(index, index + length);
+  const pair = HTML5_CANONICAL.get(latin1 ? enc(characters) : characters);
+  return pair ? [pair, length] : undefined;
+}
+
+function escapeCharacter(
+  code: number,
+  char: string,
+  flags: bigint,
+  all: boolean,
+  doctype: Doctype,
+  latin1: boolean
+): string {
+  const name = entityFor(code, flags, all);
+  if (name) return `&${name};`;
+  if (flags & DISALLOWED && !isAllowed(code, doctype)) return latin1 ? '&#xFFFD;' : REPLACEMENT;
+  return char;
 }
 
 /** Decodes the entities in the selected encoding as `html_entity_decode` (`all` true) or `htmlspecialchars_decode` does. */

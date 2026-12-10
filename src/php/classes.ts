@@ -3,7 +3,7 @@ import { arrayObjectProperty } from './arrayObjectProperties';
 import type { ClassDecl, Expr, FunctionDecl, MethodDeclAst, PropertyDeclAst, TraitRule } from './ast';
 import { canBindClass, declaresStringConversion } from './astAnalysis';
 import builtinNames from './builtinNames.json';
-import { consumeInvokedResult, discardInvokedResult } from './callables';
+import { callValue, consumeInvokedResult, discardInvokedResult } from './callables';
 import {
   addConst,
   applyTraitConstants,
@@ -12,10 +12,13 @@ import {
   linkInterfaceConstants,
 } from './classConstants';
 export { canAccessConstant, classConstant, setClassEvaluator } from './classConstants';
+import { reportTraitDeprecation, setAttributeInstantiator } from './attributeEffects';
+import { hasAttribute } from './attributeRules';
 import { lower } from './bytes';
 import { type ArgValue, asInternal, invoke } from './calls';
 import { foldedConstant, selectConstantBranch } from './constantDefaults';
 import { formatFloat, normalizeKeyString, toBool, valueName } from './conversions';
+import { addEnumCase, isEnumBuiltinMethod, linkEnumMembers, prepareEnum } from './enums';
 import {
   deprecated,
   E_COMPILE_WARNING,
@@ -28,6 +31,7 @@ import {
   withHeldDiagnostics,
   withOperandWarnings,
 } from './errors';
+import { incompleteObject, rejectIncomplete, warnIncompleteProperty } from './incompleteClass';
 import { strictEquals } from './operators';
 import { share } from './places';
 import { FatalError, type PhpThrow, rt, SCRIPT_PATH } from './runtime';
@@ -74,18 +78,47 @@ export function requireClass(name: string): PhpClass {
 export function findMemberClass(name: string): PhpClass | undefined {
   const unsupported = unsupportedClasses.get(lower(name.replace(/^\\/, '')));
   if (unsupported) throw new UnsupportedFeatureError(unsupported);
-  return findDeclaredClass(name);
+  return findDeclaredClass(name, true);
 }
 
 /**
  * Finds a class, rejecting a builtin class PHP declares but this environment lacks; a stub of an unsupported class is
- * found, as it is declared.
+ * found, as it is declared. With `autoload`, the autoloaders `spl_autoload_register` registered may declare it.
  */
-export function findDeclaredClass(name: string): PhpClass | undefined {
+export function findDeclaredClass(name: string, autoload = false): PhpClass | undefined {
   const cls = findClass(name);
   if (!cls && builtinNames.classes.some((builtin) => lower(builtin) === lower(name.replace(/^\\/, ''))))
     throw new UnsupportedFeatureError(`PHP の組み込みクラス（${name}）`);
-  return cls;
+  return cls ?? (autoload ? autoloadClass(name) : undefined);
+}
+
+/** The classes being autoloaded, which PHP does not autoload again while their autoloaders run. */
+const autoloading = new Set<string>();
+
+/** Calls the registered autoloaders in order until one declares the class. */
+export function autoloadClass(name: string): PhpClass | undefined {
+  const runtime = rt();
+  const plain = name.startsWith('\\') ? name.slice(1) : name;
+  const key = lower(plain);
+  if (runtime.autoloaders.length === 0 || autoloading.has(key)) return undefined;
+  autoloading.add(key);
+  const position = { index: 0 };
+  runtime.autoloadPositions.add(position);
+  try {
+    for (; position.index < runtime.autoloaders.length; position.index++) {
+      const loader = runtime.autoloaders[position.index];
+      consumeInvokedResult(
+        () => callValue(loader, [{ v: plain }], runtime.row),
+        () => {}
+      );
+      const cls = findClass(plain);
+      if (cls) return cls;
+    }
+    return undefined;
+  } finally {
+    runtime.autoloadPositions.delete(position);
+    autoloading.delete(key);
+  }
 }
 
 /** Whether a class declaration can be bound before the program runs, as PHP's early binding does. */
@@ -124,9 +157,8 @@ export function declareClass(decl: ClassDecl, row: number): PhpClass {
   const key = lower(decl.name);
   if (!decl.isAnonymous && runtime.classes.has(key)) {
     const existing = runtime.classes.get(key) as PhpClass;
-    const kind = existing.kind === 'interface' ? 'interface' : existing.kind === 'trait' ? 'trait' : 'class';
     const previously = existing.decl ? ` (previously declared in ${SCRIPT_PATH}:${existing.decl.row + 1})` : '';
-    throw new FatalError(`Cannot redeclare ${kind} ${existing.name}${previously}`, row);
+    throw new FatalError(`Cannot redeclare ${existing.kind} ${existing.name}${previously}`, row);
   }
   const cls = new PhpClass(decl.name, decl.kind);
   cls.decl = decl;
@@ -137,11 +169,12 @@ export function declareClass(decl: ClassDecl, row: number): PhpClass {
   cls.isReadonly = decl.isReadonly;
   cls.declaredRow = row;
   if (decl.parent) {
-    const parent = findClass(decl.parent);
+    const parent = findClass(decl.parent) ?? autoloadClass(decl.parent);
     if (!parent) throwError('Error', `Class "${decl.parent}" not found`);
     if (parent.kind === 'interface')
       throw new FatalError(`Class ${decl.name} cannot extend interface ${parent.name}`, row);
     if (parent.kind === 'trait') throw new FatalError(`Class ${decl.name} cannot extend trait ${parent.name}`, row);
+    if (parent.kind === 'enum') throw new FatalError(`Class ${decl.name} cannot extend enum ${parent.name}`, row);
     if (parent.isFinal) throw new FatalError(`Class ${decl.name} cannot extend final class ${parent.name}`, row);
     if (parent.isReadonly !== decl.isReadonly) {
       throw new FatalError(
@@ -154,7 +187,18 @@ export function declareClass(decl: ClassDecl, row: number): PhpClass {
     cls.parent = parent;
     inherit(cls, parent);
   }
+  // PHP binds a class's traits before its interfaces, so an autoloader sees the trait names first.
+  for (const use of decl.traits) {
+    for (const name of use.names) {
+      const trait = findClass(name) ?? autoloadClass(name);
+      if (!trait) throwError('Error', `Trait "${name}" not found`);
+      if (trait.kind !== 'trait') throwError('Error', `${decl.name} cannot use ${trait.name} - it is not a trait`);
+      reportTraitDeprecation(trait, cls);
+      cls.traits.push(trait);
+    }
+  }
   const declared = [...decl.interfaces];
+  if (decl.kind === 'enum') prepareEnum(cls, decl, declared);
   // A class that declares __toString implements Stringable, as if it had named it last.
   if (
     cls.kind !== 'trait' &&
@@ -164,7 +208,7 @@ export function declareClass(decl: ClassDecl, row: number): PhpClass {
     declared.push('Stringable');
   }
   for (const name of declared) {
-    const iface = findClass(name);
+    const iface = findClass(name) ?? autoloadClass(name);
     if (!iface) throwError('Error', `Interface "${name}" not found`);
     if (iface.kind !== 'interface') {
       throw new FatalError(`${decl.name} cannot implement ${iface.name} - it is not an interface`, row);
@@ -177,24 +221,60 @@ export function declareClass(decl: ClassDecl, row: number): PhpClass {
   }
   cls.interfaces = linkInterfaces(cls.parent, cls.ownInterfaces);
   checkBuiltinInterfaces(cls, row);
-  for (const use of decl.traits) {
-    for (const name of use.names) {
-      const trait = findClass(name);
-      if (!trait) throwError('Error', `Trait "${name}" not found`);
-      if (trait.kind !== 'trait') throwError('Error', `${decl.name} cannot use ${trait.name} - it is not a trait`);
-      cls.traits.push(trait);
-    }
-  }
-  for (const constant of decl.consts) addConst(cls, constant);
+  addConstants(cls, decl);
   addDeclaredProperties(cls, decl.props);
   for (const method of decl.methods) addMethod(cls, method);
   applyTraits(cls, decl);
+  if (cls.kind === 'enum') linkEnumMembers(cls, row);
   linkTraitStringable(cls);
   linkInterfaceConstants(cls, row);
   checkInheritance(cls, row);
+  checkOverrideAttributes(cls);
   if (!decl.isAnonymous) runtime.classes.set(key, cls);
   runtime.userClasses.push(cls);
   return cls;
+}
+
+function addConstants(cls: PhpClass, decl: ClassDecl): void {
+  for (const constant of decl.consts) {
+    if (constant.isCase) addEnumCase(cls, constant);
+    else addConst(cls, constant);
+  }
+}
+
+/** Checks that `#[\Override]` marks a member inherited from a parent class or interface. */
+function checkOverrideAttributes(cls: PhpClass): void {
+  if (cls.kind === 'trait') return;
+  for (const method of cls.methods.values()) {
+    if (method.cls !== cls || method.fn.kind !== 'user' || !hasAttribute(method.fn.decl.attributes, 'Override'))
+      continue;
+    if (!overridesMethod(cls, method.lname))
+      throw new FatalError(
+        `${cls.name}::${method.name}() has #[\\Override] attribute, but no matching parent method exists`,
+        method.fn.decl.row
+      );
+  }
+  for (const property of [...cls.props, ...[...cls.staticProps.values()].map(({ decl }) => decl)]) {
+    if (property.cls !== cls || !hasAttribute(property.declarationAst?.attributes, 'Override')) continue;
+    const inherited = [
+      cls.parent?.propByName.get(property.name),
+      ...cls.interfaces.map((iface) => iface.propByName.get(property.name)),
+    ];
+    if (!inherited.some((parent) => parent && parent.visibility !== 'private'))
+      throw new FatalError(
+        `${cls.name}::$${property.name} has #[\\Override] attribute, but no matching parent property exists`,
+        property.declarationAst?.row ?? cls.declaredRow
+      );
+  }
+}
+
+function overridesMethod(cls: PhpClass, lname: string): boolean {
+  const contracts = cls.interfaces.map((iface) => iface.findMethod(lname));
+  if (contracts.some(Boolean)) return true;
+  const parent = cls.parent?.findMethod(lname);
+  if (!parent || parent.visibility === 'private') return false;
+  // A constructor overrides only an abstract one, as only then does PHP check the signatures.
+  return lname !== '__construct' || parent.isAbstract;
 }
 
 function linkTraitStringable(cls: PhpClass): void {
@@ -209,6 +289,9 @@ function linkTraitStringable(cls: PhpClass): void {
 function checkBuiltinInterfaces(cls: PhpClass, row: number): void {
   if (cls.kind !== 'class') return;
   const implementsInterface = (name: string): boolean => cls.interfaces.some((iface) => lower(iface.name) === name);
+  const enumInterface = cls.interfaces.find((iface) => iface.name === 'UnitEnum' || iface.name === 'BackedEnum');
+  if (enumInterface)
+    throw new FatalError(`Non-enum class ${cls.name} cannot implement interface ${enumInterface.name}`, row);
   const iterator = implementsInterface('iterator');
   const aggregate = implementsInterface('iteratoraggregate');
   if (iterator && aggregate)
@@ -754,17 +837,19 @@ function checkInheritance(cls: PhpClass, row: number): void {
   }
   const contracts = bindInterfaceMethods(cls, inherited, checkParentMethods(cls, inherited));
   const hooks = bindPropertyHooks(cls, row);
-  if (cls.kind !== 'class' || cls.isAbstract) return;
+  if ((cls.kind !== 'class' && cls.kind !== 'enum') || cls.isAbstract) return;
   const missing = unimplementedMethods(cls, inherited, contracts);
   const allNames = [...missing.map((method) => `${method.cls.name}::${method.name}`), ...hooks];
   if (allNames.length === 0) return;
   const names = allNames.slice(0, 3);
   const count = allNames.length;
   const methods = count === 1 ? 'method' : 'methods';
-  const requirement = cls.isAnonymous
-    ? `must implement ${count} abstract ${methods}`
-    : `contains ${count} abstract ${methods} and must therefore be declared abstract or implement the remaining ${methods}`;
-  throw new FatalError(`Class ${cls.name} ${requirement} (${names.join(', ')}${count > 3 ? ', ...' : ''})`, row);
+  const requirement =
+    cls.isAnonymous || cls.kind === 'enum'
+      ? `must implement ${count} abstract ${methods}`
+      : `contains ${count} abstract ${methods} and must therefore be declared abstract or implement the remaining ${methods}`;
+  const kind = cls.kind === 'enum' ? 'Enum' : 'Class';
+  throw new FatalError(`${kind} ${cls.name} ${requirement} (${names.join(', ')}${count > 3 ? ', ...' : ''})`, row);
 }
 
 function checkParentMethods(cls: PhpClass, inherited: Map<string, Method>): Set<string> {
@@ -808,7 +893,7 @@ function bindInterfaceMethods(
     for (const [name, contract] of effectiveInterfaceMethods(iface)) {
       const method = cls.methods.get(name) ?? inherited.get(name) ?? contracts.get(name);
       if (!method) contracts.set(name, contract);
-      else if (method !== contract) {
+      else if (method !== contract && !isEnumBuiltinMethod(cls, method)) {
         checkOverride(cls, method, contract, !checked.has(name));
         checked.add(name);
       }
@@ -830,6 +915,7 @@ function effectiveInterfaceMethods(iface: PhpClass): Map<string, Method> {
 
 const abstractProperties = new WeakMap<PhpClass, Map<string, PropDecl>>();
 
+// code-gauge-allow functionCognitiveComplexity -- Combines parent and interface property contracts before checking hooks.
 function bindPropertyHooks(cls: PhpClass, row: number): string[] {
   const properties = new Map(cls.propByName);
   if (cls.parent) {
@@ -904,6 +990,7 @@ interface HookedProperty {
 }
 
 /** Checks overriding hooks as PHP checks them as methods, before the property types. */
+// code-gauge-allow functionCognitiveComplexity -- Checks getter and setter signatures against their respective scopes.
 function checkHookSignatures(parent: PropDecl, child: HookedProperty, childClass: PhpClass, row: number): void {
   for (const kind of ['get', 'set'] as const) {
     const inherited = parent.hooks?.[kind];
@@ -973,7 +1060,8 @@ function checkOverride(cls: PhpClass, method: Method, parent: Method, reportTent
     const actual = returnTypeOf(method.fn);
     const result = actual ? variance(actual, method.cls, expected, parent.cls) : false;
     if (typeof result === 'string') throw incompatibleMethod(method, signatureText(parent), result, row);
-    if (!result && reportTentative) {
+    const suppressed = method.fn.kind === 'user' && hasAttribute(method.fn.decl.attributes, 'ReturnTypeWillChange');
+    if (!result && reportTentative && !suppressed) {
       const saved = rt().row;
       rt().row = row;
       try {
@@ -1197,6 +1285,21 @@ export function instantiate(
   callRow: number,
   scope: PhpClass | undefined
 ): PhpObject {
+  const state = beginInstantiation(cls, scope);
+  try {
+    return finishInstantiation(state, args(), callRow);
+  } catch (error) {
+    abandonInstantiation(state.object);
+    throw error;
+  }
+}
+
+setAttributeInstantiator(instantiate);
+
+export function beginInstantiation(
+  cls: PhpClass,
+  scope: PhpClass | undefined
+): { object: PhpObject; constructor?: Method } {
   checkInstantiable(cls);
   const object = createObject(cls);
   rt().frame.temporaries.push(object);
@@ -1208,22 +1311,32 @@ export function instantiate(
         `Call to ${constructor.visibility} ${constructor.scope.name}::__construct() from ${scope ? `scope ${scope.name}` : 'global scope'}`
       );
     }
-    const values = args();
-    if (constructor) {
-      invoke(
-        { fn: constructor.fn, thisObj: object, scope: constructor.scope, staticClass: cls, method: constructor },
-        values,
-        callRow
-      );
-    }
+    return { object, constructor };
   } catch (error) {
-    if (!object.destructed) {
-      if (cls.findMethod('__destruct')) rt().destructibles--;
-      object.destructed = true;
-    }
+    abandonInstantiation(object);
     throw error;
   }
+}
+
+export function finishInstantiation(
+  state: { object: PhpObject; constructor?: Method },
+  values: ArgValue[],
+  callRow: number
+): PhpObject {
+  const { object, constructor } = state;
+  if (constructor)
+    invoke(
+      { fn: constructor.fn, thisObj: object, scope: constructor.scope, staticClass: object.cls, method: constructor },
+      values,
+      callRow
+    );
   return object;
+}
+
+export function abandonInstantiation(object: PhpObject): void {
+  if (object.destructed) return;
+  if (object.cls.findMethod('__destruct')) rt().destructibles--;
+  object.destructed = true;
 }
 
 /** Whether code in `scope` may call a method. */
@@ -1330,6 +1443,10 @@ export function readProp(
 ): Value {
   const quiet = mode !== 'read';
   rt().spend();
+  if (incompleteObject(object)) {
+    warnIncompleteProperty(object);
+    return null;
+  }
   if (object.isResource) {
     if (!quiet) warn(`Attempt to read property "${name}" on resource`);
     return null;
@@ -1359,6 +1476,8 @@ export function readProp(
       return mode === 'native' ? asInternal(() => invoke(target, [], undefined)) : invoke(target, [], rt().row);
     }
     requireVirtualPropertyHook(object, decl, 'get');
+    const native = readNativeProperty(object, decl);
+    if (native !== undefined) return native;
     const slot = object.props.get(decl.key);
     if (slot === undefined || slot === UNINIT) {
       if (slot === undefined || object.unsetProperties?.has(decl.key)) {
@@ -1374,6 +1493,10 @@ export function readProp(
     }
     return slot instanceof Ref ? slot.v : slot;
   }
+  const native = (
+    object.internal as { readDynamicProperty?: (name: string) => Value | undefined } | undefined
+  )?.readDynamicProperty?.(name);
+  if (native !== undefined) return native;
   const slot = object.props.get(name);
   if (slot !== undefined && slot !== UNINIT) return slot instanceof Ref ? slot.v : slot;
   const overloaded = readOverloadedProp(object, name, mode);
@@ -1430,6 +1553,7 @@ export function writeProp(
   scope: PhpClass | undefined,
   options: { fetched?: boolean; operation?: 'assignOp' } = {}
 ): Value {
+  rejectIncomplete(object, 'modify a property');
   if (object.isResource) throwError('Error', `Attempt to assign property "${name}" on resource`);
   const runtime = rt();
   const pending = runtime.pendingAssignmentWarning;
@@ -1437,6 +1561,7 @@ export function writeProp(
   const decl = lookupProp(object.cls, name, scope);
   const storage = arrayObjectProperty(object, name, scope, decl);
   if (storage) return storage.set(value);
+  (object.internal as { guardPropertyWrite?: (name: string) => void } | undefined)?.guardPropertyWrite?.(name);
   checkStaticInstanceAccess(object, name, scope, decl, 'set', !options.fetched);
   if (decl && !decl.isStatic) {
     if (!canAccessProp(decl, scope)) {
@@ -1484,16 +1609,28 @@ export function writeProp(
     dropped(slot);
     return coerced;
   }
+  const native = (
+    object.internal as { writeDynamicProperty?: (name: string, value: Value) => boolean } | undefined
+  )?.writeDynamicProperty?.(name, value);
+  if (native) return value;
+  const assigned = value;
+  const normalize = (
+    object.internal as { normalizeDynamicProperty?: (name: string, value: Value) => Value } | undefined
+  )?.normalizeDynamicProperty;
+  if (normalize) value = normalize.call(object.internal, name, value);
   const slot = object.props.get(name);
   if (slot !== undefined) {
-    if (slot instanceof Ref) return slot.assign(value);
+    if (slot instanceof Ref) {
+      const result = slot.assign(value);
+      return normalize ? assigned : result;
+    }
     object.props.set(name, share(value));
     dropped(slot);
-    return value;
+    return assigned;
   }
   if (writeOverloadedProperty(object, name, value)) return value;
   createDynamicProp(object, name, share(value));
-  return value;
+  return assigned;
 }
 
 function writeOverloadedProperty(object: PhpObject, name: string, value: Value): boolean {
@@ -1506,7 +1643,13 @@ function writeOverloadedProperty(object: PhpObject, name: string, value: Value):
 }
 
 export function createDynamicProp(object: PhpObject, name: string, value: Slot = null, deprecate = deprecated): void {
-  if (object.cls.isReadonly || object.cls.name === 'Closure')
+  if (
+    object.cls.isReadonly ||
+    object.cls.kind === 'enum' ||
+    object.cls.name === 'Closure' ||
+    object.cls.name === 'Generator' ||
+    object.cls.name === 'WeakReference'
+  )
     throwError('Error', `Cannot create dynamic property ${object.cls.name}::$${name}`);
   try {
     if (object.cls.name !== 'stdClass' && !allowsDynamicProps(object.cls))
@@ -1518,7 +1661,7 @@ export function createDynamicProp(object: PhpObject, name: string, value: Slot =
 
 function allowsDynamicProps(cls: PhpClass): boolean {
   for (let current: PhpClass | undefined = cls; current; current = current.parent) {
-    if (current.name === 'stdClass') return true;
+    if (current.name === 'stdClass' || hasAttribute(current.decl?.attributes, 'AllowDynamicProperties')) return true;
   }
   return false;
 }
@@ -1620,6 +1763,7 @@ export function propRef(
   const property = lookupProp(object.cls, name, scope);
   const storage = arrayObjectProperty(object, name, scope, property);
   if (storage) return storage.ref();
+  (object.internal as { guardPropertyWrite?: (name: string) => void } | undefined)?.guardPropertyWrite?.(name);
   checkStaticInstanceAccess(object, name, scope, property, 'get', !reportedStatic);
   const decl = property?.isStatic ? undefined : property;
   const key = decl?.key ?? name;
@@ -1728,6 +1872,7 @@ export function bindPropertyReference(
   scope: PhpClass | undefined,
   valueFallback = false
 ): void {
+  rejectIncomplete(object, 'modify a property');
   if (object.isResource) throwError('Error', `Attempt to modify property "${name}" on resource`);
   const property = lookupProp(object.cls, name, scope);
   const storage = arrayObjectProperty(object, name, scope, property);
@@ -1830,6 +1975,7 @@ function checkReferenceValue(ref: Ref, value: Value): Value {
 // code-gauge-allow functionCognitiveComplexity -- Follows PHP's class linking and property access rules in their order of checks.
 // code-gauge-allow functionNcss -- Keeps the ordered PHP cases together; splitting them would only move the same dispatch into helpers.
 export function unsetProp(object: PhpObject, name: string, scope: PhpClass | undefined): void {
+  rejectIncomplete(object, 'modify a property');
   if (object.isResource) return;
   const decl = lookupProp(object.cls, name, scope);
   const storage = arrayObjectProperty(object, name, scope, decl);
@@ -1876,7 +2022,12 @@ export function unsetProp(object: PhpObject, name: string, scope: PhpClass | und
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Follows PHP's class linking and property access rules in their order of checks.
+// code-gauge-allow functionNcss -- Property probes share native, declared, dynamic and magic access paths.
 export function issetProp(object: PhpObject, name: string, scope: PhpClass | undefined, internal = false): boolean {
+  if (incompleteObject(object)) {
+    warnIncompleteProperty(object);
+    return false;
+  }
   if (object.isResource) return false;
   const decl = lookupProp(object.cls, name, scope);
   const storage = arrayObjectProperty(object, name, scope, decl);
@@ -1884,10 +2035,16 @@ export function issetProp(object: PhpObject, name: string, scope: PhpClass | und
   if (decl && !decl.isStatic && canAccessProp(decl, scope)) {
     requireVirtualPropertyHook(object, decl, 'get');
     if (decl.hooks?.get) return readProp(object, name, scope, internal ? 'native' : 'quiet') !== null;
+    const native = readNativeProperty(object, decl);
+    if (native !== undefined) return native !== null;
     const slot = object.props.get(decl.key);
     if (slot === UNINIT && !object.unsetProperties?.has(decl.key)) return false;
     if (slot !== undefined && slot !== UNINIT) return isSetSlot(slot);
   } else if (!decl || decl.isStatic) {
+    const native = (
+      object.internal as { readDynamicProperty?: (name: string) => Value | undefined } | undefined
+    )?.readDynamicProperty?.(name);
+    if (native !== undefined) return native !== null;
     const slot = object.props.get(name);
     if (slot !== undefined && slot !== UNINIT) return isSetSlot(slot);
   }
@@ -1951,10 +2108,18 @@ export function nativePropertySlot(
   decl: PropDecl | undefined
 ): Value | Ref | undefined {
   if (decl?.hooks?.get) return readProp(object, decl.name, decl.cls, 'native');
+  const native = readNativeProperty(object, decl);
+  if (native !== undefined) return native;
   const slot = object.props.get(key);
   if (slot !== undefined && slot !== UNINIT) return slot;
   if (decl?.hooks && !decl.isVirtual && !object.unsetProperties?.has(decl.key)) return null;
   return undefined;
+}
+
+function readNativeProperty(object: PhpObject, decl: PropDecl | undefined): Value | undefined {
+  if (!decl || decl.cls.isUser) return undefined;
+  const storage = object.internal as { readProperty?: (name: string) => Value | undefined } | undefined;
+  return storage?.readProperty?.(decl.name);
 }
 
 export function propNameOf(key: string): string {

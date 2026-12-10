@@ -78,6 +78,11 @@ export interface IntegerLiteral {
   isLong: boolean;
 }
 
+export function defaultIntegerKind(literal: IntegerLiteral): 'Int' | 'Long' | 'UInt' | 'ULong' {
+  if (literal.isUnsigned) return literalFits(literal, 'UInt') ? 'UInt' : 'ULong';
+  return literalFits(literal, 'Int') ? 'Int' : 'Long';
+}
+
 /** Whether an integer literal's value fits the integer class `className`, to which it may convert. */
 export function literalFits(literal: IntegerLiteral, className: string): boolean {
   const { value, isUnsigned, isLong } = literal;

@@ -1,4 +1,5 @@
 import {
+  bufferCapacity,
   changeString,
   keepVecCapacity,
   reservedCapacity,
@@ -11,15 +12,37 @@ import {
   stringCapacity,
   vecCapacity,
 } from '../capacity';
+import { UnsupportedAtRun } from '../runtime';
 import type { Type } from '../types';
 import { utf8Bytes } from '../utf8';
 import { type IterValue, sliceLength, textOf, UNIT_VALUE, type Value } from '../values';
 import { isTrustedLen, iteratorLowerBound } from './iterators';
-import { sizeOf } from './layout';
+import { layoutOf, sizeOf } from './layout';
 import { deref, libraryPanic, type NativeContext, placeOf } from './support';
 
 const USIZE_MAX = 2n ** 64n - 1n;
 const ISIZE_MAX = 2n ** 63n - 1n;
+
+const vecIteratorBuffers = new WeakMap<IterValue, { capacity: number; element: Type }>();
+
+export function recordVecIteratorBuffer(iter: IterValue, items: Value[], element: Type): void {
+  vecIteratorBuffers.set(iter, { capacity: bufferCapacity(items, items.length), element });
+}
+
+/** The capacity of a Vec collected into the source's buffer, when its alignment and element sizes permit reuse. */
+export function inPlaceCapacity(ctx: NativeContext, source: IterValue, element: Type): number | undefined {
+  const buffer = vecIteratorBuffers.get(source);
+  if (!buffer) return;
+  try {
+    const from = layoutOf(buffer.element, undefined, ctx);
+    const to = layoutOf(element, undefined, ctx);
+    if (from.size > 0 && to.size > 0 && from.align === to.align && to.size <= from.size) {
+      return Math.floor((buffer.capacity * from.size) / to.size);
+    }
+  } catch (error) {
+    if (!(error instanceof UnsupportedAtRun)) throw error;
+  }
+}
 
 export function intoStringBytes(value: Value, ctx: NativeContext): bigint[] {
   const bytes = utf8Bytes(textOf(value), ctx.runtime);
@@ -97,6 +120,9 @@ const VEC_GROWING: Record<string, (args: Value[]) => number | bigint> = {
   resize_with: resizeAdditional,
 };
 
+/** The argument these natives take by value to store, which a panic before storing it must drop. */
+const VEC_GROWING_ELEMENT: Record<string, number> = { push: 1, insert: 2, push_back: 1, push_front: 1, resize: 2 };
+
 function resizeAdditional([self, newLen]: Value[]): bigint {
   const additional = (newLen as bigint) - BigInt(vec(self).length);
   return additional > 0n ? additional : 0n;
@@ -122,25 +148,26 @@ const VEC_SHRINKING = new Set([
   'resize_with',
 ]);
 
-/** The natives of a `Vec`, a `VecDeque`, or a `BinaryHeap` that read and change its capacity. */
 const vecCapacityNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
   with_capacity: ([capacity], ctx) => {
-    checkVecCapacity(ctx, 0, capacity, sizeOf(elemType(ctx)));
+    checkVecCapacity(ctx, 0, capacity, sizeOf(elemType(ctx), ctx));
     const items: Value[] = [];
     setVecCapacity(items, Number(capacity as bigint));
     return items;
   },
   capacity: ([self], ctx) => {
-    const size = sizeOf(elemType(ctx));
+    const size = sizeOf(elemType(ctx), ctx);
     return size === 0 ? 2n ** 64n - 1n : BigInt(vecCapacity(vec(self), vec(self).length, size));
   },
   reserve: ([self, additional], ctx) => {
-    checkVecCapacity(ctx, vec(self).length, additional, sizeOf(elemType(ctx)));
-    reserveVec(vec(self), vec(self).length, Number(additional as bigint), sizeOf(elemType(ctx)));
+    const items = vec(self);
+    const size = sizeOf(elemType(ctx), ctx);
+    checkVecCapacity(ctx, items.length, additional, size);
+    reserveVec(items, items.length, Number(additional as bigint), size);
     return UNIT_VALUE;
   },
   reserve_exact: ([self, additional], ctx) => {
-    checkVecCapacity(ctx, vec(self).length, additional, sizeOf(elemType(ctx)));
+    checkVecCapacity(ctx, vec(self).length, additional, sizeOf(elemType(ctx), ctx));
     reserveVecExact(vec(self), vec(self).length, Number(additional as bigint));
     return UNIT_VALUE;
   },
@@ -166,8 +193,15 @@ export function withCapacity(
         const items = vec(args[0]);
         const length = items.length;
         const count = BigInt(additional(args));
-        const size = sizeOf(elemType(ctx));
+        if (count === 0n) {
+          keepVecCapacity(items, length);
+          return native(args, ctx);
+        }
+        const size = sizeOf(elemType(ctx), ctx);
+        const element = VEC_GROWING_ELEMENT[name];
+        if (element !== undefined) ctx.discardedArgs = [element];
         checkVecCapacity(ctx, length, count, size);
+        ctx.discardedArgs = undefined;
         reserveVec(items, length, Number(count), size);
         return native(args, ctx);
       };
@@ -187,7 +221,7 @@ export function withCapacity(
  * lower bound plus one.
  */
 export function extendRoom(ctx: NativeContext, items: Value[], iterator: IterValue, shape: Type): () => void {
-  const size = sizeOf(elemType(ctx));
+  const size = sizeOf(elemType(ctx), ctx);
   const reserve = (additional: bigint): void => {
     checkVecCapacity(ctx, items.length, additional, size);
     reserveVec(items, items.length, Number(additional), size);
@@ -214,7 +248,6 @@ const STRING_RESIZING = new Set([
   'split_off',
 ]);
 
-/** The natives that read and change a `String`'s capacity. */
 const stringCapacityNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
   capacity: ([self]) => BigInt(stringCapacity(self)),
   reserve: ([self, additional], ctx) => {

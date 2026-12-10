@@ -8,6 +8,7 @@ import { isIntegerType } from '../operands';
 import type { Frame } from '../runtime';
 import { copyForStorage, FnRef, known, type SemaApi, type TExpr, undefinedValue } from '../semaBase';
 import {
+  arrayOf,
   BOOL,
   CONST_U8_SLICE,
   errorSetOf,
@@ -15,6 +16,7 @@ import {
   fitsInt,
   fnType,
   intType,
+  nativeErrorSetOf,
   optionalOf,
   pointerTo,
   sliceOf,
@@ -32,6 +34,7 @@ import { decodeIdentifierBytes } from '../utf8';
 import {
   ErrorValue,
   FnValue,
+  markConstantStorage,
   NULL,
   optionalSome,
   type Pointer,
@@ -238,7 +241,7 @@ const UNICODE: Record<string, () => Member> = {
   utf8Encode: concreteFnMember(
     'std.unicode.utf8Encode',
     [U21, sliceOf(U8, false)],
-    errorUnionOf(errorSetOf(['Utf8CannotEncodeSurrogateHalf', 'CodepointTooLarge']), U3),
+    errorUnionOf(nativeErrorSetOf(['Utf8CannotEncodeSurrogateHalf', 'CodepointTooLarge']), U3),
     ([value, target]) => {
       const n = Number(value as bigint);
       const length = utf8SequenceLength(n);
@@ -254,7 +257,7 @@ const UNICODE: Record<string, () => Member> = {
   utf8Decode: concreteFnMember(
     'std.unicode.utf8Decode',
     [CONST_U8_SLICE],
-    errorUnionOf(errorSetOf(UTF8_DECODE_ERRORS), U21),
+    errorUnionOf(nativeErrorSetOf(UTF8_DECODE_ERRORS), U21),
     ([value], frame) => {
       const result = decode(byteNumbers(value, (cost) => frame.runtime.spend(cost)));
       return typeof result === 'string' ? ErrorValue.of(result) : BigInt(result);
@@ -267,7 +270,7 @@ const UNICODE: Record<string, () => Member> = {
   utf8CountCodepoints: concreteFnMember(
     'std.unicode.utf8CountCodepoints',
     [CONST_U8_SLICE],
-    errorUnionOf(errorSetOf(['Utf8InvalidStartByte', 'TruncatedInput', ...UTF8_DECODE_ERRORS]), USIZE),
+    errorUnionOf(nativeErrorSetOf(['Utf8InvalidStartByte', 'TruncatedInput', ...UTF8_DECODE_ERRORS]), USIZE),
     ([value], frame) => {
       const result = codepoints(value, (cost) => frame.runtime.spend(cost));
       return typeof result === 'string' ? ErrorValue.of(result) : BigInt(result);
@@ -353,7 +356,10 @@ const ENUMS: Record<string, () => Member> = {
     const [typeArg] = expectArgs(sema, call, 1, 'std.enums.values');
     const type = sema.compileType(typeArg);
     if (type.kind !== 'enum') return sema.error(typeArg, 'values には enum の型を渡してください。');
-    return known(sliceOf(type, true), newSlice(sema.enumFields(type).map((field) => field.value)), call.span);
+    const values = newSlice(sema.enumFields(type).map((field) => field.value));
+    // A constant the compiler holds, whose elements code the compiler runs (inline for, comptime arguments) can read.
+    markConstantStorage(values.target, arrayOf(BigInt(values.length), type));
+    return known(sliceOf(type, true), values, call.span);
   }),
 };
 
@@ -365,7 +371,7 @@ function priorityQueueType(element: Type, context: Type, compareExpression: TExp
   const existing = queueTypes.get(key);
   if (existing) return existing;
   const type = nativeStruct(`priority_queue.PriorityQueue(${typeName(element)})`, {}, [
-    { name: 'items', type: sliceOf(element, false), hasDefault: false },
+    { name: 'items', type: sliceOf(element, false), hasDefault: false, traceSliceElementsOnly: true },
     { name: 'cap', type: USIZE, hasDefault: false },
     { name: 'context', type: context, hasDefault: false },
   ]);

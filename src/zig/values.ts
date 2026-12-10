@@ -6,6 +6,7 @@ import type { FunctionInstance } from './functions';
 import { reserveMemory, spendMemory } from './memoryAccounting';
 import { MemoryFault, UNDEFINED_MEMORY } from './memoryFault';
 import type { Type, UnionType } from './types';
+import { UnavailableOperation } from './unavailable';
 import { WeakValueMap } from './weakValueMap';
 
 export interface FunctionReference {
@@ -81,9 +82,10 @@ export function storageOverlaps(
 }
 
 export function storageByteLocation(target: Slots, index: number, stride: number): { storage: object; index: number } {
-  const slots = target.slots;
-  const location = storageLocation(slots, index);
-  return storageLocations.has(slots) ? location : { storage: location.storage, index: location.index * stride };
+  const slots = storageAliases.get(target.slots) ?? target.slots;
+  return (
+    storageLocations.get(slots)?.(index) ?? arrayByteLocation(slots, index) ?? { storage: slots, index: index * stride }
+  );
 }
 
 export function storageLocation(storage: object, index: number): { storage: object; index: number } {
@@ -98,6 +100,12 @@ const arrayLocations = new WeakMap<
   object,
   { start: number; stride: number; origin: { storage: object; index: number } }
 >();
+
+function arrayByteLocation(slots: object, index: number): { storage: object; index: number } | undefined {
+  const array = arrayLocations.get(slots);
+  if (!array) return undefined;
+  return { storage: array.origin.storage, index: array.origin.index + (index - array.start) * array.stride };
+}
 
 export function registerPointerLocation(
   storage: object,
@@ -121,6 +129,7 @@ function pointerLocation(location: { storage: object; index: number }): { storag
   return { storage, index: 0 };
 }
 
+/** Storage Zig keeps in read-only memory, which a write through a mutable view (@constCast) faults on. */
 const immutableStorage = new WeakSet<object>();
 
 export function markConstantStorage(storage: Slots, type?: Type): void {
@@ -140,6 +149,28 @@ export function markConstantStorage(storage: Slots, type?: Type): void {
   const child = storage instanceof ZStruct || storage instanceof ZUnion ? undefined : type;
   spendMemory(storage.slots.length);
   for (const value of storage.slots) markConstantValue(value, child);
+}
+
+/**
+ * Faults on an access outside a storage's slots, which pointer arithmetic can reach; an address there is valid until it
+ * is accessed. Zero-sized storage has no slots to be outside of.
+ */
+export function requireAllocated(target: Slots, index: number): void {
+  if (!isAllocated(target, index)) throw new MemoryFault();
+}
+
+export function isAllocated(target: Slots, index: number): boolean {
+  return index >= 0 && (index < target.slots.length || zeroArrayValues.has(target.slots));
+}
+
+export function isConstantStorage(storage: Slots): boolean {
+  return immutableStorage.has(storage.slots);
+}
+
+/** A view over part of other storage, which is read-only where any storage it is derived from is. */
+export function derivedView(view: Slots, ...sources: readonly Slots[]): Slots {
+  if (sources.some((source) => immutableStorage.has(source.slots))) immutableStorage.add(view.slots);
+  return view;
 }
 
 function markConstantValue(value: Value, type: Type | undefined): void {
@@ -287,19 +318,20 @@ export class Pointer {
   ) {}
 
   load(): Value {
+    requireAllocated(this.target, this.index);
     return this.target.slots[this.index];
   }
 
-  project(kind: 'length' | 'optional'): Pointer {
+  project(kind: 'length' | 'pointer' | 'optional'): Pointer {
     const location = kind === 'optional' ? storageLocation(this.target.slots, this.index) : this.storageLocation();
     const projections = Pointer.projectionMap(location.storage);
     const key = `${location.index} ${kind}`;
     let storage = projections.get(key);
     if (!storage) {
-      storage = kind === 'length' ? new SliceLength(this) : new OptionalSlots(this);
+      storage = kind === 'optional' ? new OptionalSlots(this) : new SliceHeaderField(this, kind);
       projections.set(key, storage);
     }
-    return new Pointer(storage, 0);
+    return this.projectedPointer(storage);
   }
 
   projectErrorPayload(offset: number): Pointer {
@@ -311,7 +343,12 @@ export class Pointer {
       storage = new ErrorPayloadSlots(this, offset);
       projections.set(key, storage);
     }
-    return new Pointer(storage, 0);
+    return this.projectedPointer(storage);
+  }
+
+  /** A pointer to a projection of this pointee, which is read-only where the pointee is. */
+  private projectedPointer(storage: Slots): Pointer {
+    return new Pointer(derivedView(storage, this.target), 0);
   }
 
   static optionalProjection(target: Slots, index: number): OptionalSlots | undefined {
@@ -344,7 +381,7 @@ export class Pointer {
     const value = (storageAliases.get(slots) ?? slots)[this.index];
     if (value instanceof ZArray) return storageLocation(value.slots, value.offset);
     return storageLocation(
-      this.target instanceof OptionalSlots || this.target instanceof SliceLength ? this.target : this.target.slots,
+      this.target instanceof OptionalSlots || this.target instanceof SliceHeaderField ? this.target : this.target.slots,
       this.index
     );
   }
@@ -367,14 +404,15 @@ export class Pointer {
     return new Pointer(this.target, this.index, parent.fieldLocation(offset));
   }
 
+  enclosingAggregateLocation(): { storage: object; index: number } | undefined {
+    return this.aggregateOrigin ?? arrayByteLocation(this.target.slots, this.index);
+  }
+
   private aggregateLocation(): { storage: object; index: number } {
     const slots = this.target.slots;
     if (storageLocations.has(slots) || pointerLocations.has(slots)) return this.storageLocation();
-    const array = arrayLocations.get(slots);
-    if (array) {
-      const { storage, index } = array.origin;
-      return { storage, index: index + (this.index - array.start) * array.stride };
-    }
+    const array = arrayByteLocation(slots, this.index);
+    if (array) return array;
     const location = this.slotLocation();
     let fields = aggregateLocations.get(location.storage);
     if (!fields) {
@@ -390,6 +428,9 @@ export class Pointer {
   }
 
   equals(other: Pointer): boolean {
+    const leftByte = this.enclosingAggregateLocation();
+    const rightByte = other.enclosingAggregateLocation();
+    if (leftByte && rightByte && leftByte.storage === rightByte.storage) return leftByte.index === rightByte.index;
     const left = this.storageLocation(),
       right = other.storageLocation();
     return left.storage === right.storage && left.index === right.index;
@@ -411,21 +452,35 @@ export class Slice {
   }
 
   get(index: number): Value {
-    return this.target.slots[this.start + index];
+    return this.target.slots[this.backingIndex(index)];
   }
 
   set(index: number, value: Value): void {
-    this.target.slots[this.start + index] = value;
+    if (immutableStorage.has(this.target.slots)) throw new MemoryFault();
+    this.target.slots[this.backingIndex(index)] = value;
+  }
+
+  backingIndex(index: number): number {
+    if (!this.hasBackingRange(index, 1)) throw new MemoryFault();
+    return this.start + index;
+  }
+
+  hasBackingRange(index: number, length: number): boolean {
+    if (length === 0) return true;
+    const start = this.start + index;
+    const slots = this.target.slots;
+    return start >= 0 && (start + length <= slots.length || zeroArrayValues.has(slots));
   }
 
   readBytes(spend: (cost?: number) => void): Uint8Array {
-    if (this.lengthValue !== 0n && isUndefinedMemory(this)) throw new MemoryFault();
+    if (!this.hasBackingRange(0, this.length)) throw new MemoryFault();
     spend(this.length);
-    return Uint8Array.from({ length: this.length }, (_, index) => Number(this.get(index)));
+    const slots = this.target.slots;
+    return Uint8Array.from({ length: this.length }, (_, index) => Number(slots[this.start + index]));
   }
 
   values(spend?: (cost: number) => void): Value[] {
-    if (this.lengthValue !== 0n && isUndefinedMemory(this)) throw new MemoryFault();
+    if (!this.hasBackingRange(0, this.length)) throw new MemoryFault();
     spend?.(this.length);
     if (this.lengthValue > BigInt(LIMITS.maxSlots)) throw new ExecutionLimitError('storage');
     return virtualStorage.has(this.target.slots)
@@ -443,13 +498,16 @@ export class NullValue {
 
 export const NULL = NullValue.instance;
 
-/** A non-null value of an optional whose payload is itself optional, so that `?(?T)` tells its two nulls apart. */
+/** A present optional whose payload can itself be null. */
 export class Some {
   constructor(readonly value: Value) {}
 }
 
 export function optionalSome(value: Value, payload: Type): Value {
-  return payload.kind === 'optional' ? new Some(value) : value;
+  return payload.kind === 'optional' ||
+    (value === NULL && payload.kind === 'pointer' && (payload.allowZero || payload.size === 'c'))
+    ? new Some(value)
+    : value;
 }
 
 /** A function, as a value of a function type or a function pointer. */
@@ -503,8 +561,10 @@ export function isUndefinedMemory(value: Value): boolean {
 export function arrayPointerView(value: Pointer, type: Extract<Type, { kind: 'array' }>, stride: number): ZArray {
   if (isUndefinedMemory(value)) return new ZArray(UNDEFINED_MEMORY.slots, 0, type.length, type.sentinel !== undefined);
   const array = value.load() as ZArray;
-  if (stride !== 0 && hasAggregateStorage(type.child) && !arrayLocations.has(array.slots))
-    arrayLocations.set(array.slots, { start: array.offset, stride, origin: value.fieldLocation(0) });
+  if (stride !== 0 && !storageLocations.has(array.slots) && !arrayLocations.has(array.slots)) {
+    const origin = hasAggregateStorage(type.child) ? value.fieldLocation(0) : value.enclosingAggregateLocation();
+    if (origin) arrayLocations.set(array.slots, { start: array.offset, stride, origin });
+  }
   return array;
 }
 
@@ -593,6 +653,8 @@ export function storeInto(target: Slots, index: number, value: Value): void {
 // code-gauge-allow functionCognitiveComplexity -- Preserves existing aggregate locations when storing copied values.
 // code-gauge-allow functionNcss -- Handles aggregate assignment and retained payloads at the storage boundary.
 function storeSnapshotInto(target: Slots, index: number, value: Value): void {
+  if (immutableStorage.has(target.slots)) throw new MemoryFault();
+  requireAllocated(target, index);
   value = valueWithRetainedPayload(target, index, value);
   if (storageLocations.has(target.slots)) {
     target.slots[index] = value;
@@ -649,16 +711,24 @@ function valueWithRetainedPayload(target: Slots, index: number, value: Value): V
   return optional.presentValue();
 }
 
-class SliceLength implements Slots {
-  constructor(private readonly pointer: Pointer) {}
+class SliceHeaderField implements Slots {
+  readonly slots: Value[] = [];
 
-  get slots(): Value[] {
-    const slice = this.pointer.load() as Slice;
-    return new Proxy([slice.lengthValue], {
-      set: (_, key, value) => {
-        if (key === '0')
-          this.pointer.target.slots[this.pointer.index] = new Slice(slice.target, slice.start, value as bigint);
-        return true;
+  constructor(pointer: Pointer, field: 'length' | 'pointer') {
+    Object.defineProperty(this.slots, 0, {
+      enumerable: true,
+      get: () => {
+        const slice = pointer.load() as Slice;
+        return field === 'length' ? slice.lengthValue : new Pointer(slice.target, slice.start);
+      },
+      set: (value: Value) => {
+        if (value === NULL) throw new UnavailableOperation('pointer:nullSlice');
+        const slice = pointer.load() as Slice;
+        const next =
+          field === 'length'
+            ? new Slice(slice.target, slice.start, value as bigint)
+            : new Slice((value as Pointer).target, (value as Pointer).index, slice.lengthValue);
+        pointer.target.slots[pointer.index] = next;
       },
     });
   }
@@ -763,6 +833,42 @@ function scalarIdentity(value: object): number {
 
 export function optionalPayload(value: Value): Value {
   return value instanceof Some ? value.value : value;
+}
+
+export function scanLength(
+  target: Slots,
+  start: number,
+  stop: Value | undefined,
+  spend: () => void,
+  limit?: number,
+  guard?: Value
+): number {
+  if (start < 0) throw new MemoryFault();
+  // Every element of zero-sized storage is its one value, so the scan stops at once or never.
+  const zero = zeroArrayValues.get(target.slots);
+  if (zero && limit === undefined) {
+    const stops =
+      (stop !== undefined && scalarValuesEqual(zero.value, stop)) ||
+      (guard !== undefined && scalarValuesEqual(zero.value, guard));
+    if (!stops) throw new MemoryFault();
+    return 0;
+  }
+  const end = limit ?? target.slots.length;
+  let position = start;
+  const backed = zeroArrayValues.has(target.slots) ? Infinity : target.slots.length;
+  while (position < end) {
+    if (position >= backed) throw new MemoryFault();
+    const element = target.slots[position];
+    if (
+      (stop !== undefined && scalarValuesEqual(element, stop)) ||
+      (guard !== undefined && scalarValuesEqual(element, guard))
+    )
+      break;
+    spend();
+    position++;
+  }
+  if (limit === undefined && position >= end) throw new MemoryFault();
+  return position - start;
 }
 
 export function scalarValuesEqual(a: Value, b: Value): boolean {

@@ -1,5 +1,6 @@
 import { type ExecutionBudget, ExecutionLimitError } from '../interpreter/limits';
 import { compileError } from './items';
+import { checkTransparentFields } from './reprFlags';
 import type { AdtDef, Type, TypeParam } from './types';
 
 export class AdtStorage {
@@ -10,6 +11,7 @@ export class AdtStorage {
 
   check(def: AdtDef): void {
     this.storedParameters(def);
+    checkTransparentFields(def);
   }
 
   private storedParameters(def: AdtDef): Set<TypeParam> {

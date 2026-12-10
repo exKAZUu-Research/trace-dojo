@@ -115,12 +115,16 @@ export class BTree<V> {
     return { node, index, present: true };
   }
 
-  retain(keep: (value: V) => boolean): void {
+  retain(keep: (value: V) => boolean, discard: (value: V) => void): void {
     this.finishBulk();
     for (let index = 0; index < this.size;) {
       const found = atRank(this.root!, index);
-      if (keep(found.node!.entries[found.index])) index++;
-      else this.remove(found);
+      const value = found.node!.entries[found.index];
+      if (keep(value)) index++;
+      else {
+        this.remove(found);
+        discard(value);
+      }
     }
   }
 
@@ -169,7 +173,6 @@ export class BTree<V> {
     return [edgeRank(first), edgeRank(last)];
   }
 
-  /** The entry of a rank, in key order. */
   entryAt(rank: number): V {
     const { node, index } = atRank(this.root!, rank);
     return node!.entries[index];

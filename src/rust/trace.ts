@@ -1,8 +1,8 @@
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { LIMITS } from '../interpreter/limits';
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordSizedTrace, TRACE_NODE_COST, traceBudget, type TraceVariables } from '../interpreter/traceRecorder';
 import type { DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
 import { buildProgram } from './build';
 import { runProgram } from './execute';
@@ -11,10 +11,13 @@ import { displayFloat } from './floatFormat';
 import { DEFAULT_SPEC, Formatter } from './fmt';
 import { normalize } from './infer';
 import { fieldTypes } from './interpreter';
+import type { MacroNames } from './macroNames';
 import { type Frame, MOVED, Runtime, UNASSIGNED } from './runtime';
 import { concreteType } from './runtimeTypes';
 import { shallow, type Type } from './types';
 import {
+  BorrowGuard,
+  CellBox,
   DynValue,
   EnumValue,
   FnValue,
@@ -22,56 +25,39 @@ import {
   IterValue,
   MapValue,
   SetValue,
+  SharedBox,
   sliceItems,
   SliceView,
   StructValue,
   textOf,
   TurtleValue,
   type Value,
+  WeakRef,
 } from './values';
-
-/** The cost of a node in the trace, as the C++ recorder counts it. */
-const NODE_COST = 32;
 
 export function traceRustProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const built = buildProgram(program, new Set(trace.atomicAnnotations.keys()));
   const runtime = new Runtime(input);
-  let remaining = LIMITS.maxTraceSize;
-  const charge = (cost: number): void => {
-    remaining -= cost;
-    if (remaining < 0) throw new ExecutionLimitError('trace');
-  };
-  const recorder = new TraceRecorder(runtime, {
-    isAtomic: (frame) => frame.info.isAtomic,
-    variablesOf: snapshotOf,
-    recordItem: (item) => {
-      charge(item.board.length + NODE_COST * (item.callLines.length + item.turtles.length * 4 + 1));
-      charge(traceCost(item.vars) + traceCost(item.referenceVars));
-      return item;
+  return recordSizedTrace(
+    runtime,
+    {
+      isAtomic: (frame) => frame.info.isAtomic,
+      variablesOf: (frame) => snapshotOf(frame, built.macroNames),
+      run: (keepFinalVars) =>
+        runProgram(runtime, built, true, (frame) => keepFinalVars(snapshotOf(frame, built.macroNames).vars)),
     },
-  });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with a panic to show how one stops the program.
-  const run = runProgram(runtime, built, true, (frame) => {
-    finalVars = snapshotOf(frame).vars;
-  });
-  charge(traceCost(finalVars));
-  return { traceItems: recorder.traceItems, finalVars, ...run };
+    LIMITS.maxTraceSize
+  );
 }
 
 /**
  * A frame's variables, stopping once one snapshot alone exceeds the trace budget: references shared across arrays
  * expand into far more nodes than the run allocates, so the snapshot must stop before it is built in full.
  */
-function snapshotOf(frame: Frame): TraceVariables {
-  let remaining = LIMITS.maxTraceSize;
-  chargeSnapshot = (cost) => {
-    remaining -= cost;
-    if (remaining < 0) throw new ExecutionLimitError('trace');
-  };
+function snapshotOf(frame: Frame, names: MacroNames): TraceVariables {
+  chargeSnapshot = traceBudget(LIMITS.maxTraceSize);
   try {
-    return variablesOf(frame);
+    return variablesOf(frame, names);
   } finally {
     chargeSnapshot = undefined;
   }
@@ -80,19 +66,11 @@ function snapshotOf(frame: Frame): TraceVariables {
 /** What building the current snapshot spends of its budget; set only while a snapshot is being built. */
 let chargeSnapshot: ((cost: number) => void) | undefined;
 
-/** The cost of trace data, in the units of {@link LIMITS.maxTraceSize}: its text, plus a node's cost for each object. */
-function traceCost(data: unknown): number {
-  if (typeof data !== 'object' || data === null) return String(data).length;
-  let cost = NODE_COST;
-  for (const [key, child] of Object.entries(data)) cost += key.length + traceCost(child);
-  return cost;
-}
-
 /**
  * The variables a frame shows: its locals in scope, then the variables a closure captured. `self`'s fields show as
  * `self.x`, as Java's `this.x`.
  */
-function variablesOf(frame: Frame): TraceVariables {
+function variablesOf(frame: Frame, names: MacroNames): TraceVariables {
   const variables: TraceVariables = { vars: {}, referenceVars: {} };
   const shown = new Set<string>();
   let receiver: { stored: Value; type: Type } | undefined;
@@ -104,18 +82,20 @@ function variablesOf(frame: Frame): TraceVariables {
       receiver = { stored, type };
       continue;
     }
-    if (shown.has(local.name)) {
-      delete variables.vars[local.name];
-      delete variables.referenceVars[local.name];
+    const name = names.written(local.name);
+    if (shown.has(name)) {
+      delete variables.vars[name];
+      delete variables.referenceVars[name];
     }
-    shown.add(local.name);
-    addVariable(variables, local.name, stored, type);
+    shown.add(name);
+    addVariable(variables, name, stored, type);
   }
   for (const [index, capture] of frame.info.captures.entries()) {
-    if (shown.has(capture.name)) continue;
+    const name = names.written(capture.name);
+    if (shown.has(name)) continue;
     const place = frame.captures[index];
     if (!place) continue;
-    addVariable(variables, capture.name, place.get(), concreteType(capture.type, frame.typeArgs));
+    addVariable(variables, name, place.get(), concreteType(capture.type, frame.typeArgs));
   }
   if (receiver) addSelf(variables, receiver.stored, receiver.type);
   return variables;
@@ -125,6 +105,8 @@ function variablesOf(frame: Frame): TraceVariables {
 function storedValue(frame: Frame, slot: number): Value | typeof UNASSIGNED {
   const referent = frame.referents.get(slot);
   if (!referent) return frame.locals[slot];
+  // A part of a variable (`&owner.0`, `&owner[0]`) goes with the variable when it moves.
+  if (referent.root >= 0 && frame.locals[referent.root] === MOVED) return MOVED;
   const value = referent.place.get() as Value | typeof UNASSIGNED;
   return referent.view && value !== MOVED && value !== UNASSIGNED ? referent.view(value) : value;
 }
@@ -157,16 +139,37 @@ function addSelf(variables: TraceVariables, value: Value, type: Type): void {
   if (node) variables.referenceVars.self = node;
 }
 
+/** What a value shows: a reference's referent, and what a smart pointer, a cell, or a lock guard holds. */
 function deref(value: Value): Value {
   let current = value;
-  while (isPlace(current)) current = current.get();
-  return current;
+  for (;;) {
+    if (isPlace(current)) current = current.get();
+    else if (current instanceof SharedBox || current instanceof CellBox) current = current.value;
+    else if (current instanceof BorrowGuard) current = current.cell.value;
+    else return current;
+  }
 }
 
+const TRANSPARENT_POINTERS = new Set([
+  'Box',
+  'Rc',
+  'Arc',
+  'Cell',
+  'RefCell',
+  'Mutex',
+  'RwLock',
+  'Ref',
+  'RefMut',
+  'MutexGuard',
+  'RwLockReadGuard',
+  'RwLockWriteGuard',
+]);
+
+/** The type of what {@link deref} gives; `Box` holds its value directly, so only its type has a layer to strip. */
 function derefType(type: Type): Type {
   let t = normalize(shallow(type));
   while (t.kind === 'ref') t = normalize(shallow(t.target));
-  if (t.kind === 'adt' && t.def.builtin === 'Box') return derefType(t.args[0]);
+  if (t.kind === 'adt' && TRANSPARENT_POINTERS.has(t.def.builtin ?? '')) return derefType(t.args[0]);
   return t;
 }
 
@@ -254,12 +257,16 @@ const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 
 // code-gauge-allow functionCognitiveComplexity -- One case per kind of value the trace shows.
 function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNode | undefined {
-  chargeSnapshot?.(NODE_COST);
+  chargeSnapshot?.(TRACE_NODE_COST);
   const t = derefType(type);
   const v = deref(value);
   // A part moved out (`let a = s.a;`) leaves what held it.
   if (v === MOVED || t.kind === 'closure' || t.kind === 'fn') return undefined;
   if (v instanceof DynValue) return displayNodeOf(v.value, v.type, seen);
+  // A `Weak` shows what it points to, as an `Rc` does, and null once that is gone, as Java shows a null reference.
+  if (t.kind === 'adt' && v instanceof WeakRef) {
+    return v.box && v.box.strong > 0 ? displayNodeOf(v.box.value, t.args[0], seen) : NULL_NODE;
+  }
   if (v instanceof TurtleValue) {
     if (!v.state.isAlive) return undefined;
     return {
@@ -271,7 +278,8 @@ function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNod
   if (scalar !== NOT_SCALAR && !isSequence(t)) return { kind: 'value', value: scalar as TraceScalar };
   if (v instanceof FnValue || v instanceof IterValue) return undefined;
   if (typeof v === 'object' && v !== null) {
-    if (seen.has(v)) return undefined;
+    // A value the trace is already inside (an `Rc` cycle's back link) shows as null wherever it is held.
+    if (seen.has(v)) return NULL_NODE;
     seen.add(v);
   }
   try {
@@ -352,6 +360,7 @@ const keyFormatter = new Formatter({
   concrete: (type) => type,
   allocateString: () => {},
   withActiveBorrows: (_values, use) => use(),
+  withDebugLock: (_cell, _mutable, render) => render(),
 });
 
 function keyLabel(key: Value, type: Type): string {

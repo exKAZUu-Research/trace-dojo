@@ -43,11 +43,32 @@ function escapesOwner(context: FunctionContext, owner: FunctionContext | undefin
   return false;
 }
 
-export function remainingWrites(statements: Statement[]): {
+export function forEachWithPendingWrites(
+  scope: Scope,
+  statements: Statement[],
+  compile: (statement: Statement, index: number) => void
+): void {
+  const prior = scope.pendingWrites;
+  const writes = scope.context?.info.isLibrary ? undefined : remainingWrites(statements, prior);
+  scope.pendingWrites = writes?.pending;
+  try {
+    for (const [index, statement] of statements.entries()) {
+      writes?.advance(index);
+      compile(statement, index);
+    }
+  } finally {
+    scope.pendingWrites = prior;
+  }
+}
+
+function remainingWrites(
+  statements: Statement[],
+  outer: ReadonlyMap<string, number> | undefined
+): {
   pending: Map<string, number>;
   advance: (index: number) => void;
 } {
-  const pending = new Map<string, number>();
+  const pending = new Map(outer);
   const writes = statements.map((statement) => assignedNames(statement));
   for (const names of writes) {
     for (const name of names) pending.set(name, (pending.get(name) ?? 0) + 1);
@@ -125,7 +146,7 @@ function visitFor(loop: Partial<ForStatement>, shadowed: Set<string>, names: Set
   const within = new Set(shadowed);
   const variable = loop.variable;
   if (variable && 'name' in variable) within.add(variable.name);
-  else for (const item of variable?.names ?? []) if (item?.name) within.add(item.name);
+  else for (const item of variable?.names ?? []) if (item.name) within.add(item.name);
   visit(loop.body, within, names);
 }
 
@@ -144,7 +165,7 @@ function visitStatements(statements: Statement[], shadowed: Set<string>, names: 
     visit(statement, shadowed, names);
     if (statement.kind === 'property') shadowed.add(statement.name);
     if (statement.kind === 'destructuring') {
-      for (const item of statement.names) if (item?.name) shadowed.add(item.name);
+      for (const item of statement.names) if (item.name) shadowed.add(item.name);
     }
   }
 }
