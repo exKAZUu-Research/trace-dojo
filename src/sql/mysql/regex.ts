@@ -57,8 +57,8 @@ export function regexOf(
   try {
     return new RegExp(translated, `${flags}u${caseInsensitive ? 'i' : ''}`);
   } catch {
-    // The translation cannot tell a pattern that MySQL rejects from one that ICU reads otherwise than JavaScript.
-    throw unsupported(`正規表現「${source}」`);
+    // The translation rejects what it does not know first, so a pattern that still fails is one that ICU rejects too.
+    throw new SqlRuntimeError(`正規表現「${source}」の書き方に誤りがあります。`);
   }
 }
 
