@@ -3,6 +3,7 @@ import type {
   DeleteStatement,
   Expression,
   Query,
+  QueryBody,
   Statement,
   TableReference,
   TableSource,
@@ -266,14 +267,24 @@ function withLexerColumnNames(
   );
 }
 
-/** MySQL rejects `LIMIT` in the subquery of `IN`, `ANY`, `ALL` and `SOME` (error 1235), though not in a derived table. */
+/**
+ * MySQL rejects `LIMIT` anywhere in the subquery of `IN`, `ANY`, `ALL` and `SOME` (error 1235), including its
+ * parenthesized parts and set operations, though not in a derived table or another subquery within it.
+ */
 function rejectLimitInQuantifiedSubquery(expression: Expression): void {
   if (expression.kind !== 'inQuery' && expression.kind !== 'quantified') return;
-  const { limit, offset } = expression.query;
-  const clause = limit ?? offset;
-  if (clause) {
-    throw new SqlSyntaxError('IN、ANY、ALL、SOME の副問い合わせには LIMIT を書けません。', clause);
-  }
+  const clause = limitClauseOf(expression.query);
+  if (clause) throw new SqlSyntaxError('IN、ANY、ALL、SOME の副問い合わせには LIMIT を書けません。', clause);
+}
+
+function limitClauseOf(query: Query): Expression | undefined {
+  return query.limit ?? query.offset ?? limitClauseOfBody(query.body);
+}
+
+function limitClauseOfBody(body: QueryBody): Expression | undefined {
+  if (body.kind === 'nested') return limitClauseOf(body.query);
+  if (body.kind === 'setOperation') return limitClauseOfBody(body.left) ?? limitClauseOfBody(body.right);
+  return undefined;
 }
 
 function endsWithWord(node: SyntaxNode): boolean {
