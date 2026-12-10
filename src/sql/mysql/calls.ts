@@ -139,11 +139,18 @@ function substringFrom({ name, cursor, c, finish }: CallReader): Expression | un
   return finish(name, args);
 }
 
-/** `DATE_ADD(date, INTERVAL n unit)` and its kin, which take the amount and the unit as arguments. */
+/**
+ * `DATE_ADD(date, INTERVAL n unit)` and its kin, which take the amount and the unit as arguments, and
+ * `ADDDATE(date, days)`.
+ */
 function dateInterval({ name, cursor, c, finish }: CallReader): Expression {
   const date = c.expression(cursor.expectNamed());
   cursor.expectKeyword(',');
-  return finish(name, [date, ...intervalArguments(cursor.expectType('interval_expression'), c)]);
+  const interval = cursor.acceptType('interval_expression');
+  if (interval) return finish(name, [date, ...intervalArguments(interval, c)]);
+  if (name !== 'ADDDATE' && name !== 'SUBDATE') throw unexpected(cursor.peek() ?? cursor.parent);
+  const days = c.expression(cursor.expectNamed());
+  return finish(name, [date, days, { kind: 'literal', value: 'DAY', start: days.end, end: days.end }]);
 }
 
 /** `GROUP_CONCAT([DISTINCT] x, ... [ORDER BY ...] [SEPARATOR s])`, which takes the separator as its last argument. */
