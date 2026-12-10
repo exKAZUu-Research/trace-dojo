@@ -91,6 +91,7 @@ export function mysqlDialect(): SqlDialect {
       compareText: compareCollated,
       textKey: collationKey,
       caseInsensitiveLike: true,
+      likeCharacterKey: collationKey,
       nullsFirstWhenAscending: true,
       integerDivision: 'exact',
       divisionByZero: 'null',
