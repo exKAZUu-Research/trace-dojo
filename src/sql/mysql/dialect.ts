@@ -16,7 +16,7 @@ import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import { type DateArithmetic, isDateKind } from '../dates';
 import { defineDialect, type NodeConverter, type SqlDialect } from '../dialect';
-import type { TypedOperand } from '../types';
+import type { SqlType, TypedOperand } from '../types';
 import { arithmetic, compareNumbers, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { callOf, intervalArguments, keywordCall } from './calls';
 import { collationKey, compareCollated, likeCharacterKey } from './collation';
@@ -108,6 +108,7 @@ export function mysqlDialect(): SqlDialect {
       castType: mysqlCastType,
       compareMixed,
       comparisonOperands,
+      literalKind,
       exactQuotient: mysqlQuotient,
       arithmeticResult,
       textToNumber: numberPrefixOfText,
@@ -165,6 +166,14 @@ function comparisonOperands(left: TypedOperand, right: TypedOperand): readonly [
 function dateTimeOperand(operand: TypedOperand): bigint | undefined {
   const dateTime = readDateTime(operand.value);
   return dateTime && BigInt(dateTime.date.getTime());
+}
+
+/** MySQL types a literal by its value: `'x'` is text, `1` an integer and `1.5` a decimal. */
+function literalKind(value: SqlValue): SqlType['kind'] | undefined {
+  if (typeof value === 'string') return 'text';
+  if (typeof value === 'bigint' || typeof value === 'boolean') return 'integer';
+  if (value instanceof SqlDecimal) return 'decimal';
+  return typeof value === 'number' ? 'float' : undefined;
 }
 
 function numberOfOperand(value: Exclude<SqlValue, null>): SqlNumber {
