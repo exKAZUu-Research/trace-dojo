@@ -115,10 +115,10 @@ export const mysqlFunctions: SqlFunctions = {
   },
   LENGTH: strict(1, 1, ([value]) => BigInt(encoder.encode(mysqlText(value)).length)),
   OCTET_LENGTH: strict(1, 1, ([value]) => BigInt(encoder.encode(mysqlText(value)).length)),
-  UPPER: strict(1, 1, ([value]) => mysqlText(value).toUpperCase()),
-  UCASE: strict(1, 1, ([value]) => mysqlText(value).toUpperCase()),
-  LOWER: strict(1, 1, ([value]) => mysqlText(value).toLowerCase()),
-  LCASE: strict(1, 1, ([value]) => mysqlText(value).toLowerCase()),
+  UPPER: changeCase('upper'),
+  UCASE: changeCase('upper'),
+  LOWER: changeCase('lower'),
+  LCASE: changeCase('lower'),
   CHAR_LENGTH: strict(1, 1, ([value]) => BigInt([...mysqlText(value)].length)),
   CHARACTER_LENGTH: strict(1, 1, ([value]) => BigInt([...mysqlText(value)].length)),
   REPLACE: strict(3, 3, ([value, from, to]) => {
@@ -276,6 +276,23 @@ export const mysqlFunctions: SqlFunctions = {
     },
   },
 };
+
+/**
+ * `UPPER` and `LOWER`, which map each character to one character, as MySQL does: `ß` stays `ß` in upper case, and `İ`
+ * is `i` in lower case.
+ */
+function changeCase(to: 'upper' | 'lower'): ScalarFunction {
+  return strict(1, 1, ([value]) =>
+    [...mysqlText(value)]
+      .map((character) => {
+        const mapped = to === 'upper' ? character.toUpperCase() : character.toLowerCase();
+        // A full mapping that adds characters keeps its first one if the rest are marks (`İ` is `i` and a dot).
+        const [first, ...rest] = [...mapped];
+        return rest.every((part) => /\p{M}/u.test(part)) ? first : character;
+      })
+      .join('')
+  );
+}
 
 /** MySQL's `SUBSTRING`: a start of 0 gives an empty string, and a negative start counts from the end. */
 function substring(text: string, start: number, length: number | undefined): string {
