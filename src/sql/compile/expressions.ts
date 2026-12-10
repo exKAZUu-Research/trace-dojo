@@ -572,7 +572,7 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
   const operand = compileExpression(expression.operand, context);
   const pattern = compileExpression(expression.pattern, context);
   const escape = expression.escape && compileExpression(expression.escape, context);
-  const { caseInsensitiveLike, likeCharacterKey } = context.run.semantics;
+  const { caseInsensitiveLike, likeCharacterKey, valueText = textOf } = context.run.semantics;
   const keyOf = likeCharacterKey ? (text: string) => [...text].map(likeCharacterKey).join('') : (text: string) => text;
   const regexOf = likeRegexCache(caseInsensitiveLike ? 'isu' : 'su', keyOf);
   const { not } = expression;
@@ -581,11 +581,11 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
     const patternValue = pattern(frame);
     const escapeValue = escape ? escape(frame) : undefined;
     if (value === null || patternValue === null || escapeValue === null) return null;
-    const escapeText = escapeValue === undefined ? undefined : textOf(escapeValue);
+    const escapeText = escapeValue === undefined ? undefined : valueText(escapeValue);
     if (escapeText !== undefined && [...escapeText].length !== 1) {
       throw new SqlRuntimeError('ESCAPE には1文字を書いてください。');
     }
-    return regexOf(textOf(patternValue), escapeText).test(keyOf(textOf(value))) !== not;
+    return regexOf(valueText(patternValue), escapeText).test(keyOf(valueText(value))) !== not;
   });
 }
 
