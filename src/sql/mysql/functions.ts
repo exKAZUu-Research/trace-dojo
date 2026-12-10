@@ -53,6 +53,9 @@ const encoder = new TextEncoder();
 /** The longest text that `REPEAT`, `LPAD` and `RPAD` build, beyond which a typo would exhaust the browser's memory. */
 const MAX_TEXT_LENGTH = 10_000_000;
 
+/** MySQL's default `group_concat_max_len`, the bytes at which `GROUP_CONCAT` cuts its result. */
+const GROUP_CONCAT_MAX_LENGTH = 1024;
+
 /** The functions of MySQL 8.4 that learners use, which replace the standard ones where MySQL differs. */
 export const mysqlFunctions: SqlFunctions = {
   ...standardFunctions,
@@ -437,10 +440,22 @@ function groupConcat(withSeparator: boolean): AggregateFunction {
           if (withSeparator) separator = mysqlText(args.at(-1) as Exclude<SqlValue, null>);
           parts.push(values.map((value) => mysqlText(value)).join(''));
         },
-        result: () => (parts.length === 0 ? null : parts.join(separator)),
+        result: () => (parts.length === 0 ? null : withinBytes(parts.join(separator), GROUP_CONCAT_MAX_LENGTH)),
       };
     },
   };
+}
+
+/** The longest start of `text` whose UTF-8 takes at most `limit` bytes, cut between characters. */
+function withinBytes(text: string, limit: number): string {
+  let bytes = 0;
+  let end = 0;
+  for (const character of text) {
+    bytes += encoder.encode(character).length;
+    if (bytes > limit) return text.slice(0, end);
+    end += character.length;
+  }
+  return text;
 }
 
 /** The `occurrence`th match (from 1) of `pattern` in `value`, with its position in characters from 0. */
