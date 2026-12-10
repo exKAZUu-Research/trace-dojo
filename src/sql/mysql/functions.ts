@@ -90,17 +90,6 @@ export const mysqlFunctions: SqlFunctions = {
     resultKind: 'argument',
     call: ([value, otherwise]) => value() ?? otherwise(),
   },
-  IF: {
-    kind: 'scalar',
-    minArguments: 3,
-    maxArguments: 3,
-    lazy: true,
-    call: ([condition, then, otherwise]) => {
-      const value = condition();
-      const truth = value !== null && !toDecimal(numberOf(value)).isZero();
-      return truth ? then() : otherwise();
-    },
-  },
   CONCAT: strict(1, Number.POSITIVE_INFINITY, (args) => args.map((value) => mysqlText(value)).join('')),
   CONCAT_WS: {
     kind: 'scalar',

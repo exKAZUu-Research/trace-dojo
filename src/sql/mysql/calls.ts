@@ -1,5 +1,6 @@
 import type { Expression, FunctionCall, Span, TypeName } from '../ast';
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
+import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import { GROUP_CONCAT_WITH_SEPARATOR, TRIM_OPERATORS } from './functions';
 
@@ -29,6 +30,7 @@ const KEYWORD_CALLS: Readonly<Record<string, (call: CallReader) => Expression | 
   SUBDATE: dateInterval,
   GROUP_CONCAT: groupConcat,
   TIMESTAMPDIFF: timestampDiff,
+  IF: ifCall,
 };
 
 /** The types that `CAST` and `CONVERT` convert to in MySQL, which differ from the types of columns. */
@@ -155,6 +157,18 @@ function groupConcat({ cursor, c, finish }: CallReader): Expression {
   if (!cursor.acceptKeyword('SEPARATOR')) return { ...finish('GROUP_CONCAT', args), distinct, orderBy };
   const separator = c.expression(cursor.expectType('string_literal'));
   return { ...finish(GROUP_CONCAT_WITH_SEPARATOR, [...args, separator]), distinct, orderBy };
+}
+
+/** `IF(condition, then, otherwise)`, which is `CASE WHEN condition THEN then ELSE otherwise END`, and has its kind. */
+function ifCall({ cursor, c, node }: CallReader): Expression {
+  const args: Expression[] = [];
+  do args.push(c.expression(cursor.expectNamed()));
+  while (cursor.acceptKeyword(','));
+  cursor.expectKeyword(')');
+  cursor.expectEnd();
+  const [when, result, otherwise] = args;
+  if (args.length !== 3) throw new SqlSyntaxError('関数「IF」の引数の数が合いません。', spanOf(node));
+  return { kind: 'case', operand: undefined, branches: [{ when, result }], else: otherwise, ...spanOf(node) };
 }
 
 /** `TIMESTAMPDIFF(unit, from, to)`, which takes the unit as text. */
