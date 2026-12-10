@@ -497,8 +497,8 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
       return functionKind(expression, context);
     }
     case 'case': {
-      const result = expression.branches[0]?.result ?? expression.else;
-      return result && staticKind(result, context);
+      const results = expression.branches.map((branch) => branch.result);
+      return commonKind(expression.else ? [...results, expression.else] : results, context);
     }
     case 'subquery': {
       return compileQuery(expression.query, context.scope, context.run).columns[0]?.kind;
@@ -516,7 +516,14 @@ function functionKind(call: FunctionCall, context: ExpressionContext): SqlType['
   const definition = context.run.semantics.functions[call.name];
   const resultKind = definition?.resultKind;
   const [first] = call.arguments;
+  if (resultKind === 'arguments') return commonKind(call.arguments, context);
   return resultKind === 'argument' ? first && staticKind(first, context) : resultKind;
+}
+
+/** The kind of a result that may be any of `expressions`: a date kind if any has one, else the first's. */
+function commonKind(expressions: readonly Expression[], context: ExpressionContext): SqlType['kind'] | undefined {
+  const kinds = expressions.map((expression) => staticKind(expression, context));
+  return kinds.find((kind) => isDateKind(kind)) ?? kinds[0];
 }
 
 /** A date or timestamp plus or minus a number keeps the date's kind. */
