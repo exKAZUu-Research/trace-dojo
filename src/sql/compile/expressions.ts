@@ -488,7 +488,7 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
       return reference.kind === 'text' ? 'text' : resolvedColumn(context.scope, reference.resolved)?.kind;
     }
     case 'literal': {
-      return expression.type && semantics.columnType(expression.type)?.kind;
+      return expression.type ? semantics.columnType(expression.type)?.kind : semantics.literalKind?.(expression.value);
     }
     case 'cast': {
       return castType(expression, semantics)?.kind;
@@ -521,12 +521,13 @@ function functionKind(call: FunctionCall, context: ExpressionContext): SqlType['
 }
 
 /**
- * The kind of a result that may be any of `expressions`: the kind they all have, leaving out `NULL`, or none when they
+ * The kind of a result that may be any of `expressions`: the kind that those of a known kind all have, so that `NULL`
+ * and a literal whose kind its context decides (PostgreSQL's `'2024-01-01'`) take it, or none when the known kinds
  * differ, as databases convert a mix of kinds differently.
  */
 function commonKind(expressions: readonly Expression[], context: ExpressionContext): SqlType['kind'] | undefined {
-  const candidates = expressions.filter((expression) => !(expression.kind === 'literal' && expression.value === null));
-  const kinds = new Set(candidates.map((expression) => staticKind(expression, context)));
+  const kinds = new Set(expressions.map((expression) => staticKind(expression, context)));
+  kinds.delete(undefined);
   return kinds.size === 1 ? [...kinds][0] : undefined;
 }
 

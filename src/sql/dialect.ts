@@ -123,6 +123,11 @@ export interface SqlSemantics {
    * applies a column's affinity to the other operand.
    */
   comparisonOperands?: (left: TypedOperand, right: TypedOperand) => readonly [SqlValue, SqlValue];
+  /**
+   * The kind of a literal written without a type, as MySQL types `'x'` as text and `1` as an integer; by default none,
+   * so that the literal's context decides it, as in PostgreSQL.
+   */
+  literalKind?: (value: SqlValue) => SqlType['kind'] | undefined;
   /** A key that is equal for texts that {@link compareText} finds equal, for grouping and unique keys. */
   textKey: (text: string) => string;
   /**
