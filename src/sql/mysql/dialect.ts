@@ -111,6 +111,7 @@ export function mysqlDialect(): SqlDialect {
       exactQuotient,
       arithmeticResult,
       textToNumber: numberPrefixOfText,
+      truthValuesAreNumbers: true,
       sequentialAssignments: true,
       aliasesInHaving: true,
       groupByPosition: true,
