@@ -125,6 +125,11 @@ export interface SqlSemantics {
   comparisonOperands?: (left: TypedOperand, right: TypedOperand) => readonly [SqlValue, SqlValue];
   /** A key that is equal for texts that {@link compareText} finds equal, for grouping and unique keys. */
   textKey: (text: string) => string;
+  /**
+   * The text that `LIKE` reads of a value that is not text, such as a number, as MySQL shows a quotient to its scale;
+   * by default, the value's plain text.
+   */
+  valueText?: (value: Exclude<SqlValue, null>) => string;
   /** Whether `LIKE` ignores the case of letters. */
   caseInsensitiveLike: boolean;
   /**
