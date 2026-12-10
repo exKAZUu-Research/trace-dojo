@@ -34,7 +34,8 @@ const MYSQL_TYPES: Readonly<Record<string, TypeOf>> = {
   ),
   ...namesOf(['TEXT', 'TINYTEXT', 'MEDIUMTEXT', 'LONGTEXT'], (name) => mysqlTextType(name, undefined)),
   DATE: (name) => mysqlDateType(name),
-  ...namesOf(['DATETIME', 'TIMESTAMP'], (name) => datetimeType(name)),
+  DATETIME: (name) => datetimeType(name),
+  TIMESTAMP: (name) => timestampRangeType(name),
 };
 
 function namesOf(names: readonly string[], typeOf: TypeOf): Record<string, TypeOf> {
@@ -167,6 +168,24 @@ function mysqlDateType(name: string): SqlType {
     coerce: (value) => {
       const dateTime = readDateTime(value);
       return dateTime ? formatDate(dateTime.date) : date.coerce(value);
+    },
+  };
+}
+
+/** The first and last moments that MySQL's TIMESTAMP holds, in UTC, the time zone of the runtime. */
+const TIMESTAMP_RANGE = ['1970-01-01 00:00:01', '2038-01-19 03:14:07'] as const;
+
+/** MySQL's TIMESTAMP: a DATETIME that holds only the moments a 32-bit count of seconds since 1970 reaches. */
+function timestampRangeType(name: string): SqlType {
+  const datetime = datetimeType(name);
+  return {
+    ...datetime,
+    coerce: (value) => {
+      const text = datetime.coerce(value) as string;
+      if (text < TIMESTAMP_RANGE[0] || text > TIMESTAMP_RANGE[1]) {
+        throw new SqlRuntimeError(`「${text}」 は ${name} の範囲を超えています。`);
+      }
+      return text;
     },
   };
 }
