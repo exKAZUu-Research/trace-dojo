@@ -87,7 +87,7 @@ export const mysqlFunctions: SqlFunctions = {
     minArguments: 2,
     maxArguments: 2,
     lazy: true,
-    resultKind: 'argument',
+    resultKind: 'arguments',
     call: ([value, otherwise]) => value() ?? otherwise(),
   },
   CONCAT: strict(1, Number.POSITIVE_INFINITY, (args) => args.map((value) => mysqlText(value)).join('')),
@@ -222,8 +222,8 @@ export const mysqlFunctions: SqlFunctions = {
     const [fromDate, toDate] = [readDateTime(from), readDateTime(to)];
     return fromDate && toDate ? timestampDifference(mysqlText(unit), fromDate.date, toDate.date) : null;
   }),
-  GREATEST: { ...extreme(1), resultKind: 'argument' },
-  LEAST: { ...extreme(-1), resultKind: 'argument' },
+  GREATEST: { ...extreme(1), resultKind: 'arguments' },
+  LEAST: { ...extreme(-1), resultKind: 'arguments' },
   REGEXP_LIKE: strict(2, 3, ([value, pattern, matchType]) => regexOf(pattern, matchType).test(mysqlText(value))),
   REGEXP_INSTR: strict(2, 4, ([value, pattern, position, occurrence]) => {
     const match = nthMatch(value, pattern, position, occurrence);
