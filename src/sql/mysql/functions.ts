@@ -60,9 +60,12 @@ const MAX_TEXT_LENGTH = 10_000_000;
 /** MySQL's default `group_concat_max_len`, the bytes at which `GROUP_CONCAT` cuts its result. */
 const GROUP_CONCAT_MAX_LENGTH = 1024;
 
+/** The standard functions MySQL has, leaving out CURRENT_TIME, whose TIME value the runtime has no type for. */
+const { CURRENT_TIME: _currentTime, ...sharedFunctions } = standardFunctions;
+
 /** The functions of MySQL 8.4 that learners use, which replace the standard ones where MySQL differs. */
 export const mysqlFunctions: SqlFunctions = {
-  ...standardFunctions,
+  ...sharedFunctions,
   [DIV_OPERATOR]: strict(2, 2, ([left, right]) => {
     const divisor = toDecimal(numberOf(right));
     if (divisor.isZero()) return null;
