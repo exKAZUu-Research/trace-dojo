@@ -213,9 +213,17 @@ function tableReference(node: unknown, name: string | undefined): TableReference
 }
 
 /**
- * The table options that keep the table's behavior: any `ENGINE`, the default character set `utf8mb4` and its
- * collation `utf8mb4_0900_ai_ci`, and `COMMENT`. Others, such as `AUTO_INCREMENT=100`, are not supported.
+ * The table options that keep the table's behavior: the transactional engine InnoDB, the default character set
+ * `utf8mb4` and its collation `utf8mb4_0900_ai_ci`, and `COMMENT`. Others, such as `ENGINE=MyISAM`, which does not
+ * roll back, and `AUTO_INCREMENT=100`, are not supported.
  */
+const TABLE_OPTION_VALUES: Readonly<Record<string, RegExp>> = {
+  ENGINE: /^innodb$/i,
+  CHARSET: /^utf8mb4$/i,
+  CHARACTER: /^utf8mb4$/i,
+  COLLATE: /^utf8mb4_0900_ai_ci$/i,
+};
+
 function tableOptions(node: SyntaxNode): void {
   const cursor = TokenCursor.of(node);
   while (!cursor.done) {
@@ -226,9 +234,9 @@ function tableOptions(node: SyntaxNode): void {
     cursor.acceptKeyword('=');
     const value = cursor.next();
     const keeps =
-      name === 'ENGINE' ||
-      (name === 'COMMENT' && value.type === 'string_literal') ||
-      (name === 'COLLATE' ? /^utf8mb4_0900_ai_ci$/i : /^utf8mb4$/i).test(value.text);
+      name === 'COMMENT'
+        ? value.type === 'string_literal'
+        : name !== undefined && TABLE_OPTION_VALUES[name].test(value.text);
     if (!name || !keeps) throw unexpected(option);
   }
 }
