@@ -447,7 +447,11 @@ function nthMatch(
   const text = characters.slice(start).join('');
   let count = 0;
   for (const match of text.matchAll(regexOf(pattern, matchType, 'g'))) {
-    if (++count === wanted) return { position: start + text.slice(0, match.index).length, text: match[0] };
+    if (++count !== wanted) continue;
+    // The spread counts characters. It goes through a variable because oxlint's no-useless-spread takes
+    // `text.slice(...)` for an array and its fix would count UTF-16 units.
+    const before = text.slice(0, match.index);
+    return { position: start + [...before].length, text: match[0] };
   }
   return undefined;
 }
