@@ -13,6 +13,9 @@ const MILLISECONDS_PER_DAY = 86_400_000;
 
 const MAX_YEAR = 9999;
 
+/** MySQL counts year 0 as a common year, where JavaScript's calendar has it leap, so its dates are not supported. */
+const YEAR_ZERO = '西暦 0 年以前の日付';
+
 const INTERVAL_UNITS = new Set(['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR']);
 
 const MONTH_NAMES = [
@@ -103,7 +106,8 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
   }
   // A year beyond what `Date` holds is NaN, which no range check of its own catches.
   const year = date.getUTCFullYear();
-  if (!(year >= 0 && year <= MAX_YEAR)) return null;
+  if (year < 1 && year >= -MAX_YEAR) throw unsupported(YEAR_ZERO);
+  if (!(year >= 1 && year <= MAX_YEAR)) return null;
   return hasTime ? formatDateTime(date) : formatDate(date);
 }
 
@@ -237,6 +241,7 @@ export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefin
   if (!match) return undefined;
   const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
   if (match[7] !== undefined) throw unsupported(`秒の小数部がある日時「${text}」`);
+  if (year === 0) throw unsupported(YEAR_ZERO);
   const date = utcDate(year, month - 1, day, hour, minute, second);
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   if (hour > 23 || minute > 59 || second > 59) return undefined;
