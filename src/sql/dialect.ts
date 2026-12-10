@@ -122,6 +122,11 @@ export interface SqlSemantics {
   textKey: (text: string) => string;
   /** Whether `LIKE` ignores the case of letters. */
   caseInsensitiveLike: boolean;
+  /**
+   * The key by which `LIKE` matches each character of the text and the pattern, as MySQL's collation ignores accents;
+   * by default, the character itself. `_` matches one character of the text, so a key is best one character long.
+   */
+  likeCharacterKey?: (character: string) => string;
   /** Whether `ORDER BY ... ASC` puts nulls first when the term does not say `NULLS FIRST` or `NULLS LAST`. */
   nullsFirstWhenAscending: boolean;
   /** Whether dividing two integers truncates (`7 / 2 = 3`) or gives the exact quotient (`3.5`). */

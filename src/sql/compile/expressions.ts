@@ -572,7 +572,9 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
   const operand = compileExpression(expression.operand, context);
   const pattern = compileExpression(expression.pattern, context);
   const escape = expression.escape && compileExpression(expression.escape, context);
-  const flags = context.run.semantics.caseInsensitiveLike ? 'isu' : 'su';
+  const { caseInsensitiveLike, likeCharacterKey } = context.run.semantics;
+  const flags = caseInsensitiveLike ? 'isu' : 'su';
+  const keyOf = likeCharacterKey ? (text: string) => [...text].map(likeCharacterKey).join('') : undefined;
   const cache = new Map<string, RegExp>();
   const { not } = expression;
   return located(expression, (frame) => {
@@ -588,14 +590,15 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
     const cacheKey = `${escapeText ?? ''}\u0000${patternText}`;
     let regex = cache.get(cacheKey);
     if (!regex) {
-      regex = new RegExp(`^${likeToRegex(patternText, escapeText)}$`, flags);
+      regex = new RegExp(`^${likeToRegex(patternText, escapeText, keyOf)}$`, flags);
       cache.set(cacheKey, regex);
     }
-    return regex.test(textOf(value)) !== not;
+    const text = textOf(value);
+    return regex.test(keyOf ? keyOf(text) : text) !== not;
   });
 }
 
-function likeToRegex(pattern: string, escape: string | undefined): string {
+function likeToRegex(pattern: string, escape: string | undefined, keyOf?: (text: string) => string): string {
   let regex = '';
   const characters = [...pattern];
   for (let index = 0; index < characters.length; index++) {
@@ -603,10 +606,10 @@ function likeToRegex(pattern: string, escape: string | undefined): string {
     if (character === escape) {
       const next = characters[++index];
       if (next === undefined) throw new SqlRuntimeError('LIKE のパターンがエスケープ文字で終わっています。');
-      regex += escapeRegex(next);
+      regex += escapeRegex(keyOf ? keyOf(next) : next);
     } else if (character === '%') regex += '.*';
     else if (character === '_') regex += '.';
-    else regex += escapeRegex(character);
+    else regex += escapeRegex(keyOf ? keyOf(character) : character);
   }
   return regex;
 }
