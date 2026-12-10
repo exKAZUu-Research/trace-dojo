@@ -13,6 +13,8 @@ interface DateTime {
 
 const MILLISECONDS_PER_DAY = 86_400_000;
 
+const MAX_YEAR = 9999;
+
 const INTERVAL_UNITS = new Set(['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR']);
 
 const MONTH_NAMES = [
@@ -71,17 +73,22 @@ function restOfMonth(date: Date): number {
   return date.getTime() - Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
 }
 
-/** `date + INTERVAL amount unit`, which keeps the day within the month when adding months or years. */
-export function addInterval(value: DateTime, amount: number, unit: string): string {
+/**
+ * `date + INTERVAL amount unit`, which keeps the day within the month when adding months or years, and gives NULL past
+ * year 9999 or before year 0, as MySQL does.
+ */
+export function addInterval(value: DateTime, amount: number, unit: string): string | null {
   if (!INTERVAL_UNITS.has(unit)) throw unsupported(`INTERVAL の単位「${unit}」`);
   const date = new Date(value.date);
+  let hasTime = value.hasTime;
   switch (unit) {
     case 'SECOND':
     case 'MINUTE':
     case 'HOUR': {
       const seconds = { SECOND: 1, MINUTE: 60, HOUR: 3600 }[unit];
       date.setTime(date.getTime() + amount * seconds * 1000);
-      return formatDateTime(date) + fractionText(value);
+      hasTime = true;
+      break;
     }
     case 'DAY':
     case 'WEEK': {
@@ -96,7 +103,8 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
       date.setUTCDate(Math.min(day, daysInMonth(date)));
     }
   }
-  return value.hasTime ? formatDateTime(date) + fractionText(value) : formatDate(date);
+  if (date.getUTCFullYear() < 0 || date.getUTCFullYear() > MAX_YEAR) return null;
+  return hasTime ? formatDateTime(date) + fractionText(value) : formatDate(date);
 }
 
 function fractionText(value: DateTime): string {
