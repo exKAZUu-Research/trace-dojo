@@ -180,7 +180,8 @@ function fieldsOf(text: string, format: string): Record<string, number> | undefi
 /** Reads a date or a date and time as MySQL does, or `undefined` for a value that is no valid date. */
 export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefined {
   const text = typeof value === 'string' ? value.trim() : String(value);
-  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/.exec(text);
+  // MySQL separates a date's parts by any punctuation, as in `2024/03/01`.
+  const match = /^(\d{4})[^\d\s](\d{1,2})[^\d\s](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/.exec(text);
   if (!match) return undefined;
   const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1).map((part) => Number(part ?? 0));
   const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));

@@ -13,11 +13,14 @@ import { convertExpression } from '../convert/expressions';
 import { deleteStatement, updateStatement } from '../convert/modifications';
 import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor, unexpected } from '../convert/tokens';
-import type { DateArithmetic } from '../dates';
+import { type DateArithmetic, isDateKind } from '../dates';
 import { defineDialect, type NodeConverter, type SqlDialect } from '../dialect';
+import { SqlRuntimeError } from '../errors';
+import type { TypedOperand } from '../types';
 import { arithmetic, compareNumbers, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { callOf, intervalArguments, keywordCall } from './calls';
 import { collationKey, compareCollated } from './collation';
+import { formatDateTime, readDateTime } from './dates';
 import { DATE_ADD_INTERVAL, DIV_OPERATOR, mysqlFunctions } from './functions';
 import { mysqlCastType, mysqlColumnType } from './types';
 import {
@@ -25,6 +28,7 @@ import {
   mysqlNumericLiteral,
   mysqlQuotient,
   mysqlStringText,
+  mysqlText,
   numberPrefixOfText,
   shownDecimal,
 } from './values';
@@ -100,6 +104,7 @@ export function mysqlDialect(): SqlDialect {
       columnType: mysqlColumnType,
       castType: mysqlCastType,
       compareMixed,
+      comparisonOperands,
       exactQuotient: mysqlQuotient,
       arithmeticResult,
       textToNumber: numberPrefixOfText,
@@ -135,6 +140,25 @@ function compareMixed(left: Exclude<SqlValue, null>, right: Exclude<SqlValue, nu
   if (typeof left === 'string' && typeof right !== 'string')
     return compareNumbers(numberPrefixOfText(left), numberOfOperand(right));
   return undefined;
+}
+
+/**
+ * MySQL compares a date or a date and time with text as dates and times, so `ts = '2024-03-15'` finds midnight of that
+ * day, and rejects text that is no valid date.
+ */
+function comparisonOperands(left: TypedOperand, right: TypedOperand): readonly [SqlValue, SqlValue] {
+  if (!isDateKind(left.kind) && !isDateKind(right.kind)) return [left.value, right.value];
+  return [dateTimeOperand(left, right), dateTimeOperand(right, left)];
+}
+
+/** An operand compared with a date as its date and time in digits (`2024-03-15` is 20240315000000). */
+function dateTimeOperand(operand: TypedOperand, other: TypedOperand): SqlValue {
+  if (!isDateKind(operand.kind) && (typeof operand.value !== 'string' || !isDateKind(other.kind))) return operand.value;
+  const dateTime = readDateTime(operand.value);
+  if (!dateTime) {
+    throw new SqlRuntimeError(`「${mysqlText(operand.value)}」 は日付として比べられません。`);
+  }
+  return BigInt(formatDateTime(dateTime.date).replaceAll(/\D/g, ''));
 }
 
 function numberOfOperand(value: Exclude<SqlValue, null>): SqlNumber {
