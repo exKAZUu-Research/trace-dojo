@@ -30,6 +30,21 @@ const KEYWORD_CALLS: Readonly<Record<string, (call: CallReader) => Expression | 
   GROUP_CONCAT: groupConcat,
 };
 
+/** The types that `CAST` and `CONVERT` convert to in MySQL, which differ from the types of columns. */
+const CAST_TYPES = new Set([
+  'SIGNED',
+  'SIGNED INTEGER',
+  'SIGNED INT',
+  'CHAR',
+  'NCHAR',
+  'DATE',
+  'DATETIME',
+  'DECIMAL',
+  'DOUBLE',
+  'FLOAT',
+  'REAL',
+]);
+
 /** A call written with keywords among its arguments, or `undefined` to leave the call to the common converter. */
 export function keywordCall(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
   const nameNode = node.childForFieldName('name');
@@ -61,21 +76,6 @@ export function callOf(name: string, args: Expression[], nameSpan: Span, span: S
     ...span,
   };
 }
-
-/** The types that `CAST` and `CONVERT` convert to in MySQL, which differ from the types of columns. */
-const CAST_TYPES = new Set([
-  'SIGNED',
-  'SIGNED INTEGER',
-  'SIGNED INT',
-  'CHAR',
-  'NCHAR',
-  'DATE',
-  'DATETIME',
-  'DECIMAL',
-  'DOUBLE',
-  'FLOAT',
-  'REAL',
-]);
 
 /** `CAST(x AS type)` and `CONVERT(x, type)`. */
 function cast({ name, cursor, c, node }: CallReader): Expression {

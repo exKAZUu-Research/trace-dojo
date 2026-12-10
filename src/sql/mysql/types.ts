@@ -38,6 +38,13 @@ function namesOf(names: readonly string[], typeOf: TypeOf): Record<string, TypeO
   return Object.fromEntries(names.map((name) => [name, typeOf]));
 }
 
+/** The types that `CAST` converts to, which convert text by its leading number instead of rejecting it. */
+export function mysqlCastType(type: TypeName): SqlType | undefined {
+  if (['SIGNED', 'SIGNED INTEGER', 'SIGNED INT'].includes(type.name)) return castToInteger(type.name);
+  if (type.name === 'CHAR' || type.name === 'NCHAR') return castToText(type.name, type.arguments[0]);
+  return mysqlColumnType(type);
+}
+
 /** MySQL's column types. */
 export function mysqlColumnType(type: TypeName | undefined): SqlType | undefined {
   if (!type) return undefined;
@@ -46,10 +53,19 @@ export function mysqlColumnType(type: TypeName | undefined): SqlType | undefined
   return MYSQL_TYPES[type.name]?.(type.name, type.arguments);
 }
 
-/** The types that `CAST` converts to, which convert text by its leading number instead of rejecting it. */
-export function mysqlCastType(type: TypeName): SqlType | undefined {
-  if (['SIGNED', 'SIGNED INTEGER', 'SIGNED INT'].includes(type.name)) return castToInteger(type.name);
-  return mysqlColumnType(type);
+/**
+ * `CAST(x AS CHAR[(n)])`: text of any length without `n`, and otherwise the first `n` characters, keeping trailing
+ * spaces that a CHAR column would drop.
+ */
+function castToText(name: string, length: number | undefined): SqlType {
+  return {
+    name,
+    kind: 'text',
+    coerce: (value) => {
+      const text = mysqlText(value);
+      return length === undefined ? text : [...text].slice(0, length).join('');
+    },
+  };
 }
 
 function rangedInteger(name: string, bits: number): SqlType {
@@ -92,16 +108,16 @@ function scaledDecimal(name: string, precision: number, scale: number): SqlType 
   };
 }
 
-/** Text of at most `length` characters, which converts numbers and truth values as MySQL does. */
-function mysqlTextType(name: string, length: number | undefined): SqlType {
-  const text = textType(name, length, false);
-  return { ...text, coerce: (value) => text.coerce(mysqlText(value)) };
-}
-
 /** MySQL's CHAR, which pads values to its length when storing them and removes trailing spaces when reading them. */
 function charType(name: string, length: number): SqlType {
   const text = mysqlTextType(name, length);
   return { ...text, coerce: (value) => (text.coerce(value) as string).replace(/ +$/, '') };
+}
+
+/** Text of at most `length` characters, which converts numbers and truth values as MySQL does. */
+function mysqlTextType(name: string, length: number | undefined): SqlType {
+  const text = textType(name, length, false);
+  return { ...text, coerce: (value) => text.coerce(mysqlText(value)) };
 }
 
 /** MySQL's DATE, which also reads dates whose parts are separated by other punctuation, such as `2024/03/01`. */

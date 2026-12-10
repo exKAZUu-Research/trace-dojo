@@ -38,6 +38,32 @@ import {
   withScale,
 } from './values';
 
+/** The expression node types of the grammar, which all may end a select-list item. */
+const EXPRESSION_TYPES = [
+  'numeric_literal',
+  'string_literal',
+  'null',
+  'boolean_literal',
+  'typed_literal',
+  'current_time',
+  'current_value',
+  'column_reference',
+  'parenthesized_expression',
+  'unary_expression',
+  'binary_expression',
+  'is_expression',
+  'between_expression',
+  'in_expression',
+  'like_expression',
+  'exists_expression',
+  'subquery',
+  'case_expression',
+  'cast_expression',
+  'function_call',
+];
+
+const sources = new WeakMap<object, string>();
+
 /**
  * MySQL 8.4 with its default settings: text compares without case by `utf8mb4_0900_ai_ci`, `||` is `OR`, double quotes
  * write strings, backslashes escape in strings, dividing integers gives a decimal, dividing by zero gives NULL, truth
@@ -123,11 +149,20 @@ function arithmeticResult(
   return withScale(result, operator === '*' ? leftScale + rightScale : Math.max(leftScale, rightScale));
 }
 
-/** MySQL compares text beside a number as the number the text starts with, so `'abc' = 0` holds. */
+/**
+ * MySQL compares text beside a number or a truth value (1 or 0) as the number the text starts with, so `'abc' = 0`
+ * holds.
+ */
 function compareMixed(left: Exclude<SqlValue, null>, right: Exclude<SqlValue, null>): number | undefined {
-  if (isNumber(left) && typeof right === 'string') return compareNumbers(left, numberPrefixOfText(right));
-  if (typeof left === 'string' && isNumber(right)) return compareNumbers(numberPrefixOfText(left), right);
+  if (typeof right === 'string' && typeof left !== 'string')
+    return compareNumbers(numberOfOperand(left), numberPrefixOfText(right));
+  if (typeof left === 'string' && typeof right !== 'string')
+    return compareNumbers(numberPrefixOfText(left), numberOfOperand(right));
   return undefined;
+}
+
+function numberOfOperand(value: Exclude<SqlValue, null>): SqlNumber {
+  return typeof value === 'boolean' ? BigInt(value) : (value as SqlNumber);
 }
 
 /** MySQL spells `BEGIN TRANSACTION` as `START TRANSACTION`, and has no `TRANSACTION` after `COMMIT` or `ROLLBACK`. */
@@ -165,7 +200,8 @@ function tableReference(node: unknown, name: string | undefined): TableReference
   if (object.kind === 'derived') return undefined;
   if (object.kind === 'table') {
     const reference = object as TableReference;
-    if (reference.name.parts.at(-1)?.text === name) return reference;
+    // The runtime finds table names ignoring case, so the check does too.
+    if (reference.name.parts.at(-1)?.text.toLowerCase() === name?.toLowerCase()) return reference;
   }
   return tableReference(Object.values(object), name);
 }
@@ -190,30 +226,6 @@ function dualTable(node: SyntaxNode): TableSource | undefined {
     ...span,
   };
 }
-
-/** The expression node types of the grammar, which all may end a select-list item. */
-const EXPRESSION_TYPES = [
-  'numeric_literal',
-  'string_literal',
-  'null',
-  'boolean_literal',
-  'typed_literal',
-  'current_time',
-  'current_value',
-  'column_reference',
-  'parenthesized_expression',
-  'unary_expression',
-  'binary_expression',
-  'is_expression',
-  'between_expression',
-  'in_expression',
-  'like_expression',
-  'exists_expression',
-  'subquery',
-  'case_expression',
-  'cast_expression',
-  'function_call',
-];
 
 /**
  * MySQL names a select-list item without an alias by its source text, which includes the whitespace after a final name
@@ -240,8 +252,6 @@ function endsWithWord(node: SyntaxNode): boolean {
   return last.type === 'identifier' || last.type === 'keyword' || (!last.isNamed && /^\w+$/.test(last.type));
 }
 
-const sources = new WeakMap<object, string>();
-
 function trailingWhitespace(node: SyntaxNode): number {
   let source = sources.get(node.tree);
   if (source === undefined) {
@@ -249,19 +259,6 @@ function trailingWhitespace(node: SyntaxNode): number {
     sources.set(node.tree, source);
   }
   return /^\s*/.exec(source.slice(node.endIndex))?.[0].length ?? 0;
-}
-
-/** `date + INTERVAL n unit`, `INTERVAL n unit + date` and `date - INTERVAL n unit`. */
-function intervalArithmetic(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
-  const [left, operator, right] = ['left', 'operator', 'right'].map((field) => node.childForFieldName(field));
-  if (!left || !operator || !right) return undefined;
-  const interval = [right, left].find((side) => side.type === 'interval_expression');
-  if (!interval || (interval === left && operator.type === '-')) return undefined;
-  const [amount, unit] = intervalArguments(interval, c);
-  const date = c.expression(interval === right ? left : right);
-  const signed: Expression =
-    operator.type === '-' ? { kind: 'unary', operator: '-', operand: amount, ...spanOf(interval) } : amount;
-  return callOf(DATE_ADD_INTERVAL, [date, signed, unit], spanOf(operator), spanOf(node));
 }
 
 /** MySQL's operators that the standard spells otherwise, or lacks. */
@@ -307,6 +304,19 @@ function binaryExpression(node: SyntaxNode, c: SyntaxConverter): Expression | un
       return undefined;
     }
   }
+}
+
+/** `date + INTERVAL n unit`, `INTERVAL n unit + date` and `date - INTERVAL n unit`. */
+function intervalArithmetic(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
+  const [left, operator, right] = ['left', 'operator', 'right'].map((field) => node.childForFieldName(field));
+  if (!left || !operator || !right) return undefined;
+  const interval = [right, left].find((side) => side.type === 'interval_expression');
+  if (!interval || (interval === left && operator.type === '-')) return undefined;
+  const [amount, unit] = intervalArguments(interval, c);
+  const date = c.expression(interval === right ? left : right);
+  const signed: Expression =
+    operator.type === '-' ? { kind: 'unary', operator: '-', operand: amount, ...spanOf(interval) } : amount;
+  return callOf(DATE_ADD_INTERVAL, [date, signed, unit], spanOf(operator), spanOf(node));
 }
 
 function unaryExpression(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {

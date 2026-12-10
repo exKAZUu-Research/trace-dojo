@@ -11,25 +11,24 @@ interface DateTime {
 
 const MILLISECONDS_PER_DAY = 86_400_000;
 
-/** Reads a date or a date and time as MySQL does, or `undefined` for a value that is no valid date. */
-export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefined {
-  const text = typeof value === 'string' ? value.trim() : String(value);
-  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/.exec(text);
-  if (!match) return undefined;
-  const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1).map((part) => Number(part ?? 0));
-  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
-  if (hour > 23 || minute > 59 || second > 59) return undefined;
-  return { date, hasTime: match[4] !== undefined };
-}
+const INTERVAL_UNITS = new Set(['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR']);
 
-export function formatDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
-export function formatDateTime(date: Date): string {
-  return `${formatDate(date)} ${date.toISOString().slice(11, 19)}`;
-}
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** The days between two dates' days, ignoring their times. */
 export function dayDifference(left: Date, right: Date): bigint {
@@ -39,8 +38,6 @@ export function dayDifference(left: Date, right: Date): bigint {
 function dayNumber(date: Date): number {
   return Math.floor(date.getTime() / MILLISECONDS_PER_DAY);
 }
-
-const INTERVAL_UNITS = new Set(['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR']);
 
 /** `date + INTERVAL amount unit`, which keeps the day within the month when adding months or years. */
 export function addInterval(value: DateTime, amount: number, unit: string): string {
@@ -73,22 +70,6 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
 export function daysInMonth(date: Date): number {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
 }
-
-const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** `DATE_FORMAT`'s specifiers that learners use; any other is rejected. */
 // code-gauge-allow functionNcss -- One case per format specifier.
@@ -166,7 +147,19 @@ function two(value: number): string {
 
 /** `STR_TO_DATE`: reads text by a format of `%Y`, `%m`, `%d`, `%H`, `%i` and `%s`, or gives NULL when it does not fit. */
 export function parseWithSpecifiers(text: string, format: string): string | null {
-  const fields: Record<string, number> = {};
+  const fields = fieldsOf(text, format);
+  if (!fields) return null;
+  const date = readDateTime(`${fields.Y ?? 0}-${fields.m ?? fields.c ?? 0}-${fields.d ?? fields.e ?? 0}`);
+  if (!date) return null;
+  if (!['H', 'i', 's', 'S'].some((specifier) => specifier in fields)) return formatDate(date.date);
+  const [hour = 0, minute = 0, second = fields.S ?? 0] = [fields.H, fields.i, fields.s];
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  date.date.setUTCHours(hour, minute, second);
+  return formatDateTime(date.date);
+}
+
+/** The numbers that the specifiers of `format` read from the start of `text`, by specifier letter. */
+function fieldsOf(text: string, format: string): Record<string, number> | undefined {
   let pattern = '';
   const order: string[] = [];
   for (const [index, part] of format.split(/(%.)/s).entries()) {
@@ -180,17 +173,28 @@ export function parseWithSpecifiers(text: string, format: string): string | null
     order.push(specifier);
   }
   const match = new RegExp(`^${pattern}`).exec(text);
-  if (!match) return null;
-  for (const [index, specifier] of order.entries()) fields[specifier] = Number(match[index + 1]);
-  const year = fields.Y ?? 0;
-  const month = fields.m ?? fields.c ?? 0;
-  const day = fields.d ?? fields.e ?? 0;
-  const hasTime = ['H', 'i', 's', 'S'].some((specifier) => specifier in fields);
-  const date = readDateTime(`${year}-${month}-${day}`);
-  if (!date) return null;
-  if (!hasTime) return formatDate(date.date);
-  date.date.setUTCHours(fields.H ?? 0, fields.i ?? 0, fields.s ?? fields.S ?? 0);
-  return formatDateTime(date.date);
+  if (!match) return undefined;
+  return Object.fromEntries(order.map((specifier, index) => [specifier, Number(match[index + 1])]));
+}
+
+/** Reads a date or a date and time as MySQL does, or `undefined` for a value that is no valid date. */
+export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefined {
+  const text = typeof value === 'string' ? value.trim() : String(value);
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/.exec(text);
+  if (!match) return undefined;
+  const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1).map((part) => Number(part ?? 0));
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
+  if (hour > 23 || minute > 59 || second > 59) return undefined;
+  return { date, hasTime: match[4] !== undefined };
+}
+
+export function formatDateTime(date: Date): string {
+  return `${formatDate(date)} ${date.toISOString().slice(11, 19)}`;
+}
+
+export function formatDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
 }
 
 /** The part of a date that `EXTRACT` and the functions named after the parts give. */

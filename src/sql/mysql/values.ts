@@ -10,38 +10,6 @@ export const DIVISION_SCALE_INCREMENT = 4;
  */
 const scales = new WeakMap<SqlDecimal, number>();
 
-export function withScale(value: SqlDecimal, scale: number): SqlDecimal {
-  scales.set(value, scale);
-  return value;
-}
-
-export function scaleOf(value: SqlDecimal): number {
-  return scales.get(value) ?? value.decimalPlaces();
-}
-
-/** The text of a value as MySQL converts it to a string: truth values are 1 and 0, and decimals keep their scale. */
-export function mysqlText(value: Exclude<SqlValue, null>): string {
-  if (typeof value === 'boolean') return value ? '1' : '0';
-  if (value instanceof SqlDecimal) return value.toFixed(scaleOf(value));
-  if (typeof value === 'number') return String(value);
-  return textOf(value);
-}
-
-/** Reads a numeric literal, keeping the scale of a decimal one (`1.50` has scale 2). */
-export function mysqlNumericLiteral(text: string): SqlNumber {
-  if (/^\d+$/.test(text)) return BigInt(text);
-  if (/e/i.test(text)) return Number(text);
-  return withScale(new SqlDecimal(text), text.split('.')[1]?.length ?? 0);
-}
-
-/** The number that text starts with, as MySQL converts text to a number (`'12abc'` is 12, and `'abc'` is 0). */
-export function numberPrefixOfText(text: string): SqlNumber {
-  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))(e[+-]?\d+)?/i.exec(text);
-  if (!match) return 0n;
-  if (match[2]) return Number(match[0]);
-  return /^[+-]?\d+$/.test(match[1]) ? BigInt(match[1]) : new SqlDecimal(match[1]);
-}
-
 const ESCAPES: Readonly<Record<string, string>> = {
   '0': '\0',
   b: '\b',
@@ -53,6 +21,38 @@ const ESCAPES: Readonly<Record<string, string>> = {
   '%': String.raw`\%`,
   _: String.raw`\_`,
 };
+
+/** The text of a value as MySQL converts it to a string: truth values are 1 and 0, and decimals keep their scale. */
+export function mysqlText(value: Exclude<SqlValue, null>): string {
+  if (typeof value === 'boolean') return value ? '1' : '0';
+  if (value instanceof SqlDecimal) return value.toFixed(scaleOf(value));
+  if (typeof value === 'number') return String(value);
+  return textOf(value);
+}
+
+export function scaleOf(value: SqlDecimal): number {
+  return scales.get(value) ?? value.decimalPlaces();
+}
+
+/** Reads a numeric literal, keeping the scale of a decimal one (`1.50` has scale 2). */
+export function mysqlNumericLiteral(text: string): SqlNumber {
+  if (/^\d+$/.test(text)) return BigInt(text);
+  if (/e/i.test(text)) return Number(text);
+  return withScale(new SqlDecimal(text), text.split('.')[1]?.length ?? 0);
+}
+
+export function withScale(value: SqlDecimal, scale: number): SqlDecimal {
+  scales.set(value, scale);
+  return value;
+}
+
+/** The number that text starts with, as MySQL converts text to a number (`'12abc'` is 12, and `'abc'` is 0). */
+export function numberPrefixOfText(text: string): SqlNumber {
+  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))(e[+-]?\d+)?/i.exec(text);
+  if (!match) return 0n;
+  if (match[2]) return Number(match[0]);
+  return /^[+-]?\d+$/.test(match[1]) ? BigInt(match[1]) : new SqlDecimal(match[1]);
+}
 
 /** The text of a MySQL string literal, quoted with `'` or `"`, whose backslashes escape the next character. */
 export function mysqlStringText(literal: string): string {
