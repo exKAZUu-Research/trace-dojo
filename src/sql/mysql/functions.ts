@@ -25,9 +25,12 @@ import {
   addInterval,
   datePart,
   dayDifference,
+  dayName,
+  dayOfYear,
   daysInMonth,
   formatDate,
   formatWithSpecifiers,
+  monthName,
   parseWithSpecifiers,
   readDateTime,
   timePart,
@@ -193,6 +196,11 @@ export const mysqlFunctions: SqlFunctions = {
   SECOND: strict(1, 1, ([value]) => timePart(value, 'SECOND') ?? null),
   EXTRACT: strict(2, 2, ([unit, value]) => timePart(value, mysqlText(unit)) ?? null),
   DAYOFWEEK: dateFunction((date) => BigInt(date.getUTCDay() + 1)),
+  WEEKDAY: dateFunction((date) => BigInt((date.getUTCDay() + 6) % 7)),
+  DAYNAME: dateFunction((date) => dayName(date)),
+  MONTHNAME: dateFunction((date) => monthName(date)),
+  QUARTER: dateFunction((date) => BigInt(Math.floor(date.getUTCMonth() / 3) + 1)),
+  DAYOFYEAR: dateFunction((date) => BigInt(dayOfYear(date))),
   LAST_DAY: {
     ...dateFunction((date) =>
       formatDate(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), daysInMonth(date))))

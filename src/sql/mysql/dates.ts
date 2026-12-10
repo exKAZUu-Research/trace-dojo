@@ -38,6 +38,19 @@ const MONTH_NAMES = [
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/** The day of the year, from 1. */
+export function dayOfYear(date: Date): number {
+  return Math.floor((date.getTime() - Date.UTC(date.getUTCFullYear(), 0, 1)) / MILLISECONDS_PER_DAY) + 1;
+}
+
+export function monthName(date: Date): string {
+  return MONTH_NAMES[date.getUTCMonth()];
+}
+
+export function dayName(date: Date): string {
+  return DAY_NAMES[date.getUTCDay()];
+}
+
 /** The days between two dates' days, ignoring their times. */
 export function dayDifference(left: Date, right: Date): bigint {
   return BigInt(dayNumber(left) - dayNumber(right));
@@ -163,20 +176,19 @@ export function formatWithSpecifiers(date: Date, format: string): string {
         return date.toISOString().slice(11, 19);
       }
       case 'M': {
-        return MONTH_NAMES[date.getUTCMonth()];
+        return monthName(date);
       }
       case 'b': {
         return MONTH_NAMES[date.getUTCMonth()].slice(0, 3);
       }
       case 'W': {
-        return DAY_NAMES[date.getUTCDay()];
+        return dayName(date);
       }
       case 'a': {
         return DAY_NAMES[date.getUTCDay()].slice(0, 3);
       }
       case 'j': {
-        const start = Date.UTC(date.getUTCFullYear(), 0, 1);
-        return String(Math.floor((date.getTime() - start) / MILLISECONDS_PER_DAY) + 1).padStart(3, '0');
+        return String(dayOfYear(date)).padStart(3, '0');
       }
       case '%': {
         return '%';
