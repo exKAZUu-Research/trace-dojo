@@ -101,7 +101,9 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
       date.setUTCDate(Math.min(day, daysInMonth(date)));
     }
   }
-  if (date.getUTCFullYear() < 0 || date.getUTCFullYear() > MAX_YEAR) return null;
+  // A year beyond what `Date` holds is NaN, which no range check of its own catches.
+  const year = date.getUTCFullYear();
+  if (!(year >= 0 && year <= MAX_YEAR)) return null;
   return hasTime ? formatDateTime(date) : formatDate(date);
 }
 
