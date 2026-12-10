@@ -211,10 +211,13 @@ function fieldsOf(text: string, format: string): Record<string, number> | undefi
 export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefined {
   const text = typeof value === 'string' ? value.trim() : String(value);
   // MySQL separates a date's parts by any punctuation, as in `2024/03/01`.
-  const match = /^(\d{4})[^\d\s](\d{1,2})[^\d\s](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/.exec(text);
+  const match = /^(\d{4})[^\d\s](\d{1,2})[^\d\s](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?)?$/.exec(
+    text
+  );
   if (!match) return undefined;
-  const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1).map((part) => Number(part ?? 0));
-  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
+  const milliseconds = Math.trunc(Number(`0.${match[7] ?? 0}`) * 1000);
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second, milliseconds));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   if (hour > 23 || minute > 59 || second > 59) return undefined;
   return { date, hasTime: match[4] !== undefined };
@@ -222,15 +225,19 @@ export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefin
 
 /**
  * The hour, minute or second of a value as `HOUR`, `MINUTE`, `SECOND` and `EXTRACT` read it: of a date and time, or of
- * a time of day such as `12:30:45`, whose hours may pass 23. Other units of a time of day give `undefined`.
+ * a time such as `12:30:45.5` or `1 12:30:45` (a day and a time), whose hours may pass 23. Other units of a time give
+ * `undefined`.
  */
 export function timePart(value: Exclude<SqlValue, null>, unit: string): bigint | undefined {
   const dateTime = readDateTime(value);
   if (dateTime) return datePart(dateTime.date, unit);
   const index = ['HOUR', 'MINUTE', 'SECOND'].indexOf(unit);
-  const time = /^-?(\d+):(\d{1,2})(?::(\d{1,2}))?$/.exec(typeof value === 'string' ? value.trim() : '');
-  if (index === -1 || !time || Number(time[2]) > 59 || Number(time[3] ?? 0) > 59) return undefined;
-  return BigInt(time[index + 1] ?? 0);
+  const time = /^-?(?:(\d+) )?(\d+):(\d{1,2})(?::(\d{1,2}))?(?:\.\d+)?$/.exec(
+    typeof value === 'string' ? value.trim() : ''
+  );
+  if (index === -1 || !time || Number(time[3]) > 59 || Number(time[4] ?? 0) > 59) return undefined;
+  const [days = 0, hours, minutes, seconds = 0] = time.slice(1).map((part) => Number(part ?? 0));
+  return BigInt([days * 24 + hours, minutes, seconds][index]);
 }
 
 export function formatDateTime(date: Date): string {

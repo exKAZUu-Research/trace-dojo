@@ -20,7 +20,7 @@ import type { TypedOperand } from '../types';
 import { arithmetic, compareNumbers, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { callOf, intervalArguments, keywordCall } from './calls';
 import { collationKey, compareCollated } from './collation';
-import { formatDateTime, readDateTime } from './dates';
+import { readDateTime } from './dates';
 import { DATE_ADD_INTERVAL, DIV_OPERATOR, mysqlFunctions } from './functions';
 import { mysqlCastType, mysqlColumnType } from './types';
 import {
@@ -152,14 +152,14 @@ function comparisonOperands(left: TypedOperand, right: TypedOperand): readonly [
   return [dateTimeOperand(left, right), dateTimeOperand(right, left)];
 }
 
-/** An operand compared with a date as its date and time in digits (`2024-03-15` is 20240315000000). */
+/** An operand compared with a date as the milliseconds of its date and time. */
 function dateTimeOperand(operand: TypedOperand, other: TypedOperand): SqlValue {
   if (!isDateKind(operand.kind) && (typeof operand.value !== 'string' || !isDateKind(other.kind))) return operand.value;
   const dateTime = readDateTime(operand.value);
   if (!dateTime) {
     throw new SqlRuntimeError(`「${mysqlText(operand.value)}」 は日付として比べられません。`);
   }
-  return BigInt(formatDateTime(dateTime.date).replaceAll(/\D/g, ''));
+  return BigInt(dateTime.date.getTime());
 }
 
 function numberOfOperand(value: Exclude<SqlValue, null>): SqlNumber {
