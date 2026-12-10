@@ -3,7 +3,7 @@ import type { SqlSemantics } from '../dialect';
 import { SqlRuntimeError } from '../errors';
 import { isNumber, numberFromText, type SqlNumber, type SqlValue, toDecimal } from '../values';
 
-type TextReading = Pick<SqlSemantics, 'textToNumber'>;
+type TextReading = Pick<SqlSemantics, 'textToNumber' | 'truthValuesAreNumbers'>;
 
 /**
  * The truth of a condition's value: `null` for unknown. Numbers count as true unless zero, as some databases allow, and
@@ -30,9 +30,10 @@ export function or(left: boolean | null, right: () => boolean | null): boolean |
   return left === null || other === null ? null : false;
 }
 
-/** Converts an operand of arithmetic to a number, reading text as one. */
+/** Converts an operand of arithmetic to a number, reading text, and truth values where the dialect says so, as one. */
 export function numberOperand(value: Exclude<SqlValue, null>, semantics: TextReading): SqlNumber {
   if (isNumber(value)) return value;
   if (typeof value === 'string') return (semantics.textToNumber ?? numberFromText)(value);
+  if (semantics.truthValuesAreNumbers) return BigInt(value);
   throw new SqlRuntimeError('真偽値で計算はできません。');
 }

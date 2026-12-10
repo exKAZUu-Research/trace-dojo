@@ -137,6 +137,8 @@ export interface SqlSemantics {
    * text that is no number is an error, and text is no condition.
    */
   textToNumber?: (text: string) => SqlNumber;
+  /** Whether arithmetic reads truth values as the integers 1 and 0, as MySQL does, instead of rejecting them. */
+  truthValuesAreNumbers: boolean;
   /** Whether dividing by zero is an error or gives null. */
   divisionByZero: 'error' | 'null';
   /** What `a || b` gives. */
@@ -210,6 +212,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     integerDivision: 'truncate',
     exactQuotient,
     divisionByZero: 'error',
+    truthValuesAreNumbers: false,
     concatenate: (left, right) => (left === null || right === null ? null : textOf(left) + textOf(right)),
     dateArithmetic: standardDateArithmetic,
     functions: standardFunctions,
