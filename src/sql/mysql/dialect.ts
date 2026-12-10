@@ -69,7 +69,7 @@ export function mysqlDialect(): SqlDialect {
     syntax: {
       expressions: withLexerColumnNames({
         numeric_literal: (node) => ({ kind: 'literal', value: mysqlNumericLiteral(node.text), ...spanOf(node) }),
-        string_literal: (node) => ({ kind: 'literal', value: mysqlStringText(node.text), ...spanOf(node) }),
+        string_literal: stringLiteral,
         binary_expression: binaryExpression,
         unary_expression: unaryExpression,
         like_expression: likeExpression,
@@ -259,6 +259,16 @@ function trailingWhitespace(node: SyntaxNode): number {
     sources.set(node.tree, source);
   }
   return /^\s*/.exec(source.slice(node.endIndex))?.[0].length ?? 0;
+}
+
+/**
+ * A string literal, which may have the `N` prefix of the national character set. Other prefixes (`X'41'`,
+ * `_utf8mb4'x'`) and adjacent literals, which MySQL joins but names a column by the first of, are not supported.
+ */
+function stringLiteral(node: SyntaxNode): Expression {
+  const text = node.text.replace(/^n(?=['"])/i, '');
+  if (!/^(['"])(?:\\[\s\S]|\1\1|(?!\1)[^\\])*\1$/.test(text)) throw unexpected(node);
+  return { kind: 'literal', value: mysqlStringText(text), ...spanOf(node) };
 }
 
 /** MySQL's operators that the standard spells otherwise, or lacks. */
