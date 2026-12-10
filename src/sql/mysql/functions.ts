@@ -272,17 +272,17 @@ export const mysqlFunctions: SqlFunctions = {
 };
 
 /**
- * `UPPER` and `LOWER`, which map each character to one character, as MySQL does: `ß` stays `ß` in upper case, and `İ`
- * is `i` in lower case.
+ * `UPPER` and `LOWER`, which map each character by its simple mapping to one character, as MySQL does: `ß` stays `ß`
+ * in upper case, and so does `ΰ`, whose full mapping adds marks.
  */
 function changeCase(to: 'upper' | 'lower'): ScalarFunction {
   return strict(1, 1, ([value]) =>
     [...mysqlText(value)]
       .map((character) => {
+        // `İ`, whose simple lower case is `i`, is the one letter whose full mapping (`i` and a dot) differs from it.
+        if (to === 'lower' && character === 'İ') return 'i';
         const mapped = to === 'upper' ? character.toUpperCase() : character.toLowerCase();
-        // A full mapping that adds characters keeps its first one if the rest are marks (`İ` is `i` and a dot).
-        const [first, ...rest] = [...mapped];
-        return rest.every((part) => /\p{M}/u.test(part)) ? first : character;
+        return [...mapped].length === 1 ? mapped : character;
       })
       .join('')
   );
