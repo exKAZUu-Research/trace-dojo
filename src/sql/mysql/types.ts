@@ -171,18 +171,14 @@ function mysqlDateType(name: string): SqlType {
   };
 }
 
-/**
- * MySQL's DATETIME, which reads the dates and times that MySQL reads, shows a date without a time as midnight, and
- * rounds a fraction of a second to the nearest second.
- */
+/** MySQL's DATETIME, which reads the dates and times that MySQL reads and shows a date without a time as midnight. */
 function datetimeType(name: string): SqlType {
   const timestamp = timestampType(name);
   return {
     ...timestamp,
     coerce: (value) => {
       const dateTime = readDateTime(value);
-      if (!dateTime) return timestamp.coerce(value);
-      return formatDateTime(new Date(Math.round(dateTime.date.getTime() / 1000) * 1000));
+      return dateTime ? formatDateTime(dateTime.date) : timestamp.coerce(value);
     },
   };
 }

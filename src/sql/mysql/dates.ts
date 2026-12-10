@@ -7,8 +7,6 @@ interface DateTime {
   date: Date;
   /** Whether the value had a time part, which keeps results as date and time. */
   hasTime: boolean;
-  /** The six digits of a fraction of a second that the value had, which results of date arithmetic keep. */
-  fraction: string | undefined;
 }
 
 const MILLISECONDS_PER_DAY = 86_400_000;
@@ -104,11 +102,7 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
     }
   }
   if (date.getUTCFullYear() < 0 || date.getUTCFullYear() > MAX_YEAR) return null;
-  return hasTime ? formatDateTime(date) + fractionText(value) : formatDate(date);
-}
-
-function fractionText(value: DateTime): string {
-  return value.fraction === undefined ? '' : `.${value.fraction}`;
+  return hasTime ? formatDateTime(date) : formatDate(date);
 }
 
 export function daysInMonth(date: Date): number {
@@ -189,11 +183,17 @@ function two(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** `STR_TO_DATE`: reads text by a format of `%Y`, `%m`, `%d`, `%H`, `%i` and `%s`, or gives NULL when it does not fit. */
+/**
+ * `STR_TO_DATE`: reads text by a format of `%Y`, `%m`, `%d`, `%H`, `%i` and `%s`, or gives NULL when it does not fit.
+ * The format must give a year, a month and a day: MySQL gives a time of a time-only format, which has no type here.
+ */
 export function parseWithSpecifiers(text: string, format: string): string | null {
+  if (!/%Y/.test(format) || !/%[mc]/.test(format) || !/%[de]/.test(format)) {
+    throw unsupported(`STR_TO_DATE の日付のそろわない書式「${format}」`);
+  }
   const fields = fieldsOf(text, format);
   if (!fields) return null;
-  const date = readDateTime(`${fields.Y ?? 0}-${fields.m ?? fields.c ?? 0}-${fields.d ?? fields.e ?? 0}`);
+  const date = readDateTime(`${fields.Y}-${fields.m ?? fields.c}-${fields.d ?? fields.e}`);
   if (!date) return null;
   if (!['H', 'i', 's', 'S'].some((specifier) => specifier in fields)) return formatDate(date.date);
   const [hour = 0, minute = 0, second = fields.S ?? 0] = [fields.H, fields.i, fields.s];
@@ -221,7 +221,10 @@ function fieldsOf(text: string, format: string): Record<string, number> | undefi
   return Object.fromEntries(order.map((specifier, index) => [specifier, Number(match[index + 1])]));
 }
 
-/** Reads a date or a date and time as MySQL does, or `undefined` for a value that is no valid date. */
+/**
+ * Reads a date or a date and time to whole seconds as MySQL does, or `undefined` for a value that is no valid date. A
+ * fraction of a second, which MySQL keeps through arithmetic and rounds when storing, is not supported.
+ */
 export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefined {
   const text = typeof value === 'string' ? value.trim() : String(value);
   // MySQL separates a date's parts by any punctuation, as in `2024/03/01`.
@@ -231,11 +234,11 @@ export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefin
     /^(\d{4})(\d{2})(\d{2})(?:(\d{2})(\d{2})(\d{2})(?:\.(\d+))?)?$/.exec(text);
   if (!match) return undefined;
   const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
-  const milliseconds = Math.trunc(Number(`0.${match[7] ?? 0}`) * 1000);
-  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second, milliseconds));
+  if (match[7] !== undefined) throw unsupported(`秒の小数部がある日時「${text}」`);
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   if (hour > 23 || minute > 59 || second > 59) return undefined;
-  return { date, hasTime: match[4] !== undefined, fraction: match[7]?.padEnd(6, '0').slice(0, 6) };
+  return { date, hasTime: match[4] !== undefined };
 }
 
 /**
