@@ -1,4 +1,4 @@
-import { SqlDecimal, type SqlNumber, type SqlValue, textOf } from '../values';
+import { type ArithmeticOperator, SqlDecimal, type SqlNumber, type SqlValue, textOf } from '../values';
 
 /** The digits that MySQL's `div_precision_increment` adds to the scale of a dividend: `1 / 3` is `0.3333`. */
 export const DIVISION_SCALE_INCREMENT = 4;
@@ -28,6 +28,18 @@ export function mysqlText(value: Exclude<SqlValue, null>): string {
   if (value instanceof SqlDecimal) return value.toFixed(scaleOf(value));
   if (typeof value === 'number') return String(value);
   return textOf(value);
+}
+
+/** MySQL keeps the scale of decimals through arithmetic: the larger scale for `+` and `-`, and their sum for `*`. */
+export function arithmeticResult(
+  operator: ArithmeticOperator,
+  left: SqlNumber,
+  right: SqlNumber,
+  result: SqlNumber
+): SqlNumber {
+  if (!(result instanceof SqlDecimal) || operator === '/') return result;
+  const [leftScale, rightScale] = [left, right].map((value) => (value instanceof SqlDecimal ? scaleOf(value) : 0));
+  return withScale(result, operator === '*' ? leftScale + rightScale : Math.max(leftScale, rightScale));
 }
 
 export function scaleOf(value: SqlDecimal): number {

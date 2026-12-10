@@ -21,7 +21,14 @@ import {
   parseWithSpecifiers,
   readDateTime,
 } from './dates';
-import { DIVISION_SCALE_INCREMENT, mysqlText, numberPrefixOfText, scaleOf, withScale } from './values';
+import {
+  arithmeticResult,
+  DIVISION_SCALE_INCREMENT,
+  mysqlText,
+  numberPrefixOfText,
+  scaleOf,
+  withScale,
+} from './values';
 
 /** The function behind `a DIV b`, named so that no query can call it by name. */
 export const DIV_OPERATOR = 'a DIV b';
@@ -49,9 +56,9 @@ export const mysqlFunctions: SqlFunctions = {
     return BigInt(toDecimal(numberOf(left)).dividedBy(divisor).truncated().toFixed(0));
   }),
   MOD: strict(2, 2, ([left, right], context) => {
-    const divisor = numberOf(right);
+    const [dividend, divisor] = [numberOf(left), numberOf(right)];
     if (toDecimal(divisor).isZero()) return null;
-    return arithmetic('%', numberOf(left), divisor, context.integerDivision);
+    return arithmeticResult('%', dividend, divisor, arithmetic('%', dividend, divisor, context.integerDivision));
   }),
   ROUND: strict(1, 2, ([value, places]) =>
     roundTo(numberOf(value), places === undefined ? 0 : integerOf(places), SqlDecimal.ROUND_HALF_UP)
@@ -59,7 +66,7 @@ export const mysqlFunctions: SqlFunctions = {
   TRUNCATE: strict(2, 2, ([value, places]) => roundTo(numberOf(value), integerOf(places), SqlDecimal.ROUND_DOWN)),
   ABS: strict(1, 1, ([value]) => {
     const number = numberOf(value);
-    return toDecimal(number).isNegative() ? negate(number) : number;
+    return toDecimal(number).isNegative() ? arithmeticResult('-', 0n, number, negate(number)) : number;
   }),
   SQRT: strict(1, 1, ([value]) => {
     const number = toFloat(numberOf(value));
@@ -309,13 +316,16 @@ function stripRepeated(text: string, remove: string, side: 'both' | 'leading' | 
   return result;
 }
 
-/** Rounds or truncates to `places` digits after the point, which may be negative. */
+/**
+ * Rounds or truncates to `places` digits after the point, which may be negative. A decimal shows at most the digits it
+ * had: `ROUND(1.2, 3)` is `1.2`.
+ */
 function roundTo(value: SqlNumber, places: number, rounding: Decimal.Rounding): SqlNumber {
   const unit = new SqlDecimal(10).pow(-places);
   const rounded = toDecimal(value).dividedBy(unit).toDecimalPlaces(0, rounding).times(unit);
   if (typeof value === 'number') return rounded.toNumber();
   if (typeof value === 'bigint') return BigInt(rounded.toFixed(0));
-  return rounded;
+  return withScale(rounded, Math.max(0, Math.min(places, scaleOf(value))));
 }
 
 function datePartFunction(unit: string): ScalarFunction {

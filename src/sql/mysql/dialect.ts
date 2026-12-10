@@ -17,10 +17,9 @@ import type { DateArithmetic } from '../dates';
 import { defineDialect, type NodeConverter, type SqlDialect } from '../dialect';
 import {
   arithmetic,
-  type ArithmeticOperator,
   compareNumbers,
   isNumber,
-  SqlDecimal,
+  type SqlDecimal,
   type SqlNumber,
   type SqlValue,
   toDecimal,
@@ -30,6 +29,7 @@ import { collationKey, compareCollated } from './collation';
 import { DATE_ADD_INTERVAL, DIV_OPERATOR, mysqlFunctions } from './functions';
 import { mysqlCastType, mysqlColumnType } from './types';
 import {
+  arithmeticResult,
   DIVISION_SCALE_INCREMENT,
   mysqlNumericLiteral,
   mysqlStringText,
@@ -136,18 +136,6 @@ export function mysqlDialect(): SqlDialect {
 function exactQuotient(dividend: SqlDecimal, divisor: SqlDecimal): SqlDecimal {
   const scale = scaleOf(dividend) + DIVISION_SCALE_INCREMENT;
   return withScale(dividend.dividedBy(divisor).toDecimalPlaces(scale), scale);
-}
-
-/** MySQL keeps the scale of decimals through arithmetic: the larger scale for `+` and `-`, and their sum for `*`. */
-function arithmeticResult(
-  operator: ArithmeticOperator,
-  left: SqlNumber,
-  right: SqlNumber,
-  result: SqlNumber
-): SqlNumber {
-  if (!(result instanceof SqlDecimal) || operator === '/') return result;
-  const [leftScale, rightScale] = [left, right].map((value) => (value instanceof SqlDecimal ? scaleOf(value) : 0));
-  return withScale(result, operator === '*' ? leftScale + rightScale : Math.max(leftScale, rightScale));
 }
 
 /**
