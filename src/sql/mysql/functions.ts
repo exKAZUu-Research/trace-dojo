@@ -33,6 +33,7 @@ import {
   timePart,
   timestampDifference,
 } from './dates';
+import { regexOf } from './regex';
 import { arithmeticResult, mysqlQuotient, mysqlText, numberPrefixOfText, scaleOf, withScale } from './values';
 
 /** The function behind `a DIV b`, named so that no query can call it by name. */
@@ -48,18 +49,6 @@ export const GROUP_CONCAT_WITH_SEPARATOR = 'GROUP_CONCAT SEPARATOR';
 export const DATE_ADD_INTERVAL = 'DATE_ADD INTERVAL';
 
 const encoder = new TextEncoder();
-
-/** The POSIX classes of MySQL's regular expressions that learners use, as JavaScript's classes. */
-const POSIX_CLASSES: Readonly<Record<string, string>> = {
-  alpha: String.raw`\p{L}`,
-  digit: String.raw`\p{Nd}`,
-  alnum: String.raw`\p{L}\p{Nd}`,
-  upper: String.raw`\p{Lu}`,
-  lower: String.raw`\p{Ll}`,
-  space: String.raw`\s`,
-  punct: String.raw`\p{P}`,
-  xdigit: '0-9A-Fa-f',
-};
 
 /** The longest text that `REPEAT`, `LPAD` and `RPAD` build, beyond which a typo would exhaust the browser's memory. */
 const MAX_TEXT_LENGTH = 10_000_000;
@@ -472,89 +461,6 @@ export function numberOf(value: Exclude<SqlValue, null>): SqlNumber {
   if (isNumber(value)) return value;
   if (typeof value === 'boolean') return BigInt(value);
   return numberPrefixOfText(value);
-}
-
-/** A regular expression of MySQL, which ignores case as the collation does unless the match type says `c`. */
-function regexOf(pattern: Exclude<SqlValue, null>, matchType: Exclude<SqlValue, null> | undefined, flags = ''): RegExp {
-  let caseInsensitive = true;
-  for (const flag of matchType === undefined ? '' : mysqlText(matchType)) {
-    if (flag === 'c') caseInsensitive = false;
-    else if (flag === 'i') caseInsensitive = true;
-    else throw new SqlRuntimeError(`正規表現の指定「${flag}」は、この採点環境では使えません。`);
-  }
-  const source = mysqlText(pattern);
-  const translated = javaScriptRegex(source);
-  try {
-    return new RegExp(translated, `${flags}u${caseInsensitive ? 'i' : ''}`);
-  } catch {
-    throw new SqlRuntimeError(`正規表現「${source}」の書き方に誤りがあります。`);
-  }
-}
-
-/**
- * A pattern of MySQL's ICU engine in JavaScript's syntax. A backslash before punctuation (`\-`), which JavaScript's `u`
- * flag rejects, becomes the character's code; `\A`, `\z`, `\Z` and `\h` become JavaScript's forms; POSIX classes
- * (`[[:digit:]]`) become property escapes. What JavaScript lacks, such as inline flags, possessive quantifiers and
- * `\R`, is rejected.
- */
-// code-gauge-allow functionCognitiveComplexity -- One scan that tracks escapes and character classes together.
-function javaScriptRegex(pattern: string): string {
-  const characters = [...pattern];
-  let result = '';
-  // Where the open character class's members start in `result`, or undefined outside a class.
-  let classStart: number | undefined;
-  for (let index = 0; index < characters.length; index++) {
-    const [character, next] = [characters[index], characters[index + 1]];
-    if (character === '\\' && next !== undefined) {
-      result += regexEscape(next, classStart !== undefined);
-      index++;
-    } else if (classStart === undefined) {
-      rejectOutsideClass(character, next, characters[index + 2]);
-      result += character;
-      if (character === '[') classStart = result.length + (next === '^' ? 1 : 0);
-    } else {
-      const member = classMember(characters.slice(index, index + 10).join(''), result.length === classStart);
-      result += member.text;
-      index += member.length - 1;
-      if (member.closes) classStart = undefined;
-    }
-  }
-  return result;
-}
-
-/** Rejects ICU's inline flags (`(?i)`) and possessive quantifiers (`a*+`), which JavaScript lacks. */
-function rejectOutsideClass(character: string, next: string | undefined, afterNext: string | undefined): void {
-  if (character === '(' && next === '?' && !/[:=!<]/.test(afterNext ?? '')) throw unsupported('正規表現の「(?」');
-  if (/[*+?}]/.test(character) && next === '+') throw unsupported(`正規表現の「${character}+」`);
-}
-
-/** The member of a character class at the start of `rest`: a POSIX class, a character, or the closing `]`. */
-function classMember(rest: string, first: boolean): { text: string; length: number; closes: boolean } {
-  const posix = /^\[:(\w+):\]/.exec(rest);
-  if (posix) return { text: posixClass(posix[0], posix[1]), length: posix[0].length, closes: false };
-  const character = [...rest][0];
-  // A `]` first in a class is a member, as in ICU.
-  if (character === ']')
-    return first ? { text: String.raw`\]`, length: 1, closes: false } : { text: ']', length: 1, closes: true };
-  return { text: character, length: 1, closes: false };
-}
-
-/** ICU's escape of `character`, in JavaScript's syntax. */
-function regexEscape(character: string, inClass: boolean): string {
-  if (!/[\p{L}\p{N}]/u.test(character)) return `\\u{${character.codePointAt(0)?.toString(16)}}`;
-  if (character === 'h') return inClass ? String.raw`\t\p{Zs}` : String.raw`[\t\p{Zs}]`;
-  if (!inClass && character === 'A') return '^';
-  if (!inClass && character === 'z') return '$';
-  if (!inClass && character === 'Z') return String.raw`(?=\n?$)`;
-  // The escapes that JavaScript reads as ICU does.
-  if (!/^[dDwWsSbBnrtfvcxupPk\d]$/.test(character)) throw unsupported(`正規表現の「\\${character}」`);
-  return `\\${character}`;
-}
-
-function posixClass(whole: string, name: string): string {
-  const property = POSIX_CLASSES[name];
-  if (property === undefined) throw unsupported(`正規表現の「${whole}」`);
-  return property;
 }
 
 /** MySQL's `SUM`, whose result keeps the largest scale of the decimals it adds. */
