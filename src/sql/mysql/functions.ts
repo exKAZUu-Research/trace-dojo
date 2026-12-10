@@ -1,7 +1,7 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 import type { Decimal } from 'decimal.js';
 
-import { SqlRuntimeError, unsupported } from '../errors';
+import { unsupported } from '../errors';
 import {
   type AggregateFunction,
   type FunctionContext,
@@ -238,22 +238,16 @@ export const mysqlFunctions: SqlFunctions = {
     return match ? match.text : null;
   }),
   REGEXP_REPLACE: strict(3, 6, ([value, pattern, replacement, position, occurrence, matchType]) => {
-    const characters = [...mysqlText(value)];
-    const start = position === undefined ? 0 : integerOf(position) - 1;
-    if (start < 0 || start > characters.length) throw new SqlRuntimeError('REGEXP_REPLACE の開始位置が範囲の外です。');
+    rejectRegexPosition(position);
     const target = occurrence === undefined ? 0 : integerOf(occurrence);
     const regex = regexOf(pattern, matchType, 'g');
     const groups = groupCount(regex);
     let count = 0;
-    const replaced = characters
-      .slice(start)
-      .join('')
-      .replace(regex, (...match: unknown[]) => {
-        count++;
-        if (target !== 0 && count !== target) return match[0] as string;
-        return expandReplacement(mysqlText(replacement), match.slice(0, groups + 1) as (string | undefined)[]);
-      });
-    return characters.slice(0, start).join('') + replaced;
+    return mysqlText(value).replace(regex, (...match: unknown[]) => {
+      count++;
+      if (target !== 0 && count !== target) return match[0] as string;
+      return expandReplacement(mysqlText(replacement), match.slice(0, groups + 1) as (string | undefined)[]);
+    });
   }),
   FORMAT: strict(2, 2, ([value, places]) => {
     const digits = Math.min(Math.max(integerOf(places), 0), 30);
@@ -449,7 +443,7 @@ function groupConcat(withSeparator: boolean): AggregateFunction {
   };
 }
 
-/** The `occurrence`th match (from 1) of `pattern` in `value` at or after the character `position` (from 1). */
+/** The `occurrence`th match (from 1) of `pattern` in `value`, with its position in characters from 0. */
 function nthMatch(
   value: Exclude<SqlValue, null>,
   pattern: Exclude<SqlValue, null>,
@@ -457,20 +451,26 @@ function nthMatch(
   occurrence: Exclude<SqlValue, null> | undefined,
   matchType?: Exclude<SqlValue, null>
 ): { position: number; text: string } | undefined {
-  const characters = [...mysqlText(value)];
-  const start = position === undefined ? 0 : integerOf(position) - 1;
-  if (start < 0 || start > characters.length) throw new SqlRuntimeError('正規表現の関数の開始位置が範囲の外です。');
+  rejectRegexPosition(position);
   const wanted = occurrence === undefined ? 1 : integerOf(occurrence);
-  const text = characters.slice(start).join('');
+  const text = mysqlText(value);
   let count = 0;
   for (const match of text.matchAll(regexOf(pattern, matchType, 'g'))) {
     if (++count !== wanted) continue;
     // The spread counts characters. It goes through a variable because oxlint's no-useless-spread takes
     // `text.slice(...)` for an array and its fix would count UTF-16 units.
     const before = text.slice(0, match.index);
-    return { position: start + [...before].length, text: match[0] };
+    return { position: [...before].length, text: match[0] };
   }
   return undefined;
+}
+
+/**
+ * Rejects a starting position other than 1 in the regular expression functions: searching from a later character
+ * would need `^`, `\b` and look-behind to see the text before it, as MySQL's search does.
+ */
+function rejectRegexPosition(position: Exclude<SqlValue, null> | undefined): void {
+  if (position !== undefined && integerOf(position) !== 1) throw unsupported('正規表現の関数の開始位置（1 以外）');
 }
 
 function integerOf(value: Exclude<SqlValue, null>): number {
