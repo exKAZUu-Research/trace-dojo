@@ -122,6 +122,11 @@ export interface SqlSemantics {
   textKey: (text: string) => string;
   /** Whether `LIKE` ignores the case of letters. */
   caseInsensitiveLike: boolean;
+  /**
+   * The key by which `LIKE` matches each character of the text and the pattern, as MySQL's collation ignores accents;
+   * by default, the character itself. `_` matches one character of the text, so a key is best one character long.
+   */
+  likeCharacterKey?: (character: string) => string;
   /** Whether `ORDER BY ... ASC` puts nulls first when the term does not say `NULLS FIRST` or `NULLS LAST`. */
   nullsFirstWhenAscending: boolean;
   /** Whether dividing two integers truncates (`7 / 2 = 3`) or gives the exact quotient (`3.5`). */
@@ -130,6 +135,7 @@ export interface SqlSemantics {
   exactQuotient: (dividend: SqlDecimal, divisor: SqlDecimal) => SqlDecimal;
   /**
    * Adjusts the result of `+`, `-`, `*` or `/` on numbers, as MySQL gives a product of decimals the sum of their scales.
+   * Negation `-x` comes here as `0 - x`.
    */
   arithmeticResult?: (operator: ArithmeticOperator, left: SqlNumber, right: SqlNumber, result: SqlNumber) => SqlNumber;
   /**
@@ -137,6 +143,8 @@ export interface SqlSemantics {
    * text that is no number is an error, and text is no condition.
    */
   textToNumber?: (text: string) => SqlNumber;
+  /** Whether arithmetic reads truth values as the integers 1 and 0, as MySQL does, instead of rejecting them. */
+  truthValuesAreNumbers: boolean;
   /** Whether dividing by zero is an error or gives null. */
   divisionByZero: 'error' | 'null';
   /** What `a || b` gives. */
@@ -210,6 +218,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     integerDivision: 'truncate',
     exactQuotient,
     divisionByZero: 'error',
+    truthValuesAreNumbers: false,
     concatenate: (left, right) => (left === null || right === null ? null : textOf(left) + textOf(right)),
     dateArithmetic: standardDateArithmetic,
     functions: standardFunctions,

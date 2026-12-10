@@ -219,8 +219,10 @@ function unaryExpression(expression: ExpressionOf<'unary'>, context: ExpressionC
   return located(expression, (frame) => {
     const value = operand(frame);
     if (value === null) return null;
-    const number = numberOperand(value, context.run.semantics);
-    return sign === '-' ? negate(number) : number;
+    const { semantics } = context.run;
+    const number = numberOperand(value, semantics);
+    if (sign === '+') return number;
+    return semantics.arithmeticResult ? semantics.arithmeticResult('-', 0n, number, negate(number)) : negate(number);
   });
 }
 
@@ -570,8 +572,9 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
   const operand = compileExpression(expression.operand, context);
   const pattern = compileExpression(expression.pattern, context);
   const escape = expression.escape && compileExpression(expression.escape, context);
-  const flags = context.run.semantics.caseInsensitiveLike ? 'isu' : 'su';
-  const cache = new Map<string, RegExp>();
+  const { caseInsensitiveLike, likeCharacterKey } = context.run.semantics;
+  const keyOf = likeCharacterKey ? (text: string) => [...text].map(likeCharacterKey).join('') : (text: string) => text;
+  const regexOf = likeRegexCache(caseInsensitiveLike ? 'isu' : 'su', keyOf);
   const { not } = expression;
   return located(expression, (frame) => {
     const value = operand(frame);
@@ -582,18 +585,28 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
     if (escapeText !== undefined && [...escapeText].length !== 1) {
       throw new SqlRuntimeError('ESCAPE には1文字を書いてください。');
     }
-    const patternText = textOf(patternValue);
-    const cacheKey = `${escapeText ?? ''}\u0000${patternText}`;
-    let regex = cache.get(cacheKey);
-    if (!regex) {
-      regex = new RegExp(`^${likeToRegex(patternText, escapeText)}$`, flags);
-      cache.set(cacheKey, regex);
-    }
-    return regex.test(textOf(value)) !== not;
+    return regexOf(textOf(patternValue), escapeText).test(keyOf(textOf(value))) !== not;
   });
 }
 
-function likeToRegex(pattern: string, escape: string | undefined): string {
+/** Makes each pattern's regular expression once per `LIKE`, as rows usually share the pattern. */
+function likeRegexCache(
+  flags: string,
+  keyOf: (text: string) => string
+): (pattern: string, escape: string | undefined) => RegExp {
+  const cache = new Map<string, RegExp>();
+  return (pattern, escape) => {
+    const cacheKey = `${escape ?? ''}\u0000${pattern}`;
+    let regex = cache.get(cacheKey);
+    if (!regex) {
+      regex = new RegExp(`^${likeToRegex(pattern, escape, keyOf)}$`, flags);
+      cache.set(cacheKey, regex);
+    }
+    return regex;
+  };
+}
+
+function likeToRegex(pattern: string, escape: string | undefined, keyOf: (text: string) => string): string {
   let regex = '';
   const characters = [...pattern];
   for (let index = 0; index < characters.length; index++) {
@@ -601,16 +614,16 @@ function likeToRegex(pattern: string, escape: string | undefined): string {
     if (character === escape) {
       const next = characters[++index];
       if (next === undefined) throw new SqlRuntimeError('LIKE のパターンがエスケープ文字で終わっています。');
-      regex += escapeRegex(next);
+      regex += escapeRegex(keyOf(next));
     } else if (character === '%') regex += '.*';
     else if (character === '_') regex += '.';
-    else regex += escapeRegex(character);
+    else regex += escapeRegex(keyOf(character));
   }
   return regex;
 }
 
 function escapeRegex(character: string): string {
-  return character.replaceAll(/[$()*+.?[\\\]^{|}-]/g, String.raw`\$&`);
+  return character.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 }
 
 /** A subquery, evaluated once when it refers to no outer column. */
