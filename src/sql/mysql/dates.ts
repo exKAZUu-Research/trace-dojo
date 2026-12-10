@@ -14,7 +14,7 @@ const MILLISECONDS_PER_DAY = 86_400_000;
 const MAX_YEAR = 9999;
 
 /** MySQL counts year 0 as a common year, where JavaScript's calendar has it leap, so its dates are not supported. */
-const YEAR_ZERO = '西暦 0 年以前の日付';
+const YEAR_ZERO = '西暦 0 年の日付';
 
 const INTERVAL_UNITS = new Set(['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR']);
 
@@ -106,7 +106,7 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
   }
   // A year beyond what `Date` holds is NaN, which no range check of its own catches.
   const year = date.getUTCFullYear();
-  if (year < 1 && year >= -MAX_YEAR) throw unsupported(YEAR_ZERO);
+  if (year === 0) throw unsupported(YEAR_ZERO);
   if (!(year >= 1 && year <= MAX_YEAR)) return null;
   return hasTime ? formatDateTime(date) : formatDate(date);
 }
@@ -229,7 +229,8 @@ function fieldsOf(text: string, format: string): Record<string, number> | undefi
 
 /**
  * Reads a date or a date and time to whole seconds as MySQL does, or `undefined` for a value that is no valid date. A
- * fraction of a second, which MySQL keeps through arithmetic and rounds when storing, is not supported.
+ * fraction of a second, which MySQL keeps through arithmetic and rounds when storing, and a valid date in year 0 are not
+ * supported.
  */
 export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefined {
   const text = typeof value === 'string' ? value.trim() : String(value);
@@ -241,10 +242,10 @@ export function readDateTime(value: Exclude<SqlValue, null>): DateTime | undefin
   if (!match) return undefined;
   const [year, month, day, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
   if (match[7] !== undefined) throw unsupported(`秒の小数部がある日時「${text}」`);
-  if (year === 0) throw unsupported(YEAR_ZERO);
   const date = utcDate(year, month - 1, day, hour, minute, second);
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   if (hour > 23 || minute > 59 || second > 59) return undefined;
+  if (year === 0) throw unsupported(YEAR_ZERO);
   return { date, hasTime: match[4] !== undefined };
 }
 
