@@ -427,10 +427,16 @@ function limitClause(node: SyntaxNode, query: Query, c: SyntaxConverter): boolea
 
 /**
  * MySQL computes with a date as the number its digits make (`2024-01-15` is 20240115), so `+ 1` gives 20240116 and the
- * difference of two dates is not a number of days.
+ * difference of two dates is not a number of days. The other operand reads as arithmetic reads it: text as the number
+ * it starts with, even when it looks like a date.
  */
 const dateArithmetic: DateArithmetic = (operator, left, right) =>
-  arithmetic(operator, digitsOf(left.value), digitsOf(right.value), 'exact');
+  arithmetic(operator, arithmeticOperand(left), arithmeticOperand(right), 'exact');
+
+function arithmeticOperand(operand: TypedOperand): SqlNumber {
+  if (isDateKind(operand.kind)) return digitsOf(operand.value);
+  return typeof operand.value === 'string' ? numberPrefixOfText(operand.value) : numberOfOperand(operand.value);
+}
 
 function digitsOf(value: Exclude<SqlValue, null>): SqlNumber {
   if (isNumber(value)) return value;
