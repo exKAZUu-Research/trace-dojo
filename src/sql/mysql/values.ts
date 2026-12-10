@@ -1,3 +1,4 @@
+import { unsupported } from '../errors';
 import { type ArithmeticOperator, SqlDecimal, type SqlNumber, type SqlValue, textOf } from '../values';
 
 /** The digits that MySQL's `div_precision_increment` adds to the scale of a dividend: `1 / 3` is `0.3333`. */
@@ -90,8 +91,16 @@ export function withScale(value: SqlDecimal, scale: number): SqlDecimal {
   return value;
 }
 
-/** The number that text starts with, as MySQL converts text to a number (`'12abc'` is 12, and `'abc'` is 0). */
+/** A date, or a date and time, as the dialect writes them. */
+export const DATE_TEXT = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}):(\d{2}))?$/;
+
+/**
+ * The number that text starts with, as MySQL converts text to a number (`'12abc'` is 12, and `'abc'` is 0). Text
+ * written as a date is rejected: MySQL reads a date value as its digits (20230501) but date text as its year (2023),
+ * and a date whose type the runtime does not know cannot be told from such text.
+ */
 export function numberPrefixOfText(text: string): SqlNumber {
+  rejectDateText(text);
   const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))(e[+-]?\d+)?/i.exec(text);
   if (!match) return 0n;
   if (match[2]) return Number(match[0]);
@@ -105,4 +114,9 @@ export function mysqlStringText(literal: string): string {
   return body.replaceAll(new RegExp(String.raw`\\([\s\S])|${quote}${quote}`, 'g'), (_whole, escaped?: string) =>
     escaped === undefined ? quote : (ESCAPES[escaped] ?? escaped)
   );
+}
+
+/** Rejects text written as a date where a number is needed; see {@link numberPrefixOfText}. */
+export function rejectDateText(text: string): void {
+  if (DATE_TEXT.test(text.trim())) throw unsupported('日付を数として読むこと');
 }

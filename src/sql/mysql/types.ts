@@ -3,7 +3,7 @@ import { SqlRuntimeError } from '../errors';
 import { dateType, decimalType, floatType, integerType, type SqlType, textType, timestampType } from '../types';
 import { isNumber, type SqlDecimal, type SqlValue, textOf } from '../values';
 import { formatDate, formatDateTime, readDateTime } from './dates';
-import { mysqlText, numberPrefixOfText, withScale } from './values';
+import { mysqlText, numberPrefixOfText, rejectDateText, withScale } from './values';
 
 const INTEGER_BITS: Readonly<Record<string, number>> = {
   TINYINT: 8,
@@ -125,6 +125,7 @@ function castToInteger(name: string, unsigned: boolean): SqlType {
     if (typeof value === 'boolean') return BigInt(value);
     if (isNumber(value)) return integer.coerce(value);
     // Text converts by its leading integer, so that '1.9' gives 1.
+    rejectDateText(value as string);
     const match = /^\s*[+-]?\d+/.exec(value as string);
     return match ? BigInt(match[0].trim()) : integer.coerce(numberPrefixOfText(value as string));
   };

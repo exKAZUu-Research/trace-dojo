@@ -25,6 +25,7 @@ import { DATE_ADD_INTERVAL, DIV_OPERATOR, mysqlFunctions } from './functions';
 import { mysqlCastType, mysqlColumnType } from './types';
 import {
   arithmeticResult,
+  DATE_TEXT,
   mysqlNumericLiteral,
   mysqlQuotient,
   mysqlStringText,
@@ -427,8 +428,8 @@ function limitClause(node: SyntaxNode, query: Query, c: SyntaxConverter): boolea
 
 /**
  * MySQL computes with a date as the number its digits make (`2024-01-15` is 20240115), so `+ 1` gives 20240116 and the
- * difference of two dates is not a number of days. The other operand reads as arithmetic reads it: text as the number
- * it starts with, even when it looks like a date.
+ * difference of two dates is not a number of days. The other operand reads as arithmetic reads it, so text written as a
+ * date is rejected there (see `numberPrefixOfText`).
  */
 const dateArithmetic: DateArithmetic = (operator, left, right) =>
   arithmetic(operator, arithmeticOperand(left), arithmeticOperand(right), 'exact');
@@ -441,7 +442,7 @@ function arithmeticOperand(operand: TypedOperand): SqlNumber {
 function digitsOf(value: Exclude<SqlValue, null>): SqlNumber {
   if (isNumber(value)) return value;
   if (typeof value === 'boolean') return BigInt(value);
-  const date = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}):(\d{2}))?$/.exec(value);
+  const date = DATE_TEXT.exec(value);
   if (!date) return numberPrefixOfText(value);
   return BigInt(date.slice(1).filter(Boolean).join(''));
 }
