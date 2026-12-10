@@ -26,7 +26,7 @@ const MYSQL_TYPES: Readonly<Record<string, TypeOf>> = {
   ...namesOf(['DECIMAL', 'NUMERIC', 'DEC'], (name, [precision = 10, scale = 0]) =>
     scaledDecimal(name, precision, scale)
   ),
-  ...namesOf(['FLOAT', 'DOUBLE', 'DOUBLE PRECISION', 'REAL'], (name) => floatType(name)),
+  ...namesOf(['FLOAT', 'DOUBLE', 'DOUBLE PRECISION', 'REAL'], (name) => readingTruthValues(floatType(name))),
   ...namesOf(['CHAR', 'CHARACTER', 'NCHAR'], (name, [length = 1]) => charType(name, length)),
   // VARCHAR needs a length in MySQL.
   ...namesOf(['VARCHAR', 'CHARACTER VARYING', 'NVARCHAR'], (name, [length]) =>
@@ -101,11 +101,11 @@ function castToText(name: string, length: number | undefined): SqlType {
 
 /** An integer type whose values lie from `minimum` up to but not including `limit`. */
 function rangedInteger(name: string, minimum: bigint, limit: bigint): SqlType {
-  const base = integerType(name);
+  const base = readingTruthValues(integerType(name));
   return {
     ...base,
     coerce: (value) => {
-      const integer = base.coerce(typeof value === 'boolean' ? BigInt(value) : value);
+      const integer = base.coerce(value);
       if (typeof integer === 'bigint' && (integer < minimum || integer >= limit)) {
         throw new SqlRuntimeError(`${textOf(value)} は ${name} の範囲を超えています。`);
       }
@@ -138,12 +138,13 @@ function castToInteger(name: string, unsigned: boolean): SqlType {
 }
 
 function scaledDecimal(name: string, precision: number, scale: number): SqlType {
-  const decimal = decimalType(name, precision, scale);
-  return {
-    ...decimal,
-    coerce: (value) =>
-      withScale(decimal.coerce(typeof value === 'boolean' ? BigInt(value) : value) as SqlDecimal, scale),
-  };
+  const decimal = readingTruthValues(decimalType(name, precision, scale));
+  return { ...decimal, coerce: (value) => withScale(decimal.coerce(value) as SqlDecimal, scale) };
+}
+
+/** A numeric type that stores a truth value as the integer 1 or 0, as MySQL does. */
+function readingTruthValues(type: SqlType): SqlType {
+  return { ...type, coerce: (value) => type.coerce(typeof value === 'boolean' ? BigInt(value) : value) };
 }
 
 /** MySQL's CHAR, whose values lose their trailing spaces, as MySQL removes them when reading a CHAR. */
