@@ -188,7 +188,6 @@ export const mysqlFunctions: SqlFunctions = {
   NOW: standardFunctions.CURRENT_TIMESTAMP,
   SYSDATE: standardFunctions.CURRENT_TIMESTAMP,
   CURDATE: standardFunctions.CURRENT_DATE,
-  CURTIME: standardFunctions.CURRENT_TIME,
   DATE: { ...dateFunction((date) => formatDate(date)), resultKind: 'date' },
   YEAR: datePartFunction('YEAR'),
   MONTH: datePartFunction('MONTH'),
