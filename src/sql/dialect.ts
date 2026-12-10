@@ -1,5 +1,14 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
-import type { ColumnDefinition, Expression, Identifier, Query, Statement, TableSource, TypeName } from './ast';
+import type {
+  ColumnDefinition,
+  Expression,
+  Identifier,
+  Query,
+  SelectBody,
+  Statement,
+  TableSource,
+  TypeName,
+} from './ast';
 import type { SyntaxConverter, SyntaxNode } from './convert/converter';
 import { type DateArithmetic, standardDateArithmetic } from './dates';
 import { standardFunctions } from './functions';
@@ -42,9 +51,16 @@ export interface SqlSyntax {
   tableSources: Readonly<Record<string, NodeConverter<TableSource>>>;
   /**
    * Clauses that follow a query's body, such as `LIMIT`, which update the query in place and return whether they
-   * recognized the node.
+   * recognized the node; a clause they do not recognize goes to the common converter.
    */
   queryClauses: Readonly<Record<string, (node: SyntaxNode, query: Query, converter: SyntaxConverter) => boolean>>;
+  /**
+   * Clauses of a `SELECT` after its select list, such as Oracle's `CONNECT BY`, which update the select in place and
+   * return whether they recognized the node; a clause they do not recognize goes to the common converter.
+   */
+  selectClauses: Readonly<
+    Record<string, (node: SyntaxNode, select: SelectBody, converter: SyntaxConverter) => boolean>
+  >;
 }
 
 export type NodeConverter<T> = (node: SyntaxNode, converter: SyntaxConverter) => T | undefined;
@@ -171,7 +187,7 @@ export interface SqlSemantics {
 
 export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
   grammar,
-  syntax: { statements: {}, expressions: {}, tableSources: {}, queryClauses: {} },
+  syntax: { statements: {}, expressions: {}, tableSources: {}, queryClauses: {}, selectClauses: {} },
   semantics: {
     // The standard folds unquoted names to upper case.
     identifierName: (identifier) => (identifier.quoted ? identifier.text : identifier.text.toUpperCase()),

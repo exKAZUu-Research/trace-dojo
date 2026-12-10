@@ -28,9 +28,20 @@ export type Statement =
   | CreateTableStatement
   | CreateViewStatement
   | CreateIndexStatement
+  | CreateSequenceStatement
   | DropStatement
   | AlterTableStatement
-  | TransactionStatement;
+  | TransactionStatement
+  | StatementGroup;
+
+/**
+ * Changes that run in order as one statement, which is how a dialect writes a statement that changes rows in several
+ * ways, such as Oracle's `MERGE` (an UPDATE and an INSERT) and `INSERT ALL` (several INSERTs).
+ */
+export interface StatementGroup extends Span {
+  kind: 'group';
+  statements: (InsertStatement | UpdateStatement | DeleteStatement)[];
+}
 
 export interface QueryStatement extends Span {
   kind: 'query';
@@ -164,9 +175,19 @@ export interface CreateIndexStatement extends Span {
   columns: Identifier[];
 }
 
+/** A sequence that numbers rows on request, through functions such as Oracle's `NEXTVAL` that a dialect provides. */
+export interface CreateSequenceStatement extends Span {
+  kind: 'createSequence';
+  name: ObjectName;
+  /** The first number it gives, 1 when left out. */
+  first: bigint | undefined;
+  /** What each number adds to the last, 1 when left out. */
+  increment: bigint | undefined;
+}
+
 export interface DropStatement extends Span {
   kind: 'drop';
-  objectKind: 'table' | 'view' | 'index';
+  objectKind: 'table' | 'view' | 'index' | 'sequence';
   names: ObjectName[];
   ifExists: boolean;
 }
@@ -202,6 +223,8 @@ export interface Query extends Span {
   offset: Expression | undefined;
   /** The most rows to return, from `FETCH FIRST` and its dialects' spellings. */
   limit: Expression | undefined;
+  /** Whether the limit also returns the rows that tie with the last one in `ORDER BY`, as `WITH TIES` says. */
+  withTies?: boolean;
 }
 
 export interface CommonTableExpression extends Span {
