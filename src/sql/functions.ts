@@ -70,6 +70,7 @@ export interface WindowFunction {
   kind: 'window';
   minArguments: number;
   maxArguments: number;
+  resultKind?: ResultKind;
   evaluate: (row: WindowRow, context: FunctionContext) => SqlValue;
 }
 
@@ -206,6 +207,7 @@ function offsetFunction(direction: 1 | -1): WindowFunction {
     kind: 'window',
     minArguments: 1,
     maxArguments: 3,
+    resultKind: 'argument',
     evaluate: (row) => {
       const offsetValue = row.argument(1, row.index);
       const offset = offsetValue === null ? 1 : integerArgument(offsetValue);
@@ -401,18 +403,21 @@ export const standardFunctions: SqlFunctions = {
     kind: 'window',
     minArguments: 1,
     maxArguments: 1,
+    resultKind: 'argument',
     evaluate: (row) => (row.frameStart < row.frameEnd ? row.argument(0, row.frameStart) : null),
   },
   LAST_VALUE: {
     kind: 'window',
     minArguments: 1,
     maxArguments: 1,
+    resultKind: 'argument',
     evaluate: (row) => (row.frameStart < row.frameEnd ? row.argument(0, row.frameEnd - 1) : null),
   },
   NTH_VALUE: {
     kind: 'window',
     minArguments: 2,
     maxArguments: 2,
+    resultKind: 'argument',
     evaluate: (row) => {
       const value = row.argument(1, row.index);
       if (value === null) return null;
