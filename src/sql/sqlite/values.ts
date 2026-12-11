@@ -10,9 +10,10 @@ export function sqliteText(value: Exclude<SqlValue, null>): string {
 
 /**
  * A real as SQLite writes it: the 15 significant digits that read back as the same value, or 17 when 15 do not; an
- * exponent below -4 or from 17 up in exponent form (`1.0e+20`); and `.0` on what has no fraction.
+ * exponent below -4 or from 17 up in exponent form (`1.0e+20`); `.0` on what has no fraction; and `Inf` for an infinity.
  */
 function realText(value: number): string {
+  if (!Number.isFinite(value)) return Number.isNaN(value) ? 'NaN' : value < 0 ? '-Inf' : 'Inf';
   const precision = Number(value.toPrecision(15)) === value ? 15 : 17;
   const [mantissa = '', exponentText = ''] = Math.abs(value)
     .toExponential(precision - 1)
