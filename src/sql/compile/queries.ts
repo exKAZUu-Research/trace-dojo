@@ -633,15 +633,9 @@ type GroupRow = (rows: readonly Row[], outer: Frame | undefined) => Row | undefi
 function extremumRow(select: SelectBody, scope: Scope, level: QueryLevel): GroupRow | undefined {
   const { run } = level;
   if (run.semantics.ungroupedColumns !== 'any') return undefined;
-  const expressions = select.items.flatMap((item) => (item.kind === 'expression' ? [item.expression] : []));
-  if (select.having) expressions.push(select.having);
-  const calls = new Map<string, FunctionCall>();
-  for (const call of expressions.flatMap((expression) => aggregateCalls(expression, run))) {
-    if (extremumOf(call, run) !== undefined) calls.set(expressionKey(call, level), call);
-  }
-  const [call] = calls.values();
+  const call = onlyExtremumCall(select, level);
   const [argument] = call?.arguments ?? [];
-  if (calls.size !== 1 || !call || !argument) return undefined;
+  if (!call || !argument) return undefined;
   const sign = extremumOf(call, run) ?? 1;
   const context = level.context(scope, '集約関数の引数の中');
   const evaluate = compileExpression(argument, context);
@@ -658,6 +652,17 @@ function extremumRow(select: SelectBody, scope: Scope, level: QueryLevel): Group
     }
     return best?.row;
   };
+}
+
+/** The one `MIN` or `MAX` that the select list and `HAVING` call, counting calls written alike as one. */
+function onlyExtremumCall(select: SelectBody, level: QueryLevel): FunctionCall | undefined {
+  const expressions = select.items.flatMap((item) => (item.kind === 'expression' ? [item.expression] : []));
+  if (select.having) expressions.push(select.having);
+  const calls = new Map<string, FunctionCall>();
+  for (const call of expressions.flatMap((expression) => aggregateCalls(expression, level.run))) {
+    if (extremumOf(call, level.run) !== undefined) calls.set(expressionKey(call, level), call);
+  }
+  return calls.size === 1 ? [...calls.values()][0] : undefined;
 }
 
 function extremumOf(call: FunctionCall, run: RunContext): 1 | -1 | undefined {
