@@ -230,7 +230,7 @@ function dateFormatItems(format: string): FormatItem[] {
 }
 
 function badFormat(format: string): SqlRuntimeError {
-  return new SqlRuntimeError(`日付の書式「${format}」は使えません。`);
+  return new SqlRuntimeError(`日付の書式「${format}」は、この採点環境では使えません。`);
 }
 
 /** How `TO_CHAR` writes a date element: `pad` pads a number unless `FM` is on, and `name` writes a word in its case. */
@@ -486,7 +486,7 @@ function unitStart(parts: DateParts, unit: string): DateParts {
       return { ...parts, second: 0, fraction: '' };
     }
     default: {
-      throw new SqlRuntimeError(`日付の単位「${unit}」は使えません。`);
+      throw new SqlRuntimeError(`日付の単位「${unit}」は、この採点環境では使えません。`);
     }
   }
 }
