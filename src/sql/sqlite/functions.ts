@@ -191,12 +191,12 @@ function characterOf(code: bigint): string {
 function printfFunction(): ScalarFunction {
   return lazy(0, Number.POSITIVE_INFINITY, ([format, ...args]) => {
     const text = format?.() ?? null;
-    return text === null
-      ? null
-      : sqlitePrintf(
-          sqliteText(text),
-          args.map((arg) => arg())
-        );
+    if (text === null) return null;
+    const result = sqlitePrintf(
+      sqliteText(text),
+      args.map((arg) => arg())
+    );
+    return result === '' ? null : result;
   });
 }
 
