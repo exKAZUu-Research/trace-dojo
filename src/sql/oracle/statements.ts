@@ -24,7 +24,16 @@ import { callOf } from './syntax';
 
 const NAME_TYPES = ['qualified_name', 'object_name', 'identifier', 'quoted_identifier'];
 
-/** `CREATE SEQUENCE name [START WITH n] [INCREMENT BY n]`, which Oracle's grammar reads as a statement of words. */
+/**
+ * Sequence options that change nothing a single session observes: caching and ordering across instances, and the
+ * defaults of not cycling and having no bounds.
+ */
+const INERT_SEQUENCE_OPTIONS = ['NOCACHE', 'NOCYCLE', 'NOMAXVALUE', 'NOMINVALUE', 'ORDER', 'NOORDER'] as const;
+
+/**
+ * `CREATE SEQUENCE name [START WITH n] [INCREMENT BY n]` and options without effect here, which Oracle's grammar reads
+ * as a statement of words.
+ */
 export function createSequence(node: SyntaxNode, c: SyntaxConverter): CreateSequenceStatement | undefined {
   const cursor = TokenCursor.of(node);
   if (!cursor.acceptKeyword('CREATE', 'SEQUENCE')) return undefined;
@@ -39,7 +48,8 @@ export function createSequence(node: SyntaxNode, c: SyntaxConverter): CreateSequ
   while (!cursor.done && !cursor.isKeyword(';')) {
     if (cursor.acceptKeyword('START', 'WITH')) statement.first = sequenceNumber(cursor);
     else if (cursor.acceptKeyword('INCREMENT', 'BY')) statement.increment = sequenceNumber(cursor);
-    else throw unexpected(cursor.next());
+    else if (cursor.acceptKeyword('CACHE')) sequenceNumber(cursor);
+    else if (!cursor.acceptOneOf(...INERT_SEQUENCE_OPTIONS)) throw unexpected(cursor.next());
   }
   return statement;
 }
