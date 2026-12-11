@@ -166,7 +166,9 @@ const sources = new WeakMap<object, string>();
 function sourceOf(node: SyntaxNode): string {
   let source = sources.get(node.tree);
   if (source === undefined) {
-    source = node.tree.rootNode.text;
+    // The root node starts at the first token, so leading whitespace is restored to keep the nodes' offsets.
+    const root = node.tree.rootNode;
+    source = ' '.repeat(root.startIndex) + root.text;
     sources.set(node.tree, source);
   }
   return source;
