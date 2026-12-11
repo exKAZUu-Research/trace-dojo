@@ -213,6 +213,15 @@ function whenMatched(clause: TokenCursor, parts: MergeParts, c: SyntaxConverter)
   }
   clause.expectEnd();
   assertConditionUnchanged(assignments, parts, c.dialect.semantics);
+  // The values read the source in a subquery, whose scope would hide a target column of the same name, where Oracle
+  // reports the name as ambiguous (ORA-00918).
+  const unqualified = [...assignments.map(({ value }) => value), where].flatMap(outerColumns).find((x) => !x.table);
+  if (unqualified) {
+    throw new SqlSyntaxError(
+      `MERGE の UPDATE では、列「${unqualified.name.text}」に表の名前か別名を付けてください。`,
+      unqualified
+    );
+  }
   const { table, alias, source, condition, span } = parts;
   const matching = (items: SelectItem[]): SelectBody =>
     selectOf(items, [source], where ? and(condition, where) : condition, span);
@@ -327,6 +336,17 @@ function columnsOf(tree: unknown): ColumnExpression[] {
   if (!tree || typeof tree !== 'object') return [];
   if ((tree as Expression).kind === 'column') return [tree as ColumnExpression];
   return Object.values(tree).flatMap(columnsOf);
+}
+
+/** The columns of an expression outside its subqueries. */
+function outerColumns(tree: unknown): ColumnExpression[] {
+  if (Array.isArray(tree)) return tree.flatMap(outerColumns);
+  if (!tree || typeof tree !== 'object') return [];
+  const expression = tree as Expression;
+  if (expression.kind === 'column') return [expression];
+  if (expression.kind === 'subquery' || expression.kind === 'exists') return [];
+  if (expression.kind === 'inQuery' || expression.kind === 'quantified') return outerColumns(expression.operand);
+  return Object.values(tree).flatMap(outerColumns);
 }
 
 function one(span: Span): SelectItem {
