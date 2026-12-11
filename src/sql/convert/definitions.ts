@@ -69,19 +69,36 @@ export function createTableStatement(node: Node, c: SyntaxConverter): CreateTabl
   do {
     const column = cursor.acceptType('column_definition');
     if (column) statement.columns.push(columnDefinition(column, c));
-    else statement.constraints.push(tableConstraint(cursor, c));
+    else if (!acceptIndex(cursor, c)) statement.constraints.push(tableConstraint(cursor, c));
   } while (cursor.acceptKeyword(','));
   cursor.expectKeyword(')');
+  const options = cursor.acceptType('table_options');
+  if (options) {
+    if (!c.dialect.syntax.tableOptions) throw unexpected(options);
+    c.dialect.syntax.tableOptions(options, c);
+  }
   cursor.expectEnd();
   return statement;
 }
 
-function columnDefinition(node: Node, c: SyntaxConverter): ColumnDefinition {
+/** MySQL's `KEY [name] (columns)` and `INDEX [name] (columns)`, an index, which changes no result. */
+function acceptIndex(cursor: TokenCursor, c: SyntaxConverter): boolean {
+  if (!cursor.acceptOneOf('KEY', 'INDEX')) return false;
+  cursor.acceptType('identifier');
+  columnList(cursor, c);
+  return true;
+}
+
+export function columnDefinition(node: Node, c: SyntaxConverter): ColumnDefinition {
   const cursor = TokenCursor.of(node, CONSTRAINT_WRAPPERS);
   const name = c.identifier(cursor.next());
   const typeNode = cursor.acceptType('type_name', 'data_type');
   const constraints: ColumnConstraint[] = [];
-  while (!cursor.done) constraints.push(columnConstraint(cursor, c));
+  while (!cursor.done) {
+    // MySQL's `COMMENT 'text'` describes a column without changing it.
+    if (cursor.acceptKeyword('COMMENT')) cursor.expectType('string_literal');
+    else constraints.push(columnConstraint(cursor, c));
+  }
   return { name, type: typeNode ? c.typeName(typeNode) : undefined, constraints, ...spanOf(node) };
 }
 
@@ -160,8 +177,10 @@ function tableConstraint(cursor: TokenCursor, c: SyntaxConverter): TableConstrai
     return { kind: 'primaryKey', name, columns: columnList(cursor, c), span: at() };
   }
   if (cursor.acceptKeyword('UNIQUE')) {
-    cursor.acceptOneOf('KEY', 'INDEX');
-    return { kind: 'unique', name, columns: columnList(cursor, c), span: at() };
+    // MySQL names the index after `KEY` or `INDEX`.
+    const indexName = cursor.acceptOneOf('KEY', 'INDEX') ? cursor.acceptType('identifier') : undefined;
+    const unique = name ?? (indexName && c.identifier(indexName));
+    return { kind: 'unique', name: unique, columns: columnList(cursor, c), span: at() };
   }
   if (cursor.acceptKeyword('CHECK')) return { kind: 'check', name, condition: parenthesized(cursor, c), span: at() };
   if (cursor.acceptKeyword('FOREIGN')) {

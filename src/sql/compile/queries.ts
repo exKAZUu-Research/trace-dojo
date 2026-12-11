@@ -19,6 +19,7 @@ import type {
 import type { SqlSemantics } from '../dialect';
 import { SqlRuntimeError, unsupported } from '../errors';
 import type { Row } from '../storage';
+import type { SqlType } from '../types';
 import {
   compareNonNull,
   compareNumbers,
@@ -303,7 +304,13 @@ function compileSetOperation(body: SetOperation, level: QueryLevel): CompiledBod
   const { run } = level;
   const keyOfRow = (row: Row): string => row.map((value) => keyOfValue(value, level)).join('\u0000');
   return {
-    columns: left.columns,
+    // A column of no kind on the left, such as NULL, takes the right's, as the databases resolve it; it reads one table
+    // column as it is only where both sides read that column.
+    columns: left.columns.map((column, index) => ({
+      ...column,
+      kind: column.kind ?? right.columns[index]?.kind,
+      type: column.type === right.columns[index]?.type ? column.type : undefined,
+    })),
     evaluate: (outer) => {
       const leftRows = left.evaluate(outer);
       const rightRows = right.evaluate(outer);
@@ -625,7 +632,7 @@ export function selectList(
   for (const item of items) {
     if (item.kind === 'all') {
       for (const { column, index } of starColumns(item, scope, context)) {
-        columns.push({ name: column.name, key: column.key, kind: column.kind });
+        columns.push({ name: column.name, key: column.key, kind: column.kind, type: column.type });
         values.push((frame) => frame.row[index]);
       }
       continue;
@@ -637,9 +644,20 @@ export function selectList(
       : item.expression.kind === 'column'
         ? columnResultName(item.expression, scope, semantics)
         : semantics.expressionColumnName(item.expression, run.source.slice(item.expression.start, item.expression.end));
-    columns.push({ name, key: semantics.identifierKey(name), kind });
+    const type = item.expression.kind === 'column' ? columnTypeOf(item.expression, scope, semantics) : undefined;
+    columns.push({ name, key: semantics.identifierKey(name), kind, type });
   }
   return { columns, values };
+}
+
+/** The declared type of the column that a column reference reads, if it reads a table's column. */
+function columnTypeOf(
+  expression: Extract<Expression, { kind: 'column' }>,
+  scope: Scope,
+  semantics: SqlSemantics
+): SqlType | undefined {
+  const resolved = scope.find(semantics, expression.table, expression.name);
+  return resolved && resolvedColumn(scope, resolved)?.type;
 }
 
 /** The name of a result column that names a column, which the dialect may take from the column it finds. */
@@ -660,8 +678,12 @@ function starColumns(
   scope: Scope,
   context: ExpressionContext
 ): { column: ScopeColumn; index: number }[] {
-  const tableKey = item.table ? keyOf(context.run.semantics, item.table.parts.at(-1) as Identifier) : undefined;
-  const matching = scope.columns.flatMap((column, index) => (isVisible(column, tableKey) ? [{ column, index }] : []));
+  const { semantics } = context.run;
+  const tableKey = item.table ? keyOf(semantics, item.table.parts.at(-1) as Identifier) : undefined;
+  const left = new Set(item.except?.map((name) => keyOf(semantics, name)));
+  const matching = scope.columns.flatMap((column, index) =>
+    isVisible(column, tableKey) && !left.has(column.key) ? [{ column, index }] : []
+  );
   if (matching.length === 0) {
     throw new SqlRuntimeError(
       item.table
@@ -930,6 +952,7 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
               name,
               key: semantics.identifierKey(name),
               kind: compiled.columns[index]?.kind,
+              type: compiled.columns[index]?.type,
             }))
           : compiled.columns;
         return {
@@ -951,6 +974,7 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
           name: column.name,
           key: column.key,
           kind: column.type?.kind,
+          type: column.type,
           table: qualifier,
           access: 'any',
           origin,
@@ -990,6 +1014,7 @@ function renameColumns(
     name: nameOf(run.semantics, name),
     key: keyOf(run.semantics, name),
     kind: columns[index]?.kind,
+    type: columns[index]?.type,
   }));
 }
 

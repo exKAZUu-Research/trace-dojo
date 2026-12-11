@@ -14,6 +14,7 @@ import type {
   InsertStatement,
   ObjectName,
   Statement,
+  StatementGroup,
   TableConstraint,
   UpdateStatement,
 } from '../ast';
@@ -66,10 +67,7 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
       return returning?.(rows);
     }
     case 'group': {
-      for (const part of statement.statements) {
-        if (part.returning) throw unsupported('RETURNING', part);
-        executeStatement(part, run);
-      }
+      executeGroup(statement, run);
       break;
     }
     case 'createTable':
@@ -110,6 +108,13 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
     }
   }
   return undefined;
+}
+
+function executeGroup(group: StatementGroup, run: RunContext): void {
+  for (const part of group.statements) {
+    if (part.kind !== 'alterTable' && part.returning) throw unsupported('RETURNING', part);
+    executeStatement(part, run);
+  }
 }
 
 /** Rejects ending a transaction that is not open, where autocommit applies and the dialect says so. */
@@ -594,9 +599,12 @@ function createTable(statement: CreateTableStatement, run: RunContext): void {
       return {
         name: column.name,
         key: column.key,
-        type: typeName
-          ? semantics.columnType({ name: typeName, arguments: [], start: query.start, end: query.end })
-          : undefined,
+        type:
+          column.type ??
+          (column.kind && semantics.queryColumnType?.(column.kind)) ??
+          (typeName
+            ? semantics.columnType({ name: typeName, arguments: [], start: query.start, end: query.end })
+            : undefined),
         notNull: false,
         default: undefined,
       };
