@@ -65,8 +65,9 @@ export function rewriteStatement(statement: Statement, rewriting: Rewriting): St
 }
 
 /**
- * Rejects a statement that reads a sequence it advances more than once: Oracle gives every reference in a row the one
- * value that `NEXTVAL` takes for the row, which the shared runtime, evaluating each call by itself, cannot share.
+ * Rejects what reads a sequence differently from Oracle, which gives every reference in a row the one value that
+ * `NEXTVAL` takes for the row: a second `NEXTVAL`, a `CURRVAL` written before it, and any other reference in a group
+ * such as `INSERT ALL`, whose statements each run over all the rows.
  */
 function checkSequenceReferences(statement: Statement): void {
   const references = new Map<unknown, FunctionCall[]>();
@@ -79,9 +80,13 @@ function checkSequenceReferences(statement: Statement): void {
     return false;
   });
   for (const calls of references.values()) {
-    if (calls.length > 1 && calls.some((call) => call.name === NEXT_VALUE)) {
+    const advances = calls.filter((call) => call.name === NEXT_VALUE);
+    const readBefore = calls.some(
+      (call) => call.name === CURRENT_VALUE && advances.some((next) => call.start < next.start)
+    );
+    if (advances.length > 1 || readBefore || (statement.kind === 'group' && advances.length > 0 && calls.length > 1)) {
       throw new SqlSyntaxError(
-        '1つの文で NEXTVAL と同じ順序の値を2回以上読む書き方は、この採点環境では使えません。',
+        '1つの文で NEXTVAL と同じ順序の値をこのように読む書き方は、この採点環境では使えません。',
         calls[1]
       );
     }
