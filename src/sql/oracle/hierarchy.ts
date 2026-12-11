@@ -300,16 +300,7 @@ function siblingTerm(expression: Expression, items: readonly SelectItem[]): Expr
     }
     resolved = item.expression;
   } else if (expression.kind === 'column' && !expression.table) {
-    const { name } = expression;
-    const named = items.find(
-      (item) =>
-        item.kind === 'expression' &&
-        item.alias &&
-        (item.alias.quoted || name.quoted
-          ? item.alias.text === name.text
-          : item.alias.text.toUpperCase() === name.text.toUpperCase())
-    );
-    if (named?.kind === 'expression') resolved = named.expression;
+    resolved = aliasedExpression(items, expression.name) ?? expression;
   }
   mapTree(resolved, (node) => {
     // Oracle rejects LEVEL here (ORA-00976).
@@ -317,6 +308,19 @@ function siblingTerm(expression: Expression, items: readonly SelectItem[]): Expr
     return;
   });
   return resolved;
+}
+
+/** The expression of the select-list item that `name` is the alias of, if any. */
+function aliasedExpression(items: readonly SelectItem[], name: Identifier): Expression | undefined {
+  for (const item of items) {
+    if (item.kind !== 'expression' || !item.alias) continue;
+    const same =
+      item.alias.quoted || name.quoted
+        ? item.alias.text === name.text
+        : item.alias.text.toUpperCase() === name.text.toUpperCase();
+    if (same) return item.expression;
+  }
+  return undefined;
 }
 
 /** A row's position among its siblings, as fixed-width text that sorts as the number does. */
