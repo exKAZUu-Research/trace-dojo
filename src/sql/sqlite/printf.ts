@@ -34,7 +34,7 @@ function padded(body: string, conversion: string, flags: string, width: number):
 function convert(conversion: string, flags: string, precision: number | undefined, value: SqlValue): string {
   if ('diu'.includes(conversion)) return integerConversion(flags, precision, integerOf(value));
   if ('feEgG'.includes(conversion))
-    return withSign(flags, realOf(value), realConversion(conversion, precision, realOf(value)));
+    return withSign(flags, realOf(value), realConversion(conversion, flags, precision, realOf(value)));
   if ('xXo'.includes(conversion)) {
     const text = BigInt.asUintN(64, integerOf(value)).toString(conversion === 'o' ? 8 : 16);
     return conversion === 'X' ? text.toUpperCase() : text;
@@ -59,14 +59,32 @@ function integerConversion(flags: string, precision: number | undefined, integer
   return withSign(flags, integer, `${integer < 0n ? '-' : ''}${digits}`);
 }
 
-function realConversion(conversion: string, precision: number | undefined, real: number): string {
+function realConversion(conversion: string, flags: string, precision: number | undefined, real: number): string {
   if (conversion === 'f') return real.toFixed(precision ?? 6);
-  if (conversion === 'g' || conversion === 'G') {
-    const text = Number(real.toPrecision(precision || 6)).toString();
-    return conversion === 'G' ? text.toUpperCase() : text;
-  }
-  const text = real.toExponential(precision ?? 6).replace(/e([+-])(\d)$/, 'e$10$2');
-  return conversion === 'E' ? text.toUpperCase() : text;
+  const text =
+    conversion === 'g' || conversion === 'G'
+      ? generalReal(real, precision, flags.includes('#'))
+      : exponentText(real.toExponential(precision ?? 6));
+  return conversion === conversion.toUpperCase() ? text.toUpperCase() : text;
+}
+
+/**
+ * `%g`: the exponent form when the exponent is below -4 or not below the significant digits, the fixed form otherwise,
+ * without trailing zeros unless `#` keeps them.
+ */
+function generalReal(real: number, precision: number | undefined, keepZeros: boolean): string {
+  const significant = precision === undefined ? 6 : Math.max(precision, 1);
+  const exponential = real.toExponential(significant - 1);
+  const exponent = Number(exponential.split('e')[1]);
+  const useExponent = exponent < -4 || exponent >= significant;
+  const [digits = '', power] = (useExponent ? exponential : real.toFixed(significant - 1 - exponent)).split('e');
+  const trimmed = keepZeros || !digits.includes('.') ? digits : digits.replace(/\.?0+$/, '');
+  return power === undefined ? trimmed : exponentText(`${trimmed}e${power}`);
+}
+
+/** An exponent of at least two digits, as C writes it (`1e+05`). */
+function exponentText(text: string): string {
+  return text.replace(/e([+-])(\d)$/, 'e$10$2');
 }
 
 /** Adds `+` or a space before a number that is not negative, as the flags of those names ask. */
