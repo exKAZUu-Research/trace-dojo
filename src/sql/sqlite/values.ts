@@ -8,12 +8,25 @@ export function sqliteText(value: Exclude<SqlValue, null>): string {
   return realText(toFloat(value));
 }
 
+/**
+ * A real as SQLite writes it: the 15 significant digits that read back as the same value, or 17 when 15 do not; an
+ * exponent below -4 or from 17 up in exponent form (`1.0e+20`); and `.0` on what has no fraction.
+ */
 function realText(value: number): string {
-  if (Number.isInteger(value) && Math.abs(value) < 1e15) return value.toFixed(1);
-  const text = Number(value.toPrecision(15)).toString();
-  if (!text.includes('e')) return text;
-  const [mantissa = '', exponent = ''] = text.split('e');
-  return `${mantissa.includes('.') ? mantissa : `${mantissa}.0`}e${exponent.startsWith('-') ? exponent : `+${exponent}`}`;
+  const precision = Number(value.toPrecision(15)) === value ? 15 : 17;
+  const [mantissa = '', exponentText = ''] = Math.abs(value)
+    .toExponential(precision - 1)
+    .split('e');
+  const digits = mantissa.replace('.', '').replace(/0+$/, '') || '0';
+  const exponent = Number(exponentText);
+  const sign = value < 0 ? '-' : '';
+  if (exponent < -4 || exponent >= 17) {
+    const power = `${exponent < 0 ? '-' : '+'}${String(Math.abs(exponent)).padStart(2, '0')}`;
+    return `${sign}${digits[0]}.${digits.slice(1) || '0'}e${power}`;
+  }
+  const integerDigits = exponent < 0 ? '0' : digits.slice(0, exponent + 1).padEnd(exponent + 1, '0');
+  const fraction = exponent < 0 ? '0'.repeat(-exponent - 1) + digits : digits.slice(exponent + 1);
+  return `${sign}${integerDigits}.${fraction || '0'}`;
 }
 
 /**
