@@ -367,6 +367,13 @@ function outerJoinConditions(
     if (unmarked) {
       throw new SqlSyntaxError('(+) を使う OR や IN では、どの条件にも (+) を付けてください。', unmarked);
     }
+    // Oracle rejects a subquery here (ORA-01799), and joins with `x NOT IN (b.y(+), ...)` otherwise than ON would.
+    const unsupported = findNode(condition, (node) => {
+      const expression = node as Expression;
+      const notIn = expression.kind === 'inList' && expression.not && markedColumns(expression.operand).length === 0;
+      return isNestedQuery(node) || notIn;
+    });
+    if (unsupported) throw new SqlSyntaxError('この (+) の書き方は、この採点環境では使えません。', unsupported as Span);
     const tables = new Set(
       columns.map((column) => (column.table ? keyOf(column.table.parts.at(-1) as Identifier, semantics) : ''))
     );
@@ -389,7 +396,7 @@ function unmarkedAlternative(condition: Expression): Expression | undefined {
     if (expression.kind === 'binary' && expression.operator === 'or') {
       return markedColumns(expression.left).length === 0 || markedColumns(expression.right).length === 0;
     }
-    if (expression.kind === 'inList' && markedColumns(expression.operand).length === 0) {
+    if (expression.kind === 'inList' && !expression.not && markedColumns(expression.operand).length === 0) {
       return expression.list.some((value) => markedColumns(value).length === 0);
     }
     return false;
