@@ -1,0 +1,201 @@
+{
+  "case": "dialect/postgresql/text-conversion.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE vals (id INTEGER PRIMARY KEY, d DECIMAL(6, 2), f DOUBLE PRECISION, b BOOLEAN);\nINSERT INTO vals VALUES (1, 1.50, 0.1, TRUE);\nINSERT INTO vals VALUES (2, 20, 1e20, FALSE);\n",
+  "queries": [
+    {
+      "name": "真偽値の連結",
+      "sql": "SELECT id, 'x' || b AS c, CONCAT('x', b) AS c2, CAST(b AS VARCHAR(5)) AS c3 FROM vals ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "c",
+            "type": ""
+          },
+          {
+            "name": "c2",
+            "type": ""
+          },
+          {
+            "name": "c3",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "x1"
+            },
+            {
+              "type": "text",
+              "value": "x1"
+            },
+            {
+              "type": "text",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "x0"
+            },
+            {
+              "type": "text",
+              "value": "x0"
+            },
+            {
+              "type": "text",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "浮動小数の連結",
+      "sql": "SELECT id, 'x' || f AS c, CAST(f + 0.2 AS VARCHAR(30)) AS c2 FROM vals ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "c",
+            "type": ""
+          },
+          {
+            "name": "c2",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "x0.1"
+            },
+            {
+              "type": "text",
+              "value": "0.30000000000000004"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "x1.0e+20"
+            },
+            {
+              "type": "text",
+              "value": "1.0e+20"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "小数の連結",
+      "sql": "SELECT id, 'x' || d AS c, CONCAT(d, 'y') AS c2 FROM vals ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "c",
+            "type": ""
+          },
+          {
+            "name": "c2",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "x1.5"
+            },
+            {
+              "type": "text",
+              "value": "1.5y"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "x20"
+            },
+            {
+              "type": "text",
+              "value": "20y"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "長い文字列を短い型に CAST",
+      "sql": "SELECT CAST('abcdef' AS VARCHAR(3)) AS v, CAST('ab' AS CHAR(4)) || '|' AS c;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "v",
+            "type": ""
+          },
+          {
+            "name": "c",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "abcdef"
+            },
+            {
+              "type": "text",
+              "value": "ab|"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}
