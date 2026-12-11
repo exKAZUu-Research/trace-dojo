@@ -173,11 +173,20 @@ function roundReal(value: number, placesValue: Exclude<SqlValue, null>): number 
   return Number(value.toFixed(places));
 }
 
-/** SQLite's `substr`: a start of 0 counts from before the text, a negative start counts from its end, and a negative length takes the characters before the start. */
+/**
+ * SQLite's `substr`: a start of 0 counts from before the text, a negative start counts from its end, a negative length
+ * takes the characters before the start, and no length takes the rest of the text.
+ */
 function substring(text: string, startValue: Exclude<SqlValue, null>, lengthValue?: Exclude<SqlValue, null>): string {
   const characters = [...text];
   let start = Number(numberOf(startValue));
-  let length = lengthValue === undefined ? characters.length : Number(numberOf(lengthValue));
+  if (lengthValue === undefined) {
+    if (!Number.isFinite(start)) throw new SqlRuntimeError('substr の位置と長さには数を使ってください。');
+    start = Math.trunc(start);
+    const from = start > 0 ? start - 1 : start < 0 ? Math.max(start + characters.length, 0) : 0;
+    return characters.slice(from).join('');
+  }
+  let length = Number(numberOf(lengthValue));
   if (!Number.isFinite(start) || !Number.isFinite(length)) {
     throw new SqlRuntimeError('substr の位置と長さには数を使ってください。');
   }
