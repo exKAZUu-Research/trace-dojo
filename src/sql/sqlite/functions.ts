@@ -48,7 +48,9 @@ export const sqliteFunctions: SqlFunctions = {
   INSTR: strict(2, 2, ([value, search]) => {
     const text = sqliteText(value);
     const index = text.indexOf(sqliteText(search));
-    return index === -1 ? 0n : BigInt([...text.slice(0, index)].length + 1);
+    if (index === -1) return 0n;
+    const before: string = text.slice(0, index);
+    return BigInt([...before].length + 1);
   }),
   TYPEOF: lazy(1, 1, ([value]) => storageClass(value?.() ?? null)),
   IFNULL: lazy(2, 2, ([value, fallback]) => value?.() ?? fallback?.() ?? null),
