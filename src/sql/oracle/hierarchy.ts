@@ -77,6 +77,8 @@ export function orderSiblingsBy(node: SyntaxNode, query: Query, c: SyntaxConvert
   const cursor = TokenCursor.of(node);
   if (!cursor.acceptKeyword('ORDER', 'SIBLINGS', 'BY')) return false;
   if (query.body.kind !== 'select') throw unexpected(node);
+  if (!hierarchies.has(query.body))
+    throw new SqlSyntaxError('ORDER SIBLINGS BY には CONNECT BY も書いてください。', spanOf(node));
   const terms: OrderingTerm[] = [];
   do {
     const term = TokenCursor.of(cursor.expectType('ordering_term'));
@@ -148,8 +150,7 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody, overD
     entry.kind === 'expression' ? { ...entry, expression: replaceCarried(entry.expression) } : entry
   );
   const where = select.where && replaceCarried(select.where);
-  // Without PRIOR the source is DUAL, whose levels need no ordering key, which grows as the depth squared.
-  const siblings = siblingOrders.get(original) ?? (containsPrior(connect) ? [] : undefined);
+  const siblings = siblingOrder(original, select.items, connect);
   const added = [{ text: 'LEVEL', quoted: false, ...span }, ...carried.map(({ alias }) => alias)];
   if (siblings) added.push(SIBLING_ORDER);
   const items = expressions.map((entry) => (entry.kind === 'all' ? { ...entry, except: added } : entry));
@@ -270,6 +271,52 @@ function hierarchyColumns(
   return { anchor, step };
 }
 
+/**
+ * The terms that order siblings, or `undefined` where the rows need no ordering: without PRIOR the source is DUAL,
+ * whose levels need no ordering key, which grows as the depth squared.
+ */
+function siblingOrder(
+  original: SelectBody,
+  items: readonly SelectItem[],
+  connect: Expression
+): OrderingTerm[] | undefined {
+  const terms = siblingOrders.get(original);
+  if (terms) return terms.map((term) => ({ ...term, expression: siblingTerm(term.expression, items) }));
+  return containsPrior(connect) ? [] : undefined;
+}
+
+/**
+ * A term of `ORDER SIBLINGS BY` as the source's rows read it: a position or an alias is the select-list item's
+ * expression, as ORDER BY reads them.
+ */
+function siblingTerm(expression: Expression, items: readonly SelectItem[]): Expression {
+  let resolved = expression;
+  if (expression.kind === 'literal' && typeof expression.value === 'bigint') {
+    const item = items[Number(expression.value) - 1];
+    if (item?.kind !== 'expression') {
+      throw new SqlSyntaxError('この ORDER SIBLINGS BY の書き方は、この採点環境では使えません。', expression);
+    }
+    resolved = item.expression;
+  } else if (expression.kind === 'column' && !expression.table) {
+    const { name } = expression;
+    const named = items.find(
+      (item) =>
+        item.kind === 'expression' &&
+        item.alias &&
+        (item.alias.quoted || name.quoted
+          ? item.alias.text === name.text
+          : item.alias.text.toUpperCase() === name.text.toUpperCase())
+    );
+    if (named?.kind === 'expression') resolved = named.expression;
+  }
+  mapTree(resolved, (node) => {
+    // Oracle rejects LEVEL here (ORA-00976).
+    if (isLevel(node)) throw new SqlSyntaxError('ORDER SIBLINGS BY には LEVEL を使えません。', node);
+    return;
+  });
+  return resolved;
+}
+
 /** A row's position among its siblings, as fixed-width text that sorts as the number does. */
 function siblingPosition(partition: Expression[], siblings: readonly OrderingTerm[], names: Names): Expression {
   const { span } = names;
@@ -315,7 +362,9 @@ function qualify(expression: Expression, { child, parent, span }: Names): Expres
       const parentLevel = column({ text: 'LEVEL', quoted: false, ...span }, parent, node);
       return { kind: 'binary', operator: '+', left: parentLevel, right: one, start: node.start, end: node.end };
     }
-    if (node.kind === 'column' && !node.table) return column(node.name, child, node);
+    // ROWNUM stays unqualified, which the statement's check refuses as unsupported.
+    const rownum = node.kind === 'column' && !node.name.quoted && node.name.text.toUpperCase() === 'ROWNUM';
+    if (node.kind === 'column' && !node.table && !rownum) return column(node.name, child, node);
     return;
   });
 }
