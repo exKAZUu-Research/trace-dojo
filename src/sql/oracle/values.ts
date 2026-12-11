@@ -5,7 +5,7 @@ import { isNumber, numberFromText, SqlDecimal, type SqlNumber, type SqlValue, to
 /** Decimals with room for the digits that Oracle rounds away, so that a quotient is rounded once. */
 const WideDecimal = SqlDecimal.clone({ precision: 60 });
 
-/** The most characters Oracle uses for a number converted to text before it switches to scientific notation. */
+/** The most characters Oracle uses for a number converted to text. */
 const NUMBER_TEXT_WIDTH = 40;
 
 /**
@@ -15,29 +15,38 @@ const NUMBER_TEXT_WIDTH = 40;
 export function oracleText(value: Exclude<SqlValue, null>): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
-  return numberText(value);
+  return numberText(toDecimal(value));
 }
 
-function numberText(value: SqlNumber): string {
-  if (typeof value === 'bigint') {
-    const text = value.toString();
-    return text.replace(/^-/, '').length <= NUMBER_TEXT_WIDTH ? text : scientific(toDecimal(value));
+/**
+ * A number in at most {@link NUMBER_TEXT_WIDTH} characters: every digit when they fit, else rounded in fixed notation,
+ * or in scientific notation when that keeps more significant digits (`.000333…` but `3.33…E-06`).
+ */
+function numberText(value: SqlDecimal): string {
+  if (value.isZero()) return '0';
+  const plain = fixedText(value);
+  if (plain.length <= NUMBER_TEXT_WIDTH) return plain;
+  const width = NUMBER_TEXT_WIDTH - (value.isNegative() ? 1 : 0);
+  const integerDigits = Math.max(value.e + 1, 0);
+  const places = width - integerDigits - 1;
+  const fixedDigits = integerDigits + places + Math.min(value.e + 1, 0);
+  const scientificDigits = width - 1 - exponentText(value.e).length;
+  if (places >= 0 && fixedDigits >= scientificDigits) {
+    const fixed = fixedText(value.toDecimalPlaces(places, SqlDecimal.ROUND_HALF_UP));
+    if (fixed.length <= NUMBER_TEXT_WIDTH) return fixed;
   }
-  const decimal = toDecimal(value);
-  if (decimal.isZero()) return '0';
-  // `toString` writes every digit without an exponent in SqlDecimal's range; `toFixed` without places would too, but
-  // the linter's fix adds `0`, which rounds to an integer.
-  const plain = decimal.toString().replace(/^(-?)0\./, '$1.');
-  return plain.length <= NUMBER_TEXT_WIDTH ? plain : scientific(decimal);
+  const rounded = value.toSignificantDigits(scientificDigits, SqlDecimal.ROUND_HALF_UP);
+  const mantissa = rounded.dividedBy(new SqlDecimal(10).pow(rounded.e));
+  return `${mantissa.toFixed(scientificDigits - 1)}${exponentText(rounded.e)}`;
 }
 
-/** `1.2345E+41`, with as many digits as fit in {@link NUMBER_TEXT_WIDTH} characters. */
-function scientific(value: SqlDecimal): string {
-  const exponent = value.e;
-  const exponentText = `E${exponent < 0 ? '-' : '+'}${String(Math.abs(exponent)).padStart(2, '0')}`;
-  const digits = NUMBER_TEXT_WIDTH - exponentText.length - (value.isNegative() ? 3 : 2);
-  const mantissa = value.dividedBy(new SqlDecimal(10).pow(exponent)).toSignificantDigits(digits);
-  return `${mantissa.toString()}${exponentText}`;
+/** Every digit without an exponent and no zero before the point. */
+function fixedText(value: SqlDecimal): string {
+  return value.toFixed(value.decimalPlaces()).replace(/^(-?)0\./, '$1.');
+}
+
+function exponentText(exponent: number): string {
+  return `E${exponent < 0 ? '-' : '+'}${String(Math.abs(exponent)).padStart(2, '0')}`;
 }
 
 /** Oracle treats `''` as null, so a text result that is empty is null. */
