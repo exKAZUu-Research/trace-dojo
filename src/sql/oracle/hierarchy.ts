@@ -62,7 +62,7 @@ export function priorExpression(node: SyntaxNode, c: SyntaxConverter): Expressio
   return callOf(PRIOR, [c.expression(operand)], spanOf(operator), spanOf(node));
 }
 
-/** The name of the column that orders siblings, which `ORDER SIBLINGS BY` sorts the query by. */
+/** The name of the column that orders the rows of a hierarchy, each followed by its descendants. */
 const SIBLING_ORDER: Identifier = { text: 'SIBLING ORDER', quoted: true, start: 0, end: 0 };
 
 const siblingOrders = new WeakMap<SelectBody, OrderingTerm[]>();
@@ -139,7 +139,7 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody): Sele
     entry.kind === 'expression' ? { ...entry, expression: replacePaths(entry.expression) } : entry
   );
   const where = select.where && replacePaths(select.where);
-  const columns = hierarchyColumns(names, paths, siblingOrders.get(original));
+  const columns = hierarchyColumns(names, paths, siblingOrders.get(original) ?? []);
   const asChild = (expression: Expression): Expression => qualify(expression, names);
   const anchor = selectOf(columns.anchor, [source], hierarchy.start && asChild(hierarchy.start), span);
   const join: TableSource = {
@@ -167,9 +167,20 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody): Sele
     ...span,
   };
   const all: SelectItem = { kind: 'all', table: undefined, ...span };
+  // Oracle returns each row followed by its descendants, which the recursive common table yields level by level.
+  const hierarchicalOrder: OrderingTerm = {
+    expression: column(SIBLING_ORDER, undefined, span),
+    descending: false,
+    nullsFirst: undefined,
+    ...span,
+  };
   const derived: TableSource = {
     kind: 'derived',
-    query: { ...queryOf(selectOf([all], [tableOf(names.table, names.table, span)], undefined, span)), with: [cte] },
+    query: {
+      ...queryOf(selectOf([all], [tableOf(names.table, names.table, span)], undefined, span)),
+      with: [cte],
+      orderBy: [hierarchicalOrder],
+    },
     alias: names.child,
     columns: undefined,
     ...span,
@@ -194,13 +205,13 @@ function pathColumn(call: FunctionCall, paths: Path[], span: Span): Expression {
 }
 
 /**
- * The columns the anchor and the recursive member add to the source's: `LEVEL`, each path, and, for `ORDER SIBLINGS BY`,
- * the positions of the row and its ancestors among their siblings.
+ * The columns the anchor and the recursive member add to the source's: `LEVEL`, each path, and the positions of the row
+ * and its ancestors among their siblings, in the order of `ORDER SIBLINGS BY` or else of the source.
  */
 function hierarchyColumns(
   names: Names,
   paths: readonly Path[],
-  siblings: readonly OrderingTerm[] | undefined
+  siblings: readonly OrderingTerm[]
 ): { anchor: SelectItem[]; step: SelectItem[] } {
   const { child, parent, span } = names;
   const levelName: Identifier = { text: 'LEVEL', quoted: false, ...span };
@@ -216,11 +227,9 @@ function hierarchyColumns(
     anchor.push(item(segment, alias));
     step.push(item(concat(column(alias, parent, span), segment), alias));
   }
-  if (siblings) {
-    const parentOrder = column(SIBLING_ORDER, parent, span);
-    anchor.push(item(siblingPosition([], siblings, names), SIBLING_ORDER));
-    step.push(item(concat(parentOrder, siblingPosition([parentOrder], siblings, names)), SIBLING_ORDER));
-  }
+  const parentOrder = column(SIBLING_ORDER, parent, span);
+  anchor.push(item(siblingPosition([], siblings, names), SIBLING_ORDER));
+  step.push(item(concat(parentOrder, siblingPosition([parentOrder], siblings, names)), SIBLING_ORDER));
   return { anchor, step };
 }
 
