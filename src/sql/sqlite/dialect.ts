@@ -132,20 +132,33 @@ function functionCall(node: SyntaxNode, converter: SyntaxConverter): Expression 
   return call.name === 'MIN' ? { ...call, name: SCALAR_MIN } : call;
 }
 
-/** `LIMIT count [OFFSET skip]`, and `LIMIT skip, count` as MySQL writes it. */
+/**
+ * `LIMIT count [OFFSET skip]`, and `LIMIT skip, count` as MySQL writes it, where a negative count, as `LIMIT -1` writes
+ * it, takes every row.
+ */
 function limitClause(node: SyntaxNode, query: Query, converter: SyntaxConverter): boolean {
   const cursor = TokenCursor.of(node);
   cursor.expectKeyword('LIMIT');
   const first = converter.expression(cursor.expectNamed());
+  let count = first;
   if (cursor.acceptKeyword(',')) {
     query.offset = first;
-    query.limit = converter.expression(cursor.expectNamed());
-  } else {
-    query.limit = first;
-    if (cursor.acceptKeyword('OFFSET')) query.offset = converter.expression(cursor.expectNamed());
-  }
+    count = converter.expression(cursor.expectNamed());
+  } else if (cursor.acceptKeyword('OFFSET')) query.offset = converter.expression(cursor.expectNamed());
   cursor.expectEnd();
+  if (!isNegativeNumber(count)) query.limit = count;
   return true;
+}
+
+function isNegativeNumber(expression: Expression): boolean {
+  if (expression.kind === 'literal') return isNumber(expression.value) && toFloat(expression.value) < 0;
+  return (
+    expression.kind === 'unary' &&
+    expression.operator === '-' &&
+    expression.operand.kind === 'literal' &&
+    isNumber(expression.operand.value) &&
+    toFloat(expression.operand.value) > 0
+  );
 }
 
 /** SQLite orders numbers before text. */
