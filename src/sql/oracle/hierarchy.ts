@@ -177,18 +177,16 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody, overD
   const hierarchy = hierarchies.get(original);
   if (!hierarchy) return select;
   const { span, connect } = hierarchy;
-  const [source, ...others] = select.from;
+  const [written, ...others] = select.from;
   if (!connect) throw new SqlSyntaxError('START WITH には CONNECT BY も書いてください。', span);
   // Without PRIOR every row of a level connects to every row of the level before, which only over DUAL's one row is
   // a single chain, in depth-first order already.
-  if (!source || others.length > 0 || source.kind === 'join' || (!containsPrior(connect) && !overDual)) {
+  if (!written || others.length > 0 || written.kind === 'join' || (!containsPrior(connect) && !overDual)) {
     throw new SqlSyntaxError('この CONNECT BY の書き方は、この採点環境では使えません。', span);
   }
+  const { source, child } = namedSource(written, span);
   const names: Names = {
-    child:
-      source.alias ??
-      (source.kind === 'table' ? source.name.parts.at(-1) : undefined) ??
-      quoted('CONNECT BY ROW', span),
+    child,
     parent: quoted('CONNECT BY PRIOR', span),
     table: quoted('CONNECT BY', span),
     span,
@@ -261,6 +259,17 @@ function carriedColumn(node: Expression, carried: Carried[], names: Names): Expr
   const alias = quoted(`CONNECT BY VALUE ${carried.length + 1}`, names.span);
   carried.push({ alias, ...(node.name === PRIOR ? priorValue(node, names) : pathValue(node, alias, names)) });
   return column(alias, undefined, node);
+}
+
+/** The source and the name the rewrite reads its rows by, which a subquery without an alias takes as its alias. */
+function namedSource(
+  written: Exclude<TableSource, { kind: 'join' }>,
+  span: Span
+): { source: TableSource; child: Identifier } {
+  if (written.kind === 'table')
+    return { source: written, child: written.alias ?? (written.name.parts.at(-1) as Identifier) };
+  const child = written.alias ?? quoted('CONNECT BY ROW', span);
+  return { source: { ...written, alias: child }, child };
 }
 
 function quoted(text: string, span: Span): Identifier {
