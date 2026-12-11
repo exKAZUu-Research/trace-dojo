@@ -19,11 +19,7 @@ export function sqliteDialect(): SqlDialect {
   return defineDialect('sqlite', {
     syntax: {
       expressions: {
-        // SQLite has no exact decimals: `1.5` is a floating-point number.
-        numeric_literal: (node) =>
-          /^\d+$/.test(node.text) && BigInt(node.text) < 2n ** 63n
-            ? undefined
-            : { kind: 'literal', value: Number(node.text), ...spanOf(node) },
+        numeric_literal: numericLiteral,
         like_expression: globExpression,
         function_call: functionCall,
       },
@@ -87,6 +83,21 @@ function presentValue(value: SqlValue): SqlValue {
   if (typeof value === 'boolean') return value ? 1n : 0n;
   if (isNumber(value) && typeof value !== 'bigint') return toFloat(value);
   return value;
+}
+
+/**
+ * A numeric literal, where `_` may separate digits, a hexadecimal one is an integer wrapped to 64 bits, and, as SQLite
+ * has no exact decimals, one with a fraction or exponent or too large for 64 bits is a floating-point number.
+ */
+function numericLiteral(node: SyntaxNode): Expression | undefined {
+  if (/^\d+$/.test(node.text) && BigInt(node.text) < 2n ** 63n) return undefined;
+  const text = node.text.replaceAll('_', '');
+  const value = /^0x/i.test(text)
+    ? BigInt.asIntN(64, BigInt(text))
+    : /^\d+$/.test(text) && BigInt(text) < 2n ** 63n
+      ? BigInt(text)
+      : Number(text);
+  return { kind: 'literal', value, ...spanOf(node) };
 }
 
 /** `x GLOB pattern`, which SQLite defines as the call `glob(pattern, x)`. */
