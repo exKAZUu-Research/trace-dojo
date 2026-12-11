@@ -313,22 +313,25 @@ const decode: ScalarFunction = {
   minArguments: 3,
   maxArguments: Number.POSITIVE_INFINITY,
   lazy: true,
-  // The results follow each search value, and a default ends an even number of arguments.
-  resultKind: (count) => [
-    ...Array.from({ length: Math.floor((count - 1) / 2) }, (_, index) => 2 * index + 2),
-    ...(count % 2 === 0 ? [count - 1] : []),
-  ],
-  call: (args, context) => {
-    const subject = args[0]();
-    for (let index = 1; index + 1 < args.length; index += 2) {
-      const search = args[index]();
-      const equal =
-        subject === null || search === null ? subject === search : compareNonNull(subject, search, context) === 0;
-      if (equal) return args[index + 1]();
-    }
-    return args.length % 2 === 0 ? (args.at(-1)?.() ?? null) : null;
+  // Oracle converts the result to the type of the first result.
+  resultKind: () => [2],
+  call: (args, context, kinds) => {
+    const result = decodeResult(args, context)?.() ?? null;
+    return result === null ? null : convertTo(result, kinds[2]);
   },
 };
+
+/** The argument of `DECODE` whose search value equals the subject, or else the default. */
+function decodeResult(args: readonly (() => SqlValue)[], context: FunctionContext): (() => SqlValue) | undefined {
+  const subject = args[0]();
+  for (let index = 1; index + 1 < args.length; index += 2) {
+    const search = args[index]();
+    const equal =
+      subject === null || search === null ? subject === search : compareNonNull(subject, search, context) === 0;
+    if (equal) return args[index + 1];
+  }
+  return args.length % 2 === 0 ? args.at(-1) : undefined;
+}
 
 /** `TO_CHAR(value [, format])`. */
 const toChar: ScalarFunction = strict(1, 2, ([value, format], _context, [kind]) => {
@@ -520,8 +523,12 @@ const ORACLE_FUNCTIONS: Readonly<Record<string, SqlFunction>> = {
     minArguments: 3,
     maxArguments: 3,
     lazy: true,
-    resultKind: () => [1, 2],
-    call: ([value, ifNotNull, ifNull]) => (value() === null ? ifNull() : ifNotNull()),
+    // Oracle converts the result to the type of the second argument.
+    resultKind: () => [1],
+    call: ([value, ifNotNull, ifNull], _context, kinds) => {
+      const result = value() === null ? ifNull() : ifNotNull();
+      return result === null ? null : convertTo(result, kinds[1]);
+    },
   },
   DECODE: decode,
   MOD: strict(2, 2, ([left, right], context) => {
