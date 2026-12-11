@@ -14,7 +14,7 @@ export function sqlitePrintf(format: string, args: readonly SqlValue[]): string 
       const width = widthText === '*' ? Number(integerOf(take())) : Number(widthText ?? 0);
       const precision =
         precisionText === '*'
-          ? Number(integerOf(take()))
+          ? Math.abs(Number(integerOf(take())))
           : precisionText === undefined
             ? undefined
             : Number(precisionText);
