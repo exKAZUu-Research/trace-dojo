@@ -102,12 +102,16 @@ function presentValue(value: SqlValue): SqlValue {
 }
 
 /**
- * A numeric literal, where `_` may separate digits, a hexadecimal one is an integer wrapped to 64 bits, and, as SQLite
- * has no exact decimals, one with a fraction or exponent or too large for 64 bits is a floating-point number.
+ * A numeric literal, where `_` may separate digits, a hexadecimal one of at most 64 bits is an integer wrapped to 64
+ * bits, and, as SQLite has no exact decimals, one with a fraction or exponent or too large for 64 bits is a
+ * floating-point number.
  */
 function numericLiteral(node: SyntaxNode): Expression | undefined {
   if (/^\d+$/.test(node.text) && BigInt(node.text) < 2n ** 63n) return undefined;
   const text = node.text.replaceAll('_', '');
+  if (/^0x/i.test(text) && BigInt(text) >= 2n ** 64n) {
+    throw new SqlSyntaxError('16 進数のリテラルが 64 ビットに収まりません。', spanOf(node));
+  }
   const value = /^0x/i.test(text)
     ? BigInt.asIntN(64, BigInt(text))
     : /^\d+$/.test(text) && BigInt(text) < 2n ** 63n
