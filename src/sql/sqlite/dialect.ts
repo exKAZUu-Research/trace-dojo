@@ -34,6 +34,8 @@ export function sqliteDialect(): SqlDialect {
       caseInsensitiveLike: true,
       nullsFirstWhenAscending: true,
       divisionByZero: 'null',
+      textToNumber: numberPrefixOfText,
+      truthValuesAreNumbers: true,
       concatenate: (left, right) => (left === null || right === null ? null : sqliteText(left) + sqliteText(right)),
       dateArithmetic,
       functions: sqliteFunctions,
