@@ -126,7 +126,7 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody): Sele
   const { span, connect } = hierarchy;
   const [source, ...others] = select.from;
   if (!connect) throw new SqlSyntaxError('START WITH には CONNECT BY も書いてください。', span);
-  if (!source || others.length > 0 || source.kind === 'join' || select.items.some((entry) => entry.kind === 'all')) {
+  if (!source || others.length > 0 || source.kind === 'join') {
     throw new SqlSyntaxError('この CONNECT BY の書き方は、この採点環境では使えません。', span);
   }
   const names: Names = {
@@ -140,26 +140,16 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody): Sele
   };
   const carried: Carried[] = [];
   const replaceCarried = (expression: Expression): Expression =>
-    mapTree(expression, (node) => {
-      if (
-        node.kind === 'column' &&
-        !node.table &&
-        !node.name.quoted &&
-        /^CONNECT_BY_IS(LEAF|CYCLE)$/i.test(node.name.text)
-      ) {
-        throw new SqlSyntaxError(`「${node.name.text}」は、この採点環境では使えません。`, node);
-      }
-      if (node.kind !== 'function' || (node.name !== 'SYS_CONNECT_BY_PATH' && node.name !== PRIOR)) return;
-      const alias = quoted(`CONNECT BY VALUE ${carried.length + 1}`, span);
-      carried.push({ alias, ...(node.name === PRIOR ? priorValue(node, names) : pathValue(node, alias, names)) });
-      return column(alias, undefined, node);
-    });
-  const items = select.items.map((entry) =>
+    mapTree(expression, (node) => carriedColumn(node, carried, names));
+  const expressions = select.items.map((entry) =>
     entry.kind === 'expression' ? { ...entry, expression: replaceCarried(entry.expression) } : entry
   );
   const where = select.where && replaceCarried(select.where);
   // Without PRIOR, levels over one row (`CONNECT BY LEVEL <= n`) are depth-first already; the key grows as depth squared.
   const siblings = siblingOrders.get(original) ?? (containsPrior(connect) ? [] : undefined);
+  const added = [{ text: 'LEVEL', quoted: false, ...span }, ...carried.map(({ alias }) => alias)];
+  if (siblings) added.push(SIBLING_ORDER);
+  const items = expressions.map((entry) => (entry.kind === 'all' ? { ...entry, except: added } : entry));
   const columns = hierarchyColumns(names, carried, siblings);
   const asChild = (expression: Expression): Expression => qualify(expression, names);
   const anchor = selectOf(columns.anchor, [source], hierarchy.start && asChild(hierarchy.start), span);
@@ -204,6 +194,25 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody): Sele
     ...span,
   };
   return { ...select, items, from: [derived], where };
+}
+
+/**
+ * The column that carries the value of a `SYS_CONNECT_BY_PATH` or `PRIOR` call, added to `carried`, or `undefined` for
+ * other expressions.
+ */
+function carriedColumn(node: Expression, carried: Carried[], names: Names): Expression | undefined {
+  if (
+    node.kind === 'column' &&
+    !node.table &&
+    !node.name.quoted &&
+    /^CONNECT_BY_IS(LEAF|CYCLE)$/i.test(node.name.text)
+  ) {
+    throw new SqlSyntaxError(`「${node.name.text}」は、この採点環境では使えません。`, node);
+  }
+  if (node.kind !== 'function' || (node.name !== 'SYS_CONNECT_BY_PATH' && node.name !== PRIOR)) return undefined;
+  const alias = quoted(`CONNECT BY VALUE ${carried.length + 1}`, names.span);
+  carried.push({ alias, ...(node.name === PRIOR ? priorValue(node, names) : pathValue(node, alias, names)) });
+  return column(alias, undefined, node);
 }
 
 function quoted(text: string, span: Span): Identifier {
