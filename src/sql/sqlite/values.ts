@@ -49,9 +49,29 @@ export function numberPrefixOfText(text: string): SqlNumber {
   return Number(`${sign}${integer || '0'}${fraction}${exponent}`);
 }
 
+const MIN_INTEGER = -(2n ** 63n);
+const MAX_INTEGER = 2n ** 63n - 1n;
+
+/** A value as SQLite converts it to an integer: text by the integer it starts with, and reals truncated; within 64 bits. */
+export function sqliteInteger(value: Exclude<SqlValue, null>): bigint {
+  if (typeof value === 'string') {
+    const digits = /^\s*([+-]?\d+)/.exec(value)?.[1];
+    return digits === undefined ? 0n : clamped(BigInt(digits));
+  }
+  if (typeof value === 'boolean') return value ? 1n : 0n;
+  if (typeof value === 'bigint') return value;
+  const real = toFloat(value);
+  if (Number.isNaN(real)) return 0n;
+  return Number.isFinite(real) ? clamped(BigInt(Math.trunc(real))) : real < 0 ? MIN_INTEGER : MAX_INTEGER;
+}
+
+function clamped(integer: bigint): bigint {
+  return integer < MIN_INTEGER ? MIN_INTEGER : integer > MAX_INTEGER ? MAX_INTEGER : integer;
+}
+
 function integerOrReal(text: string): SqlNumber {
   const integer = BigInt(text);
-  return integer >= -(2n ** 63n) && integer < 2n ** 63n ? integer : Number(text);
+  return integer >= MIN_INTEGER && integer <= MAX_INTEGER ? integer : Number(text);
 }
 
 /** A real that holds an integer of 64 bits becomes that integer, as SQLite stores it in a numeric column. */

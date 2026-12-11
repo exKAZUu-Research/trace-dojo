@@ -9,7 +9,7 @@ import type { SqlType, TypedOperand } from '../types';
 import { arithmetic, isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
 import { SCALAR_MAX, SCALAR_MIN, sqliteFunctions } from './functions';
 import { type Affinity, affinityOf, sqliteColumnType } from './types';
-import { integralReal, numberOfText, numberPrefixOfText, sqliteText } from './values';
+import { integralReal, numberOfText, numberPrefixOfText, sqliteInteger, sqliteText } from './values';
 
 /**
  * SQLite: values carry their own type (integer, real, or text) whatever the column says, a column's type only converts
@@ -185,8 +185,7 @@ function castValue(value: Exclude<SqlValue, null>, affinity: Affinity): SqlValue
       return toFloat(numberOf(plain));
     }
     case 'integer': {
-      const number = numberOf(plain);
-      return typeof number === 'bigint' ? number : BigInt(Math.trunc(toFloat(number)));
+      return sqliteInteger(plain);
     }
     case 'numeric': {
       if (typeof plain !== 'string') return plain;

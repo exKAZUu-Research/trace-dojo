@@ -10,7 +10,7 @@ import {
 import { compareNonNull, isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
 import { sqliteDateFunctions } from './dates';
 import { sqlitePrintf } from './printf';
-import { numberOfText, numberPrefixOfText, sqliteText, storageClass } from './values';
+import { numberOfText, numberPrefixOfText, sqliteInteger, sqliteText, storageClass } from './values';
 
 /**
  * SQLite's `max(x, y, ...)` and `min(x, y, ...)`, which differ from the aggregates of one argument; the conversion
@@ -66,7 +66,7 @@ export const sqliteFunctions: SqlFunctions = {
   CHAR: lazy(0, Number.POSITIVE_INFINITY, (codes) =>
     codes
       .map((code) => code())
-      .map((code) => (code === null ? '' : String.fromCodePoint(Number(numberOf(code)))))
+      .map((code) => (code === null ? '' : characterOf(sqliteInteger(code))))
       .join('')
   ),
   UNICODE: strict(1, 1, ([value]) => {
@@ -169,6 +169,11 @@ function sumTerm(value: Exclude<SqlValue, null>): bigint | number {
   const number =
     typeof value === 'string' ? (numberOfText(value) ?? toFloat(numberPrefixOfText(value))) : numberOf(value);
   return typeof number === 'bigint' ? number : toFloat(number);
+}
+
+/** The character of a code point, or U+FFFD for a number that is not one, as SQLite's `char` gives it. */
+function characterOf(code: bigint): string {
+  return code >= 0n && code <= 0x10_ff_ffn ? String.fromCodePoint(Number(code)) : '\uFFFD';
 }
 
 function printfFunction(): ScalarFunction {

@@ -1,6 +1,6 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 import type { SqlValue } from '../values';
-import { numberPrefixOfText, sqliteText } from './values';
+import { numberPrefixOfText, sqliteInteger, sqliteText } from './values';
 
 /** SQLite's `printf` (also called `format`) for the conversions that learners use: `%d %i %u %f %e %g %x %o %c %s %q %Q %%`. */
 export function sqlitePrintf(format: string, args: readonly SqlValue[]): string {
@@ -60,6 +60,7 @@ function integerConversion(flags: string, precision: number | undefined, integer
 }
 
 function realConversion(conversion: string, flags: string, precision: number | undefined, real: number): string {
+  if (!Number.isFinite(real)) return Number.isNaN(real) ? 'NaN' : real < 0 ? '-Inf' : 'Inf';
   if (conversion === 'f') return real.toFixed(precision ?? 6);
   const text =
     conversion === 'g' || conversion === 'G'
@@ -95,11 +96,7 @@ function withSign(flags: string, number: number | bigint, text: string): string 
 }
 
 function integerOf(value: SqlValue): bigint {
-  if (value === null) return 0n;
-  const number = typeof value === 'string' ? numberPrefixOfText(value) : value;
-  if (typeof number === 'bigint') return number;
-  if (typeof number === 'boolean') return number ? 1n : 0n;
-  return BigInt(Math.trunc(Number(number)));
+  return value === null ? 0n : sqliteInteger(value);
 }
 
 function realOf(value: SqlValue): number {
