@@ -35,6 +35,11 @@ export function oracleDialect(): SqlDialect {
       dateArithmetic: oracleDateArithmetic,
       functions: oracleFunctions,
       columnType: oracleColumnType,
+      // CREATE TABLE ... AS SELECT gives a number column an unconstrained NUMBER.
+      queryColumnType: (kind) =>
+        kind === 'integer' || kind === 'decimal'
+          ? oracleColumnType({ name: 'NUMBER', arguments: [], start: 0, end: 0 })
+          : undefined,
       ungroupedColumns: 'none',
       aliasesInHaving: true,
       recursionNeedsKeyword: false,
