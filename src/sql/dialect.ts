@@ -97,7 +97,9 @@ export interface SqlSemantics {
   aliasesInHaving: boolean;
   /**
    * Which columns outside `GROUP BY` and aggregates a grouped query may name: none; those of a table whose primary key
-   * it groups by, as the standard allows; or any, which takes the value of one of the group's rows.
+   * it groups by, as the standard allows; or any, which takes the value of the first row holding the value of the one
+   * `MIN` or `MAX` that the select list, `HAVING` and `ORDER BY` call, or of the group's first row without one, as
+   * SQLite does. Beside two or more, whose row SQLite leaves unspecified, a column outside `GROUP BY` is rejected.
    */
   ungroupedColumns: 'none' | 'primaryKey' | 'any';
   /** Whether a whole number in `GROUP BY` names an item of the select list by its position. */
@@ -179,9 +181,10 @@ export interface SqlSemantics {
   queryColumnType?: (kind: SqlType['kind']) => SqlType | undefined;
   /**
    * How a column numbers the rows that give it no value, or `undefined` for a column that does not, such as one
-   * without an auto-increment constraint. SQLite also numbers an `INTEGER PRIMARY KEY`.
+   * without an auto-increment constraint. `primaryKey` tells whether the column alone is the table's primary key, by
+   * its own constraint or the table's, as SQLite numbers an `INTEGER` column that is.
    */
-  autoIncrement: (column: ColumnDefinition) => AutoIncrement | undefined;
+  autoIncrement: (column: ColumnDefinition, primaryKey: boolean) => AutoIncrement | undefined;
   /** Whether a common table may refer to itself only after `WITH RECURSIVE`; SQLite and Oracle need no keyword. */
   recursionNeedsKeyword: boolean;
   /** Whether primary key columns accept null, as SQLite's do. */
