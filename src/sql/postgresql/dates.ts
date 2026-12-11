@@ -192,6 +192,12 @@ export function intervalText({ months, days, seconds }: Interval): string {
   return parts.join(' ');
 }
 
+/** An interval's length in seconds, counting a month as 30 days and a day as 24 hours, by which PostgreSQL compares. */
+export function intervalLength(value: Exclude<SqlValue, null>): number {
+  const { months, days, seconds } = readInterval(value);
+  return (months * 30 + days) * 86_400 + seconds;
+}
+
 function readInterval(value: Exclude<SqlValue, null>): Interval {
   const parsed = typeof value === 'string' ? parseInterval(value) : undefined;
   if (!parsed) throw new SqlRuntimeError(`「${postgresqlText(value)}」を期間として読めません。`);
@@ -569,7 +575,7 @@ export const postgresqlDateFunctions: SqlFunctions = {
     },
     'timestamp'
   ),
-  AGE: strict(2, 2, ([to, from]) => intervalText(age(readDateTime(to), readDateTime(from)))),
+  AGE: strict(2, 2, ([to, from]) => intervalText(age(readDateTime(to), readDateTime(from))), INTERVAL_KIND),
   NOW: strict(0, 0, (_args, context) => `${context.now}+00`, 'timestamp'),
   TO_CHAR: strict(2, 2, ([value, format]) => {
     if (typeof value !== 'string') throw unsupported('数の TO_CHAR');

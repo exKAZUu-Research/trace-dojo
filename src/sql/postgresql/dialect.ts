@@ -4,7 +4,7 @@ import { SqlRuntimeError } from '../errors';
 import type { SqlType, TypedOperand } from '../types';
 import { isNumber, type SqlValue } from '../values';
 import { identifierText, postgresqlColumnName } from './columnNames';
-import { parseDate, parseTimestamp, postgresqlDateArithmetic } from './dates';
+import { INTERVAL_KIND, intervalLength, parseDate, parseTimestamp, postgresqlDateArithmetic } from './dates';
 import { postgresqlFunctions, scaleOf } from './functions';
 import { divideNumeric } from './numeric';
 import { postgresqlSyntax } from './syntax';
@@ -62,6 +62,8 @@ const NUMERIC_KINDS: ReadonlySet<SqlType['kind'] | undefined> = new Set(['intege
  * takes the type of the other side, and a typed operand compares only with an operand of a related type.
  */
 function comparisonOperands(left: TypedOperand, right: TypedOperand): readonly [SqlValue, SqlValue] {
+  if (left.kind === INTERVAL_KIND || right.kind === INTERVAL_KIND)
+    return [intervalOperand(left), intervalOperand(right)];
   return [operandFor(left, right), operandFor(right, left)];
 }
 
@@ -84,6 +86,14 @@ function operandFor(operand: TypedOperand, other: TypedOperand): SqlValue {
     return parseTimestamp(operand.value) ?? operand.value;
   }
   return operand.value;
+}
+
+/** An interval compares by its length, and an operand of no fixed type beside one is read as an interval. */
+function intervalOperand(operand: TypedOperand): SqlValue {
+  if (operand.kind !== undefined && operand.kind !== INTERVAL_KIND) {
+    throw new SqlRuntimeError('型の違う値どうしは比べられません。');
+  }
+  return operand.value === null ? null : intervalLength(operand.value);
 }
 
 function comparable(left: SqlType['kind'], right: SqlType['kind']): boolean {
