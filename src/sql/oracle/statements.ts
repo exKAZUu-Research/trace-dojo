@@ -1,4 +1,5 @@
 import type {
+  AlterTableStatement,
   Assignment,
   ColumnExpression,
   CreateSequenceStatement,
@@ -15,9 +16,10 @@ import type {
   UpdateStatement,
 } from '../ast';
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
+import { columnDefinition } from '../convert/definitions';
 import { valuesBody } from '../convert/queries';
 import { SqlSyntaxError } from '../convert/syntaxError';
-import { flattenChildren, spanOf, TokenCursor, unexpected } from '../convert/tokens';
+import { flattenChildren, namedChildren, spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import type { SqlSemantics } from '../dialect';
 import { CURRENT_VALUE, NEXT_VALUE } from './functions';
 import { callOf } from './syntax';
@@ -52,6 +54,39 @@ export function createSequence(node: SyntaxNode, c: SyntaxConverter): CreateSequ
     else if (!cursor.acceptOneOf(...INERT_SEQUENCE_OPTIONS)) throw unexpected(cursor.next());
   }
   return statement;
+}
+
+/**
+ * `ALTER TABLE t ADD (column, ...)` and `ALTER TABLE t DROP (column, ...)`, Oracle's lists of columns, as one ALTER
+ * TABLE per column; other forms convert as the common converter does.
+ */
+export function alterTableColumns(
+  node: SyntaxNode,
+  c: SyntaxConverter
+): AlterTableStatement | StatementGroup | undefined {
+  const cursor = TokenCursor.of(node);
+  cursor.expectKeyword('ALTER');
+  cursor.expectKeyword('TABLE');
+  const table = c.objectName(cursor.expectType(...NAME_TYPES));
+  const adding = cursor.acceptKeyword('ADD');
+  const list = adding
+    ? cursor.acceptType('table_element_list')
+    : cursor.acceptKeyword('DROP') && cursor.acceptType('column_list');
+  if (!list) return undefined;
+  cursor.expectEnd();
+  const actions: AlterTableStatement['action'][] = adding
+    ? namedChildren(list).map((element) => {
+        if (element.type !== 'column_definition') throw unexpected(element);
+        return { kind: 'addColumn', column: columnDefinition(element, c) };
+      })
+    : c.columnNames(list).map((column) => ({ kind: 'dropColumn', column }));
+  const statements = actions.map((action): AlterTableStatement => ({
+    kind: 'alterTable',
+    table,
+    action,
+    ...spanOf(node),
+  }));
+  return statements.length === 1 ? statements[0] : { kind: 'group', statements, ...spanOf(node) };
 }
 
 function sequenceNumber(cursor: TokenCursor): bigint {

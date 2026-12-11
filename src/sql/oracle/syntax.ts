@@ -8,7 +8,7 @@ import type { SqlSyntax } from '../dialect';
 import { EXTRACT_FIELD, TRIM_FROM } from './functions';
 import { hierarchicalClause, orderSiblingsBy, priorExpression } from './hierarchy';
 import { markOuterJoinColumn, rewriteStatement, type Rewriting } from './rewrite';
-import { createSequence, insertAll, merge, sequenceValue } from './statements';
+import { alterTableColumns, createSequence, insertAll, merge, sequenceValue } from './statements';
 
 /** Oracle's pseudo-columns that call a function, which the grammar reads as column names. */
 const NILADIC_FUNCTIONS = new Set(['SYSDATE', 'SYSTIMESTAMP']);
@@ -28,6 +28,7 @@ export const oracleSyntax: Partial<SqlSyntax> = {
     ...Object.fromEntries(QUERY_STATEMENTS.map((type) => [type, convertAndRewrite])),
     merge_statement: (node, c) => rewriteStatement(merge(node, c), rewritingOf(node, c)),
     generic_statement: createSequence,
+    alter_table_statement: alterTableColumns,
   },
   queryClauses: { order_by_clause: orderSiblingsBy },
   selectClauses: { hierarchical_clause: hierarchicalClause },
