@@ -93,6 +93,8 @@ function timeOf(value: Exclude<SqlValue, null>, context: FunctionContext): numbe
   const [, year = '2000', month = '01', day = '01', hour = '0', minute = '0', second = '0', fraction = ''] = match;
   if (Number(month) < 1 || Number(month) > 12 || Number(day) < 1 || Number(day) > 31) return undefined;
   if (Number(hour) > 24 || Number(minute) > 59 || Number(second) > 59) return undefined;
+  // `Date.UTC` reads the years 0 to 99 as 1900 to 1999.
+  if (Number(year) < 100) throw unsupported('100 年より前の日付');
   const milliseconds = Math.round(Number(`0.${fraction || '0'}`) * 1000);
   const offset = match[8] ? (match[8] === '-' ? -1 : 1) * (Number(match[9]) * 60 + Number(match[10])) : 0;
   return (
