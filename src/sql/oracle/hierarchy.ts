@@ -139,9 +139,7 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody): Sele
     entry.kind === 'expression' ? { ...entry, expression: replacePaths(entry.expression) } : entry
   );
   const where = select.where && replacePaths(select.where);
-  // Without PRIOR every row of a level connects to every row of the level before, as `CONNECT BY LEVEL <= n` over one
-  // row does: the levels are then already in depth-first order, so the rows need no ordering key, whose size grows with
-  // the square of the depth.
+  // Without PRIOR, levels over one row (`CONNECT BY LEVEL <= n`) are depth-first already; the key grows as depth squared.
   const siblings = siblingOrders.get(original) ?? (containsPrior(connect) ? [] : undefined);
   const columns = hierarchyColumns(names, paths, siblings);
   const asChild = (expression: Expression): Expression => qualify(expression, names);
@@ -206,9 +204,8 @@ function pathColumn(call: FunctionCall, paths: Path[], span: Span): Expression {
 }
 
 /**
- * The columns the anchor and the recursive member add to the source's: `LEVEL`, each path, and, when the rows need
- * ordering, the positions of the row and its ancestors among their siblings, in the order of `siblings` or else of the
- * source.
+ * The columns the anchor and the recursive member add to the source's: `LEVEL`, each path, and, given `siblings`, the
+ * positions of the row and its ancestors among their siblings, in the order of `siblings` or else of the source.
  */
 function hierarchyColumns(
   names: Names,
