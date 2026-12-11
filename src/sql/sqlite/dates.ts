@@ -46,9 +46,7 @@ function dateFunction(
             .trim()
             .toLowerCase()
         ];
-      // `'auto'` reads a value that is not a number as date text.
-      const numeric = reading !== undefined && (reading !== 'auto' || numberOfTimeValue(value) !== undefined);
-      let time = representable(numeric ? numberTime(value, reading) : timeOf(value, context));
+      let time = representable(startTime(value, reading, context));
       for (const modifier of reading ? modifiers.slice(1) : modifiers) {
         if (time === undefined) break;
         time = representable(applyModifier(time, sqliteText(modifier)));
@@ -72,6 +70,18 @@ const MAX_TIME = (5_373_484.5 - UNIX_EPOCH_JULIAN_DAY) * MS_PER_DAY;
 
 function representable(time: number | undefined): number | undefined {
   return time !== undefined && time >= MIN_TIME && time < MAX_TIME ? time : undefined;
+}
+
+/** The time a date function starts from, before its modifiers; `'auto'` reads a value that is not a number as text. */
+function startTime(
+  value: Exclude<SqlValue, null>,
+  reading: NumberReading | undefined,
+  context: FunctionContext
+): number | undefined {
+  if (reading === undefined || (reading === 'auto' && numberOfTimeValue(value) === undefined)) {
+    return timeOf(value, context);
+  }
+  return numberTime(value, reading);
 }
 
 /** A time from a number read as the modifier right after it says, or none when the value is not a number. */
