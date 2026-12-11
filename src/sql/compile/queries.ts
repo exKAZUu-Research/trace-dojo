@@ -19,6 +19,7 @@ import type {
 import type { SqlSemantics } from '../dialect';
 import { SqlRuntimeError, unsupported } from '../errors';
 import type { Row } from '../storage';
+import type { SqlType } from '../types';
 import {
   compareNonNull,
   compareNumbers,
@@ -626,7 +627,7 @@ export function selectList(
   for (const item of items) {
     if (item.kind === 'all') {
       for (const { column, index } of starColumns(item, scope, context)) {
-        columns.push({ name: column.name, key: column.key, kind: column.kind });
+        columns.push({ name: column.name, key: column.key, kind: column.kind, type: column.type });
         values.push((frame) => frame.row[index]);
       }
       continue;
@@ -638,9 +639,20 @@ export function selectList(
       : item.expression.kind === 'column'
         ? columnResultName(item.expression, scope, semantics)
         : semantics.expressionColumnName(item.expression, run.source.slice(item.expression.start, item.expression.end));
-    columns.push({ name, key: semantics.identifierKey(name), kind });
+    const type = item.expression.kind === 'column' ? columnTypeOf(item.expression, scope, semantics) : undefined;
+    columns.push({ name, key: semantics.identifierKey(name), kind, type });
   }
   return { columns, values };
+}
+
+/** The declared type of the column that a column reference reads, if it reads a table's column. */
+function columnTypeOf(
+  expression: Extract<Expression, { kind: 'column' }>,
+  scope: Scope,
+  semantics: SqlSemantics
+): SqlType | undefined {
+  const resolved = scope.find(semantics, expression.table, expression.name);
+  return resolved && resolvedColumn(scope, resolved)?.type;
 }
 
 /** The name of a result column that names a column, which the dialect may take from the column it finds. */
@@ -935,6 +947,7 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
               name,
               key: semantics.identifierKey(name),
               kind: compiled.columns[index]?.kind,
+              type: compiled.columns[index]?.type,
             }))
           : compiled.columns;
         return {
@@ -956,6 +969,7 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
           name: column.name,
           key: column.key,
           kind: column.type?.kind,
+          type: column.type,
           table: qualifier,
           access: 'any',
           origin,
@@ -995,6 +1009,7 @@ function renameColumns(
     name: nameOf(run.semantics, name),
     key: keyOf(run.semantics, name),
     kind: columns[index]?.kind,
+    type: columns[index]?.type,
   }));
 }
 

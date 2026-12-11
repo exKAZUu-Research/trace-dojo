@@ -600,6 +600,7 @@ function createTable(statement: CreateTableStatement, run: RunContext): void {
         name: column.name,
         key: column.key,
         type:
+          column.type ??
           (column.kind && semantics.queryColumnType?.(column.kind)) ??
           (typeName
             ? semantics.columnType({ name: typeName, arguments: [], start: query.start, end: query.end })
