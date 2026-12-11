@@ -244,13 +244,26 @@ function outerJoins(select: SelectBody, semantics: SqlSemantics): SelectBody {
     const name = sourceName(source);
     return name ? keyOf(name, semantics) : '';
   };
-  const optional = select.from.filter((source) => marked.has(sourceKey(source)));
-  const preserved = select.from.filter((source) => !optional.includes(source));
-  const last = preserved.at(-1);
-  if (optional.length !== marked.size || !last || select.from.some((source) => source.kind === 'join')) {
+  const unordered = select.from.filter((source) => marked.has(sourceKey(source)));
+  const preserved = select.from.filter((source) => !unordered.includes(source));
+  if (
+    unordered.length !== marked.size ||
+    preserved.length === 0 ||
+    select.from.some((source) => source.kind === 'join')
+  ) {
     throw new SqlSyntaxError('この (+) の書き方は、この採点環境では使えません。', select);
   }
-  const reordered = optional.some((source) => select.from.indexOf(source) < select.from.indexOf(last));
+  const optional = joinOrder(
+    unordered,
+    (source) => {
+      const own = sourceKey(source);
+      const read = (marked.get(own) ?? []).flatMap((condition) => qualifierKeys(condition, semantics));
+      return read.filter((key) => key !== own);
+    },
+    sourceKey
+  );
+  if (!optional) throw new SqlSyntaxError('(+) で外部結合する表が、互いの列を読み合っています。', select);
+  const reordered = [...preserved, ...optional].some((source, index) => select.from[index] !== source);
   if (reordered && select.items.some((item) => item.kind === 'all' && !item.table)) {
     throw new SqlSyntaxError('(+) で外部結合する表を FROM の最後に書かない * は、この採点環境では使えません。', select);
   }
@@ -262,6 +275,38 @@ function outerJoins(select: SelectBody, semantics: SqlSemantics): SelectBody {
     joined = join('left', joined, source, conjunction(condition));
   }
   return { ...select, from: [joined], where: conjunction(rest) };
+}
+
+/**
+ * Orders the outer-joined tables so that each comes after the tables its conditions read, keeping their order in `FROM`
+ * otherwise, or `undefined` when their conditions read each other.
+ */
+function joinOrder(
+  sources: readonly TableSource[],
+  reads: (source: TableSource) => string[],
+  keyOfSource: (source: TableSource) => string
+): TableSource[] | undefined {
+  const pending = [...sources];
+  const ordered: TableSource[] = [];
+  while (pending.length > 0) {
+    const waiting = new Set(pending.map(keyOfSource));
+    const index = pending.findIndex((source) => reads(source).every((key) => !waiting.has(key)));
+    if (index === -1) return undefined;
+    ordered.push(...pending.splice(index, 1));
+  }
+  return ordered;
+}
+
+/** The keys of the tables that qualify the columns of an expression. */
+function qualifierKeys(expression: Expression, semantics: SqlSemantics): string[] {
+  const keys: string[] = [];
+  findNode(expression, (node) => {
+    const column = node as Expression;
+    const table = column.kind === 'column' ? column.table?.parts.at(-1) : undefined;
+    if (table) keys.push(keyOf(table, semantics));
+    return false;
+  });
+  return keys;
 }
 
 /** The name that qualifies a source's columns: its alias, or a table's own name. */
