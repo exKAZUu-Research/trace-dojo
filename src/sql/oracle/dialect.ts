@@ -2,7 +2,7 @@
 import { defineDialect, type SqlDialect } from '../dialect';
 import type { TypedOperand } from '../types';
 import { SqlDecimal, type SqlValue } from '../values';
-import { formatDate, oracleDateArithmetic, parseDateText, validDateParts } from './dates';
+import { datePartsOf, formatDate, oracleDateArithmetic } from './dates';
 import { CURRENT_VALUE, NEXT_VALUE, oracleFunctions } from './functions';
 import { oracleSyntax } from './syntax';
 import { oracleColumnType } from './types';
@@ -64,6 +64,5 @@ function comparisonOperands(left: TypedOperand, right: TypedOperand): readonly [
 
 function asDate(operand: TypedOperand, other: TypedOperand): SqlValue {
   if (isDate(operand.kind) || !isDate(other.kind) || typeof operand.value !== 'string') return operand.value;
-  const parts = parseDateText(operand.value);
-  return parts ? formatDate(validDateParts(parts, operand.value)) : operand.value;
+  return formatDate(datePartsOf(operand.value));
 }

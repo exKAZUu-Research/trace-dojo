@@ -75,12 +75,15 @@ function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** The parts of a date or timestamp value, or of text that reads as one; throws for anything else. */
+/**
+ * The parts of a date or timestamp value, or of text that reads as one, as every implicit conversion to a date reads
+ * them; throws for anything else.
+ */
 export function datePartsOf(value: Exclude<SqlValue, null>): DateParts {
-  const text = typeof value === 'string' ? value : undefined;
-  const parts = text === undefined ? undefined : parseDateText(text);
-  if (!parts || text === undefined) throw new SqlRuntimeError('日付でない値を日付として使っています。');
-  return validDateParts(parts, text);
+  if (typeof value !== 'string') throw new SqlRuntimeError('日付でない値を日付として使っています。');
+  const parts = parseDateText(value);
+  if (!parts) throw invalidDate(value);
+  return validDateParts(parts, value);
 }
 
 export function secondsOf(parts: DateParts): number {

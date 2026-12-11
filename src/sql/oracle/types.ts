@@ -2,7 +2,7 @@ import type { TypeName } from '../ast';
 import { SqlRuntimeError } from '../errors';
 import { booleanType, floatType, roundToScale, type SqlType } from '../types';
 import { isNumber, SqlDecimal, type SqlValue, toDecimal } from '../values';
-import { formatDate, formatTimestamp, parseDateText, validDateParts } from './dates';
+import { datePartsOf, formatDate, formatTimestamp } from './dates';
 import { byteLength, oracleNumber, oracleText } from './values';
 
 /** Oracle's `NUMBER` holds at most 38 digits. */
@@ -124,15 +124,6 @@ function dateType(name: string, timestamp: boolean): SqlType {
   return {
     name,
     kind: timestamp ? 'timestamp' : 'date',
-    coerce: (value) => {
-      const parts = typeof value === 'string' ? parseDateText(value) : undefined;
-      if (typeof value !== 'string' || !parts) {
-        throw new SqlRuntimeError(
-          `${typeof value === 'string' ? `「${value}」` : oracleText(value)} は ${name} の値にできません。`
-        );
-      }
-      const valid = validDateParts(parts, value);
-      return timestamp ? formatTimestamp(valid) : formatDate(valid);
-    },
+    coerce: (value) => (timestamp ? formatTimestamp : formatDate)(datePartsOf(value)),
   };
 }

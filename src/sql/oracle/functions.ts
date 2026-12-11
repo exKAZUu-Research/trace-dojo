@@ -20,10 +20,8 @@ import {
   formatTimestamp,
   lastDayOf,
   monthsBetween,
-  parseDateText,
   parseDateWith,
   truncateDate,
-  validDateParts,
 } from './dates';
 import { formatNumberWith, parseNumberWith } from './numberFormat';
 import { nullIfEmpty, oracleDecimal, oracleNumber, oracleQuotient, oracleText } from './values';
@@ -473,10 +471,7 @@ function convertTo(value: Value, kind: ValueKind): Value {
   if (kind === 'integer' || kind === 'decimal' || kind === 'float') return oracleNumber(value);
   if (kind === 'text') return oracleText(value);
   if (kind !== 'date' && kind !== 'timestamp') return value;
-  const text = oracleText(value);
-  const parts = parseDateText(text);
-  if (!parts) throw new SqlRuntimeError(`「${text}」は日付として正しくありません。`);
-  return (kind === 'date' ? formatDate : formatTimestamp)(validDateParts(parts, text));
+  return (kind === 'date' ? formatDate : formatTimestamp)(datePartsOf(oracleText(value)));
 }
 
 /** Oracle's functions, which return null where Oracle's would return an empty string. */
