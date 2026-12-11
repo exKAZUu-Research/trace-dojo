@@ -175,14 +175,25 @@ function columnExpression(expression: ExpressionOf<'column'>, context: Expressio
     case 'column': {
       const { resolved } = reference;
       if (context.grouping && resolved.depth === 0 && !context.grouping.columns.has(resolved.index)) {
-        throw new SqlRuntimeError(
-          `列「${expression.name.text}」は、GROUP BY に書くか、集約関数（COUNT や SUM など）の中で使ってください。`,
-          expression
-        );
+        throw ungroupedColumnError(expression.name.text, expression, context.run);
       }
       return columnReader(resolved);
     }
   }
+}
+
+/**
+ * The error for a column outside `GROUP BY` and aggregates in a grouped query. With `ungroupedColumns: 'any'`, such a
+ * column is one beside two or more `MIN` or `MAX`, whose row SQLite leaves unspecified.
+ */
+export function ungroupedColumnError(name: string, span: Span, run: RunContext): SqlRuntimeError {
+  if (run.semantics.ungroupedColumns === 'any') {
+    return unsupported(`MIN や MAX を 2 つ以上使う集約で、GROUP BY にない列「${name}」を読むこと`, span);
+  }
+  return new SqlRuntimeError(
+    `列「${name}」は、GROUP BY に書くか、集約関数（COUNT や SUM など）の中で使ってください。`,
+    span
+  );
 }
 
 type ColumnReference =

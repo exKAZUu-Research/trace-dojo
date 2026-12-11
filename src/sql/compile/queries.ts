@@ -39,6 +39,7 @@ import {
   keyOfValue,
   nullsFirst,
   staticKind,
+  ungroupedColumnError,
   type WindowCall,
   WindowCollector,
 } from './expressions';
@@ -420,10 +421,11 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
   const named = new Map<string, WindowSpecification>();
   for (const window of select.windows) named.set(window.name.text.toUpperCase(), window.window);
   const windows = new WindowCollector(named);
+  const extremums = grouped && semantics.ungroupedColumns === 'any' ? extremumCalls(select, orderBy, level) : [];
   const outputContext: ExpressionContext = {
     run,
     scope,
-    grouping: grouped ? groupingOf(groupExpressions, scope, run) : undefined,
+    grouping: grouped ? groupingOf(groupExpressions, scope, run, extremums.length <= 1) : undefined,
     aggregatesForbidden: undefined,
     windows,
   };
@@ -455,7 +457,8 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
   });
   const windowCalls = windows.calls;
   const sorted = sortedOutputs(ordering, run);
-  const groupRow = grouped ? extremumRow(select, orderBy, scope, level) : undefined;
+  const [extremum] = extremums;
+  const groupRow = extremum && extremums.length === 1 ? extremumRow(extremum, scope, level) : undefined;
   return {
     columns,
     evaluate: (outer) => {
@@ -563,7 +566,13 @@ function selectedExpression(
   return undefined;
 }
 
-function groupingOf(groupBy: readonly Expression[], scope: Scope, run: RunContext): ExpressionContext['grouping'] {
+/** The grouping of a query, where `anyColumns` tells whether `ungroupedColumns: 'any'` lets every column be read. */
+function groupingOf(
+  groupBy: readonly Expression[],
+  scope: Scope,
+  run: RunContext,
+  anyColumns: boolean
+): ExpressionContext['grouping'] {
   const columns = new Set<number>();
   for (const expression of groupBy) {
     if (expression.kind === 'column') {
@@ -572,7 +581,7 @@ function groupingOf(groupBy: readonly Expression[], scope: Scope, run: RunContex
     }
   }
   const { ungroupedColumns } = run.semantics;
-  if (ungroupedColumns === 'any') for (const index of scope.columns.keys()) columns.add(index);
+  if (ungroupedColumns === 'any' && anyColumns) for (const index of scope.columns.keys()) columns.add(index);
   if (ungroupedColumns === 'primaryKey') for (const index of dependentColumns(scope, columns)) columns.add(index);
   return { expressionKeys: new Set(groupBy.map((expression) => expressionKey(expression, { run }))), columns };
 }
@@ -625,21 +634,11 @@ function group(
 /** The row of a group that the group's columns outside `GROUP BY` and aggregates read, when it is not the first. */
 type GroupRow = (rows: readonly Row[], outer: Frame | undefined) => Row | undefined;
 
-/**
- * With `ungroupedColumns: 'any'`, the first row holding the value of the `MIN` or `MAX` that SQLite reads the bare
- * columns by, or none when the query calls none or it skips every row.
- */
-function extremumRow(
-  select: SelectBody,
-  orderBy: readonly OrderingTerm[],
-  scope: Scope,
-  level: QueryLevel
-): GroupRow | undefined {
+/** The first row of a group holding the value of a `MIN` or `MAX`, or none when it skips every row. */
+function extremumRow(call: FunctionCall, scope: Scope, level: QueryLevel): GroupRow | undefined {
   const { run } = level;
-  if (run.semantics.ungroupedColumns !== 'any') return undefined;
-  const call = lastExtremumCall(select, orderBy, level);
-  const [argument] = call?.arguments ?? [];
-  if (!call || !argument) return undefined;
+  const [argument] = call.arguments;
+  if (!argument) return undefined;
   const sign = extremumOf(call, run) ?? 1;
   const context = level.context(scope, '集約関数の引数の中');
   const evaluate = compileExpression(argument, context);
@@ -658,15 +657,8 @@ function extremumRow(
   };
 }
 
-/**
- * The `MIN` or `MAX` whose row SQLite reads the bare columns from: of the aggregates that the select list, `HAVING` and
- * `ORDER BY` call, taken in that order with calls written alike counted at their first, the last `MIN` or `MAX`.
- */
-function lastExtremumCall(
-  select: SelectBody,
-  orderBy: readonly OrderingTerm[],
-  level: QueryLevel
-): FunctionCall | undefined {
+/** The `MIN` and `MAX` calls of the select list, `HAVING` and `ORDER BY`, counting calls written alike once. */
+function extremumCalls(select: SelectBody, orderBy: readonly OrderingTerm[], level: QueryLevel): FunctionCall[] {
   const expressions = [
     ...select.items.flatMap((item) => (item.kind === 'expression' ? [item.expression] : [])),
     ...(select.having ? [select.having] : []),
@@ -674,10 +666,9 @@ function lastExtremumCall(
   ];
   const calls = new Map<string, FunctionCall>();
   for (const call of expressions.flatMap((expression) => aggregateCalls(expression, level.run))) {
-    const key = expressionKey(call, level);
-    if (!calls.has(key)) calls.set(key, call);
+    if (extremumOf(call, level.run) !== undefined) calls.set(expressionKey(call, level), call);
   }
-  return [...calls.values()].findLast((call) => extremumOf(call, level.run) !== undefined);
+  return [...calls.values()];
 }
 
 function extremumOf(call: FunctionCall, run: RunContext): 1 | -1 | undefined {
@@ -758,12 +749,7 @@ function starColumns(
     );
   }
   const ungrouped = matching.find(({ index }) => context.grouping && !context.grouping.columns.has(index));
-  if (ungrouped) {
-    throw new SqlRuntimeError(
-      `列「${ungrouped.column.name}」は、GROUP BY に書くか、集約関数（COUNT や SUM など）の中で使ってください。`,
-      item
-    );
-  }
+  if (ungrouped) throw ungroupedColumnError(ungrouped.column.name, item, context.run);
   return matching;
 }
 
