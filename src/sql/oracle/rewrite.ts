@@ -98,7 +98,7 @@ function checkSequenceReferences(statement: Statement): void {
 }
 
 /** Rejects what Oracle rejects in a tree that the shared runtime would run. */
-function check(tree: unknown): void {
+export function check(tree: unknown): void {
   findNode(tree, (node) => {
     const expression = node as Expression;
     if (

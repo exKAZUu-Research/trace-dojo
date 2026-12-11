@@ -14,7 +14,7 @@ import type {
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
 import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor, unexpected } from '../convert/tokens';
-import { isMarked } from './rewrite';
+import { check, isMarked } from './rewrite';
 import { callOf } from './syntax';
 
 // Oracle's hierarchical queries (`START WITH ... CONNECT BY PRIOR ...`), rewritten into a recursive common table: the
@@ -45,13 +45,13 @@ export function hierarchicalClause(node: SyntaxNode, select: SelectBody, c: Synt
   };
   if (cursor.acceptKeyword('START', 'WITH')) {
     if (hierarchy.start) throw unexpected(node);
-    hierarchy.start = c.expression(cursor.expectNamed());
+    hierarchy.start = clauseExpression(cursor.expectNamed(), c);
   } else {
     cursor.expectKeyword('CONNECT');
     cursor.expectKeyword('BY');
     if (cursor.isKeyword('NOCYCLE')) throw unexpected(cursor.next());
     if (hierarchy.connect) throw unexpected(node);
-    hierarchy.connect = c.expression(cursor.expectNamed());
+    hierarchy.connect = clauseExpression(cursor.expectNamed(), c);
   }
   cursor.expectEnd();
   hierarchy.span = {
@@ -60,6 +60,23 @@ export function hierarchicalClause(node: SyntaxNode, select: SelectBody, c: Synt
   };
   hierarchies.set(select, hierarchy);
   return true;
+}
+
+/**
+ * The condition of `START WITH` or `CONNECT BY`, which joins the hierarchy outside the statement, after its checks and
+ * rewrites: the checks run on it here, and a subquery, which would miss the rewrites, is refused.
+ */
+function clauseExpression(node: SyntaxNode, c: SyntaxConverter): Expression {
+  const expression = c.expression(node);
+  check(expression);
+  mapTree(expression, (inner) => {
+    if (isMarked(inner)) throw new SqlSyntaxError('(+) は、WHERE の AND でつないだ条件の中でだけ使えます。', inner);
+    if (NESTED_QUERIES.has(inner.kind)) {
+      throw new SqlSyntaxError('START WITH や CONNECT BY の副問い合わせは、この採点環境では使えません。', inner);
+    }
+    return;
+  });
+  return expression;
 }
 
 /** Whether an expression is `PRIOR x`, which only a hierarchical query reads. */
