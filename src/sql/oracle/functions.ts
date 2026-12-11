@@ -637,9 +637,14 @@ const ORACLE_FUNCTIONS: Readonly<Record<string, SqlFunction>> = {
     const weekday = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
     return addDays(parts, BigInt(((target - weekday + 6) % 7) + 1));
   }),
-  [EXTRACT_FIELD]: strict(2, 2, ([field, value]) => {
-    const read = EXTRACT_FIELDS[textArgument(field)];
-    if (!read) throw new SqlRuntimeError(`EXTRACT の「${textArgument(field)}」は、この採点環境では使えません。`);
+  [EXTRACT_FIELD]: strict(2, 2, ([field, value], _context, [, kind]) => {
+    const name = textArgument(field);
+    const read = EXTRACT_FIELDS[name];
+    if (!read) throw new SqlRuntimeError(`EXTRACT の「${name}」は、この採点環境では使えません。`);
+    // Oracle reads only the date fields of a DATE (ORA-30076).
+    if (kind === 'date' && !['YEAR', 'MONTH', 'DAY'].includes(name)) {
+      throw new SqlRuntimeError(`DATE の値から EXTRACT で「${name}」は取り出せません。`);
+    }
     return BigInt(read(value));
   }),
   SYSDATE: dateFunction(0, 0, (_args, context) => context.now),
