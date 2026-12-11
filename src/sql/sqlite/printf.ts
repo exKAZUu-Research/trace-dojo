@@ -59,20 +59,28 @@ function textConversion(conversion: string, precision: number | undefined, value
 function integerConversion(flags: string, precision: number | undefined, integer: bigint): string {
   let digits = (integer < 0n ? -integer : integer).toString();
   if (precision !== undefined) digits = digits.padStart(precision, '0');
-  if (flags.includes(',')) digits = digits.replaceAll(/\B(?=(\d{3})+$)/g, ',');
+  if (flags.includes(',')) digits = grouped(digits);
   return withSign(flags, integer, `${integer < 0n ? '-' : ''}${digits}`);
+}
+
+/** Digits with a comma between each group of three, counted from the right. */
+function grouped(digits: string): string {
+  return digits.replaceAll(/\B(?=(\d{3})+$)/g, ',');
 }
 
 function realConversion(conversion: string, flags: string, precision: number | undefined, real: number): string {
   if (!Number.isFinite(real)) return Number.isNaN(real) ? 'NaN' : real < 0 ? '-Inf' : 'Inf';
   // `toFixed` takes at most 100 digits, and `%g`'s fixed form asks for up to 4 more than its precision.
   if (precision !== undefined && precision > 96) throw unsupported(`printf の「%${conversion}」で 96 桁を超える精度`);
-  if (conversion === 'f') return real.toFixed(precision ?? 6);
   const text =
-    conversion === 'g' || conversion === 'G'
-      ? generalReal(real, precision, flags.includes('#'))
-      : exponentText(real.toExponential(precision ?? 6));
-  return conversion === conversion.toUpperCase() ? text.toUpperCase() : text;
+    conversion === 'f'
+      ? real.toFixed(precision ?? 6)
+      : conversion === 'g' || conversion === 'G'
+        ? generalReal(real, precision, flags.includes('#'))
+        : exponentText(real.toExponential(precision ?? 6));
+  // The `,` flag groups the integer digits of the fixed form only, as SQLite does.
+  const separated = flags.includes(',') && !/e/i.test(text) ? text.replace(/\d+/, (digits) => grouped(digits)) : text;
+  return conversion === conversion.toUpperCase() ? separated.toUpperCase() : separated;
 }
 
 /**
