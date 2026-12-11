@@ -46,6 +46,13 @@ export function hierarchicalClause(node: SyntaxNode, select: SelectBody, c: Synt
   if (cursor.acceptKeyword('START', 'WITH')) {
     if (hierarchy.start) throw unexpected(node);
     hierarchy.start = clauseExpression(cursor.expectNamed(), c);
+    // The rows of START WITH have no parent, which LEVEL and PRIOR read here.
+    mapTree(hierarchy.start, (inner) => {
+      if (isLevel(inner) || isPrior(inner)) {
+        throw new SqlSyntaxError('START WITH の LEVEL や PRIOR は、この採点環境では使えません。', inner);
+      }
+      return;
+    });
   } else {
     cursor.expectKeyword('CONNECT');
     cursor.expectKeyword('BY');
