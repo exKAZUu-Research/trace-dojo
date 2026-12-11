@@ -306,6 +306,10 @@ function siblingTerm(expression: Expression, items: readonly SelectItem[]): Expr
     // Oracle rejects LEVEL and PRIOR here (ORA-00976).
     if (isLevel(node) || isPrior(node))
       throw new SqlSyntaxError('ORDER SIBLINGS BY には LEVEL や PRIOR を使えません。', node);
+    // The terms join the hierarchy after the statement's rewrites, which a subquery in them would miss.
+    if (NESTED_QUERIES.has(node.kind)) {
+      throw new SqlSyntaxError('ORDER SIBLINGS BY の副問い合わせは、この採点環境では使えません。', node);
+    }
     return;
   });
   return resolved;
