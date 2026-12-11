@@ -468,7 +468,7 @@ const EXTRACT_FIELDS: Readonly<Record<string, (value: Value) => number>> = {
 };
 
 /** Converts a value as Oracle converts it implicitly to a type of `kind`, keeping it when no kind is known. */
-function convertTo(value: Value, kind: ValueKind): Value {
+export function convertTo(value: Value, kind: ValueKind): Value {
   if (kind === 'integer' || kind === 'decimal' || kind === 'float') return oracleNumber(value);
   if (kind === 'text') return oracleText(value);
   if (kind !== 'date' && kind !== 'timestamp') return value;
