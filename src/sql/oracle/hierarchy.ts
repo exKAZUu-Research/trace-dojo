@@ -292,8 +292,10 @@ function siblingOrder(
 function siblingTerm(expression: Expression, items: readonly SelectItem[]): Expression {
   let resolved = expression;
   if (expression.kind === 'literal' && typeof expression.value === 'bigint') {
-    const item = items[Number(expression.value) - 1];
-    if (item?.kind !== 'expression') {
+    const position = Number(expression.value);
+    const item = items[position - 1];
+    // A star before the position would shift the columns it counts, which are not known here.
+    if (item?.kind !== 'expression' || items.slice(0, position).some((entry) => entry.kind === 'all')) {
       throw new SqlSyntaxError('この ORDER SIBLINGS BY の書き方は、この採点環境では使えません。', expression);
     }
     resolved = item.expression;
