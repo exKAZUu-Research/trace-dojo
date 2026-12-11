@@ -70,6 +70,12 @@ function realConversion(flags: string, precision: number | undefined, real: numb
   // `toFixed` takes at most 100 digits.
   if (precision !== undefined && precision > 100) throw unsupported('printf の「%f」で 100 桁を超える精度');
   const text = real.toFixed(precision ?? 6);
+  // SQLite writes 16 significant digits and zeros after them, where `toFixed` writes the double's binary digits or,
+  // from 1e21, an exponent.
+  const digits = text.replaceAll(/\D/g, '').replace(/^0+/, '');
+  if (text.includes('e') || /[1-9]/.test(digits.slice(16))) {
+    throw unsupported('printf の「%f」で有効数字が 16 桁を超える出力');
+  }
   return flags.includes(',') ? text.replace(/\d+/, (digits) => grouped(digits)) : text;
 }
 
