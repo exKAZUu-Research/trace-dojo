@@ -159,10 +159,72 @@ function regex(pattern: string, flags: string, global: boolean): RegExp {
   }
   const unique = [...new Set(jsFlags + (global ? 'g' : ''))].join('');
   try {
-    return new RegExp(pattern, unique);
+    return new RegExp(javaScriptPattern(pattern), unique);
   } catch {
     throw new SqlRuntimeError(`正規表現「${pattern}」は、この採点環境では使えません。`);
   }
+}
+
+/** The members of POSIX character classes, as Oracle matches them in Unicode text (`[:digit:]` matches `１`). */
+const POSIX_CLASSES: Readonly<Record<string, string>> = {
+  alpha: String.raw`\p{L}`,
+  digit: String.raw`\p{Nd}`,
+  alnum: String.raw`\p{L}\p{Nd}`,
+  upper: String.raw`\p{Lu}`,
+  lower: String.raw`\p{Ll}`,
+  space: String.raw`\s`,
+  blank: String.raw`\p{Zs}\t`,
+  punct: String.raw`\p{P}\p{S}`,
+  cntrl: String.raw`\p{Cc}`,
+  xdigit: '0-9A-Fa-f',
+};
+
+/**
+ * Rewrites the bracket expressions of a POSIX pattern for JavaScript, where a backslash in brackets escapes and a `]`
+ * first in them ends them; other syntax means the same in both.
+ */
+function javaScriptPattern(pattern: string): string {
+  let result = '';
+  let index = 0;
+  while (index < pattern.length) {
+    const character = pattern[index];
+    if (character === '\\') {
+      result += pattern.slice(index, index + 2);
+      index += 2;
+    } else if (character === '[') {
+      const bracket = bracketExpression(pattern, index + 1);
+      result += bracket.text;
+      index = bracket.end;
+    } else {
+      result += character;
+      index++;
+    }
+  }
+  return result;
+}
+
+function bracketExpression(pattern: string, start: number): { text: string; end: number } {
+  let index = start;
+  let text = '[';
+  if (pattern[index] === '^') {
+    text += '^';
+    index++;
+  }
+  for (let first = true; index < pattern.length; first = false) {
+    const character = pattern[index];
+    if (character === ']' && !first) return { text: `${text}]`, end: index + 1 };
+    const posix = /^\[([:=.])(.*?)\1\]/.exec(pattern.slice(index));
+    if (posix) {
+      const members = posix[1] === ':' ? POSIX_CLASSES[posix[2]] : undefined;
+      if (members === undefined) throw new Error(`unsupported bracket item ${posix[0]}`);
+      text += members;
+      index += posix[0].length;
+    } else {
+      text += /[\\\][]/.test(character) ? `\\${character}` : character;
+      index++;
+    }
+  }
+  throw new Error('unterminated bracket expression');
 }
 
 function matchesFrom(text: string, pattern: RegExp, position: number): RegExpExecArray[] {
