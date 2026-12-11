@@ -7,7 +7,7 @@ export function sqlitePrintf(format: string, args: readonly SqlValue[]): string 
   let next = 0;
   const take = (): SqlValue => args[next++] ?? null;
   return format.replaceAll(
-    /%([-+ 0#,!]*)(\d+|\*)?(?:\.(\d+|\*))?([diufeEgGxXocsqQ%])/g,
+    /%([-+ 0#,!]*)(\d+|\*)?(?:\.(\d+|\*))?(?:ll?)?([diufeEgGxXocsqQ%])/g,
     (_match, flags: string, widthText: string | undefined, precisionText: string | undefined, conversion: string) => {
       if (conversion === '%') return '%';
       const width = widthText === '*' ? Number(integerOf(take())) : Number(widthText ?? 0);
