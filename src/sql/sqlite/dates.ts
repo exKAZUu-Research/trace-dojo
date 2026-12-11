@@ -122,13 +122,8 @@ const UNIT_MILLISECONDS: Readonly<Record<string, number>> = {
 
 function applyModifier(time: number, modifier: string): number | undefined {
   const text = modifier.trim().toLowerCase();
-  const shift = /^([+-]?\d+(?:\.\d*)?)\s+(day|hour|minute|second|month|year)s?$/.exec(text);
-  if (shift) {
-    const amount = Number(shift[1]);
-    const unit = shift[2] ?? '';
-    if (unit === 'month' || unit === 'year') return addMonths(time, unit === 'year' ? amount * 12 : amount);
-    return time + Math.round(amount * (UNIT_MILLISECONDS[unit] ?? 0));
-  }
+  const shifted = shiftedTime(time, text);
+  if (shifted !== undefined) return shifted;
   const date = new Date(time);
   switch (text) {
     case 'start of day': {
@@ -152,15 +147,25 @@ function applyModifier(time: number, modifier: string): number | undefined {
       throw unsupported(`日付の修飾子「${modifier}」`);
     }
   }
-  const clock = /^([+-])(\d{2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?$/.exec(text);
-  if (clock) {
-    const milliseconds = (Number(clock[2]) * 3600 + Number(clock[3]) * 60 + Number(clock[4] ?? 0)) * 1000;
-    return time + (clock[1] === '-' ? -milliseconds : milliseconds);
-  }
   if (/^[+-]\d{4}-\d{2}-\d{2}/.test(text)) throw unsupported(`日付の修飾子「${modifier}」`);
   const weekday = /^weekday ([0-6])$/.exec(text);
   if (weekday) return time + ((Number(weekday[1]) - date.getUTCDay() + 7) % 7) * MS_PER_DAY;
   return undefined;
+}
+
+/** A time shifted by a modifier such as `'+3 days'` or `'-05:30'`, or none for another modifier. */
+function shiftedTime(time: number, text: string): number | undefined {
+  const shift = /^([+-]?\d+(?:\.\d*)?)\s+(day|hour|minute|second|month|year)s?$/.exec(text);
+  if (shift) {
+    const amount = Number(shift[1]);
+    const unit = shift[2] ?? '';
+    if (unit === 'month' || unit === 'year') return addMonths(time, unit === 'year' ? amount * 12 : amount);
+    return time + Math.round(amount * (UNIT_MILLISECONDS[unit] ?? 0));
+  }
+  const clock = /^([+-])(\d{2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?$/.exec(text);
+  if (!clock) return undefined;
+  const milliseconds = (Number(clock[2]) * 3600 + Number(clock[3]) * 60 + Number(clock[4] ?? 0)) * 1000;
+  return time + (clock[1] === '-' ? -milliseconds : milliseconds);
 }
 
 /** Adds months to the year and month, then lets a day past the month's end run into the next month, as SQLite does. */

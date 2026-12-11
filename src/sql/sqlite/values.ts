@@ -21,13 +21,15 @@ function realText(value: number): string {
   const digits = mantissa.replace('.', '').replace(/0+$/, '') || '0';
   const exponent = Number(exponentText);
   const sign = value < 0 ? '-' : '';
-  if (exponent < -4 || exponent >= 17) {
-    const power = `${exponent < 0 ? '-' : '+'}${String(Math.abs(exponent)).padStart(2, '0')}`;
-    return `${sign}${digits[0]}.${digits.slice(1) || '0'}e${power}`;
-  }
+  if (exponent < -4 || exponent >= 17) return `${sign}${exponentForm(digits, exponent)}`;
   const integerDigits = exponent < 0 ? '0' : digits.slice(0, exponent + 1).padEnd(exponent + 1, '0');
   const fraction = exponent < 0 ? '0'.repeat(-exponent - 1) + digits : digits.slice(exponent + 1);
   return `${sign}${integerDigits}.${fraction || '0'}`;
+}
+
+function exponentForm(digits: string, exponent: number): string {
+  const power = `${exponent < 0 ? '-' : '+'}${String(Math.abs(exponent)).padStart(2, '0')}`;
+  return `${digits[0]}.${digits.slice(1) || '0'}e${power}`;
 }
 
 /**

@@ -227,19 +227,12 @@ function roundReal(value: number, placesValue: Exclude<SqlValue, null>): number 
  */
 function substring(text: string, startValue: Exclude<SqlValue, null>, lengthValue?: Exclude<SqlValue, null>): string {
   const characters = [...text];
-  let start = Number(numberOf(startValue));
+  let start = substringArgument(startValue);
   if (lengthValue === undefined) {
-    if (!Number.isFinite(start)) throw new SqlRuntimeError('substr の位置と長さには数を使ってください。');
-    start = Math.trunc(start);
     const from = start > 0 ? start - 1 : start < 0 ? Math.max(start + characters.length, 0) : 0;
     return characters.slice(from).join('');
   }
-  let length = Number(numberOf(lengthValue));
-  if (!Number.isFinite(start) || !Number.isFinite(length)) {
-    throw new SqlRuntimeError('substr の位置と長さには数を使ってください。');
-  }
-  start = Math.trunc(start);
-  length = Math.trunc(length);
+  let length = substringArgument(lengthValue);
   const backwards = length < 0;
   if (backwards) length = -length;
   if (start < 0) {
@@ -258,6 +251,12 @@ function substring(text: string, startValue: Exclude<SqlValue, null>, lengthValu
     }
   }
   return characters.slice(start, start + length).join('');
+}
+
+function substringArgument(value: Exclude<SqlValue, null>): number {
+  const number = Number(numberOf(value));
+  if (!Number.isFinite(number)) throw new SqlRuntimeError('substr の位置と長さには数を使ってください。');
+  return Math.trunc(number);
 }
 
 /** A pattern of `GLOB`: `*` and `?` match any characters and one character, and `[...]` one of a set; case matters. */
