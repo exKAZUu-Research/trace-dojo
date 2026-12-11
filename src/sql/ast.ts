@@ -268,7 +268,12 @@ export interface NestedQuery extends Span {
 }
 
 export type SelectItem =
-  | (Span & { kind: 'all'; table: ObjectName | undefined })
+  | (Span & {
+      kind: 'all';
+      table: ObjectName | undefined;
+      /** Columns that the expansion leaves out, which a dialect's rewrite adds to a table for its own use. */
+      except?: Identifier[];
+    })
   | (Span & { kind: 'expression'; expression: Expression; alias: Identifier | undefined });
 
 export type TableSource = TableReference | DerivedTable | Join;
