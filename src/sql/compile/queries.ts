@@ -303,7 +303,8 @@ function compileSetOperation(body: SetOperation, level: QueryLevel): CompiledBod
   const { run } = level;
   const keyOfRow = (row: Row): string => row.map((value) => keyOfValue(value, level)).join('\u0000');
   return {
-    columns: left.columns,
+    // A column of no kind on the left, such as NULL, takes the right's, as the databases resolve it.
+    columns: left.columns.map((column, index) => ({ ...column, kind: column.kind ?? right.columns[index]?.kind })),
     evaluate: (outer) => {
       const leftRows = left.evaluate(outer);
       const rightRows = right.evaluate(outer);

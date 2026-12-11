@@ -537,6 +537,8 @@ function commonKind(expressions: readonly Expression[], context: ExpressionConte
     const kind = staticKind(expression, context);
     if (kind !== undefined || expression.kind !== 'literal') kinds.add(kind);
   }
+  // A date mixed with a timestamp gives a timestamp, as every database here converts it.
+  if (kinds.size === 2 && kinds.has('date') && kinds.has('timestamp')) return 'timestamp';
   return kinds.size === 1 ? [...kinds][0] : undefined;
 }
 
