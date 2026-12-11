@@ -434,15 +434,20 @@ export function parseDateWith(text: string, format: string, now: DateParts): str
 }
 
 /** `TRUNC(date, unit)` and `ROUND(date, unit)`: the start of the unit that holds the date, or the nearest one. */
-export function truncateDate(parts: DateParts, unit: string, round: boolean): string {
-  const start = unitStart(parts, unit.trim().toUpperCase());
+export function truncateDate(parts: DateParts, unitText: string, round: boolean): string {
+  const unit = unitText.trim().toUpperCase();
+  const start = unitStart(parts, unit);
   if (!round) return formatDate(start);
-  const next = unitStart(
-    partsOfSeconds(secondsOf(nextUnit(start, unit.trim().toUpperCase()))),
-    unit.trim().toUpperCase()
-  );
-  const middle = (secondsOf(start) + secondsOf(next)) / 2;
-  return formatDate(secondsOf(parts) >= middle ? next : start);
+  const next = unitStart(partsOfSeconds(secondsOf(nextUnit(start, unit))), unit);
+  return formatDate(secondsOf(parts) >= roundingPoint(start, next, unit) ? next : start);
+}
+
+/** Where `ROUND` moves to the next unit: from July for a year, from the 16th for a month, else from the midpoint. */
+function roundingPoint(start: DateParts, next: DateParts, unit: string): number {
+  if (['YYYY', 'YEAR', 'YY', 'Y'].includes(unit)) return secondsOf({ ...start, month: 7 });
+  if (unit === 'Q') return secondsOf({ ...start, month: start.month + 1, day: 16 });
+  if (['MM', 'MON', 'MONTH'].includes(unit)) return secondsOf({ ...start, day: 16 });
+  return (secondsOf(start) + secondsOf(next)) / 2;
 }
 
 function unitStart(parts: DateParts, unit: string): DateParts {
