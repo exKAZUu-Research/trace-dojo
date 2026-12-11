@@ -98,7 +98,8 @@ export interface SqlSemantics {
   /**
    * Which columns outside `GROUP BY` and aggregates a grouped query may name: none; those of a table whose primary key
    * it groups by, as the standard allows; or any, which takes the value of the first row holding the value of the last
-   * `MIN` or `MAX` that the select list and then `HAVING` call, or of the group's first row without one, as SQLite does.
+   * distinct `MIN` or `MAX` that the select list, `HAVING` and `ORDER BY` call, or of the group's first row without
+   * one, as SQLite does.
    */
   ungroupedColumns: 'none' | 'primaryKey' | 'any';
   /** Whether a whole number in `GROUP BY` names an item of the select list by its position. */
