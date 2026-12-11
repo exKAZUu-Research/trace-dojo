@@ -172,6 +172,8 @@ export class SyntaxConverter {
         const negative = cursor.acceptKeyword('-');
         const argument = cursor.expectType('numeric_literal');
         args.push(negative ? -Number(argument.text) : Number(argument.text));
+        // A unit may follow a length, as in Oracle's `VARCHAR2(10 CHAR)`; it joins the name's words.
+        if (cursor.peek()?.type === 'identifier') words.push(cursor.next().text.toUpperCase());
       } while (cursor.acceptKeyword(','));
       cursor.expectKeyword(')');
     }
