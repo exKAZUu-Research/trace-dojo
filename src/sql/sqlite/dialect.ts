@@ -6,6 +6,7 @@ import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor } from '../convert/tokens';
 import type { DateArithmetic } from '../dates';
 import { defineDialect, type SqlDialect } from '../dialect';
+import { SqlRuntimeError } from '../errors';
 import type { SqlType, TypedOperand } from '../types';
 import { arithmetic, isNumber, type SqlValue, toFloat } from '../values';
 import { SCALAR_MAX, SCALAR_MIN, sqliteFunctions } from './functions';
@@ -56,12 +57,13 @@ export function sqliteDialect(): SqlDialect {
       comparisonOperands: (left, right) => [withAffinityOf(right, left), withAffinityOf(left, right)],
       castType: sqliteCastType,
       autoIncrement: (column, primaryKey) => {
-        if (column.constraints.some((constraint) => constraint.kind === 'autoIncrement')) {
-          return { next: 'afterLargest', numbers: (value) => value === null };
+        const integerKey = column.type?.name === 'INTEGER' && primaryKey;
+        const keyword = column.constraints.find((constraint) => constraint.kind === 'autoIncrement');
+        if (keyword && !integerKey) {
+          throw new SqlRuntimeError('AUTOINCREMENT は、INTEGER PRIMARY KEY の列にだけ付けられます。', keyword.span);
         }
-        return column.type?.name === 'INTEGER' && primaryKey
-          ? { next: 'afterCurrentLargest', numbers: (value) => value === null }
-          : undefined;
+        if (!integerKey) return;
+        return { next: keyword ? 'afterLargest' : 'afterCurrentLargest', numbers: (value) => value === null };
       },
       recursionNeedsKeyword: false,
       primaryKeyAllowsNull: true,
