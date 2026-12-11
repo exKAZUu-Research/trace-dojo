@@ -181,9 +181,10 @@ export interface SqlSemantics {
   queryColumnType?: (kind: SqlType['kind']) => SqlType | undefined;
   /**
    * How a column numbers the rows that give it no value, or `undefined` for a column that does not, such as one
-   * without an auto-increment constraint. SQLite also numbers an `INTEGER PRIMARY KEY`.
+   * without an auto-increment constraint. `primaryKey` tells whether the column alone is the table's primary key, by
+   * its own constraint or the table's, as SQLite numbers an `INTEGER` column that is.
    */
-  autoIncrement: (column: ColumnDefinition) => AutoIncrement | undefined;
+  autoIncrement: (column: ColumnDefinition, primaryKey: boolean) => AutoIncrement | undefined;
   /** Whether a common table may refer to itself only after `WITH RECURSIVE`; SQLite and Oracle need no keyword. */
   recursionNeedsKeyword: boolean;
   /** Whether primary key columns accept null, as SQLite's do. */
