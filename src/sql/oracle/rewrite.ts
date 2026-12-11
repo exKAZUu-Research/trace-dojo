@@ -67,7 +67,7 @@ export function rewriteStatement(statement: Statement, rewriting: Rewriting): St
   const rownumLeft = findNode(rewritten, (node) => isRownum(node as Expression));
   if (rownumLeft) throw unsupportedRownum(rownumLeft as Span);
   const prior = findNode(rewritten, (node) => isPrior(node as Expression));
-  if (prior) throw new SqlSyntaxError('PRIOR は、CONNECT BY のある問い合わせでだけ使えます。', prior as Span);
+  if (prior) throw new SqlSyntaxError('この PRIOR の書き方は、この採点環境では使えません。', prior as Span);
   return rewritten;
 }
 
