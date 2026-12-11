@@ -521,13 +521,16 @@ function functionKind(call: FunctionCall, context: ExpressionContext): SqlType['
 }
 
 /**
- * The kind of a result that may be any of `expressions`: the kind that those of a known kind all have, so that `NULL`
- * and a literal whose kind its context decides (PostgreSQL's `'2024-01-01'`) take it, or none when the known kinds
- * differ, as databases convert a mix of kinds differently.
+ * The kind of a result that may be any of `expressions`: the kind that all of them have, leaving out `NULL` and a
+ * literal whose kind its context decides (PostgreSQL's `'2024-01-01'`), or none when they differ or one of them is of
+ * an unknown kind, as databases convert a mix of kinds differently.
  */
 function commonKind(expressions: readonly Expression[], context: ExpressionContext): SqlType['kind'] | undefined {
-  const kinds = new Set(expressions.map((expression) => staticKind(expression, context)));
-  kinds.delete(undefined);
+  const kinds = new Set<SqlType['kind'] | undefined>();
+  for (const expression of expressions) {
+    const kind = staticKind(expression, context);
+    if (kind !== undefined || expression.kind !== 'literal') kinds.add(kind);
+  }
   return kinds.size === 1 ? [...kinds][0] : undefined;
 }
 
