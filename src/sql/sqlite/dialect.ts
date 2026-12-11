@@ -8,7 +8,7 @@ import { defineDialect, type SqlDialect } from '../dialect';
 import type { SqlType, TypedOperand } from '../types';
 import { arithmetic, isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
 import { SCALAR_MAX, SCALAR_MIN, sqliteFunctions } from './functions';
-import { sqliteColumnType } from './types';
+import { type Affinity, affinityOf, sqliteColumnType } from './types';
 import { integralReal, numberOfText, numberPrefixOfText, sqliteText } from './values';
 
 /**
@@ -167,14 +167,31 @@ function sqliteCastType(type: TypeName): SqlType | undefined {
   if (type.name.includes('BLOB')) return undefined;
   const column = sqliteColumnType(type);
   if (!column) return undefined;
-  return { ...column, coerce: (value) => castValue(value, column.kind, type.name) };
+  const affinity = affinityOf(type.name);
+  return { ...column, coerce: (value) => castValue(value, affinity) };
 }
 
-function castValue(value: Exclude<SqlValue, null>, kind: SqlType['kind'], typeName: string): SqlValue {
-  if (kind === 'text') return sqliteText(typeof value === 'boolean' ? BigInt(value) : value);
-  if (kind === 'any' && !/NUM|DEC|DATE|BOOL/.test(typeName)) return value;
-  const number = numberOf(value);
-  if (kind === 'float') return toFloat(number);
-  if (typeof number === 'bigint') return number;
-  return kind === 'integer' ? BigInt(Math.trunc(toFloat(number))) : integralReal(toFloat(number));
+/** A value converted to an affinity as `CAST` converts it, where a cast to NUMERIC leaves numbers as they are. */
+function castValue(value: Exclude<SqlValue, null>, affinity: Affinity): SqlValue {
+  const plain = typeof value === 'boolean' ? BigInt(value) : value;
+  switch (affinity) {
+    case 'text': {
+      return sqliteText(plain);
+    }
+    case 'blob': {
+      return plain;
+    }
+    case 'real': {
+      return toFloat(numberOf(plain));
+    }
+    case 'integer': {
+      const number = numberOf(plain);
+      return typeof number === 'bigint' ? number : BigInt(Math.trunc(toFloat(number)));
+    }
+    case 'numeric': {
+      if (typeof plain !== 'string') return plain;
+      const number = numberPrefixOfText(plain);
+      return typeof number === 'bigint' ? number : integralReal(toFloat(number));
+    }
+  }
 }

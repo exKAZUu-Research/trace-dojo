@@ -3,7 +3,7 @@ import type { SqlType } from '../types';
 import { type SqlValue, toFloat } from '../values';
 import { integralReal, numberOfText, sqliteText } from './values';
 
-type Affinity = 'integer' | 'real' | 'numeric' | 'text' | 'blob';
+export type Affinity = 'integer' | 'real' | 'numeric' | 'text' | 'blob';
 
 /**
  * A column's type in SQLite, which accepts any type name and only decides the column's affinity: what values it converts
@@ -27,7 +27,7 @@ function kindOf(name: string, affinity: Affinity): SqlType['kind'] {
 }
 
 /** The rules of SQLite's "Determination Of Column Affinity", in order. */
-function affinityOf(name: string): Affinity {
+export function affinityOf(name: string): Affinity {
   if (name.includes('INT')) return 'integer';
   if (/CHAR|CLOB|TEXT/.test(name)) return 'text';
   if (name === '' || name.includes('BLOB')) return 'blob';
