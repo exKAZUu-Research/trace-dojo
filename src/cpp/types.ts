@@ -1,7 +1,9 @@
 import { type FloatName, INT_PROPERTIES, type IntName } from '../c/types';
 import type { ConstantLocation, Expr, LibraryConstant } from './expr';
 import type { ClassOperations, LibraryClass } from './library/libraryClass';
+import type { LibraryTemplate } from './library/registry';
 import type { CompiledFunction, Eval, Frame } from './runtime';
+import type { Entity, NamespaceInfo, Scope } from './scopes';
 import type { Syntax } from './syntax';
 import type { Ptr } from './values';
 
@@ -13,17 +15,39 @@ interface Qualified {
 
 /** A C++ type; a reference type appears only where a variable, parameter, or function result is declared. */
 export type Type =
-  | ({ kind: 'void' } & Qualified)
-  | ({ kind: 'int'; name: IntName } & Qualified)
+  /** Void, or a template template argument (`Wrap<std::vector>`) carrying the template it names. */
+  | ({ kind: 'void'; template?: LibraryTemplate } & Qualified)
+  /** An integer type, or an enumeration whose values have the type `name` underlies. */
+  | ({
+      kind: 'int';
+      name: IntName;
+      enumeration?: EnumInfo;
+      templateValue?: number | bigint;
+      /** The character type whose values the integer type `name` holds (`wchar_t` holds `int`'s on arm64 macOS). */
+      character?: CharacterTypeName;
+    } & Qualified)
   | ({ kind: 'float'; name: FloatName } & Qualified)
   | ({ kind: 'nullptr' } & Qualified)
   | ({ kind: 'pointer'; to: Type } & Qualified)
-  | { kind: 'reference'; to: Type }
+  | { kind: 'reference'; to: Type; isRvalue?: boolean }
   /** An array, whose length is undefined while it is incomplete (`int a[]` before its initializer). */
-  | ({ kind: 'array'; of: Type; length?: number } & Qualified)
+  | ({ kind: 'array'; of: Type; length?: number; variableLength?: Eval<unknown> } & Qualified)
   | ({ kind: 'class'; cls: ClassInfo } & Qualified)
-  /** The type of a function's name, which only a call or a library algorithm's argument may use. */
-  | { kind: 'function'; ret: Type; params: Type[] };
+  | ({ kind: 'memberPointer'; cls: ClassInfo; to: Type } & Qualified)
+  /**
+   * The type of a function's name, which only a call or a library algorithm's argument may use; a member function's
+   * type, which a pointer to a member has, says whether the function is const.
+   */
+  | { kind: 'function'; ret: Type; params: Type[]; isConstMember?: boolean; isVariadic?: boolean };
+
+export type CharacterTypeName = 'wchar_t' | 'char8_t' | 'char16_t' | 'char32_t';
+
+export const CHARACTER_TYPES: Readonly<Record<CharacterTypeName, IntName>> = {
+  wchar_t: 'int',
+  char8_t: 'uchar',
+  char16_t: 'ushort',
+  char32_t: 'uint',
+};
 
 export type IntType = Extract<Type, { kind: 'int' }>;
 export type FloatType = Extract<Type, { kind: 'float' }>;
@@ -57,6 +81,24 @@ export const CHAR_POINTER: PointerType = { kind: 'pointer', to: CHAR };
 
 export type Access = 'public' | 'protected' | 'private';
 
+export class EnumInfo {
+  readonly enumerators = new Map<string, number | bigint>();
+  isDefined = false;
+  /** The namespace the enumeration is declared in, undefined for the global one. */
+  namespace?: NamespaceInfo;
+
+  constructor(
+    readonly name: string,
+    readonly isScoped: boolean,
+    public underlying: IntName,
+    readonly hasFixedType: boolean
+  ) {}
+}
+
+export function isScopedEnum(type: Type): boolean {
+  return type.kind === 'int' && type.enumeration?.isScoped === true;
+}
+
 export interface FieldInfo {
   name: string;
   type: Type;
@@ -67,8 +109,28 @@ export interface FieldInfo {
   row: number;
   /** The default member initializer (`int speed = 2;`, `Turtle t{1, 2};`), compiled with the class. */
   initializer?: Syntax;
+  isMutable?: boolean;
+  alignment?: number;
   directInitializer?: boolean;
+  /** The anonymous union or struct members through which a member of one of them is reached from the class. */
+  path?: readonly FieldInfo[];
+  bitWidth?: number;
+  /** Whether the member holds the subobject of a base after the first or of a virtual base. */
+  isBase?: boolean;
 }
+
+/** A base that the objects of a class hold in a member: a base after the first, or a virtual base. */
+export interface SecondaryBase {
+  cls: ClassInfo;
+  access: Access;
+  field: FieldInfo;
+  isVirtual?: boolean;
+}
+
+export type UsingMember =
+  | { kind: 'field'; field: FieldInfo }
+  | { kind: 'staticField'; field: StaticFieldInfo }
+  | { kind: 'type'; type: Type };
 
 export interface StaticFieldInfo {
   name: string;
@@ -110,10 +172,10 @@ export interface ParamInfo {
   };
   /** Whether a call to a library function may leave the argument out, which the library then supplies. */
   isOptional?: boolean;
+  pack?: string;
   row: number;
 }
 
-/** A function, a member function, a constructor, or a destructor, written by the program or by the library. */
 export interface FunctionInfo {
   name: string;
   /** The name in messages, such as `MyTurtle::move` or `std::max`. */
@@ -154,22 +216,48 @@ export interface FunctionInfo {
   definition?: Syntax;
   /** Whether the function takes any number of further arguments, as `printf` does. */
   isVariadic?: boolean;
-  /** Whether a constructor takes part only in direct initialization, as `std::vector(size_type)` does. */
+  /** Whether the function is constexpr (or consteval), which constant expressions may call. */
+  isConstexpr?: boolean;
+  isConsteval?: boolean;
+  refQualifier?: '&' | '&&';
   isExplicit?: boolean;
   /**
    * Deduces a library function template's parameter types from the arguments of a call, giving the function the call
    * uses, or undefined when deduction fails.
    */
-  instantiate?: (args: Expr[], templateArgs: Type[] | undefined) => FunctionInfo | undefined;
+  instantiate?: (args: Expr[], templateArgs: Type[] | undefined, isAddress?: boolean) => FunctionInfo | undefined;
   /** Whether the function is an instance of a template, which overload resolution likes less than a function. */
   isTemplate?: boolean;
+  templatePattern?: { node: Syntax | undefined };
+  /** What partial ordering compares a function template's instance by (C++20 [temp.func.order]). */
+  templateOrder?: {
+    /** How specialized the parameter types are, which partial ordering prefers more of. */
+    readonly specificity: number;
+    readonly hasTrailingPack: boolean;
+    /** How each reference parameter orders against another's, which breaks ties between reference parameters. */
+    readonly references: readonly (number | undefined)[];
+    /** The parameter types as written, with the template's parameters named by position. */
+    readonly signature: string;
+    /** The constraints as written, with the template's parameters named by position, or empty when there are none. */
+    readonly constraints: string;
+  };
+  /** Compiles a template instance's body the first time the program uses it. */
+  lazyCompile?: () => void;
+  templateScopes?: Scope[];
+  namespace?: NamespaceInfo;
+  isConversion?: boolean;
+  /** Whether the function is deleted (`= delete`), which overload resolution may choose but no call may use. */
+  isDeleted?: boolean;
+  /** Whether the function is defaulted on its first declaration (`= default`), which leaves it not user-provided. */
+  isDefaulted?: boolean;
+  /** Whether `using Base::Base;` gives the constructor, which a declared one with the same parameters hides. */
+  isInherited?: boolean;
 }
 
 /** The library's implementation of a function: it receives the arguments as the parameters declare them. */
 export type NativeFunction = (args: unknown[], context: NativeContext) => unknown;
 
 export interface NativeContext {
-  /** The object of a member function. */
   self: unknown;
   readonly selfLocation?: Ptr;
   readonly frame: Frame;
@@ -178,7 +266,6 @@ export interface NativeContext {
 
 let nextClassId = 0;
 
-/** A class or struct, written by the program or provided by the library. */
 export class ClassInfo {
   readonly id = nextClassId++;
   base?: ClassInfo;
@@ -194,7 +281,6 @@ export class ClassInfo {
   isComplete = false;
   /** The final overrider of each virtual function, by its signature. */
   virtuals = new Map<string, FunctionInfo>();
-  /** The library's behavior for a class it provides, such as `std::string`. */
   library?: LibraryClass;
   /** How objects are copied, assigned, and destroyed, set once the class is complete. */
   operations?: ClassOperations;
@@ -202,23 +288,111 @@ export class ClassInfo {
   memberTypes = new Map<string, Type>();
   /** The static constants of a library class, such as `std::string::npos`. */
   constants = new Map<string, (row: number) => Expr>();
+  memberTemplates = new Map<string, Extract<Entity, { kind: 'template' }>>();
   isTurtle = false;
   /** Whether copying is deleted, as for `Turtle`. */
   isNoncopyable = false;
   implicitCopyFromConst = true;
+  /**
+   * Whether the class's implicit copy constructor, or copy assignment, is deleted because the class declares a move
+   * (C++20 [class.copy.ctor]p6); unlike `isNoncopyable` and `isAssignmentDeleted`, its moves stay usable.
+   */
+  isCopyDeletedByMove = false;
+  isCopyAssignmentDeletedByMove = false;
+  /**
+   * Whether an object of the class can be move-assigned: by a written or defaulted move assignment, by its copy
+   * assignment when it declares no move, or member by member when it declares neither.
+   */
+  movesByAssignment = true;
+  hasDefaultedCopyConstructor = false;
+  hasDefaultedCopyAssignment = false;
+  hasDefaultedMoveConstructor = false;
+  hasDefaultedMoveAssignment = false;
   /** Whether the implicit copy assignment is deleted, as for a class with a const or reference member. */
   isAssignmentDeleted = false;
   /** Whether the implicit default constructor is deleted, as for a class with an uninitialized reference member. */
   isDefaultConstructorDeleted = false;
-  /** Whether the class is `final`, which no class may derive from. */
   isFinal = false;
-  /** The constructor a class without user-declared ones has, when it has anything to initialize. */
   row = -1;
 
+  templateOrigin?: object;
+  templateArgs?: readonly Type[];
+  /** The explicit or partial specialization of the template the class is defined from; undefined for the primary. */
+  templatePattern?: object;
+  templateScopes?: Scope[];
+  /** The template the class's name denotes with template arguments in its own scope (`Box<T>` in `Box`). */
+  templateEntity?: Entity;
+  namespace?: NamespaceInfo;
+  /**
+   * The namespace whose names the member functions see, when the class is declared in another one than it is a member
+   * of: the program's specialization of a library template in its reopened `std`.
+   */
+  declaredIn?: NamespaceInfo;
+  alignment?: number;
+  isLambda = false;
+  /** Whether a closure's lambda has a capture list that is not empty, which leaves it no function pointer. */
+  hasLambdaCapture = false;
+  isLibrarySource = false;
+  outer?: ClassInfo;
+  localScopes?: Scope[];
+  readonly friendClasses = new Set<ClassInfo>();
+  readonly friendFunctions = new Set<FunctionInfo>();
+  readonly friendClassTemplates = new Set<object>();
+  readonly friendTemplateNames = new Set<string>();
+  /** Whether the class declares a constructor that `constructors` leaves out (a defaulted copy constructor). */
+  declaresConstructor = false;
+  /** Whether the class has no name, which a typedef that names it gives it (`typedef struct { ... } P;`). */
+  isUnnamed = false;
+  /**
+   * The bases after the first (`class C : A, B`), each of which an object holds as a subobject in a member of its
+   * own, which conversions to the base and the base's members reach.
+   */
+  secondaryBases: SecondaryBase[] = [];
+  usingAccess = new Map<string, Access>();
+  usingMembers = new Map<string, UsingMember>();
+  /** The virtual bases the class's base clause names, whose members the class adds once its members are declared. */
+  directVirtualBases: { cls: ClassInfo; access: Access }[] = [];
+
+  /**
+   * The virtual bases of the class and of its bases (`class B : virtual public A`), each of which only the complete
+   * object holds, in a member of the class whose objects are complete.
+   */
+  get virtualBases(): ClassInfo[] {
+    const found: ClassInfo[] = [];
+    const add = (cls: ClassInfo): void => {
+      if (!found.includes(cls)) found.push(cls);
+    };
+    for (const current of firstBaseChain(this)) {
+      for (const { cls } of current.directVirtualBases) {
+        for (const inner of cls.virtualBases) add(inner);
+        add(cls);
+      }
+      for (const secondary of current.secondaryBases) {
+        for (const inner of secondary.cls.virtualBases) add(inner);
+        if (secondary.isVirtual) add(secondary.cls);
+      }
+    }
+    return found;
+  }
+
+  virtualBaseField(base: ClassInfo): FieldInfo | undefined {
+    for (const current of firstBaseChain(this)) {
+      const secondary = current.secondaryBases.find((candidate) => candidate.isVirtual && candidate.cls === base);
+      if (secondary) return secondary.field;
+    }
+    return undefined;
+  }
+
+  anonymousFields: FieldInfo[] = [];
+
   constructor(
-    readonly name: string,
-    readonly key: 'class' | 'struct'
+    public name: string,
+    readonly key: 'class' | 'struct' | 'union'
   ) {}
+
+  get isUnion(): boolean {
+    return this.key === 'union';
+  }
 
   get ownFields(): FieldInfo[] {
     return this.fields.filter((field) => field.owner === this);
@@ -238,8 +412,16 @@ export class ClassInfo {
 
   distanceToBase(other: ClassInfo): number | undefined {
     if (this === other) return 0;
+    for (const { cls: base } of this.directVirtualBases) {
+      const distance = base.distanceToBase(other);
+      if (distance !== undefined) return distance + 1;
+    }
     const primary = this.base?.distanceToBase(other);
     if (primary !== undefined) return primary + 1;
+    for (const { cls: base } of this.secondaryBases) {
+      const distance = base.distanceToBase(other);
+      if (distance !== undefined) return distance + 1;
+    }
     for (const base of this.library?.additionalPublicBases ?? []) {
       const distance = base.distanceToBase(other);
       if (distance !== undefined) return distance + 1;
@@ -258,6 +440,10 @@ export function isCopyConstructor(fn: FunctionInfo, cls: ClassInfo): boolean {
   );
 }
 
+export function sameSignature(a: FunctionInfo, b: FunctionInfo): boolean {
+  return a.refQualifier === b.refQualifier && sameParameters(a, b);
+}
+
 export function sameParameters(a: FunctionInfo, b: FunctionInfo): boolean {
   return (
     a.params.length === b.params.length &&
@@ -270,8 +456,8 @@ export function pointerTo(type: Type, isConst = false): PointerType {
   return isConst ? { kind: 'pointer', to: type, isConst } : { kind: 'pointer', to: type };
 }
 
-export function referenceTo(type: Type): ReferenceType {
-  return { kind: 'reference', to: type };
+export function referenceTo(type: Type, isRvalue = false): ReferenceType {
+  return isRvalue ? { kind: 'reference', to: type, isRvalue } : { kind: 'reference', to: type };
 }
 
 export function classType(cls: ClassInfo, isConst = false): ClassType {
@@ -296,7 +482,13 @@ export function allowsConstantCopy(type: Type): boolean {
 export function allowsMemberAssignment(type: Type): boolean {
   if (type.kind === 'reference' || isConstType(type)) return false;
   if (type.kind === 'array') return allowsMemberAssignment(type.of);
-  return type.kind !== 'class' || !type.cls.isAssignmentDeleted;
+  return type.kind !== 'class' || !(type.cls.isAssignmentDeleted || type.cls.isCopyAssignmentDeletedByMove);
+}
+
+export function allowsMemberMoveAssignment(type: Type): boolean {
+  if (type.kind === 'reference' || isConstType(type)) return false;
+  if (type.kind === 'array') return allowsMemberMoveAssignment(type.of);
+  return type.kind !== 'class' || type.cls.movesByAssignment;
 }
 
 export function isConstType(type: Type): boolean {
@@ -322,7 +514,6 @@ export function withConst<T extends Type>(type: T, isConst = true): T {
   return isConst ? { ...type, isConst: true } : unqualified(type);
 }
 
-/** The type of the object a reference refers to, or the type itself. */
 export function nonReference(type: Type): Type {
   return type.kind === 'reference' ? type.to : type;
 }
@@ -372,7 +563,6 @@ export function intMin(name: IntName): bigint {
   return INT_PROPERTIES[name].min;
 }
 
-/** The integer conversion rank of a type, which the usual arithmetic conversions compare. */
 export function intRank(name: IntName): number {
   return INT_PROPERTIES[name].rank;
 }
@@ -385,7 +575,6 @@ export function isSigned(type: IntType): boolean {
   return INT_PROPERTIES[type.name].signed;
 }
 
-/** The type an array or function decays to where a value is needed. */
 export function decay(type: Type): Type {
   if (type.kind === 'array') return pointerTo(type.of);
   return type;
@@ -396,7 +585,10 @@ export function sameType(a: Type, b: Type, withQualifiers = true): boolean {
   if (a.kind !== b.kind) return false;
   if (withQualifiers && isConstType(a) !== isConstType(b) && a.kind !== 'array') return false;
   switch (a.kind) {
-    case 'int':
+    case 'int': {
+      const other = b as typeof a;
+      return a.name === other.name && a.enumeration === other.enumeration && a.character === other.character;
+    }
     case 'float': {
       return a.name === (b as typeof a).name;
     }
@@ -404,7 +596,8 @@ export function sameType(a: Type, b: Type, withQualifiers = true): boolean {
       return sameType(a.to, (b as typeof a).to, true);
     }
     case 'reference': {
-      return sameType(a.to, (b as typeof a).to, true);
+      const other = b as typeof a;
+      return a.isRvalue === other.isRvalue && sameType(a.to, other.to, true);
     }
     case 'array': {
       const other = b as typeof a;
@@ -413,8 +606,14 @@ export function sameType(a: Type, b: Type, withQualifiers = true): boolean {
     case 'class': {
       return a.cls === (b as typeof a).cls;
     }
+    case 'memberPointer': {
+      const other = b as typeof a;
+      return a.cls === other.cls && sameType(a.to, other.to);
+    }
     case 'function': {
       const other = b as typeof a;
+      if ((a.isConstMember === true) !== (other.isConstMember === true)) return false;
+      if ((a.isVariadic === true) !== (other.isVariadic === true)) return false;
       return (
         sameType(a.ret, other.ret) &&
         a.params.length === other.params.length &&
@@ -460,14 +659,22 @@ export function typeName(type: Type, inner = ''): string {
       return typeName(type.to, star);
     }
     case 'reference': {
-      if (type.to.kind === 'array') return typeName(type.to, `(&${inner})`);
-      return typeName(type.to, `&${inner}`);
+      const ampersands = type.isRvalue ? '&&' : '&';
+      if (type.to.kind === 'array') return typeName(type.to, `(${ampersands}${inner})`);
+      return typeName(type.to, `${ampersands}${inner}`);
     }
     case 'array': {
       return typeName(type.of, `${inner}[${type.length ?? ''}]`);
     }
     case 'function': {
-      return typeName(type.ret, `${inner}(${type.params.map((param) => typeName(param)).join(', ')})`);
+      const qualifier = type.isConstMember ? ' const' : '';
+      const params = type.params.map((param) => typeName(param));
+      if (type.isVariadic) params.push('...');
+      return typeName(type.ret, `${inner}(${params.join(', ')})${qualifier}`);
+    }
+    case 'memberPointer': {
+      const pointer = `${classDisplayName(type.cls)}::*${constText ? ' const' : ''}${inner}`;
+      return typeName(type.to, type.to.kind === 'function' ? `(${pointer})` : ` ${pointer}`);
     }
   }
 }
@@ -475,7 +682,7 @@ export function typeName(type: Type, inner = ''): string {
 function baseName(type: Type): string {
   switch (type.kind) {
     case 'int': {
-      return INT_NAMES[type.name];
+      return type.enumeration?.name ?? type.character ?? INT_NAMES[type.name];
     }
     case 'float': {
       return type.name === 'ldouble' ? 'long double' : type.name;
@@ -484,12 +691,32 @@ function baseName(type: Type): string {
       return 'std::nullptr_t';
     }
     case 'class': {
-      return type.cls.name;
+      return classDisplayName(type.cls);
+    }
+    case 'void': {
+      return type.template ? templateDisplayName(type.template) : 'void';
     }
     default: {
       return 'void';
     }
   }
+}
+
+export function classDisplayName(cls: ClassInfo): string {
+  const args = cls.templateArgs ? `<${cls.templateArgs.map(templateArgumentName).join(', ')}>` : '';
+  if (cls.outer) return `${classDisplayName(cls.outer)}::${cls.name}${args}`;
+  return cls.namespace ? `${cls.namespace.qualifiedName}::${cls.name}${args}` : `${cls.name}${args}`;
+}
+
+function templateDisplayName(template: LibraryTemplate): string {
+  const { program } = template;
+  if (!program) return `std::${template.name}`;
+  if (program.owner) return `${classDisplayName(program.owner)}::${program.name}`;
+  return program.namespace ? `${program.namespace.qualifiedName}::${program.name}` : program.name;
+}
+
+function templateArgumentName(type: Type): string {
+  return type.kind === 'int' && type.templateValue !== undefined ? String(type.templateValue) : typeName(type);
 }
 
 /** The size in bytes, as `sizeof` gives on arm64 macOS with libc++. */
@@ -513,6 +740,10 @@ export function sizeOf(type: Type): number {
     }
     case 'class': {
       return classLayout(type.cls).size;
+    }
+    case 'memberPointer': {
+      // The Itanium C++ ABI's pointer to a member function holds the function and an adjustment of `this`.
+      return type.to.kind === 'function' ? 16 : 8;
     }
     default: {
       return 1;
@@ -539,12 +770,12 @@ export function alignOf(type: Type): number {
 
 export function isStandardLayout(cls: ClassInfo): boolean {
   if (!cls.isComplete || cls.isPolymorphic) return false;
-  if (cls.library?.aggregateArray) return standardLayoutMember(cls.library.aggregateArray.type);
+  if (cls.library?.aggregateArray) return isStandardLayoutType(cls.library.aggregateArray.type);
   if (cls.library && cls.library.kind !== 'pair') return false;
   const first = cls.fields[0];
   if (
     cls.fields.some(
-      (field) => field.owner !== first.owner || field.access !== first.access || !standardLayoutMember(field.type)
+      (field) => field.owner !== first.owner || field.access !== first.access || !isStandardLayoutType(field.type)
     )
   )
     return false;
@@ -555,9 +786,9 @@ export function isStandardLayout(cls: ClassInfo): boolean {
   return !cls.base || isStandardLayout(cls.base);
 }
 
-function standardLayoutMember(type: Type): boolean {
-  if (type.kind === 'reference') return false;
-  if (type.kind === 'array') return standardLayoutMember(type.of);
+export function isStandardLayoutType(type: Type): boolean {
+  if (type.kind === 'reference' || type.kind === 'void' || type.kind === 'function') return false;
+  if (type.kind === 'array') return isStandardLayoutType(type.of);
   return type.kind !== 'class' || isStandardLayout(type.cls);
 }
 
@@ -572,6 +803,69 @@ export function baseSubobjectOffset(derived: ClassInfo, base: ClassInfo): number
 export function fieldSubobjectOffset(derived: ClassInfo, field: FieldInfo): number {
   const own = classLayout(field.owner).fieldOffsets?.[field.index] ?? field.index;
   return baseSubobjectOffset(derived, field.owner) + own;
+}
+
+/**
+ * Whether an object of a type holds a subobject of a class with virtual bases, whose Itanium layout (a vtable pointer
+ * and the virtual bases placed once at the end of the complete object) `classLayout` does not follow.
+ */
+export function holdsVirtualBases(type: Type): boolean {
+  while (type.kind === 'array') type = type.of;
+  if (type.kind !== 'class' || type.cls.library) return false;
+  const { cls } = type;
+  if (cls.virtualBases.length > 0) return true;
+  if (cls.base && holdsVirtualBases(classType(cls.base))) return true;
+  if (cls.secondaryBases.some((secondary) => holdsVirtualBases(classType(secondary.cls)))) return true;
+  return cls.ownFields.some((field) => field.type.kind !== 'reference' && holdsVirtualBases(field.type));
+}
+
+/**
+ * Whether an object of the type holds a `std::tuple`, whose element layout follows its leaf bases rather than libc++'s
+ * (padding differs, `sizeof(std::tuple<char, char, int>)` among them).
+ */
+export function holdsTuple(type: Type): boolean {
+  while (type.kind === 'array') type = type.of;
+  if (type.kind !== 'class' || type.cls.library) return false;
+  const { cls } = type;
+  if (cls.isLibrarySource) return typeName(type).startsWith('std::tuple<');
+  if (cls.base && holdsTuple(classType(cls.base))) return true;
+  return cls.ownFields.some((field) => field.type.kind !== 'reference' && holdsTuple(field.type));
+}
+
+/**
+ * Whether an object of a type holds a class with an empty base after the first, which the Itanium ABI places at the
+ * start of the object while `classLayout` gives it a byte of its own.
+ */
+export function holdsEmptySecondaryBase(type: Type): boolean {
+  while (type.kind === 'array') type = type.of;
+  if (type.kind !== 'class' || type.cls.library) return false;
+  const { cls } = type;
+  if (cls.secondaryBases.some(({ cls: base }) => !base.library && !base.isPolymorphic && base.fields.length === 0))
+    return true;
+  if (cls.base && holdsEmptySecondaryBase(classType(cls.base))) return true;
+  if (cls.secondaryBases.some((secondary) => holdsEmptySecondaryBase(classType(secondary.cls)))) return true;
+  return cls.ownFields.some((field) => field.type.kind !== 'reference' && holdsEmptySecondaryBase(field.type));
+}
+
+/**
+ * A base class an object of the class holds more than one subobject of, counting a virtual base once, if any
+ * (`struct C : A, B {}` with `struct B : A {}`).
+ */
+export function repeatedBase(cls: ClassInfo): ClassInfo | undefined {
+  const subobjects: ClassInfo[] = [];
+  const addNonVirtual = (current: ClassInfo): void => {
+    for (const base of [current.base, ...current.secondaryBases.filter((s) => !s.isVirtual).map((s) => s.cls)]) {
+      if (!base || base.library) continue;
+      subobjects.push(base);
+      addNonVirtual(base);
+    }
+  };
+  addNonVirtual(cls);
+  for (const base of cls.virtualBases) {
+    subobjects.push(base);
+    addNonVirtual(base);
+  }
+  return subobjects.find((base, index) => subobjects.indexOf(base) !== index);
 }
 
 interface ClassLayout {
@@ -595,7 +889,7 @@ function classLayout(cls: ClassInfo): ClassLayout {
     return { size, align, dataSize: size, baseOffset: 0, fieldOffsets, atOrigin };
   }
   let offset = cls.isPolymorphic && !cls.base?.isPolymorphic ? 8 : 0;
-  let align = offset > 0 ? 8 : 1;
+  let align = Math.max(offset > 0 ? 8 : 1, cls.alignment ?? 1);
   let baseOffset = 0;
   let emptyBase: ReadonlySet<ClassInfo> | undefined;
   if (cls.base) {
@@ -613,10 +907,35 @@ function classLayout(cls: ClassInfo): ClassLayout {
     align = Math.max(align, base.align);
   }
   const fieldOffsets: number[] = [];
-  for (const field of cls.ownFields) {
+  // The bit at which the next bit-field may start while bit-fields follow one another.
+  let bits: number | undefined;
+  const placeBits = (type: Type, width: number): number => {
+    const unit = sizeOf(type) * 8;
+    let at = bits ?? offset * 8;
+    // A bit-field starts a new unit of its type when it would straddle one.
+    if (Math.floor(at / unit) !== Math.floor((at + width - 1) / unit)) at = Math.ceil(at / unit) * unit;
+    bits = at + width;
+    return at;
+  };
+  const ownFields = cls.ownFields;
+  for (const field of ownFields) {
     // A reference member takes the room of a pointer, though `sizeof` of a reference type is that of its referent.
     const type = field.type.kind === 'reference' ? pointerTo(field.type.to) : field.type;
-    const fieldAlign = alignOf(type);
+    const fieldAlign = Math.max(alignOf(type), field.alignment ?? 1);
+    // Every member of a union starts at its beginning.
+    if (cls.isUnion) {
+      fieldOffsets[field.index] = 0;
+      offset = Math.max(offset, field.bitWidth === undefined ? sizeOf(type) : Math.ceil(field.bitWidth / 8));
+      align = Math.max(align, fieldAlign);
+      continue;
+    }
+    if (field.bitWidth !== undefined) {
+      fieldOffsets[field.index] = Math.floor(placeBits(type, field.bitWidth) / 8);
+      align = Math.max(align, fieldAlign);
+      continue;
+    }
+    if (bits !== undefined) offset = Math.ceil(bits / 8);
+    bits = undefined;
     const at = Math.ceil(offset / fieldAlign) * fieldAlign;
     const members = at === 0 ? typesAtOrigin(type) : undefined;
     const hasConflict = members && emptyBase && [...members].some((member) => emptyBase.has(member));
@@ -626,6 +945,7 @@ function classLayout(cls: ClassInfo): ClassLayout {
     offset = fieldOffset + sizeOf(type);
     align = Math.max(align, fieldAlign);
   }
+  if (bits !== undefined) offset = Math.ceil(bits / 8);
   const size = Math.ceil(offset / align) * align;
   const layout = { size: size === 0 ? 1 : size, align, dataSize: offset, baseOffset, fieldOffsets, atOrigin };
   if (cls.isComplete && !cls.library) completedLayouts.set(cls, layout);
@@ -651,4 +971,27 @@ function isPodType(type: Type): boolean {
   if (type.kind === 'array') return isPodType(type.of);
   if (type.kind === 'class') return isPodForLayout(type.cls);
   return type.kind !== 'reference';
+}
+
+/**
+ * A class and every class it derives from, each once, in the order a lookup through the bases visits them: the class
+ * and its first bases, then the bases after the first, each with its own bases, and the virtual bases.
+ */
+export function selfAndBases(cls: ClassInfo): ClassInfo[] {
+  const found: ClassInfo[] = [];
+  const visit = (start: ClassInfo): void => {
+    const chain = firstBaseChain(start).filter((current) => !found.includes(current));
+    found.push(...chain);
+    for (const current of chain) {
+      for (const { cls: base } of [...current.secondaryBases, ...current.directVirtualBases]) visit(base);
+    }
+  };
+  visit(cls);
+  return found;
+}
+
+export function firstBaseChain(cls: ClassInfo): ClassInfo[] {
+  const chain: ClassInfo[] = [];
+  for (let current: ClassInfo | undefined = cls; current; current = current.base) chain.push(current);
+  return chain;
 }

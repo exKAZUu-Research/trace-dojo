@@ -1,5 +1,5 @@
 import { CompileError } from '../../interpreter/diagnostics';
-import { implicitConversion } from '../conversions';
+import { decayedFunction, implicitConversion } from '../conversions';
 import { CppRuntimeError, NarrowingConversionError } from '../errors';
 import {
   type ConstantLocation,
@@ -34,7 +34,7 @@ import {
   VOID,
   withConst,
 } from '../types';
-import { ArrayStore, CObject, endLifetime, holdValues, NULL_PTR, type Ptr, type Value } from '../values';
+import { ArrayStore, BEFORE_BEGIN, CObject, endLifetime, holdValues, NULL_PTR, Ptr, type Value } from '../values';
 import { bitReferences } from './bitReference';
 import { sequenceAddress, SequenceValue } from './containerValues';
 import {
@@ -44,6 +44,7 @@ import {
   type ElementOperations,
   elementOperations,
   equalTo,
+  lessOperator,
   lessThan,
   movedArgument,
   predicateCallback,
@@ -55,6 +56,7 @@ import {
   truthy,
 } from './elements';
 import {
+  classIteratorWalk,
   elementLocation,
   POINTER_ITERATOR,
   positionOf,
@@ -66,6 +68,7 @@ import type { Library } from './registry';
 import {
   listSort,
   listSortInPlace,
+  mergeListRuns,
   reserveSequenceStorage as reserve,
   SequenceEditor,
   type Source,
@@ -317,7 +320,7 @@ export function sequenceClass(library: Library, kind: SequenceKind, element: Typ
             cls,
             range.params,
             ([first, last], { frame }) => {
-              const source = range.read(first, last);
+              const source = range.read(frame, first, last);
               reserve(frame, source.length);
               return editor.constructRange(frame, make([]), source);
             },
@@ -354,7 +357,7 @@ interface IteratorRange {
   params: Type[];
   /** Whether the iterators only go forward, as those of the unordered containers do. */
   isForwardOnly: boolean;
-  read: (first: unknown, last: unknown, destination?: SequenceValue) => Source;
+  read: (frame: Frame, first: unknown, last: unknown, destination?: SequenceValue) => Source;
 }
 
 /**
@@ -368,12 +371,16 @@ export function iteratorRange(
   ops: () => ElementOperations,
   output: 'construct' | 'assign' = 'construct'
 ): IteratorRange | undefined {
-  const params = [first, last].map((arg) =>
+  const [firstType, lastType] = [first, last].map((arg) =>
     arg.type.kind === 'array' ? pointerTo(arg.type.of) : unqualified(arg.type)
   );
-  const [input, end] = params.map((type) => iteratorElement(type));
-  if (!input || !end || !sameType(params[0], params[1])) return;
+  // Both parameters are one template parameter, which a braced end (`{}`) leaves to the first to deduce.
+  const params = [firstType, last.braced ? firstType : lastType];
+  if (!sameType(params[0], params[1])) return;
   const type = params[0];
+  if (type.kind === 'class' && !type.cls.library) return classIteratorRange(compiler, params, element, ops, first.row);
+  const [input, end] = params.map((type) => iteratorElement(type));
+  if (!input || !end) return;
   const proxy = type.kind === 'class' ? type.cls.library?.iteratorReference : undefined;
   const from = proxy ?? input;
   const isReverse = type.kind === 'class' && type.cls.library?.isReverse === true;
@@ -405,7 +412,7 @@ export function iteratorRange(
   return {
     params,
     isForwardOnly: type.kind === 'class' && type.cls.name.startsWith('std::unordered_'),
-    read: (a, b, destination) => {
+    read: (_frame, a, b, destination) => {
       const first = a as Ptr;
       const last = b as Ptr;
       if (
@@ -436,6 +443,30 @@ export function iteratorRange(
   };
 }
 
+function classIteratorRange(
+  compiler: ExpressionCompiler,
+  params: Type[],
+  element: Type,
+  ops: () => ElementOperations,
+  row: number
+): IteratorRange | undefined {
+  const target = unqualified(element);
+  const walk = classIteratorWalk(compiler, params[0], row, (value) =>
+    elementConstruction(compiler, target, [value], row)
+  );
+  if (!walk) return;
+  return {
+    params,
+    isForwardOnly: false,
+    read: (frame, first, last) => {
+      const { copy, destroy } = ops();
+      const values = walk(frame, first, last) as Value[];
+      if (destroy) for (const object of values) frame.temporaries.push({ object, destroy });
+      return storedSource(values, copy);
+    },
+  };
+}
+
 function assignArray(
   frame: Frame,
   target: SequenceValue,
@@ -448,7 +479,7 @@ function assignArray(
   }
 }
 
-function iteratorElement(type: Type): Type | undefined {
+export function iteratorElement(type: Type): Type | undefined {
   if (type.kind === 'pointer' && type.to.kind !== 'void' && type.to.kind !== 'function') return type.to;
   if (type.kind === 'class' && type.cls.library?.kind === 'iterator') return type.cls.library.args[0];
   return undefined;
@@ -710,7 +741,7 @@ function sequenceMethods(
       types.iterator,
       (self, [at, first, last], frame) => {
         const index = positionOf(self, at);
-        const source = range.read(first, last, self);
+        const source = range.read(frame, first, last, self);
         reserve(frame, source.length);
         editor.insertRange(frame, self, index, source, range.isForwardOnly);
         return self.iteratorLocation(index);
@@ -761,7 +792,7 @@ function sequenceMethods(
     const range = args.length === 2 ? iteratorRange(library.compiler, args, element, ops, 'assign') : undefined;
     if (!range) return;
     return instance('assign', range.params, VOID, (self, [first, last], frame) => {
-      const source = range.read(first, last, self);
+      const source = range.read(frame, first, last, self);
       editor.assignRange(frame, self, source, 'member');
     });
   });
@@ -812,21 +843,27 @@ const nonEmpty = (self: SequenceValue): void => {
   if (self.length === 0) throw new CppRuntimeError('emptyContainer');
 };
 
+type ListMethod = (
+  name: string,
+  params: Type[],
+  ret: Type,
+  run: (self: SequenceValue, args: unknown[], frame: Frame) => unknown,
+  options?: { isConst?: boolean }
+) => void;
+
 function listMethods(
   library: Library,
   cls: ClassInfo,
   element: Type,
-  method: (
-    name: string,
-    params: Type[],
-    ret: Type,
-    run: (self: SequenceValue, args: unknown[], frame: Frame) => unknown,
-    options?: { isConst?: boolean }
-  ) => void,
+  method: ListMethod,
   editor: SequenceEditor
 ): void {
-  const less = lessThan(element);
+  const less = lessOperator(element);
   const equal = equalTo(element);
+  for (const isConst of [false, true]) {
+    const iterator = cls.memberTypes.get(isConst ? 'const_iterator' : 'iterator') as Type;
+    method('__before_begin', [], iterator, (self) => new Ptr(self, BEFORE_BEGIN), { isConst });
+  }
   // `checkElementRequirement` stops a call of these members for elements without == or <.
   method('remove', [constRef(element)], SIZE_T, (self, [value], frame) => {
     if (!equal) throw new CppRuntimeError('custom', `${typeName(element)} の値は == で比べられません。`);
@@ -838,15 +875,12 @@ function listMethods(
     frame.runtime.spend(self.length);
     self.reorder((items) => items.toReversed());
   });
+  // A program's operator< may observe the list, so sorting with it shows each splice, as `sort(comp)` does.
+  const plain = unqualified(element);
+  const sortsInPlace = plain.kind === 'class' && !plain.cls.library;
   method('sort', [], VOID, (self, _args, frame) => {
     if (!less) throw new CppRuntimeError('custom', `${typeName(element)} の値は < で比べられません。`);
-    frame.runtime.spend(self.length);
-    self.reorder((items) =>
-      items.toSorted((a, b) => {
-        frame.runtime.spend();
-        return less(a.value, b.value, frame);
-      })
-    );
+    (sortsInPlace ? listSortInPlace : listSort)(frame, self, (a, b) => less(a.read(), b.read(), frame));
   });
   const unique = (self: SequenceValue, frame: Frame, same: (a: Ptr, b: Ptr) => boolean): bigint =>
     removeListRuns(frame, self, editor, 1, (first, candidate) => same(self.location(first), self.location(candidate)));
@@ -859,7 +893,14 @@ function listMethods(
     const [arg] = args;
     if (args.length !== 1) return;
     const operand = { type: element };
-    const call = predicateCallback(library.compiler, unqualified(arg.type), arg.functions, [operand, operand], arg.row);
+    const call = predicateCallback(
+      library.compiler,
+      unqualified(arg.type),
+      arg.functions,
+      [operand, operand],
+      arg.row,
+      arg
+    );
     return call ? (frame, a, b) => truthy(call(frame, a, b)) : undefined;
   };
   addTemplateMethod(cls, 'sort', (args) => {
@@ -877,6 +918,7 @@ function listMethods(
       { owner: cls }
     );
   });
+  listTransferMethods(library, cls, element, method, editor, callable);
   addTemplateMethod(cls, 'unique', (args) => {
     const same = callable(args);
     if (!same) return;
@@ -888,6 +930,103 @@ function listMethods(
       { owner: cls }
     );
   });
+}
+
+function listTransferMethods(
+  library: Library,
+  cls: ClassInfo,
+  element: Type,
+  method: ListMethod,
+  editor: SequenceEditor,
+  callable: (args: Expr[]) => ((frame: Frame, a: Ptr, b: Ptr) => boolean) | undefined
+): void {
+  const less = lessOperator(element);
+  const listRef = referenceTo(classType(cls));
+  const constIterator = cls.memberTypes.get('const_iterator') as Type;
+  for (const otherType of [listRef, { ...listRef, isRvalue: true }]) {
+    method('splice', [constIterator, otherType], VOID, (self, [at, other]) => {
+      spliceAll(self, positionOf(self, at), (other as Ptr).read() as SequenceValue);
+    });
+    method('splice', [constIterator, otherType, constIterator], VOID, (self, [at, other, it]) => {
+      const source = (other as Ptr).read() as SequenceValue;
+      const from = positionOf(source, it, false);
+      spliceRange(self, positionOf(self, at), source, from, from + 1);
+    });
+    method(
+      'splice',
+      [constIterator, otherType, constIterator, constIterator],
+      VOID,
+      (self, [at, other, first, last]) => {
+        const source = (other as Ptr).read() as SequenceValue;
+        spliceRange(self, positionOf(self, at), source, ...rangePositions(source, first, last));
+      }
+    );
+    method('merge', [otherType], VOID, (self, [other], frame) => {
+      if (!less) throw new CppRuntimeError('custom', `${typeName(element)} の値は < で比べられません。`);
+      const middle = self.length;
+      spliceAll(self, middle, (other as Ptr).read() as SequenceValue);
+      mergeListRuns(frame, self, 0, middle, self.length, (a, b) => less(a.read(), b.read(), frame));
+    });
+  }
+  addTemplateMethod(cls, 'merge', (args) => {
+    const [other, comparator] = args;
+    const compare = comparator && callable([comparator]);
+    if (!other || !compare || args.length !== 2) return;
+    return native(
+      'merge',
+      [other.isLvalue && !other.isXvalue ? listRef : { ...listRef, isRvalue: true }, ...callableParams([comparator])],
+      VOID,
+      ([source], { self, frame }) => {
+        const list = self as SequenceValue;
+        const middle = list.length;
+        spliceAll(list, middle, (source as Ptr).read() as SequenceValue);
+        mergeListRuns(frame, list, 0, middle, list.length, (a, b) => compare(frame, a, b));
+      },
+      { owner: cls }
+    );
+  });
+  addTemplateMethod(cls, 'remove_if', (args) => {
+    const [predicate] = args;
+    if (!predicate || args.length !== 1) return;
+    const test = predicateCallback(
+      library.compiler,
+      unqualified(predicate.type),
+      predicate.functions,
+      [{ type: element }],
+      predicate.row,
+      predicate
+    );
+    if (!test) return;
+    return native(
+      'remove_if',
+      callableParams(args),
+      SIZE_T,
+      (_args, { self, frame }) => {
+        const list = self as SequenceValue;
+        return removeListRuns(frame, list, editor, 0, (_first, candidate) =>
+          truthy(test(frame, list.location(candidate)))
+        );
+      },
+      { owner: cls }
+    );
+  });
+}
+
+function spliceAll(self: SequenceValue, index: number, other: SequenceValue): void {
+  spliceRange(self, index, other, 0, other.length);
+}
+
+/** Moves the nodes `[from, to)` of a list, which may be this one, before a position of this list. */
+function spliceRange(self: SequenceValue, index: number, other: SequenceValue, from: number, to: number): void {
+  if (other === self) {
+    if (index < from) self.moveNodesBefore(from, to, index);
+    else if (index > to) self.moveNodesBefore(to, index, from);
+    return;
+  }
+  if (from === to) return;
+  const start = self.length;
+  other.transferNodesTo(self, from, to - from);
+  if (index < start) self.moveNodesBefore(start, start + to - from, index);
 }
 
 function removeListRuns(
@@ -1208,7 +1347,6 @@ function sequenceList(
   return run;
 }
 
-/** `emplace_back(args...)` and the like, which construct an element in place from constructor arguments. */
 function emplacement(
   compiler: ExpressionCompiler,
   library: Library,
@@ -1279,7 +1417,7 @@ export function forwardedElementConstruction(
   row: number
 ): <T>(frame: Frame, use: (make: ElementFactory) => T) => T {
   const bases = new WeakMap<Frame, number>();
-  const forwarded = args.map((arg) => compiler.materialize(arg));
+  const forwarded = args.map((arg) => compiler.materialize(decayedFunction(compiler, arg)));
   const runs = forwarded.map(({ run }) => run);
   const locations = forwarded.map((arg, index): Expr => ({
     type: arg.type,
@@ -1301,7 +1439,6 @@ export function forwardedElementConstruction(
   };
 }
 
-/** Compiles the construction of an element from arguments, as `emplace_back` and the like do. */
 export function constructElement(
   compiler: ExpressionCompiler,
   element: Type,

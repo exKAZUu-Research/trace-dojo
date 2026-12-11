@@ -29,6 +29,26 @@ int main() { ${body} }`;
   });
 });
 
+test.each([
+  ['std::pair<int, int>', '#include <utility>'],
+  ['std::weak_ptr<int>', '#include <memory>'],
+])('reports that an unordered_set of %s needs a std::hash specialization', (key, include) => {
+  const program = `#include <unordered_set>
+${include}
+int main() {
+  std::unordered_set<${key}> keys;
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      {
+        row: 3,
+        message: `${key} をキーにした std::unordered_set には、std::hash<${key}> の特殊化が必要です。`,
+      },
+    ],
+  });
+});
+
 test('keeps a transparent comparator distinct from the ordered container default', () => {
   const program = `#include <functional>
 #include <map>
@@ -40,9 +60,6 @@ int main() {
 });
 
 test.each([
-  ['list', 'std::list<int> first{1, 2}, second{3}; first.splice(first.begin(), second);', 'splice'],
-  ['list', 'std::list<int> first{1, 2}, second{3}; first.merge(second);', 'merge'],
-  ['list', 'std::list<int> first{1, 2}; first.remove_if(isOdd);', 'remove_if'],
   ['vector', 'std::vector<int>::allocator_type allocator;', 'allocator_type'],
   ['vector', 'std::vector<int> values{1}; values.rbegin().base();', 'base'],
   ['list', 'std::list<int> values{1}; values.crbegin().base();', 'base'],
@@ -53,6 +70,11 @@ test.each([
   ['map', 'std::map<int, int>::value_compare* comparison = nullptr;', 'value_compare'],
   ['random', 'std::uniform_int_distribution<int>::param_type* parameters = nullptr;', 'param_type'],
   ['functional', 'std::less<>::is_transparent* marker = nullptr;', 'is_transparent'],
+  [
+    'string_view',
+    'std::string_view("abc").compare(0, 1, "abc", 0, 1);',
+    'compare（int, int, const char [4], int, int）',
+  ],
 ])('reports an unavailable member of the standard <%s> library', (header, body, member) => {
   const program = `#include <${header}>
 bool isOdd(int value) { return value % 2 != 0; }
@@ -83,6 +105,17 @@ int main() { ${body} }`;
     diagnostics: [{ row: prefix.split('\n').length, message: `${type} に ${member} というメンバはありません。` }],
   });
 });
+
+test.each(['std::string text = view;', 'void print(const std::string& text);\nvoid call() { print(view); }'])(
+  'rejects the implicit conversion of a std::string_view to std::string in %s',
+  (code) => {
+    const program = `#include <string>
+#include <string_view>
+std::string_view view = "abc";
+${code}`;
+    expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError' });
+  }
+);
 
 test('a C header does not expose FILE in namespace std', () => {
   const program = `#include <stdio.h>
@@ -285,6 +318,847 @@ int main() { ${statement} }`;
   });
   expect(execution).toMatchObject({
     diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  'int main() { union { int a; long b; }; a = 4; }',
+  'static union { int a; long b; };\nint main() { a = 4; }',
+])('an anonymous union outside a class gets an unsupported diagnostic: %s', (program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'クラスの外の無名共用体は、この採点環境では使えません。' }],
+  });
+});
+
+test.each([
+  ['enum F : short;\nenum F : int { B };', '列挙 F の基になる型が、前の宣言と違います。'],
+  ['enum F : short;\nenum F { B };', '列挙 F の基になる型が、前の宣言と違います。'],
+  ['enum class F { B };\nenum F;', '列挙 F は、前の宣言と enum class かどうかが違います。'],
+])('an enumeration redeclared differently is rejected: %s', (declarations, message) => {
+  expect(executeProgram('cpp', `${declarations}\nenum F e;\nint main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message }],
+  });
+});
+
+test.each([
+  'if constexpr (requires { requires std::swappable<T>; }) return 1; return 0;',
+  'if constexpr (requires { std::swappable<T>; }) return 1; return 0;',
+  'return Swappable<T>;',
+])('an unimplemented concept of std is rejected, not taken as unsatisfied, in %s', (body) => {
+  const program = `#include <concepts>
+template <class T> concept Swappable = std::swappable<T>;
+template <class T> int f() { ${body} }
+int main() { return f<int>(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'std::swappableは、この採点環境では使えません。' }],
+  });
+});
+
+test('rejects a using-declaration that exposes a private member of a base', () => {
+  const program = `struct B { private: int hidden = 9; };
+struct C { public: int hidden = 2; };
+struct D : B, C { public: using B::hidden; };
+int main() { D d; return d.hidden; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: 'hidden は B の private のメンバなので、ここでは使えません。' }],
+  });
+});
+
+test.each(['c.k', 'c.f()', 'c.sum()'])('rejects a member name that two bases declare: %s', (use) => {
+  const program = `struct A { int k = 1; int f() { return 1; } };
+struct B { int k = 2; int f() { return 2; } };
+struct C : A, B { int sum() { return k; } };
+int main() { C c; return ${use}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringMatching(/^[kf] が、A::[kf] と B::[kf] のどちらを指すのか決まりません。$/) }],
+  });
+});
+
+test("rejects a derived class's friend reading a private member of the base", () => {
+  const program = `struct B { private: int x = 1; };
+struct D : B { friend int f(D&); };
+int f(D& d) { return d.x; }
+int main() { D d; return f(d); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: 'x は B の private のメンバなので、ここでは使えません。' }],
+  });
+});
+
+test('rejects choosing between a declared operator that needs a user conversion and the built-in one', () => {
+  const program = `struct Money { int v; Money(int v) : v(v) {} operator int() const { return v; } };
+Money operator+(Money a, Money b) { return Money(a.v + b.v); }
+int main() { auto r = Money(1) + 5; return r; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects a qualified definition that matches no declaration of its namespace', () => {
+  const program = `namespace geo { void f(int) {} }
+void geo::f(double) {}
+int main() { geo::f(1.0); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: 'geo::f は、この引数で名前空間 geo に宣言されていません。' }],
+  });
+});
+
+test.each([
+  [
+    'template <class... Ts> struct M : Ts... { M() : Ts()... {} };',
+    'M<A> m;',
+    'コンストラクタの初期化子でのパック展開',
+  ],
+  ['template <class... Ts> struct M : H<Ts>... {};', 'M<int> m;', '親クラスのパック展開 H<Ts>...'],
+  [
+    'template <class... Ts> struct M : Ts... { using H<typename Ts::type>::f...; };',
+    'M<H<int>> m;',
+    'using 宣言のパック展開',
+  ],
+])('rejects a class-context pack expansion other than Ts...: %s', (declaration, use, expected) => {
+  const program = `template <class T> struct H { using type = T; int f() { return 1; } };
+struct A {};
+${declaration}
+int main() { ${use} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(expected) }],
+  });
+});
+
+test.each([
+  ['int values[] = {1, 0, 2}; auto parts = values | std::views::split(0);', 'std::views'],
+  ['int values[] = {1, 1}; std::ranges::sort(values);', 'std::ranges'],
+])('rejects the ranges library: %s', (body, name) => {
+  const program = `#include <ranges>
+#include <algorithm>
+int main() { ${body} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: `レンジ（${name}）は、この採点環境では使えません。` }],
+  });
+});
+
+test.each([
+  ['filesystem', 'return std::filesystem::exists("a.txt");', 'ファイルシステム（std::filesystem）'],
+  ['filesystem', 'namespace fs = std::filesystem;', 'ファイルシステム（std::filesystem）'],
+  ['complex', 'std::complex<double> number(1, 2);', '複素数（std::complex）'],
+  ['cstdio', 'FILE* file = fopen("a.txt", "r"); fseek(file, 0, SEEK_END);', 'ファイルの読み書き（fseek）'],
+  ['cstdio', 'ungetc(getchar(), stdin);', '標準入力・ファイル（ungetc）'],
+  ['iostream', "std::cin.putback('a');", 'std::istream::putback'],
+  ['fstream', 'std::ifstream ifs("a.txt"); ifs.seekg(0);', 'std::ifstream::seekg'],
+  ['fstream', 'std::ofstream ofs("a.txt", std::ios::ate);', 'std::ios::ate'],
+])('rejects the file and library features left out: <%s> %s', (header, body, feature) => {
+  const program = `#include <${header}>
+int main() { ${body} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: `${feature}は、この採点環境では使えません。` }],
+  });
+});
+
+test.each([
+  ['#include <type_traits>\nstruct S { int x; };', 'return std::is_standard_layout_v<S>;'],
+  ['#include <type_traits>\nstruct S { int x; };', 'return std::is_trivial_v<S>;'],
+  ['#include <type_traits>\nstruct A {};\nstruct B : private A {};', 'return std::is_convertible_v<B*, A*>;'],
+  ['#include <type_traits>\nstruct S { int x; };', 'return std::is_scalar_v<int S::*>;'],
+  [
+    '#include <concepts>\nvoid f();\ntemplate <class T> concept Quiet = requires { { f() } noexcept; };',
+    'return Quiet<int>;',
+  ],
+])('rejects a removed compile-time query: %s', (declarations, body) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { ${body} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  'struct Base { Base() {} };\nstruct D : Base {};\nint main() { return noexcept(D()); }',
+  'struct Base { Base() {} Base(const Base&) {} };\nstruct D : Base {};\nint main() { D d; return noexcept(D(d)); }',
+])('rejects noexcept of an implicit construction that runs a base constructor: %s', (program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each(['std::format("{}", 1)', 'std::vformat("{}", std::make_format_args(x))', 'std::formatted_size("{}", 1)'])(
+  'rejects std::format and its relatives: %s',
+  (call) => {
+    const program = `#include <format>
+int main() { int x = 1; (void)${call}; }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+);
+
+test.each([
+  ['int main() { goto inner; { inner: return 0; } }', '内側のブロック'],
+  [
+    `#include <coroutine>
+struct Task { struct promise_type { Task get_return_object() { return {}; } std::suspend_never initial_suspend() { return {}; } std::suspend_never final_suspend() noexcept { return {}; } void return_void() {} void unhandled_exception() {} }; };
+Task run() { int i = 0; { again: i++; if (i < 2) goto again; } co_return; }
+int main() { run(); }`,
+    'コルーチンの中の goto',
+  ],
+])('rejects a goto the interpreter does not follow: %s', (program, expected) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(expected) }],
+  });
+});
+
+test('rejects a member pointer conversion across a base after the first', () => {
+  const program = `struct X { int x; };
+struct A { int a; };
+struct C : X, A {};
+int main() { int C::*p = &A::a; C c{}; return c.*p; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects a structured binding of a class the program makes tuple-like', () => {
+  const program = `#include <tuple>
+struct S { int a = 1; int b = 2; };
+template <std::size_t I> int get(const S& s) { return I == 0 ? s.a : s.b; }
+template <> struct std::tuple_size<S> : std::integral_constant<std::size_t, 2> {};
+template <std::size_t I> struct std::tuple_element<I, S> { using type = int; };
+int main() { S s; auto& [x, y] = s; return x + y; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 5, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects choosing a declared operator over a built-in one a conversion function makes viable', () => {
+  const program = `struct S { operator int() const { return 4; } };
+int operator+(S, double) { return 99; }
+int main() { S s; return s + 1; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  ['std::array<int, 1> a{1}; return std::make_reverse_iterator(a.data() + 1) != a.rend();'],
+  ['std::array<int, 1> a{1}; return a.rend() == std::make_reverse_iterator(a.data());'],
+  ['std::vector<int> v{1}; return *std::make_reverse_iterator(v.end());'],
+  ['std::vector<int> v{1}; std::move_iterator<std::vector<int>::iterator> m(v.begin()); return *m;'],
+  ['constexpr std::optional<int> o = 4; return *o;'],
+])('rejects a narrowed library use: %s', (body) => {
+  const program = `#include <array>\n#include <iterator>\n#include <optional>\n#include <vector>\nint main() { ${body} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 4, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  ['struct A { int a; };\nstruct B : A {};\nstruct C : A, B {};', 'C c{}; return 0;'],
+  ['struct A { int a; };\nstruct B1 : A {};\nstruct B2 : A {};\nstruct D : B1, B2 {};', 'D d{}; return 0;'],
+  ['struct E {};\nstruct X { int x; };\nstruct S : X, E { int z; };', 'return sizeof(S);'],
+])('rejects a narrowed multiple-inheritance use: %s', (declarations, body) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { ${body} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  ['#define LOG(fmt, ...) std::printf(fmt __VA_OPT__(,) __VA_ARGS__)', 'LOG("%d", 1);'],
+  ['#define CAT(a, b) a##b', 'int CAT(x, y) = 1;'],
+  ['#if __has_include(<vector>)\n#endif', ''],
+  ['#define A 1 /* a comment that\n  continues */', 'return A;'],
+])('rejects a narrowed preprocessor form: %s', (directives, body) => {
+  expect(executeProgram('cpp', `#include <cstdio>\n${directives}\nint main() { ${body} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  ['int operator""_y(int v) { return v; }', 'return 5_y;'],
+  ['#include <string>\nusing namespace std::literals;', 'auto s = L"ab"s; return 0;'],
+])('rejects a narrowed user-defined literal: %s', (declarations, body) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { ${body} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects a local class naming an automatic variable of the enclosing function', () => {
+  const program = `int x = 9;
+int main() {
+  int arr[3] = {1, 2, 3};
+  struct L { int f() { return sizeof(arr); } };
+  return L{}.f();
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  ['#include <memory>\nstruct A { std::unique_ptr<int> p; A& operator=(const A&) = default; };', 'A a; A b; a = b;'],
+  [
+    'struct A { const int x; A(int v) : x(v) {} A& operator=(A&&) = default; };',
+    'A a(1), b(2); a = static_cast<A&&>(b);',
+  ],
+])('rejects a defaulted assignment its members make deleted: %s', (declarations, body) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { ${body} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'A のオブジェクトには代入できません（代入演算子が削除されています）。' }],
+  });
+});
+
+test.each([
+  ['struct S { int a : 3; int : 5; int b : 4; };'],
+  ['struct S { struct { union { int i; float f; }; int j; }; int k; };'],
+])('rejects a narrowed member declaration: %s', (declarations) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { S s{}; return 0; }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([['struct S { S() {} S(S&) {} S(const S&) {} };'], ['struct S { S() {} S(S&) {} S(const S&) = default; };']])(
+  'rejects a class declaring more than one copy constructor: %s',
+  (declarations) => {
+    expect(executeProgram('cpp', `${declarations}\nint main() { S s; return 0; }`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+);
+
+test('rejects symmetric transfer from await_suspend', () => {
+  const program = `#include <coroutine>
+struct Task {
+  struct promise_type {
+    Task get_return_object() { return {}; }
+    std::suspend_never initial_suspend() noexcept { return {}; }
+    std::suspend_never final_suspend() noexcept { return {}; }
+    void return_void() {}
+    void unhandled_exception() {}
+  };
+};
+struct Transfer {
+  bool await_ready() { return false; }
+  std::coroutine_handle<> await_suspend(std::coroutine_handle<>) { return std::noop_coroutine(); }
+  void await_resume() {}
+};
+Task run() { co_await Transfer{}; }
+int main() { run(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 15, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects a pack using-declaration of a member other than operator()', () => {
+  const program = `struct A { int f() { return 1; } };
+struct B { int f(int) { return 2; } };
+template <class... Ts> struct M : Ts... { using Ts::f...; };
+int main() { M<A, B> m; return m.f(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects a container built from a program iterator class', () => {
+  const program = `#include <cstddef>
+#include <vector>
+struct It {
+  using value_type = int;
+  using difference_type = std::ptrdiff_t;
+  int v;
+  int operator*() const { return v; }
+  It& operator++() { ++v; return *this; }
+  It operator++(int) { It old = *this; ++v; return old; }
+  bool operator==(const It& o) const { return v == o.v; }
+  bool operator!=(const It& o) const { return v != o.v; }
+};
+int main() { std::vector<int> v(It{0}, It{3}); return v.size(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 12, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects assigning through a const back_insert_iterator', () => {
+  const program = `#include <iterator>
+#include <vector>
+int main() { std::vector<int> v; const auto it = std::back_inserter(v); it = 1; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: 'const の変数（または const の値）には代入できません。' }],
+  });
+});
+
+test('rejects an overloaded function name compared with a function pointer', () => {
+  const program = `int f(int x) { return x; }
+double f(double x) { return x; }
+int main() { int (*fp)(int) = f; return fp == f; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      {
+        row: 2,
+        message:
+          '比較や条件演算子での、オーバーロードされた関数や関数テンプレートの名前（f）は、この採点環境では使えません。',
+      },
+    ],
+  });
+});
+
+test.each([
+  'template <class T> template <class U> struct Outer<T>::Inner { U u; };',
+  'template <class T> template <class U> void Outer<T>::Inner<U>::f() {}',
+])('rejects a member of a member class template defined outside its class: %s', (definition) => {
+  const program = `template <class T> struct Outer { template <class U> struct Inner; };
+${definition}
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects a copy or move defaulted outside a public section', () => {
+  const program = `class C {
+  C(const C&) = default;
+ public:
+  C() = default;
+};
+int main() { C c; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  'g(s, co_await Ready{});',
+  'S r = s + co_await Ready{};',
+  'W w(s, co_await Ready{});',
+  'W w{s, co_await Ready{}};',
+  'A a{s, co_await Ready{}};',
+])('rejects a class object copied before a co_await: %s', (statement) => {
+  const program = `#include <coroutine>
+struct Task { struct promise_type { Task get_return_object() { return {}; } std::suspend_never initial_suspend() noexcept { return {}; } std::suspend_never final_suspend() noexcept { return {}; } void return_void() {} void unhandled_exception() {} }; };
+struct Ready { bool await_ready() { return true; } void await_suspend(std::coroutine_handle<>) {} int await_resume() { return 1; } };
+struct S { int v = 0; };
+void g(S, int) {}
+S operator+(S a, int) { return a; }
+struct W { W(S, int) {} };
+struct A { S s; int k; };
+Task run() { S s; ${statement} }
+int main() { run(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 8, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects a plain element in a designated list of an aggregate with a base', () => {
+  const program = `struct B { int b = 5; };
+struct D : B { int x; int y; };
+int main() { D d{B{7}, .x = 1}; return d.x; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects noexcept of a construction by an implicit constructor', () => {
+  const program = `struct P { int x; };
+int main() { return noexcept(P()); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects an explicit specialization of an overloaded function template', () => {
+  const program = `template <class T> const char* pick(T) { return "T"; }
+template <class T> const char* pick(T*) { return "T*"; }
+template <> const char* pick<int>(int*) { return "int*"; }
+int main() { int n = 0; pick(&n); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  'struct S { int kind; union { int i; float f; }; S(int v) : kind(0), i(v) {} };\nint main() { S s(9); }',
+  'struct S { int kind; union { int i; float f; }; };\nint main() { S s{.kind = 1, .i = 2}; }',
+])('rejects naming an anonymous union member in a constructor initializer or a designator: %s', (program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  ['union U { int i; float f; U() : i(1), f(2) {} };\nint main() { U u; }', '共用体のメンバ i と f を両方とも初期化'],
+  ['union U { int i; float f; };\nint main() { U u{.i = 1, .f = 2}; }', '共用体の2つ以上のメンバを'],
+])('rejects initializing two members of a union: %s', (program, message) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(message) }],
+  });
+});
+
+test.each(['std::vector<int> v{s};', 'int a[] = {s};', 'int i{s};', 'P p{s};'])(
+  'rejects narrowing the result of a conversion function in braces: %s',
+  (statement) => {
+    const program = `#include <vector>
+struct Sz { operator long() const { return 2; } };
+struct P { int v; };
+int main() { Sz s; ${statement} }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 3, message: expect.stringContaining('縮小変換') }],
+    });
+  }
+);
+
+test.each(['union U { int i = 1; float f = 2; };', 'struct S { int kind; union { int i = 1; float f = 2; }; };'])(
+  'rejects default member initializers on two members of one union: %s',
+  (declaration) => {
+    expect(executeProgram('cpp', `${declaration}\nint main() {}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        { row: 0, message: expect.stringContaining('共用体の2つ以上のメンバに、既定の初期値は書けません') },
+      ],
+    });
+  }
+);
+
+test.each([
+  'struct X; struct A { int f(X&); };\nstruct X { friend int A::f(X&); };\nint main() {}',
+  'struct A { struct B { void f(); }; };\nstruct X { friend void A::B::f(); };\nint main() {}',
+])('rejects a friend declaration naming a member function: %s', (program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each(['[=](int x) { return x; }', '[&](auto x) { return x; }'])(
+  'rejects converting a lambda with a capture list to a function pointer: %s',
+  (lambda) => {
+    expect(executeProgram('cpp', `int main() {\n  int (*p)(int) = ${lambda};\n}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 1, message: expect.stringContaining('型に変換できません') }],
+    });
+  }
+);
+
+test('reports converting a generic lambda to a function pointer as unsupported', () => {
+  expect(executeProgram('cpp', 'int main() {\n  int (*p)(int) = [](auto x) { return x; };\n}')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects a built-in three-way comparison without <compare>', () => {
+  const program = `#include <cstdio>
+int main() { std::printf("%d", (2 <=> 1) > 0); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('#include <compare>') }],
+  });
+});
+
+test.each(['int x;', ''])('rejects a defaulted operator<=> without <compare>: %s', (member) => {
+  const program = `struct S { ${member} auto operator<=>(const S&) const = default; };
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('#include <compare>') }],
+  });
+});
+
+test.each(['int g() const { return 7; }', 'int g = 5;'])(
+  'rejects a non-static member of an enclosing class named in a nested class: %s',
+  (member) => {
+    const program = `struct Outer { ${member} struct In { int f() const { return g${member.includes('(') ? '()' : ''}; } }; };
+int main() { Outer::In i; return i.f(); }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: expect.stringContaining('入れ子のクラスの中からは使えません') }],
+    });
+  }
+);
+
+test.each(['std::vector v(5);'])(
+  'rejects deducing a container from arguments no constructor takes: %s',
+  (statement) => {
+    const program = `#include <vector>
+#include <set>
+int main() { ${statement} }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 2, message: expect.stringContaining('テンプレート引数を、初期値から推論できません') }],
+    });
+  }
+);
+
+test('reports a key type without std::hash for an unordered container', () => {
+  const program = `#include <unordered_map>
+struct P { int x; };
+int main() { std::unordered_map<P, int> m; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('std::hash<P> の特殊化が必要です') }],
+  });
+});
+
+test('reports an exception leaving a destructor declared noexcept(false) as unsupported', () => {
+  const program = `struct Bad { ~Bad() noexcept(false) { throw 7; } };
+int main() { try { Bad b; } catch (int) {} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('この採点環境では使えません'),
+  });
+});
+
+test.each(['std::vector v({1, 2, 3});', 'std::vector v(3, 2.5);', 'std::vector v{1, 2.5};'])(
+  'reports deducing a container from a braced argument or a count and value as unsupported: %s',
+  (statement) => {
+    const program = `#include <vector>
+int main() { ${statement} }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+);
+
+test('reports sizeof of a std::tuple as unsupported', () => {
+  const program = `#include <tuple>
+int main() { return sizeof(std::tuple<char, char, int>); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('reports a literal operator template as unsupported', () => {
+  const program = `template <char... C> constexpr int operator""_bin() { return sizeof...(C); }
+int main() { return 1011_bin; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('reports a program class temporary evaluated before a co_await operand as unsupported', () => {
+  const program = `#include <coroutine>
+struct Noisy { int v; };
+struct Ready { bool await_ready() { return true; } void await_suspend(std::coroutine_handle<>) {} int await_resume() { return 1; } };
+struct Task { struct promise_type { Task get_return_object() { return {}; } std::suspend_never initial_suspend() noexcept { return {}; } std::suspend_never final_suspend() noexcept { return {}; } void return_void() {} void unhandled_exception() {} }; };
+int take(Noisy n, int r) { return n.v + r; }
+Task run() { take(Noisy{7}, co_await Ready{}); co_return; }
+int main() { run(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 5, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each(['extern double g;', 'extern int* g;'])('rejects a block-scope extern of another type: %s', (declaration) => {
+  expect(executeProgram('cpp', `int g = 1;\nint main() { ${declaration} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '変数 g の型が、前の宣言と違います。' }],
+  });
+});
+
+test.each([
+  'bool b = f;',
+  'if (!f) return 1;',
+  'auto l = [] { return 1; }; if (l) return 1;',
+  'std::cout << &f;',
+  'void (S::*p)(int) = &S::m;',
+  'flag(f);',
+  'pick(&S::m);',
+])('reports a function name or lambda used as a value outside a call as unsupported: %s', (statement) => {
+  const program = `#include <iostream>
+int f() { return 1; }
+struct S { void m(int) {} void m(double) {} };
+void flag(bool) {} void pick(void (S::*)(int)) {}
+int main() { ${statement} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 4, message: expect.stringContaining('この採点環境では使えません。') }],
+  });
+});
+
+test.each(['const int c = 1; take(std::move(c));', 'take(make());', 'std::printf("%d", count<int, char>(1, 2, 3));'])(
+  'reports a deduction the interpreter leaves out as unsupported: %s',
+  (statement) => {
+    const program = `#include <cstdio>
+#include <utility>
+struct Foo {};
+const Foo make() { return Foo{}; }
+template <class T> void take(T&&) {}
+template <class... Ts> int count(Ts...) { return sizeof...(Ts); }
+int main() { ${statement} }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 6, message: expect.stringContaining('この採点環境では使えません。') }],
+    });
+  }
+);
+
+test.each([
+  'int x = 1; int y = x + co_await Ready{2};',
+  'std::printf("%d", take(Noisy{1}, co_await Ready{2}));',
+  'if (int v = 4; co_await Ready{v} == 5) {}',
+  'Noisy{1}.get(co_await Ready{2});',
+])('reports an operand evaluated before a co_await as unsupported: %s', (statement) => {
+  const program = `#include <coroutine>
+#include <cstdio>
+struct Task { struct promise_type { Task get_return_object() { return {}; } std::suspend_never initial_suspend() { return {}; } std::suspend_never final_suspend() noexcept { return {}; } void return_void() {} void unhandled_exception() {} }; };
+struct Ready { int v; bool await_ready() { return true; } void await_suspend(std::coroutine_handle<>) {} int await_resume() { return v; } };
+struct Noisy { int v; int get(int k) { return v + k; } };
+int take(const Noisy& n, int k) { return n.v + k; }
+Task run() { ${statement} co_return; }
+int main() { run(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 6, message: expect.stringContaining('この採点環境では使えません。') }],
+  });
+});
+
+test('accepts a function type parameter that names a template parameter', () => {
+  const program = `template <class U> int f(int (U), U x) { return x; }
+int main() { return f<int>(nullptr, 3) - 3; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed' });
+});
+
+test.each([
+  ['void f(int (g)(int));', ''],
+  ['void f(int (g), int x);', ''],
+  ['template <class T> int f(T (g), int x) { return x; }', 'f(0, 3);'],
+])('reports a parenthesized parameter name as unsupported: %s', (declaration, use) => {
+  expect(executeProgram('cpp', `${declaration}\nint main() { ${use} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: '括弧で囲んだ引数の名前は、この採点環境では使えません。' }],
+  });
+});
+
+test.each(['int h(int);', 'int h();', 'int (h)(int);', 'Point p();', 'extern int e();'])(
+  'reports a function declared in a block as unsupported: %s',
+  (declaration) => {
+    expect(executeProgram('cpp', `struct Point { int x; };\nint main() { ${declaration} }`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 1, message: '関数の中での関数の宣言は、この採点環境では使えません。' }],
+    });
+  }
+);
+
+test.each([
+  'using F = int();\nint main() { F f; }',
+  'typedef int F();\nint main() { F f; }',
+  'int f();\nint main() { decltype(f) g; }',
+  'using F = int();\nF g;',
+  'using F = int();\nstruct S { F m; };',
+])('reports a declaration typed as a function through an alias or decltype as unsupported: %s', (source) => {
+  expect(executeProgram('cpp', `${source}\nint main2() { return 0; }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '型の別名や decltype で関数の型を書いた宣言は、この採点環境では使えません。' }],
+  });
+});
+
+test.each([
+  ['template <const int N>', 'template <int N>'],
+  ['template <int* N>', 'template <int* const N>'],
+  ['template <auto N>', 'template <auto M>'],
+  ['template <int... Ns>', 'template <int... Ms>'],
+])('accepts a class template definition whose parameters match its declaration: %s', (declared, defined) => {
+  const program = `${declared} struct A;
+${defined} struct A {};
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed' });
+});
+
+test.each([
+  ['template <class T>', 'template <class T, class U>'],
+  ['template <int N>', 'template <long N>'],
+  ['template <int N>', 'template <int* N>'],
+  ['template <template <class> class TT>', 'template <template <class, class> class TT>'],
+])('rejects a class template definition whose parameters differ from its declaration: %s', (declared, defined) => {
+  const program = `${declared} struct A;
+${defined} struct A {};
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('前の宣言と合いません') }],
+  });
+});
+
+test.each([
+  ['template <class T> T twice(T);', 'twice(3);', 'template <class T> T twice(T x) { return x; }'],
+  ['template <class T> struct B { int f(); };', 'B<int> b; b.f();', 'template <class T> int B<T>::f() { return 7; }'],
+])('reports a template used before its definition as unsupported: %s', (declaration, use, definition) => {
+  const program = `${declaration}
+int main() { ${use} }
+${definition}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('定義より前で使う') }],
+  });
+});
+
+test('reports a class template used before its definition as unsupported', () => {
+  const program = `template <class T> class Box;
+Box<int>* p = nullptr;
+template <class T> class Box { public: T v; };
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects sizeof of a class with virtual bases', () => {
+  const program = `struct Base { int id; };
+struct L : virtual Base {};
+struct R : virtual Base {};
+struct D : L, R {};
+int main() { return sizeof(D); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 4, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects choosing between differently constrained templates by subsumption', () => {
+  const program = `#include <concepts>
+template <std::integral T> int h(T) { return 1; }
+template <class T> requires std::integral<T> && (sizeof(T) == 4) int h(T) { return 2; }
+int main() { return h(1); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: '制約の包含による関数テンプレートの選択は、この採点環境では使えません。' }],
   });
 });
 
@@ -551,22 +1425,6 @@ int main() { cout << ${name}; }`;
     });
   }
 );
-
-test.each([
-  ['cstdio', 'int value; scanf("%d", &value);'],
-  ['cstdio', 'std::scanf("%*d");'],
-  ['stdio.h', 'getchar();'],
-  ['cstdio', 'FILE* file = fopen("example.txt", "r");'],
-  ['cstdio', 'char buffer[8]; fgets(buffer, 8, stdin);'],
-  ['cstdio', 'std::remove("example.txt");'],
-])('rejects unavailable C input and file access with an explicit diagnostic: %s %s', (header, body) => {
-  const program = `#include <${header}>
-int main() { ${body} }`;
-  expect(executeProgram('cpp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません。') }],
-  });
-});
 
 test('copy-list initialization rejects an explicit forwarding pair constructor', () => {
   const program = `#include <utility>
@@ -1046,6 +1904,11 @@ test.each([
   ],
   ['incrementing void pointers', 'int main() { void* p = nullptr; ++p; }', 0],
   [
+    'partial specializations neither of which is more specialized',
+    'template <class A, class B> struct P {};\ntemplate <class T> struct P<T, T> {};\ntemplate <class T> struct P<T, int> {};\nint main() { P<int, int> p; }',
+    3,
+  ],
+  [
     'two implicit class conversion directions in a conditional expression',
     'struct B; struct A { A() {} A(const B&) {} };\nstruct B { B() {} B(const A&) {} };\nint main() { auto value = true ? A() : B(); }',
     2,
@@ -1231,6 +2094,26 @@ test.each([
     '#include <ctime>\nstruct time { time next() const; };\ntime time::next() const { return time{}; }',
     2,
   ],
+  ['a goto past an initialization', 'int main() {\n  goto L;\n  { int x = 5;\n  L: return x; } }', 1],
+  [
+    'a goto to a missing label in a coroutine',
+    `#include <coroutine>
+struct Gen {
+  struct promise_type {
+    Gen get_return_object() { return {}; }
+    std::suspend_never initial_suspend() { return {}; }
+    std::suspend_never final_suspend() noexcept { return {}; }
+    std::suspend_always yield_value(int) { return {}; }
+    void return_void() {}
+    void unhandled_exception() {}
+  };
+};
+Gen f() {
+  co_yield 0;
+  goto nowhere; }`,
+    13,
+  ],
+  ["a return in a constructor's function-try-block handler", 'struct A { A() try {} catch (int) {\n  return; } };', 1],
 ])('the interpreter rejects %s', (_, program, row) => {
   const execution = executeProgram('cpp', program.includes('int main') ? program : `${program}\nint main() {}`);
   expect(execution).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });
@@ -1275,7 +2158,7 @@ int main() {
   });
 });
 
-test.each(['S& r = s; int a[r.N];', 'S* p = &s; int a[p->N];'])(
+test.each(['S& r = s; static int a[r.N];', 'S* p = &s; static int a[p->N];'])(
   'rejects a static constant named through a non-constant object expression in %s',
   (body) => {
     const program = `struct S { static const int N = 3; };
@@ -1334,7 +2217,7 @@ test.each([
   ['static S a[2][2];', 'a[2][1].N'],
 ])('rejects a static constant named through out-of-bounds element of %s %s', (declaration, bound) => {
   const program = `struct S { static const int N = 3; };
-int main() { ${declaration} int b[${bound}]; }`;
+int main() { ${declaration} static int b[${bound}]; }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ row: 1, message: expect.stringContaining('可変長配列') }],
@@ -1406,17 +2289,14 @@ int main() { constexpr auto n = ${query}; }`;
   }
 );
 
-test.each(['if (f) {}', 'while (f) {}', 'bool b = f;', 'int x = f + 1;'])(
-  'asks to call a function named without parentheses in %s',
-  (body) => {
-    const program = `int f() { return 0; }
+test.each(['int x = f + 1;'])('asks to call a function named without parentheses in %s', (body) => {
+  const program = `int f() { return 0; }
 int main() { ${body} }`;
-    expect(executeProgram('cpp', program)).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [{ row: 1, message: '関数 f の後に (...) を書いて呼び出してください。' }],
-    });
-  }
-);
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '関数 f の後に (...) を書いて呼び出してください。' }],
+  });
+});
 
 test.each(['take(f);', 'std::vector<int> v; v.push_back(f);', 'Turtle t(f, 0);'])(
   'names a function passed without parentheses as an argument in %s',
@@ -1431,3 +2311,203 @@ int main() { ${body} }`;
     });
   }
 );
+
+test.each(['#if __has_include(<optional>\n#endif', '#if __has_include\n#endif'])(
+  'a malformed __has_include is a compile error, not an endless loop: %s',
+  (directive) => {
+    expect(executeProgram('cpp', `${directive}\nint main() {}`)).toMatchObject({ kind: 'compileError' });
+  }
+);
+
+test.each([
+  '#if __cpp_lib_ranges >= 201911L\n#endif',
+  '#ifdef __cpp_lib_format\n#endif',
+  '#if defined(__SIZEOF_INT128__)\n#endif',
+  '#ifdef __GNUG__\n#endif',
+  '#if __clang_major__ >= 15\n#endif',
+])('rejects a predefined macro whose value the interpreter does not know: %s', (directive) => {
+  expect(executeProgram('cpp', `${directive}\nint main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません。') }],
+  });
+});
+
+test('rejects a library literal suffix without a using-directive that makes it visible', () => {
+  expect(executeProgram('cpp', '#include <string>\nint main() { auto s = "abc"s; }')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('operator""s は宣言されていません') }],
+  });
+});
+
+test.each(["'a's", "'a'sv"])('rejects the library string suffix on the char literal %s', (literal) => {
+  const program = `#include <string>\nusing namespace std::literals;\nint main() { auto s = ${literal}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('リテラルの接尾辞') }],
+  });
+});
+
+test.each([
+  ['template <int N> constexpr int f = N + f<N - 1>;', 'f<3>'],
+  ['template <int N> struct S { static constexpr int v = N + S<N - 1>::v; };', 'S<3>::v'],
+])('rejects a template recursion without an end in %s', (declaration, use) => {
+  expect(executeProgram('cpp', `${declaration}\nint main() { return ${use}; }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('実体化が深すぎます') }],
+  });
+});
+
+test.each([
+  ['template <class T> clas Box { T v; };', '関数の定義には'],
+  ['template <class T> clss Box;', 'clss は宣言されていません'],
+])('rejects a misspelled class key after a template head in %s', (declaration, message) => {
+  expect(executeProgram('cpp', `${declaration}\nint main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining(message) }],
+  });
+});
+
+test.each([
+  ['int f() { return 1; }', 'f()', '関数 f の呼び出しに合うものが複数あり'],
+  ['int x = 1;', 'x', 'x が、a::x と b::x のどちらを指すのか決まりません'],
+])('rejects a name that two nominated namespaces declare: %s', (declaration, use, message) => {
+  const program = `namespace a { ${declaration} }
+namespace b { ${declaration.replace('1', '2')} }
+using namespace a; using namespace b;
+int main() { return ${use}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining(message) }],
+  });
+});
+
+test.each(['sizeof(s.b)', 'sizeof s.b'])('rejects a bit-field operand of %s', (operand) => {
+  const program = `struct S { int a : 3; int b : 5; };
+int main() { S s{}; return ${operand}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('ビットフィールドには sizeof を使えません') }],
+  });
+});
+
+test('rejects an undefined macro written as a declaration specifier', () => {
+  expect(executeProgram('cpp', 'EXPORTX int f() { return 1; }\nint main() { return f(); }')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('EXPORTX は宣言されていません') }],
+  });
+});
+
+test.each(['std::string', 'std::vector<char>'])(
+  'rejects a range constructor of %s with an iterator class lacking == and postfix ++',
+  (container) => {
+    const program = `#include <string>
+#include <vector>
+struct CharIt { using value_type = char; using difference_type = long; const char* p; char operator*() const { return *p; } CharIt& operator++() { ++p; return *this; } bool operator!=(const CharIt& o) const { return p != o.p; } };
+int main() { const char* text = "hello"; ${container} a(CharIt{text}, CharIt{text + 2}); }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 3, message: expect.stringContaining('に合うものがありません') }],
+    });
+  }
+);
+
+test.each(['std::string', 'std::vector<char>'])(
+  'rejects a range constructor of %s with an iterator class std::iterator_traits cannot read',
+  (container) => {
+    const program = `#include <string>
+#include <vector>
+struct CharIt { const char* p; char operator*() const { return *p; } CharIt& operator++() { ++p; return *this; } bool operator!=(const CharIt& o) const { return p != o.p; } };
+int main() { const char* text = "hello"; ${container} a(CharIt{text}, CharIt{text + 3}); }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 3, message: expect.stringContaining('に合うものがありません') }],
+    });
+  }
+);
+
+test.each(['P(const P&) = default;', 'P(P&&) = default;'])(
+  'rejects brace initialization from members of a class declaring only %s',
+  (constructor) => {
+    const program = `struct P { int x; ${constructor} };
+int main() { P p{1}; }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        { row: 1, message: expect.stringContaining('P のコンストラクタ に、引数（int）に合うものがありません') },
+      ],
+    });
+  }
+);
+
+test.each(['s', 'S()'])("rejects binding an rvalue reference to a conversion function's lvalue from %s", (source) => {
+  const program = `struct S { double v = 1.5; operator double&() { return v; } };
+int main() { S s; double&& d = ${source}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('S を double && には変換できません') }],
+  });
+});
+
+test.each([
+  'template <> void f<int>(int x, int y, int z) {}',
+  'template <> void f<int>(double x) {}',
+  'template <> void f(int* x, int y) {}',
+  'template <> void f<int, double>(int x) {}',
+])('rejects an explicit specialization that matches no template: %s', (specialization) => {
+  const program = `template <class T> void f(T x) {}
+${specialization}
+int main() { f(1); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('明示的特殊化に合う関数テンプレート f がありません') }],
+  });
+});
+
+test.each([
+  ['virtual void f() {}', '戻り値の型が、上書きする B::f と違います'],
+  ['virtual int f() noexcept { return 0; }', 'B::f は noexcept なので'],
+  ['virtual int f() final { return 0; }', 'B::f は final なので上書きできません'],
+])('checks an overrider against the virtual of a second base: %s', (virtual, message) => {
+  const program = `struct A { virtual int f() { return 1; } };
+struct B { ${virtual} };
+struct C : A, B { int f() override { return 2; } };
+int main() { C c; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining(message) }],
+  });
+});
+
+test.each([
+  'template <class T> void k(T v) {}\ntemplate <class T> void k(T v) {}\nint main() { k(1); }',
+  'struct S { template <class T> void k(T v) {} };\ntemplate <class T> void S::k(T v) {}\nint main() { S().k(1); }',
+])('rejects a function template defined twice: %s', (program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('k はすでに定義されています') }],
+  });
+});
+
+test.each([
+  ['if constexpr (sizeof(int) == 4) {}\nelse { undefinedThing(); }', 'undefinedThing は宣言されていません。'],
+  ['if constexpr (false) {\nint x = "bad"; }', 'const char [4] 型の値を int 型に変換できません。'],
+])('checks the discarded branch of an if constexpr outside a template: %s', (statement, message) => {
+  expect(executeProgram('cpp', `int main() {\n${statement}\n}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message }],
+  });
+});
+
+test('reports ambiguous constructors of a class template whose arguments are deduced as a compile error', () => {
+  expect(
+    executeProgram('cpp', 'template <class T> struct D { D(T, int) {} D(int, T) {} };\nint main() { D d(1, 1); }')
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      {
+        row: 1,
+        message: 'クラステンプレート D のテンプレート引数を推論できる候補が複数あり、どれを使うのか決まりません。',
+      },
+    ],
+  });
+});

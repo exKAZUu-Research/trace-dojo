@@ -1,4 +1,5 @@
 import { CompileError } from '../../interpreter/diagnostics';
+import { decayedFunction, implicitConversion } from '../conversions';
 import { CppException } from '../errors';
 import type { Expr, Initializer } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
@@ -12,7 +13,6 @@ import type { Source } from './sequenceEdits';
 import { constructElement, initializerList, iteratorRange, listElementsOf } from './sequences';
 import { addMethod, constRef, native, nativeConstructor } from './support';
 
-/** The types of an associative container's entries: the key, the entry, and the mapped value of a map. */
 export interface EntryTypes {
   keyType: Type;
   entryType: Type;
@@ -23,14 +23,16 @@ export interface EntryTypes {
 export interface EntryTable<T, Position = number> {
   make: () => T;
   keyOf: (entry: Value) => Value;
-  /** The position of an entry with the key, or undefined when there is none or the container takes equal keys. */
-  lookup: (frame: Frame, self: T, key: Value) => Position | undefined;
-  insert: (frame: Frame, self: T, entry: Value, hint?: Ptr) => [Position, boolean];
+  /**
+   * Looks a key up before an insertion, which a container taking equal keys does not: the position of an entry with
+   * the key, or where an entry with it goes when the container's search tells.
+   */
+  lookup: (frame: Frame, self: T, key: Value) => { at: Position; found: boolean } | undefined;
+  insert: (frame: Frame, self: T, entry: Value, hint?: Ptr, slot?: Position) => [Position, boolean];
   checkHint?: (self: T, hint: Ptr) => void;
   ops: () => ElementOperations;
 }
 
-/** How an associative container compiles `emplace`, `try_emplace`, and `insert` of a pair of another type. */
 export interface EmplacementCall<T, Position> {
   types: EntryTypes;
   table: EntryTable<T, Position>;
@@ -50,8 +52,8 @@ interface Emplacing {
 }
 
 /**
- * Compiles `emplace(args...)`, `try_emplace(key, args...)`, and `insert(pair)` with a pair of another type than the
- * entries, or gives undefined for another member function.
+ * Compiles `emplace(args...)`, `try_emplace(key, args...)`, and `insert` of an rvalue entry or of a map's pair of
+ * another type, or gives undefined for another member function.
  */
 export function emplacementCall<T, Position>(
   compiler: ExpressionCompiler,
@@ -61,21 +63,16 @@ export function emplacementCall<T, Position>(
   row: number,
   call: EmplacementCall<T, Position>
 ): Expr | undefined {
-  const { entryType, valueType } = call.types;
-  if (member === 'try_emplace' && !valueType) return;
+  if (member === 'try_emplace' && !call.types.valueType) return;
   const mappedLocation = member === 'insert_or_assign' ? call.mappedLocation : undefined;
   if (mappedLocation && args.length !== 2)
     return compiler.error(row, 'insert_or_assign にはキーと値を書いてください。');
-  const [arg] = args;
-  const isPairInsert =
-    member === 'insert' &&
-    valueType !== undefined &&
-    args.length === 1 &&
-    arg.type.kind === 'class' &&
-    arg.type.cls.library?.kind === 'pair' &&
-    (arg.type.cls !== (entryType as Extract<Type, { kind: 'class' }>).cls ||
-      ((!arg.isLvalue || arg.isXvalue) && !isConstType(arg.type)));
-  if (member !== 'emplace' && member !== 'try_emplace' && !isPairInsert && !mappedLocation) return;
+  // `m.insert({key, value})` makes a temporary entry, which insert(value_type&&) then moves in.
+  const braced =
+    member === 'insert' ? bracedEntry(compiler, args, call.types.entryType, call.table.ops, row) : undefined;
+  if (braced) args = [braced];
+  const isConstructingInsert = member === 'insert' && constructsEntry(args, call.types);
+  if (member !== 'emplace' && member !== 'try_emplace' && !isConstructingInsert && !mappedLocation) return;
   if (isConstType(object.type)) return compiler.error(row, `const のオブジェクトには ${member} を使えません。`);
   const self = compiler.objectOf(object);
   const mode = mappedLocation ? 'assign' : member === 'try_emplace' ? 'try' : 'insert';
@@ -100,6 +97,50 @@ export function emplacementCall<T, Position>(
 }
 
 /**
+ * The temporary entry a braced argument of `insert` initializes (`{key, value}`), if it initializes one and
+ * `insert(initializer_list<value_type>)`, which C++20 [over.ics.rank]p3.1 ranks first, does not take the list.
+ */
+function bracedEntry(
+  compiler: ExpressionCompiler,
+  args: Expr[],
+  entryType: Type,
+  ops: () => ElementOperations,
+  row: number
+): Expr | undefined {
+  const [arg] = args;
+  if (
+    args.length !== 1 ||
+    !arg.braced ||
+    listInsertion(compiler, entryType, arg.braced, ops) ||
+    !implicitConversion(compiler, arg, entryType)
+  )
+    return undefined;
+  return compiler.convert(arg, entryType, row);
+}
+
+function listInsertion(
+  compiler: ExpressionCompiler,
+  entryType: Type,
+  list: Syntax,
+  ops: () => ElementOperations
+): ReturnType<typeof initializerList> | undefined {
+  try {
+    return initializerList(compiler, unqualified(entryType), list, ops);
+  } catch (error) {
+    if (error instanceof CompileError) return undefined;
+    throw error;
+  }
+}
+
+function constructsEntry(args: Expr[], { entryType, valueType }: EntryTypes): boolean {
+  const [arg] = args;
+  if (args.length !== 1 || arg.type.kind !== 'class') return false;
+  if (entryType.kind === 'class' && arg.type.cls === entryType.cls)
+    return (!arg.isLvalue || arg.isXvalue === true) && !isConstType(arg.type);
+  return valueType !== undefined && arg.type.cls.library?.kind === 'pair';
+}
+
+/**
  * Adds the range constructor and `insert(first, last)` of an associative container, which take iterators of any
  * container or pointers whose elements construct entries.
  */
@@ -117,7 +158,7 @@ export function addRangeMembers<T extends Store, Position>(
       const range = rangeOf(args);
       if (!range) return;
       return nativeConstructor(cls, range.params, ([first, last], { frame }) =>
-        constructEntries(frame, cls, table, range.read(first, last))
+        constructEntries(frame, cls, table, range.read(frame, first, last))
       );
     },
     isTemplate: true,
@@ -131,7 +172,7 @@ export function addRangeMembers<T extends Store, Position>(
         'insert',
         range.params,
         VOID,
-        ([first, last], { self, frame }) => insertRange(table, frame, self as T, range.read(first, last)),
+        ([first, last], { self, frame }) => insertRange(table, frame, self as T, range.read(frame, first, last)),
         { owner: cls }
       );
     },
@@ -141,14 +182,8 @@ export function addRangeMembers<T extends Store, Position>(
     ...native('insert', [], VOID, () => {}),
     instantiate: (args) => {
       const braced = args.length === 1 ? args[0].braced : undefined;
-      if (!braced) return;
-      let list: ReturnType<typeof initializerList>;
-      try {
-        list = initializerList(compiler, unqualified(entryType), braced, table.ops);
-      } catch (error) {
-        if (error instanceof CompileError) return;
-        throw error;
-      }
+      const list = braced && listInsertion(compiler, entryType, braced, table.ops);
+      if (!list) return;
       return native(
         'insert',
         [{ kind: 'function', ret: VOID, params: [] }],
@@ -235,7 +270,6 @@ export function insertCopy<T, Position>(
   );
 }
 
-/** Inserts the elements of an iterator range, as the range constructor and `insert(first, last)` do. */
 export function insertRange<T, Position>(table: EntryTable<T, Position>, frame: Frame, self: T, source: Source): void {
   for (let index = 0; index < source.length; index++) {
     emplaceEntry(table, frame, self, {
@@ -283,13 +317,13 @@ function emplaceEntry<T, Position>(
   { mappedLocation, hint }: { mappedLocation?: (self: T, at: Position) => Ptr; hint?: Ptr } = {}
 ): [Position, boolean] {
   if (hint) table.checkHint?.(self, hint);
-  const existing = key === undefined ? undefined : table.lookup(frame, self, key);
-  if (existing !== undefined) {
-    if (mappedLocation) assign?.(mappedLocation(self, existing));
-    return [existing, false];
+  const looked = key === undefined ? undefined : table.lookup(frame, self, key);
+  if (looked?.found) {
+    if (mappedLocation) assign?.(mappedLocation(self, looked.at));
+    return [looked.at, false];
   }
   const entry = make();
-  const [at, inserted] = table.insert(frame, self, entry, hint);
+  const [at, inserted] = table.insert(frame, self, entry, hint, looked?.at);
   if (!inserted) table.ops().destroy?.(frame, entry);
   return [at, inserted];
 }
@@ -313,7 +347,9 @@ function compileEmplacing(
   const positions = new WeakMap<Frame, number>();
   // Each argument is evaluated once, into a location the construction then reads, as perfect forwarding passes it.
   const forwarded = args.map((arg, index) =>
-    explicitKey && index === 0 ? compiler.convert(arg, constRef(key), row) : compiler.materialize(arg)
+    explicitKey && index === 0
+      ? compiler.convert(arg, constRef(key), row)
+      : compiler.materialize(decayedFunction(compiler, arg))
   );
   const locations = forwarded.map((arg) => arg.run);
   const slots: Expr[] = forwarded.map((arg, index) => ({

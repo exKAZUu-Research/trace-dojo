@@ -1,31 +1,42 @@
 import { accessAsMemberOf, isBaseAccessible, isMemberAccessible } from './access';
-import { CompilerBase } from './compilerBase';
+import { CompilerBase, hasAuto } from './compilerBase';
 import {
   bestOf,
+  classLocation,
   compareSequences,
+  compareTemplates,
   type ConversionHost,
   type ConversionSequence,
   convertArithmetic,
+  decayedFunction,
+  functionTypeOf,
   implicitConversion,
+  needsSubsumption,
   Rank,
+  singleFunction,
+  SUBSUMPTION,
+  unbeaten,
 } from './conversions';
-import { CppException, CppRuntimeError } from './errors';
+import { CppException, CppRuntimeError, unsupported, unsupportedMessage } from './errors';
 import {
   type Expr,
   hasConstantObject,
+  type Initializer,
   type InitializerTarget,
   mapMemberConstants,
   type TemporaryBinding,
 } from './expr';
 import { SequenceValue } from './library/containerValues';
-import { constructElementFromRvalue, moveConstruction } from './library/elements';
-import { StringValue } from './library/string';
-import { type Eval, type Frame, holdAll, type Temporary } from './runtime';
+import { callablePositions, constructElementFromRvalue, moveConstruction } from './library/elements';
+import { StringValue, stringViewArgument } from './library/string';
+import { type Eval, type Frame, holdAll, Runtime, type Temporary } from './runtime';
 import type { Syntax } from './syntax';
 import {
   type Access,
   allowsConstantCopy,
   allowsMemberAssignment,
+  allowsMemberMoveAssignment,
+  classDisplayName,
   type ClassInfo,
   type ClassType,
   classType,
@@ -41,6 +52,7 @@ import {
   type Type,
   typeName,
   unqualified,
+  VOID,
 } from './types';
 import {
   ArrayStore,
@@ -48,8 +60,10 @@ import {
   CObject,
   endLifetime,
   holdValues,
+  isFirstBase,
   Liveness,
   NULL_PTR,
+  outermostObject,
   Ptr,
   Store,
   UNINIT,
@@ -71,12 +85,22 @@ export function invoke(
   isCallerDestroying = false
 ): Value | Ptr {
   const { runtime } = frame;
+  if (runtime.isConstantEvaluation && !fn.native) {
+    if (!fn.isConstexpr && !fn.owner?.isLambda)
+      throw new CppRuntimeError('custom', `${fn.displayName} は constexpr ではありません。`);
+    runtime.constantUses++;
+  }
   if (fn.owner && self) self = self.forClass(fn.owner);
   if (fn.native) {
     const override = fn.libcGlobal ? runtime.libcOverrides.get(fn.name) : undefined;
     if (override && sameParameters(fn, override)) return invoke(frame, override, args, self, row, isCallerDestroying);
     runtime.spend();
-    return fn.native(args, { self: self?.read(), selfLocation: self, frame, row }) as Value | Ptr;
+    runtime.nativeArguments.push(args);
+    try {
+      return fn.native(args, { self: self?.read(), selfLocation: self, frame, row }) as Value | Ptr;
+    } finally {
+      runtime.nativeArguments.pop();
+    }
   }
   const compiled = fn.compiled;
   if (!compiled) throw new Error(`${fn.displayName} has no body`);
@@ -86,7 +110,9 @@ export function invoke(
       const value = args[index] as Value;
       callee.slots[index] = parameterLocation(param.type, value);
     }
+    if (fn.isVariadic) callee.variadicArguments = args.slice(fn.params.length);
     if (fn.isNoexcept) runtime.withoutOuterHandlers(() => compiled.body(callee));
+    else if (fn.isDestructor) runThrowingDestructor(() => compiled.body(callee));
     else compiled.body(callee);
     if (!isCallerDestroying) destroyParameters(callee, fn, args);
     return callee.returnValue;
@@ -95,6 +121,20 @@ export function invoke(
     throw error;
   } finally {
     runtime.popFrame();
+  }
+}
+
+/**
+ * Runs a destructor declared `noexcept(false)`, which may run as written as long as nothing leaves it: an exception
+ * that does needs every destruction sequence (scopes, arrays, members, bases) to go on and to terminate on a second
+ * one during unwinding, which is left out.
+ */
+function runThrowingDestructor(body: () => void): void {
+  try {
+    body();
+  } catch (error) {
+    if (!(error instanceof CppException)) throw error;
+    throw new CppRuntimeError('custom', unsupportedMessage('デストラクタから外へ投げられる例外'));
   }
 }
 
@@ -140,7 +180,6 @@ function parameterDestroyer(type: Type): ((frame: Frame, value: Value) => void) 
   };
 }
 
-/** The key that identifies a virtual function across a hierarchy: its name and its parameters. */
 export function virtualKey(fn: FunctionInfo): string {
   return `${fn.name}(${fn.params.map((param) => typeName(unqualified(param.type))).join(',')})${fn.isConst ? 'const' : ''}`;
 }
@@ -198,7 +237,8 @@ export function bindRetainedTemporary(
 }
 
 /** Ends the lifetime of temporaries created since `mark`, the last first. */
-function destroyTemporaries(frame: Frame, mark: number): void {
+export function destroyTemporaries(frame: Frame, mark: number): void {
+  if (frame.retainsTemporaries) return;
   const { temporaries } = frame;
   while (temporaries.length > mark) {
     const temporary = temporaries.pop();
@@ -349,7 +389,7 @@ export interface Resolved {
   fn: FunctionInfo;
   conversions: ConversionSequence[];
 }
-type MatchingOverload = Resolved & { objectConversion?: ConversionSequence };
+export type MatchingOverload = Resolved & { objectConversion?: ConversionSequence };
 
 interface ObjectUseContext {
   access?: ClassInfo;
@@ -361,9 +401,10 @@ interface ObjectUseContext {
   accessOnly?: boolean;
 }
 
-/** Making, copying, and destroying objects, converting values, and calling functions. */
 export abstract class ObjectCompiler extends CompilerBase implements ConversionHost {
-  private usingLibraryAccess = false;
+  abstract isInputIteratorClass(type: Type, row: number): boolean;
+
+  protected usingLibraryAccess = false;
 
   withLibraryAccess<T>(compile: () => T): T {
     const previous = this.usingLibraryAccess;
@@ -376,7 +417,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 
   private get accessClass(): ClassInfo | undefined {
-    return this.usingLibraryAccess ? undefined : this.enclosingClass;
+    return this.usingLibraryAccess ? undefined : this.accessingClass;
   }
   // Values and conversions ------------------------------------------------------------------------------------------
 
@@ -430,6 +471,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       memberConstant: expr.memberConstant,
       constant: expr.constant,
       foldedValue: expr.foldedValue,
+      bitFieldPromotion: expr.bitFieldPromotion,
       row: expr.row,
       run: size === 0 ? (frame) => (run(frame) as Ptr).read() : (frame) => frame.readScalar(run(frame) as Ptr, size),
       onlyCalls: expr.onlyCalls,
@@ -492,15 +534,19 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     };
   }
 
-  copyObject(expr: Expr, cls: ClassInfo): Expr {
-    if (expr.type.kind === 'class') this.checkBaseConversion(expr.type.cls, cls, expr.row);
+  copyObject(object: Expr, cls: ClassInfo, isCopyInitialization = false): Expr {
+    if (object.type.kind === 'class') this.checkBaseConversion(object.type.cls, cls, object.row);
+    const expr = this.baseSource(object, cls);
+    const type = classType(cls);
+    const movesSource = isMovable(expr);
     const candidates = this.writtenCopyConstructors(cls);
-    if (candidates.length > 0) {
-      const selected = this.resolve(`コピーコンストラクタ ${cls.name}`, candidates, [expr], undefined, expr.row);
+    const isDefaulted = movesSource ? cls.hasDefaultedMoveConstructor : cls.hasDefaultedCopyConstructor;
+    if (candidates.length > 0 && !isDefaulted) {
+      const viable = isCopyInitialization ? candidates.filter((candidate) => !candidate.isExplicit) : candidates;
+      const selected = this.resolve(`コピーコンストラクタ ${cls.name}`, viable, [expr], undefined, expr.row);
       return this.constructWith(cls, selected, [expr], expr.row);
     }
-    const type = classType(cls);
-    const movesSource = (!expr.isLvalue || expr.isXvalue === true) && !isConstType(expr.type);
+    this.probeConstruction(undefined, expr.row);
     if (movesSource) this.checkMoveOperation(type, 'copy', expr.row, { access: this.accessClass, seen: new Set() });
     else this.checkCopySource(type, expr);
     const source = this.rvalue(expr);
@@ -523,9 +569,25 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     };
   }
 
+  /**
+   * The subobject of a base off an object's chain of first bases, which a copy into that base copies; an object of the
+   * class or of a class whose first bases lead to it as it is.
+   */
+  private baseSource(expr: Expr, cls: ClassInfo): Expr {
+    if (expr.type.kind !== 'class' || isFirstBase(expr.type.cls, cls)) return expr;
+    const object = this.materialize(expr);
+    return {
+      ...classLocation(object, cls),
+      type: classType(cls, isConstType(expr.type)),
+      isXvalue: object.isXvalue,
+      constantInitialization: undefined,
+      constantStringLength: undefined,
+    };
+  }
+
   private checkCopySource(type: ClassType, expr: Expr): void {
     const { cls } = type;
-    if (cls.isNoncopyable) {
+    if (cls.isNoncopyable || cls.isCopyDeletedByMove) {
       this.error(expr.row, `${cls.name} のオブジェクトはコピーできません（コピーコンストラクタが削除されています）。`);
     }
     if (!cls.implicitCopyFromConst && (!expr.isLvalue || expr.isXvalue || isConstType(expr.type)))
@@ -582,13 +644,38 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     name: string,
     objectClass?: ClassInfo
   ): void {
-    if (isMemberAccessible(access, owner, naming, this.accessClass, objectClass)) return;
-    const word = accessAsMemberOf(access, owner, naming) === 'protected' ? 'protected' : 'private';
+    // A closure's members are its captures and call operator, which a program does not name by member lookup.
+    if (owner.isLambda || isMemberAccessible(access, owner, naming, this.accessClass, objectClass, name)) return;
+    // A nested class has the access of the members of the classes it is in (C++20 [class.access]p2).
+    for (let outer = this.accessClass?.outer; outer; outer = outer.outer)
+      if (isMemberAccessible(access, owner, naming, outer, objectClass, name)) return;
+    const asMember = accessAsMemberOf(access, owner, naming, name);
+    if (this.isFriendOf(owner) || (asMember !== undefined && this.isFriendOf(naming))) return;
+    const word = asMember === 'protected' ? 'protected' : 'private';
     this.error(row, `${name} は ${owner.name} の ${word} のメンバなので、ここでは使えません。`);
+  }
+
+  private isFriendOf(cls: ClassInfo): boolean {
+    if (this.usingLibraryAccess) return false;
+    const fn = this.context.captures ? this.context.captures.enclosingFunction : this.context.fn;
+    if (fn !== undefined && cls.friendFunctions.has(fn)) return true;
+    if (fn?.templateScopes && !fn.owner && cls.friendTemplateNames.has(fn.name)) return true;
+    const here = this.accessingClass;
+    if (!here) return false;
+    const befriends = (friend: ClassInfo): boolean =>
+      cls.friendClasses.has(friend) ||
+      (friend.templateOrigin !== undefined && cls.friendClassTemplates.has(friend.templateOrigin));
+    if (befriends(here)) return true;
+    // A nested class is a member, which may use the private members of the classes it is in.
+    for (let outer = here.outer; outer; outer = outer.outer) {
+      if (outer === cls || befriends(outer)) return true;
+    }
+    return false;
   }
 
   checkBaseConversion(from: ClassInfo, to: ClassInfo, row: number): void {
     if (from === to || !from.isDerivedFrom(to) || isBaseAccessible(from, to, this.accessClass)) return;
+    if (this.isFriendOf(from)) return;
     this.error(row, `${to.name} は ${from.name} の public な親クラスではないので、${from.name} から変換できません。`);
   }
 
@@ -609,20 +696,78 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     }
   }
 
+  useFunction(fn: FunctionInfo, row: number): void {
+    this.checkDefined(fn, row);
+  }
+
+  callConversion(expr: Expr, fn: FunctionInfo): Expr {
+    this.checkDefined(fn, expr.row);
+    return this.callExpr({ fn, conversions: [] }, [], expr, expr.row);
+  }
+
   isViableConstructor(constructor: FunctionInfo): boolean {
     return !constructor.isExplicit;
   }
 
   /** Converts an expression to a type as initialization does, or stops with a message naming `what`. */
   convert(expr: Expr, to: Type, row: number, what = '値'): Expr {
-    if (expr.functions) this.error(row, `関数 ${expr.functions.name} の後に (...) を書いて呼び出してください。`);
-    if (expr.type.kind === 'void' && !expr.braced) this.error(row, '値を返さない関数（void）の結果は使えません。');
+    const target = nonReference(to);
+    if (target.kind === 'function') return this.unsupported(row, '関数への参照');
+    if (target.kind === 'int' && target.name === 'bool') this.rejectCallableTruth(expr, row);
+    if (target.kind === 'memberPointer' && expr.functions?.isMemberAddress && expr.functions.candidates.length > 1)
+      return this.unsupported(row, `オーバーロードされたメンバ関数のアドレス（&${expr.functions.name}）`);
+    // A function's name converts to a pointer to it, or to a class whose constructor takes one (`std::function`), and
+    // `&C::f` to a pointer to a member.
+    const convertsName =
+      (target.kind === 'pointer' && target.to.kind === 'function') ||
+      target.kind === 'class' ||
+      (target.kind === 'memberPointer' && expr.functions?.isMemberAddress === true);
+    if (expr.functions && !convertsName)
+      this.error(row, `関数 ${expr.functions.name} の後に (...) を書いて呼び出してください。`);
+    if (expr.type.kind === 'void' && !expr.braced && !expr.functions)
+      this.error(row, '値を返さない関数（void）の結果は使えません。');
+    // A specialization its explicit template arguments name (`twice<int>`) decays as a function's name does.
+    const isTemplateName = expr.functions?.candidates.some((fn) => fn.templatePattern) === true;
+    const named = isTemplateName && !isFunctionPointer(to) && singleFunction(expr) ? decayedFunction(this, expr) : expr;
+    if (named !== expr) return this.convert(named, to, row, what);
     const conversion = implicitConversion(this, expr, to);
+    if (!conversion && isTemplateName && !isFunctionPointer(to))
+      return this.unsupported(row, `${FUNCTION_TEMPLATE_DECAY}（${expr.functions?.name ?? ''}）`);
     if (!conversion) return this.error(row, this.conversionMessage(expr, to, what));
     return conversion.apply(expr);
   }
 
+  /**
+   * Stops at an argument whose conversion to a candidate's parameter is left out rather than invalid (a function's
+   * name or a lambda to bool, the address of an overloaded member to a pointer to a member), so that a call it leaves
+   * without a match gets the unsupported diagnostic, as the same initialization does.
+   */
+  private rejectLeftOutArgumentConversions(candidates: FunctionInfo[], args: Expr[], row: number): void {
+    for (const [index, arg] of args.entries()) {
+      const targets = candidates.map((candidate) => candidate.params[index]?.type).filter((type) => type !== undefined);
+      for (const target of targets.map((type) => nonReference(type))) {
+        if (target.kind === 'int' && target.name === 'bool') this.rejectCallableTruth(arg, row);
+        if (target.kind === 'memberPointer' && arg.functions?.isMemberAddress && arg.functions.candidates.length > 1)
+          this.unsupported(row, `オーバーロードされたメンバ関数のアドレス（&${arg.functions.name}）`);
+      }
+    }
+  }
+
+  /** Stops at a function's name or a lambda converted to bool, which is always true and is left out. */
+  rejectCallableTruth(expr: Expr, row: number): void {
+    const isLambda = expr.type.kind === 'class' && expr.type.cls.isLambda;
+    if (expr.functions || isLambda) this.unsupported(row, '関数の名前やラムダ式の、bool への変換');
+  }
+
   private conversionMessage(expr: Expr, to: Type, what: string): string {
+    // A function's name has no type of its own until a conversion picks one of its functions.
+    const named = expr.functions;
+    if (named) {
+      const [only] = named.candidates;
+      const signature =
+        named.candidates.length === 1 && !only.templatePattern ? `（${typeName(functionTypeOf(only))}）` : ' ';
+      return `関数 ${named.name}${signature}を ${typeName(to)} 型に変換できません。`;
+    }
     const from = typeName(expr.type);
     if (to.kind === 'reference' && !isConstType(to.to) && expr.isLvalue && isConstType(expr.type)) {
       return `const の${what}（${from}）を、const でない参照（${typeName(to)}）に束縛できません。`;
@@ -654,7 +799,20 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const viable = this.matchingOverloads(candidates, args, object, templateArgs, isFunctionPointer);
     const best = this.chooseOverload(description, viable, row);
     if (best) return best;
+    const iterator = candidates.every((candidate) => candidate.native !== undefined || candidate.row < 0)
+      ? args.find(({ type }) => type.kind === 'class' && !type.cls.library && this.isInputIteratorClass(type, row))
+      : undefined;
+    if (iterator)
+      return unsupported(
+        row,
+        `${description} に、ポインタとコンテナのイテレータ以外のイテレータ（${typeName(iterator.type)}）を渡すこと`
+      );
+    this.rejectLeftOutArgumentConversions(candidates, args, row);
     const argTypes = args.map((arg) => (arg.functions ? `関数 ${arg.functions.name}` : typeName(arg.type))).join(', ');
+    // The library's C++ source leaves out the standard overloads it does not support.
+    const owner = candidates[0]?.owner;
+    if (owner?.isLibrarySource && candidates.every((candidate) => candidate.owner === owner))
+      this.libraryGap(row, `${classDisplayName(owner)}::${candidates[0].name}（${argTypes}）`);
     const callNote = args.some((arg) => arg.functions)
       ? '（関数を呼び出すには、名前の後に (...) を書いてください）'
       : '';
@@ -666,13 +824,15 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 
   protected chooseOverload(description: string, viable: MatchingOverload[], row: number): Resolved | undefined {
-    const best = bestOf(viable, (a, b) => this.compareCandidates(a, b));
-    if (!best && viable.length > 1)
-      return this.error(row, `${description} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
-    return best;
+    const compare = (a: MatchingOverload, b: MatchingOverload): number => this.compareCandidates(a, b);
+    const best = bestOf(viable, compare);
+    if (best || viable.length <= 1) return best;
+    if (needsSubsumption(unbeaten(viable, compare).map((candidate) => candidate.fn)))
+      return this.unsupported(row, SUBSUMPTION);
+    return this.error(row, `${description} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
   }
 
-  protected matchingOverloads(
+  matchingOverloads(
     candidates: FunctionInfo[],
     args: Expr[],
     object?: Expr,
@@ -680,9 +840,12 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     isFunctionPointer = false
   ): MatchingOverload[] {
     const viable: MatchingOverload[] = [];
+    for (const [index, arg] of args.entries()) callablePositions.set(arg, index);
     for (const candidate of candidates) {
       const instantiated = candidate.instantiate?.(args, templateArgs);
-      const fn = candidate.instantiate ? instantiated && { ...instantiated, isTemplate: true } : candidate;
+      const fn = candidate.instantiate
+        ? instantiated && (instantiated.isTemplate ? instantiated : { ...instantiated, isTemplate: true })
+        : candidate;
       if (!fn || (templateArgs && !candidate.instantiate)) continue;
       if (isFunctionPointer && args.length < fn.params.length) continue;
       const conversions = this.argumentConversions(fn, args);
@@ -713,7 +876,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
         continue;
       }
       if (arg.type.kind === 'void' && !arg.functions && !arg.braced) return undefined;
-      const conversion = implicitConversion(this, arg, param.type);
+      const conversion = stringViewArgument(this, fn, arg, param.type) ?? implicitConversion(this, arg, param.type);
       if (!conversion) return undefined;
       conversions.push(conversion);
     }
@@ -743,14 +906,21 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     return { ...promoted, run: (frame) => ({ value: run(frame), type: argumentType }) as unknown as Value };
   }
 
-  /** The conversion of the object of a member function call to the implicit object parameter. */
   private objectConversion(fn: FunctionInfo, object: Expr): ConversionSequence | undefined {
     if (isConstType(object.type) && !fn.isConst) return undefined;
+    // A ref-qualified member function takes an object of its value category (C++20 [over.match.funcs]p4).
+    const isRvalue = !object.isLvalue || object.isXvalue === true;
+    if (fn.refQualifier === '&' && isRvalue && !fn.isConst) return undefined;
+    if (fn.refQualifier === '&&' && !isRvalue) return undefined;
     return {
       rank: Rank.Exact,
       isBoolean: false,
       baseDistance: 0,
-      reference: { toConst: fn.isConst },
+      reference: {
+        toConst: fn.isConst,
+        isRvalue: fn.refQualifier === '&&',
+        fromRvalue: fn.refQualifier ? isRvalue : undefined,
+      },
       apply: (e) => e,
     };
   }
@@ -774,7 +944,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     if (aBetter !== bBetter) return aBetter ? 1 : -1;
     if (aBetter && bBetter) return 0;
     if (a.fn.isTemplate !== b.fn.isTemplate) return a.fn.isTemplate ? -1 : 1;
-    return 0;
+    return compareTemplates(a.fn, b.fn);
   }
 
   /**
@@ -809,11 +979,105 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 
   /**
+   * The value of a constant expression of arithmetic type: its folded constant, or the result of running it while
+   * compiling, which succeeds when it uses only constants and constexpr functions (C++20 [expr.const]).
+   */
+  constantValueOf(expr: Expr): number | bigint | undefined {
+    const value = this.rvalue(expr);
+    if (value.constant !== undefined) return value.constant;
+    if (!isArithmeticType(value.type)) return undefined;
+    const result = this.evaluateConstant(value, true)?.result;
+    return typeof result === 'number' || typeof result === 'bigint' ? result : undefined;
+  }
+
+  /**
+   * Evaluates an expression as the compiler does a constant one, or gives undefined when it is no constant. With
+   * `requiresUse`, an expression that uses no constexpr function or object is a constant only when the compiler folded
+   * it, which the caller has found it is not.
+   */
+  private evaluateConstant(expr: Expr, requiresUse: boolean): { result: unknown } | undefined {
+    if (this.isEvaluatingConstant) return undefined;
+    const runtime = new Runtime();
+    runtime.isConstantEvaluation = true;
+    runtime.globals = this.constantGlobals;
+    this.isEvaluatingConstant = true;
+    try {
+      const frame = runtime.pushFrame(undefined, undefined, undefined, undefined);
+      const result = withTemporaries(frame, () => expr.run(frame));
+      return requiresUse && runtime.constantUses === 0 ? undefined : { result };
+    } catch {
+      return undefined;
+    } finally {
+      this.isEvaluatingConstant = false;
+    }
+  }
+
+  private isEvaluatingConstant = false;
+  protected readonly constantGlobals: Store[] = [];
+
+  /**
+   * The storage holding the value of a constexpr array or object, which constant evaluation reads in place of the
+   * variable's, or undefined when its initializer is no constant.
+   */
+  protected constantObject(type: Type, init: Initializer): Box | undefined {
+    if (type.kind !== 'class' && type.kind !== 'array') return undefined;
+    const box = new Box();
+    box.elementSize = sizeOf(type);
+    const initialize: Expr = {
+      type: VOID,
+      isLvalue: false,
+      row: 0,
+      run: (frame) => {
+        box.value = staticZero(frame.runtime, type, box.location(0));
+        initializeAt(frame, type, box.location(0), box.value, (target) => init(frame, target, true));
+        return 0;
+      },
+    };
+    return this.evaluateConstant(initialize, false) ? box : undefined;
+  }
+  isUnevaluated = false;
+
+  private get isImmediateContext(): boolean {
+    return this.context.fn?.isConsteval === true || this.isUnevaluated || this.isEvaluatingConstant;
+  }
+
+  /**
+   * A call of a consteval function, which the compiler evaluates: its value is a constant (C++20 [expr.const]p13). A
+   * result that is no number, once checked to be a constant, is computed again when the program runs.
+   */
+  private immediateCall(fn: FunctionInfo, call: Expr): Expr {
+    const message = `consteval の関数 ${fn.displayName} の呼び出しは、定数式でなければなりません。`;
+    if (!isArithmeticType(call.type)) return this.evaluateConstant(call, true) ? call : this.error(call.row, message);
+    const value = this.constantValueOf(call);
+    if (value === undefined) return this.error(call.row, message);
+    return { type: call.type, isLvalue: false, row: call.row, run: () => value, constant: value };
+  }
+
+  noexceptProbe: { mayThrow: boolean } | undefined;
+
+  /**
+   * Notes in the `noexcept(e)` probe that the operand constructs an object of a class by a written constructor; a
+   * construction by an implicit, defaulted or library constructor is left out.
+   */
+  protected probeConstruction(constructor: FunctionInfo | undefined, row: number): void {
+    if (!this.noexceptProbe) return;
+    if (constructor && !constructor.native && !constructor.isDefaulted) {
+      if (!constructor.isNoexcept) this.noexceptProbe.mayThrow = true;
+      return;
+    }
+    this.unsupported(row, 'noexcept 演算子の中での、暗黙のコンストラクタや標準ライブラリのコンストラクタによる生成');
+  }
+
+  /**
    * A call of a resolved function. A member function needs the object, as an lvalue or a prvalue; `isQualified`
    * calls the function itself rather than the final overrider of a virtual one.
    */
   callExpr(resolved: Resolved, args: Expr[], object: Expr | undefined, row: number, isQualified = false): Expr {
     const { fn } = resolved;
+    // A call that reaches a function while its return statements are still deducing its `auto` return type: clang++
+    // compiles some of these later (a lambda with a written return type) and rejects the rest.
+    if (hasAuto(fn.ret)) return this.unsupported(row, `戻り値の型を決めている途中の ${fn.displayName} の呼び出し`);
+    if (this.noexceptProbe && !fn.isNoexcept && !fn.isDestructor) this.noexceptProbe.mayThrow = true;
     const converted = this.convertArguments(resolved, args);
     const argRuns = this.callArguments(fn, converted, row);
     const evaluateObject = object && (fn.isStatic ? this.materialize(object).run : this.objectOf(object));
@@ -826,16 +1090,20 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       });
     };
     const isReference = fn.ret.kind === 'reference';
-    const type = nonReference(fn.ret);
-    return {
+    // A prvalue of a non-class type has no cv-qualifiers, whatever the return type writes (C++20 [expr.type]p2).
+    const type =
+      isReference || fn.ret.kind === 'class' || fn.ret.kind === 'array' ? nonReference(fn.ret) : unqualified(fn.ret);
+    const expr: Expr = {
       type,
       isLvalue: isReference,
+      isXvalue: fn.ret.kind === 'reference' && fn.ret.isRvalue === true ? true : undefined,
       row,
       run,
       ...(object ? memberCallConstancy(fn, object, converted) : this.callConstancy(fn, args, converted)),
       onlyCalls: true,
       isTemporaryObject: !isReference && type.kind === 'class',
     };
+    return fn.isConsteval && !this.isImmediateContext ? this.immediateCall(fn, expr) : expr;
   }
 
   prepareInvocation(fn: FunctionInfo, row: number, isQualified = false) {
@@ -847,12 +1115,19 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     return (frame: Frame, args: unknown[], receiver?: Ptr): Value | Ptr => {
       const location = fn.isStatic ? undefined : receiver;
       let callee = fn;
+      let self = location;
       if (key !== undefined && location) {
         const target = location.read();
-        if (target instanceof CObject) callee = target.cls.virtuals.get(key) ?? fn;
+        if (target instanceof CObject) {
+          // A secondary base's subobject calls the final overrider of the object it is a base of.
+          const owner = outermostObject(target);
+          callee = finalOverrider(fn, key, target, owner);
+          if (owner !== target && callee.owner && owner.cls.isDerivedFrom(callee.owner))
+            self = owner.receiver(callee.owner);
+        }
         if (callee.isPure) throw new CppRuntimeError('custom', `純粋仮想関数 ${callee.displayName} を呼び出しました。`);
       }
-      const result = invoke(frame, callee, args, location, row, true);
+      const result = invoke(frame, callee, args, self, row, true);
       if (resultClass && callee !== fn && !sameType(callee.ret, fn.ret)) return (result as Ptr).forClass(resultClass);
       return result;
     };
@@ -897,7 +1172,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     return { constantInitialization: true, constantStringLength: result === true ? undefined : result.stringLength };
   }
 
-  /** Evaluates the location of the object of a member function call, materializing a prvalue as a temporary. */
   objectOf(object: Expr): Eval<Ptr> {
     const { run } = object.isLvalue ? object : this.materialize(object);
     return (frame) => {
@@ -913,6 +1187,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   /** A prvalue object of a class made by the resolved constructor. */
   constructWith(cls: ClassInfo, resolved: Resolved, args: Expr[], row: number): Expr {
     if (!cls.isComplete && cls.library) this.error(row, `クラス ${cls.name} はまだ定義されていません。`);
+    this.probeConstruction(resolved.fn, row);
     this.checkLibraryLayout(classType(cls), row);
     if (cls.isAbstract)
       this.error(row, `${cls.name} は抽象クラス（純粋仮想関数があるクラス）なので、オブジェクトを作れません。`);
@@ -981,16 +1256,12 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     sourceIsConst = true
   ): void {
     const context: ObjectUseContext = { seen: new Set(), sourceIsConst, requiresComplete: true };
-    if (operation === 'assign' || operation === 'move-assign') this.checkLibraryAssignment(type, row);
+    if (operation === 'assign' || operation === 'move-assign') this.checkLibraryAssignment(type, row, operation);
     if (operation === 'move' || operation === 'move-assign') {
       this.checkMoveOperation(type, operation === 'move' ? 'copy' : 'assign', row, context);
       return;
     }
     this.checkObjectUse(type, operation, row, context);
-  }
-
-  private checkLibraryAssignment(type: Type, row: number): void {
-    if (!allowsMemberAssignment(type)) this.error(row, `${typeName(type)} 型の要素には代入できません。`);
   }
 
   private readonly copyDefaults = new Map<FunctionInfo, Eval<unknown>[]>();
@@ -1005,6 +1276,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       return;
     }
     if (type.kind !== 'class') return;
+    if (fallback === 'assign') this.defineAssignments(type.cls, row);
     const move = moveConstruction(type);
     if (move.kind === 'copy') {
       this.checkObjectUse(type, fallback, row, { ...context, sourceIsConst: true, seen: new Set() });
@@ -1012,6 +1284,11 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     }
     if (move.kind === 'array') {
       this.checkMoveOperation(move.array.type, fallback, row, { seen: context.seen });
+      return;
+    }
+    if (move.kind === 'program') {
+      this.checkDefined(move.constructor, row);
+      this.checkObjectUse(type, 'destroy', row, context);
       return;
     }
     if (move.kind !== 'members') return;
@@ -1022,6 +1299,11 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     seen.add(cls);
     if (cls.base) this.checkMoveOperation(classType(cls.base), fallback, row, { access: cls, seen, baseObject: cls });
     for (const field of cls.ownFields) this.checkMoveOperation(field.type, fallback, row, { access: cls, seen });
+  }
+
+  private checkLibraryAssignment(type: Type, row: number, operation: 'assign' | 'move-assign' = 'assign'): void {
+    const allows = operation === 'assign' ? allowsMemberAssignment(type) : allowsMemberMoveAssignment(type);
+    if (!allows) this.error(row, `${typeName(type)} 型の要素には代入できません。`);
   }
 
   protected invokeStoredCopy(frame: Frame, fn: FunctionInfo, source: Ptr, target: Ptr): void {
@@ -1065,9 +1347,11 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     this.checkLibraryStorage(cls, row);
     if (operation === 'copy' && this.checkCopyOperation(type, row, context)) return;
     if (operation === 'destroy' && destructor && !accessOnly) this.checkDefined(destructor, row);
+    if (operation === 'assign' && !accessOnly) this.defineAssignments(cls, row);
     const nested = { access: cls, seen, sourceIsConst: cls.implicitCopyFromConst, requiresComplete, accessOnly };
     if (cls.base) this.checkObjectUse(classType(cls.base), operation, row, { ...nested, baseObject: cls });
-    for (const field of cls.ownFields) this.checkObjectUse(field.type, operation, row, nested);
+    for (const field of cls.ownFields)
+      this.checkObjectUse(field.type, operation, row, field.isBase ? { ...nested, baseObject: cls } : nested);
     for (const owned of cls.library?.ownedTypes ?? []) {
       const library = { seen, sourceIsConst: cls.library?.ownedCopyFromConst ?? true, requiresComplete: true };
       if (operation === 'assign' && cls.library?.elementUseOnAssignment === 'assign-and-copy')
@@ -1076,6 +1360,12 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       if (operation === 'assign' && cls.library?.elementUseOnAssignment)
         this.checkObjectUse(owned, 'copy', row, { ...library, seen: new Set() });
     }
+  }
+
+  /** Compiles a class's written assignment operators, which the library calls when it runs, without a use in the program. */
+  private defineAssignments(cls: ClassInfo, row: number): void {
+    for (const fn of cls.methods.get('operator=') ?? [])
+      if (!fn.isDeleted && !fn.native && !fn.templatePattern) this.checkDefined(fn, row);
   }
 
   protected checkLibraryStorage(cls: ClassInfo, row: number): void {
@@ -1111,9 +1401,13 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const { cls } = type;
     this.requireVirtualDefinitions(cls, row);
     const sourceIsConst = context.sourceIsConst === true || isConstType(type);
-    const hasWrittenCopy = this.writtenCopyConstructors(cls).length > 0;
+    const hasWrittenCopy = !cls.hasDefaultedCopyConstructor && this.writtenCopyConstructors(cls).length > 0;
     const constructor = hasWrittenCopy ? this.selectCopyConstructor(cls, sourceIsConst, row) : undefined;
-    if (cls.isNoncopyable || (hasWrittenCopy ? !constructor : sourceIsConst && !cls.implicitCopyFromConst))
+    if (
+      cls.isNoncopyable ||
+      cls.isCopyDeletedByMove ||
+      (hasWrittenCopy ? !constructor : sourceIsConst && !cls.implicitCopyFromConst)
+    )
       this.error(row, `${cls.name} のオブジェクトはコピーできません。`);
     if (!constructor) return false;
     if (!isMemberAccessible(constructor.access, cls, cls, context.access, context.baseObject ?? cls))
@@ -1125,6 +1419,10 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     }
     return true;
   }
+}
+
+export function isMovable(expr: Expr): boolean {
+  return (!expr.isLvalue || expr.isXvalue === true) && !isConstType(expr.type);
 }
 
 /** A new object of a class, whose members its constructor initializes. */
@@ -1141,7 +1439,11 @@ export function newObject(frame: Frame, cls: ClassInfo, zeroInitialize = false, 
 export function installBaseValue(base: ClassInfo, target: CObject, initialized: CObject): void {
   if (initialized === target) return;
   target.takeMessageFrom(initialized);
-  for (const field of base.fields) target.values[field.index] = initialized.values[field.index];
+  for (const field of base.fields) {
+    const value = initialized.values[field.index];
+    target.values[field.index] = value;
+    if (value instanceof CObject) value.completeLocation = target.location(field.index);
+  }
 }
 
 function allocateObject(runtime: Frame['runtime'], cls: ClassInfo, zeroInitialize: boolean): CObject {
@@ -1186,4 +1488,22 @@ function copyAs(
   const operations = cls.operations;
   if (!operations) throw new Error(`${cls.name} cannot be copied`);
   return operations.copy(frame, source, destination, sourceIsConst);
+}
+
+/**
+ * The function a virtual call of `fn` on `target`, a subobject of `owner`, runs. The complete class's table keeps one
+ * function per signature, so another base's function of the same signature, which overrides nothing of the
+ * subobject's class, leaves the subobject's own overrider.
+ */
+function finalOverrider(fn: FunctionInfo, key: string, target: CObject, owner: CObject): FunctionInfo {
+  const final = owner.cls.virtuals.get(key);
+  if (final && (!fn.owner || !final.owner || final.owner.isDerivedFrom(fn.owner))) return final;
+  return target.cls.virtuals.get(key) ?? fn;
+}
+
+export const FUNCTION_TEMPLATE_DECAY = '型の決まった関数ポインタ以外への、関数テンプレートの名前の変換';
+
+function isFunctionPointer(type: Type): boolean {
+  const target = unqualified(nonReference(type));
+  return target.kind === 'pointer' && target.to.kind === 'function';
 }

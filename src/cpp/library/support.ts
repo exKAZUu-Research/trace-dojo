@@ -1,4 +1,4 @@
-import { byteAt } from '../bytes';
+import { byteArray, byteAt } from '../bytes';
 import { CppException, CppRuntimeError } from '../errors';
 import type { Frame, Runtime } from '../runtime';
 import {
@@ -114,6 +114,16 @@ export function throwLibrary(frame: Frame, cls: ClassInfo, message: string): nev
 }
 
 export type CStringReadObserver = (pointer: Ptr, length: number) => void;
+
+export function decodeUtf8(bytes: string): string {
+  // oxlint-disable-next-line no-control-regex -- ASCII text decodes to itself.
+  if (/^[\u0000-\u007F]*$/.test(bytes)) return bytes;
+  return new TextDecoder().decode(byteArray(bytes));
+}
+
+export function cStringText(pointer: Ptr, runtime: Runtime): string {
+  return decodeUtf8(readCString(pointer, runtime));
+}
 
 /** Reads up to `limit` bytes from a character buffer, stopping at a null byte. */
 export function readCString(

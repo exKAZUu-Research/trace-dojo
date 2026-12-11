@@ -1,5 +1,6 @@
-import { byteAt } from '../bytes';
-import { CppRuntimeError, overflowError } from '../errors';
+import { FileSystemError } from '../../interpreter/programIo';
+import { byteArray, byteAt } from '../bytes';
+import { CppRuntimeError, overflowError, unsupportedMessage } from '../errors';
 import type { Frame } from '../runtime';
 import {
   CHAR_POINTER,
@@ -16,15 +17,18 @@ import {
   UINT,
   VOID,
 } from '../types';
-import type { Ptr } from '../values';
-import { NULL_PTR } from '../values';
+import { Box, NULL_PTR, Ptr } from '../values';
+import { remainingArguments } from '../variadic';
 import { formatPrintf, type PrintfArgument } from './formatting';
+import { IO_STATE, OPEN_MODE, StreamValue } from './iostream';
 import type { Library } from './registry';
+import { scanFormat } from './scanf';
 import {
   asNumber,
   checkByteWrite,
   CONST_CHAR_PTR,
   type CStringReadObserver,
+  cStringText,
   native,
   readCString,
   rejectOverlappingBytes,
@@ -78,8 +82,7 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
       INT,
       ([stream, format, ...args], { frame }) => {
         const text = printf(frame, format as Ptr, args);
-        frame.runtime.write(library.fileTarget(stream as Ptr), text);
-        return text.length;
+        return library.writeFile(stream as Ptr, frame, text) ? text.length : -1;
       },
       { isVariadic: true }
     )
@@ -103,6 +106,34 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
       { isVariadic: true }
     )
   );
+  // The `v` forms take the variadic arguments a `va_list` has left.
+  add(
+    native('vprintf', [CONST_CHAR_PTR, CHAR_POINTER], INT, ([format, list], { frame }) => {
+      const text = printf(frame, format as Ptr, remainingArguments(list as Ptr));
+      frame.runtime.write('stdout', text);
+      return text.length;
+    })
+  );
+  add(
+    native('vfprintf', [streamType, CONST_CHAR_PTR, CHAR_POINTER], INT, ([stream, format, list], { frame }) => {
+      const text = printf(frame, format as Ptr, remainingArguments(list as Ptr));
+      return library.writeFile(stream as Ptr, frame, text) ? text.length : -1;
+    })
+  );
+  add(
+    native('vsprintf', [CHAR_POINTER, CONST_CHAR_PTR, CHAR_POINTER], INT, ([target, format, list], { frame }) =>
+      printfToBuffer(frame, target as Ptr, format as Ptr, remainingArguments(list as Ptr))
+    )
+  );
+  add(
+    native(
+      'vsnprintf',
+      [CHAR_POINTER, SIZE_T, CONST_CHAR_PTR, CHAR_POINTER],
+      INT,
+      ([target, size, format, list], { frame }) =>
+        printfToBuffer(frame, target as Ptr, format as Ptr, remainingArguments(list as Ptr), asNumber(size))
+    )
+  );
   add(
     native('puts', [CONST_CHAR_PTR], INT, ([text], { frame }) => {
       frame.runtime.write('stdout', `${readCString(text as Ptr, frame.runtime)}\n`);
@@ -119,20 +150,27 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
   add(
     native('fputs', [CONST_CHAR_PTR, streamType], INT, ([text, stream], { frame }) => {
       const bytes = readCString(text as Ptr, frame.runtime);
-      frame.runtime.write(library.fileTarget(stream as Ptr), bytes);
       // macOS returns the number of bytes written.
-      return bytes.length;
+      return library.writeFile(stream as Ptr, frame, bytes) ? bytes.length : -1;
     })
   );
   for (const name of ['fputc', 'putc']) {
     add(
       native(name, [INT, streamType], INT, ([char, stream], { frame }) => {
-        frame.runtime.write(library.fileTarget(stream as Ptr), String.fromCodePoint(asNumber(char) & 0xff));
-        return asNumber(char) & 0xff;
+        const byte = asNumber(char) & 0xff;
+        return library.writeFile(stream as Ptr, frame, String.fromCodePoint(byte)) ? byte : -1;
       })
     );
   }
-  add(native('fflush', [streamType], INT, () => 0));
+  add(
+    native('fflush', [streamType], INT, ([file], { frame }) => {
+      const pointer = file as Ptr;
+      const streams = pointer.isNull ? frame.runtime.openCFiles : [pointer.store instanceof Box && pointer.store.value];
+      for (const stream of streams) if (stream instanceof StreamValue) stream.flush();
+      return 0;
+    })
+  );
+  addInputFunctions(library, add, streamType);
   add(
     native('rand', [], INT, (_args, { frame }) => {
       // macOS's rand: the "minimal standard" generator of Park and Miller, computed with Schrage's method.
@@ -335,4 +373,183 @@ function characterReader(frame: Frame, pointer: Ptr): (offset: number) => number
     if (start < 0 || start + offset >= store.length) throw new CppRuntimeError('unterminatedString');
     return asNumber(store.get(start + offset)) & 0xff;
   };
+}
+
+/** Standard input is the stream `std::cin` reads, as when the two are synchronized. */
+function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, streamType: Type): void {
+  add(
+    native(
+      'scanf',
+      [CONST_CHAR_PTR],
+      INT,
+      ([format, ...args], { frame }) => scanFrom(frame.runtime.standardInput(), frame, format as Ptr, args),
+      { isVariadic: true }
+    )
+  );
+  add(
+    native(
+      'fscanf',
+      [streamType, CONST_CHAR_PTR],
+      INT,
+      ([file, format, ...args], { frame }) =>
+        scanFrom(library.inputStream(file as Ptr, frame), frame, format as Ptr, args),
+      { isVariadic: true }
+    )
+  );
+  add(
+    native(
+      'sscanf',
+      [CONST_CHAR_PTR, CONST_CHAR_PTR],
+      INT,
+      ([text, format, ...args], { frame }) =>
+        scanFormat(
+          frame,
+          byteArray(readCString(text as Ptr, frame.runtime)),
+          readCString(format as Ptr, frame.runtime),
+          args
+        ).count,
+      { isVariadic: true }
+    )
+  );
+  // The `v` forms take the pointers a `va_list` has left.
+  add(
+    native('vscanf', [CONST_CHAR_PTR, CHAR_POINTER], INT, ([format, list], { frame }) =>
+      scanFrom(frame.runtime.standardInput(), frame, format as Ptr, remainingArguments(list as Ptr))
+    )
+  );
+  add(
+    native('vfscanf', [streamType, CONST_CHAR_PTR, CHAR_POINTER], INT, ([file, format, list], { frame }) =>
+      scanFrom(library.inputStream(file as Ptr, frame), frame, format as Ptr, remainingArguments(list as Ptr))
+    )
+  );
+  add(
+    native(
+      'vsscanf',
+      [CONST_CHAR_PTR, CONST_CHAR_PTR, CHAR_POINTER],
+      INT,
+      ([text, format, list], { frame }) =>
+        scanFormat(
+          frame,
+          byteArray(readCString(text as Ptr, frame.runtime)),
+          readCString(format as Ptr, frame.runtime),
+          remainingArguments(list as Ptr)
+        ).count
+    )
+  );
+  add(native('getchar', [], INT, (_args, { frame }) => readByte(frame.runtime.standardInput())));
+  addFileFunctions(library, add, streamType);
+  for (const name of ['getc', 'fgetc'])
+    add(native(name, [streamType], INT, ([file], { frame }) => readByte(library.inputStream(file as Ptr, frame))));
+  add(
+    native('fgets', [CHAR_POINTER, INT, streamType], CHAR_POINTER, ([target, size, file], { frame }) => {
+      const stream = library.inputStream(file as Ptr, frame);
+      if (!stream) return NULL_PTR;
+      const limit = asNumber(size) - 1;
+      const buffer = target as Ptr;
+      if (limit < 0 || stream.position >= stream.buffer.length) {
+        stream.state |= IO_STATE.eofbit;
+        return limit < 0 ? buffer : NULL_PTR;
+      }
+      let count = 0;
+      while (count < limit) {
+        // A line that the input's end cuts short sets the end-of-file indicator, as `getc` would.
+        if (stream.position >= stream.buffer.length) {
+          stream.state |= IO_STATE.eofbit;
+          break;
+        }
+        frame.runtime.spend();
+        const byte = byteAt(stream.buffer, stream.position++);
+        buffer.offset(count++).write(byte >= 128 ? byte - 256 : byte);
+        if (byte === 0x0a) break;
+      }
+      buffer.offset(count).write(0);
+      return buffer;
+    })
+  );
+}
+
+function scanFrom(stream: StreamValue | undefined, frame: Frame, format: Ptr, args: unknown[]): number {
+  if (!stream) return -1;
+  const input = stream.bufferArray.subarray(stream.position);
+  const { count, consumed, reachedEnd } = scanFormat(frame, input, readCString(format, frame.runtime), args);
+  stream.position += consumed;
+  if (reachedEnd) stream.state |= IO_STATE.eofbit;
+  return count;
+}
+
+function readByte(stream: StreamValue | undefined): number {
+  if (!stream) return -1;
+  if (stream.position >= stream.buffer.length) {
+    stream.state |= IO_STATE.eofbit;
+    return -1;
+  }
+  return byteAt(stream.buffer, stream.position++);
+}
+
+/** The modes of `fopen`, as `basic_filebuf::open` takes them (C++20 [filebuf.members] Table 135). */
+const FOPEN_MODES: Record<string, number> = {
+  r: OPEN_MODE.in,
+  w: OPEN_MODE.out | OPEN_MODE.trunc,
+  a: OPEN_MODE.app,
+};
+
+function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, streamType: Type): void {
+  add(
+    native('fopen', [CONST_CHAR_PTR, CONST_CHAR_PTR], streamType, ([path, mode], { frame }) => {
+      const modeText = textOf(mode, frame);
+      // libc takes the access from the first letter and refuses a mode without one.
+      const flags = FOPEN_MODES[modeText.charAt(0)];
+      if (flags === undefined) return NULL_PTR;
+      // Both reference libcs read the flags `b` and `t` (text) after it as changing nothing on their platforms.
+      const rest = modeText.slice(1).replaceAll(/[bt]/g, '');
+      if (rest.includes('+'))
+        throw new CppRuntimeError('custom', unsupportedMessage(`読み書き両用の fopen（"${modeText}"）`));
+      if (rest) throw new CppRuntimeError('custom', unsupportedMessage(`fopen のモード（"${modeText}"）`));
+      const stream = new StreamValue('fstream', 'file', flags);
+      stream.openFile(frame, textOf(path, frame), flags);
+      if (!stream.isOpen) return NULL_PTR;
+      frame.runtime.openCFiles.add(stream);
+      return new Ptr(new Box(stream), 0);
+    })
+  );
+  add(
+    native('fclose', [streamType], INT, ([file], { frame }) => {
+      const stream = fileOf(library, file);
+      frame.runtime.openCFiles.delete(stream);
+      return stream.closeFile() ? 0 : -1;
+    })
+  );
+  add(
+    native('feof', [streamType], INT, ([file], { frame }) =>
+      (library.fileStream(file as Ptr, frame)?.state ?? 0) & IO_STATE.eofbit ? 1 : 0
+    )
+  );
+  add(
+    native('ferror', [streamType], INT, ([file], { frame }) =>
+      (library.fileStream(file as Ptr, frame)?.state ?? 0) & IO_STATE.badbit ? 1 : 0
+    )
+  );
+  add(
+    native('rename', [CONST_CHAR_PTR, CONST_CHAR_PTR], INT, ([from, to], { frame }) => {
+      try {
+        frame.runtime.io.files.rename(textOf(from, frame), textOf(to, frame));
+        return 0;
+      } catch (error) {
+        if (error instanceof FileSystemError) return -1;
+        throw error;
+      }
+    })
+  );
+}
+
+function textOf(pointer: unknown, frame: Frame): string {
+  return cStringText(pointer as Ptr, frame.runtime);
+}
+
+function fileOf(library: Library, pointer: unknown): StreamValue {
+  if ((['stdin', 'stdout', 'stderr'] as const).some((name) => (pointer as Ptr).store === library.fileStore(name)))
+    throw new CppRuntimeError('custom', unsupportedMessage('fclose で標準入出力を閉じること'));
+  const file = pointer instanceof Ptr && pointer.store instanceof Box ? pointer.store.value : undefined;
+  if (!(file instanceof StreamValue)) throw new CppRuntimeError('custom', 'fopen で開いたファイルではありません。');
+  return file;
 }

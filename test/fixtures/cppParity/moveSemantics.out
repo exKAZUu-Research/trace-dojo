@@ -1,0 +1,25 @@
+10
+copy
+move
+0[] 3a
+move-assign
+copy-assign
+lvalue hi
+rvalue hi
+rvalue tmp
+lvalue hi
+rvalue fw
+6
+via f3
+01
+moved[]
+made
+004
+logged copy
+5 15
+33
+230001
+23
+131
+331
+1165

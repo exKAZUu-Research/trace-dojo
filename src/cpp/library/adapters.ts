@@ -1,4 +1,5 @@
 import { CppException, CppRuntimeError } from '../errors';
+import type { ExpressionCompiler } from '../expressionCompiler';
 import { withTemporaries } from '../objectCompiler';
 import { type Frame, holdAll } from '../runtime';
 import {
@@ -13,22 +14,29 @@ import {
   sizeOf,
   type Type,
   typeName,
+  unqualified,
   VOID,
   withConst,
 } from '../types';
 import { type CObject, type Ptr, type Value } from '../values';
-import { comparatorOrder } from './associative';
+import { comparatorLess } from './associative';
 import { SequenceValue } from './containerValues';
 import {
   constructElementFromRvalue,
+  copyFunctionObject,
   type ElementOperations,
   elementOperations,
+  functionObjectKeeper,
+  lessOperator,
+  lessThan,
   moveAssignElement,
   movedArgument,
+  requireDefaultConstruction,
   requireElementUse,
   requireMoveConstruction,
   requireMoves,
   requireRelocation,
+  swapFunctionObjects,
   type ValueComparison,
 } from './elements';
 import type { Library } from './registry';
@@ -60,8 +68,21 @@ export function adapterClass(
   library.instances.set(key, cls);
   cls.isComplete = true;
   const compiler = library.compiler;
-  const order = kind === 'priority_queue' ? comparatorOrder(compiler, element, comparator, 0) : undefined;
-  const less: ValueComparison<boolean> = (a, b, frame) => (order as ValueComparison<number>)(a, b, frame) < 0;
+  // The program may declare the elements' `<` after naming the queue's type, before a member that compares them.
+  let less =
+    kind === 'priority_queue' && (comparator !== undefined || lessThan(unqualified(element)) !== undefined)
+      ? comparatorLess(compiler, element, comparator, 0)
+      : undefined;
+  // A comparing member instantiates the comparison at the end of the translation unit too, so `<` may follow it.
+  const requireOrder = (compiler_: ExpressionCompiler, row: number): void => {
+    if (kind !== 'priority_queue' || less) return;
+    if (comparator === undefined) less = lessOperator(unqualified(element));
+    if (!less) compiler_.checkWhenUsed(() => (less ??= comparatorLess(compiler_, element, comparator, row)));
+  };
+  const lessIn =
+    (self: SequenceValue): ValueComparison<boolean> =>
+    (a, b, frame) =>
+      (less as ValueComparison<boolean>)(a, b, frame, self);
   let elementOps: ElementOperations | undefined;
   const ops = (): ElementOperations => {
     elementOps ??= elementOperations(compiler, element, 0);
@@ -83,7 +104,7 @@ export function adapterClass(
   const push = (frame: Frame, self: SequenceValue, create: (target?: CObject) => Value): void => {
     frame.runtime.reserve(1);
     editor.append(frame, self, 1, create);
-    if (kind === 'priority_queue') new Heap(frame, self, ops(), less).push();
+    if (kind === 'priority_queue') new Heap(frame, self, ops(), lessIn(self)).push();
   };
   cls.memberTypes.set('value_type', element);
   cls.memberTypes.set('size_type', SIZE_T);
@@ -121,7 +142,10 @@ export function adapterClass(
     },
     memberCall: (compiler_, object, member, args, row) => {
       const appends = member === 'push' || member === 'emplace';
-      if (kind === 'priority_queue' && (appends || member === 'pop')) requireMoves(compiler_, element, row);
+      if (kind === 'priority_queue' && (appends || member === 'pop')) {
+        requireOrder(compiler_, row);
+        requireMoves(compiler_, element, row);
+      }
       if (!appends) return;
       if (storageKind === 'vector') requireRelocation(compiler_, element, row);
       const source = member === 'push' && args.length === 1 ? movedArgument(compiler_, element, args[0]) : undefined;
@@ -165,16 +189,28 @@ export function adapterClass(
       copy: (frame, source) => {
         const copied = storageOperations.copy(frame, source) as SequenceValue;
         copied.isArrayLike = kind !== 'priority_queue';
+        copyFunctionObject(copied, source as SequenceValue);
         return copied;
+      },
+      assign: (frame, target, source) => {
+        copyFunctionObject(target as SequenceValue, source as SequenceValue);
+        return storageOperations.assign(frame, target, source);
       },
     };
   }
-  cls.constructors = [nativeConstructor(cls, [], () => make([]))];
+  cls.constructors = [
+    nativeConstructor(cls, [], () => make([]), {
+      uses: (row) => {
+        if (compareType?.kind === 'class' && compareType.cls.fields.length > 0)
+          requireDefaultConstruction(compiler, compareType, row);
+      },
+    }),
+  ];
   if (compareType) {
     const heapify = (frame: Frame, sequence: SequenceValue): SequenceValue => {
       return holdAll(frame, [() => sequence], () => {
         try {
-          new Heap(frame, sequence, ops(), less).build();
+          new Heap(frame, sequence, ops(), lessIn(sequence)).build();
           return sequence;
         } catch (error) {
           if (error instanceof CppException) editor.destroy(frame, sequence.items);
@@ -182,13 +218,23 @@ export function adapterClass(
         }
       });
     };
-    const uses = (row: number): void => requireMoves(compiler, element, row);
+    const uses = (row: number): void => {
+      requireOrder(compiler, row);
+      requireMoves(compiler, element, row);
+    };
+    const keepFunctionObject = functionObjectKeeper(compiler, compareType);
+    const isProgramClass = compareType.kind === 'class' && !compareType.cls.library;
+    const keep = (frame: Frame, sequence: SequenceValue, comparison: unknown): SequenceValue =>
+      isProgramClass ? keepFunctionObject(frame, sequence, comparison) : sequence;
     cls.constructors.push(
-      nativeConstructor(cls, [constRef(compareType)], () => make([]), { isExplicit: true }),
+      nativeConstructor(cls, [constRef(compareType)], ([comparison], { frame }) => keep(frame, make([]), comparison), {
+        isExplicit: true,
+      }),
       nativeConstructor(
         cls,
         [constRef(compareType), constRef(storage)],
-        ([, from], { frame }) => heapify(frame, copyItems(frame, (from as Ptr).read() as SequenceValue)),
+        ([comparison, from], { frame }) =>
+          heapify(frame, keep(frame, copyItems(frame, (from as Ptr).read() as SequenceValue), comparison)),
         {
           uses: (row) => {
             requireElementUse(compiler, element, row, 'copy');
@@ -207,10 +253,11 @@ export function adapterClass(
           return nativeConstructor(
             cls,
             params,
-            ([first, last], { frame }) => {
-              const source = range.read(first, last);
+            ([first, last, comparison], { frame }) => {
+              const source = range.read(frame, first, last);
               frame.runtime.reserve(source.length);
-              return heapify(frame, editor.constructRange(frame, make([]), source));
+              const sequence = editor.constructRange(frame, make([]), source);
+              return heapify(frame, comparison === undefined ? sequence : keep(frame, sequence, comparison));
             },
             { uses }
           );
@@ -251,7 +298,7 @@ export function adapterClass(
     nonEmpty(self);
     if (kind === 'queue') editor.removeFront(frame, self);
     else {
-      if (kind === 'priority_queue') new Heap(frame, self, ops(), less).pop();
+      if (kind === 'priority_queue') new Heap(frame, self, ops(), lessIn(self)).pop();
       editor.truncate(frame, self, self.length - 1);
     }
   });
@@ -278,6 +325,7 @@ export function adapterClass(
   method('swap', [referenceTo(classType(cls))], VOID, (self, [other]) => {
     const target = (other as Ptr).read() as SequenceValue;
     self.swapItems(target);
+    swapFunctionObjects(self, target);
   });
   return cls;
 }

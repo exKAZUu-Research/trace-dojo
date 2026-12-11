@@ -1,3 +1,4 @@
+#include <list>
 #include <cstddef>
 #include <iostream>
 #include <map>
@@ -25,6 +26,14 @@ struct Holder {
 
 int twice(int value) { return value * 2; }
 
+struct Traced {
+  int v;
+  bool operator<(const Traced& other) const {
+    std::cout << v << "<" << other.v << " ";
+    return v < other.v;
+  }
+};
+
 int main() {
   Derived a{{1}, 3}, b{5, 6}, c{};
   FixedDerived d{7, 8};
@@ -49,4 +58,8 @@ int main() {
   Tagged tagged[]{{{}, 9}};
   const DefaultArray defaults;
   std::cout << sizeof(empty) << ' ' << tagged[0].number << ' ' << defaults.numbers[1].number << '\n';
+  std::list<Traced> traced{{3}, {1}, {4}, {2}};
+  traced.sort();
+  for (const Traced& t : traced) std::cout << t.v;
+  std::cout << "\n";
 }

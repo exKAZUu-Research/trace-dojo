@@ -1,3 +1,4 @@
+import { INT_PROPERTIES } from '../c/types';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { CppRuntimeError } from './errors';
 import type { FloatNaN } from './floatSign';
@@ -6,15 +7,20 @@ import {
   baseSubobjectOffset,
   type ClassInfo,
   classType,
+  type FieldInfo,
   fieldSubobjectOffset,
   type FunctionInfo,
   isArithmetic,
+  type SecondaryBase,
   sizeOf,
   type Type,
 } from './types';
 
 /** The value of a variable or an element that the program has not written yet. */
 export const UNINIT = Symbol('uninitialized');
+
+/** The index of the iterator `std::forward_list::before_begin()` gives on its `std::list`, from which `++` reaches the first element. */
+export const BEFORE_BEGIN = -1;
 
 export class PartialScalar {
   constructor(
@@ -23,7 +29,19 @@ export class PartialScalar {
   ) {}
 }
 
-export type Value = number | bigint | FloatNaN | Ptr | Store | FunctionRef | PartialScalar | typeof UNINIT | undefined;
+export type Value =
+  | number
+  | bigint
+  | FloatNaN
+  | Ptr
+  | Store
+  | FunctionRef
+  | MemberPointer
+  | PartialScalar
+  | typeof UNINIT
+  | undefined;
+
+const REINTERPRETED_BYTES = new PartialScalar(0n, 0);
 
 export function isIndeterminate(value: Value): boolean {
   return value === UNINIT || value instanceof PartialScalar;
@@ -102,7 +120,6 @@ export abstract class Store {
     return this.location(index);
   }
 
-  /** Stops at a use of storage whose lifetime ended. */
   checkAlive(): void {
     if (this.liveness === Liveness.Alive) return;
     throw new CppRuntimeError(this.liveness === Liveness.Dead ? 'deadVariable' : 'useAfterDelete');
@@ -224,7 +241,6 @@ interface ObjectLocation {
 /** An object of a class the program declares, or of a library class with members, holding its data members. */
 export class CObject extends Store {
   readonly completeClass: ClassInfo;
-  /** The turtle of a `Turtle` object. */
   turtle?: TurtleState;
   /** The message of a library exception, which `what()` returns, as bytes. */
   private exceptionMessage?: ExceptionMessage;
@@ -235,6 +251,13 @@ export class CObject extends Store {
   private receiverStorage?: Store;
   private baseLocations?: Map<ClassInfo, Ptr>;
   private memberStorage?: Map<number, MemberStorage>;
+  /**
+   * How many of the object's secondary bases' subobjects are being constructed or destroyed now, which virtual calls
+   * through them see as objects of their own classes (C++20 [class.cdtor]).
+   */
+  basesInProgress = 0;
+  /** The member of a union that was written last, or undefined while no access has decided one. */
+  activeMember?: number;
 
   get completeLocation(): Ptr | undefined {
     return this.receiverLocation.location;
@@ -271,9 +294,28 @@ export class CObject extends Store {
     return this.values.length;
   }
 
+  get secondaryOwner(): CObject | undefined {
+    const location = this.completeLocation;
+    const store = location?.store;
+    // A member's location is either the object's own slot or the storage that views the member.
+    const [container, index] =
+      store instanceof MemberStorage ? [store.owner, store.field] : [store, location?.index ?? 0];
+    if (!(container instanceof CObject) || container.values[index] !== this) return undefined;
+    return container.completeClass.fields[index]?.isBase ? container : undefined;
+  }
+
   receiver(asClass = this.cls): Ptr {
     if (this.completeClass === asClass)
       return new CompleteObjectPointer(this.receiverLocation, this.fallbackReceiver());
+    // A base off the chain of first bases is a member's subobject, which knows the object it is a base of; a virtual
+    // base's subobject is the complete object's.
+    if (!isFirstBase(this.completeClass, asClass)) {
+      const secondary = secondaryBaseReaching(this.completeClass, asClass);
+      if (secondary?.isVirtual && this.secondaryOwner) return completeObject(this).receiver(asClass);
+      const subobject = secondary && this.values[secondary.field.index];
+      if (subobject instanceof CObject) return subobject.receiver(asClass);
+    }
+    if (this.secondaryOwner && !this.completeClass.isDerivedFrom(asClass)) return this.secondaryOwner.receiver(asClass);
     this.baseLocations ??= new Map();
     let location = this.baseLocations.get(asClass);
     if (!location) {
@@ -353,12 +395,32 @@ export class CObject extends Store {
 
   get(index: number): Value {
     this.checkAlive();
+    if (this.completeClass.isUnion) this.readUnionMember(index);
     return initializedValue(this.values[index]);
   }
 
   set(index: number, value: Value): void {
     this.checkAlive();
-    this.values[index] = value;
+    if (this.completeClass.isUnion && value !== UNINIT) this.activeMember = index;
+    const field = this.completeClass.fields[index];
+    this.values[index] = field?.bitWidth === undefined ? value : fitBitField(value, field.type, field.bitWidth);
+  }
+
+  /**
+   * Makes a member of a union the one in use as an access to it does: reading another member than the one written last
+   * would reinterpret its bytes, which depend on the CPU, so only a member that is an object or an array, whose own
+   * members the access goes on to write, takes over, and its elements read before they are written are rejected.
+   */
+  private readUnionMember(index: number): void {
+    const active = this.activeMember;
+    if (active === undefined || active === index) {
+      this.activeMember = index;
+      return;
+    }
+    const value = this.values[index];
+    if (!(value instanceof CObject || value instanceof ArrayStore)) throw unionReinterpretation();
+    this.activeMember = index;
+    markReinterpreted(value);
   }
 
   destroyReferenceTemporaries(frame: Frame): void {
@@ -541,7 +603,7 @@ export class Ptr {
     const { store, index } = this;
     if (!store) return;
     store.checkAlive();
-    if (index < 0 || index > store.iteratorLength) throw new CppRuntimeError('invalidIterator');
+    if (index < BEFORE_BEGIN || index > store.iteratorLength) throw new CppRuntimeError('invalidIterator');
   }
 
   sharesRange(other: Ptr): boolean {
@@ -556,6 +618,12 @@ export class Ptr {
   }
 
   allocationLocation(): Ptr {
+    // A secondary base's subobject belongs to the object it is a base of, which `new` allocated.
+    const object = this.isNull ? undefined : this.addressedValue();
+    if (object instanceof CObject && object.secondaryOwner) {
+      const owner = completeObject(object);
+      if (owner.completeLocation) return owner.completeLocation;
+    }
     const store = this.store;
     return this.index === 0 && store instanceof BaseSubobjectStorage ? (store.object.completeLocation ?? this) : this;
   }
@@ -568,13 +636,15 @@ export class Ptr {
     return length;
   }
 
-  equals(other: Ptr): boolean {
+  equals(other: Ptr | FunctionRef): boolean {
+    if (other instanceof FunctionRef) return false;
     const a = this.address;
     const b = other.address;
     return a.store === b.store && a.index === b.index;
   }
 
-  compareAddress(other: Ptr): number {
+  compareAddress(other: Ptr | FunctionRef): number {
+    if (other instanceof FunctionRef) return -1;
     const a = this.address;
     const b = other.address;
     return a.store === b.store ? a.index - b.index : (a.store?.id ?? -1) - (b.store?.id ?? -1);
@@ -628,8 +698,25 @@ export class Ptr {
 }
 
 function initializedValue(value: Value): Value {
+  if (value === REINTERPRETED_BYTES) throw unionReinterpretation();
   if (isIndeterminate(value)) throw new CppRuntimeError('uninitialized');
   return value;
+}
+
+function markReinterpreted(store: CObject | ArrayStore): void {
+  if (store instanceof CObject) store.activeMember = undefined;
+  const { values } = store;
+  for (const [index, value] of values.entries()) {
+    if (value instanceof CObject || value instanceof ArrayStore) markReinterpreted(value);
+    else if (!(value instanceof Store)) values[index] = REINTERPRETED_BYTES;
+  }
+}
+
+function unionReinterpretation(): CppRuntimeError {
+  return new CppRuntimeError(
+    'custom',
+    '共用体で、最後に書き込んだのとは別のメンバーを読むこと（値のメモリ上の表し方は、CPU や OS によって違います）は、この採点環境では使えません。'
+  );
 }
 
 function inlineArrayOf(value: Value): ArrayStore | undefined {
@@ -664,7 +751,101 @@ class CompleteObjectPointer extends Ptr {
   }
 }
 
-/** A function used as a value, which a library algorithm calls. */
+/** A function's name, or the value of a pointer to a function, which designates the first candidate. */
 export class FunctionRef {
   constructor(readonly candidates: FunctionInfo[]) {}
+
+  readonly isNull = false;
+
+  equals(other: Ptr | FunctionRef): boolean {
+    return other instanceof FunctionRef && other.candidates[0] === this.candidates[0];
+  }
+
+  /** Orders functions as clang++ usually lays them out, in the order of their definitions. */
+  compareAddress(other: Ptr | FunctionRef): number {
+    if (!(other instanceof FunctionRef)) return 1;
+    const [a] = this.candidates;
+    const [b] = other.candidates;
+    return a.row - b.row || functionSerial(a) - functionSerial(b);
+  }
+}
+
+const functionSerials = new WeakMap<FunctionInfo, number>();
+let nextFunctionSerial = 0;
+
+function functionSerial(fn: FunctionInfo): number {
+  let serial = functionSerials.get(fn);
+  if (serial === undefined) {
+    serial = nextFunctionSerial++;
+    functionSerials.set(fn, serial);
+  }
+  return serial;
+}
+
+function fitBitField(value: Value, type: Type, width: number): Value {
+  if (type.kind !== 'int' || (typeof value !== 'number' && typeof value !== 'bigint')) return value;
+  // An enumeration without a fixed type keeps a sign bit only when it has a negative enumerator, as clang does.
+  const info = type.enumeration;
+  const signed =
+    info && !info.hasFixedType
+      ? [...info.enumerators.values()].some((enumerator) => enumerator < 0)
+      : INT_PROPERTIES[type.name].signed;
+  const fitted = signed ? BigInt.asIntN(width, BigInt(value)) : BigInt.asUintN(width, BigInt(value));
+  return typeof value === 'bigint' ? fitted : Number(fitted);
+}
+
+export class MemberPointer {
+  constructor(
+    readonly field?: FieldInfo,
+    readonly fn?: FunctionInfo
+  ) {}
+
+  get isNull(): boolean {
+    return !this.field && !this.fn;
+  }
+
+  equals(other: MemberPointer): boolean {
+    return this.field === other.field && this.fn === other.fn;
+  }
+}
+
+export const NULL_MEMBER = new MemberPointer();
+
+/** Whether a class is a base of another through first bases only, whose subobjects begin at their object. */
+export function isFirstBase(cls: ClassInfo, base: ClassInfo): boolean {
+  for (let current: ClassInfo | undefined = cls; current; current = current.base) if (current === base) return true;
+  return false;
+}
+
+function secondaryBaseReaching(cls: ClassInfo, base: ClassInfo): SecondaryBase | undefined {
+  // A virtual base reached through any path is the complete object's one subobject.
+  for (const virtual of cls.virtualBases) {
+    const field = cls.virtualBaseField(virtual);
+    if (field && (virtual === base || virtual.isDerivedFrom(base)))
+      return { cls: virtual, access: 'public', field, isVirtual: true };
+  }
+  for (let current: ClassInfo | undefined = cls; current; current = current.base) {
+    const found = current.secondaryBases.find((secondary) => secondary.cls.isDerivedFrom(base));
+    if (found) return found.isVirtual ? { ...found, field: cls.virtualBaseField(found.cls) ?? found.field } : found;
+  }
+  return undefined;
+}
+
+/**
+ * The object whose dynamic type virtual calls through an object see: the complete object it is a subobject of, short
+ * of an object that is constructing or destroying its secondary bases.
+ */
+export function outermostObject(object: CObject): CObject {
+  let owner = object;
+  for (let next = owner.secondaryOwner; next?.liveness === Liveness.Alive && next.basesInProgress === 0;) {
+    owner = next;
+    next = owner.secondaryOwner;
+  }
+  return owner;
+}
+
+function completeObject(object: CObject): CObject {
+  let owner = object;
+  for (let next = owner.secondaryOwner; next; next = owner.secondaryOwner) owner = next;
+  return owner;
 }

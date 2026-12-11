@@ -1,14 +1,19 @@
 import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { byteAt } from '../bytes';
 import { CppRuntimeError } from '../errors';
+import type { ExpressionCompiler } from '../expressionCompiler';
 import type { Frame } from '../runtime';
 import {
   BOOL,
   ClassInfo,
   classType,
+  DOUBLE,
   FLOAT,
+  type FunctionInfo,
   isConstType,
+  pointerTo,
   referenceTo,
+  selfAndBases,
   SIZE_T,
   type Type,
   typeName,
@@ -24,6 +29,8 @@ import {
   type ElementOperations,
   elementOperations,
   equalTo,
+  functionObjectCall,
+  functionObjectConstructorGap,
   requireDefaultConstruction,
   requireElementUse,
   type ValueComparison,
@@ -41,7 +48,7 @@ import {
 import { randomAccessIterator } from './iterators';
 import type { Library } from './registry';
 import type { StringValue } from './string';
-import { addMethod, constRef, native, nativeConstructor, throwLibrary } from './support';
+import { addMethod, CONST_CHAR_PTR, constRef, native, nativeConstructor, throwLibrary } from './support';
 import { typeKey } from './templates';
 
 const MASK = (1n << 64n) - 1n;
@@ -161,7 +168,20 @@ const rotate = (value: bigint, shift: number): bigint =>
 
 const shiftMix = (value: bigint): bigint => value ^ (value >> 47n);
 
-type KeyHash = (value: Value, frame: Frame) => bigint;
+type KeyHash = (value: Value, frame: Frame, container?: Store) => bigint;
+
+function hashWith(compiler: ExpressionCompiler, keyType: Type, hasher: Type): KeyHash {
+  if (hasher.kind !== 'class' || hasher.cls.library)
+    return compiler.unsupported(0, `ハッシュ関数に ${typeName(hasher)} を使うこと`);
+  // A negative row is the library's, which a diagnostic reports where the program uses the container.
+  const call = functionObjectCall(compiler, keyType, hasher.cls, 1, -1);
+  return (value, frame, container) => BigInt.asUintN(64, BigInt(call([value], frame, container) as number | bigint));
+}
+
+function programEquality(compiler: ExpressionCompiler, keyType: Type, cls: ClassInfo): ValueComparison<boolean> {
+  const call = functionObjectCall(compiler, keyType, cls, 2);
+  return (a, b, frame, container) => Number(call([a, b], frame, container)) !== 0;
+}
 
 /** `std::hash<T>` of a key, as libc++ computes it for the key types it hashes. */
 function hashOf(type: Type): KeyHash | undefined {
@@ -308,7 +328,7 @@ function checkBucketCount(count: number): void {
   if (!Number.isSafeInteger(count) || count < 0 || count > LIMITS.maxSlots) throw new ExecutionLimitError('storage');
 }
 
-/** The entries of `std::unordered_map` or `std::unordered_set`, in libc++'s `__hash_table` order. */
+/** The entries of an unordered associative container, in libc++'s `__hash_table` order. */
 export class HashValue extends MapValue {
   private readonly head: HashNode = { next: undefined, hash: 0n, value: undefined };
   /** For each bucket, the node before its first node, as libc++ keeps it. */
@@ -323,7 +343,8 @@ export class HashValue extends MapValue {
     readonly hash: KeyHash,
     readonly keyOf: (entry: Value) => Value,
     readonly equal: ValueComparison<boolean>,
-    entryType: Type
+    entryType: Type,
+    readonly isMulti: boolean
   ) {
     super(entryType);
   }
@@ -412,26 +433,71 @@ export class HashValue extends MapValue {
     return this.size === 0 ? undefined : this.lookup(frame, key);
   }
 
-  lookup(frame: Frame, key: Value): HashNode | undefined {
-    const hash = this.hash(key, frame);
+  lookup(frame: Frame, key: Value, hash = this.hash(key, frame, this)): HashNode | undefined {
     const count = this.buckets.length;
     if (count === 0) return;
     const index = constrain(hash, count);
     let node = this.buckets[index]?.next;
     for (; node && (node.hash === hash || constrain(node.hash, count) === index); node = node.next) {
       frame.runtime.spend();
-      if (node.hash === hash && this.equal(this.keyOf(node.value), key, frame)) return node;
+      if (node.hash === hash && this.equal(this.keyOf(node.value), key, frame, this)) return node;
     }
   }
 
-  /** Inserts an entry as `__emplace_unique_key_args` does, giving its position and whether it was inserted. */
-  insert(frame: Frame, entry: Value): [HashNode, boolean] {
+  range(frame: Frame, key: Value): [HashNode | undefined, HashNode | undefined] {
+    const first = this.findNode(frame, key);
+    let last = first?.next;
+    while (this.isMulti && last && this.equal(this.keyOf(last.value), key, frame, this)) {
+      frame.runtime.spend();
+      last = last.next;
+    }
+    return [first, last];
+  }
+
+  /**
+   * Inserts an entry as `__emplace_unique_key_args` does when `missedHash` gives the hash of a unique key that a lookup
+   * just failed to find, and otherwise as libc++ inserts a node it constructed: `__node_insert_unique`, or
+   * `__node_insert_multi` after the entries with its key (before `hint` when it has the key). Gives the entry's position
+   * and whether it was inserted.
+   */
+  insert(frame: Frame, entry: Value, hint?: HashNode, missedHash?: bigint): [HashNode, boolean] {
     const key = this.keyOf(entry);
-    const existing = this.lookup(frame, key);
-    if (existing) return [existing, false];
+    let hash = missedHash;
+    let isHintEqual = false;
+    if (hash === undefined) {
+      // Constructing the node hashes it, and inserting it hashes it again unless an equal hint gives the hash.
+      this.hash(key, frame, this);
+      isHintEqual = this.isMulti && hint !== undefined && this.equal(this.keyOf(hint.value), key, frame, this);
+      hash = isHintEqual ? (hint as HashNode).hash : this.hash(key, frame, this);
+      const existing = this.isMulti ? undefined : this.lookup(frame, key, hash);
+      if (existing) return [existing, false];
+    }
     frame.runtime.reserve(3);
-    const hash = this.hash(key, frame);
-    let count = this.buckets.length;
+    const count = this.grow(frame);
+    const index = constrain(hash, count);
+    const node: HashNode = { next: undefined, hash, value: entry, owner: this };
+    const before = isHintEqual
+      ? this.beforeNode(frame, hint as HashNode)
+      : this.insertionPoint(frame, key, hash, index);
+    if (before) {
+      node.next = before.next;
+      before.next = node;
+    } else {
+      node.next = this.head.next;
+      this.head.next = node;
+      this.buckets[index] = this.head;
+    }
+    if (node.next) {
+      const nextIndex = constrain(node.next.hash, count);
+      if (nextIndex !== index) this.buckets[nextIndex] = node;
+    }
+    this.size++;
+    this.invalidateOrder(frame);
+    return [node, true];
+  }
+
+  private grow(frame: Frame): number {
+    const count = this.buckets.length;
     if (this.size + 1 > count * this.maxLoadFactor || count === 0) {
       this.rehash(
         frame,
@@ -440,23 +506,28 @@ export class HashValue extends MapValue {
           Math.ceil(Math.fround((this.size + 1) / this.maxLoadFactor))
         )
       );
-      count = this.buckets.length;
     }
-    const index = constrain(hash, count);
-    const node: HashNode = { next: undefined, hash, value: entry, owner: this };
-    const before = this.buckets[index];
-    if (before) {
-      node.next = before.next;
-      before.next = node;
-    } else {
-      node.next = this.head.next;
-      this.head.next = node;
-      this.buckets[index] = this.head;
-      if (node.next) this.buckets[constrain(node.next.hash, count)] = node;
+    return this.buckets.length;
+  }
+
+  /**
+   * The node a new entry follows in its nonempty bucket: the bucket's "before" node for unique keys, and for equal keys
+   * the last entry with the key, or else the bucket's last node, as `__node_insert_multi_prepare` finds it.
+   */
+  private insertionPoint(frame: Frame, key: Value, hash: bigint, index: number): HashNode | undefined {
+    let before = this.buckets[index];
+    if (!before || !this.isMulti) return before;
+    const count = this.buckets.length;
+    let found = false;
+    for (; before.next && constrain(before.next.hash, count) === index; before = before.next) {
+      frame.runtime.spend();
+      const isEqual = before.next.hash === hash && this.equal(this.keyOf(before.next.value), key, frame, this);
+      if (isEqual !== found) {
+        if (found) break;
+        found = true;
+      }
     }
-    this.size++;
-    this.invalidateOrder(frame);
-    return [node, true];
+    return before;
   }
 
   /** Drops the cached iteration order, charging the rebuild that a later positional access makes of it. */
@@ -601,7 +672,7 @@ export class HashValue extends MapValue {
     return values;
   }
 
-  /** `__rehash_unique`: grows (or shrinks) to the requested bucket count, rounded up to a prime. */
+  /** `__rehash`: grows (or shrinks) to the requested bucket count, rounded up to a prime. */
   rehash(frame: Frame, requested: number): void {
     checkBucketCount(requested);
     let n = requested;
@@ -618,7 +689,7 @@ export class HashValue extends MapValue {
     }
   }
 
-  /** `__do_rehash<true>`, which keeps each bucket's nodes together in the list. */
+  /** `__do_rehash`, which keeps each bucket's nodes, and each run of equal keys, together in the list. */
   private redistribute(frame: Frame, count: number): void {
     checkBucketCount(count);
     frame.runtime.reserve(count);
@@ -640,9 +711,16 @@ export class HashValue extends MapValue {
         previous = current;
         previousIndex = index;
       } else {
-        previous.next = current.next;
+        let last = current;
+        while (
+          this.isMulti &&
+          last.next &&
+          this.equal(this.keyOf(current.value), this.keyOf(last.next.value), frame, this)
+        )
+          last = last.next;
+        previous.next = last.next;
         const bucketBefore = buckets[index] as HashNode;
-        current.next = bucketBefore.next;
+        last.next = bucketBefore.next;
         bucketBefore.next = current;
       }
     }
@@ -650,15 +728,21 @@ export class HashValue extends MapValue {
   }
 }
 
-/** `std::unordered_map<K, V>` or `std::unordered_set<K>`. */
 // code-gauge-allow functionNcss -- The members of the unordered containers, which share their storage.
 export function unorderedClass(
   library: Library,
-  kind: 'unordered_map' | 'unordered_set',
+  kind: 'unordered_map' | 'unordered_multimap' | 'unordered_set' | 'unordered_multiset',
   keyType: Type,
-  valueType: Type | undefined
+  valueType: Type | undefined,
+  hasher?: Type,
+  keyEqual?: Type
 ): ClassInfo {
-  const args = valueType ? [keyType, valueType] : [keyType];
+  const args = [
+    keyType,
+    ...(valueType ? [valueType] : []),
+    ...(hasher ? [hasher] : []),
+    ...(keyEqual ? [keyEqual] : []),
+  ];
   const name = `std::${kind}<${args.map((arg) => typeName(arg)).join(', ')}>`;
   const key = `${kind}<${args.map((arg) => typeKey(arg)).join(',')}>`;
   const cached = library.instances.get(key);
@@ -667,11 +751,18 @@ export function unorderedClass(
   library.instances.set(key, cls);
   cls.isComplete = true;
   const compiler = library.compiler;
-  const hash = hashOf(unqualified(keyType));
-  const equal = equalTo(unqualified(keyType));
-  if (!hash || !equal)
-    return compiler.unsupported(0, `${typeName(keyType)} をキーにした ${`std::${kind}`}（std::hash がない型）`);
+  const plainKey = unqualified(keyType);
+  const hash = hasher
+    ? hashWith(compiler, plainKey, hasher)
+    : (hashOf(plainKey) ?? hashWith(compiler, plainKey, specializedHash(compiler, plainKey, kind)));
+  const equal =
+    keyEqual?.kind === 'class' && !keyEqual.cls.library
+      ? programEquality(compiler, plainKey, keyEqual.cls)
+      : equalTo(plainKey);
+  if (!equal)
+    return compiler.unsupported(0, `${typeName(keyType)} をキーにした ${`std::${kind}`}（== で比べられない型）`);
   const isMap = valueType !== undefined;
+  const isMulti = kind.startsWith('unordered_multi');
   const entryType: Type = isMap ? classType(pairClass(library, withConst(keyType), valueType)) : keyType;
   const elementType: Type = isMap ? entryType : withConst(keyType);
   const representation = { family: kind, category: 'forward', typeArguments: args, constOnly: !isMap } as const;
@@ -693,7 +784,7 @@ export function unorderedClass(
     return entryOps;
   };
   const keyOf = isMap ? (entry: Value): Value => (entry as CObject).values[0] : (entry: Value): Value => entry;
-  const make = (): HashValue => new HashValue(hash, keyOf, equal, entryType);
+  const make = (): HashValue => new HashValue(hash, keyOf, equal, entryType, isMulti);
   const destroyAll = (frame: Frame, entries: Value[]): void => {
     destroyElements(frame, entries, ops().destroy);
   };
@@ -701,12 +792,20 @@ export function unorderedClass(
   const table: EntryTable<HashValue, HashNode> = {
     make,
     keyOf,
-    lookup: (frame, self, key) => self.lookup(frame, key),
-    insert: (frame, self, entry) => self.insert(frame, entry),
+    lookup: (frame, self, key) => {
+      if (isMulti) return;
+      const hash = self.hash(key, frame, self);
+      const node = self.lookup(frame, key, hash);
+      // A missing key's position is an unlinked node that only carries the hash for the insertion to reuse.
+      return node ? { at: node, found: true } : { at: { next: undefined, hash, value: key }, found: false };
+    },
+    insert: (frame, self, entry, hint, missed) =>
+      self.insert(frame, entry, hint && hashPosition(self, hint).node, missed?.hash),
+    checkHint: hashPosition,
     ops,
   };
   const insertionResult = (frame: Frame, self: HashValue, node: HashNode, inserted: boolean): Value =>
-    pairResult(frame, insertResult, self.iterator(node), inserted ? 1 : 0);
+    isMulti ? self.iterator(node) : pairResult(frame, insertResult, self.iterator(node), inserted ? 1 : 0);
   cls.library = {
     kind,
     args,
@@ -733,22 +832,27 @@ export function unorderedClass(
           run: compiler_.compareObjects(left, right, (a, b, frame) => {
             const first = a as HashValue;
             const second = b as HashValue;
-            const same =
-              first.size === second.size &&
-              first.nodes().every((node) => {
-                frame.runtime.spend();
-                const found = second.findNode(frame, keyOf(node.value));
-                return (
-                  found !== undefined &&
-                  (!valuesEqual ||
-                    valuesEqual((node.value as CObject).values[1], (found.value as CObject).values[1], frame))
-                );
-              });
+            const mappedEqual = (x: Value, y: Value): boolean =>
+              !valuesEqual || valuesEqual((x as CObject).values[1], (y as CObject).values[1], frame);
+            const nodes = first.nodes();
+            let same = first.size === second.size;
+            for (let index = 0; same && index < nodes.length;) {
+              const key = keyOf(nodes[index].value);
+              const run = nodesBetween(...first.range(frame, key));
+              if (run.length === 0) {
+                // A key not equal to itself (NaN) is found in neither container: libc++'s unique `find` then fails,
+                // while the multi `equal_range` returns an empty run ending at `end()`, which ends the walk as equal.
+                same = isMulti;
+                break;
+              }
+              same = isPermutation(frame, run, nodesBetween(...second.range(frame, key)), mappedEqual);
+              index += run.length;
+            }
             return same === (operator === '==');
           }),
         };
       }
-      if (operator !== '[]' || !isMap || left.type.kind !== 'class' || left.type.cls !== cls) return;
+      if (operator !== '[]' || !isMap || isMulti || left.type.kind !== 'class' || left.type.cls !== cls) return;
       if (isConstType(left.type))
         return compiler_.error(row, `const の ${cls.name} には [] を使えません（at を使ってください）。`);
       const keyRun = compiler_.convert(right, constRef(keyType), row).run;
@@ -764,7 +868,8 @@ export function unorderedClass(
         run: compiler_.subscriptObject(left, keyRun, (frame, receiver, key) => {
           const self = receiver as HashValue;
           const keyValue = (key as Ptr).read();
-          let node = self.lookup(frame, keyValue);
+          const hash = self.hash(keyValue, frame, self);
+          let node = self.lookup(frame, keyValue, hash);
           if (!node) {
             [node] = self.insert(
               frame,
@@ -773,22 +878,38 @@ export function unorderedClass(
                 (entryType as Extract<Type, { kind: 'class' }>).cls,
                 [(f, target) => keyOps.copy(f, keyValue, target), (f, target) => mappedOps.make(f, target)],
                 (index) => (index === 0 ? keyOps.destroy : mappedOps.destroy)
-              )
+              ),
+              undefined,
+              hash
             );
           }
           return new Ptr(node.value as CObject, 1);
         }),
       };
     },
-    memberCall: (compiler_, object, member, callArgs, row) =>
-      emplacementCall(compiler_, object, member, callArgs, row, {
+    memberCall: (compiler_, object, member, callArgs, row) => {
+      // `insert(hint, {key, value})` constructs its entry as `insert({key, value})` does, giving an iterator.
+      const [first, second] = callArgs;
+      if (member === 'insert' && callArgs.length === 2 && second.braced) {
+        const hint = compiler_.convert(first, constIterator, row).run;
+        return emplacementCall(compiler_, object, member, [second], row, {
+          types: { keyType, entryType, valueType },
+          table,
+          resultType: iterator,
+          isTemporaryObject: true,
+          hint,
+          result: (_frame, self, node) => self.iterator(node),
+        });
+      }
+      return emplacementCall(compiler_, object, member, callArgs, row, {
         types: { keyType, entryType, valueType },
         table,
-        resultType: classType(insertResult),
-        isTemporaryObject: true,
+        resultType: isMulti ? iterator : classType(insertResult),
+        isTemporaryObject: !isMulti,
         result: insertionResult,
-      }),
-    constructingMembers: isMap ? ['emplace', 'try_emplace'] : ['emplace'],
+      });
+    },
+    constructingMembers: isMap && !isMulti ? ['emplace', 'try_emplace'] : ['emplace'],
     ownedTypes: [entryType],
     inlineElementType: entryType,
     elementUseOnAssignment: 'copy',
@@ -826,6 +947,8 @@ export function unorderedClass(
       ),
   };
   cls.constructors = [nativeConstructor(cls, [], () => make())];
+  const objects = [hasher, keyEqual].filter((type): type is Type => type?.kind === 'class' && !type.cls.library);
+  if (objects.length > 0) cls.constructors.push(functionObjectConstructorGap(compiler, cls, objects, 1));
   addRangeMembers(compiler, cls, entryType, table);
   const method = (
     memberName: string,
@@ -863,7 +986,18 @@ export function unorderedClass(
       (self, [k], frame) => self.iterator(self.findNode(frame, keyArg(k))),
       isConst
     );
-    if (isMap) {
+    const rangeResult = pairClass(library, it, it);
+    method(
+      'equal_range',
+      [constRef(keyType)],
+      classType(rangeResult),
+      (self, [k], frame) => {
+        const [from, to] = self.range(frame, keyArg(k));
+        return pairResult(frame, rangeResult, self.iterator(from), self.iterator(to));
+      },
+      isConst
+    );
+    if (isMap && !isMulti) {
       method(
         'at',
         [constRef(keyType)],
@@ -879,7 +1013,13 @@ export function unorderedClass(
   }
   method('cbegin', [], constIterator, (self) => self.first(), true);
   method('cend', [], constIterator, (self) => self.iterator(undefined), true);
-  method('count', [constRef(keyType)], SIZE_T, (self, [k], frame) => (self.findNode(frame, keyArg(k)) ? 1n : 0n), true);
+  method(
+    'count',
+    [constRef(keyType)],
+    SIZE_T,
+    (self, [k], frame) => BigInt(nodesBetween(...self.range(frame, keyArg(k))).length),
+    true
+  );
   method('contains', [constRef(keyType)], BOOL, (self, [k], frame) => (self.findNode(frame, keyArg(k)) ? 1 : 0), true);
   const copyEntry = { uses: (row: number) => requireElementUse(compiler, entryType, row, 'copy') };
   const entryParameter = constRef(unqualified(entryType));
@@ -888,7 +1028,7 @@ export function unorderedClass(
     native(
       'insert',
       [entryParameter],
-      classType(insertResult),
+      isMulti ? iterator : classType(insertResult),
       ([entry], { self, frame }) => {
         const hash = self as HashValue;
         return insertionResult(frame, hash, ...insertCopy(table, frame, hash, (entry as Ptr).read()));
@@ -904,19 +1044,19 @@ export function unorderedClass(
       iterator,
       ([hint, entry], { self, frame }) => {
         const hash = self as HashValue;
-        hashPosition(hash, hint);
-        const [node] = insertCopy(table, frame, hash, (entry as Ptr).read());
+        const [node] = insertCopy(table, frame, hash, (entry as Ptr).read(), hint as Ptr);
         return hash.iterator(node);
       },
       copyEntry
     )
   );
   method('erase', [constRef(keyType)], SIZE_T, (self, [k], frame) => {
-    const node = self.findNode(frame, keyArg(k));
-    if (!node) return 0n;
-    const removed = self.remove(frame, node);
-    ops().destroy?.(frame, removed);
-    return 1n;
+    const nodes = nodesBetween(...self.range(frame, keyArg(k)));
+    for (const node of nodes) {
+      const removed = self.remove(frame, node);
+      ops().destroy?.(frame, removed);
+    }
+    return BigInt(nodes.length);
   });
   method('erase', [constIterator], iterator, (self, [position], frame) => {
     const node = hashPosition(self, position).entry();
@@ -941,3 +1081,106 @@ function hashPosition(self: HashValue, position: unknown): HashPosition {
 }
 
 const keyArg = (arg: unknown): Value => (arg as Ptr).read();
+
+function nodesBetween(first: HashNode | undefined, last: HashNode | undefined): HashNode[] {
+  const nodes: HashNode[] = [];
+  for (let node = first; node && node !== last; node = node.next) nodes.push(node);
+  return nodes;
+}
+
+function isPermutation(
+  frame: Frame,
+  first: HashNode[],
+  second: HashNode[],
+  same: (a: Value, b: Value) => boolean
+): boolean {
+  if (first.length !== second.length) return false;
+  const unmatched = [...second];
+  return first.every((node) => {
+    const at = unmatched.findIndex((other) => {
+      frame.runtime.spend();
+      return same(node.value, other.value);
+    });
+    if (at === -1) return false;
+    unmatched.splice(at, 1);
+    return true;
+  });
+}
+
+export function hashFunctions(): Map<string, FunctionInfo[]> {
+  const hashFloat = hashOf(FLOAT) as KeyHash;
+  const hashDouble = hashOf(DOUBLE) as KeyHash;
+  return new Map([
+    [
+      '__builtin_hash_float',
+      [native('__builtin_hash_float', [FLOAT], SIZE_T, ([value], { frame }) => hashFloat(value as Value, frame))],
+    ],
+    [
+      '__builtin_hash_double',
+      [native('__builtin_hash_double', [DOUBLE], SIZE_T, ([value], { frame }) => hashDouble(value as Value, frame))],
+    ],
+    [
+      '__builtin_hash_bytes',
+      [
+        native('__builtin_hash_bytes', [CONST_CHAR_PTR, SIZE_T], SIZE_T, ([pointer, size], { frame }) => {
+          const { store, index } = pointer as Ptr;
+          let bytes = '';
+          for (let offset = 0; offset < Number(size); offset++) {
+            bytes += String.fromCodePoint(((store as Store).get(index + offset) as number) & 0xff);
+          }
+          frame.runtime.spend(Math.ceil(bytes.length / 64));
+          return hashBytes(bytes);
+        }),
+      ],
+    ],
+    [
+      '__builtin_hash_pointer',
+      [
+        native('__builtin_hash_pointer', [pointerTo(withConst(VOID))], SIZE_T, ([pointer], { frame }) =>
+          hashPointer(frame, pointer as Ptr)
+        ),
+      ],
+    ],
+  ]);
+}
+
+/** The objects of each run in the order their addresses were first hashed, which stands for their addresses. */
+const hashedObjects = new WeakMap<Frame['runtime'], Map<Store, number>>();
+
+/**
+ * Hashes a pointer as libc++ hashes its address bytes. The interpreter has no addresses, so each object gets the
+ * number of objects hashed before it, which keeps a run deterministic though the order of buckets differs from clang's.
+ */
+function hashPointer(frame: Frame, pointer: Ptr): bigint {
+  if (pointer.isNull) return hashBytes('\0'.repeat(8));
+  let objects = hashedObjects.get(frame.runtime);
+  if (!objects) {
+    objects = new Map();
+    hashedObjects.set(frame.runtime, objects);
+  }
+  const store = pointer.store as Store;
+  let id = objects.get(store);
+  if (id === undefined) {
+    id = objects.size + 1;
+    objects.set(store, id);
+  }
+  let address = (BigInt(id) << 24n) | BigInt(pointer.index);
+  let bytes = '';
+  for (let byte = 0; byte < 8; byte++) {
+    bytes += String.fromCodePoint(Number(address & 0xffn));
+    address >>= 8n;
+  }
+  return hashBytes(bytes);
+}
+
+/** `std::hash<Key>`, which the program must specialize for a key type the library gives no hash (the primary has no `operator()`). */
+function specializedHash(compiler: ExpressionCompiler, key: Type, kind: string): Type {
+  const hash = compiler.stdHash(key);
+  if (hash.kind === 'class' && !selfAndBases(hash.cls).some((current) => current.methods.has('operator()')))
+    // A negative row is the library's, which a diagnostic reports where the program uses the container.
+    return compiler.error(
+      -1,
+      `${typeName(key)} をキーにした std::${kind} には、std::hash<${typeName(key)}> の特殊化が必要です。`
+    );
+  return hash;
+}
