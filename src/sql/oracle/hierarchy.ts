@@ -118,15 +118,18 @@ interface Carried {
 
 /**
  * Rewrites a SELECT with `START WITH` or `CONNECT BY` into a SELECT from a derived table that holds the recursive common
- * table, which keeps the source's name or alias so that the select list reads it as before.
+ * table, which keeps the source's name or alias so that the select list reads it as before. `overDual` tells whether
+ * the source is Oracle's DUAL.
  */
-export function rewriteHierarchy(original: SelectBody, select: SelectBody): SelectBody {
+export function rewriteHierarchy(original: SelectBody, select: SelectBody, overDual: boolean): SelectBody {
   const hierarchy = hierarchies.get(original);
   if (!hierarchy) return select;
   const { span, connect } = hierarchy;
   const [source, ...others] = select.from;
   if (!connect) throw new SqlSyntaxError('START WITH には CONNECT BY も書いてください。', span);
-  if (!source || others.length > 0 || source.kind === 'join') {
+  // Without PRIOR every row of a level connects to every row of the level before, which only over DUAL's one row is
+  // a single chain, in depth-first order already.
+  if (!source || others.length > 0 || source.kind === 'join' || (!containsPrior(connect) && !overDual)) {
     throw new SqlSyntaxError('この CONNECT BY の書き方は、この採点環境では使えません。', span);
   }
   const names: Names = {
@@ -145,7 +148,7 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody): Sele
     entry.kind === 'expression' ? { ...entry, expression: replaceCarried(entry.expression) } : entry
   );
   const where = select.where && replaceCarried(select.where);
-  // Without PRIOR, levels over one row (`CONNECT BY LEVEL <= n`) are depth-first already; the key grows as depth squared.
+  // Without PRIOR the source is DUAL, whose levels need no ordering key, which grows as the depth squared.
   const siblings = siblingOrders.get(original) ?? (containsPrior(connect) ? [] : undefined);
   const added = [{ text: 'LEVEL', quoted: false, ...span }, ...carried.map(({ alias }) => alias)];
   if (siblings) added.push(SIBLING_ORDER);

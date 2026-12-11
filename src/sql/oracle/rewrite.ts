@@ -178,7 +178,8 @@ function rewrite<T>(tree: T, rewriting: Rewriting): T {
   if (copy.kind === 'table') return dualTable(copy as unknown as TableSource, semantics) as T;
   if (copy.kind === 'select') {
     const original = tree as unknown as SelectBody;
-    const rewritten = rewriteSelect(rewriteHierarchy(original, copy as unknown as SelectBody), semantics);
+    const overDual = original.from.length === 1 && isDual(original.from[0], semantics);
+    const rewritten = rewriteSelect(rewriteHierarchy(original, copy as unknown as SelectBody, overDual), semantics);
     return keepItemNames(original, rewritten, rewriting) as T;
   }
   return copy;
@@ -206,9 +207,8 @@ function rewriteSelect(select: SelectBody, semantics: SqlSemantics): SelectBody 
 
 /** `DUAL`, Oracle's table of one row and the column `DUMMY`. */
 function dualTable(source: TableSource, semantics: SqlSemantics): TableSource {
-  if (source.kind !== 'table' || source.name.parts.length !== 1) return source;
+  if (source.kind !== 'table' || !isDual(source, semantics)) return source;
   const [name] = source.name.parts;
-  if (keyOf(name, semantics) !== 'DUAL') return source;
   const span: Span = { start: source.start, end: source.end };
   const dummy: SelectItem = {
     kind: 'expression',
@@ -217,6 +217,11 @@ function dualTable(source: TableSource, semantics: SqlSemantics): TableSource {
     ...span,
   };
   return derived(selectOf([dummy], [], undefined, span), source.alias ?? name, span);
+}
+
+/** Whether a source is Oracle's `DUAL` table. */
+export function isDual(source: TableSource, semantics: SqlSemantics): boolean {
+  return source.kind === 'table' && source.name.parts.length === 1 && keyOf(source.name.parts[0], semantics) === 'DUAL';
 }
 
 function keyOf(identifier: Identifier, semantics: SqlSemantics): string {
