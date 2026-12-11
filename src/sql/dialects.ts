@@ -1,5 +1,6 @@
 import { type SqlDialect, standardDialect } from './dialect';
 import { createSqlInterpreter, type SqlInterpreter } from './execute';
+import { oracleDialect } from './oracle/dialect';
 
 /**
  * The dialects that a problem may name, one per database. Until a database's dialect replaces its entry, the entry
@@ -9,7 +10,7 @@ const sqlDialects = {
   sqlite: () => standardDialect('sqlite'),
   postgresql: () => standardDialect('postgresql'),
   mysql: () => standardDialect('mysql'),
-  oracle: () => standardDialect('oracle'),
+  oracle: oracleDialect,
 } satisfies Record<string, () => SqlDialect>;
 
 export type SqlDialectName = keyof typeof sqlDialects;

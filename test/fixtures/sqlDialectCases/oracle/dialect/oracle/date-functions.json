@@ -1,0 +1,229 @@
+{
+  "case": "dialect/oracle/date-functions.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE events (id INTEGER PRIMARY KEY, held DATE);\nINSERT INTO events VALUES (1, DATE '2024-01-31');\nINSERT INTO events VALUES (2, DATE '2024-02-29');\n",
+  "queries": [
+    {
+      "name": "ADD_MONTHS",
+      "sql": "SELECT id, ADD_MONTHS(held, 1) AS m1, ADD_MONTHS(held, -12) AS y1 FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "M1",
+            "type": "DATE"
+          },
+          {
+            "name": "Y1",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-02-29 00:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2023-01-31 00:00:00"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-03-31 00:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2023-02-28 00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "MONTHS_BETWEEN",
+      "sql": "SELECT id, MONTHS_BETWEEN(DATE '2024-04-30', held) AS m FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "M",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LAST_DAY",
+      "sql": "SELECT id, LAST_DAY(held) AS e FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "E",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-01-31 00:00:00"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-02-29 00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付の TRUNC",
+      "sql": "SELECT id, TRUNC(held, 'MM') AS m, TRUNC(held, 'YYYY') AS y FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "M",
+            "type": "DATE"
+          },
+          {
+            "name": "Y",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-01-01 00:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-01-01 00:00:00"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-02-01 00:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-01-01 00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付に小数を足す",
+      "sql": "SELECT held + 0.5 AS noon FROM events WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "NOON",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "datetime",
+              "value": "2024-01-31 12:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NEXT_DAY",
+      "sql": "SELECT NEXT_DAY(DATE '2024-01-31', 'MONDAY') AS d FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "D",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "datetime",
+              "value": "2024-02-05 00:00:00"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

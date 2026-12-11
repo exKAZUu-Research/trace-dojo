@@ -1,0 +1,368 @@
+{
+  "case": "stage1/null-functions.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE contacts (id INTEGER PRIMARY KEY, mobile VARCHAR(20), home VARCHAR(20), points INTEGER);\nINSERT INTO contacts VALUES (1, '090-1', '03-1', 10);\nINSERT INTO contacts VALUES (2, NULL, '03-2', NULL);\nINSERT INTO contacts VALUES (3, NULL, NULL, 0);\nINSERT INTO contacts VALUES (4, '', '03-4', 5);\n",
+  "queries": [
+    {
+      "name": "COALESCE（文字列）",
+      "sql": "SELECT id, COALESCE(mobile, home, 'none') AS tel FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "TEL",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "090-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "03-2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "none"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": "03-4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "COALESCE（数）",
+      "sql": "SELECT id, COALESCE(points, 0) AS p FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "P",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "10"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "COALESCE（すべて NULL）",
+      "sql": "SELECT id, COALESCE(mobile, home) AS tel FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "TEL",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "090-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "03-2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": "03-4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "COALESCE で型が混ざる",
+      "sql": "SELECT id, COALESCE(points, 'none') AS p FROM contacts ORDER BY id;",
+      "ordered": true,
+      "error": {
+        "statement": 1,
+        "code": "ORA-00932",
+        "message": "ORA-00932: expression ('none') is of data type CHAR, which is incompatible with expected data type NUMBER\nHelp: https://docs.oracle.com/error-help/db/ora-00932/"
+      }
+    },
+    {
+      "name": "NULLIF",
+      "sql": "SELECT id, NULLIF(points, 0) AS p FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "P",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "10"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULLIF で空文字を NULL に",
+      "sql": "SELECT id, NULLIF(mobile, '') AS m FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "M",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "090-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULLIF で 0 での割り算を避ける",
+      "sql": "SELECT id, 100 / NULLIF(points, 0) AS r FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "R",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "10"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "20"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL を含む計算に COALESCE",
+      "sql": "SELECT SUM(COALESCE(points, 0)) AS s FROM contacts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "S",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "15"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

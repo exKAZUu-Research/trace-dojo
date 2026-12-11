@@ -1,0 +1,270 @@
+{
+  "case": "stage1/string-concat.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE people (id INTEGER PRIMARY KEY, first_name VARCHAR(20), last_name VARCHAR(20), age INTEGER);\nINSERT INTO people VALUES (1, 'Taro', 'Sato', 25);\nINSERT INTO people VALUES (2, 'Hanako', NULL, 31);\nINSERT INTO people VALUES (3, '', 'Ito', NULL);\n",
+  "queries": [
+    {
+      "name": "|| で連結",
+      "sql": "SELECT id, first_name || ' ' || last_name AS full_name FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "FULL_NAME",
+            "type": "VARCHAR2(41)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro Sato"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako "
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": " Ito"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CONCAT で連結",
+      "sql": "SELECT id, CONCAT(first_name, ' ', last_name) AS full_name FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "FULL_NAME",
+            "type": "VARCHAR2(41)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro Sato"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako "
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": " Ito"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CONCAT を入れ子にして連結",
+      "sql": "SELECT id, CONCAT(CONCAT(first_name, '-'), last_name) AS full_name FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "FULL_NAME",
+            "type": "VARCHAR2(41)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro-Sato"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako-"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "-Ito"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "2つの引数の CONCAT",
+      "sql": "SELECT id, CONCAT(first_name, last_name) AS full_name FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "FULL_NAME",
+            "type": "VARCHAR2(40)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "TaroSato"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "Ito"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "数との連結",
+      "sql": "SELECT id, first_name || age AS x FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "X",
+            "type": "VARCHAR2(60)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列の定数どうし",
+      "sql": "SELECT 'ab' || 'cd' AS x;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "X",
+            "type": "CHAR(4)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "abcd"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

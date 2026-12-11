@@ -1,0 +1,122 @@
+{
+  "case": "dialect/oracle/sequence.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE SEQUENCE seq_no START WITH 100 INCREMENT BY 10;\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, title VARCHAR(20));\n",
+  "queries": [
+    {
+      "name": "NEXTVAL",
+      "sql": "SELECT seq_no.NEXTVAL AS a FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "A",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "100"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NEXTVAL を続けて",
+      "sql": "SELECT seq_no.NEXTVAL AS a FROM dual;\nSELECT seq_no.NEXTVAL AS b FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "B",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "110"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CURRVAL",
+      "sql": "SELECT seq_no.NEXTVAL AS a FROM dual;\nSELECT seq_no.CURRVAL AS b FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "B",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "100"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NEXTVAL で INSERT",
+      "sql": "INSERT INTO tickets VALUES (seq_no.NEXTVAL, 'first');\nINSERT INTO tickets VALUES (seq_no.NEXTVAL, 'second');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "TICKETS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "TITLE",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "110"
+              },
+              {
+                "type": "text",
+                "value": "second"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NEXTVAL の前の CURRVAL",
+      "sql": "SELECT seq_no.CURRVAL AS b FROM dual;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-08002",
+        "message": "ORA-08002: Sequence SEQ_NO.CURRVAL is not yet defined in this session.\nHelp: https://docs.oracle.com/error-help/db/ora-08002/"
+      }
+    }
+  ]
+}
