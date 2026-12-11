@@ -128,16 +128,12 @@ export function insertAll(node: SyntaxNode, c: SyntaxConverter): StatementGroup 
   const sourceNode = cursor.expectType('select_statement');
   cursor.expectEnd();
   const query = c.query(sourceNode);
-  // Each INSERT of the group reads the query again, which Oracle reads once, before any INTO changes a table.
-  const { semantics } = c.dialect;
-  const read = new Set(tablesOf(query).map((name) => keyOf(name, semantics)));
-  const rereading = targets.find(({ table }) => read.has(keyOf(table.parts.at(-1) as Identifier, semantics)));
-  if (rereading) {
-    throw new SqlSyntaxError(
-      'INSERT ALL で、問い合わせが読む表に INSERT する書き方は、この採点環境では使えません。',
-      rereading.span
-    );
-  }
+  assertSourceUnwritten(
+    query,
+    targets.map(({ table }) => table),
+    spanOf(node),
+    c.dialect.semantics
+  );
   const source: TableSource = {
     kind: 'derived',
     query,
@@ -211,6 +207,7 @@ export function merge(node: SyntaxNode, c: SyntaxConverter): StatementGroup {
   const alias = cursor.peek()?.type === 'identifier' ? c.identifier(cursor.next()) : undefined;
   cursor.expectKeyword('USING');
   const source = mergeSource(cursor, c);
+  assertSourceUnwritten(source, [table], spanOf(node), c.dialect.semantics);
   cursor.expectKeyword('ON');
   const parts: MergeParts = {
     table,
@@ -382,6 +379,22 @@ function columnsOf(tree: unknown): ColumnExpression[] {
   if (!tree || typeof tree !== 'object') return [];
   if ((tree as Expression).kind === 'column') return [tree as ColumnExpression];
   return Object.values(tree).flatMap(columnsOf);
+}
+
+/**
+ * Refuses a group whose source reads a table it writes: each statement of the group reads the source again after the
+ * ones before it changed the table, where Oracle reads it once.
+ */
+function assertSourceUnwritten(
+  source: unknown,
+  targets: readonly ObjectName[],
+  span: Span,
+  semantics: SqlSemantics
+): void {
+  const read = new Set(tablesOf(source).map((name) => keyOf(name, semantics)));
+  if (targets.some((table) => read.has(keyOf(table.parts.at(-1) as Identifier, semantics)))) {
+    throw new SqlSyntaxError('書き込む表を読む INSERT ALL や MERGE は、この採点環境では使えません。', span);
+  }
 }
 
 /** The last part of the name of every table that a tree reads, at any depth. */
