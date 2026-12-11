@@ -22,6 +22,7 @@ import { SqlSyntaxError } from '../convert/syntaxError';
 import { flattenChildren, namedChildren, spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import type { SqlSemantics } from '../dialect';
 import { CURRENT_VALUE, NEXT_VALUE } from './functions';
+import { isDual } from './rewrite';
 import { callOf } from './syntax';
 
 const NAME_TYPES = ['qualified_name', 'object_name', 'identifier', 'quoted_identifier'];
@@ -116,7 +117,8 @@ function keyOf(identifier: Identifier, semantics: SqlSemantics): string {
 
 /**
  * `INSERT ALL INTO t1 [(columns)] [VALUES (...)] INTO t2 ... SELECT ...`, which inserts the values of each `INTO` for
- * every row of the query: one INSERT per `INTO`, each from the query.
+ * every row of the query: one INSERT per `INTO`, each from the query. Each INSERT reads the query again, where Oracle
+ * reads it once, so several `INTO` clauses may read only DUAL, which no statement writes.
  */
 export function insertAll(node: SyntaxNode, c: SyntaxConverter): StatementGroup | undefined {
   const cursor = TokenCursor.of(node);
@@ -128,12 +130,11 @@ export function insertAll(node: SyntaxNode, c: SyntaxConverter): StatementGroup 
   const sourceNode = cursor.expectType('select_statement');
   cursor.expectEnd();
   const query = c.query(sourceNode);
-  if (targets.length > 1) {
-    assertSourceUnwritten(
-      query,
-      targets.map(({ table }) => table),
-      spanOf(node),
-      c.dialect.semantics
+  const read = tablesOf([query, targets.map(({ values }) => values)]);
+  if (targets.length > 1 && read.some((table) => !isDual(table, c.dialect.semantics))) {
+    throw new SqlSyntaxError(
+      'INTO が2つ以上ある INSERT ALL で DUAL 以外の表を読む書き方は、この採点環境では使えません。',
+      spanOf(node)
     );
   }
   const source: TableSource = {
@@ -230,7 +231,7 @@ export function merge(node: SyntaxNode, c: SyntaxConverter): StatementGroup {
     else throw unexpected(clause.parent);
   }
   cursor.expectEnd();
-  if (update && insert) assertSourceUnwritten(source, [table], spanOf(node), c.dialect.semantics);
+  if (update && insert) assertSourceUnwritten(source, table, spanOf(node), c.dialect.semantics);
   const statements = [update, insert].filter((statement) => statement !== undefined);
   if (statements.length === 0) throw unexpected(node);
   return { kind: 'group', statements, ...parts.span };
@@ -384,27 +385,25 @@ function columnsOf(tree: unknown): ColumnExpression[] {
 }
 
 /**
- * Refuses a group of several statements whose source reads a table they write: each statement reads the source again
- * after the ones before it changed the table, where Oracle reads it once.
+ * Refuses a MERGE with both WHEN clauses whose source reads its target: its INSERT reads the source again after its
+ * UPDATE changed the target, where Oracle reads the source once.
  */
-function assertSourceUnwritten(
-  source: unknown,
-  targets: readonly ObjectName[],
-  span: Span,
-  semantics: SqlSemantics
-): void {
-  const read = new Set(tablesOf(source).map((name) => keyOf(name, semantics)));
-  if (targets.some((table) => read.has(keyOf(table.parts.at(-1) as Identifier, semantics)))) {
-    throw new SqlSyntaxError('書き込む表を読む INSERT ALL や MERGE は、この採点環境では使えません。', span);
+function assertSourceUnwritten(source: unknown, target: ObjectName, span: Span, semantics: SqlSemantics): void {
+  const targetKey = keyOf(target.parts.at(-1) as Identifier, semantics);
+  if (tablesOf(source).some((table) => keyOf(table.name.parts.at(-1) as Identifier, semantics) === targetKey)) {
+    throw new SqlSyntaxError(
+      'WHEN MATCHED と WHEN NOT MATCHED の両方がある MERGE で、書き込む表を USING で読む書き方は、この採点環境では使えません。',
+      span
+    );
   }
 }
 
-/** The last part of the name of every table that a tree reads, at any depth. */
-function tablesOf(tree: unknown): Identifier[] {
+/** Every table that a tree reads, at any depth. */
+function tablesOf(tree: unknown): Extract<TableSource, { kind: 'table' }>[] {
   if (Array.isArray(tree)) return tree.flatMap(tablesOf);
   if (!tree || typeof tree !== 'object') return [];
   const source = tree as TableSource;
-  if (source.kind === 'table') return [source.name.parts.at(-1) as Identifier];
+  if (source.kind === 'table') return [source];
   return Object.values(tree).flatMap(tablesOf);
 }
 
