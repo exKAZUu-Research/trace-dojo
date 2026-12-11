@@ -1,0 +1,115 @@
+{
+  "case": "dialect/mysql/binary-collate.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE words (id INTEGER PRIMARY KEY, w VARCHAR(20));\nINSERT INTO words VALUES (1, 'pen');\nINSERT INTO words VALUES (2, 'Pen');\nINSERT INTO words VALUES (3, 'PEN');\n",
+  "queries": [
+    {
+      "name": "そのまま比べる",
+      "sql": "SELECT id FROM words WHERE w = 'pen' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "BINARY で比べる",
+      "sql": "SELECT id FROM words WHERE BINARY w = 'pen' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "COLLATE で比べる",
+      "sql": "SELECT id FROM words WHERE w COLLATE utf8mb4_bin = 'pen' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "COLLATE で並べる",
+      "sql": "SELECT w FROM words ORDER BY w COLLATE utf8mb4_bin;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "w",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "PEN"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Pen"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "pen"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

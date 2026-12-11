@@ -1,0 +1,49 @@
+{
+  "case": "dialect/sqlite/string-functions.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(20));\nINSERT INTO texts VALUES (1, 'xxHelloxx');\nINSERT INTO texts VALUES (2, 'abc');\n",
+  "queries": [
+    {
+      "name": "format",
+      "sql": "SELECT format('%d items', 3) AS a;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "0.000"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "substr の長さが負",
+      "sql": "SELECT substr('abcdef', 4, -2) AS a;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": ""
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

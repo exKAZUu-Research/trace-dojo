@@ -1,0 +1,188 @@
+{
+  "case": "stage3/subquery-any-all.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE scores (id INTEGER PRIMARY KEY, team VARCHAR(5), score INTEGER);\nINSERT INTO scores VALUES (1, 'A', 60);\nINSERT INTO scores VALUES (2, 'A', 80);\nINSERT INTO scores VALUES (3, 'B', 70);\nINSERT INTO scores VALUES (4, 'B', 90);\nINSERT INTO scores VALUES (5, 'C', NULL);\n",
+  "queries": [
+    {
+      "name": "> ALL",
+      "sql": "SELECT id FROM scores WHERE score > ALL (SELECT score FROM scores WHERE team = 'A') ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "> ANY",
+      "sql": "SELECT id FROM scores WHERE score > ANY (SELECT score FROM scores WHERE team = 'A') ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "= SOME",
+      "sql": "SELECT id FROM scores WHERE score = SOME (SELECT score FROM scores WHERE team = 'B') ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL を含む ALL",
+      "sql": "SELECT id FROM scores WHERE score > ALL (SELECT score FROM scores WHERE team IN ('A', 'C')) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "空の ALL",
+      "sql": "SELECT id FROM scores WHERE score > ALL (SELECT score FROM scores WHERE team = 'Z') ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "空の ANY",
+      "sql": "SELECT id FROM scores WHERE score > ANY (SELECT score FROM scores WHERE team = 'Z') ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "<> ALL は NOT IN と同じ",
+      "sql": "SELECT id FROM scores WHERE score <> ALL (SELECT score FROM scores WHERE team = 'A') ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

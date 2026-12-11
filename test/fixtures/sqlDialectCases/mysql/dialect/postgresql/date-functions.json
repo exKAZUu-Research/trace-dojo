@@ -1,0 +1,46 @@
+{
+  "case": "dialect/postgresql/date-functions.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE events (id INTEGER PRIMARY KEY, held DATE);\nINSERT INTO events VALUES (1, '2024-01-31');\nINSERT INTO events VALUES (2, '2024-02-29');\n",
+  "queries": [
+    {
+      "name": "日付に整数を足す",
+      "sql": "SELECT id, held + 1 AS d1 FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "d1",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "20240132"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "20240230"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}
