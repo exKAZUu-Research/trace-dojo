@@ -1,6 +1,6 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 import { defineDialect, type SqlDialect } from '../dialect';
-import type { TypedOperand } from '../types';
+import type { SqlType, TypedOperand } from '../types';
 import { SqlDecimal, type SqlValue } from '../values';
 import { datePartsOf, formatDate, oracleDateArithmetic } from './dates';
 import { CURRENT_VALUE, NEXT_VALUE, oracleFunctions } from './functions';
@@ -23,8 +23,8 @@ export function oracleDialect(): SqlDialect {
           ? expression.name
           : expressionColumnName(sourceText),
       emptyStringIsNull: true,
-      // A quoted literal is text (CHAR), which Oracle converts by where it is used.
-      literalKind: (value) => (typeof value === 'string' ? 'text' : undefined),
+      // A quoted literal is text (CHAR) and a number a NUMBER, which Oracle converts by where it is used.
+      literalKind,
       comparisonOperands,
       integerDivision: 'exact',
       exactQuotient: oracleQuotient,
@@ -41,6 +41,12 @@ export function oracleDialect(): SqlDialect {
       ddlCommitsTransaction: true,
     },
   });
+}
+
+function literalKind(value: SqlValue): SqlType['kind'] | undefined {
+  if (typeof value === 'string') return 'text';
+  if (typeof value === 'bigint') return 'integer';
+  return value instanceof SqlDecimal || typeof value === 'number' ? 'decimal' : undefined;
 }
 
 /**
