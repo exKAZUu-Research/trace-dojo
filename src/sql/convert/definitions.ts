@@ -168,7 +168,7 @@ function parenthesized(cursor: TokenCursor, c: SyntaxConverter): Expression {
   return expression;
 }
 
-export function tableConstraint(cursor: TokenCursor, c: SyntaxConverter): TableConstraint {
+function tableConstraint(cursor: TokenCursor, c: SyntaxConverter): TableConstraint {
   const start = cursor.peek()?.startIndex ?? cursor.parent.startIndex;
   const name = constraintName(cursor, c);
   const at = (): Span => ({ start, end: cursor.peek()?.startIndex ?? cursor.parent.endIndex });
