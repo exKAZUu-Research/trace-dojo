@@ -427,11 +427,10 @@ function unsupportedRownum(span: Span): SqlSyntaxError {
  */
 function rowLimit(conditions: readonly Expression[]): number | undefined {
   const tests = conditions.map((condition) => rownumTest(condition));
-  const bound = Math.max(...tests.map((test) => test.value)) + 2;
-  for (let number = 1; number <= bound; number++) {
-    if (!tests.every((test) => test.holds(number))) return number - 1;
-  }
-  return undefined;
+  // A comparison with `value` changes its truth only at `value` or `value + 1`.
+  const candidates = [1, ...tests.flatMap((test) => [test.value, test.value + 1])].filter((number) => number >= 1);
+  const failing = candidates.filter((number) => !tests.every((test) => test.holds(number)));
+  return failing.length === 0 ? undefined : Math.min(...failing) - 1;
 }
 
 const COMPARISONS: Readonly<Record<string, string>> = {
