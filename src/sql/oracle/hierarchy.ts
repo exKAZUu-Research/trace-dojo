@@ -139,7 +139,11 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody): Sele
     entry.kind === 'expression' ? { ...entry, expression: replacePaths(entry.expression) } : entry
   );
   const where = select.where && replacePaths(select.where);
-  const columns = hierarchyColumns(names, paths, siblingOrders.get(original) ?? []);
+  // Without PRIOR every row of a level connects to every row of the level before, as `CONNECT BY LEVEL <= n` over one
+  // row does: the levels are then already in depth-first order, so the rows need no ordering key, whose size grows with
+  // the square of the depth.
+  const siblings = siblingOrders.get(original) ?? (containsPrior(connect) ? [] : undefined);
+  const columns = hierarchyColumns(names, paths, siblings);
   const asChild = (expression: Expression): Expression => qualify(expression, names);
   const anchor = selectOf(columns.anchor, [source], hierarchy.start && asChild(hierarchy.start), span);
   const join: TableSource = {
@@ -168,18 +172,15 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody): Sele
   };
   const all: SelectItem = { kind: 'all', table: undefined, ...span };
   // Oracle returns each row followed by its descendants, which the recursive common table yields level by level.
-  const hierarchicalOrder: OrderingTerm = {
-    expression: column(SIBLING_ORDER, undefined, span),
-    descending: false,
-    nullsFirst: undefined,
-    ...span,
-  };
+  const hierarchicalOrder: OrderingTerm[] = siblings
+    ? [{ expression: column(SIBLING_ORDER, undefined, span), descending: false, nullsFirst: undefined, ...span }]
+    : [];
   const derived: TableSource = {
     kind: 'derived',
     query: {
       ...queryOf(selectOf([all], [tableOf(names.table, names.table, span)], undefined, span)),
       with: [cte],
-      orderBy: [hierarchicalOrder],
+      orderBy: hierarchicalOrder,
     },
     alias: names.child,
     columns: undefined,
@@ -205,13 +206,14 @@ function pathColumn(call: FunctionCall, paths: Path[], span: Span): Expression {
 }
 
 /**
- * The columns the anchor and the recursive member add to the source's: `LEVEL`, each path, and the positions of the row
- * and its ancestors among their siblings, in the order of `ORDER SIBLINGS BY` or else of the source.
+ * The columns the anchor and the recursive member add to the source's: `LEVEL`, each path, and, when the rows need
+ * ordering, the positions of the row and its ancestors among their siblings, in the order of `siblings` or else of the
+ * source.
  */
 function hierarchyColumns(
   names: Names,
   paths: readonly Path[],
-  siblings: readonly OrderingTerm[]
+  siblings: readonly OrderingTerm[] | undefined
 ): { anchor: SelectItem[]; step: SelectItem[] } {
   const { child, parent, span } = names;
   const levelName: Identifier = { text: 'LEVEL', quoted: false, ...span };
@@ -227,9 +229,11 @@ function hierarchyColumns(
     anchor.push(item(segment, alias));
     step.push(item(concat(column(alias, parent, span), segment), alias));
   }
-  const parentOrder = column(SIBLING_ORDER, parent, span);
-  anchor.push(item(siblingPosition([], siblings, names), SIBLING_ORDER));
-  step.push(item(concat(parentOrder, siblingPosition([parentOrder], siblings, names)), SIBLING_ORDER));
+  if (siblings) {
+    const parentOrder = column(SIBLING_ORDER, parent, span);
+    anchor.push(item(siblingPosition([], siblings, names), SIBLING_ORDER));
+    step.push(item(concat(parentOrder, siblingPosition([parentOrder], siblings, names)), SIBLING_ORDER));
+  }
   return { anchor, step };
 }
 
@@ -281,6 +285,15 @@ function qualify(expression: Expression, { child, parent, span }: Names): Expres
     if (node.kind === 'column' && !node.table) return column(node.name, child, node);
     return;
   });
+}
+
+function containsPrior(expression: Expression): boolean {
+  let found = false;
+  mapTree(expression, (node) => {
+    if (node.kind === 'function' && node.name === PRIOR) found = true;
+    return;
+  });
+  return found;
 }
 
 function isLevel(expression: Expression): boolean {
