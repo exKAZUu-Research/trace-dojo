@@ -1,12 +1,14 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
+import { unsupported } from '../errors';
 import type { FunctionContext, ScalarFunction } from '../functions';
 import type { SqlValue } from '../values';
 import { sqliteText } from './values';
 
 /**
- * SQLite's date and time functions, which read text or a Julian day number, apply modifiers such as `'+1 month'` and
- * `'start of month'`, and give text. Times are UTC, as the runtime has no time zone; an unknown time or modifier gives
- * null, as in SQLite.
+ * SQLite's date and time functions, which read text or a number (a Julian day, or by a first modifier `'unixepoch'`,
+ * `'julianday'` or `'auto'`), apply modifiers such as `'+1 month'` and `'start of month'`, and give text. Times are UTC,
+ * as the runtime has no time zone; an unknown time or modifier gives null, as in SQLite, and the modifiers that SQLite
+ * knows but the runtime does not model are rejected.
  */
 export const sqliteDateFunctions = {
   DATE: dateFunction(0, (time) => formatTime('%Y-%m-%d', time)),
@@ -38,8 +40,14 @@ function dateFunction(
       const texts = args as Exclude<SqlValue, null>[];
       const leadingTexts = texts.slice(0, leading).map((arg) => sqliteText(arg));
       const [value = 'now', ...modifiers] = texts.slice(leading);
-      let time = timeOf(value, context);
-      for (const modifier of modifiers) {
+      const reading =
+        NUMBER_READINGS[
+          sqliteText(modifiers[0] ?? '')
+            .trim()
+            .toLowerCase()
+        ];
+      let time = reading ? numberTime(value, reading) : timeOf(value, context);
+      for (const modifier of reading ? modifiers.slice(1) : modifiers) {
         if (time === undefined) break;
         time = applyModifier(time, sqliteText(modifier));
       }
@@ -48,11 +56,41 @@ function dateFunction(
   };
 }
 
-function timeOf(value: Exclude<SqlValue, null>, context: FunctionContext): number | undefined {
-  if (typeof value !== 'string') return julianDayTime(Number(value));
+type NumberReading = 'unixepoch' | 'julianday' | 'auto';
+
+const NUMBER_READINGS: Readonly<Record<string, NumberReading>> = {
+  unixepoch: 'unixepoch',
+  julianday: 'julianday',
+  auto: 'auto',
+};
+
+/** The Julian day of 10000-01-01 and the Unix times of -4713-11-24 and 9999-12-31 23:59:59, which bound `'auto'`. */
+const MAX_JULIAN_DAY = 5_373_484.5;
+const MIN_UNIX_SECONDS = -210_866_760_000;
+const MAX_UNIX_SECONDS = 253_402_300_799;
+
+/** A time from a number read as the modifier right after it says, or none when the value is not a number. */
+function numberTime(value: Exclude<SqlValue, null>, reading: NumberReading): number | undefined {
+  const number = numberOfTimeValue(value);
+  if (number === undefined) return undefined;
+  if (reading === 'julianday' || (reading === 'auto' && number >= 0 && number < MAX_JULIAN_DAY)) {
+    return julianDayTime(number);
+  }
+  if (reading === 'auto' && (number < MIN_UNIX_SECONDS || number > MAX_UNIX_SECONDS)) return undefined;
+  return Math.round(number * 1000);
+}
+
+function numberOfTimeValue(value: Exclude<SqlValue, null>): number | undefined {
+  if (typeof value !== 'string') return Number(value);
   const text = value.trim();
-  if (text.toLowerCase() === 'now') return timeOf(context.now, context);
-  if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text)) return julianDayTime(Number(text));
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : undefined;
+}
+
+function timeOf(value: Exclude<SqlValue, null>, context: FunctionContext): number | undefined {
+  if (typeof value === 'string' && value.trim().toLowerCase() === 'now') return timeOf(context.now, context);
+  const number = numberOfTimeValue(value);
+  if (number !== undefined) return julianDayTime(number);
+  const text = String(value).trim();
   const match =
     /^(?:(\d{4})-(\d{2})-(\d{2}))?(?:(?:^|[ T])(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?\s*(?:z|([+-])(\d{2}):(\d{2}))?$/i.exec(
       text
@@ -100,11 +138,24 @@ function applyModifier(time: number, modifier: string): number | undefined {
     case 'start of year': {
       return Date.UTC(date.getUTCFullYear(), 0, 1);
     }
+    // A day past the month's end after adding months already runs into the next month.
+    case 'ceiling':
     case 'localtime':
     case 'utc': {
       return time;
     }
+    case 'floor':
+    case 'subsec':
+    case 'subsecond': {
+      throw unsupported(`日付の修飾子「${modifier}」`);
+    }
   }
+  const clock = /^([+-])(\d{2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?$/.exec(text);
+  if (clock) {
+    const milliseconds = (Number(clock[2]) * 3600 + Number(clock[3]) * 60 + Number(clock[4] ?? 0)) * 1000;
+    return time + (clock[1] === '-' ? -milliseconds : milliseconds);
+  }
+  if (/^[+-]\d{4}-\d{2}-\d{2}/.test(text)) throw unsupported(`日付の修飾子「${modifier}」`);
   const weekday = /^weekday ([0-6])$/.exec(text);
   if (weekday) return time + ((Number(weekday[1]) - date.getUTCDay() + 7) % 7) * MS_PER_DAY;
   return undefined;
