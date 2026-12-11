@@ -150,11 +150,14 @@ const TIME_CONVERSIONS: Readonly<Record<string, TimeConversion>> = {
   e: (date) => String(date.getUTCDate()).padStart(2, ' '),
   f: (date) => `${pad(date.getUTCSeconds())}.${pad(date.getUTCMilliseconds(), 3)}`,
   F: (date) => `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`,
+  g: (date, time) => pad(isoWeekThursday(date, time).getUTCFullYear() % 100),
+  G: (date, time) => pad(isoWeekThursday(date, time).getUTCFullYear(), 4),
   H: (date) => pad(date.getUTCHours()),
   I: (date) => pad(date.getUTCHours() % 12 || 12),
   j: (date, time) => pad(dayOfYear(date, time) + 1, 3),
   J: (_date, time) => String(time / MS_PER_DAY + UNIX_EPOCH_JULIAN_DAY),
   k: (date) => String(date.getUTCHours()).padStart(2, ' '),
+  l: (date) => String(date.getUTCHours() % 12 || 12).padStart(2, ' '),
   m: (date) => pad(date.getUTCMonth() + 1),
   M: (date) => pad(date.getUTCMinutes()),
   p: (date) => (date.getUTCHours() < 12 ? 'AM' : 'PM'),
@@ -164,11 +167,21 @@ const TIME_CONVERSIONS: Readonly<Record<string, TimeConversion>> = {
   S: (date) => pad(date.getUTCSeconds()),
   T: (date) => `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`,
   u: (date) => String(date.getUTCDay() || 7),
+  U: (date, time) => pad(Math.floor((dayOfYear(date, time) + 7 - date.getUTCDay()) / 7)),
+  V: (date, time) => {
+    const thursday = isoWeekThursday(date, time);
+    return pad(Math.floor(dayOfYear(thursday, thursday.getTime()) / 7) + 1);
+  },
   w: (date) => String(date.getUTCDay()),
   W: (date, time) => pad(Math.floor((dayOfYear(date, time) + 7 - ((date.getUTCDay() + 6) % 7)) / 7)),
   Y: (date) => pad(date.getUTCFullYear(), 4),
   '%': () => '%',
 };
+
+/** The Thursday of the ISO week of a time, whose year is the ISO year of the week. */
+function isoWeekThursday(date: Date, time: number): Date {
+  return new Date(time + (3 - ((date.getUTCDay() + 6) % 7)) * MS_PER_DAY);
+}
 
 function dayOfYear(date: Date, time: number): number {
   return Math.floor((time - Date.UTC(date.getUTCFullYear(), 0, 1)) / MS_PER_DAY);
