@@ -128,12 +128,14 @@ export function insertAll(node: SyntaxNode, c: SyntaxConverter): StatementGroup 
   const sourceNode = cursor.expectType('select_statement');
   cursor.expectEnd();
   const query = c.query(sourceNode);
-  assertSourceUnwritten(
-    query,
-    targets.map(({ table }) => table),
-    spanOf(node),
-    c.dialect.semantics
-  );
+  if (targets.length > 1) {
+    assertSourceUnwritten(
+      query,
+      targets.map(({ table }) => table),
+      spanOf(node),
+      c.dialect.semantics
+    );
+  }
   const source: TableSource = {
     kind: 'derived',
     query,
@@ -207,7 +209,6 @@ export function merge(node: SyntaxNode, c: SyntaxConverter): StatementGroup {
   const alias = cursor.peek()?.type === 'identifier' ? c.identifier(cursor.next()) : undefined;
   cursor.expectKeyword('USING');
   const source = mergeSource(cursor, c);
-  assertSourceUnwritten(source, [table], spanOf(node), c.dialect.semantics);
   cursor.expectKeyword('ON');
   const parts: MergeParts = {
     table,
@@ -229,6 +230,7 @@ export function merge(node: SyntaxNode, c: SyntaxConverter): StatementGroup {
     else throw unexpected(clause.parent);
   }
   cursor.expectEnd();
+  if (update && insert) assertSourceUnwritten(source, [table], spanOf(node), c.dialect.semantics);
   const statements = [update, insert].filter((statement) => statement !== undefined);
   if (statements.length === 0) throw unexpected(node);
   return { kind: 'group', statements, ...parts.span };
@@ -382,8 +384,8 @@ function columnsOf(tree: unknown): ColumnExpression[] {
 }
 
 /**
- * Refuses a group whose source reads a table it writes: each statement of the group reads the source again after the
- * ones before it changed the table, where Oracle reads it once.
+ * Refuses a group of several statements whose source reads a table they write: each statement reads the source again
+ * after the ones before it changed the table, where Oracle reads it once.
  */
 function assertSourceUnwritten(
   source: unknown,
