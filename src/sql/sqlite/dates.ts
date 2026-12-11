@@ -46,7 +46,9 @@ function dateFunction(
             .trim()
             .toLowerCase()
         ];
-      let time = representable(reading ? numberTime(value, reading) : timeOf(value, context));
+      // `'auto'` reads a value that is not a number as date text.
+      const numeric = reading !== undefined && (reading !== 'auto' || numberOfTimeValue(value) !== undefined);
+      let time = representable(numeric ? numberTime(value, reading) : timeOf(value, context));
       for (const modifier of reading ? modifiers.slice(1) : modifiers) {
         if (time === undefined) break;
         time = representable(applyModifier(time, sqliteText(modifier)));
