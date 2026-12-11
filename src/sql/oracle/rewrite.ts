@@ -183,12 +183,21 @@ function isPlainObject(value: unknown): value is object {
 }
 
 /** Rewrites the tree from the leaves up, so that a query is rewritten after the queries inside it. */
-function rewrite<T>(tree: T, rewriting: Rewriting): T {
-  if (Array.isArray(tree)) return tree.map((item: unknown) => rewrite(item, rewriting)) as T;
+function rewrite<T>(tree: T, rewriting: Rewriting, done = new WeakMap<object, unknown>()): T {
+  if (Array.isArray(tree)) return tree.map((item: unknown) => rewrite(item, rewriting, done)) as T;
   if (!isPlainObject(tree) || isMarked(tree)) return tree;
-  const copy = Object.fromEntries(Object.entries(tree).map(([key, value]) => [key, rewrite(value, rewriting)])) as T & {
-    kind?: string;
-  };
+  // A converter may put one subtree in several places, as MERGE does with its source; it is rewritten once, since the
+  // outer joins unmark the columns they use.
+  if (done.has(tree)) return done.get(tree) as T;
+  const rewritten = rewriteNode(tree, rewriting, done);
+  done.set(tree, rewritten);
+  return rewritten;
+}
+
+function rewriteNode<T extends object>(tree: T, rewriting: Rewriting, done: WeakMap<object, unknown>): T {
+  const copy = Object.fromEntries(
+    Object.entries(tree).map(([key, value]) => [key, rewrite(value, rewriting, done)])
+  ) as T & { kind?: string };
   const { semantics } = rewriting;
   if (copy.kind === 'table') return dualTable(copy as unknown as TableSource, semantics) as T;
   if (copy.kind === 'select') {
