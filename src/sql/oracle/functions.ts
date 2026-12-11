@@ -147,6 +147,27 @@ function initcap(text: string): string {
     .replaceAll(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, before: string, letter: string) => before + letter.toUpperCase());
 }
 
+/**
+ * A regular-expression function whose match parameter, at `flagsIndex`, reads NULL as no flags, as Oracle does, while
+ * any other null argument still gives NULL.
+ */
+function defaultFlags(
+  maxArguments: number,
+  flagsIndex: number,
+  call: (args: Value[], context: FunctionContext) => SqlValue
+): ScalarFunction {
+  const function_ = strict(2, maxArguments, call);
+  return {
+    ...function_,
+    call: (thunks, context, kinds) =>
+      function_.call(
+        thunks.map((thunk, index) => (index === flagsIndex ? () => thunk() ?? '' : thunk)),
+        context,
+        kinds
+      ),
+  };
+}
+
 /** Converts a POSIX regular expression as Oracle reads it to a JavaScript one. */
 function regex(pattern: string, flags: string, global: boolean): RegExp {
   let jsFlags = 'u';
@@ -235,7 +256,7 @@ function matchesFrom(text: string, pattern: RegExp, position: number): RegExpExe
 }
 
 /** `REGEXP_SUBSTR(s, pattern [, position [, occurrence [, flags [, group]]]])`. */
-const regexpSubstr: ScalarFunction = strict(2, 6, ([value, pattern, position, occurrence, flags, group]) => {
+const regexpSubstr: ScalarFunction = defaultFlags(6, 4, ([value, pattern, position, occurrence, flags, group]) => {
   const text = textArgument(value);
   const matches = matchesFrom(
     text,
@@ -277,11 +298,11 @@ const regexpReplace: ScalarFunction = {
   },
 };
 
-const regexpLike: ScalarFunction = strict(2, 3, ([value, pattern, flags]) =>
+const regexpLike: ScalarFunction = defaultFlags(3, 2, ([value, pattern, flags]) =>
   regex(textArgument(pattern), flags === undefined ? '' : textArgument(flags), false).test(textArgument(value))
 );
 
-const regexpCount: ScalarFunction = strict(2, 4, ([value, pattern, position, flags]) =>
+const regexpCount: ScalarFunction = defaultFlags(4, 3, ([value, pattern, position, flags]) =>
   BigInt(
     matchesFrom(
       textArgument(value),
