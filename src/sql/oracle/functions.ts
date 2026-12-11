@@ -229,10 +229,9 @@ function bracketMember(rest: string): { text: string; length: number } {
 
 function matchesFrom(text: string, pattern: RegExp, position: number): RegExpExecArray[] {
   const characters = [...text];
-  const offset = characters.slice(0, Math.max(position - 1, 0)).join('').length;
-  return [...text.slice(offset).matchAll(pattern)].map((match) =>
-    Object.assign(match, { index: match.index + offset })
-  );
+  // Searching the whole text from the position keeps `^` at the start of the text, as in Oracle.
+  pattern.lastIndex = characters.slice(0, Math.max(position - 1, 0)).join('').length;
+  return [...text.matchAll(pattern)];
 }
 
 /** `REGEXP_SUBSTR(s, pattern [, position [, occurrence [, flags [, group]]]])`. */
