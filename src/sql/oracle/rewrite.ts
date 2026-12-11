@@ -598,8 +598,16 @@ function nestedAggregates(select: SelectBody, semantics: SqlSemantics): SelectBo
   if (select.groupBy.length === 0) {
     throw new SqlSyntaxError('集約関数を入れ子にするときは、GROUP BY を書いてください。', select);
   }
-  // Oracle computes nested aggregates as one group (ORA-00937), which a plain item cannot belong to.
-  const plain = select.items.find((item) => item.kind === 'all' || !hasAggregate(item.expression, semantics));
+  // Oracle computes nested aggregates as one group (ORA-00937), which a column outside the aggregates cannot belong to.
+  const plain = select.items.find(
+    (item) =>
+      item.kind === 'all' ||
+      findNode(
+        item.expression,
+        (node) => (node as Expression).kind === 'column',
+        (node) => isNestedQuery(node) || isAggregate(node as Expression, semantics)
+      ) !== undefined
+  );
   if (plain) throw new SqlSyntaxError('集約関数を入れ子にするときは、ほかの列を並べられません。', plain);
   const items = select.items.map((item) =>
     item.kind === 'expression' ? { ...item, expression: replaceInner(item.expression) } : item
