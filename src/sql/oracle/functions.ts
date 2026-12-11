@@ -9,16 +9,7 @@ import {
   standardFunctions,
 } from '../functions';
 import type { SqlType } from '../types';
-import {
-  arithmetic,
-  compareNonNull,
-  isNumber,
-  SqlDecimal,
-  type SqlNumber,
-  type SqlValue,
-  toDecimal,
-  toFloat,
-} from '../values';
+import { arithmetic, compareNonNull, SqlDecimal, type SqlNumber, type SqlValue, toDecimal, toFloat } from '../values';
 import {
   addDays,
   addMonths,
@@ -68,13 +59,9 @@ function strict(
 
 type ValueKind = SqlType['kind'] | undefined;
 
-/**
- * Whether a value is a date: by the kind of type the query fixes, as Oracle decides, or by its form when no kind is
- * fixed, since dates are text here.
- */
-function isDateValue(value: Value, kind: ValueKind): value is string {
-  if (kind !== undefined) return kind === 'date' || kind === 'timestamp';
-  return typeof value === 'string' && parseDateText(value) !== undefined;
+/** Whether a value is a date, which the kind of type the query fixes decides, as in Oracle; dates are text here. */
+function isDateKind(kind: ValueKind): boolean {
+  return kind === 'date' || kind === 'timestamp';
 }
 
 function integerOf(value: Value): number {
@@ -337,7 +324,7 @@ function decodeResult(args: readonly (() => SqlValue)[], context: FunctionContex
 const toChar: ScalarFunction = strict(1, 2, ([value, format], _context, [kind]) => {
   if (format === undefined) return oracleText(value);
   const model = textArgument(format);
-  if (isDateValue(value, kind)) return formatDateWith(datePartsOf(value), model);
+  if (isDateKind(kind)) return formatDateWith(datePartsOf(value), model);
   if (typeof value === 'boolean') throw new SqlRuntimeError('TO_CHAR に書式を付けられない値です。');
   return formatNumberWith(oracleNumber(value), model);
 });
@@ -362,7 +349,7 @@ function truncOrRound(round: boolean): ScalarFunction {
     1,
     2,
     ([value, unit], _context, [kind]) => {
-      if (isDateValue(value, kind)) {
+      if (isDateKind(kind)) {
         return truncateDate(datePartsOf(value), unit === undefined ? 'DD' : textArgument(unit), round);
       }
       const number = oracleNumber(value);
@@ -481,11 +468,6 @@ const EXTRACT_FIELDS: Readonly<Record<string, (value: Value) => number>> = {
   SECOND: (value) => datePartsOf(value).second,
 };
 
-/** The kind of a value whose expression has no fixed kind, which only numbers show. */
-function valueKind(value: SqlValue): ValueKind {
-  return value !== null && isNumber(value) ? 'decimal' : undefined;
-}
-
 /** Converts a value as Oracle converts it implicitly to a type of `kind`, keeping it when no kind is known. */
 function convertTo(value: Value, kind: ValueKind): Value {
   if (kind === 'integer' || kind === 'decimal' || kind === 'float') return oracleNumber(value);
@@ -514,7 +496,7 @@ const ORACLE_FUNCTIONS: Readonly<Record<string, SqlFunction>> = {
     call: ([value, otherwise], _context, [kind]) => {
       const first = value();
       const second = otherwise();
-      const converted = second === null ? null : convertTo(second, kind ?? valueKind(first));
+      const converted = second === null ? null : convertTo(second, kind);
       return first ?? converted;
     },
   },
