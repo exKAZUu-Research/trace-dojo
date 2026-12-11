@@ -67,16 +67,25 @@ function grouped(digits: string): string {
 
 function realConversion(flags: string, precision: number | undefined, real: number): string {
   if (!Number.isFinite(real)) return Number.isNaN(real) ? 'NaN' : real < 0 ? '-Inf' : 'Inf';
-  // `toFixed` takes at most 100 digits.
   if (precision !== undefined && precision > 100) throw unsupported('printf の「%f」で 100 桁を超える精度');
-  const text = real.toFixed(precision ?? 6);
-  // SQLite writes 16 significant digits and zeros after them, where `toFixed` writes the double's binary digits or,
-  // from 1e21, an exponent.
-  const digits = text.replaceAll(/\D/g, '').replace(/^0+/, '');
-  if (text.includes('e') || /[1-9]/.test(digits.slice(16))) {
-    throw unsupported('printf の「%f」で有効数字が 16 桁を超える出力');
-  }
+  const places = precision ?? 6;
+  const fixed = real.toFixed(places);
+  const text = /e|[1-9]\d{16}/.test(fixed.replace('.', '')) ? sixteenDigitText(real, places) : fixed;
   return flags.includes(',') ? text.replace(/\d+/, (digits) => grouped(digits)) : text;
+}
+
+/** `real` to `places` decimals, as SQLite writes a value whose digits run past 16 significant ones: zeros after them. */
+function sixteenDigitText(real: number, places: number): string {
+  const [mantissa = '', exponent = ''] = Math.abs(real).toExponential(15).split('e');
+  const significand = BigInt(mantissa.replace('.', ''));
+  const shift = places + Number(exponent) - 15;
+  const scaled =
+    shift >= 0
+      ? significand * 10n ** BigInt(shift)
+      : (significand + 5n * 10n ** BigInt(-shift - 1)) / 10n ** BigInt(-shift);
+  const digits = scaled.toString().padStart(places + 1, '0');
+  const integer = digits.slice(0, digits.length - places);
+  return `${real < 0 ? '-' : ''}${integer}${places > 0 ? `.${digits.slice(-places)}` : ''}`;
 }
 
 /** Adds `+` before a number that is not negative when the flag asks for it. */
