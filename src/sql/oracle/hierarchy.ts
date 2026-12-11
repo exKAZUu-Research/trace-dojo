@@ -314,13 +314,14 @@ function siblingTerm(expression: Expression, items: readonly SelectItem[]): Expr
 function aliasedExpression(items: readonly SelectItem[], name: Identifier): Expression | undefined {
   for (const item of items) {
     if (item.kind !== 'expression' || !item.alias) continue;
-    const same =
-      item.alias.quoted || name.quoted
-        ? item.alias.text === name.text
-        : item.alias.text.toUpperCase() === name.text.toUpperCase();
-    if (same) return item.expression;
+    if (oracleName(item.alias) === oracleName(name)) return item.expression;
   }
   return undefined;
+}
+
+/** A name as Oracle reads it: upper case unless quoted. */
+function oracleName({ text, quoted }: Identifier): string {
+  return quoted ? text : text.toUpperCase();
 }
 
 /** A row's position among its siblings, as fixed-width text that sorts as the number does. */
