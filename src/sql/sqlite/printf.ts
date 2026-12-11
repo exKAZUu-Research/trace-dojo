@@ -32,7 +32,10 @@ function padded(body: string, conversion: string, flags: string, width: number):
 }
 
 function convert(conversion: string, flags: string, precision: number | undefined, value: SqlValue): string {
-  if ('diu'.includes(conversion)) return integerConversion(flags, precision, integerOf(value));
+  if ('di'.includes(conversion)) return integerConversion(flags, precision, integerOf(value));
+  if (conversion === 'u') {
+    return integerConversion(flags.replaceAll(/[+ ]/g, ''), precision, BigInt.asUintN(64, integerOf(value)));
+  }
   if ('feEgG'.includes(conversion))
     return withSign(flags, realOf(value), realConversion(conversion, flags, precision, realOf(value)));
   if ('xXo'.includes(conversion)) {
