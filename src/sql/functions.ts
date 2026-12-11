@@ -36,7 +36,7 @@ export interface FunctionContext extends ValueOrder {
 /**
  * The kind of type of a function's result, for functions that return dates, which date arithmetic depends on:
  * `'argument'` for a result of the first argument's kind, as `MAX` and `NULLIF` give, and `'arguments'` for a result
- * that may be any argument, as `COALESCE` gives, which has the kind that its arguments of a known kind share.
+ * that may be any argument, as `COALESCE` gives, which has the kind that its arguments share.
  */
 export type ResultKind = SqlType['kind'] | 'argument' | 'arguments';
 
