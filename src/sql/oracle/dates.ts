@@ -415,22 +415,25 @@ export function parseDateWith(text: string, format: string, now: DateParts): str
         .startsWith('P'),
   };
   for (const item of dateFormatItems(format)) {
-    if (item.kind === 'literal' && item.quoted) {
-      if (!text.startsWith(item.text, position)) throw fail();
-      position += item.text.length;
-    } else if (item.kind === 'literal') {
-      // Oracle reads any run of punctuation for punctuation in the format.
-      take(/^[^\p{L}\d]*/u);
-    } else {
-      const read = DATE_READERS[item.element];
-      if (!read) throw badFormat(format);
-      read(reader);
+    if (item.kind === 'literal') {
+      take(literalPattern(item));
+      continue;
     }
+    const read = DATE_READERS[item.element];
+    if (!read) throw badFormat(format);
+    read(reader);
   }
   if (text.slice(position).trim() !== '') throw fail();
   const { parts } = reader;
   if (reader.afternoon) parts.hour += 12;
   return formatDate(validDateParts(parts, text));
+}
+
+/** What a literal of a format matches: a quoted one as written, and punctuation any run of punctuation, as in Oracle. */
+function literalPattern(item: Extract<FormatItem, { kind: 'literal' }>): RegExp {
+  return item.quoted
+    ? new RegExp(`^${item.text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`)}`, 'u')
+    : /^[^\p{L}\d]*/u;
 }
 
 /** `TRUNC(date, unit)` and `ROUND(date, unit)`: the start of the unit that holds the date, or the nearest one. */
