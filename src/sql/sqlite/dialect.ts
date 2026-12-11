@@ -55,10 +55,11 @@ export function sqliteDialect(): SqlDialect {
       compareMixed: (left, right) => rank(left) - rank(right),
       comparisonOperands: (left, right) => [withAffinityOf(right, left), withAffinityOf(left, right)],
       castType: sqliteCastType,
-      autoIncrement: (column) => {
-        const has = (kind: string): boolean => column.constraints.some((constraint) => constraint.kind === kind);
-        if (has('autoIncrement')) return { next: 'afterLargest', numbers: (value) => value === null };
-        return column.type?.name === 'INTEGER' && has('primaryKey')
+      autoIncrement: (column, primaryKey) => {
+        if (column.constraints.some((constraint) => constraint.kind === 'autoIncrement')) {
+          return { next: 'afterLargest', numbers: (value) => value === null };
+        }
+        return column.type?.name === 'INTEGER' && primaryKey
           ? { next: 'afterCurrentLargest', numbers: (value) => value === null }
           : undefined;
       },
