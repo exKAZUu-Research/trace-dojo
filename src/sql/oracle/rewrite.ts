@@ -629,8 +629,10 @@ function nestedAggregates(select: SelectBody, semantics: SqlSemantics): SelectBo
     item.kind === 'expression' ? { ...item, expression: replaceInner(item.expression) } : item
   );
   const span: Span = { start: select.start, end: select.end };
+  // DISTINCT belongs to the query's output, which the outer select keeps.
   const innerSelect: SelectBody = {
     ...select,
+    distinct: false,
     items: inner.map((call, index) => ({
       kind: 'expression',
       expression: call,
