@@ -73,10 +73,12 @@ const MAX_UNIX_SECONDS = 253_402_300_799;
 function numberTime(value: Exclude<SqlValue, null>, reading: NumberReading): number | undefined {
   const number = numberOfTimeValue(value);
   if (number === undefined) return undefined;
-  if (reading === 'julianday' || (reading === 'auto' && number >= 0 && number < MAX_JULIAN_DAY)) {
-    return julianDayTime(number);
+  if (reading === 'julianday') return julianDayTime(number);
+  if (reading === 'auto') {
+    const julianDay = julianDayTime(number);
+    if (julianDay !== undefined) return julianDay;
+    if (number < MIN_UNIX_SECONDS || number > MAX_UNIX_SECONDS) return undefined;
   }
-  if (reading === 'auto' && (number < MIN_UNIX_SECONDS || number > MAX_UNIX_SECONDS)) return undefined;
   return Math.round(number * 1000);
 }
 
@@ -107,8 +109,9 @@ function timeOf(value: Exclude<SqlValue, null>, context: FunctionContext): numbe
   );
 }
 
+/** A Julian day as a time, or none for a day before -4713-11-24 or from 10000-01-01, which SQLite does not read. */
 function julianDayTime(day: number): number | undefined {
-  return Number.isFinite(day) ? Math.round((day - UNIX_EPOCH_JULIAN_DAY) * MS_PER_DAY) : undefined;
+  return day >= 0 && day < MAX_JULIAN_DAY ? Math.round((day - UNIX_EPOCH_JULIAN_DAY) * MS_PER_DAY) : undefined;
 }
 
 const UNIT_MILLISECONDS: Readonly<Record<string, number>> = {
