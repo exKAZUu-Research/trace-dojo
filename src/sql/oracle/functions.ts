@@ -32,7 +32,7 @@ import {
   truncateDate,
 } from './dates';
 import { formatNumberWith, parseNumberWith } from './numberFormat';
-import { nullIfEmpty, oracleNumber, oracleQuotient, oracleText } from './values';
+import { nullIfEmpty, oracleDecimal, oracleNumber, oracleQuotient, oracleText } from './values';
 
 /** The function behind `EXTRACT(field FROM value)`, named so that no query can call it by name. */
 export const EXTRACT_FIELD = 'EXTRACT FROM';
@@ -371,6 +371,15 @@ const power: ScalarFunction = strict(2, 2, ([base, exponent]) => {
   return typeof left === 'number' || typeof right === 'number' ? result : new SqlDecimal(result);
 });
 
+/** `LOG(base, value)`, in decimals for exact numbers so that `LOG(10, 1000)` is 3, as Oracle's NUMBER gives. */
+const logarithm: ScalarFunction = strict(2, 2, ([base, value]) => {
+  const [left, right] = [oracleNumber(base), oracleNumber(value)];
+  if (typeof left === 'number' || typeof right === 'number') return Math.log(toFloat(right)) / Math.log(toFloat(left));
+  const result = toDecimal(right).log(toDecimal(left));
+  if (!result.isFinite()) throw new SqlRuntimeError('LOG の引数が範囲の外です。');
+  return result.isInteger() ? BigInt(result.toFixed(0)) : oracleDecimal(result);
+});
+
 const sqrt: ScalarFunction = strict(1, 1, ([value]) => {
   const number = oracleNumber(value);
   if (toDecimal(number).isNegative()) throw new SqlRuntimeError('SQRT の引数が負の数です。');
@@ -493,7 +502,7 @@ const ORACLE_FUNCTIONS: Readonly<Record<string, SqlFunction>> = {
   TRUNC: truncOrRound(false),
   POWER: power,
   SQRT: sqrt,
-  LOG: strict(2, 2, ([base, value]) => Math.log(toFloat(oracleNumber(value))) / Math.log(toFloat(oracleNumber(base)))),
+  LOG: logarithm,
   GREATEST: extremum(1),
   LEAST: extremum(-1),
   CONCAT: {
