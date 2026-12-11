@@ -175,6 +175,8 @@ export class SyntaxConverter {
       } while (cursor.acceptKeyword(','));
       cursor.expectKeyword(')');
     }
+    // MySQL writes attributes after the arguments, as in `INT(11) UNSIGNED`.
+    while (cursor.peek()?.type === 'identifier') words.push(cursor.next().text.toUpperCase());
     cursor.expectEnd();
     if (words.length === 0) throw unexpected(node);
     return { name: words.join(' '), arguments: args, ...spanOf(node) };

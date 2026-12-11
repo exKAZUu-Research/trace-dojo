@@ -35,9 +35,10 @@ export interface FunctionContext extends ValueOrder {
 
 /**
  * The kind of type of a function's result, for functions that return dates, which date arithmetic depends on:
- * `'argument'` for a result of the first argument's kind, as `MAX` and `COALESCE` give.
+ * `'argument'` for a result of the first argument's kind, as `MAX` and `NULLIF` give, and `'arguments'` for a result
+ * that may be any argument, as `COALESCE` gives, which has the kind that its arguments share.
  */
-export type ResultKind = SqlType['kind'] | 'argument';
+export type ResultKind = SqlType['kind'] | 'argument' | 'arguments';
 
 export interface ScalarFunction {
   kind: 'scalar';
@@ -70,6 +71,7 @@ export interface WindowFunction {
   kind: 'window';
   minArguments: number;
   maxArguments: number;
+  resultKind?: ResultKind;
   evaluate: (row: WindowRow, context: FunctionContext) => SqlValue;
 }
 
@@ -206,6 +208,7 @@ function offsetFunction(direction: 1 | -1): WindowFunction {
     kind: 'window',
     minArguments: 1,
     maxArguments: 3,
+    resultKind: 'argument',
     evaluate: (row) => {
       const offsetValue = row.argument(1, row.index);
       const offset = offsetValue === null ? 1 : integerArgument(offsetValue);
@@ -254,11 +257,13 @@ export const standardFunctions: SqlFunctions = {
   TRIM: trimFunction('both'),
   LTRIM: trimFunction('leading'),
   RTRIM: trimFunction('trailing'),
-  REPLACE: strict(3, 3, ([value, from, to]) =>
-    textArgument(from) === ''
+  REPLACE: strict(3, 3, ([value, from, to]) => {
+    const replacement = textArgument(to);
+    // A function keeps `$&` and `$$` in the replacement as written, as the databases do.
+    return textArgument(from) === ''
       ? textArgument(value)
-      : textArgument(value).replaceAll(textArgument(from), textArgument(to))
-  ),
+      : textArgument(value).replaceAll(textArgument(from), () => replacement);
+  }),
   CONCAT: {
     kind: 'scalar',
     minArguments: 1,
@@ -274,7 +279,7 @@ export const standardFunctions: SqlFunctions = {
     kind: 'scalar',
     minArguments: 1,
     maxArguments: Number.POSITIVE_INFINITY,
-    resultKind: 'argument',
+    resultKind: 'arguments',
     lazy: true,
     call: (args) => {
       for (const arg of args) {
@@ -399,18 +404,21 @@ export const standardFunctions: SqlFunctions = {
     kind: 'window',
     minArguments: 1,
     maxArguments: 1,
+    resultKind: 'argument',
     evaluate: (row) => (row.frameStart < row.frameEnd ? row.argument(0, row.frameStart) : null),
   },
   LAST_VALUE: {
     kind: 'window',
     minArguments: 1,
     maxArguments: 1,
+    resultKind: 'argument',
     evaluate: (row) => (row.frameStart < row.frameEnd ? row.argument(0, row.frameEnd - 1) : null),
   },
   NTH_VALUE: {
     kind: 'window',
     minArguments: 2,
     maxArguments: 2,
+    resultKind: 'argument',
     evaluate: (row) => {
       const value = row.argument(1, row.index);
       if (value === null) return null;
