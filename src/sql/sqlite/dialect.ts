@@ -56,6 +56,11 @@ export function sqliteDialect(): SqlDialect {
       compareMixed: (left, right) => rank(left) - rank(right),
       comparisonOperands: (left, right) => [withAffinityOf(right, left), withAffinityOf(left, right)],
       castType: sqliteCastType,
+      // SQLite redoes integer arithmetic that leaves 64 bits in floating point.
+      arithmeticResult: (operator, left, right, result) =>
+        typeof result === 'bigint' && BigInt.asIntN(64, result) !== result
+          ? arithmetic(operator, toFloat(left), toFloat(right), 'truncate')
+          : result,
       autoIncrement: (column, primaryKey) => {
         const integerKey = column.type?.name === 'INTEGER' && primaryKey;
         const keyword = column.constraints.find((constraint) => constraint.kind === 'autoIncrement');

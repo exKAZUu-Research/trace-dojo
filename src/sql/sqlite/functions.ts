@@ -90,17 +90,25 @@ export const sqliteFunctions: SqlFunctions = {
     let realTotal = 0;
     let count = 0;
     let real = false;
+    let overflow = false;
     return {
       add: ([value]) => {
         const term = sumTerm(value ?? 0n);
         count++;
-        if (typeof term === 'bigint') integerTotal += term;
-        else {
+        if (typeof term === 'bigint') {
+          integerTotal += term;
+          overflow ||= BigInt.asIntN(64, integerTotal) !== integerTotal;
+        } else {
           real = true;
           realTotal += term;
         }
       },
-      result: () => (count === 0 ? null : real ? realTotal + Number(integerTotal) : integerTotal),
+      result: () => {
+        if (count === 0) return null;
+        if (real) return realTotal + Number(integerTotal);
+        if (overflow) throw new SqlRuntimeError('SUM の合計が、64 ビットの整数に収まりません。');
+        return integerTotal;
+      },
     };
   }),
   AVG: aggregate(1, 1, () => {
