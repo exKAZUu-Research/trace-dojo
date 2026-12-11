@@ -283,6 +283,10 @@ function outerJoinConditions(
       rest.push(condition);
       continue;
     }
+    const unmarked = unmarkedAlternative(condition);
+    if (unmarked) {
+      throw new SqlSyntaxError('(+) を使う OR や IN では、どの条件にも (+) を付けてください。', unmarked);
+    }
     const tables = new Set(
       columns.map((column) => (column.table ? keyOf(column.table.parts.at(-1) as Identifier, semantics) : ''))
     );
@@ -293,6 +297,24 @@ function outerJoinConditions(
     marked.set(table, [...(marked.get(table) ?? []), condition]);
   }
   return { marked, rest };
+}
+
+/**
+ * An operand of OR, or a value of IN, without `(+)` in a condition that has it, which Oracle rejects (ORA-25556): the
+ * condition would not belong to the join alone.
+ */
+function unmarkedAlternative(condition: Expression): Expression | undefined {
+  const found = findNode(condition, (node) => {
+    const expression = node as Expression;
+    if (expression.kind === 'binary' && expression.operator === 'or') {
+      return markedColumns(expression.left).length === 0 || markedColumns(expression.right).length === 0;
+    }
+    if (expression.kind === 'inList' && markedColumns(expression.operand).length === 0) {
+      return expression.list.some((value) => markedColumns(value).length === 0);
+    }
+    return false;
+  });
+  return found as Expression | undefined;
 }
 
 function join(type: 'cross' | 'left', left: TableSource, right: TableSource, on: Expression | undefined): Join {
