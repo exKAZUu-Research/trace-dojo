@@ -22,9 +22,15 @@ const integer: TypeOf = (name, args) => (args.length === 0 ? numberType(name, MA
 const decimal: TypeOf = (name, [precision = MAX_PRECISION, scale = 0]) => numberType(name, precision, scale);
 const float: TypeOf = (name) => numberType(name, undefined, undefined);
 // Oracle requires the length of a variable-length text type.
-const varchar: TypeOf = (name, [length]) => (length === undefined ? undefined : textType(name, length, false));
-const char: TypeOf = (name, [length = 1]) => textType(name, length, true);
-const lob: TypeOf = (name) => textType(name, undefined, false);
+const varchar =
+  (unit: LengthUnit): TypeOf =>
+  (name, [length]) =>
+    length === undefined ? undefined : textType(name, length, false, unit);
+const char =
+  (unit: LengthUnit): TypeOf =>
+  (name, [length = 1]) =>
+    textType(name, length, true, unit);
+const lob: TypeOf = (name) => textType(name, undefined, false, 'byte');
 
 const TYPES: Readonly<Record<string, TypeOf>> = {
   NUMBER: (name, [precision, scale]) => numberType(name, precision, scale),
@@ -39,12 +45,23 @@ const TYPES: Readonly<Record<string, TypeOf>> = {
   'DOUBLE PRECISION': float,
   BINARY_FLOAT: floatType,
   BINARY_DOUBLE: floatType,
-  VARCHAR2: varchar,
-  VARCHAR: varchar,
-  NVARCHAR2: varchar,
-  CHAR: char,
-  CHARACTER: char,
-  NCHAR: char,
+  // A length counts bytes unless `CHAR` follows it, as in `VARCHAR2(10 CHAR)`; the national types count characters.
+  ...Object.fromEntries(
+    ['VARCHAR2', 'VARCHAR'].flatMap((base) => [
+      [base, varchar('byte')],
+      [`${base} BYTE`, varchar('byte')],
+      [`${base} CHAR`, varchar('character')],
+    ])
+  ),
+  ...Object.fromEntries(
+    ['CHAR', 'CHARACTER'].flatMap((base) => [
+      [base, char('byte')],
+      [`${base} BYTE`, char('byte')],
+      [`${base} CHAR`, char('character')],
+    ])
+  ),
+  NVARCHAR2: varchar('character'),
+  NCHAR: char('character'),
   CLOB: lob,
   NCLOB: lob,
   BOOLEAN: oracleBooleanType,
@@ -77,17 +94,21 @@ function tooLarge(value: Exclude<SqlValue, null>, type: string): SqlRuntimeError
   return new SqlRuntimeError(`${oracleText(value)} は ${type} の桁に入りきりません。`);
 }
 
-/** Text whose length Oracle counts in bytes by default, padding `CHAR` with spaces to its length. */
-function textType(name: string, length: number | undefined, fixed: boolean): SqlType {
+type LengthUnit = 'byte' | 'character';
+
+/** Text whose length Oracle counts in bytes or characters, padding `CHAR` with spaces to its length. */
+function textType(name: string, length: number | undefined, fixed: boolean, unit: LengthUnit): SqlType {
+  const [base, unitWord] = name.split(' ');
+  const written = unitWord ? `${base}(${length} ${unitWord})` : `${name}(${length})`;
   return {
     name,
     kind: 'text',
     coerce: (value) => {
       const text = typeof value === 'string' ? value : oracleText(value);
       if (length === undefined) return text;
-      const bytes = byteLength(text);
-      if (bytes > length) throw new SqlRuntimeError(`「${text}」は ${name}(${length}) に入りきりません。`);
-      return fixed ? text + ' '.repeat(length - bytes) : text;
+      const size = unit === 'byte' ? byteLength(text) : [...text].length;
+      if (size > length) throw new SqlRuntimeError(`「${text}」は ${written} に入りきりません。`);
+      return fixed ? text + ' '.repeat(length - size) : text;
     },
   };
 }
