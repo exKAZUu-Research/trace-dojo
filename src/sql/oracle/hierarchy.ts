@@ -72,6 +72,14 @@ const SIBLING_ORDER: Identifier = { text: 'SIBLING ORDER', quoted: true, start: 
 
 const siblingOrders = new WeakMap<SelectBody, OrderingTerm[]>();
 
+/** The terms of every `ORDER SIBLINGS BY` in a tree, which the rewrites place outside it. */
+export function siblingTermsIn(tree: unknown): Expression[] {
+  if (Array.isArray(tree)) return tree.flatMap(siblingTermsIn);
+  if (!tree || typeof tree !== 'object') return [];
+  const terms = siblingOrders.get(tree as SelectBody)?.map((term) => term.expression) ?? [];
+  return [...terms, ...Object.values(tree).flatMap(siblingTermsIn)];
+}
+
 /** `ORDER SIBLINGS BY terms`, which orders the rows of a level under their parent, keeping the hierarchy's order. */
 export function orderSiblingsBy(node: SyntaxNode, query: Query, c: SyntaxConverter): boolean {
   const cursor = TokenCursor.of(node);

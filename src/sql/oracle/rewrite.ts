@@ -16,18 +16,24 @@ import type {
 import { SqlSyntaxError } from '../convert/syntaxError';
 import type { SqlSemantics } from '../dialect';
 import { CURRENT_VALUE, NEXT_VALUE } from './functions';
-import { isPrior, rewriteHierarchy } from './hierarchy';
+import { isPrior, rewriteHierarchy, siblingTermsIn } from './hierarchy';
 
 // Oracle constructs that the shared AST expresses without nodes of their own: the `DUAL` table, `(+)` outer joins,
 // `ROWNUM`, and nested aggregates. The converter rewrites each statement's tree into the shared constructs that mean the
 // same, after checking what Oracle rejects that the shared runtime would accept.
 
-const outerJoinColumns = new WeakSet<Expression>();
+// A mark is kept on the column's name, which a converter copying the column (as parentheses do) keeps.
+const outerJoinColumns = new WeakSet<Identifier>();
 
 /** Marks a column written with `(+)`. */
 export function markOuterJoinColumn(column: ColumnExpression): ColumnExpression {
-  outerJoinColumns.add(column);
+  outerJoinColumns.add(column.name);
   return column;
+}
+
+function isMarked(node: unknown): node is ColumnExpression {
+  const column = node as Expression;
+  return column.kind === 'column' && outerJoinColumns.has(column.name);
 }
 
 /** Window functions that Oracle computes only over an ordered window. */
@@ -49,10 +55,13 @@ export interface Rewriting {
 }
 
 export function rewriteStatement(statement: Statement, rewriting: Rewriting): Statement {
-  check(statement);
+  // The terms of ORDER SIBLINGS BY join the hierarchy outside the tree, after the rewrites.
+  const siblingTerms = siblingTermsIn(statement);
+  check([statement, siblingTerms]);
   checkSequenceReferences(statement);
   const rewritten = rewrite(statement, rewriting);
-  const outerJoinColumn = findNode(rewritten, (node) => outerJoinColumns.has(node as Expression));
+  // The outer joins unmark the columns they use, so a mark left anywhere, even on a node a rewrite rebuilt, is misplaced.
+  const outerJoinColumn = findNode([rewritten, statement, siblingTerms], (node) => isMarked(node));
   if (outerJoinColumn) {
     throw new SqlSyntaxError('(+) は、WHERE の AND でつないだ条件の中でだけ使えます。', outerJoinColumn as Span);
   }
@@ -91,8 +100,8 @@ function checkSequenceReferences(statement: Statement): void {
 }
 
 /** Rejects what Oracle rejects in a tree that the shared runtime would run. */
-function check(statement: Statement): void {
-  findNode(statement, (node) => {
+function check(tree: unknown): void {
+  findNode(tree, (node) => {
     const expression = node as Expression;
     if (
       expression.kind === 'function' &&
@@ -178,7 +187,7 @@ function isPlainObject(value: unknown): value is object {
 /** Rewrites the tree from the leaves up, so that a query is rewritten after the queries inside it. */
 function rewrite<T>(tree: T, rewriting: Rewriting): T {
   if (Array.isArray(tree)) return tree.map((item: unknown) => rewrite(item, rewriting)) as T;
-  if (!isPlainObject(tree) || outerJoinColumns.has(tree as unknown as Expression)) return tree;
+  if (!isPlainObject(tree) || isMarked(tree)) return tree;
   const copy = Object.fromEntries(Object.entries(tree).map(([key, value]) => [key, rewrite(value, rewriting)])) as T & {
     kind?: string;
   };
@@ -270,7 +279,7 @@ function conjunction(conditions: readonly Expression[]): Expression | undefined 
 function markedColumns(expression: Expression): ColumnExpression[] {
   const found: ColumnExpression[] = [];
   findNode(expression, (node) => {
-    if (outerJoinColumns.has(node as Expression)) found.push(node as ColumnExpression);
+    if (isMarked(node)) found.push(node);
     return false;
   });
   return found;
@@ -314,7 +323,7 @@ function outerJoins(select: SelectBody, semantics: SqlSemantics): SelectBody {
   for (const source of preserved.slice(1)) joined = join('cross', joined, source, undefined);
   for (const source of optional) {
     const condition = marked.get(sourceKey(source)) ?? [];
-    for (const column of condition.flatMap(markedColumns)) outerJoinColumns.delete(column);
+    for (const column of condition.flatMap(markedColumns)) outerJoinColumns.delete(column.name);
     joined = join('left', joined, source, conjunction(condition));
   }
   return { ...select, from: [joined], where: conjunction(rest) };
