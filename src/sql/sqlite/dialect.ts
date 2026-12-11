@@ -7,10 +7,10 @@ import { spanOf, TokenCursor } from '../convert/tokens';
 import type { DateArithmetic } from '../dates';
 import { defineDialect, type SqlDialect } from '../dialect';
 import type { SqlType, TypedOperand } from '../types';
-import { arithmetic, isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
+import { arithmetic, isNumber, type SqlValue, toFloat } from '../values';
 import { SCALAR_MAX, SCALAR_MIN, sqliteFunctions } from './functions';
 import { type Affinity, affinityOf, sqliteColumnType } from './types';
-import { integralReal, numberOfText, numberPrefixOfText, sqliteInteger, sqliteText } from './values';
+import { integralReal, numberOf, numberOfText, numberPrefixOfText, sqliteInteger, sqliteText } from './values';
 
 /**
  * SQLite: values carry their own type (integer, real, or text) whatever the column says, a column's type only converts
@@ -75,11 +75,6 @@ export function sqliteDialect(): SqlDialect {
 /** SQLite stores dates as text, which arithmetic reads as the number it starts with (`'2024-01-15'` is `2024`). */
 const dateArithmetic: DateArithmetic = (operator, left, right) =>
   arithmetic(operator, numberOf(left.value), numberOf(right.value), 'truncate');
-
-function numberOf(value: Exclude<SqlValue, null>): SqlNumber {
-  if (typeof value === 'string') return numberPrefixOfText(value);
-  return isNumber(value) ? value : BigInt(value);
-}
 
 function presentValue(value: SqlValue): SqlValue {
   if (typeof value === 'boolean') return value ? 1n : 0n;

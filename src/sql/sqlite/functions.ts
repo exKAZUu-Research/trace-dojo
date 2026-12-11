@@ -7,10 +7,10 @@ import {
   type SqlFunctions,
   standardFunctions,
 } from '../functions';
-import { compareNonNull, isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
+import { compareNonNull, type SqlValue, toFloat } from '../values';
 import { sqliteDateFunctions } from './dates';
 import { sqlitePrintf } from './printf';
-import { numberOfText, numberPrefixOfText, sqliteInteger, sqliteText, storageClass } from './values';
+import { numberOf, numberOfText, numberPrefixOfText, sqliteInteger, sqliteText, storageClass } from './values';
 
 /**
  * SQLite's `max(x, y, ...)` and `min(x, y, ...)`, which differ from the aggregates of one argument; the conversion
@@ -206,13 +206,6 @@ function groupConcat(minArguments: number): AggregateFunction {
       result: () => result,
     };
   });
-}
-
-/** A number from a value, reading text as SQLite casts it to a number (its numeric prefix, or `0`). */
-function numberOf(value: Exclude<SqlValue, null>): SqlNumber {
-  if (isNumber(value)) return value;
-  if (typeof value === 'boolean') return value ? 1n : 0n;
-  return numberPrefixOfText(value);
 }
 
 function isTrue(value: SqlValue): boolean {

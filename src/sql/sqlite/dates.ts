@@ -2,7 +2,7 @@
 import { unsupported } from '../errors';
 import type { FunctionContext, ScalarFunction } from '../functions';
 import type { SqlValue } from '../values';
-import { sqliteText } from './values';
+import { numberOfText, sqliteText } from './values';
 
 /**
  * SQLite's date and time functions, which read text or a number (a Julian day, or by a first modifier `'unixepoch'`,
@@ -83,9 +83,8 @@ function numberTime(value: Exclude<SqlValue, null>, reading: NumberReading): num
 }
 
 function numberOfTimeValue(value: Exclude<SqlValue, null>): number | undefined {
-  if (typeof value !== 'string') return Number(value);
-  const text = value.trim();
-  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : undefined;
+  const number = typeof value === 'string' ? numberOfText(value) : value;
+  return number === undefined ? undefined : Number(number);
 }
 
 function timeOf(value: Exclude<SqlValue, null>, context: FunctionContext): number | undefined {

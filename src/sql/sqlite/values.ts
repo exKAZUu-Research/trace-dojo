@@ -1,4 +1,4 @@
-import { type SqlNumber, type SqlValue, toFloat } from '../values';
+import { isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
 
 /** The text of a value as SQLite converts it: reals with up to 15 significant digits and always a decimal point. */
 export function sqliteText(value: Exclude<SqlValue, null>): string {
@@ -39,6 +39,13 @@ export function numberOfText(text: string): SqlNumber | undefined {
   if (/^[+-]?\d+$/.test(trimmed)) return integerOrReal(trimmed);
   if (/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(trimmed)) return Number(trimmed);
   return undefined;
+}
+
+/** A number from a value, reading text as SQLite casts it to a number (its numeric prefix, or `0`). */
+export function numberOf(value: Exclude<SqlValue, null>): SqlNumber {
+  if (isNumber(value)) return value;
+  if (typeof value === 'boolean') return value ? 1n : 0n;
+  return numberPrefixOfText(value);
 }
 
 /** The number that the longest numeric prefix of text reads as, `0` when there is none, as SQLite casts text to a number. */
