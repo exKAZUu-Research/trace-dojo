@@ -127,9 +127,20 @@ export function insertAll(node: SyntaxNode, c: SyntaxConverter): StatementGroup 
   if (targets.length === 0) throw unexpected(cursor.peek() ?? node);
   const sourceNode = cursor.expectType('select_statement');
   cursor.expectEnd();
+  const query = c.query(sourceNode);
+  // Each INSERT of the group reads the query again, which Oracle reads once, before any INTO changes a table.
+  const { semantics } = c.dialect;
+  const read = new Set(tablesOf(query).map((name) => keyOf(name, semantics)));
+  const rereading = targets.find(({ table }) => read.has(keyOf(table.parts.at(-1) as Identifier, semantics)));
+  if (rereading) {
+    throw new SqlSyntaxError(
+      'INSERT ALL で、問い合わせが読む表に INSERT する書き方は、この採点環境では使えません。',
+      rereading.span
+    );
+  }
   const source: TableSource = {
     kind: 'derived',
-    query: c.query(sourceNode),
+    query,
     alias: undefined,
     columns: undefined,
     ...spanOf(sourceNode),
@@ -371,6 +382,15 @@ function columnsOf(tree: unknown): ColumnExpression[] {
   if (!tree || typeof tree !== 'object') return [];
   if ((tree as Expression).kind === 'column') return [tree as ColumnExpression];
   return Object.values(tree).flatMap(columnsOf);
+}
+
+/** The last part of the name of every table that a tree reads, at any depth. */
+function tablesOf(tree: unknown): Identifier[] {
+  if (Array.isArray(tree)) return tree.flatMap(tablesOf);
+  if (!tree || typeof tree !== 'object') return [];
+  const source = tree as TableSource;
+  if (source.kind === 'table') return [source.name.parts.at(-1) as Identifier];
+  return Object.values(tree).flatMap(tablesOf);
 }
 
 /** The columns of an expression outside its subqueries. */
