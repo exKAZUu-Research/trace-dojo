@@ -216,6 +216,8 @@ function dateFormatItems(format: string): FormatItem[] {
       index = close + 1;
       continue;
     }
+    // Oracle's Y,YYY, the year with a group separator, would read as Y, a comma and YYY.
+    if (rest.toUpperCase().startsWith('Y,YYY')) throw badFormat(format);
     const element = DATE_ELEMENTS.find((candidate) => rest.toUpperCase().startsWith(candidate));
     if (element) {
       items.push({ kind: 'element', element, text: rest.slice(0, element.length) });
