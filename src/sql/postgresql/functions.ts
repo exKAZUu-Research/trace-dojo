@@ -19,9 +19,9 @@ export const postgresqlFunctions: SqlFunctions = {
   ...standardFunctions,
   ...postgresqlDateFunctions,
   // `round(double precision)` rounds half to even; `round(numeric, n)` rounds half away from zero.
-  ROUND: strict(1, 2, ([value, places], context) => {
+  ROUND: strict(1, 2, ([value, places], context, kinds) => {
     if (typeof value === 'number' && places === undefined) return roundHalfEven(value);
-    return standardScalar('ROUND').call(thunks([value, places]), context);
+    return standardScalar('ROUND').call(thunks([value, places]), context, kinds);
   }),
   TRUNC: strict(1, 2, ([value, places]) => {
     const number = numberOf(value);
@@ -295,15 +295,19 @@ function booleanAggregate(all: boolean): AggregateFunction {
 function strict(
   minArguments: number,
   maxArguments: number,
-  call: (args: Exclude<SqlValue, null>[], context: FunctionContext) => SqlValue
+  call: (
+    args: Exclude<SqlValue, null>[],
+    context: FunctionContext,
+    kinds: Parameters<ScalarFunction['call']>[2]
+  ) => SqlValue
 ): ScalarFunction {
   return {
     kind: 'scalar',
     minArguments,
     maxArguments,
-    call: (args, context) => {
+    call: (args, context, kinds) => {
       const values = args.map((arg) => arg());
-      return values.every((value) => value !== null) ? call(values as Exclude<SqlValue, null>[], context) : null;
+      return values.every((value) => value !== null) ? call(values as Exclude<SqlValue, null>[], context, kinds) : null;
     },
   };
 }
