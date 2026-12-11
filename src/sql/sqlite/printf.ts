@@ -25,11 +25,16 @@ export function sqlitePrintf(format: string, args: readonly SqlValue[]): string 
 
 /** Pads a converted value to the width: on the right with `-` or a negative width, with zeros after the sign with `0`. */
 function padded(body: string, conversion: string, flags: string, width: number): string {
-  const padding = Math.max(Math.abs(width) - [...body].length, 0);
+  const padding = Math.max(Math.abs(width) - widthOf(body, conversion, flags), 0);
   if (flags.includes('-') || width < 0) return body + ' '.repeat(padding);
   if (!flags.includes('0') || !/[diufeEgGxXo]/.test(conversion)) return ' '.repeat(padding) + body;
   const sign = /^[+ -]/.test(body) ? body[0] : '';
   return sign + '0'.repeat(padding) + body.slice(sign.length);
+}
+
+/** The width a converted value takes: UTF-8 bytes for text as SQLite counts them, characters with `!` and for `%c`. */
+function widthOf(body: string, conversion: string, flags: string): number {
+  return 'sqQ'.includes(conversion) && !flags.includes('!') ? new TextEncoder().encode(body).length : [...body].length;
 }
 
 function convert(conversion: string, flags: string, precision: number | undefined, value: SqlValue): string {
@@ -43,17 +48,28 @@ function convert(conversion: string, flags: string, precision: number | undefine
     const text = BigInt.asUintN(64, integerOf(value)).toString(conversion === 'o' ? 8 : 16);
     return conversion === 'X' ? text.toUpperCase() : text;
   }
-  return textConversion(conversion, precision, value);
+  return textConversion(conversion, flags, precision, value);
 }
 
-/** `%s`, `%c`, and the quoting `%q` and `%Q`. */
-function textConversion(conversion: string, precision: number | undefined, value: SqlValue): string {
+/** `%s`, `%c`, and the quoting `%q` and `%Q`, whose precision cuts the text before it is quoted. */
+function textConversion(conversion: string, flags: string, precision: number | undefined, value: SqlValue): string {
   if (value === null) return conversion === 'q' ? '(NULL)' : conversion === 'Q' ? 'NULL' : '';
-  const text = sqliteText(value);
+  if (conversion === 'c') return [...sqliteText(value)][0] ?? '';
+  const text = cutText(sqliteText(value), precision, flags.includes('!'));
   if (conversion === 'q') return text.replaceAll("'", "''");
   if (conversion === 'Q') return `'${text.replaceAll("'", "''")}'`;
-  if (conversion === 'c') return [...text][0] ?? '';
-  return precision === undefined ? text : [...text].slice(0, precision).join('');
+  return text;
+}
+
+/** Text cut to a precision in UTF-8 bytes, as SQLite counts it, or in characters with the `!` flag. */
+function cutText(text: string, precision: number | undefined, characters: boolean): string {
+  if (precision === undefined) return text;
+  if (characters) return [...text].slice(0, precision).join('');
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length <= precision) return text;
+  // SQLite cuts inside the character and prints broken bytes.
+  if (((bytes[precision] ?? 0) & 0xc0) === 0x80) throw unsupported('printf の精度で文字の途中を切ること');
+  return new TextDecoder().decode(bytes.subarray(0, precision));
 }
 
 function integerConversion(flags: string, precision: number | undefined, integer: bigint): string {
