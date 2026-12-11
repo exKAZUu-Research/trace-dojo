@@ -626,14 +626,13 @@ function group(
 type GroupRow = (rows: readonly Row[], outer: Frame | undefined) => Row | undefined;
 
 /**
- * With `ungroupedColumns: 'any'`, the first row holding the value of the one `MIN` or `MAX` that the select list and
- * `HAVING` call, counting calls written alike as one, or none when they call none or more than one, or it skips every
- * row.
+ * With `ungroupedColumns: 'any'`, the first row holding the value of the last `MIN` or `MAX` that the select list and
+ * then `HAVING` call, as SQLite reads it, or none when they call none or it skips every row.
  */
 function extremumRow(select: SelectBody, scope: Scope, level: QueryLevel): GroupRow | undefined {
   const { run } = level;
   if (run.semantics.ungroupedColumns !== 'any') return undefined;
-  const call = onlyExtremumCall(select, level);
+  const call = lastExtremumCall(select, level);
   const [argument] = call?.arguments ?? [];
   if (!call || !argument) return undefined;
   const sign = extremumOf(call, run) ?? 1;
@@ -654,15 +653,13 @@ function extremumRow(select: SelectBody, scope: Scope, level: QueryLevel): Group
   };
 }
 
-/** The one `MIN` or `MAX` that the select list and `HAVING` call, counting calls written alike as one. */
-function onlyExtremumCall(select: SelectBody, level: QueryLevel): FunctionCall | undefined {
+/** The last `MIN` or `MAX` that the select list and then `HAVING` call. */
+function lastExtremumCall(select: SelectBody, level: QueryLevel): FunctionCall | undefined {
   const expressions = select.items.flatMap((item) => (item.kind === 'expression' ? [item.expression] : []));
   if (select.having) expressions.push(select.having);
-  const calls = new Map<string, FunctionCall>();
-  for (const call of expressions.flatMap((expression) => aggregateCalls(expression, level.run))) {
-    if (extremumOf(call, level.run) !== undefined) calls.set(expressionKey(call, level), call);
-  }
-  return calls.size === 1 ? [...calls.values()][0] : undefined;
+  return expressions
+    .flatMap((expression) => aggregateCalls(expression, level.run))
+    .findLast((call) => extremumOf(call, level.run) !== undefined);
 }
 
 function extremumOf(call: FunctionCall, run: RunContext): 1 | -1 | undefined {
