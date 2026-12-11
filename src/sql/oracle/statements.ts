@@ -260,10 +260,31 @@ function whenNotMatched(clause: TokenCursor, parts: MergeParts, c: SyntaxConvert
   return {
     kind: 'insert',
     table,
-    columns: columnList ? c.columnNames(columnList) : undefined,
+    columns: columnList ? mergeColumns(columnList, parts, c) : undefined,
     source: queryOf(selectOf(items, [source], where ? and(notMatched, where) : notMatched, span)),
     ...span,
   };
+}
+
+/** The columns of the INSERT of a MERGE, which Oracle lets the target's name or alias qualify. */
+function mergeColumns(node: SyntaxNode, parts: MergeParts, c: SyntaxConverter): Identifier[] {
+  const { semantics } = c.dialect;
+  const target = keyOf(parts.alias ?? (parts.table.parts.at(-1) as Identifier), semantics);
+  const cursor = TokenCursor.of(node);
+  const names: Identifier[] = [];
+  cursor.expectKeyword('(');
+  do {
+    let name = c.columnName(cursor.next());
+    if (cursor.isKeyword('.')) {
+      if (keyOf(name, semantics) !== target) throw unexpected(cursor.next());
+      cursor.next();
+      name = c.columnName(cursor.next());
+    }
+    names.push(name);
+  } while (cursor.acceptKeyword(','));
+  cursor.expectKeyword(')');
+  cursor.expectEnd();
+  return names;
 }
 
 function mergeAssignment(node: SyntaxNode, c: SyntaxConverter): Assignment {
