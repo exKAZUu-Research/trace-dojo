@@ -1,4 +1,5 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
+import { unsupported } from '../errors';
 import type { SqlValue } from '../values';
 import { numberPrefixOfText, sqliteInteger, sqliteText } from './values';
 
@@ -64,6 +65,8 @@ function integerConversion(flags: string, precision: number | undefined, integer
 
 function realConversion(conversion: string, flags: string, precision: number | undefined, real: number): string {
   if (!Number.isFinite(real)) return Number.isNaN(real) ? 'NaN' : real < 0 ? '-Inf' : 'Inf';
+  // `toFixed` takes at most 100 digits, and `%g`'s fixed form asks for up to 4 more than its precision.
+  if (precision !== undefined && precision > 96) throw unsupported(`printf の「%${conversion}」で 96 桁を超える精度`);
   if (conversion === 'f') return real.toFixed(precision ?? 6);
   const text =
     conversion === 'g' || conversion === 'G'
