@@ -616,13 +616,17 @@ function createTable(statement: CreateTableStatement, run: RunContext): void {
     return;
   }
   const schema: TableSchema = { name, key, columns: [], keys: [], checks: [], foreignKeys: [] };
-  for (const definition of statement.columns) addColumn(schema, definition, run);
+  const [tableKey, ...otherKeyColumns] =
+    statement.constraints.find((constraint) => constraint.kind === 'primaryKey')?.columns ?? [];
+  const soleKey = tableKey && otherKeyColumns.length === 0 ? keyOf(run.semantics, tableKey) : undefined;
+  for (const definition of statement.columns) addColumn(schema, definition, run, soleKey);
   for (const constraint of statement.constraints) addConstraint(schema, constraint, run);
   run.database.setTable({ schema, rows: [] });
 }
 
 // code-gauge-allow functionNcss -- One branch per column constraint, which a column definition may combine.
-function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunContext): void {
+/** Adds a column, where `tableKey` is the key of the column that the table's constraint makes the only primary key. */
+function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunContext, tableKey?: string): void {
   const { semantics } = run;
   const key = keyOf(semantics, definition.name);
   if (schema.columns.some((column) => column.key === key)) {
@@ -636,7 +640,10 @@ function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunCo
     type,
     notNull: false,
     default: undefined,
-    autoIncrement: semantics.autoIncrement(definition),
+    autoIncrement: semantics.autoIncrement(
+      definition,
+      key === tableKey || definition.constraints.some((constraint) => constraint.kind === 'primaryKey')
+    ),
   };
   schema.columns.push(column);
   for (const constraint of definition.constraints) {
