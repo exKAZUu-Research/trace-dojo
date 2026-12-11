@@ -15,6 +15,7 @@ import type {
 } from '../ast';
 import { SqlSyntaxError } from '../convert/syntaxError';
 import type { SqlSemantics } from '../dialect';
+import { CURRENT_VALUE, NEXT_VALUE } from './functions';
 import { isPrior, rewriteHierarchy } from './hierarchy';
 
 // Oracle constructs that the shared AST expresses without nodes of their own: the `DUAL` table, `(+)` outer joins,
@@ -49,6 +50,7 @@ export interface Rewriting {
 
 export function rewriteStatement(statement: Statement, rewriting: Rewriting): Statement {
   check(statement);
+  checkSequenceReferences(statement);
   const rewritten = rewrite(statement, rewriting);
   const outerJoinColumn = findNode(rewritten, (node) => outerJoinColumns.has(node as Expression));
   if (outerJoinColumn) {
@@ -60,6 +62,30 @@ export function rewriteStatement(statement: Statement, rewriting: Rewriting): St
   const prior = findNode(rewritten, (node) => isPrior(node as Expression));
   if (prior) throw new SqlSyntaxError('PRIOR は、CONNECT BY のある問い合わせでだけ使えます。', prior as Span);
   return rewritten;
+}
+
+/**
+ * Rejects a statement that reads a sequence it advances more than once: Oracle gives every reference in a row the one
+ * value that `NEXTVAL` takes for the row, which the shared runtime, evaluating each call by itself, cannot share.
+ */
+function checkSequenceReferences(statement: Statement): void {
+  const references = new Map<unknown, FunctionCall[]>();
+  findNode(statement, (node) => {
+    const call = node as Expression;
+    if (call.kind === 'function' && (call.name === NEXT_VALUE || call.name === CURRENT_VALUE)) {
+      const key = call.arguments[0].kind === 'literal' ? call.arguments[0].value : undefined;
+      references.set(key, [...(references.get(key) ?? []), call]);
+    }
+    return false;
+  });
+  for (const calls of references.values()) {
+    if (calls.length > 1 && calls.some((call) => call.name === NEXT_VALUE)) {
+      throw new SqlSyntaxError(
+        '1つの文で NEXTVAL と同じ順序の値を2回以上読む書き方は、この採点環境では使えません。',
+        calls[1]
+      );
+    }
+  }
 }
 
 /** Rejects what Oracle rejects in a tree that the shared runtime would run. */
