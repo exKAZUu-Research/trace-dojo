@@ -303,8 +303,9 @@ function siblingTerm(expression: Expression, items: readonly SelectItem[]): Expr
     resolved = aliasedExpression(items, expression.name) ?? expression;
   }
   mapTree(resolved, (node) => {
-    // Oracle rejects LEVEL here (ORA-00976).
-    if (isLevel(node)) throw new SqlSyntaxError('ORDER SIBLINGS BY には LEVEL を使えません。', node);
+    // Oracle rejects LEVEL and PRIOR here (ORA-00976).
+    if (isLevel(node) || isPrior(node))
+      throw new SqlSyntaxError('ORDER SIBLINGS BY には LEVEL や PRIOR を使えません。', node);
     return;
   });
   return resolved;
