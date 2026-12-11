@@ -517,8 +517,10 @@ function castCall(cursor: TokenCursor, c: SyntaxConverter, span: Span): Expressi
   const group = inner.acceptType('token_group');
   if (group) {
     for (const child of namedChildren(group)) {
-      if (child.type !== 'numeric_literal') throw unexpected(child);
-      typeArguments.push(Number(child.text));
+      // A unit may follow a length, as in `VARCHAR2(10 CHAR)`, which joins the name's words as `typeName` reads it.
+      if (child.type === 'identifier' && typeArguments.length > 0) words.push(child.text.toUpperCase());
+      else if (child.type === 'numeric_literal') typeArguments.push(Number(child.text));
+      else throw unexpected(child);
     }
   }
   inner.expectEnd();
