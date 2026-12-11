@@ -206,13 +206,17 @@ function rewriteNode<T extends object>(tree: T, rewriting: Rewriting, done: Weak
     const rewritten = rewriteSelect(rewriteHierarchy(original, copy as unknown as SelectBody, overDual), semantics);
     return keepItemNames(original, rewritten, rewriting) as T;
   }
-  // The rewrite of nested aggregates leaves the ORDER BY only the aggregates to read.
-  const query = tree as Partial<Query>;
-  if (query.body?.kind === 'select' && query.orderBy?.length && hasNestedAggregate(query.body, semantics)) {
-    throw new SqlSyntaxError(
-      '集約関数を入れ子にした問い合わせの ORDER BY は、この採点環境では使えません。',
-      query.orderBy[0]
+  // The rewrite of nested aggregates leaves the ORDER BY only the output to read, not the source's columns.
+  const { body, orderBy = [] } = tree as Partial<Query>;
+  if (body?.kind === 'select' && hasNestedAggregate(body, semantics)) {
+    const outputs = new Set(
+      body.items.map((item) => (item.kind === 'expression' && item.alias ? keyOf(item.alias, semantics) : ''))
     );
+    const isSource = (node: object): boolean =>
+      (node as Expression).kind === 'column' && !outputs.has(keyOf((node as ColumnExpression).name, semantics));
+    const term = orderBy.find(({ expression }) => findNode(expression, isSource, isNestedQuery));
+    if (term)
+      throw new SqlSyntaxError('集約関数を入れ子にした問い合わせの ORDER BY は、この採点環境では使えません。', term);
   }
   return copy;
 }
