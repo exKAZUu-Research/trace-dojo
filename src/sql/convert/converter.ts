@@ -165,18 +165,7 @@ export class SyntaxConverter {
       if (word.type !== 'identifier' && !/^\w+$/.test(word.type)) throw unexpected(word);
       words.push(word.text.toUpperCase());
     }
-    const args: number[] = [];
-    if (cursor.acceptKeyword('(')) {
-      do {
-        // A scale may be negative, as in Oracle's `NUMBER(5, -2)`, which rounds to hundreds.
-        const negative = cursor.acceptKeyword('-');
-        const argument = cursor.expectType('numeric_literal');
-        args.push(negative ? -Number(argument.text) : Number(argument.text));
-        // A unit may follow a length, as in Oracle's `VARCHAR2(10 CHAR)`; it joins the name's words.
-        if (cursor.peek()?.type === 'identifier') words.push(cursor.next().text.toUpperCase());
-      } while (cursor.acceptKeyword(','));
-      cursor.expectKeyword(')');
-    }
+    const args = cursor.acceptKeyword('(') ? typeArguments(cursor, words) : [];
     // MySQL writes attributes after the arguments, as in `INT(11) UNSIGNED`.
     while (cursor.peek()?.type === 'identifier') words.push(cursor.next().text.toUpperCase());
     cursor.expectEnd();
@@ -193,6 +182,21 @@ export class SyntaxConverter {
     }
     return text.slice(1, -1).replaceAll(quote + quote, quote);
   }
+}
+
+/** The numbers of a type's arguments up to `)`, adding the unit after a length to `words`. */
+function typeArguments(cursor: TokenCursor, words: string[]): number[] {
+  const args: number[] = [];
+  do {
+    // A scale may be negative, as in Oracle's `NUMBER(5, -2)`, which rounds to hundreds.
+    const negative = cursor.acceptKeyword('-');
+    const argument = cursor.expectType('numeric_literal');
+    args.push(negative ? -Number(argument.text) : Number(argument.text));
+    // A unit may follow a length, as in Oracle's `VARCHAR2(10 CHAR)`.
+    if (cursor.peek()?.type === 'identifier') words.push(cursor.next().text.toUpperCase());
+  } while (cursor.acceptKeyword(','));
+  cursor.expectKeyword(')');
+  return args;
 }
 
 function unquote(text: string): string {
