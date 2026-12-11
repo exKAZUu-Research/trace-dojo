@@ -218,6 +218,20 @@ export function merge(node: SyntaxNode, c: SyntaxConverter): StatementGroup {
     condition: c.expression(cursor.expectType('parenthesized_expression')),
     span: spanOf(node),
   };
+  const { update, insert } = whenClauses(cursor, parts, c);
+  cursor.expectEnd();
+  if (update && insert) assertSourceUnwritten(source, table, spanOf(node), c.dialect.semantics);
+  const statements = [update, insert].filter((statement) => statement !== undefined);
+  if (statements.length === 0) throw unexpected(node);
+  return { kind: 'group', statements, ...parts.span };
+}
+
+/** The `WHEN MATCHED` and `WHEN NOT MATCHED` clauses of a MERGE, at most one of each. */
+function whenClauses(
+  cursor: TokenCursor,
+  parts: MergeParts,
+  c: SyntaxConverter
+): { update: UpdateStatement | undefined; insert: InsertStatement | undefined } {
   let update: UpdateStatement | undefined;
   let insert: InsertStatement | undefined;
   while (cursor.peek()?.type === 'merge_when_clause') {
@@ -230,11 +244,7 @@ export function merge(node: SyntaxNode, c: SyntaxConverter): StatementGroup {
     else if (!matched && !insert) insert = whenNotMatched(clause, parts, c);
     else throw unexpected(clause.parent);
   }
-  cursor.expectEnd();
-  if (update && insert) assertSourceUnwritten(source, table, spanOf(node), c.dialect.semantics);
-  const statements = [update, insert].filter((statement) => statement !== undefined);
-  if (statements.length === 0) throw unexpected(node);
-  return { kind: 'group', statements, ...parts.span };
+  return { update, insert };
 }
 
 function mergeSource(cursor: TokenCursor, c: SyntaxConverter): MergeParts['source'] {
