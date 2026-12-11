@@ -23,6 +23,7 @@ export function sqliteColumnType(type: TypeName | undefined): SqlType | undefine
 function kindOf(name: string, affinity: Affinity): SqlType['kind'] {
   if (name === 'DATE') return 'date';
   if (name === 'DATETIME' || name === 'TIMESTAMP') return 'timestamp';
+  if (affinity === 'numeric') return 'decimal';
   return affinity === 'integer' ? 'integer' : affinity === 'real' ? 'float' : affinity === 'text' ? 'text' : 'any';
 }
 
