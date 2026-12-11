@@ -206,6 +206,14 @@ function rewriteNode<T extends object>(tree: T, rewriting: Rewriting, done: Weak
     const rewritten = rewriteSelect(rewriteHierarchy(original, copy as unknown as SelectBody, overDual), semantics);
     return keepItemNames(original, rewritten, rewriting) as T;
   }
+  // The rewrite of nested aggregates leaves the ORDER BY only the aggregates to read.
+  const query = tree as Partial<Query>;
+  if (query.body?.kind === 'select' && query.orderBy?.length && hasNestedAggregate(query.body, semantics)) {
+    throw new SqlSyntaxError(
+      '集約関数を入れ子にした問い合わせの ORDER BY は、この採点環境では使えません。',
+      query.orderBy[0]
+    );
+  }
   return copy;
 }
 
@@ -551,6 +559,20 @@ function hasAggregate(expression: Expression, semantics: SqlSemantics): boolean 
   return findNode(expression, (node) => isAggregate(node as Expression, semantics), isNestedQuery) !== undefined;
 }
 
+function hasNestedAggregate(select: SelectBody, semantics: SqlSemantics): boolean {
+  return select.items.some(
+    (item) =>
+      item.kind === 'expression' &&
+      findNode(item.expression, (node) => isNestedAggregate(node as Expression, semantics), isNestedQuery) !== undefined
+  );
+}
+
+function isNestedAggregate(expression: Expression, semantics: SqlSemantics): boolean {
+  return (
+    isAggregate(expression, semantics) && expression.arguments.some((argument) => hasAggregate(argument, semantics))
+  );
+}
+
 /** A key that is equal for expressions written alike, wherever they stand. */
 function structureKey(expression: Expression): string {
   return JSON.stringify(expression, (key, value: unknown) =>
@@ -583,32 +605,22 @@ function nestedAggregates(select: SelectBody, semantics: SqlSemantics): SelectBo
     }
     return mapExpressions(expression, replaceAggregates);
   };
-  const nested = select.items.some(
-    (item) =>
-      item.kind === 'expression' &&
-      findNode(
-        item.expression,
-        (node) =>
-          isAggregate(node as Expression, semantics) &&
-          (node as FunctionCall).arguments.some((argument) => hasAggregate(argument, semantics)),
-        isNestedQuery
-      ) !== undefined
-  );
-  if (!nested) return select;
+  if (!hasNestedAggregate(select, semantics)) return select;
   if (select.groupBy.length === 0) {
     throw new SqlSyntaxError('集約関数を入れ子にするときは、GROUP BY を書いてください。', select);
   }
-  // Oracle computes nested aggregates as one group (ORA-00937), which a column outside the aggregates cannot belong to.
+  // Oracle computes nested aggregates as one group (ORA-00937, ORA-00979), which a column outside them, even in an
+  // aggregate of its own, cannot belong to.
   const plain = select.items.find(
     (item) =>
       item.kind === 'all' ||
       findNode(
         item.expression,
         (node) => (node as Expression).kind === 'column',
-        (node) => isNestedQuery(node) || isAggregate(node as Expression, semantics)
+        (node) => isNestedQuery(node) || isNestedAggregate(node as Expression, semantics)
       ) !== undefined
   );
-  if (plain) throw new SqlSyntaxError('集約関数を入れ子にするときは、ほかの列を並べられません。', plain);
+  if (plain) throw new SqlSyntaxError('集約関数を入れ子にするときは、ほかの列や集約関数を並べられません。', plain);
   const items = select.items.map((item) =>
     item.kind === 'expression' ? { ...item, expression: replaceInner(item.expression) } : item
   );
