@@ -19,9 +19,11 @@ import { numberOfText, numberPrefixOfText, sqliteInteger, sqliteText, storageCla
 export const SCALAR_MAX = 'MAX(scalar)';
 export const SCALAR_MIN = 'MIN(scalar)';
 
+const FUNCTIONS_SQLITE_LACKS = new Set(['CHAR_LENGTH', 'CHARACTER_LENGTH', 'LOCALTIMESTAMP']);
+
 /** The standard functions as SQLite computes them, with SQLite's own functions. */
 export const sqliteFunctions: SqlFunctions = {
-  ...standardFunctions,
+  ...Object.fromEntries(Object.entries(standardFunctions).filter(([name]) => !FUNCTIONS_SQLITE_LACKS.has(name))),
   ...sqliteDateFunctions,
   ABS: strict(1, 1, ([value]) => {
     const number = numberOf(value);
