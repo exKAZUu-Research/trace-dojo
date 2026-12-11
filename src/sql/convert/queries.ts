@@ -484,6 +484,8 @@ export function convertTableSource(node: Node, c: SyntaxConverter): TableSource 
         flattenChildren(node).filter((child) => child.id !== leftNode.id)
       );
       const left = c.tableSource(leftNode);
+      // The alias of a subquery on the left follows it in the join node.
+      if (left.kind === 'derived' && cursor.peek()?.type === 'identifier') left.alias = c.identifier(cursor.next());
       return joinRest(joinType(cursor), left, cursor, c, node);
     }
     case 'join_table':
