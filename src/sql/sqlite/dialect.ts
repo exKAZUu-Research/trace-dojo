@@ -2,6 +2,7 @@
 import type { Expression, Query, TypeName } from '../ast';
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
 import { convertExpression } from '../convert/expressions';
+import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor } from '../convert/tokens';
 import type { DateArithmetic } from '../dates';
 import { defineDialect, type SqlDialect } from '../dialect';
@@ -123,10 +124,16 @@ function globExpression(node: SyntaxNode, converter: SyntaxConverter): Expressio
   return not ? { kind: 'unary', operator: 'not', operand: call, ...span } : call;
 }
 
-/** A call, where `max` and `min` of two or more arguments are SQLite's scalar functions of those names. */
+/**
+ * A call, where `max` and `min` of two or more arguments are SQLite's scalar functions of those names, and `DISTINCT`
+ * takes one argument, as SQLite requires of every aggregate.
+ */
 function functionCall(node: SyntaxNode, converter: SyntaxConverter): Expression {
   const call = convertExpression(node, converter);
   if (call.kind !== 'function' || call.arguments.length < 2) return call;
+  if (call.distinct && sqliteFunctions[call.name]?.kind === 'aggregate') {
+    throw new SqlSyntaxError('DISTINCT を付けた集約関数には、引数を 1 つだけ書いてください。', call);
+  }
   if (call.distinct || call.filter || call.over || call.orderBy) return call;
   if (call.name === 'MAX') return { ...call, name: SCALAR_MAX };
   return call.name === 'MIN' ? { ...call, name: SCALAR_MIN } : call;
