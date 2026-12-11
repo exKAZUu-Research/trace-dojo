@@ -206,9 +206,10 @@ function groupConcat(minArguments: number): AggregateFunction {
     let result: string | null = null;
     return {
       add: ([value, separator]) => {
-        if (value === null || value === undefined) return;
+        // The shared aggregate input already skips a row with a null argument, separator included.
+        if (value === null || value === undefined || separator === null) return;
         const text = sqliteText(value);
-        const glue = separator === undefined ? ',' : separator === null ? '' : sqliteText(separator);
+        const glue = separator === undefined ? ',' : sqliteText(separator);
         result = result === null ? text : result + glue + text;
       },
       result: () => result,
