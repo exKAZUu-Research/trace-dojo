@@ -5,8 +5,8 @@ import { convertExpression } from '../convert/expressions';
 import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor } from '../convert/tokens';
 import type { DateArithmetic } from '../dates';
-import { defineDialect, type SqlDialect } from '../dialect';
-import { SqlRuntimeError } from '../errors';
+import { defineDialect, type SqlDialect, type SqlSemantics } from '../dialect';
+import { SqlRuntimeError, unsupported } from '../errors';
 import type { SqlType, TypedOperand } from '../types';
 import { arithmetic, isNumber, type SqlValue, toFloat } from '../values';
 import { SCALAR_MAX, SCALAR_MIN, sqliteFunctions } from './functions';
@@ -56,11 +56,7 @@ export function sqliteDialect(): SqlDialect {
       compareMixed: (left, right) => rank(left) - rank(right),
       comparisonOperands: (left, right) => [withAffinityOf(right, left), withAffinityOf(left, right)],
       castType: sqliteCastType,
-      // SQLite redoes integer arithmetic that leaves 64 bits in floating point.
-      arithmeticResult: (operator, left, right, result) =>
-        typeof result === 'bigint' && BigInt.asIntN(64, result) !== result
-          ? arithmetic(operator, toFloat(left), toFloat(right), 'truncate')
-          : result,
+      arithmeticResult,
       autoIncrement: (column, primaryKey) => {
         const integerKey = column.type?.name === 'INTEGER' && primaryKey;
         const keyword = column.constraints.find((constraint) => constraint.kind === 'autoIncrement');
@@ -78,6 +74,22 @@ export function sqliteDialect(): SqlDialect {
     },
   });
 }
+
+/**
+ * SQLite redoes integer arithmetic that leaves 64 bits in floating point, and takes `%` of reals on their integer parts,
+ * as a real.
+ */
+const arithmeticResult: NonNullable<SqlSemantics['arithmeticResult']> = (operator, left, right, result) => {
+  if (operator === '%' && (typeof left === 'number' || typeof right === 'number')) {
+    const divisor = sqliteInteger(right);
+    // SQLite gives NULL here, which the hook cannot return.
+    if (divisor === 0n) throw unsupported('整数の部分が 0 になる数で割った余り');
+    return Number(sqliteInteger(left) % divisor);
+  }
+  return typeof result === 'bigint' && BigInt.asIntN(64, result) !== result
+    ? arithmetic(operator, toFloat(left), toFloat(right), 'truncate')
+    : result;
+};
 
 /** SQLite stores dates as text, which arithmetic reads as the number it starts with (`'2024-01-15'` is `2024`). */
 const dateArithmetic: DateArithmetic = (operator, left, right) =>
