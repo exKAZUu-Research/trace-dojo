@@ -5,8 +5,8 @@ import type { SqlValue } from '../values';
 import { numberOfText, sqliteText } from './values';
 
 /**
- * SQLite's date and time functions, which read text or a number (a Julian day, or by a first modifier `'unixepoch'`,
- * `'julianday'` or `'auto'`), apply modifiers such as `'+1 month'` and `'start of month'`, and give text. Times are UTC,
+ * SQLite's date and time functions, which read text or a number (a Julian day, or a Unix time by a first modifier
+ * `'unixepoch'`), apply modifiers such as `'+1 month'` and `'start of month'`, and give text. Times are UTC,
  * as the runtime has no time zone; an unknown time or modifier gives null, as in SQLite, and the modifiers that SQLite
  * knows but the runtime does not model are rejected.
  */
@@ -40,14 +40,9 @@ function dateFunction(
       const texts = args as Exclude<SqlValue, null>[];
       const leadingTexts = texts.slice(0, leading).map((arg) => sqliteText(arg));
       const [value = 'now', ...modifiers] = texts.slice(leading);
-      const reading =
-        NUMBER_READINGS[
-          sqliteText(modifiers[0] ?? '')
-            .trim()
-            .toLowerCase()
-        ];
-      let time = representable(startTime(value, reading, context));
-      for (const modifier of reading ? modifiers.slice(1) : modifiers) {
+      const unixEpoch = readsUnixTime(modifiers[0]);
+      let time = representable(unixEpoch ? unixTime(value) : timeOf(value, context));
+      for (const modifier of unixEpoch ? modifiers.slice(1) : modifiers) {
         if (time === undefined) break;
         time = representable(applyModifier(time, sqliteText(modifier)));
       }
@@ -55,14 +50,6 @@ function dateFunction(
     },
   };
 }
-
-type NumberReading = 'unixepoch' | 'julianday' | 'auto';
-
-const NUMBER_READINGS: Readonly<Record<string, NumberReading>> = {
-  unixepoch: 'unixepoch',
-  julianday: 'julianday',
-  auto: 'auto',
-};
 
 /** The times of -4713-11-24 (Julian day 0) and 10000-01-01, which bound the times SQLite reads, shifts and writes. */
 const MIN_TIME = -UNIX_EPOCH_JULIAN_DAY * MS_PER_DAY;
@@ -72,25 +59,20 @@ function representable(time: number | undefined): number | undefined {
   return time !== undefined && time >= MIN_TIME && time < MAX_TIME ? time : undefined;
 }
 
-/** The time a date function starts from, before its modifiers; `'auto'` reads a value that is not a number as text. */
-function startTime(
-  value: Exclude<SqlValue, null>,
-  reading: NumberReading | undefined,
-  context: FunctionContext
-): number | undefined {
-  if (reading === undefined || (reading === 'auto' && numberOfTimeValue(value) === undefined)) {
-    return timeOf(value, context);
-  }
-  return numberTime(value, reading);
+/**
+ * Whether a first modifier `'unixepoch'` makes the value a Unix time. `'julianday'` and `'auto'` there, which learners
+ * hardly write, are rejected.
+ */
+function readsUnixTime(modifier: Exclude<SqlValue, null> | undefined): boolean {
+  const text = sqliteText(modifier ?? '');
+  const reading = text.trim().toLowerCase();
+  if (reading === 'julianday' || reading === 'auto') throw unsupported(`日付の修飾子「${text}」`);
+  return reading === 'unixepoch';
 }
 
-/** A time from a number read as the modifier right after it says, or none when the value is not a number. */
-function numberTime(value: Exclude<SqlValue, null>, reading: NumberReading): number | undefined {
+function unixTime(value: Exclude<SqlValue, null>): number | undefined {
   const number = numberOfTimeValue(value);
-  if (number === undefined) return undefined;
-  if (reading === 'julianday') return julianDayTime(number);
-  const unixTime = Math.round(number * 1000);
-  return reading === 'auto' ? (representable(julianDayTime(number)) ?? unixTime) : unixTime;
+  return number === undefined ? undefined : Math.round(number * 1000);
 }
 
 function numberOfTimeValue(value: Exclude<SqlValue, null>): number | undefined {
