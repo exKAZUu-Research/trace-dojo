@@ -627,25 +627,31 @@ type GroupRow = (rows: readonly Row[], outer: Frame | undefined) => Row | undefi
 
 /**
  * With `ungroupedColumns: 'any'`, the first row holding the value of the one `MIN` or `MAX` that the select list and
- * `HAVING` call, or none when they call none or more than one, or it skips every row.
+ * `HAVING` call, counting calls written alike as one, or none when they call none or more than one, or it skips every
+ * row.
  */
 function extremumRow(select: SelectBody, scope: Scope, level: QueryLevel): GroupRow | undefined {
   const { run } = level;
   if (run.semantics.ungroupedColumns !== 'any') return undefined;
   const expressions = select.items.flatMap((item) => (item.kind === 'expression' ? [item.expression] : []));
   if (select.having) expressions.push(select.having);
-  const calls = expressions
-    .flatMap((expression) => aggregateCalls(expression, run))
-    .filter((call) => extremumOf(call, run) !== undefined);
-  const [call] = calls;
+  const calls = new Map<string, FunctionCall>();
+  for (const call of expressions.flatMap((expression) => aggregateCalls(expression, run))) {
+    if (extremumOf(call, run) !== undefined) calls.set(expressionKey(call, level), call);
+  }
+  const [call] = calls.values();
   const [argument] = call?.arguments ?? [];
-  if (calls.length !== 1 || !call || !argument || call.filter) return undefined;
+  if (calls.size !== 1 || !call || !argument) return undefined;
   const sign = extremumOf(call, run) ?? 1;
-  const evaluate = compileExpression(argument, level.context(scope, '集約関数の引数の中'));
+  const context = level.context(scope, '集約関数の引数の中');
+  const evaluate = compileExpression(argument, context);
+  const filter = call.filter && compileExpression(call.filter, context);
   return (rows, outer) => {
     let best: { row: Row; value: Exclude<SqlValue, null> } | undefined;
     for (const row of rows) {
-      const value = evaluate({ row, outer });
+      const frame = { row, outer };
+      if (filter && truthOf(filter(frame), run.semantics) !== true) continue;
+      const value = evaluate(frame);
       if (value !== null && (!best || sign * compareNonNull(value, best.value, run.functions) > 0)) {
         best = { row, value };
       }
