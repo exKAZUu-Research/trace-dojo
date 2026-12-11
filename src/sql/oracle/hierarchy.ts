@@ -54,6 +54,11 @@ export function hierarchicalClause(node: SyntaxNode, select: SelectBody, c: Synt
   return true;
 }
 
+/** Whether an expression is `PRIOR x`, which only a hierarchical query reads. */
+export function isPrior(expression: Expression): boolean {
+  return expression.kind === 'function' && expression.name === PRIOR;
+}
+
 /** `PRIOR x`, the value of `x` in the parent row. */
 export function priorExpression(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
   const operator = node.childForFieldName('operator');
@@ -102,10 +107,13 @@ interface Names {
   span: Span;
 }
 
-/** A `SYS_CONNECT_BY_PATH` call and the column that accumulates its path. */
-interface Path {
-  call: FunctionCall;
+/** A column of the recursive table that carries a value from parent to child: a path, or a parent row's value. */
+interface Carried {
   alias: Identifier;
+  /** The value in a row of `START WITH`. */
+  anchor: Expression;
+  /** The value in a child row, which may read the parent row's. */
+  step: Expression;
 }
 
 /**
@@ -130,18 +138,29 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody): Sele
     table: quoted('CONNECT BY', span),
     span,
   };
-  const paths: Path[] = [];
-  const replacePaths = (expression: Expression): Expression =>
-    mapTree(expression, (node) =>
-      node.kind === 'function' && node.name === 'SYS_CONNECT_BY_PATH' ? pathColumn(node, paths, span) : undefined
-    );
+  const carried: Carried[] = [];
+  const replaceCarried = (expression: Expression): Expression =>
+    mapTree(expression, (node) => {
+      if (
+        node.kind === 'column' &&
+        !node.table &&
+        !node.name.quoted &&
+        /^CONNECT_BY_IS(LEAF|CYCLE)$/i.test(node.name.text)
+      ) {
+        throw new SqlSyntaxError(`「${node.name.text}」は、この採点環境では使えません。`, node);
+      }
+      if (node.kind !== 'function' || (node.name !== 'SYS_CONNECT_BY_PATH' && node.name !== PRIOR)) return;
+      const alias = quoted(`CONNECT BY VALUE ${carried.length + 1}`, span);
+      carried.push({ alias, ...(node.name === PRIOR ? priorValue(node, names) : pathValue(node, alias, names)) });
+      return column(alias, undefined, node);
+    });
   const items = select.items.map((entry) =>
-    entry.kind === 'expression' ? { ...entry, expression: replacePaths(entry.expression) } : entry
+    entry.kind === 'expression' ? { ...entry, expression: replaceCarried(entry.expression) } : entry
   );
-  const where = select.where && replacePaths(select.where);
+  const where = select.where && replaceCarried(select.where);
   // Without PRIOR, levels over one row (`CONNECT BY LEVEL <= n`) are depth-first already; the key grows as depth squared.
   const siblings = siblingOrders.get(original) ?? (containsPrior(connect) ? [] : undefined);
-  const columns = hierarchyColumns(names, paths, siblings);
+  const columns = hierarchyColumns(names, carried, siblings);
   const asChild = (expression: Expression): Expression => qualify(expression, names);
   const anchor = selectOf(columns.anchor, [source], hierarchy.start && asChild(hierarchy.start), span);
   const join: TableSource = {
@@ -195,21 +214,26 @@ function tableOf(name: Identifier, alias: Identifier, span: Span): TableSource {
   return { kind: 'table', name: { parts: [name], ...span }, alias, ...span };
 }
 
-/** The column that a `SYS_CONNECT_BY_PATH` call reads, which the common table accumulates level by level. */
-function pathColumn(call: FunctionCall, paths: Path[], span: Span): Expression {
+/** `SYS_CONNECT_BY_PATH(x, separator)`, which the common table accumulates level by level. */
+function pathValue(call: FunctionCall, alias: Identifier, names: Names): Omit<Carried, 'alias'> {
   if (call.arguments.length !== 2) throw new SqlSyntaxError('SYS_CONNECT_BY_PATH の引数は2つです。', call);
-  const alias = quoted(`CONNECT BY PATH ${paths.length + 1}`, span);
-  paths.push({ call, alias });
-  return column(alias, undefined, call);
+  const segment = concat(call.arguments[1], qualify(call.arguments[0], names));
+  return { anchor: segment, step: concat(column(alias, names.parent, names.span), segment) };
+}
+
+/** `PRIOR x` outside `CONNECT BY`: the parent row's `x`, null in a row of `START WITH`. */
+function priorValue(call: FunctionCall, names: Names): Omit<Carried, 'alias'> {
+  // oxlint-disable-next-line unicorn/no-null -- SQL NULL is a literal of value null.
+  return { anchor: { kind: 'literal', value: null, ...names.span }, step: qualify(call, names) };
 }
 
 /**
- * The columns the anchor and the recursive member add to the source's: `LEVEL`, each path, and, given `siblings`, the
+ * The columns the anchor and the recursive member add to the source's: `LEVEL`, each carried value, and, given `siblings`, the
  * positions of the row and its ancestors among their siblings, in the order of `siblings` or else of the source.
  */
 function hierarchyColumns(
   names: Names,
-  paths: readonly Path[],
+  carried: readonly Carried[],
   siblings: readonly OrderingTerm[] | undefined
 ): { anchor: SelectItem[]; step: SelectItem[] } {
   const { child, parent, span } = names;
@@ -221,10 +245,9 @@ function hierarchyColumns(
     childColumns,
     item({ kind: 'binary', operator: '+', left: column(levelName, parent, span), right: one, ...span }, levelName),
   ];
-  for (const { call, alias } of paths) {
-    const segment = concat(call.arguments[1], qualify(call.arguments[0], names));
-    anchor.push(item(segment, alias));
-    step.push(item(concat(column(alias, parent, span), segment), alias));
+  for (const value of carried) {
+    anchor.push(item(value.anchor, value.alias));
+    step.push(item(value.step, value.alias));
   }
   if (siblings) {
     const parentOrder = column(SIBLING_ORDER, parent, span);

@@ -15,7 +15,7 @@ import type {
 } from '../ast';
 import { SqlSyntaxError } from '../convert/syntaxError';
 import type { SqlSemantics } from '../dialect';
-import { rewriteHierarchy } from './hierarchy';
+import { isPrior, rewriteHierarchy } from './hierarchy';
 
 // Oracle constructs that the shared AST expresses without nodes of their own: the `DUAL` table, `(+)` outer joins,
 // `ROWNUM`, and nested aggregates. The converter rewrites each statement's tree into the shared constructs that mean the
@@ -57,6 +57,8 @@ export function rewriteStatement(statement: Statement, rewriting: Rewriting): St
   // Oracle reserves the unquoted name, so a ROWNUM left after the rewrites is the pseudo-column in a place they skip.
   const rownumLeft = findNode(rewritten, (node) => isRownum(node as Expression));
   if (rownumLeft) throw unsupportedRownum(rownumLeft as Span);
+  const prior = findNode(rewritten, (node) => isPrior(node as Expression));
+  if (prior) throw new SqlSyntaxError('PRIOR は、CONNECT BY のある問い合わせでだけ使えます。', prior as Span);
   return rewritten;
 }
 
