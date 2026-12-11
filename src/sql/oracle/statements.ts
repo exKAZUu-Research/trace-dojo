@@ -218,7 +218,7 @@ function whenMatched(clause: TokenCursor, parts: MergeParts, c: SyntaxConverter)
   const unqualified = [...assignments.map(({ value }) => value), where].flatMap(outerColumns).find((x) => !x.table);
   if (unqualified) {
     throw new SqlSyntaxError(
-      `MERGE の UPDATE では、列「${unqualified.name.text}」に表の名前か別名を付けてください。`,
+      `MERGE の UPDATE で表の名前か別名を付けない列「${unqualified.name.text}」は、この採点環境では使えません。`,
       unqualified
     );
   }
