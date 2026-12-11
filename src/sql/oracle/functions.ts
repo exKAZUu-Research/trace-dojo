@@ -533,6 +533,17 @@ const ORACLE_FUNCTIONS: Readonly<Record<string, SqlFunction>> = {
         .join(''),
   },
   LENGTH: strict(1, 1, ([value]) => BigInt([...textArgument(value)].length)),
+  // Oracle reads a character as the number its UTF-8 bytes make, as the database's AL32UTF8 stores it.
+  ASCII: strict(1, 1, ([value]) =>
+    new TextEncoder()
+      .encode([...textArgument(value)][0])
+      .reduce((number, byte) => number * 256n + BigInt(byte), 0n)
+  ),
+  CHR: strict(1, 1, ([value]) => {
+    const bytes: number[] = [];
+    for (let number = integerOf(value); number > 0; number = Math.floor(number / 256)) bytes.unshift(number % 256);
+    return new TextDecoder().decode(new Uint8Array(bytes));
+  }),
   UPPER: strict(1, 1, ([value]) => textArgument(value).toUpperCase()),
   LOWER: strict(1, 1, ([value]) => textArgument(value).toLowerCase()),
   INITCAP: strict(1, 1, ([value]) => initcap(textArgument(value))),
