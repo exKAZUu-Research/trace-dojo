@@ -660,8 +660,12 @@ function starColumns(
   scope: Scope,
   context: ExpressionContext
 ): { column: ScopeColumn; index: number }[] {
-  const tableKey = item.table ? keyOf(context.run.semantics, item.table.parts.at(-1) as Identifier) : undefined;
-  const matching = scope.columns.flatMap((column, index) => (isVisible(column, tableKey) ? [{ column, index }] : []));
+  const { semantics } = context.run;
+  const tableKey = item.table ? keyOf(semantics, item.table.parts.at(-1) as Identifier) : undefined;
+  const left = new Set(item.except?.map((name) => keyOf(semantics, name)));
+  const matching = scope.columns.flatMap((column, index) =>
+    isVisible(column, tableKey) && !left.has(column.key) ? [{ column, index }] : []
+  );
   if (matching.length === 0) {
     throw new SqlRuntimeError(
       item.table
