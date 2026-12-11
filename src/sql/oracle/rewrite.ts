@@ -54,6 +54,9 @@ export function rewriteStatement(statement: Statement, rewriting: Rewriting): St
   if (outerJoinColumn) {
     throw new SqlSyntaxError('(+) は、WHERE の AND でつないだ条件の中でだけ使えます。', outerJoinColumn as Span);
   }
+  // Oracle reserves the unquoted name, so a ROWNUM left after the rewrites is the pseudo-column in a place they skip.
+  const rownumLeft = findNode(rewritten, (node) => isRownum(node as Expression));
+  if (rownumLeft) throw unsupportedRownum(rownumLeft as Span);
   return rewritten;
 }
 
