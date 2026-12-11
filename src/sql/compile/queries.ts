@@ -304,8 +304,13 @@ function compileSetOperation(body: SetOperation, level: QueryLevel): CompiledBod
   const { run } = level;
   const keyOfRow = (row: Row): string => row.map((value) => keyOfValue(value, level)).join('\u0000');
   return {
-    // A column of no kind on the left, such as NULL, takes the right's, as the databases resolve it.
-    columns: left.columns.map((column, index) => ({ ...column, kind: column.kind ?? right.columns[index]?.kind })),
+    // A column of no kind on the left, such as NULL, takes the right's, as the databases resolve it; it reads one table
+    // column as it is only where both sides read that column.
+    columns: left.columns.map((column, index) => ({
+      ...column,
+      kind: column.kind ?? right.columns[index]?.kind,
+      type: column.type === right.columns[index]?.type ? column.type : undefined,
+    })),
     evaluate: (outer) => {
       const leftRows = left.evaluate(outer);
       const rightRows = right.evaluate(outer);
