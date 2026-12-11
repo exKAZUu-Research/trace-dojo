@@ -7,7 +7,7 @@ import { flattenChildren, isWord, namedChildren, spanOf, TokenCursor, unexpected
 import type { SqlSyntax } from '../dialect';
 import { EXTRACT_FIELD, TRIM_FROM } from './functions';
 import { hierarchicalClause, orderSiblingsBy, priorExpression } from './hierarchy';
-import { markOuterJoinColumn, rewriteStatement } from './rewrite';
+import { markOuterJoinColumn, rewriteStatement, type Rewriting } from './rewrite';
 import { createSequence, insertAll, merge, sequenceValue } from './statements';
 
 /** Oracle's pseudo-columns that call a function, which the grammar reads as column names. */
@@ -26,7 +26,7 @@ const QUERY_STATEMENTS = [
 export const oracleSyntax: Partial<SqlSyntax> = {
   statements: {
     ...Object.fromEntries(QUERY_STATEMENTS.map((type) => [type, convertAndRewrite])),
-    merge_statement: (node, c) => rewriteStatement(merge(node, c), c.dialect.semantics),
+    merge_statement: (node, c) => rewriteStatement(merge(node, c), rewritingOf(node, c)),
     generic_statement: createSequence,
   },
   queryClauses: { order_by_clause: orderSiblingsBy },
@@ -45,7 +45,14 @@ function convertAndRewrite(node: SyntaxNode, c: SyntaxConverter): Statement {
     (node.type === 'delete_statement' && !hasFrom(node) ? deleteWithoutFrom(node, c) : undefined) ??
     (node.type === 'insert_statement' ? insertAll(node, c) : undefined) ??
     common(c).statement(node);
-  return rewriteStatement(statement, c.dialect.semantics);
+  return rewriteStatement(statement, rewritingOf(node, c));
+}
+
+function rewritingOf(node: SyntaxNode, c: SyntaxConverter): Rewriting {
+  return {
+    semantics: c.dialect.semantics,
+    sourceText: ({ start, end }) => node.text.slice(start - node.startIndex, end - node.startIndex),
+  };
 }
 
 const commonConverters = new WeakMap<SyntaxConverter, SyntaxConverter>();

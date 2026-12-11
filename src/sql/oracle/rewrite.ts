@@ -41,14 +41,18 @@ const ORDERED_WINDOW_FUNCTIONS = new Set([
   'LEAD',
 ]);
 
-export function rewriteStatement(statement: Statement, semantics: SqlSemantics): Statement {
+/** What the rewrites read besides the tree: the dialect's semantics and the source text of a span of the statement. */
+export interface Rewriting {
+  semantics: SqlSemantics;
+  sourceText: (span: Span) => string;
+}
+
+export function rewriteStatement(statement: Statement, rewriting: Rewriting): Statement {
   check(statement);
-  const rewritten = rewrite(statement, semantics);
-  if (findNode(rewritten, (node) => outerJoinColumns.has(node as Expression))) {
-    throw new SqlSyntaxError(
-      '(+) は、WHERE の AND でつないだ条件の中でだけ使えます。',
-      findNode(rewritten, (node) => outerJoinColumns.has(node as Expression)) as Span
-    );
+  const rewritten = rewrite(statement, rewriting);
+  const outerJoinColumn = findNode(rewritten, (node) => outerJoinColumns.has(node as Expression));
+  if (outerJoinColumn) {
+    throw new SqlSyntaxError('(+) は、WHERE の AND でつないだ条件の中でだけ使えます。', outerJoinColumn as Span);
   }
   return rewritten;
 }
@@ -131,20 +135,36 @@ function isPlainObject(value: unknown): value is object {
 }
 
 /** Rewrites the tree from the leaves up, so that a query is rewritten after the queries inside it. */
-function rewrite<T>(tree: T, semantics: SqlSemantics): T {
-  if (Array.isArray(tree)) return tree.map((item: unknown) => rewrite(item, semantics)) as T;
+function rewrite<T>(tree: T, rewriting: Rewriting): T {
+  if (Array.isArray(tree)) return tree.map((item: unknown) => rewrite(item, rewriting)) as T;
   if (!isPlainObject(tree) || outerJoinColumns.has(tree as unknown as Expression)) return tree;
-  const copy = Object.fromEntries(Object.entries(tree).map(([key, value]) => [key, rewrite(value, semantics)])) as T & {
+  const copy = Object.fromEntries(Object.entries(tree).map(([key, value]) => [key, rewrite(value, rewriting)])) as T & {
     kind?: string;
   };
+  const { semantics } = rewriting;
   if (copy.kind === 'table') return dualTable(copy as unknown as TableSource, semantics) as T;
   if (copy.kind === 'select') {
-    return rewriteSelect(
-      rewriteHierarchy(tree as unknown as SelectBody, copy as unknown as SelectBody),
-      semantics
-    ) as T;
+    const original = tree as unknown as SelectBody;
+    const rewritten = rewriteSelect(rewriteHierarchy(original, copy as unknown as SelectBody), semantics);
+    return keepItemNames(original, rewritten, rewriting) as T;
   }
   return copy;
+}
+
+/**
+ * Names each unaliased item that a rewrite turned into a column reference by the text it was written as, as Oracle
+ * names it, instead of by the column it now reads.
+ */
+function keepItemNames(original: SelectBody, rewritten: SelectBody, { semantics, sourceText }: Rewriting): SelectBody {
+  if (original.items.length !== rewritten.items.length) return rewritten;
+  const items = rewritten.items.map((item, index): SelectItem => {
+    const written = original.items[index];
+    if (item.kind !== 'expression' || item.alias || item.expression.kind !== 'column') return item;
+    if (written.kind !== 'expression' || written.expression.kind === 'column') return item;
+    const text = semantics.expressionColumnName(written.expression, sourceText(written.expression));
+    return { ...item, alias: { text, quoted: true, start: item.start, end: item.end } };
+  });
+  return { ...rewritten, items };
 }
 
 function rewriteSelect(select: SelectBody, semantics: SqlSemantics): SelectBody {
