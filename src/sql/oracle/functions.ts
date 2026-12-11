@@ -8,6 +8,7 @@ import {
   type SqlFunctions,
   standardFunctions,
 } from '../functions';
+import type { SqlType } from '../types';
 import {
   arithmetic,
   compareNonNull,
@@ -25,11 +26,13 @@ import {
   DAY_NAMES,
   formatDate,
   formatDateWith,
+  formatTimestamp,
   lastDayOf,
   monthsBetween,
   parseDateText,
   parseDateWith,
   truncateDate,
+  validDateParts,
 } from './dates';
 import { formatNumberWith, parseNumberWith } from './numberFormat';
 import { nullIfEmpty, oracleDecimal, oracleNumber, oracleQuotient, oracleText } from './values';
@@ -48,7 +51,7 @@ type Value = Exclude<SqlValue, null>;
 function strict(
   minArguments: number,
   maxArguments: number,
-  call: (args: Value[], context: FunctionContext) => SqlValue,
+  call: (args: Value[], context: FunctionContext, kinds: readonly ValueKind[]) => SqlValue,
   resultKind?: ScalarFunction['resultKind']
 ): ScalarFunction {
   return {
@@ -56,11 +59,22 @@ function strict(
     minArguments,
     maxArguments,
     resultKind,
-    call: (thunks, context) => {
+    call: (thunks, context, kinds) => {
       const args = thunks.map((thunk) => thunk());
-      return args.every((arg) => arg !== null) ? call(args as Value[], context) : null;
+      return args.every((arg) => arg !== null) ? call(args as Value[], context, kinds) : null;
     },
   };
+}
+
+type ValueKind = SqlType['kind'] | undefined;
+
+/**
+ * Whether a value is a date: by the kind of type the query fixes, as Oracle decides, or by its form when no kind is
+ * fixed, since dates are text here.
+ */
+function isDateValue(value: Value, kind: ValueKind): value is string {
+  if (kind !== undefined) return kind === 'date' || kind === 'timestamp';
+  return typeof value === 'string' && parseDateText(value) !== undefined;
 }
 
 function integerOf(value: Value): number {
@@ -211,20 +225,21 @@ function bracketExpression(pattern: string, start: number): { text: string; end:
     index++;
   }
   for (let first = true; index < pattern.length; first = false) {
-    const character = pattern[index];
-    if (character === ']' && !first) return { text: `${text}]`, end: index + 1 };
-    const posix = /^\[([:=.])(.*?)\1\]/.exec(pattern.slice(index));
-    if (posix) {
-      const members = posix[1] === ':' ? POSIX_CLASSES[posix[2]] : undefined;
-      if (members === undefined) throw new Error(`unsupported bracket item ${posix[0]}`);
-      text += members;
-      index += posix[0].length;
-    } else {
-      text += /[\\\][]/.test(character) ? `\\${character}` : character;
-      index++;
-    }
+    if (pattern[index] === ']' && !first) return { text: `${text}]`, end: index + 1 };
+    const member = bracketMember(pattern.slice(index));
+    text += member.text;
+    index += member.length;
   }
   throw new Error('unterminated bracket expression');
+}
+
+/** The member of a bracket expression at the start of `rest`: a POSIX class or one character, escaped for JavaScript. */
+function bracketMember(rest: string): { text: string; length: number } {
+  const posix = /^\[([:=.])(.*?)\1\]/.exec(rest);
+  if (!posix) return { text: /[\\\][]/.test(rest[0]) ? `\\${rest[0]}` : rest[0], length: 1 };
+  const members = posix[1] === ':' ? POSIX_CLASSES[posix[2]] : undefined;
+  if (members === undefined) throw new Error(`unsupported bracket item ${posix[0]}`);
+  return { text: members, length: posix[0].length };
 }
 
 function matchesFrom(text: string, pattern: RegExp, position: number): RegExpExecArray[] {
@@ -298,6 +313,11 @@ const decode: ScalarFunction = {
   minArguments: 3,
   maxArguments: Number.POSITIVE_INFINITY,
   lazy: true,
+  // The results follow each search value, and a default ends an even number of arguments.
+  resultKind: (count) => [
+    ...Array.from({ length: Math.floor((count - 1) / 2) }, (_, index) => 2 * index + 2),
+    ...(count % 2 === 0 ? [count - 1] : []),
+  ],
   call: (args, context) => {
     const subject = args[0]();
     for (let index = 1; index + 1 < args.length; index += 2) {
@@ -311,16 +331,12 @@ const decode: ScalarFunction = {
 };
 
 /** `TO_CHAR(value [, format])`. */
-const toChar: ScalarFunction = strict(1, 2, ([value, format]) => {
+const toChar: ScalarFunction = strict(1, 2, ([value, format], _context, [kind]) => {
   if (format === undefined) return oracleText(value);
   const model = textArgument(format);
-  if (typeof value === 'string') {
-    const parts = parseDateText(value);
-    if (parts) return formatDateWith(datePartsOf(value), model);
-    return formatNumberWith(oracleNumber(value), model);
-  }
-  if (isNumber(value)) return formatNumberWith(value, model);
-  throw new SqlRuntimeError('TO_CHAR に書式を付けられない値です。');
+  if (isDateValue(value, kind)) return formatDateWith(datePartsOf(value), model);
+  if (typeof value === 'boolean') throw new SqlRuntimeError('TO_CHAR に書式を付けられない値です。');
+  return formatNumberWith(oracleNumber(value), model);
 });
 
 const toDate: ScalarFunction = strict(
@@ -342,8 +358,8 @@ function truncOrRound(round: boolean): ScalarFunction {
   return strict(
     1,
     2,
-    ([value, unit]) => {
-      if (typeof value === 'string' && parseDateText(value)) {
+    ([value, unit], _context, [kind]) => {
+      if (isDateValue(value, kind)) {
         return truncateDate(datePartsOf(value), unit === undefined ? 'DD' : textArgument(unit), round);
       }
       const number = oracleNumber(value);
@@ -462,6 +478,22 @@ const EXTRACT_FIELDS: Readonly<Record<string, (value: Value) => number>> = {
   SECOND: (value) => datePartsOf(value).second,
 };
 
+/** The kind of a value whose expression has no fixed kind, which only numbers show. */
+function valueKind(value: SqlValue): ValueKind {
+  return value !== null && isNumber(value) ? 'decimal' : undefined;
+}
+
+/** Converts a value as Oracle converts it implicitly to a type of `kind`, keeping it when no kind is known. */
+function convertTo(value: Value, kind: ValueKind): Value {
+  if (kind === 'integer' || kind === 'decimal' || kind === 'float') return oracleNumber(value);
+  if (kind === 'text') return oracleText(value);
+  if (kind !== 'date' && kind !== 'timestamp') return value;
+  const text = oracleText(value);
+  const parts = parseDateText(text);
+  if (!parts) throw new SqlRuntimeError(`「${text}」は日付として正しくありません。`);
+  return (kind === 'date' ? formatDate : formatTimestamp)(validDateParts(parts, text));
+}
+
 /** Oracle's functions, which return null where Oracle's would return an empty string. */
 const ORACLE_FUNCTIONS: Readonly<Record<string, SqlFunction>> = {
   ...Object.fromEntries(
@@ -476,12 +508,11 @@ const ORACLE_FUNCTIONS: Readonly<Record<string, SqlFunction>> = {
     maxArguments: 2,
     resultKind: 'argument',
     // Oracle evaluates both arguments and converts the second to the type of the first.
-    call: ([value, otherwise]) => {
+    call: ([value, otherwise], _context, [kind]) => {
       const first = value();
       const second = otherwise();
-      if (first === null) return second;
-      if (second !== null && isNumber(first)) oracleNumber(second);
-      return first;
+      const converted = second === null ? null : convertTo(second, kind ?? valueKind(first));
+      return first ?? converted;
     },
   },
   NVL2: {
@@ -489,6 +520,7 @@ const ORACLE_FUNCTIONS: Readonly<Record<string, SqlFunction>> = {
     minArguments: 3,
     maxArguments: 3,
     lazy: true,
+    resultKind: () => [1, 2],
     call: ([value, ifNotNull, ifNull]) => (value() === null ? ifNull() : ifNotNull()),
   },
   DECODE: decode,
@@ -609,7 +641,7 @@ export const oracleFunctions: SqlFunctions = Object.fromEntries(
   Object.entries(ORACLE_FUNCTIONS).map(([name, definition]) => [
     name,
     definition.kind === 'scalar'
-      ? { ...definition, call: (args, context) => nullIfEmpty(definition.call(args, context)) }
+      ? { ...definition, call: (args, context, kinds) => nullIfEmpty(definition.call(args, context, kinds)) }
       : definition,
   ])
 );

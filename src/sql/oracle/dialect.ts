@@ -23,6 +23,8 @@ export function oracleDialect(): SqlDialect {
           ? expression.name
           : expressionColumnName(sourceText),
       emptyStringIsNull: true,
+      // A quoted literal is text (CHAR), which Oracle converts by where it is used.
+      literalKind: (value) => (typeof value === 'string' ? 'text' : undefined),
       comparisonOperands,
       integerDivision: 'exact',
       exactQuotient: oracleQuotient,
