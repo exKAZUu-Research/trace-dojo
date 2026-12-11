@@ -10,7 +10,8 @@ import { numberPrefixOfText, sqliteInteger, sqliteText } from './values';
 export function sqlitePrintf(format: string, args: readonly SqlValue[]): string {
   let next = 0;
   return format.replaceAll(/%([^a-zA-Z%]*)([a-zA-Z%]?)/g, (match, specification: string, conversion: string) => {
-    if (match === '%%') return '%';
+    // `%%`, and a `%` that ends the format, are written as they are.
+    if (match === '%%' || match === '%') return '%';
     const parts = /^([-+0,]*)(\d*)(?:\.(\d*))?$/.exec(specification);
     const [, flags = '', widthText = '', precisionText] = parts ?? [];
     // SQLite zero-pads `%-05d` but left-justifies `%-07.1f`.
