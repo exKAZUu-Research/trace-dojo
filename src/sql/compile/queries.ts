@@ -455,7 +455,7 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
   });
   const windowCalls = windows.calls;
   const sorted = sortedOutputs(ordering, run);
-  const groupRow = grouped ? extremumRow(select, scope, level) : undefined;
+  const groupRow = grouped ? extremumRow(select, orderBy, scope, level) : undefined;
   return {
     columns,
     evaluate: (outer) => {
@@ -626,13 +626,18 @@ function group(
 type GroupRow = (rows: readonly Row[], outer: Frame | undefined) => Row | undefined;
 
 /**
- * With `ungroupedColumns: 'any'`, the first row holding the value of the last `MIN` or `MAX` that the select list and
- * then `HAVING` call, as SQLite reads it, or none when they call none or it skips every row.
+ * With `ungroupedColumns: 'any'`, the first row holding the value of the `MIN` or `MAX` that SQLite reads the bare
+ * columns by, or none when the query calls none or it skips every row.
  */
-function extremumRow(select: SelectBody, scope: Scope, level: QueryLevel): GroupRow | undefined {
+function extremumRow(
+  select: SelectBody,
+  orderBy: readonly OrderingTerm[],
+  scope: Scope,
+  level: QueryLevel
+): GroupRow | undefined {
   const { run } = level;
   if (run.semantics.ungroupedColumns !== 'any') return undefined;
-  const call = lastExtremumCall(select, level);
+  const call = lastExtremumCall(select, orderBy, level);
   const [argument] = call?.arguments ?? [];
   if (!call || !argument) return undefined;
   const sign = extremumOf(call, run) ?? 1;
@@ -653,13 +658,26 @@ function extremumRow(select: SelectBody, scope: Scope, level: QueryLevel): Group
   };
 }
 
-/** The last `MIN` or `MAX` that the select list and then `HAVING` call. */
-function lastExtremumCall(select: SelectBody, level: QueryLevel): FunctionCall | undefined {
-  const expressions = select.items.flatMap((item) => (item.kind === 'expression' ? [item.expression] : []));
-  if (select.having) expressions.push(select.having);
-  return expressions
-    .flatMap((expression) => aggregateCalls(expression, level.run))
-    .findLast((call) => extremumOf(call, level.run) !== undefined);
+/**
+ * The `MIN` or `MAX` whose row SQLite reads the bare columns from: of the aggregates that the select list, `HAVING` and
+ * `ORDER BY` call, taken in that order with calls written alike counted at their first, the last `MIN` or `MAX`.
+ */
+function lastExtremumCall(
+  select: SelectBody,
+  orderBy: readonly OrderingTerm[],
+  level: QueryLevel
+): FunctionCall | undefined {
+  const expressions = [
+    ...select.items.flatMap((item) => (item.kind === 'expression' ? [item.expression] : [])),
+    ...(select.having ? [select.having] : []),
+    ...orderBy.map((term) => term.expression),
+  ];
+  const calls = new Map<string, FunctionCall>();
+  for (const call of expressions.flatMap((expression) => aggregateCalls(expression, level.run))) {
+    const key = expressionKey(call, level);
+    if (!calls.has(key)) calls.set(key, call);
+  }
+  return [...calls.values()].findLast((call) => extremumOf(call, level.run) !== undefined);
 }
 
 function extremumOf(call: FunctionCall, run: RunContext): 1 | -1 | undefined {
