@@ -80,11 +80,8 @@ function checkSequenceReferences(statement: Statement): void {
     return false;
   });
   for (const calls of references.values()) {
-    const advances = calls.filter((call) => call.name === NEXT_VALUE);
-    const readBefore = calls.some(
-      (call) => call.name === CURRENT_VALUE && advances.some((next) => call.start < next.start)
-    );
-    if (advances.length > 1 || readBefore || (statement.kind === 'group' && advances.length > 0 && calls.length > 1)) {
+    const advanced = statement.kind === 'group' && calls.length > 1 ? calls : calls.slice(1);
+    if (advanced.some((call) => call.name === NEXT_VALUE)) {
       throw new SqlSyntaxError(
         '1つの文で NEXTVAL と同じ順序の値をこのように読む書き方は、この採点環境では使えません。',
         calls[1]

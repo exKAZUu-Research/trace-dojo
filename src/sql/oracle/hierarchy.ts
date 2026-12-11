@@ -232,17 +232,9 @@ function pathValue(call: FunctionCall, alias: Identifier, names: Names): Omit<Ca
 
 /** `PRIOR x` outside `CONNECT BY`: the parent row's `x`, null in a row of `START WITH`. */
 function priorValue(call: FunctionCall, names: Names): Omit<Carried, 'alias'> {
-  // `CASE WHEN FALSE THEN x END` is null with the kind of `x`, which date arithmetic on the column depends on.
-  const never: Expression = { kind: 'literal', value: false, ...names.span };
-  const result = qualify(call.arguments[0], names);
-  const anchor: Expression = {
-    kind: 'case',
-    operand: undefined,
-    branches: [{ when: never, result }],
-    else: undefined,
-    ...names.span,
-  };
-  return { anchor, step: qualify(call, names) };
+  // `NULLIF(x, x)` is null with the kind of `x`, which date arithmetic on the column depends on.
+  const value = qualify(call.arguments[0], names);
+  return { anchor: callOf('NULLIF', [value, value], names.span, names.span), step: qualify(call, names) };
 }
 
 /**
