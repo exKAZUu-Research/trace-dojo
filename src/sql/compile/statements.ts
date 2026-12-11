@@ -67,7 +67,7 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
     }
     case 'group': {
       for (const part of statement.statements) {
-        if (part.returning) throw unsupported('RETURNING', part);
+        if (part.kind !== 'alterTable' && part.returning) throw unsupported('RETURNING', part);
         executeStatement(part, run);
       }
       break;
