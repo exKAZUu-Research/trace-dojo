@@ -16,7 +16,7 @@ import type {
 import { SqlSyntaxError } from '../convert/syntaxError';
 import type { SqlSemantics } from '../dialect';
 import { CURRENT_VALUE, NEXT_VALUE } from './functions';
-import { isPrior, rewriteHierarchy, siblingTermsIn } from './hierarchy';
+import { isPrior, rewriteHierarchy } from './hierarchy';
 
 // Oracle constructs that the shared AST expresses without nodes of their own: the `DUAL` table, `(+)` outer joins,
 // `ROWNUM`, and nested aggregates. The converter rewrites each statement's tree into the shared constructs that mean the
@@ -31,7 +31,7 @@ export function markOuterJoinColumn(column: ColumnExpression): ColumnExpression 
   return column;
 }
 
-function isMarked(node: unknown): node is ColumnExpression {
+export function isMarked(node: unknown): boolean {
   const column = node as Expression;
   return column.kind === 'column' && outerJoinColumns.has(column.name);
 }
@@ -55,13 +55,11 @@ export interface Rewriting {
 }
 
 export function rewriteStatement(statement: Statement, rewriting: Rewriting): Statement {
-  // The terms of ORDER SIBLINGS BY join the hierarchy outside the tree, after the rewrites.
-  const siblingTerms = siblingTermsIn(statement);
-  check([statement, siblingTerms]);
+  check(statement);
   checkSequenceReferences(statement);
   const rewritten = rewrite(statement, rewriting);
   // The outer joins unmark the columns they use, so a mark left anywhere, even on a node a rewrite rebuilt, is misplaced.
-  const outerJoinColumn = findNode([rewritten, statement, siblingTerms], (node) => isMarked(node));
+  const outerJoinColumn = findNode([rewritten, statement], (node) => isMarked(node));
   if (outerJoinColumn) {
     throw new SqlSyntaxError('(+) は、WHERE の AND でつないだ条件の中でだけ使えます。', outerJoinColumn as Span);
   }
@@ -279,7 +277,7 @@ function conjunction(conditions: readonly Expression[]): Expression | undefined 
 function markedColumns(expression: Expression): ColumnExpression[] {
   const found: ColumnExpression[] = [];
   findNode(expression, (node) => {
-    if (isMarked(node)) found.push(node);
+    if (isMarked(node)) found.push(node as ColumnExpression);
     return false;
   });
   return found;

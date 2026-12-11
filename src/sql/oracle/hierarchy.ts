@@ -14,6 +14,7 @@ import type {
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
 import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor, unexpected } from '../convert/tokens';
+import { isMarked } from './rewrite';
 import { callOf } from './syntax';
 
 // Oracle's hierarchical queries (`START WITH ... CONNECT BY PRIOR ...`), rewritten into a recursive common table: the
@@ -26,6 +27,8 @@ const PRIOR = 'PRIOR OF';
 interface Hierarchy {
   start: Expression | undefined;
   connect: Expression | undefined;
+  /** The terms of `ORDER SIBLINGS BY`, each a column of the source. */
+  siblings: OrderingTerm[] | undefined;
   span: Span;
 }
 
@@ -34,7 +37,12 @@ const hierarchies = new WeakMap<SelectBody, Hierarchy>();
 /** `START WITH condition` and `CONNECT BY condition`, which Oracle's grammar reads as hierarchical clauses. */
 export function hierarchicalClause(node: SyntaxNode, select: SelectBody, c: SyntaxConverter): boolean {
   const cursor = TokenCursor.of(node);
-  const hierarchy = hierarchies.get(select) ?? { start: undefined, connect: undefined, span: spanOf(node) };
+  const hierarchy = hierarchies.get(select) ?? {
+    start: undefined,
+    connect: undefined,
+    siblings: undefined,
+    span: spanOf(node),
+  };
   if (cursor.acceptKeyword('START', 'WITH')) {
     if (hierarchy.start) throw unexpected(node);
     hierarchy.start = c.expression(cursor.expectNamed());
@@ -70,27 +78,24 @@ export function priorExpression(node: SyntaxNode, c: SyntaxConverter): Expressio
 /** The name of the column that orders the rows of a hierarchy, each followed by its descendants. */
 const SIBLING_ORDER: Identifier = { text: 'SIBLING ORDER', quoted: true, start: 0, end: 0 };
 
-const siblingOrders = new WeakMap<SelectBody, OrderingTerm[]>();
-
-/** The terms of every `ORDER SIBLINGS BY` in a tree, which the rewrites place outside it. */
-export function siblingTermsIn(tree: unknown): Expression[] {
-  if (Array.isArray(tree)) return tree.flatMap(siblingTermsIn);
-  if (!tree || typeof tree !== 'object') return [];
-  const terms = siblingOrders.get(tree as SelectBody)?.map((term) => term.expression) ?? [];
-  return [...terms, ...Object.values(tree).flatMap(siblingTermsIn)];
-}
-
-/** `ORDER SIBLINGS BY terms`, which orders the rows of a level under their parent, keeping the hierarchy's order. */
+/**
+ * `ORDER SIBLINGS BY terms`, which orders the rows of a level under their parent, keeping the hierarchy's order; each
+ * term is a column of the source, as written or qualified by the source's name.
+ */
 export function orderSiblingsBy(node: SyntaxNode, query: Query, c: SyntaxConverter): boolean {
   const cursor = TokenCursor.of(node);
   if (!cursor.acceptKeyword('ORDER', 'SIBLINGS', 'BY')) return false;
   if (query.body.kind !== 'select') throw unexpected(node);
-  if (!hierarchies.has(query.body))
-    throw new SqlSyntaxError('ORDER SIBLINGS BY には CONNECT BY も書いてください。', spanOf(node));
+  const { items } = query.body;
+  const hierarchy = hierarchies.get(query.body);
+  if (!hierarchy) throw new SqlSyntaxError('ORDER SIBLINGS BY には CONNECT BY も書いてください。', spanOf(node));
   const terms: OrderingTerm[] = [];
   do {
     const term = TokenCursor.of(cursor.expectType('ordering_term'));
     const expression = c.expression(term.expectNamed());
+    if (!isSourceColumn(expression, items)) {
+      throw new SqlSyntaxError('この ORDER SIBLINGS BY の書き方は、この採点環境では使えません。', expression);
+    }
     const descending = term.acceptOneOf('ASC', 'DESC') === 'DESC';
     let nullsFirst: boolean | undefined;
     if (term.acceptKeyword('NULLS')) nullsFirst = term.acceptOneOf('FIRST', 'LAST') === 'FIRST';
@@ -98,7 +103,7 @@ export function orderSiblingsBy(node: SyntaxNode, query: Query, c: SyntaxConvert
     terms.push({ expression, descending, nullsFirst, ...spanOf(term.parent) });
   } while (cursor.acceptKeyword(','));
   cursor.expectEnd();
-  siblingOrders.set(query.body, terms);
+  hierarchy.siblings = terms;
   const span = spanOf(node);
   query.orderBy = [
     { expression: column(SIBLING_ORDER, undefined, span), descending: false, nullsFirst: undefined, ...span },
@@ -158,7 +163,8 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody, overD
     entry.kind === 'expression' ? { ...entry, expression: replaceCarried(entry.expression) } : entry
   );
   const where = select.where && replaceCarried(select.where);
-  const siblings = siblingOrder(original, select.items, connect);
+  // Without PRIOR the source is DUAL, whose levels need no ordering key, which grows as the depth squared.
+  const siblings = hierarchy.siblings ?? (containsPrior(connect) ? [] : undefined);
   const added = [{ text: 'LEVEL', quoted: false, ...span }, ...carried.map(({ alias }) => alias)];
   if (siblings) added.push(SIBLING_ORDER);
   const items = expressions.map((entry) => (entry.kind === 'all' ? { ...entry, except: added } : entry));
@@ -280,56 +286,16 @@ function hierarchyColumns(
 }
 
 /**
- * The terms that order siblings, or `undefined` where the rows need no ordering: without PRIOR the source is DUAL,
- * whose levels need no ordering key, which grows as the depth squared.
+ * Whether a term of `ORDER SIBLINGS BY` is a column of the source: not a select-list alias, a pseudo-column, a `(+)`
+ * column or any other expression.
  */
-function siblingOrder(
-  original: SelectBody,
-  items: readonly SelectItem[],
-  connect: Expression
-): OrderingTerm[] | undefined {
-  const terms = siblingOrders.get(original);
-  if (terms) return terms.map((term) => ({ ...term, expression: siblingTerm(term.expression, items) }));
-  return containsPrior(connect) ? [] : undefined;
-}
-
-/**
- * A term of `ORDER SIBLINGS BY` as the source's rows read it: a position or an alias is the select-list item's
- * expression, as ORDER BY reads them.
- */
-function siblingTerm(expression: Expression, items: readonly SelectItem[]): Expression {
-  let resolved = expression;
-  if (expression.kind === 'literal' && typeof expression.value === 'bigint') {
-    const position = Number(expression.value);
-    const item = items[position - 1];
-    // A star before the position would shift the columns it counts, which are not known here.
-    if (item?.kind !== 'expression' || items.slice(0, position).some((entry) => entry.kind === 'all')) {
-      throw new SqlSyntaxError('この ORDER SIBLINGS BY の書き方は、この採点環境では使えません。', expression);
-    }
-    resolved = item.expression;
-  } else if (expression.kind === 'column' && !expression.table) {
-    resolved = aliasedExpression(items, expression.name) ?? expression;
-  }
-  mapTree(resolved, (node) => {
-    // Oracle rejects LEVEL and PRIOR here (ORA-00976).
-    if (isLevel(node) || isPrior(node))
-      throw new SqlSyntaxError('ORDER SIBLINGS BY には LEVEL や PRIOR を使えません。', node);
-    // The terms join the hierarchy after the statement's rewrites, which a subquery in them would miss.
-    if (NESTED_QUERIES.has(node.kind)) {
-      throw new SqlSyntaxError('ORDER SIBLINGS BY の副問い合わせは、この採点環境では使えません。', node);
-    }
-    return;
-  });
-  return resolved;
-}
-
-/** The expression of the select-list item that `name` is the alias of, if any. */
-function aliasedExpression(items: readonly SelectItem[], name: Identifier): Expression | undefined {
-  for (const item of items) {
-    if (item.kind !== 'expression' || !item.alias) continue;
-    if (oracleName(item.alias) === oracleName(name)) return item.expression;
-  }
-  return undefined;
+function isSourceColumn(expression: Expression, items: readonly SelectItem[]): boolean {
+  if (expression.kind !== 'column' || isMarked(expression) || isLevel(expression)) return false;
+  const { name } = expression;
+  return (
+    expression.table !== undefined ||
+    !items.some((item) => item.kind === 'expression' && item.alias && oracleName(item.alias) === oracleName(name))
+  );
 }
 
 /** A name as Oracle reads it: upper case unless quoted. */
