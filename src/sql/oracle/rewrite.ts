@@ -106,6 +106,14 @@ function check(statement: Statement): void {
         expression
       );
     }
+    const select = node as SelectBody;
+    if (
+      select.kind === 'select' &&
+      select.items.length > 1 &&
+      select.items.some((item) => item.kind === 'all' && !item.table)
+    ) {
+      throw new SqlSyntaxError('* にほかの列を並べるときは、表の名前を付けて「表.*」と書いてください。', select);
+    }
     if (expression.kind === 'case') {
       checkSameTypes(
         [...expression.branches.map((branch) => branch.result), expression.else],
