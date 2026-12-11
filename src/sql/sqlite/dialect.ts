@@ -1,12 +1,13 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 import type { Expression, Query, TypeName } from '../ast';
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
+import { convertExpression } from '../convert/expressions';
 import { spanOf, TokenCursor } from '../convert/tokens';
 import type { DateArithmetic } from '../dates';
 import { defineDialect, type SqlDialect } from '../dialect';
 import type { SqlType, TypedOperand } from '../types';
 import { arithmetic, isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
-import { sqliteFunctions } from './functions';
+import { SCALAR_MAX, SCALAR_MIN, sqliteFunctions } from './functions';
 import { sqliteColumnType } from './types';
 import { integralReal, numberOfText, numberPrefixOfText, sqliteText } from './values';
 
@@ -24,6 +25,7 @@ export function sqliteDialect(): SqlDialect {
             ? undefined
             : { kind: 'literal', value: Number(node.text), ...spanOf(node) },
         like_expression: globExpression,
+        function_call: functionCall,
       },
       queryClauses: { limit_clause: limitClause },
     },
@@ -108,6 +110,15 @@ function globExpression(node: SyntaxNode, converter: SyntaxConverter): Expressio
     ...span,
   };
   return not ? { kind: 'unary', operator: 'not', operand: call, ...span } : call;
+}
+
+/** A call, where `max` and `min` of two or more arguments are SQLite's scalar functions of those names. */
+function functionCall(node: SyntaxNode, converter: SyntaxConverter): Expression {
+  const call = convertExpression(node, converter);
+  if (call.kind !== 'function' || call.arguments.length < 2) return call;
+  if (call.distinct || call.filter || call.over || call.orderBy) return call;
+  if (call.name === 'MAX') return { ...call, name: SCALAR_MAX };
+  return call.name === 'MIN' ? { ...call, name: SCALAR_MIN } : call;
 }
 
 /** `LIMIT count [OFFSET skip]`, and `LIMIT skip, count` as MySQL writes it. */

@@ -7,10 +7,17 @@ import {
   type SqlFunctions,
   standardFunctions,
 } from '../functions';
-import { isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
+import { compareNonNull, isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
 import { sqliteDateFunctions } from './dates';
 import { sqlitePrintf } from './printf';
-import { numberPrefixOfText, sqliteText, storageClass } from './values';
+import { numberOfText, numberPrefixOfText, sqliteText, storageClass } from './values';
+
+/**
+ * SQLite's `max(x, y, ...)` and `min(x, y, ...)`, which differ from the aggregates of one argument; the conversion
+ * gives a call with two or more arguments these names, which no SQL can write.
+ */
+export const SCALAR_MAX = 'MAX(scalar)';
+export const SCALAR_MIN = 'MIN(scalar)';
 
 /** The standard functions as SQLite computes them, with SQLite's own functions. */
 export const sqliteFunctions: SqlFunctions = {
@@ -72,6 +79,26 @@ export const sqliteFunctions: SqlFunctions = {
       .join('')
       .toUpperCase()
   ),
+  [SCALAR_MAX]: scalarExtremum(1),
+  [SCALAR_MIN]: scalarExtremum(-1),
+  SUM: aggregate(1, 1, () => {
+    let integerTotal = 0n;
+    let realTotal = 0;
+    let count = 0;
+    let real = false;
+    return {
+      add: ([value]) => {
+        const term = sumTerm(value ?? 0n);
+        count++;
+        if (typeof term === 'bigint') integerTotal += term;
+        else {
+          real = true;
+          realTotal += term;
+        }
+      },
+      result: () => (count === 0 ? null : real ? realTotal + Number(integerTotal) : integerTotal),
+    };
+  }),
   AVG: aggregate(1, 1, () => {
     let total = 0;
     let count = 0;
@@ -123,6 +150,25 @@ function lazy(
 
 function aggregate(minArguments: number, maxArguments: number, start: AggregateFunction['start']): AggregateFunction {
   return { kind: 'aggregate', minArguments, maxArguments, start };
+}
+
+/** The largest or smallest argument, the first of equal ones, or null when an argument is null. */
+function scalarExtremum(sign: 1 | -1): ScalarFunction {
+  return {
+    ...strict(2, Number.POSITIVE_INFINITY, ([first, ...rest], context) => {
+      let best = first ?? null;
+      for (const value of rest) if (best === null || sign * compareNonNull(value, best, context) > 0) best = value;
+      return best;
+    }),
+    resultKind: 'arguments',
+  };
+}
+
+/** A term of `SUM`: integers and text that is all an integer add as integers, and anything else as a real. */
+function sumTerm(value: Exclude<SqlValue, null>): bigint | number {
+  const number =
+    typeof value === 'string' ? (numberOfText(value) ?? toFloat(numberPrefixOfText(value))) : numberOf(value);
+  return typeof number === 'bigint' ? number : toFloat(number);
 }
 
 function printfFunction(): ScalarFunction {
