@@ -517,6 +517,12 @@ function functionKind(call: FunctionCall, context: ExpressionContext): SqlType['
   const resultKind = definition?.resultKind;
   const [first] = call.arguments;
   if (resultKind === 'arguments') return commonKind(call.arguments, context);
+  if (typeof resultKind === 'function') {
+    return commonKind(
+      resultKind(call.arguments.length).flatMap((index) => call.arguments[index] ?? []),
+      context
+    );
+  }
   return resultKind === 'argument' ? first && staticKind(first, context) : resultKind;
 }
 
@@ -700,12 +706,14 @@ function functionCall(call: FunctionCall, context: ExpressionContext): Evaluate 
 
 function scalarCall(call: FunctionCall, definition: ScalarFunction, context: ExpressionContext): Evaluate {
   const args = call.arguments.map((argument) => compileExpression(argument, context));
+  const kinds = call.arguments.map((argument) => staticKind(argument, context));
   const functions = context.run.functions;
   if (definition.lazy) {
     return located(call, (frame) =>
       definition.call(
         args.map((arg) => () => arg(frame)),
-        functions
+        functions,
+        kinds
       )
     );
   }
@@ -713,7 +721,8 @@ function scalarCall(call: FunctionCall, definition: ScalarFunction, context: Exp
     const values = args.map((arg) => arg(frame));
     return definition.call(
       values.map((value) => () => value),
-      functions
+      functions,
+      kinds
     );
   });
 }

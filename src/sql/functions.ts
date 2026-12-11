@@ -35,10 +35,12 @@ export interface FunctionContext extends ValueOrder {
 
 /**
  * The kind of type of a function's result, for functions that return dates, which date arithmetic depends on:
- * `'argument'` for a result of the first argument's kind, as `MAX` and `NULLIF` give, and `'arguments'` for a result
- * that may be any argument, as `COALESCE` gives, which has the kind that its arguments share.
+ * `'argument'` for a result of the first argument's kind, as `MAX` and `NULLIF` give, `'arguments'` for a result that
+ * may be any argument, as `COALESCE` gives, which has the kind that its arguments share, and a function giving the
+ * positions of the arguments that the result may be, from the number of arguments, for a result that may be some of
+ * them, as Oracle's `DECODE` gives.
  */
-export type ResultKind = SqlType['kind'] | 'argument' | 'arguments';
+export type ResultKind = SqlType['kind'] | 'argument' | 'arguments' | ((argumentCount: number) => readonly number[]);
 
 export interface ScalarFunction {
   kind: 'scalar';
@@ -47,7 +49,12 @@ export interface ScalarFunction {
   /** Evaluates the arguments itself, for functions such as `COALESCE` that skip some. */
   lazy?: boolean;
   resultKind?: ResultKind;
-  call: (args: readonly (() => SqlValue)[], context: FunctionContext) => SqlValue;
+  /** `kinds` are the kinds of type that the query fixes for the arguments, for functions that convert by them. */
+  call: (
+    args: readonly (() => SqlValue)[],
+    context: FunctionContext,
+    kinds: readonly (SqlType['kind'] | undefined)[]
+  ) => SqlValue;
 }
 
 export interface AggregateFunction {
