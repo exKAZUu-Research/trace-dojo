@@ -46,10 +46,10 @@ function dateFunction(
             .trim()
             .toLowerCase()
         ];
-      let time = reading ? numberTime(value, reading) : timeOf(value, context);
+      let time = representable(reading ? numberTime(value, reading) : timeOf(value, context));
       for (const modifier of reading ? modifiers.slice(1) : modifiers) {
         if (time === undefined) break;
-        time = applyModifier(time, sqliteText(modifier));
+        time = representable(applyModifier(time, sqliteText(modifier)));
       }
       return time === undefined ? null : present(time, ...leadingTexts);
     },
@@ -64,22 +64,21 @@ const NUMBER_READINGS: Readonly<Record<string, NumberReading>> = {
   auto: 'auto',
 };
 
-/** The Julian day of 10000-01-01 and the Unix times of -4713-11-24 and 9999-12-31 23:59:59, which bound `'auto'`. */
-const MAX_JULIAN_DAY = 5_373_484.5;
-const MIN_UNIX_SECONDS = -210_866_760_000;
-const MAX_UNIX_SECONDS = 253_402_300_799;
+/** The times of -4713-11-24 (Julian day 0) and 10000-01-01, which bound the times SQLite reads, shifts and writes. */
+const MIN_TIME = -UNIX_EPOCH_JULIAN_DAY * MS_PER_DAY;
+const MAX_TIME = (5_373_484.5 - UNIX_EPOCH_JULIAN_DAY) * MS_PER_DAY;
+
+function representable(time: number | undefined): number | undefined {
+  return time !== undefined && time >= MIN_TIME && time < MAX_TIME ? time : undefined;
+}
 
 /** A time from a number read as the modifier right after it says, or none when the value is not a number. */
 function numberTime(value: Exclude<SqlValue, null>, reading: NumberReading): number | undefined {
   const number = numberOfTimeValue(value);
   if (number === undefined) return undefined;
   if (reading === 'julianday') return julianDayTime(number);
-  if (reading === 'auto') {
-    const julianDay = julianDayTime(number);
-    if (julianDay !== undefined) return julianDay;
-    if (number < MIN_UNIX_SECONDS || number > MAX_UNIX_SECONDS) return undefined;
-  }
-  return Math.round(number * 1000);
+  const unixTime = Math.round(number * 1000);
+  return reading === 'auto' ? (representable(julianDayTime(number)) ?? unixTime) : unixTime;
 }
 
 function numberOfTimeValue(value: Exclude<SqlValue, null>): number | undefined {
@@ -108,9 +107,8 @@ function timeOf(value: Exclude<SqlValue, null>, context: FunctionContext): numbe
   );
 }
 
-/** A Julian day as a time, or none for a day before -4713-11-24 or from 10000-01-01, which SQLite does not read. */
-function julianDayTime(day: number): number | undefined {
-  return day >= 0 && day < MAX_JULIAN_DAY ? Math.round((day - UNIX_EPOCH_JULIAN_DAY) * MS_PER_DAY) : undefined;
+function julianDayTime(day: number): number {
+  return Math.round((day - UNIX_EPOCH_JULIAN_DAY) * MS_PER_DAY);
 }
 
 const UNIT_MILLISECONDS: Readonly<Record<string, number>> = {
