@@ -173,6 +173,11 @@ export interface SqlSemantics {
   /** The type that `CAST` converts to, where it converts otherwise than a column of the type stores a value. */
   castType?: (type: TypeName) => SqlType | undefined;
   /**
+   * The type of a column of a table made from a query, by the kind of the query's column, where the database gives
+   * another than the standard type name of the kind, as Oracle gives an unconstrained NUMBER for every number.
+   */
+  queryColumnType?: (kind: SqlType['kind']) => SqlType | undefined;
+  /**
    * How a column numbers the rows that give it no value, or `undefined` for a column that does not, such as one
    * without an auto-increment constraint. SQLite also numbers an `INTEGER PRIMARY KEY`.
    */
