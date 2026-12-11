@@ -398,11 +398,13 @@ function extremum(sign: 1 | -1): ScalarFunction {
     minArguments: 1,
     maxArguments: Number.POSITIVE_INFINITY,
     resultKind: 'argument',
-    call: (args, context) => {
+    // Oracle converts every argument to the type of the first before comparing them.
+    call: (args, context, [kind]) => {
       let best: SqlValue = null;
       for (const arg of args) {
-        const value = arg();
-        if (value === null) return null;
+        const raw = arg();
+        if (raw === null) return null;
+        const value = convertTo(raw, kind);
         if (best === null || sign * compareNonNull(value, best, context) > 0) best = value;
       }
       return best;
