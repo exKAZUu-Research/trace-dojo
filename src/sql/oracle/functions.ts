@@ -641,7 +641,9 @@ const ORACLE_FUNCTIONS: Readonly<Record<string, SqlFunction>> = {
     const name = textArgument(field);
     const read = EXTRACT_FIELDS[name];
     if (!read) throw new SqlRuntimeError(`EXTRACT の「${name}」は、この採点環境では使えません。`);
-    // Oracle reads only the date fields of a DATE (ORA-30076).
+    // Oracle reads only a datetime, and only the date fields of a DATE (ORA-30076).
+    if (kind !== undefined && !isDateKind(kind))
+      throw new SqlRuntimeError('EXTRACT は日付・日時からだけ取り出せます。');
     if (kind === 'date' && !['YEAR', 'MONTH', 'DAY'].includes(name)) {
       throw new SqlRuntimeError(`DATE の値から EXTRACT で「${name}」は取り出せません。`);
     }
