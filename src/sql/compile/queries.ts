@@ -19,6 +19,7 @@ import type {
 import type { SqlSemantics } from '../dialect';
 import { SqlRuntimeError, unsupported } from '../errors';
 import type { Row } from '../storage';
+import type { SqlType } from '../types';
 import {
   compareNonNull,
   compareNumbers,
@@ -118,12 +119,14 @@ export function compileQuery(
     });
   }
   const level = new QueryLevel(parent, commonTables, run);
-  const body =
+  let body =
     query.body.kind === 'select' ? compileSelect(query.body, query.orderBy, level) : compileBody(query.body, level);
-  if (query.body.kind !== 'select' && query.orderBy.length > 0)
-    body.evaluate = sortByOutput(body, query.orderBy, level);
+  if (query.body.kind !== 'select' && query.orderBy.length > 0) body = sortByOutput(body, query.orderBy, level);
   const offset = query.offset && rowCount(query.offset, 'OFFSET', level);
   const limit = query.limit && rowCount(query.limit, 'FETCH FIRST', level);
+  if (query.withTies && !body.ties)
+    throw new SqlRuntimeError('WITH TIES を使うときは ORDER BY を書いてください。', query);
+  const ties = query.withTies ? body.ties : undefined;
   const { columns } = body;
   return {
     columns,
@@ -134,11 +137,20 @@ export function compileQuery(
       let rows = body.evaluate(outer);
       if (offset || limit) {
         const start = offset ? offset(outer) : 0;
-        rows = rows.slice(start, limit ? start + limit(outer) : undefined);
+        rows = rows.slice(start, limitEnd(rows, start, limit?.(outer), ties));
       }
       return { columns, rows };
     },
   };
+}
+
+/** Where the rows that a limit keeps end, after the rows that tie with the last kept one when `ties` is given. */
+function limitEnd(rows: readonly Row[], start: number, limit: number | undefined, ties: CompiledBody['ties']): number {
+  let end = limit === undefined ? rows.length : start + limit;
+  if (!ties || end <= start) return end;
+  const tie = ties(rows);
+  while (end < rows.length && tie(end - 1, end)) end++;
+  return end;
 }
 
 /** The anchor and the recursive member of a common table that refers to itself, where the dialect lets it. */
@@ -234,6 +246,8 @@ function queryOf(body: QueryBody): Query {
 interface CompiledBody {
   columns: ResultColumn[];
   evaluate: (outer: Frame | undefined) => Row[];
+  /** Whether two of the rows `evaluate` gave tie in `ORDER BY`, by their positions, for `WITH TIES`. */
+  ties?: (rows: readonly Row[]) => (left: number, right: number) => boolean;
 }
 
 function compileBody(body: QueryBody, level: QueryLevel): CompiledBody {
@@ -290,7 +304,13 @@ function compileSetOperation(body: SetOperation, level: QueryLevel): CompiledBod
   const { run } = level;
   const keyOfRow = (row: Row): string => row.map((value) => keyOfValue(value, level)).join('\u0000');
   return {
-    columns: left.columns,
+    // A column of no kind on the left, such as NULL, takes the right's, as the databases resolve it; it reads one table
+    // column as it is only where both sides read that column.
+    columns: left.columns.map((column, index) => ({
+      ...column,
+      kind: column.kind ?? right.columns[index]?.kind,
+      type: column.type === right.columns[index]?.type ? column.type : undefined,
+    })),
     evaluate: (outer) => {
       const leftRows = left.evaluate(outer);
       const rightRows = right.evaluate(outer);
@@ -321,19 +341,23 @@ function distinctRows<T>(rows: readonly T[], keyOfRow: (row: T) => string): T[] 
 }
 
 /** Sorts a body that is not a `SELECT` by its output columns, which its `ORDER BY` names by position or name. */
-function sortByOutput(body: CompiledBody, terms: readonly OrderingTerm[], level: QueryLevel): CompiledBody['evaluate'] {
+function sortByOutput(body: CompiledBody, terms: readonly OrderingTerm[], level: QueryLevel): CompiledBody {
   const positions = terms.map((term) => {
     const position = outputPosition(term.expression, body.columns, level.run);
     if (position === undefined) throw unsupported('この ORDER BY（結果の列の名前か番号でない並べ方）', term);
     return position;
   });
   const orderings = terms.map((term) => ({ descending: term.descending, nullsFirst: nullsFirst(term, level.run) }));
+  const keysOf = (row: Row): SqlValue[] => positions.map((position) => row[position]);
   const { evaluate } = body;
-  return (outer) => {
-    const rows = evaluate(outer);
-    const keyed = rows.map((row) => ({ row, keys: positions.map((position) => row[position]) }));
-    keyed.sort((a, b) => compareKeys(a.keys, b.keys, orderings, level.run));
-    return keyed.map(({ row }) => row);
+  return {
+    columns: body.columns,
+    evaluate: (outer) => {
+      const keyed = evaluate(outer).map((row) => ({ row, keys: keysOf(row) }));
+      keyed.sort((a, b) => compareKeys(a.keys, b.keys, orderings, level.run));
+      return keyed.map(({ row }) => row);
+    },
+    ties: (rows) => (left, right) => compareKeys(keysOf(rows[left]), keysOf(rows[right]), orderings, level.run) === 0,
   };
 }
 
@@ -410,7 +434,7 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
       windows: undefined,
       aliases: semantics.aliasesInHaving ? aliases : undefined,
     });
-  const ordering = orderBy.map((term) => {
+  const ordering = orderBy.map((term): SelectOrdering => {
     const position = outputPosition(term.expression, columns, run);
     const descending = term.descending;
     const first = nullsFirst(term, run);
@@ -429,14 +453,15 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
     };
   });
   const windowCalls = windows.calls;
+  const sorted = sortedOutputs(ordering, run);
   return {
     columns,
     evaluate: (outer) => {
       // Each step is one clause, in the order the standard evaluates them.
       let frames: Frame[] = source.rows(outer).map((row) => ({ row, outer }));
-      if (where) frames = frames.filter((frame) => truthOf(where(frame)) === true);
+      if (where) frames = frames.filter((frame) => truthOf(where(frame), run.semantics) === true);
       if (grouped) frames = group(frames, groupBy, source.columns.length, outer, level);
-      if (having) frames = frames.filter((frame) => truthOf(having(frame)) === true);
+      if (having) frames = frames.filter((frame) => truthOf(having(frame), run.semantics) === true);
       if (windowCalls.length > 0) computeWindows(frames, windowCalls, run);
       let outputs = frames.map((frame) => {
         run.budget.spend();
@@ -445,15 +470,48 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
       if (select.distinct) {
         outputs = distinctRows(outputs, ({ row }) => row.map((value) => keyOfValue(value, level)).join('\u0000'));
       }
-      if (ordering.length > 0) {
-        const keyed = outputs.map((output) => ({
-          row: output.row,
-          keys: ordering.map((term) => (term.evaluate ? term.evaluate(output.frame) : output.row[term.position])),
-        }));
-        keyed.sort((a, b) => compareKeys(a.keys, b.keys, ordering, run));
-        return keyed.map(({ row }) => row);
-      }
-      return outputs.map(({ row }) => row);
+      return ordering.length > 0 ? sorted.inOrder(outputs) : outputs.map(({ row }) => row);
+    },
+    ties: ordering.length > 0 ? sorted.ties : undefined,
+  };
+}
+
+/** An `ORDER BY` term of a SELECT, which reads an output column by its position or evaluates over the source row. */
+interface SelectOrdering {
+  position: number | undefined;
+  evaluate: Evaluate | undefined;
+  descending: boolean;
+  nullsFirst: boolean;
+}
+
+/**
+ * Sorts a SELECT's outputs by its `ORDER BY` terms, which read either an output column or an expression over the row
+ * the output came from, and tells which of the sorted rows tie.
+ */
+function sortedOutputs(
+  ordering: readonly SelectOrdering[],
+  run: RunContext
+): { inOrder: (outputs: readonly { frame: Frame; row: Row }[]) => Row[]; ties: NonNullable<CompiledBody['ties']> } {
+  // The values each sorted result's rows were sorted by, which `WITH TIES` compares.
+  const sortKeys = new WeakMap<readonly Row[], SqlValue[][]>();
+  return {
+    inOrder: (outputs) => {
+      const keyed = outputs.map((output) => ({
+        row: output.row,
+        keys: ordering.map((term) => (term.evaluate ? term.evaluate(output.frame) : output.row[term.position ?? 0])),
+      }));
+      keyed.sort((a, b) => compareKeys(a.keys, b.keys, ordering, run));
+      const rows = keyed.map(({ row }) => row);
+      sortKeys.set(
+        rows,
+        keyed.map(({ keys }) => keys)
+      );
+      return rows;
+    },
+    ties: (rows) => {
+      const keys = sortKeys.get(rows);
+      if (!keys) throw new Error('The rows of a sorted SELECT lost their sort keys');
+      return (left, right) => compareKeys(keys[left], keys[right], ordering, run) === 0;
     },
   };
 }
@@ -574,7 +632,7 @@ export function selectList(
   for (const item of items) {
     if (item.kind === 'all') {
       for (const { column, index } of starColumns(item, scope, context)) {
-        columns.push({ name: column.name, key: column.key, kind: column.kind });
+        columns.push({ name: column.name, key: column.key, kind: column.kind, type: column.type });
         values.push((frame) => frame.row[index]);
       }
       continue;
@@ -586,9 +644,20 @@ export function selectList(
       : item.expression.kind === 'column'
         ? columnResultName(item.expression, scope, semantics)
         : semantics.expressionColumnName(item.expression, run.source.slice(item.expression.start, item.expression.end));
-    columns.push({ name, key: semantics.identifierKey(name), kind });
+    const type = item.expression.kind === 'column' ? columnTypeOf(item.expression, scope, semantics) : undefined;
+    columns.push({ name, key: semantics.identifierKey(name), kind, type });
   }
   return { columns, values };
+}
+
+/** The declared type of the column that a column reference reads, if it reads a table's column. */
+function columnTypeOf(
+  expression: Extract<Expression, { kind: 'column' }>,
+  scope: Scope,
+  semantics: SqlSemantics
+): SqlType | undefined {
+  const resolved = scope.find(semantics, expression.table, expression.name);
+  return resolved && resolvedColumn(scope, resolved)?.type;
 }
 
 /** The name of a result column that names a column, which the dialect may take from the column it finds. */
@@ -609,8 +678,12 @@ function starColumns(
   scope: Scope,
   context: ExpressionContext
 ): { column: ScopeColumn; index: number }[] {
-  const tableKey = item.table ? keyOf(context.run.semantics, item.table.parts.at(-1) as Identifier) : undefined;
-  const matching = scope.columns.flatMap((column, index) => (isVisible(column, tableKey) ? [{ column, index }] : []));
+  const { semantics } = context.run;
+  const tableKey = item.table ? keyOf(semantics, item.table.parts.at(-1) as Identifier) : undefined;
+  const left = new Set(item.except?.map((name) => keyOf(semantics, name)));
+  const matching = scope.columns.flatMap((column, index) =>
+    isVisible(column, tableKey) && !left.has(column.key) ? [{ column, index }] : []
+  );
   if (matching.length === 0) {
     throw new SqlRuntimeError(
       item.table
@@ -879,6 +952,7 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
               name,
               key: semantics.identifierKey(name),
               kind: compiled.columns[index]?.kind,
+              type: compiled.columns[index]?.type,
             }))
           : compiled.columns;
         return {
@@ -900,6 +974,7 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
           name: column.name,
           key: column.key,
           kind: column.type?.kind,
+          type: column.type,
           table: qualifier,
           access: 'any',
           origin,
@@ -939,6 +1014,7 @@ function renameColumns(
     name: nameOf(run.semantics, name),
     key: keyOf(run.semantics, name),
     kind: columns[index]?.kind,
+    type: columns[index]?.type,
   }));
 }
 
@@ -968,7 +1044,7 @@ function compileJoin(join: Join, level: QueryLevel): Source {
         right.rows(outer),
         left.columns.length,
         right.columns.length,
-        on && ((row) => truthOf(on({ row, outer })) === true),
+        on && ((row) => truthOf(on({ row, outer }), level.run.semantics) === true),
         level
       ),
   };

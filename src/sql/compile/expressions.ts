@@ -211,7 +211,7 @@ function unaryExpression(expression: ExpressionOf<'unary'>, context: ExpressionC
   const operand = compileExpression(expression.operand, context);
   if (expression.operator === 'not') {
     return (frame) => {
-      const truth = truthOf(operand(frame));
+      const truth = truthOf(operand(frame), context.run.semantics);
       return truth === null ? null : !truth;
     };
   }
@@ -219,8 +219,10 @@ function unaryExpression(expression: ExpressionOf<'unary'>, context: ExpressionC
   return located(expression, (frame) => {
     const value = operand(frame);
     if (value === null) return null;
-    const number = numberOperand(value);
-    return sign === '-' ? negate(number) : number;
+    const { semantics } = context.run;
+    const number = numberOperand(value, semantics);
+    if (sign === '+') return number;
+    return semantics.arithmeticResult ? semantics.arithmeticResult('-', 0n, number, negate(number)) : negate(number);
   });
 }
 
@@ -232,7 +234,7 @@ function isExpression(expression: ExpressionOf<'is'>, context: ExpressionContext
       return (frame) => (operand(frame) === null) !== not;
     }
     case 'boolean': {
-      return (frame) => (truthOf(operand(frame)) === test.value) !== not;
+      return (frame) => (truthOf(operand(frame), context.run.semantics) === test.value) !== not;
     }
     case 'distinctFrom': {
       const other = compileExpression(test.other, context);
@@ -330,7 +332,7 @@ function caseExpression(expression: ExpressionOf<'case'>, context: ExpressionCon
     const subject = operand?.(frame) ?? null;
     const branch = branches.find(({ when }, index) => {
       const compare = comparisons[index];
-      return (compare ? compare(subject, when(frame), '=') : truthOf(when(frame))) === true;
+      return (compare ? compare(subject, when(frame), '=') : truthOf(when(frame), context.run.semantics)) === true;
     });
     return branch ? branch.result(frame) : otherwise(frame);
   });
@@ -422,10 +424,10 @@ function binary(expression: BinaryExpression, context: ExpressionContext): Evalu
   const { operator } = expression;
   switch (operator) {
     case 'and': {
-      return (frame) => and(truthOf(left(frame)), () => truthOf(right(frame)));
+      return (frame) => and(truthOf(left(frame), semantics), () => truthOf(right(frame), semantics));
     }
     case 'or': {
-      return (frame) => or(truthOf(left(frame)), () => truthOf(right(frame)));
+      return (frame) => or(truthOf(left(frame), semantics), () => truthOf(right(frame), semantics));
     }
     case '||': {
       return located(expression, (frame) => semantics.concatenate(left(frame), right(frame)));
@@ -486,7 +488,7 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
       return reference.kind === 'text' ? 'text' : resolvedColumn(context.scope, reference.resolved)?.kind;
     }
     case 'literal': {
-      return expression.type && semantics.columnType(expression.type)?.kind;
+      return expression.type ? semantics.columnType(expression.type)?.kind : semantics.literalKind?.(expression.value);
     }
     case 'cast': {
       return castType(expression, semantics)?.kind;
@@ -495,8 +497,11 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
       return functionKind(expression, context);
     }
     case 'case': {
-      const result = expression.branches[0]?.result ?? expression.else;
-      return result && staticKind(result, context);
+      const results = expression.branches.map((branch) => branch.result);
+      return commonKind(expression.else ? [...results, expression.else] : results, context);
+    }
+    case 'subquery': {
+      return compileQuery(expression.query, context.scope, context.run).columns[0]?.kind;
     }
     case 'binary': {
       return binaryKind(expression, context);
@@ -509,9 +514,32 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
 
 function functionKind(call: FunctionCall, context: ExpressionContext): SqlType['kind'] | undefined {
   const definition = context.run.semantics.functions[call.name];
-  const resultKind = definition?.kind === 'window' ? undefined : definition?.resultKind;
+  const resultKind = definition?.resultKind;
   const [first] = call.arguments;
+  if (resultKind === 'arguments') return commonKind(call.arguments, context);
+  if (typeof resultKind === 'function') {
+    return commonKind(
+      resultKind(call.arguments.length).flatMap((index) => call.arguments[index] ?? []),
+      context
+    );
+  }
   return resultKind === 'argument' ? first && staticKind(first, context) : resultKind;
+}
+
+/**
+ * The kind of a result that may be any of `expressions`: the kind that all of them have, leaving out `NULL` and a
+ * literal whose kind its context decides (PostgreSQL's `'2024-01-01'`), or none when they differ or one of them is of
+ * an unknown kind, as databases convert a mix of kinds differently.
+ */
+function commonKind(expressions: readonly Expression[], context: ExpressionContext): SqlType['kind'] | undefined {
+  const kinds = new Set<SqlType['kind'] | undefined>();
+  for (const expression of expressions) {
+    const kind = staticKind(expression, context);
+    if (kind !== undefined || expression.kind !== 'literal') kinds.add(kind);
+  }
+  // A date mixed with a timestamp gives a timestamp, as every database here converts it.
+  if (kinds.size === 2 && kinds.has('date') && kinds.has('timestamp')) return 'timestamp';
+  return kinds.size === 1 ? [...kinds][0] : undefined;
 }
 
 /** A date or timestamp plus or minus a number keeps the date's kind. */
@@ -531,8 +559,8 @@ function arithmeticOf(
 ): SqlValue {
   if (leftValue === null || rightValue === null) return null;
   const { semantics } = context.run;
-  const leftNumber = numberOperand(leftValue);
-  const rightNumber = numberOperand(rightValue);
+  const leftNumber = numberOperand(leftValue, semantics);
+  const rightNumber = numberOperand(rightValue, semantics);
   if (
     (operator === '/' || operator === '%') &&
     semantics.divisionByZero === 'null' &&
@@ -540,7 +568,8 @@ function arithmeticOf(
   ) {
     return null;
   }
-  return arithmetic(operator, leftNumber, rightNumber, semantics.integerDivision, semantics.exactQuotient);
+  const result = arithmetic(operator, leftNumber, rightNumber, semantics.integerDivision, semantics.exactQuotient);
+  return semantics.arithmeticResult ? semantics.arithmeticResult(operator, leftNumber, rightNumber, result) : result;
 }
 
 /** `value IN (candidates)` in three-valued logic: unknown when no candidate matches but one is null. */
@@ -569,30 +598,41 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
   const operand = compileExpression(expression.operand, context);
   const pattern = compileExpression(expression.pattern, context);
   const escape = expression.escape && compileExpression(expression.escape, context);
-  const flags = context.run.semantics.caseInsensitiveLike ? 'isu' : 'su';
-  const cache = new Map<string, RegExp>();
+  const { caseInsensitiveLike, likeCharacterKey, valueText = textOf } = context.run.semantics;
+  const keyOf = likeCharacterKey ? (text: string) => [...text].map(likeCharacterKey).join('') : (text: string) => text;
+  const regexOf = likeRegexCache(caseInsensitiveLike ? 'isu' : 'su', keyOf);
   const { not } = expression;
   return located(expression, (frame) => {
     const value = operand(frame);
     const patternValue = pattern(frame);
     const escapeValue = escape ? escape(frame) : undefined;
     if (value === null || patternValue === null || escapeValue === null) return null;
-    const escapeText = escapeValue === undefined ? undefined : textOf(escapeValue);
+    const escapeText = escapeValue === undefined ? undefined : valueText(escapeValue);
     if (escapeText !== undefined && [...escapeText].length !== 1) {
       throw new SqlRuntimeError('ESCAPE には1文字を書いてください。');
     }
-    const patternText = textOf(patternValue);
-    const cacheKey = `${escapeText ?? ''}\u0000${patternText}`;
-    let regex = cache.get(cacheKey);
-    if (!regex) {
-      regex = new RegExp(`^${likeToRegex(patternText, escapeText)}$`, flags);
-      cache.set(cacheKey, regex);
-    }
-    return regex.test(textOf(value)) !== not;
+    return regexOf(valueText(patternValue), escapeText).test(keyOf(valueText(value))) !== not;
   });
 }
 
-function likeToRegex(pattern: string, escape: string | undefined): string {
+/** Makes each pattern's regular expression once per `LIKE`, as rows usually share the pattern. */
+function likeRegexCache(
+  flags: string,
+  keyOf: (text: string) => string
+): (pattern: string, escape: string | undefined) => RegExp {
+  const cache = new Map<string, RegExp>();
+  return (pattern, escape) => {
+    const cacheKey = `${escape ?? ''}\u0000${pattern}`;
+    let regex = cache.get(cacheKey);
+    if (!regex) {
+      regex = new RegExp(`^${likeToRegex(pattern, escape, keyOf)}$`, flags);
+      cache.set(cacheKey, regex);
+    }
+    return regex;
+  };
+}
+
+function likeToRegex(pattern: string, escape: string | undefined, keyOf: (text: string) => string): string {
   let regex = '';
   const characters = [...pattern];
   for (let index = 0; index < characters.length; index++) {
@@ -600,16 +640,16 @@ function likeToRegex(pattern: string, escape: string | undefined): string {
     if (character === escape) {
       const next = characters[++index];
       if (next === undefined) throw new SqlRuntimeError('LIKE のパターンがエスケープ文字で終わっています。');
-      regex += escapeRegex(next);
+      regex += escapeRegex(keyOf(next));
     } else if (character === '%') regex += '.*';
     else if (character === '_') regex += '.';
-    else regex += escapeRegex(character);
+    else regex += escapeRegex(keyOf(character));
   }
   return regex;
 }
 
 function escapeRegex(character: string): string {
-  return character.replaceAll(/[$()*+.?[\\\]^{|}-]/g, String.raw`\$&`);
+  return character.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 }
 
 /** A subquery, evaluated once when it refers to no outer column. */
@@ -668,12 +708,14 @@ function functionCall(call: FunctionCall, context: ExpressionContext): Evaluate 
 
 function scalarCall(call: FunctionCall, definition: ScalarFunction, context: ExpressionContext): Evaluate {
   const args = call.arguments.map((argument) => compileExpression(argument, context));
+  const kinds = call.arguments.map((argument) => staticKind(argument, context));
   const functions = context.run.functions;
   if (definition.lazy) {
     return located(call, (frame) =>
       definition.call(
         args.map((arg) => () => arg(frame)),
-        functions
+        functions,
+        kinds
       )
     );
   }
@@ -681,7 +723,8 @@ function scalarCall(call: FunctionCall, definition: ScalarFunction, context: Exp
     const values = args.map((arg) => arg(frame));
     return definition.call(
       values.map((value) => () => value),
-      functions
+      functions,
+      kinds
     );
   });
 }
@@ -716,7 +759,7 @@ function compileAggregate(
   const { star } = call;
   const inputOf = (frame: Frame): { values: SqlValue[]; keys: SqlValue[] } | undefined => {
     run.budget.spend();
-    if (filter && truthOf(filter(frame)) !== true) return undefined;
+    if (filter && truthOf(filter(frame), run.semantics) !== true) return undefined;
     const values = star ? [] : args.map((arg) => arg(frame));
     if (values.includes(null)) return undefined;
     return { values, keys: orderBy?.map(({ evaluate }) => evaluate(frame)) ?? [] };

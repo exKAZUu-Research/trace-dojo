@@ -100,12 +100,19 @@ export function decimalType(name: string, precision?: number, scale = 0): SqlTyp
       if (typeof number === 'number' && !Number.isFinite(number)) throw cannotStore(value, name);
       let decimal = toDecimal(number);
       if (precision !== undefined) {
-        decimal = decimal.toDecimalPlaces(scale, SqlDecimal.ROUND_HALF_UP);
+        decimal = roundToScale(decimal, scale);
         if (decimal.abs().gte(new SqlDecimal(10).pow(precision - scale))) throw cannotStore(value, name);
       }
       return decimal;
     },
   };
+}
+
+/** Rounds half away from zero to `scale` digits after the point; a negative scale rounds to tens, hundreds, and so on. */
+export function roundToScale(value: SqlDecimal, scale: number): SqlDecimal {
+  if (scale >= 0) return value.toDecimalPlaces(scale, SqlDecimal.ROUND_HALF_UP);
+  const unit = new SqlDecimal(10).pow(-scale);
+  return value.dividedBy(unit).toDecimalPlaces(0, SqlDecimal.ROUND_HALF_UP).times(unit);
 }
 
 export function floatType(name: string): SqlType {

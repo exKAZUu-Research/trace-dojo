@@ -25,13 +25,22 @@ export interface FunctionContext extends ValueOrder {
   now: string;
   /** A generator seeded the same in every run, for the dialects' random functions. */
   random: () => number;
+  /** Gives the next number of the sequence of key `key`, named `name` in messages. */
+  nextValue: (key: string, name: string) => bigint;
+  /** The number that the sequence of key `key` gave last. */
+  currentValue: (key: string, name: string) => bigint;
+  /** The first number that the last `INSERT` to number rows gave an auto-increment column, as MySQL's `LAST_INSERT_ID()` reads it. */
+  firstGeneratedNumber: () => bigint | undefined;
 }
 
 /**
  * The kind of type of a function's result, for functions that return dates, which date arithmetic depends on:
- * `'argument'` for a result of the first argument's kind, as `MAX` and `COALESCE` give.
+ * `'argument'` for a result of the first argument's kind, as `MAX` and `NULLIF` give, `'arguments'` for a result that
+ * may be any argument, as `COALESCE` gives, which has the kind that its arguments share, and a function giving the
+ * positions of the arguments that the result may be, from the number of arguments, for a result that may be some of
+ * them, as Oracle's `DECODE` gives.
  */
-export type ResultKind = SqlType['kind'] | 'argument';
+export type ResultKind = SqlType['kind'] | 'argument' | 'arguments' | ((argumentCount: number) => readonly number[]);
 
 export interface ScalarFunction {
   kind: 'scalar';
@@ -40,7 +49,12 @@ export interface ScalarFunction {
   /** Evaluates the arguments itself, for functions such as `COALESCE` that skip some. */
   lazy?: boolean;
   resultKind?: ResultKind;
-  call: (args: readonly (() => SqlValue)[], context: FunctionContext) => SqlValue;
+  /** `kinds` are the kinds of type that the query fixes for the arguments, for functions that convert by them. */
+  call: (
+    args: readonly (() => SqlValue)[],
+    context: FunctionContext,
+    kinds: readonly (SqlType['kind'] | undefined)[]
+  ) => SqlValue;
 }
 
 export interface AggregateFunction {
@@ -64,6 +78,7 @@ export interface WindowFunction {
   kind: 'window';
   minArguments: number;
   maxArguments: number;
+  resultKind?: ResultKind;
   evaluate: (row: WindowRow, context: FunctionContext) => SqlValue;
 }
 
@@ -200,6 +215,7 @@ function offsetFunction(direction: 1 | -1): WindowFunction {
     kind: 'window',
     minArguments: 1,
     maxArguments: 3,
+    resultKind: 'argument',
     evaluate: (row) => {
       const offsetValue = row.argument(1, row.index);
       const offset = offsetValue === null ? 1 : integerArgument(offsetValue);
@@ -248,11 +264,13 @@ export const standardFunctions: SqlFunctions = {
   TRIM: trimFunction('both'),
   LTRIM: trimFunction('leading'),
   RTRIM: trimFunction('trailing'),
-  REPLACE: strict(3, 3, ([value, from, to]) =>
-    textArgument(from) === ''
+  REPLACE: strict(3, 3, ([value, from, to]) => {
+    const replacement = textArgument(to);
+    // A function keeps `$&` and `$$` in the replacement as written, as the databases do.
+    return textArgument(from) === ''
       ? textArgument(value)
-      : textArgument(value).replaceAll(textArgument(from), textArgument(to))
-  ),
+      : textArgument(value).replaceAll(textArgument(from), () => replacement);
+  }),
   CONCAT: {
     kind: 'scalar',
     minArguments: 1,
@@ -268,7 +286,7 @@ export const standardFunctions: SqlFunctions = {
     kind: 'scalar',
     minArguments: 1,
     maxArguments: Number.POSITIVE_INFINITY,
-    resultKind: 'argument',
+    resultKind: 'arguments',
     lazy: true,
     call: (args) => {
       for (const arg of args) {
@@ -393,18 +411,21 @@ export const standardFunctions: SqlFunctions = {
     kind: 'window',
     minArguments: 1,
     maxArguments: 1,
+    resultKind: 'argument',
     evaluate: (row) => (row.frameStart < row.frameEnd ? row.argument(0, row.frameStart) : null),
   },
   LAST_VALUE: {
     kind: 'window',
     minArguments: 1,
     maxArguments: 1,
+    resultKind: 'argument',
     evaluate: (row) => (row.frameStart < row.frameEnd ? row.argument(0, row.frameEnd - 1) : null),
   },
   NTH_VALUE: {
     kind: 'window',
     minArguments: 2,
     maxArguments: 2,
+    resultKind: 'argument',
     evaluate: (row) => {
       const value = row.argument(1, row.index);
       if (value === null) return null;

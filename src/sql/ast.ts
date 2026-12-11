@@ -28,9 +28,21 @@ export type Statement =
   | CreateTableStatement
   | CreateViewStatement
   | CreateIndexStatement
+  | CreateSequenceStatement
   | DropStatement
   | AlterTableStatement
-  | TransactionStatement;
+  | TransactionStatement
+  | StatementGroup;
+
+/**
+ * Changes that run in order as one statement, which is how a dialect writes a statement that changes rows or a table in
+ * several ways, such as Oracle's `MERGE` (an UPDATE and an INSERT), `INSERT ALL` (several INSERTs) and
+ * `ALTER TABLE t ADD (a ..., b ...)` (one ALTER TABLE per column).
+ */
+export interface StatementGroup extends Span {
+  kind: 'group';
+  statements: (InsertStatement | UpdateStatement | DeleteStatement | AlterTableStatement)[];
+}
 
 export interface QueryStatement extends Span {
   kind: 'query';
@@ -70,6 +82,9 @@ export interface UpdateStatement extends Span {
   where: Expression | undefined;
   /** The `RETURNING` list, which makes the statement return the rows it changed, as they are after the change. */
   returning?: SelectItem[];
+  /** The order to change rows in and the most rows to change, as MySQL's `ORDER BY ... LIMIT n` says. */
+  orderBy?: OrderingTerm[];
+  limit?: Expression;
 }
 
 export interface Assignment extends Span {
@@ -85,6 +100,9 @@ export interface DeleteStatement extends Span {
   where: Expression | undefined;
   /** The `RETURNING` list, which makes the statement return the rows it removed. */
   returning?: SelectItem[];
+  /** The order to remove rows in and the most rows to remove, as MySQL's `ORDER BY ... LIMIT n` says. */
+  orderBy?: OrderingTerm[];
+  limit?: Expression;
 }
 
 export interface CreateTableStatement extends Span {
@@ -158,9 +176,19 @@ export interface CreateIndexStatement extends Span {
   columns: Identifier[];
 }
 
+/** A sequence that numbers rows on request, through functions such as Oracle's `NEXTVAL` that a dialect provides. */
+export interface CreateSequenceStatement extends Span {
+  kind: 'createSequence';
+  name: ObjectName;
+  /** The first number it gives, 1 when left out. */
+  first: bigint | undefined;
+  /** What each number adds to the last, 1 when left out. */
+  increment: bigint | undefined;
+}
+
 export interface DropStatement extends Span {
   kind: 'drop';
-  objectKind: 'table' | 'view' | 'index';
+  objectKind: 'table' | 'view' | 'index' | 'sequence';
   names: ObjectName[];
   ifExists: boolean;
 }
@@ -196,6 +224,8 @@ export interface Query extends Span {
   offset: Expression | undefined;
   /** The most rows to return, from `FETCH FIRST` and its dialects' spellings. */
   limit: Expression | undefined;
+  /** Whether the limit also returns the rows that tie with the last one in `ORDER BY`, as `WITH TIES` says. */
+  withTies?: boolean;
 }
 
 export interface CommonTableExpression extends Span {
@@ -239,7 +269,12 @@ export interface NestedQuery extends Span {
 }
 
 export type SelectItem =
-  | (Span & { kind: 'all'; table: ObjectName | undefined })
+  | (Span & {
+      kind: 'all';
+      table: ObjectName | undefined;
+      /** Columns that the expansion leaves out, which a dialect's rewrite adds to a table for its own use. */
+      except?: Identifier[];
+    })
   | (Span & { kind: 'expression'; expression: Expression; alias: Identifier | undefined });
 
 export type TableSource = TableReference | DerivedTable | Join;

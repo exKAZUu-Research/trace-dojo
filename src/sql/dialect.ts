@@ -1,12 +1,28 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
-import type { ColumnDefinition, Expression, Identifier, Query, Statement, TableSource, TypeName } from './ast';
+import type {
+  ColumnDefinition,
+  Expression,
+  Identifier,
+  Query,
+  SelectBody,
+  Statement,
+  TableSource,
+  TypeName,
+} from './ast';
 import type { SyntaxConverter, SyntaxNode } from './convert/converter';
 import { type DateArithmetic, standardDateArithmetic } from './dates';
 import { standardFunctions } from './functions';
 import type { SqlFunctions } from './functions';
 import type { AutoIncrement } from './storage';
 import { type SqlType, standardColumnType, type TypedOperand } from './types';
-import { exactQuotient, type SqlDecimal, type SqlValue, textOf } from './values';
+import {
+  type ArithmeticOperator,
+  exactQuotient,
+  type SqlDecimal,
+  type SqlNumber,
+  type SqlValue,
+  textOf,
+} from './values';
 
 /** The grammars of `@willbooster/tree-sitter-sql`, one per database. */
 export const SQL_GRAMMARS = ['sqlite', 'postgresql', 'mysql', 'oracle'] as const;
@@ -35,9 +51,21 @@ export interface SqlSyntax {
   tableSources: Readonly<Record<string, NodeConverter<TableSource>>>;
   /**
    * Clauses that follow a query's body, such as `LIMIT`, which update the query in place and return whether they
-   * recognized the node.
+   * recognized the node; a clause they do not recognize goes to the common converter.
    */
   queryClauses: Readonly<Record<string, (node: SyntaxNode, query: Query, converter: SyntaxConverter) => boolean>>;
+  /**
+   * Clauses of a `SELECT` after its select list, such as Oracle's `CONNECT BY`, which update the select in place and
+   * return whether they recognized the node; a clause they do not recognize goes to the common converter.
+   */
+  selectClauses: Readonly<
+    Record<string, (node: SyntaxNode, select: SelectBody, converter: SyntaxConverter) => boolean>
+  >;
+  /**
+   * Reads the options after a table's columns, such as MySQL's `ENGINE=InnoDB`, throwing for one that changes what the
+   * table does; without it, any option is rejected.
+   */
+  tableOptions?: (node: SyntaxNode, converter: SyntaxConverter) => void;
 }
 
 export type NodeConverter<T> = (node: SyntaxNode, converter: SyntaxConverter) => T | undefined;
@@ -95,16 +123,43 @@ export interface SqlSemantics {
    * applies a column's affinity to the other operand.
    */
   comparisonOperands?: (left: TypedOperand, right: TypedOperand) => readonly [SqlValue, SqlValue];
+  /**
+   * The kind of a literal written without a type, as MySQL types `'x'` as text and `1` as an integer; by default none,
+   * so that the literal's context decides it, as in PostgreSQL.
+   */
+  literalKind?: (value: SqlValue) => SqlType['kind'] | undefined;
   /** A key that is equal for texts that {@link compareText} finds equal, for grouping and unique keys. */
   textKey: (text: string) => string;
+  /**
+   * The text that `LIKE` reads of a value that is not text, such as a number, as MySQL shows a quotient to its scale;
+   * by default, the value's plain text.
+   */
+  valueText?: (value: Exclude<SqlValue, null>) => string;
   /** Whether `LIKE` ignores the case of letters. */
   caseInsensitiveLike: boolean;
+  /**
+   * The key by which `LIKE` matches each character of the text and the pattern, as MySQL's collation ignores accents;
+   * by default, the character itself. `_` matches one character of the text, so a key is best one character long.
+   */
+  likeCharacterKey?: (character: string) => string;
   /** Whether `ORDER BY ... ASC` puts nulls first when the term does not say `NULLS FIRST` or `NULLS LAST`. */
   nullsFirstWhenAscending: boolean;
   /** Whether dividing two integers truncates (`7 / 2 = 3`) or gives the exact quotient (`3.5`). */
   integerDivision: 'truncate' | 'exact';
   /** The quotient of exact numbers, whose scale dialects pick differently. */
   exactQuotient: (dividend: SqlDecimal, divisor: SqlDecimal) => SqlDecimal;
+  /**
+   * Adjusts the result of `+`, `-`, `*` or `/` on numbers, as MySQL gives a product of decimals the sum of their scales.
+   * Negation `-x` comes here as `0 - x`.
+   */
+  arithmeticResult?: (operator: ArithmeticOperator, left: SqlNumber, right: SqlNumber, result: SqlNumber) => SqlNumber;
+  /**
+   * Reads text where arithmetic or a condition needs a number, as MySQL reads the number text starts with; by default,
+   * text that is no number is an error, and text is no condition.
+   */
+  textToNumber?: (text: string) => SqlNumber;
+  /** Whether arithmetic reads truth values as the integers 1 and 0, as MySQL does, instead of rejecting them. */
+  truthValuesAreNumbers: boolean;
   /** Whether dividing by zero is an error or gives null. */
   divisionByZero: 'error' | 'null';
   /** What `a || b` gives. */
@@ -117,6 +172,11 @@ export interface SqlSemantics {
   columnType: (type: TypeName | undefined) => SqlType | undefined;
   /** The type that `CAST` converts to, where it converts otherwise than a column of the type stores a value. */
   castType?: (type: TypeName) => SqlType | undefined;
+  /**
+   * The type of a column of a table made from a query, by the kind of the query's column, where the database gives
+   * another than the standard type name of the kind, as Oracle gives an unconstrained NUMBER for every number.
+   */
+  queryColumnType?: (kind: SqlType['kind']) => SqlType | undefined;
   /**
    * How a column numbers the rows that give it no value, or `undefined` for a column that does not, such as one
    * without an auto-increment constraint. SQLite also numbers an `INTEGER PRIMARY KEY`.
@@ -135,6 +195,11 @@ export interface SqlSemantics {
   foreignKeys: 'all' | 'tableConstraints' | 'none';
   /** When unique keys are checked: once after a statement, as the standard says, or after each row it changes. */
   uniqueCheck: 'statement' | 'row';
+  /**
+   * Whether an `UPDATE`'s assignment reads the values that the assignments before it set, as MySQL's do, or the row as
+   * it was, as the standard says.
+   */
+  sequentialAssignments: boolean;
   /** Whether a statement that defines tables or views first commits the open transaction, as in MySQL and Oracle. */
   ddlCommitsTransaction: boolean;
   /**
@@ -150,7 +215,7 @@ export interface SqlSemantics {
 
 export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
   grammar,
-  syntax: { statements: {}, expressions: {}, tableSources: {}, queryClauses: {} },
+  syntax: { statements: {}, expressions: {}, tableSources: {}, queryClauses: {}, selectClauses: {} },
   semantics: {
     // The standard folds unquoted names to upper case.
     identifierName: (identifier) => (identifier.quoted ? identifier.text : identifier.text.toUpperCase()),
@@ -173,6 +238,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     integerDivision: 'truncate',
     exactQuotient,
     divisionByZero: 'error',
+    truthValuesAreNumbers: false,
     concatenate: (left, right) => (left === null || right === null ? null : textOf(left) + textOf(right)),
     dateArithmetic: standardDateArithmetic,
     functions: standardFunctions,
@@ -187,6 +253,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     missingInsertValues: 'error',
     foreignKeys: 'all',
     uniqueCheck: 'statement',
+    sequentialAssignments: false,
     ddlCommitsTransaction: false,
     autocommit: false,
     endOutsideTransaction: 'ignore',

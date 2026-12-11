@@ -1,4 +1,4 @@
-import type { Parser } from '@willbooster/web-tree-sitter';
+import type { Node, Parser } from '@willbooster/web-tree-sitter';
 
 import { CompileError, diagnosticIndex } from '../interpreter/diagnostics';
 import { loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
@@ -30,17 +30,17 @@ export class SqlSourceError extends Error {
   }
 }
 
-const MISSING_TOKEN_NAMES: Record<string, string> = {
-  identifier: '名前',
-  numeric_literal: '数',
-  string_literal: '文字列',
-};
+const MISSING_TOKEN_NAMES = new Map([
+  ['identifier', '名前'],
+  ['numeric_literal', '数'],
+  ['string_literal', '文字列'],
+]);
 
 /** Parses a script of statements into `ast.ts`, throwing a {@link SqlSourceError} for what it cannot read. */
 export function parseSql(parser: Parser, dialect: SqlDialect, source: string, progress?: () => void): Statement[] {
   const converter = new SyntaxConverter(dialect);
   try {
-    return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => converter.statements(root), { progress });
+    return parseSource(parser, source, missingTokenName, (root) => converter.statements(root), { progress });
   } catch (error) {
     if (error instanceof SqlSyntaxError) throw new SqlSourceError(error.span.start, error.message);
     if (error instanceof CompileError) {
@@ -49,6 +49,25 @@ export function parseSql(parser: Parser, dialect: SqlDialect, source: string, pr
     }
     throw error;
   }
+}
+
+/**
+ * Error recovery fills a missing expression with a column name, which names what learners left out only where they
+ * meant one; a missing condition, as after a bare `WHERE` or `AND`, is named as such.
+ */
+function missingTokenName(missing: Node): string | undefined {
+  const reference = missing.parent;
+  const isWholeExpression = reference?.type === 'column_reference' && reference.childCount === 1;
+  if (missing.type === 'identifier' && isWholeExpression && isCondition(reference)) return '条件';
+  return MISSING_TOKEN_NAMES.get(missing.type);
+}
+
+function isCondition(expression: Node): boolean {
+  const { parent } = expression;
+  if (!parent) return false;
+  if (parent.childForFieldName('condition')?.equals(expression)) return true;
+  const operator = parent.childForFieldName('operator')?.type.toUpperCase();
+  return operator === 'AND' || operator === 'OR' || operator === 'NOT';
 }
 
 /** The offsets where each statement of `source` starts after the first, for numbering statements in messages. */
