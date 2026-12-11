@@ -196,7 +196,9 @@ const DATE_ELEMENTS = [
   'W',
 ];
 
-type FormatItem = { kind: 'element'; element: string; text: string } | { kind: 'literal'; text: string };
+type FormatItem =
+  | { kind: 'element'; element: string; text: string }
+  | { kind: 'literal'; text: string; quoted: boolean };
 
 /** Splits a datetime format model such as `YYYY/MM/DD` into its elements and literal text. */
 function dateFormatItems(format: string): FormatItem[] {
@@ -207,7 +209,7 @@ function dateFormatItems(format: string): FormatItem[] {
     if (rest[0] === '"') {
       const close = format.indexOf('"', index + 1);
       if (close === -1) throw badFormat(format);
-      items.push({ kind: 'literal', text: format.slice(index + 1, close) });
+      items.push({ kind: 'literal', text: format.slice(index + 1, close), quoted: true });
       index = close + 1;
       continue;
     }
@@ -218,7 +220,7 @@ function dateFormatItems(format: string): FormatItem[] {
       continue;
     }
     if (/[\p{L}\d]/u.test(rest[0])) throw badFormat(format);
-    items.push({ kind: 'literal', text: rest[0] });
+    items.push({ kind: 'literal', text: rest[0], quoted: false });
     index++;
   }
   return items;
@@ -413,8 +415,13 @@ export function parseDateWith(text: string, format: string, now: DateParts): str
         .startsWith('P'),
   };
   for (const item of dateFormatItems(format)) {
-    if (item.kind === 'literal') take(/^[^\p{L}\d]*/u);
-    else {
+    if (item.kind === 'literal' && item.quoted) {
+      if (!text.startsWith(item.text, position)) throw fail();
+      position += item.text.length;
+    } else if (item.kind === 'literal') {
+      // Oracle reads any run of punctuation for punctuation in the format.
+      take(/^[^\p{L}\d]*/u);
+    } else {
       const read = DATE_READERS[item.element];
       if (!read) throw badFormat(format);
       read(reader);
