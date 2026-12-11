@@ -77,6 +77,7 @@ function clauseExpression(node: SyntaxNode, c: SyntaxConverter): Expression {
   const expression = c.expression(node);
   check(expression);
   mapTree(expression, (inner) => {
+    assertSupportedPseudoColumn(inner);
     if (isMarked(inner)) throw new SqlSyntaxError('(+) は、WHERE の AND でつないだ条件の中でだけ使えます。', inner);
     if (NESTED_QUERIES.has(inner.kind)) {
       throw new SqlSyntaxError('START WITH や CONNECT BY の副問い合わせは、この採点環境では使えません。', inner);
@@ -84,6 +85,18 @@ function clauseExpression(node: SyntaxNode, c: SyntaxConverter): Expression {
     return;
   });
   return expression;
+}
+
+/** Refuses `CONNECT_BY_ISLEAF` and `CONNECT_BY_ISCYCLE`, which the hierarchy does not compute. */
+function assertSupportedPseudoColumn(node: Expression): void {
+  if (
+    node.kind === 'column' &&
+    !node.table &&
+    !node.name.quoted &&
+    /^CONNECT_BY_IS(LEAF|CYCLE)$/i.test(node.name.text)
+  ) {
+    throw new SqlSyntaxError(`「${node.name.text}」は、この採点環境では使えません。`, node);
+  }
 }
 
 /** Whether an expression is `PRIOR x`, which only a hierarchical query reads. */
@@ -243,14 +256,7 @@ export function rewriteHierarchy(original: SelectBody, select: SelectBody, overD
  * other expressions.
  */
 function carriedColumn(node: Expression, carried: Carried[], names: Names): Expression | undefined {
-  if (
-    node.kind === 'column' &&
-    !node.table &&
-    !node.name.quoted &&
-    /^CONNECT_BY_IS(LEAF|CYCLE)$/i.test(node.name.text)
-  ) {
-    throw new SqlSyntaxError(`「${node.name.text}」は、この採点環境では使えません。`, node);
-  }
+  assertSupportedPseudoColumn(node);
   if (node.kind !== 'function' || (node.name !== 'SYS_CONNECT_BY_PATH' && node.name !== PRIOR)) return undefined;
   const alias = quoted(`CONNECT BY VALUE ${carried.length + 1}`, names.span);
   carried.push({ alias, ...(node.name === PRIOR ? priorValue(node, names) : pathValue(node, alias, names)) });
