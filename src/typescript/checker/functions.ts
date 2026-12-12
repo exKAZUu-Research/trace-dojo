@@ -1213,7 +1213,15 @@ export class FunctionChecker {
     this.c.signatures.signatureOf(node);
     checkVarianceAnnotations(this.c, node);
     this.checkSignatureAnnotations(node);
-    if (hasToken(node, 'async')) {
+    const star = node.children.find((child) => child.type === '*');
+    if (star) {
+      this.c.error(
+        star,
+        isAmbient(node)
+          ? 'ジェネレーターは環境コンテキストでは使用できません。'
+          : 'オーバーロード シグネチャをジェネレーターとして宣言することはできません。'
+      );
+    } else if (hasToken(node, 'async')) {
       const annotation = this.declaredReturnType(node);
       if (annotation) this.checkAsyncReturn(node, annotation);
     }
