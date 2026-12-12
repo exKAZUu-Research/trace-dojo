@@ -1,5 +1,6 @@
 import type { Node as TreeNode } from '@willbooster/web-tree-sitter';
 
+import { isAmbient } from '../namespaceInstantiation';
 import type { Checker } from './checker';
 import { memberName } from './declarations';
 import { hasToken, isConstructorName, named } from './syntax';
@@ -75,7 +76,7 @@ function allowsModifier(member: TreeNode, name: TreeNode, modifier: string): boo
     return modifier === 'accessibility_modifier' || modifier === 'override_modifier' || modifier === 'static';
   if (member.type === 'field_definition') return modifier !== 'async';
   if (modifier === 'async')
-    return member.type === 'method_definition' && !hasToken(member, 'get') && !hasToken(member, 'set');
+    return isMethod(member) && !isAmbient(member) && !hasToken(member, 'get') && !hasToken(member, 'set');
   return modifier !== 'accessor' && modifier !== 'declare';
 }
 
@@ -139,8 +140,9 @@ function checkOverrideMember(c: Checker, node: TreeNode, member: TreeNode, hasBa
 }
 
 function isConstructorDeclaration(member: TreeNode): boolean {
-  return (
-    (member.type === 'method_definition' || member.type === 'method_signature') &&
-    isConstructorName(member.childForFieldName('name'))
-  );
+  return isMethod(member) && isConstructorName(member.childForFieldName('name'));
+}
+
+function isMethod(member: TreeNode): boolean {
+  return member.type === 'method_definition' || member.type === 'method_signature';
 }
