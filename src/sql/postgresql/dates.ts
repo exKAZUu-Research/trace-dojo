@@ -419,6 +419,25 @@ function age(to: DateTime, from: DateTime): Interval {
   return { months, days, seconds };
 }
 
+/** The `TO_CHAR` patterns of numbers, which PostgreSQL reads in any case, unlike the patterns of names. */
+const ANY_CASE_PATTERNS: ReadonlySet<string> = new Set([
+  'HH24',
+  'HH12',
+  'HH',
+  'MI',
+  'SS',
+  'YYYY',
+  'YYY',
+  'YY',
+  'Y',
+  'MM',
+  'DDD',
+  'DD',
+  'D',
+  'Q',
+  'IW',
+]);
+
 /** Formats a date or timestamp by a `TO_CHAR` pattern. */
 // code-gauge-allow functionCognitiveComplexity -- One case per template pattern of TO_CHAR.
 function formatDate(value: DateTime, format: string): string {
@@ -459,7 +478,7 @@ function formatDate(value: DateTime, format: string): string {
     ['IW', () => pad(isoWeek(value).week)],
   ];
   while (index < format.length) {
-    if (format.startsWith('FM', index)) {
+    if (format.slice(index, index + 2).toUpperCase() === 'FM') {
       fill = true;
       index += 2;
       continue;
@@ -471,7 +490,11 @@ function formatDate(value: DateTime, format: string): string {
       index = stop + 1;
       continue;
     }
-    const token = tokens.find(([pattern]) => format.startsWith(pattern, index));
+    const token = tokens.find(([pattern]) =>
+      ANY_CASE_PATTERNS.has(pattern)
+        ? format.slice(index, index + pattern.length).toUpperCase() === pattern
+        : format.startsWith(pattern, index)
+    );
     if (token) {
       const text = token[1](!fill);
       result += fill ? text.replace(/^0+(?=\d)/, '') : text;
@@ -479,6 +502,7 @@ function formatDate(value: DateTime, format: string): string {
       fill = false;
       continue;
     }
+    if (/[A-Za-z]/.test(format[index])) throw unsupported(`TO_CHAR の書式「${format}」`);
     result += format[index];
     index++;
   }
