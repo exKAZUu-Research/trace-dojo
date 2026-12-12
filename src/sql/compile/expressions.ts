@@ -779,7 +779,12 @@ function compileAggregate(
     const inputs = frames.flatMap((frame) => inputOf(frame) ?? []);
     if (orderBy) inputs.sort((left, right) => compareKeys(left.keys, right.keys, orderBy, run));
     const accumulator = definition.start(run.functions);
-    for (const { values } of call.distinct ? distinctInputs(inputs, inner) : inputs) accumulator.add(values);
+    const taken = call.distinct ? distinctInputs(inputs, inner) : inputs;
+    if (call.distinct && !orderBy && run.semantics.sortsDistinctAggregates) {
+      const ascending = call.arguments.map(() => ({ descending: false, nullsFirst: false }));
+      taken.sort((left, right) => compareKeys(left.values, right.values, ascending, run));
+    }
+    for (const { values } of taken) accumulator.add(values);
     return accumulator.result();
   };
 }
