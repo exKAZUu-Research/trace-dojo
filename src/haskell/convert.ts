@@ -41,6 +41,7 @@ import type {
   Module,
   Multiplicity,
   Name,
+  NamedMultiplicity,
   Operator,
   OverlapMode,
   Pat,
@@ -856,12 +857,8 @@ function arrowMultiplicity(features: ConvertContext, fn: Node): Multiplicity | u
   if (inner.text === '1') return { kind: 'one' };
   const type = convertType(features, inner);
   if (type.kind === 'tvar') return { kind: 'var', name: type.name, span: type.span };
-  if (type.kind === 'tcon' || type.kind === 'tpromoted') {
-    if (type.name.qualifier && !['GHC.Exts', 'GHC.Types'].includes(type.name.qualifier))
-      throw unsupportedError(type.span, 'この修飾名による多重度の指定');
-    if (type.name.name === 'One') return { kind: 'one' };
-    if (type.name.name === 'Many') return { kind: 'many' };
-  }
+  if (type.kind === 'tcon' || type.kind === 'tpromoted')
+    return { kind: 'named', name: type.name, promoted: type.kind === 'tpromoted' };
   throw syntaxError(spanOf(node), `多重度 ${inner.text} は書けません（%1・%Many・型変数のどれかを書いてください）。`);
 }
 
@@ -1381,6 +1378,7 @@ function convertGadtConstructor(features: ConvertContext, node: Node): ConDecl[]
   let fieldTypes: TypeExpr[] = [];
   let fieldNames: Name[] | undefined;
   const bangs: FieldBang[] = [];
+  const namedMultiplicities: NamedMultiplicity[] = [];
   let result: TypeExpr;
   if (typeNode.type === 'record') {
     fieldNames = [];
@@ -1397,7 +1395,8 @@ function convertGadtConstructor(features: ConvertContext, node: Node): ConDecl[]
     let current = typeNode.type === 'prefix' ? required(typeNode, 'type') : typeNode;
     // A constructor's fields are linear, so an arrow of a multiplicity separates them like any other.
     while (current.type === 'function') {
-      arrowMultiplicity(features, current);
+      const multiplicity = arrowMultiplicity(features, current);
+      if (multiplicity?.kind === 'named') namedMultiplicities.push(multiplicity);
       const parameter = required(current, 'parameter');
       bangs.push(fieldBang(parameter));
       fieldTypes.push(convertFieldType(features, parameter));
@@ -1410,6 +1409,7 @@ function convertGadtConstructor(features: ConvertContext, node: Node): ConDecl[]
   return fields(node, 'name').map((nameNode) => ({
     name: plainName(nameNode),
     fields: fieldTypes,
+    namedMultiplicities,
     ...(fieldNames ? { fieldNames } : {}),
     ...withBangs(bangs),
     isInfix: false,

@@ -194,3 +194,17 @@ double n = n + n
 main = print (double 3)`;
   expect(executeProgram('haskell', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2 }] });
 });
+
+test('promoted arrow multiplicities distinguish qualified imports from local constructors', () => {
+  const program = `{-# LANGUAGE GADTs, LinearTypes, DataKinds #-}
+import qualified GHC.Exts as Exts
+data Flag = One
+data Box where
+  Box :: Int %'Exts.One -> Box
+main = case Box 42 of Box x -> print x`;
+  expect(executeProgram('haskell', program)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  expect(executeProgram('haskell', program.replace("%'Exts.One", "%'One"))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 4 }],
+  });
+});

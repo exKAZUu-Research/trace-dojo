@@ -89,7 +89,9 @@ import type {
   Import,
   ImportItem,
   Module,
+  Multiplicity,
   Name,
+  NamedMultiplicity,
   Operator,
   OverlapMode,
   Pat,
@@ -878,6 +880,9 @@ class Renamer {
   }
 
   private renameData(decl: Extract<Decl, { kind: 'data' }>): void {
+    for (const con of decl.cons) {
+      for (const multiplicity of con.namedMultiplicities ?? []) this.resolveMultiplicity(multiplicity);
+    }
     if (decl.instanceOf) {
       this.renameDataInstance(decl, decl.instanceOf);
       return;
@@ -2378,12 +2383,7 @@ class Renamer {
         return { k: 'app', fn: this.renameType(type.fn, vars), arg: this.renameType(type.arg, vars), span };
       }
       case 'tfun': {
-        const multiplicity: RType | undefined =
-          type.multiplicity?.kind === 'one'
-            ? { k: 'con', entity: ONE_TYPE, span }
-            : type.multiplicity?.kind === 'var'
-              ? this.renameType({ kind: 'tvar', name: type.multiplicity.name, span: type.multiplicity.span }, vars)
-              : undefined;
+        const multiplicity = this.renameMultiplicity(type.multiplicity, vars, span);
         return {
           k: 'fun',
           from: this.renameType(type.from, vars),
@@ -3657,6 +3657,35 @@ class Renamer {
     }
     flush();
     return items;
+  }
+
+  private renameMultiplicity(
+    multiplicity: Multiplicity | undefined,
+    vars: ReadonlySet<string>,
+    span: Span
+  ): RType | undefined {
+    if (!multiplicity) return undefined;
+    if (multiplicity.kind === 'var')
+      return this.renameType({ kind: 'tvar', name: multiplicity.name, span: multiplicity.span }, vars);
+    if (multiplicity.kind === 'named' && this.resolveMultiplicity(multiplicity) === 'Many') return undefined;
+    return { k: 'con', entity: ONE_TYPE, span };
+  }
+
+  private resolveMultiplicity({ name, promoted }: NamedMultiplicity): string {
+    const constructors = this.options.modules.get('GHC.Exts')?.types.get('Multiplicity')?.children;
+    const candidates = this.valuesNamed(name);
+    const shadowed = !promoted && this.typeExists(name);
+    if (
+      !promoted &&
+      !shadowed &&
+      !name.qualifier &&
+      candidates.length === 0 &&
+      (name.name === 'One' || name.name === 'Many')
+    )
+      return name.name;
+    if (shadowed || candidates.length !== 1 || !constructors?.includes(candidates[0]))
+      throw compileError(name.span, `${describeName(name)} は多重度の構成子ではありません。`);
+    return candidates[0].name;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keep the lookup order for user names and built-in type names visible together.

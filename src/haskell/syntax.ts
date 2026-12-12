@@ -254,6 +254,7 @@ export type Stmt =
 export interface ConDecl {
   name: Name;
   fields: TypeExpr[];
+  namedMultiplicities?: NamedMultiplicity[];
   /** The strictness each field is marked with, `!` or `~`, or `undefined` for one left unmarked. */
   bangs?: FieldBang[];
   /** The positions of the strict fields, which lowering decides from the marks and StrictData. */
@@ -436,8 +437,14 @@ export interface Module {
   span: Span;
 }
 
+export interface NamedMultiplicity {
+  kind: 'named';
+  name: QName;
+  promoted: boolean;
+}
+
 /** The multiplicity LinearTypes writes on an arrow: `%1` (or `⊸`), `%Many`, or a variable `%m`. */
-export type Multiplicity = { kind: 'one' } | { kind: 'many' } | { kind: 'var'; name: string; span: Span };
+export type Multiplicity = { kind: 'one' } | NamedMultiplicity | { kind: 'var'; name: string; span: Span };
 
 export type OverlapMode = 'OVERLAPPING' | 'OVERLAPPABLE' | 'OVERLAPS' | 'INCOHERENT';
 
