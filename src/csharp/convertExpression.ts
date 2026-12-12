@@ -375,21 +375,26 @@ export class ExpressionConverter {
         };
       }
       case 'assignment_expression': {
-        const parent = node.parent;
-        if (parent && ['prefix_unary_expression', 'binary_expression', 'cast_expression'].includes(parent.type))
-          throw new CompileError([
-            {
-              row: parent.startPosition.row,
-              message: 'CS0131: 代入式の左辺には変数、プロパティ、またはインデクサーを指定してください',
-            },
-          ]);
-        return this.extendAccess(requiredField(node, 'left'), (target) => ({
+        const expression = this.extendAccess(requiredField(node, 'left'), (target) => ({
           kind: 'assign',
           operator: requiredField(node, 'operator').type,
           target,
           value: this.convertExpression(requiredField(node, 'right')),
           ...position,
         }));
+        const parent = node.parent;
+        if (
+          expression.kind === 'assign' &&
+          parent &&
+          ['prefix_unary_expression', 'binary_expression', 'cast_expression'].includes(parent.type)
+        )
+          throw new CompileError([
+            {
+              row: parent.startPosition.row,
+              message: 'CS0131: 代入式の左辺には変数、プロパティ、またはインデクサーを指定してください',
+            },
+          ]);
+        return expression;
       }
       case 'conditional_expression': {
         return {

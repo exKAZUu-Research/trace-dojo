@@ -249,3 +249,14 @@ test('an unfinished conditional inside a collection reports its source line whil
     diagnostics: [expect.objectContaining({ row: 1 })],
   });
 });
+
+test('a conditional assignment used as an operand skips the value for a null receiver', () => {
+  const program = `int n = 40;
+C? c = new();
+Console.WriteLine(1 + c?.N = ++n);
+c = null;
+Console.WriteLine(1 + c?.N = ++n);
+Console.WriteLine(n);
+class C { public int N; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '42\n\n41\n' });
+});
