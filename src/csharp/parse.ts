@@ -333,18 +333,15 @@ interface Edit {
 function parenthesizedErrors(root: Node): Edit[] {
   const edits: Edit[] = [];
   for (const error of root.descendantsOfType('ERROR')) {
-    const sibling = error?.nextNamedSibling;
-    // A top-level statement is wrapped in a global statement.
-    const next = sibling?.type === 'global_statement' ? sibling.firstNamedChild : sibling;
+    if (!isStatementHolder(error.parent)) continue;
+    const next = statementAfter(error);
     if (
-      !error ||
-      (next?.type !== 'expression_statement' && next?.type !== 'empty_statement') ||
-      next.startPosition.row !== error.endPosition.row ||
-      !isStatementHolder(error.parent)
+      next?.type !== 'empty_statement' &&
+      (next?.type !== 'expression_statement' || next.startPosition.row !== error.endPosition.row)
     )
       continue;
     const semicolon = next.lastChild;
-    if (semicolon?.type !== ';') continue;
+    if (semicolon?.type !== ';' || semicolon.isMissing) continue;
     // A parenthesized name alone can still be read as a cast. The null-forgiving operator preserves the operand.
     const closing = next.type === 'empty_statement' ? ')!' : ')';
     edits.push({ index: error.startIndex, text: '(' }, { index: semicolon.startIndex, text: closing });
@@ -355,7 +352,8 @@ function parenthesizedErrors(root: Node): Edit[] {
 /** The statement after one, looking through the global statements that wrap top-level ones. */
 function statementAfter(statement: Node): Node | null {
   const holder = statement.parent?.type === 'global_statement' ? statement.parent : statement;
-  const next = holder.nextNamedSibling;
+  let next = holder.nextNamedSibling;
+  while (next?.type === 'comment') next = next.nextNamedSibling;
   return next?.type === 'global_statement' ? next.firstNamedChild : next;
 }
 
