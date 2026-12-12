@@ -228,7 +228,7 @@ export class ProgramConverter extends ExpressionConverter {
   }
 
   private forStatement(node: Node): Statement {
-    const header = field(node, 'header');
+    const header = node.childForFieldName('header') ?? node;
     return this.withScope((scope) => {
       const initNode = header.childForFieldName('initializer');
       const incrementNode = namedField(header, 'increment');
@@ -261,7 +261,7 @@ export class ProgramConverter extends ExpressionConverter {
   }
 
   private forInStatement(node: Node): Statement {
-    const header = field(node, 'header');
+    const header = node.childForFieldName('header') ?? node;
     const isAwait = hasChild(node, 'await');
     const isOf = field(header, 'operator').text === 'of';
     if (isAwait && !isOf) fail(field(header, 'operator'), 'for await には in ではなく of を書きます。');

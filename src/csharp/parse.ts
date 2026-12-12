@@ -16,7 +16,9 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
     MISSING_TOKEN_NAMES,
     (root) => new Converter(isLibrary).convertCompilationUnit(root),
     {
-      locateErrors: (root: Node, errors: SourceDiagnostic[]) => roslynSyntaxErrors(root, errors),
+      locateErrors: roslynSyntaxErrors,
+      isBenignError: (node) =>
+        node.isMissing && node.type === '!' && node.parent?.parent?.type === 'expression_statement',
     }
   );
 }
@@ -336,7 +338,7 @@ function parenthesizedErrors(root: Node): Edit[] {
     const next = sibling?.type === 'global_statement' ? sibling.firstNamedChild : sibling;
     if (
       !error ||
-      next?.type !== 'expression_statement' ||
+      (next?.type !== 'expression_statement' && next?.type !== 'empty_statement') ||
       next.startPosition.row !== error.endPosition.row ||
       !isStatementHolder(error.parent)
     )

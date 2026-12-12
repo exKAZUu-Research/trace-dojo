@@ -9,7 +9,7 @@ import { isGenericObjectOrIndexType } from './genericTypes';
 import { narrowIndexedOperands, narrowKeyConstraints } from './indexedAccessKeys';
 import { addIndexInfo, isPatternKey } from './indexInfos';
 import { InterfaceBases } from './interfaceBases';
-import { isImportTypeCall } from './namespaces';
+import { importTypeMemberChain } from './namespaces';
 import { RecursiveAliases } from './recursiveAliases';
 import type { Sym } from './scopes';
 import { nameSuggestionHint } from './spelling';
@@ -112,9 +112,9 @@ export class TypeNodes {
     [
       'member_expression',
       (node) =>
-        node.parent?.type === 'generic_type' ? this.importMemberType(node) : this.importMemberReference(node, node, []),
+        node.parent?.type === 'generic_type' ? this.importMemberType(node) : this.qualifiedReference(node, node, []),
     ],
-    ['call_expression', (node) => (isImportTypeCall(node) ? this.bareImportType(node) : anyType)],
+    ['import_type', (node) => this.bareImportType(node)],
     ['identifier', (node) => this.typeReference(node, node, [])],
     ['generic_type', (node) => this.genericType(node)],
     ['parenthesized_type', (node) => this.typeFromNode(named(node)[0])],
@@ -245,8 +245,8 @@ export class TypeNodes {
     const name = node.childForFieldName('name') as TreeNode;
     const argumentsNode = node.childForFieldName('type_arguments');
     const argumentNodes = argumentsNode ? named(argumentsNode) : [];
-    if (name.type === 'nested_type_identifier') return this.qualifiedReference(node, name, argumentNodes);
-    if (name.type === 'member_expression') return this.importMemberReference(node, name, argumentNodes);
+    if (name.type === 'nested_type_identifier' || name.type === 'member_expression')
+      return this.qualifiedReference(node, name, argumentNodes);
     return this.typeReference(node, name, argumentNodes);
   }
 
@@ -277,7 +277,7 @@ export class TypeNodes {
   private importMemberType(node: TreeNode): Type {
     const resolved = this.c.namespaces.resolveImportTypeMember(node);
     if (resolved.symbol) {
-      const property = node.childForFieldName('property') ?? node;
+      const property = node.childForFieldName('property') ?? node.childForFieldName('name') ?? node;
       return this.reportUnusableSymbol(node, property, resolved.symbol)
         ? errorType
         : this.declaredTypeOf(resolved.symbol);
@@ -286,26 +286,14 @@ export class TypeNodes {
     return errorType;
   }
 
-  private importMemberReference(node: TreeNode, name: TreeNode, argumentNodes: TreeNode[]): Type {
-    const type = this.importMemberType(name);
-    if (type === errorType) return errorType;
-    const symbol = this.c.namespaces.resolveImportTypeMember(name).symbol;
-    if (!symbol) return type;
-    const parameters = this.c.signatures.typeParametersOfSymbol(symbol);
-    if (parameters.length === 0) {
-      if (argumentNodes.length > 0) this.c.error(node, `型 ${name.text} は型引数をとりません。`);
-      return type;
-    }
-    if (!this.checkTypeArgumentCount(node, name.text, parameters, argumentNodes.length)) return errorType;
-    return this.referenceWithArguments(node, symbol, parameters, argumentNodes);
-  }
-
-  /** `N.Box<number>` or `N.Box`: the generic a namespace exports, applied to its type arguments or its defaults. */
   private qualifiedReference(node: TreeNode, name: TreeNode, argumentNodes: TreeNode[]): Type {
     const type = this.qualifiedType(name);
-    const symbol = type === errorType ? undefined : this.c.namespaces.qualifiedTypeSymbol(name).symbol;
-    const parameters = symbol ? this.c.signatures.typeParametersOfSymbol(symbol) : [];
+    if (type === errorType) return errorType;
+    const symbol = importTypeMemberChain(name)
+      ? this.c.namespaces.resolveImportTypeMember(name).symbol
+      : this.c.namespaces.qualifiedTypeSymbol(name).symbol;
     if (!symbol) return type;
+    const parameters = this.c.signatures.typeParametersOfSymbol(symbol);
     if (parameters.length === 0) {
       if (argumentNodes.length > 0) this.c.error(node, `型 ${name.text} は型引数をとりません。`);
       return type;
@@ -347,16 +335,7 @@ export class TypeNodes {
   }
 
   private inferType(node: TreeNode): Type {
-    this.checkInferPlacement(node);
     return this.c.typeOperators.inferParameterFor(node, named(node)[0].text) ?? anyType;
-  }
-
-  /** Reports an `infer` declaration outside the extends type of a conditional type, the only place it declares a type. */
-  checkInferPlacement(node: TreeNode): void {
-    for (let child = node; child.parent; child = child.parent) {
-      if (child.parent.type === 'conditional_type' && child.parent.childForFieldName('right')?.id === child.id) return;
-    }
-    this.c.errorWhileResolving(node, 'infer による宣言は、条件型の extends 節の中にしか書けません。');
   }
 
   inferConstraintFromReference(node: TreeNode, inferred: TypeParameter): Type | undefined {
@@ -759,6 +738,7 @@ export class TypeNodes {
   }
 
   private qualifiedType(node: TreeNode): Type {
+    if (importTypeMemberChain(node)) return this.importMemberType(node);
     if (this.c.isLibrary(node) && node.text.startsWith('Intl.')) return this.libraryQualifiedType(node);
     let root = node;
     while (root.childForFieldName('module') ?? root.childForFieldName('object'))

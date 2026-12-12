@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Type lookup and declarator resolution share the compiler scope.
 import { compileError, unsupported } from './errors';
 import type { Expr } from './expr';
 import { isSdkMemberDeclared } from './library/libcGlobals';
@@ -458,6 +459,8 @@ export abstract class CompilerBase {
    * Applies a declarator to the type of a declaration's specifiers, from the outside in, as C++ reads declarators:
    * `int *a[3]` declares an array of three pointers.
    */
+  // code-gauge-allow functionCognitiveComplexity -- Each declarator form applies one step of the recursive type construction.
+  // code-gauge-allow functionNcss -- Keep all declarator forms in the same dispatch.
   applyDeclarator(base: Type, declarator: Syntax): Declared {
     switch (declarator.type) {
       case 'identifier':
@@ -497,6 +500,7 @@ export abstract class CompilerBase {
         const length = size ? this.arrayLength(size) : undefined;
         return this.applyInner({ kind: 'array', of: base, length }, declarator);
       }
+      case 'ambiguous_declarator':
       case 'function_declarator': {
         const inner = fieldOf(declarator, 'declarator');
         const declared = inner

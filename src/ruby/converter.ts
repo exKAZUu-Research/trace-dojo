@@ -769,13 +769,6 @@ export class Converter {
     const items = namedChildren(node)
       .filter((child) => child.type !== 'comment')
       .map((child): Expr => {
-        if (
-          interpolates &&
-          child.namedChildren.some(
-            (part) => part?.type === 'escape_sequence' && /^\\(?:c|C-|M-)/.test(part.text) && part.text.includes('\n')
-          )
-        )
-          this.unsupported(child, '単語配列の制御文字の改行エスケープ');
         const parts: StrPart[] = interpolates
           ? this.stringParts(child)
           : [

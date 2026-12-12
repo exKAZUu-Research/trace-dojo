@@ -63,7 +63,14 @@ export class LiteralDecoder {
 
   decodeIdentifier(node: Node): string {
     if (this.source[node.startIndex] !== '@') return this.source.slice(node.startIndex, node.endIndex);
-    const bytes = this.decodeQuoted(node);
+    const bytes: number[] = [];
+    const content = node.text.slice(2, -1);
+    for (const [part] of content.matchAll(/[^\\]+|\\(?:x[\da-f]{2}|u\{[\da-f]+\}|.)/gi)) {
+      if (part.startsWith('\\')) {
+        this.budget.spend(part.length * 2);
+        this.appendBytes(bytes, escapeBytes(part, node, true));
+      } else this.appendText(bytes, part, node);
+    }
     if (bytes.length === 0) fail(node, '名前を空にはできません。');
     this.budget.spend(bytes.length);
     if (bytes.includes(0)) fail(node, '名前に NUL 文字は使えません。');
@@ -103,7 +110,6 @@ export class LiteralDecoder {
     const bytes: number[] = [];
     this.budget.spend(node.namedChildCount);
     for (const part of node.namedChildren) {
-      if (part.type === 'string') return this.decodeQuoted(part);
       if (part.type === 'string_content') this.appendText(bytes, part.text, part);
       else if (part.type === 'escape_sequence') {
         const text = part.text;

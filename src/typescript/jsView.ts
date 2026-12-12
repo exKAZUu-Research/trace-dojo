@@ -346,7 +346,7 @@ function isAssignmentPatternPosition(node: TreeNode): boolean {
   }
   if (!parent || parent.childForFieldName('left')?.id !== child.id) return false;
   return (
-    parent.type === 'assignment_expression' || (parent.type === 'for_in_clause' && !parent.childForFieldName('kind'))
+    parent.type === 'assignment_expression' || (parent.type === 'for_in_statement' && !parent.childForFieldName('kind'))
   );
 }
 
@@ -447,6 +447,11 @@ function generic(node: TreeNode, type: string, binder: Binder): ViewNode {
   // An ECMAScript module's imports bind before its statements run, after any leading directive prologue.
   const imports: Part[] = [];
   const parts: Part[] = [];
+  if ((type === 'class' || type === 'class_declaration') && node.parent?.type === 'export_statement') {
+    for (const decorator of node.parent.childrenForFieldName('decorator')) {
+      parts.push({ node: view(decorator, binder), fieldName: 'decorator' });
+    }
+  }
   let inPrologue = type === 'program';
   for (const [index, child] of node.children.entries()) {
     if (!child) continue;
@@ -586,7 +591,7 @@ function declaresNamespaceVar(symbol: Sym | undefined): boolean {
  * import, and a hidden `var $ns_import_fs = __toESM(require("fs"))` whose live getters default and named imports read.
  */
 function importView(node: TreeNode, binder: Binder): ViewNode {
-  const clause = node.childForFieldName('import_clause');
+  const clause = node.namedChildren.find((child) => child.type === 'import_clause');
   const source = node.childForFieldName('source');
   if (!clause || !source || node.children.some((child) => !child.isNamed && child.type === 'type'))
     return leaf(node, 'empty_statement');
@@ -675,9 +680,14 @@ const unnamedDefaultFunctionViewTypes: Record<string, string> = {
  * names declared elsewhere runs nothing.
  */
 function exportView(node: TreeNode, binder: Binder): ViewNode {
-  const declaration = node.childForFieldName('declaration');
+  const value = node.childForFieldName('value');
+  const declaration = node.childForFieldName('declaration') ?? (value?.type === 'class' ? value : undefined);
   if (declaration && !declaration.childForFieldName('name')) {
-    if (declaration.type === 'class_declaration' || declaration.type === 'abstract_class_declaration') {
+    if (
+      declaration.type === 'class' ||
+      declaration.type === 'class_declaration' ||
+      declaration.type === 'abstract_class_declaration'
+    ) {
       const viewed = withDefaultName(generic(declaration, 'class', binder));
       viewed.isUnnamedDefaultClassDeclaration = true;
       return expressionStatement(node, viewed);
@@ -686,7 +696,6 @@ function exportView(node: TreeNode, binder: Binder): ViewNode {
     if (fnType) return unstepped(expressionStatement(node, withDefaultName(generic(declaration, fnType, binder))));
   }
   if (declaration) return view(declaration, binder);
-  const value = node.childForFieldName('value');
   if (!value || isErasedDefaultExportValue(value, binder)) return leaf(node, 'empty_statement');
   return expressionStatement(node, withDefaultName(view(value, binder)));
 }

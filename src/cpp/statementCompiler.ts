@@ -387,7 +387,9 @@ export abstract class StatementCompiler extends ExpressionCompiler {
    * declaration: its "parameters" are names of variables, not types, so C++ reads it as a variable.
    */
   protected asDirectInitialization(declarator: Syntax, functionDeclarator: Syntax): Syntax | undefined {
-    const parameters = fieldOf(functionDeclarator, 'parameters');
+    const parameters =
+      fieldOf(functionDeclarator, 'parameters') ??
+      functionDeclarator.children.find((child) => child.type === 'parameter_or_argument_list');
     const name = fieldOf(functionDeclarator, 'declarator');
     if (!parameters || !name || functionDeclarator.all.some((child) => child !== parameters && child !== name))
       return undefined;
@@ -404,8 +406,9 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   }
 
   private parameterStartsWithValue(parameter: Syntax): boolean {
-    const type = fieldOf(parameter, 'type');
-    if (type?.type !== 'type_identifier' && type?.type !== 'qualified_identifier') return false;
+    const type = parameter.type === 'identifier' ? parameter : fieldOf(parameter, 'type');
+    if (type?.type !== 'type_identifier' && type?.type !== 'identifier' && type?.type !== 'qualified_identifier')
+      return false;
     const entity = type.type === 'qualified_identifier' ? this.lookupQualified(type) : this.findName(type.text);
     return (
       entity !== undefined &&

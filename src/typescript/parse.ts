@@ -15,7 +15,7 @@ import { TypeScriptProgramConverter } from './programConverter';
 import { rejectUnsupportedSyntax } from './unsupported';
 
 /** The members that may be a get or set accessor: in a class, an object literal, an interface, or an object type. */
-const accessorTypes = new Set(['method_definition', 'method_signature', 'abstract_method_signature']);
+const accessorTypes = new Set(['method_definition', 'method_signature']);
 
 const assignmentOperandParentTypes = new Set([
   'binary_expression',
@@ -159,6 +159,7 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
       (node.type === 'jsdoc_unknown_type' ? '型が必要です。' : undefined) ??
       // tsc reads `unique` only before `symbol`, which the grammar's `unique_type` lacks.
       (node.type === 'unique_type' ? "'symbol' が必要です。" : undefined) ??
+      inferPlacementError(node) ??
       htmlCommentError(node) ??
       numericEscapeError(node, source) ??
       characterEscapeError(node) ??
@@ -391,6 +392,15 @@ function rowAt(source: string, index: number): number {
     row++;
   }
   return row;
+}
+
+/** Reports an `infer` declaration outside the extends type of a conditional type, the only place it declares a type. */
+function inferPlacementError(node: Node): string | undefined {
+  if (node.type !== 'infer_type') return undefined;
+  for (let child = node; child.parent; child = child.parent) {
+    if (child.parent.type === 'conditional_type' && child.parent.childForFieldName('right')?.id === child.id) return;
+  }
+  return 'infer による宣言は、条件型の extends 節の中にしか書けません。';
 }
 
 function strictIdentifierError(node: Node): string | undefined {

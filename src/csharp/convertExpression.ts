@@ -347,6 +347,7 @@ export class ExpressionConverter {
       }
       case 'postfix_unary_expression': {
         const [operand] = namedChildren(node);
+        if (node.lastChild?.isMissing) return this.convertExpression(operand);
         const operator = childrenOf(node).at(-1)?.type;
         if (operator === '!') return { kind: 'nullForgiving', operand: this.convertExpression(operand), ...position };
         return {

@@ -214,10 +214,10 @@ export class ClassDeclarationChecker {
         break;
       }
       case 'method_signature': {
-        this.c.functions.checkOverloadImplementation(member);
-        break;
-      }
-      case 'abstract_method_signature': {
+        if (!hasToken(member, 'abstract')) {
+          this.c.functions.checkOverloadImplementation(member);
+          break;
+        }
         this.c.signatures.signatureOf(member);
         this.c.functions.checkSignatureAnnotations(member);
         break;
@@ -594,10 +594,7 @@ function memberKind(property: Property): 'method' | 'accessor' | 'field' {
   // `accessor x = 1` declares a getter and a setter, as tsc compares it.
   const isAutoAccessor =
     declarationType === 'field_definition' && hasToken(property.declaration as TreeNode, 'accessor');
-  return isAutoAccessor ||
-    ['method_definition', 'method_signature', 'abstract_method_signature'].includes(declarationType)
-    ? 'accessor'
-    : 'field';
+  return isAutoAccessor || ['method_definition', 'method_signature'].includes(declarationType) ? 'accessor' : 'field';
 }
 
 /**

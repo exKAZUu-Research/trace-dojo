@@ -1047,8 +1047,13 @@ function familyInstanceHead(features: ConvertContext, node: Node): { family: QNa
  * (`a ++ b`, ``a `And` b``): its name and the nodes of its operands, which are binders or types by what it heads.
  */
 function declarationHead(features: ConvertContext, node: Node): { name: QName; nameNode: Node; operands: Node[] } {
-  const head = field(node, 'head');
-  if (head) {
+  let head = field(node, 'head');
+  const argumentsReversed: Node[] = [];
+  while (head?.type === 'apply') {
+    argumentsReversed.push(required(head, 'argument'));
+    head = required(head, 'constructor');
+  }
+  if (head && (head.type === 'infix_chain' || head.type === 'infix')) {
     requireTypeOperators(features, head);
     const operator = required(head, 'operator');
     return {
@@ -1057,7 +1062,7 @@ function declarationHead(features: ConvertContext, node: Node): { name: QName; n
       operands: namedChildren(head).filter((child) => child.id !== operator.id),
     };
   }
-  const nameNode = required(node, 'name');
+  const nameNode = head ?? required(node, 'name');
   if (nameNode.type !== 'name' && nameNode.type !== 'qualified') {
     rejectUnsupported(nameNode);
     requireTypeOperators(features, nameNode);
@@ -1065,7 +1070,9 @@ function declarationHead(features: ConvertContext, node: Node): { name: QName; n
   return {
     name: nameNode.type === 'qualified' ? qualifiedName(nameNode).name : plainName(nameNode),
     nameNode,
-    operands: fields(node, 'patterns').flatMap((patterns) => namedChildren(patterns)),
+    operands: head
+      ? argumentsReversed.toReversed()
+      : fields(node, 'patterns').flatMap((patterns) => namedChildren(patterns)),
   };
 }
 
@@ -1621,29 +1628,21 @@ function convertInstance(features: ConvertContext, node: Node): Decl {
 // Types
 
 function convertSigType(features: ConvertContext, node: Node): SigType {
-  if (node.type === 'forall_required') {
-    if (!features.allows('requiredTypeArguments')) {
+  if (node.type === 'forall') {
+    const visible = hasToken(node, '->') || hasToken(node, '→');
+    if (visible && !features.allows('requiredTypeArguments')) {
       throw syntaxError(spanOf(node), 'forall a -> を使うには、RequiredTypeArguments の拡張が要ります。');
     }
-    const variables = required(node, 'variables');
-    const inner = convertSigType(features, required(node, 'type'));
-    if (inner.forall) throw unsupportedError(spanOf(node), '入れ子の forall');
-    return {
-      ...inner,
-      forall: namedChildren(variables).map((binder) => ({ ...convertBinder(features, binder), required: true })),
-      span: spanOf(node),
-    };
-  }
-  if (node.type === 'forall') {
-    if (!features.allows('explicitForAll')) {
+    if (!visible && !features.allows('explicitForAll')) {
       throw syntaxError(spanOf(node), 'forall を使うには、ExplicitForAll の拡張が要ります。');
     }
     const variables = required(node, 'variables');
     const inner = convertSigType(features, required(node, 'type'));
     if (inner.forall) throw unsupportedError(spanOf(node), '入れ子の forall');
+    const binders = namedChildren(variables).map((binder) => convertBinder(features, binder));
     return {
       ...inner,
-      forall: namedChildren(variables).map((node) => convertBinder(features, node)),
+      forall: visible ? binders.map((binder) => ({ ...binder, required: true })) : binders,
       span: spanOf(node),
     };
   }

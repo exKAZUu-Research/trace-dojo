@@ -9,7 +9,7 @@ const INVALID_DECORATOR = 'デコレーターはここでは無効です。';
 const OVERLOAD_DECORATOR = 'デコレーターが装飾できるのは、オーバーロードではなく、メソッドの実装のみです。';
 
 /**
- * Blanks leading `@decorator` spans on `method_signature` and `abstract_method_signature` class members that the
+ * Blanks leading `@decorator` spans on `method_signature` class members that the
  * tree-sitter grammar cannot parse, recording tsc's placement diagnostic for each repaired signature.
  */
 export function repairDecoratedSignatures(
@@ -114,7 +114,7 @@ function repairedSignature(root: Node, bodyStart: number, start: number, end: nu
   const nextBody = root.descendantsOfType('class_body').find((body) => body?.startIndex === bodyStart);
   const member = nextBody?.namedChildren.find((child) => child && child.startIndex >= end && child.type !== 'comment');
   if (!nextBody || !member || member.hasError) return undefined;
-  if (member.type !== 'method_signature' && member.type !== 'abstract_method_signature') return undefined;
+  if (member.type !== 'method_signature') return undefined;
   const cleanGap = nextBody.children.every(
     (child) => !child || child.endIndex <= start || child.startIndex >= member.startIndex || !hasErrorOrMissing(child)
   );

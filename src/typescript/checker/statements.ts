@@ -349,7 +349,7 @@ export class StatementChecker {
   }
 
   private reportRedundantAmbientModifier(node: TreeNode): boolean {
-    if (!isInAmbientContext(node)) return false;
+    if (!hasToken(node, 'declare') || !isInAmbientContext(node)) return false;
     this.c.error(
       node,
       node.parent?.type === 'ambient_declaration'
@@ -686,11 +686,10 @@ export class StatementChecker {
   }
 
   private loopVariableType(node: TreeNode, symbol: Sym): Type {
-    const header = node.childForFieldName('header') ?? node;
-    const right = header.childForFieldName('right') as TreeNode;
-    const left = header.childForFieldName('left') as TreeNode;
-    const isOf = header.childForFieldName('operator')?.text === 'of';
-    const isConst = header.childForFieldName('kind')?.text === 'const';
+    const right = node.childForFieldName('right') as TreeNode;
+    const left = node.childForFieldName('left') as TreeNode;
+    const isOf = node.childForFieldName('operator')?.text === 'of';
+    const isConst = node.childForFieldName('kind')?.text === 'const';
     const rightType = this.c.expressions.check(right);
     const elementType = isOf ? this.iteratedLoopType(node, right, rightType, false) : stringType;
     if (left.type === 'identifier') return this.c.literals.widenDeclared(elementType, true);
@@ -832,12 +831,11 @@ export class StatementChecker {
   }
 
   private forStatement(node: TreeNode): void {
-    const header = node.childForFieldName('header') ?? node;
-    const initializer = header.childForFieldName('initializer');
-    const condition = header
+    const initializer = node.childForFieldName('initializer');
+    const condition = node
       .childrenForFieldName('condition')
       .find((child) => child.isNamed && child.type !== 'empty_statement');
-    const increment = header.childrenForFieldName('increment').find((child) => child.isNamed);
+    const increment = node.childrenForFieldName('increment').find((child) => child.isNamed);
     const body = node.childForFieldName('body') as TreeNode;
     if (initializer && initializer.type !== 'empty_statement') this.forInitializer(initializer);
     const conditionNode = condition && condition.type === 'expression_statement' ? named(condition)[0] : condition;
@@ -863,11 +861,10 @@ export class StatementChecker {
   }
 
   private forInStatement(node: TreeNode): void {
-    const header = node.childForFieldName('header') ?? node;
-    const left = header.childForFieldName('left') as TreeNode;
-    const right = header.childForFieldName('right') as TreeNode;
-    const isOf = header.childForFieldName('operator')?.text === 'of';
-    const kind = header.childForFieldName('kind')?.text;
+    const left = node.childForFieldName('left') as TreeNode;
+    const right = node.childForFieldName('right') as TreeNode;
+    const isOf = node.childForFieldName('operator')?.text === 'of';
+    const kind = node.childForFieldName('kind')?.text;
     const { result: rightType, yields: rightYields } = this.c.functions.collectImplicitYields(() =>
       this.c.expressions.check(right)
     );
@@ -886,9 +883,8 @@ export class StatementChecker {
   }
 
   loopElementType(node: TreeNode, rightType: Type): Type {
-    const header = node.childForFieldName('header') ?? node;
-    const right = header.childForFieldName('right') as TreeNode;
-    return header.childForFieldName('operator')?.text === 'of'
+    const right = node.childForFieldName('right') as TreeNode;
+    return node.childForFieldName('operator')?.text === 'of'
       ? this.iteratedLoopType(node, right, rightType, true)
       : this.forInKeyType(right, rightType);
   }
@@ -922,9 +918,8 @@ export class StatementChecker {
 
   /** The variable a `for...in` loop assigns, when it is a single name. */
   private forInVariable(node: TreeNode): Sym | undefined {
-    const header = node.childForFieldName('header') ?? node;
-    const left = header.childForFieldName('left');
-    if (header.childForFieldName('operator')?.text !== 'in' || left?.type !== 'identifier') return undefined;
+    const left = node.childForFieldName('left');
+    if (node.childForFieldName('operator')?.text !== 'in' || left?.type !== 'identifier') return undefined;
     return this.c.scopeOf(left).lookupValue(left.text);
   }
 

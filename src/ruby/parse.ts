@@ -1,4 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { Program } from './ast';
@@ -24,14 +24,34 @@ export const misplacedRubyAtomicMessage =
  */
 export function parseRuby(source: string, trace?: TraceOptions): Program {
   const atomicRows = new Set(trace?.atomicAnnotations.keys());
-  return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => {
-    const converter = new Converter(source, atomicRows);
-    const program = converter.convertProgram(root);
-    for (const row of atomicRows) {
-      if (!converter.claimedAtomicRows.has(row)) throw new CompileError([{ row, message: misplacedRubyAtomicMessage }]);
+  return parseSource(
+    parser,
+    source,
+    MISSING_TOKEN_NAMES,
+    (root) => {
+      const converter = new Converter(source, atomicRows);
+      const program = converter.convertProgram(root);
+      for (const row of atomicRows) {
+        if (!converter.claimedAtomicRows.has(row))
+          throw new CompileError([{ row, message: misplacedRubyAtomicMessage }]);
+      }
+      return program;
+    },
+    {
+      locateErrors: (root, errors) => {
+        if (errors.length === 0) return errors;
+        const error = root.descendantsOfType('ERROR')[0];
+        if (!error || error.startIndex !== diagnosticIndex(errors[0])) return errors;
+        const wordArray =
+          /^%[WI]/.test(error.text) || ['string_array', 'symbol_array'].includes(error.parent?.type ?? '');
+        const line = source.slice(source.lastIndexOf('\n', error.endIndex - 1) + 1);
+        if (!wordArray || !/^[^\r\n]*\\(?:c|C-|M-)\\?[\r\n]/.test(line)) return errors;
+        return [
+          { row: error.endPosition.row, message: '単語配列の制御文字の改行エスケープは、この採点環境では使えません。' },
+        ];
+      },
     }
-    return program;
-  });
+  );
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */

@@ -145,6 +145,8 @@ function locatePhpErrors(
   }
   for (const error of errors) {
     if (diagnostics[0].row !== error.startPosition.row) continue;
+    const reserved = /^(?:<\?php\s+)?const\s+(null|true|false)\s*=/i.exec(error.text);
+    if (reserved) return [{ row: error.startPosition.row, message: `Cannot redeclare constant '${reserved[1]}'` }];
     const diagnostic = reservedClassSyntax(error) ?? recoveredTraitModifier(root, error) ?? recoveredMatchError(error);
     if (diagnostic) return [diagnostic];
     const shifted = shiftPhpTagError(error, diagnostics);

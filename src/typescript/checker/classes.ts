@@ -474,8 +474,7 @@ export class ClassChecker {
         break;
       }
       case 'method_definition':
-      case 'method_signature':
-      case 'abstract_method_signature': {
+      case 'method_signature': {
         if (name !== undefined && key !== undefined && nameType && !isConstructorName(nameNode))
           this.addMethod(members, name, key, nameType, member);
         break;
@@ -526,7 +525,7 @@ export class ClassChecker {
     const entry = members.methods.get(key) ?? { name, nameType, signatures: [], abstract: false, first: member };
     if (member.type === 'method_definition' && member.childForFieldName('body')) entry.implementation = member;
     else entry.signatures.push(member);
-    if (member.type === 'abstract_method_signature' || hasToken(member, 'abstract')) entry.abstract = true;
+    if (hasToken(member, 'abstract')) entry.abstract = true;
     members.methods.set(key, entry);
   }
 
@@ -702,9 +701,8 @@ export class ClassChecker {
           skippedBy: (operator, type) => skippedType(this.c, operator, type),
           spend: () => this.c.budget.spend(),
           iteration: (node, assign, evaluate) => {
-            const header = node.childForFieldName('header') ?? node;
-            const left = header.childForFieldName('left') as TreeNode;
-            const right = header.childForFieldName('right') as TreeNode;
+            const left = node.childForFieldName('left') as TreeNode;
+            const right = node.childForFieldName('right') as TreeNode;
             this.c.silently(() =>
               this.c.assignments.assignmentTargets(
                 left,
@@ -977,14 +975,9 @@ export class ClassChecker {
     )
       return true;
     if (
-      ![
-        'field_definition',
-        'method_definition',
-        'method_signature',
-        'abstract_method_signature',
-        'property_signature',
-        'index_signature',
-      ].includes(container.type)
+      !['field_definition', 'method_definition', 'method_signature', 'property_signature', 'index_signature'].includes(
+        container.type
+      )
     )
       return false;
     if (hasToken(container, 'static')) return true;

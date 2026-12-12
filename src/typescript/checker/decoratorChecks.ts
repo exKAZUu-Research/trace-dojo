@@ -94,6 +94,10 @@ export function checkDecoratorPlacements(c: Checker, root: TreeNode): void {
 
 function isDecoratable(node: TreeNode | null): boolean {
   if (!node) return false;
+  if (node.type === 'export_statement')
+    return decoratedDeclarations.has(
+      (node.childForFieldName('declaration') ?? node.childForFieldName('value'))?.type ?? ''
+    );
   if (decoratedDeclarations.has(node.type)) return true;
   return (
     node.parent?.type === 'class_body' &&
@@ -105,7 +109,8 @@ function isDecoratable(node: TreeNode | null): boolean {
 }
 
 function decoratorsOf(node: TreeNode): TreeNode[] {
-  return named(node).filter((child) => child.type === 'decorator');
+  const exported = node.parent?.type === 'export_statement' ? named(node.parent) : [];
+  return [...exported, ...named(node)].filter((child) => child.type === 'decorator');
 }
 
 function memberKind(member: TreeNode): DecoratedKind | undefined {
