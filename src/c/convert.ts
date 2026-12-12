@@ -28,7 +28,7 @@ import {
 import { validateDeclarationChildren, validateDeclaratorChildren } from './declarationSyntax';
 import { checkAttributes } from './preprocessor';
 import { CSyntaxError } from './syntaxDiagnostics';
-import type { TypeScope } from './syntaxTokens';
+import { IGNORED_QUALIFIERS, RESTRICT_QUALIFIERS, type TypeScope } from './syntaxTokens';
 import { builtinType } from './types';
 import { unsupported } from './unsupported';
 import { declarationTypeNodes, validateNames, validateSyntax } from './validateSyntax';
@@ -424,19 +424,8 @@ export class Converter {
     }
     if (word === 'const') qualifiers.isConst = true;
     else if (word === 'volatile') qualifiers.isVolatile = true;
-    else if (word === 'restrict' || word === '__restrict' || word === '__restrict__') qualifiers.restrictRow ??= row;
-    else if (
-      [
-        '_Noreturn',
-        'noreturn',
-        '_Nonnull',
-        '_Nullable',
-        '_Null_unspecified',
-        // __extension__ before a declaration only silences clang's warnings about GNU extensions in it.
-        '__extension__',
-      ].includes(word)
-    )
-      return undefined;
+    else if (RESTRICT_QUALIFIERS.has(word)) qualifiers.restrictRow ??= row;
+    else if (IGNORED_QUALIFIERS.has(word)) return undefined;
     else if (word === '_Atomic') unsupported(row, '_Atomic');
     else unsupported(row, /^\w+/.exec(word)?.[0] ?? word);
     return undefined;
