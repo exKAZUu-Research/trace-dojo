@@ -35,15 +35,8 @@ const TYPE_WORDS = new Set([
   'enum',
 ]);
 export const RESTRICT_QUALIFIERS = new Set(['restrict', '__restrict', '__restrict__']);
-export const IGNORED_QUALIFIERS = new Set([
-  '_Noreturn',
-  'noreturn',
-  '_Nonnull',
-  '_Nullable',
-  '_Null_unspecified',
-  '__extension__',
-]);
-const QUALIFIERS = new Set(['const', 'volatile', '_Atomic', ...RESTRICT_QUALIFIERS, ...IGNORED_QUALIFIERS]);
+export const NULLABILITY_QUALIFIERS = new Set(['_Nonnull', '_Nullable', '_Null_unspecified']);
+const QUALIFIERS = new Set(['const', 'volatile', '_Atomic', ...RESTRICT_QUALIFIERS, ...NULLABILITY_QUALIFIERS]);
 const CONTINUATIONS = new Set([
   '+',
   '-',
@@ -119,6 +112,7 @@ function precedingAlias(tokens: SourceToken[], index: number): SourceToken | und
   const alias = tokens[index];
   if (alias?.token.kind !== 'identifier' || C17_KEYWORDS.has(alias.token.text)) return undefined;
   while (QUALIFIERS.has(tokens[index - 1]?.token.text)) index--;
+  while (tokens[index - 1]?.token.text === '__extension__') index--;
   return index === 0 || [';', '{', '}'].includes(tokens[index - 1].token.text) ? alias : undefined;
 }
 
