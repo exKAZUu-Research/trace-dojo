@@ -867,21 +867,18 @@ function convertStandaloneDeriving(features: ConvertContext, node: Node): Decl {
   if (!features.allows('standaloneDeriving')) {
     throw syntaxError(spanOf(node), '独立した deriving 宣言を使うには、StandaloneDeriving の拡張が要ります。');
   }
-  for (const name of ['forall', 'head']) {
-    const child = field(node, name);
-    if (child) throw unsupported(child);
-  }
+  const forall = field(node, 'forall');
+  if (forall) throw unsupported(forall);
   const { strategy, via } = derivingStrategy(features, node);
   const contextNode = field(node, 'context');
-  const nameNode = required(node, 'name');
-  const types = fields(node, 'patterns').flatMap((patternsNode) => namedChildren(patternsNode));
+  const { name: cls, operands: types } = declarationHead(features, node);
   if (types.length !== 1) {
     throw unsupportedError(spanOf(node), types.length === 0 ? '型を書かないインスタンス' : '多引数の型クラス');
   }
   return {
     kind: 'standaloneDeriving',
     context: contextNode ? convertContext(features, contextNode) : [],
-    cls: qualifiedName(nameNode).name,
+    cls,
     type: convertType(features, types[0]),
     strategy,
     via,
