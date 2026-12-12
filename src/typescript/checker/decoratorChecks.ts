@@ -112,7 +112,8 @@ function isDecoratable(node: TreeNode | null): boolean {
     return decoratedDeclarations.has(
       (node.childForFieldName('declaration') ?? node.childForFieldName('value'))?.type ?? ''
     );
-  if (decoratedDeclarations.has(node.type)) return true;
+  if (decoratedDeclarations.has(node.type))
+    return node.parent?.type !== 'export_statement' || !node.parent.childForFieldName('decorator');
   return (
     node.parent?.type === 'class_body' &&
     memberKind(node) !== undefined &&
