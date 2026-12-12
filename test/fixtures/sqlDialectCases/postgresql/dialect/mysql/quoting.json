@@ -1,0 +1,44 @@
+{
+  "case": "dialect/mysql/quoting.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO items VALUES (1, 'pen');\n",
+  "queries": [
+    {
+      "name": "バックスラッシュのエスケープ",
+      "sql": "SELECT 'tab\\there' AS a, 'back\\\\slash' AS b, LENGTH('a\\\\b') AS n;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "text"
+          },
+          {
+            "name": "b",
+            "type": "text"
+          },
+          {
+            "name": "n",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "tab\\there"
+            },
+            {
+              "type": "text",
+              "value": "back\\\\slash"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

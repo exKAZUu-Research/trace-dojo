@@ -1,0 +1,1264 @@
+{
+  "case": "stage1/order-by.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, name VARCHAR(20), age INTEGER, score DECIMAL(5, 1));\nINSERT INTO members VALUES (1, 'sato', 25, 70.5);\nINSERT INTO members VALUES (2, 'Suzuki', 31, NULL);\nINSERT INTO members VALUES (3, 'takahashi', NULL, 88.0);\nINSERT INTO members VALUES (4, 'Tanaka', 25, 70.5);\nINSERT INTO members VALUES (5, 'ito', 40, 9.5);\nINSERT INTO members VALUES (6, 'Ito', NULL, NULL);\nINSERT INTO members VALUES (7, '_kato', 18, 100.0);\nINSERT INTO members VALUES (8, '10', 19, 50.0);\nINSERT INTO members VALUES (9, '9', 20, 50.0);\n",
+  "queries": [
+    {
+      "name": "昇順",
+      "sql": "SELECT id, age FROM members WHERE age IS NOT NULL ORDER BY age, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "age",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "integer",
+              "value": "18"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            },
+            {
+              "type": "integer",
+              "value": "19"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "40"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "降順",
+      "sql": "SELECT id, age FROM members WHERE age IS NOT NULL ORDER BY age DESC, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "age",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "40"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            },
+            {
+              "type": "integer",
+              "value": "19"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "integer",
+              "value": "18"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ASC を書く",
+      "sql": "SELECT id FROM members WHERE age IS NOT NULL ORDER BY age ASC, id ASC;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL の位置（昇順）",
+      "sql": "SELECT id, age FROM members ORDER BY age, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "age",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "integer",
+              "value": "18"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            },
+            {
+              "type": "integer",
+              "value": "19"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "40"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL の位置（降順）",
+      "sql": "SELECT id, age FROM members ORDER BY age DESC, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "age",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "40"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            },
+            {
+              "type": "integer",
+              "value": "19"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "integer",
+              "value": "18"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULLS FIRST",
+      "sql": "SELECT id, age FROM members ORDER BY age NULLS FIRST, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "age",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "integer",
+              "value": "18"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            },
+            {
+              "type": "integer",
+              "value": "19"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "40"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULLS LAST",
+      "sql": "SELECT id, age FROM members ORDER BY age DESC NULLS LAST, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "age",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "40"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            },
+            {
+              "type": "integer",
+              "value": "19"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "integer",
+              "value": "18"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列の順（大文字と小文字、記号、数字）",
+      "sql": "SELECT name FROM members ORDER BY name, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "10"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "9"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "ito"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Ito"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "_kato"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "sato"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Suzuki"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "takahashi"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Tanaka"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列の順（降順）",
+      "sql": "SELECT name FROM members ORDER BY name DESC, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Tanaka"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "takahashi"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Suzuki"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "sato"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "_kato"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Ito"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "ito"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "9"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "10"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "小数の順",
+      "sql": "SELECT id, score FROM members WHERE score IS NOT NULL ORDER BY score, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "score",
+            "type": "numeric"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "decimal",
+              "value": "9.5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            },
+            {
+              "type": "decimal",
+              "value": "50.0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            },
+            {
+              "type": "decimal",
+              "value": "50.0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "70.5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "70.5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "88.0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "decimal",
+              "value": "100.0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "複数の列",
+      "sql": "SELECT id FROM members ORDER BY score DESC, age, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "列の番号",
+      "sql": "SELECT name, age FROM members WHERE age IS NOT NULL ORDER BY 2, 1;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "age",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "_kato"
+            },
+            {
+              "type": "integer",
+              "value": "18"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "10"
+            },
+            {
+              "type": "integer",
+              "value": "19"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "9"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "sato"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Tanaka"
+            },
+            {
+              "type": "integer",
+              "value": "25"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Suzuki"
+            },
+            {
+              "type": "integer",
+              "value": "31"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "ito"
+            },
+            {
+              "type": "integer",
+              "value": "40"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "別名",
+      "sql": "SELECT id, age * 2 AS twice FROM members WHERE age IS NOT NULL ORDER BY twice, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "twice",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "integer",
+              "value": "36"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            },
+            {
+              "type": "integer",
+              "value": "38"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            },
+            {
+              "type": "integer",
+              "value": "40"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "50"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "50"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "62"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "80"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "式",
+      "sql": "SELECT id FROM members WHERE age IS NOT NULL ORDER BY MOD(age, 10), id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "9"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SELECT にない列",
+      "sql": "SELECT name FROM members ORDER BY id DESC;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "9"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "10"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "_kato"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Ito"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "ito"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Tanaka"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "takahashi"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Suzuki"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "sato"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ない列の番号",
+      "sql": "SELECT name FROM members ORDER BY 3;",
+      "ordered": true,
+      "error": {
+        "statement": 1,
+        "code": "42P10",
+        "message": "ORDER BY position 3 is not in select list"
+      }
+    }
+  ]
+}

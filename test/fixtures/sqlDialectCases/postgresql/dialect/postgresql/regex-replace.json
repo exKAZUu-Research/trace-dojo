@@ -1,0 +1,112 @@
+{
+  "case": "dialect/postgresql/regex-replace.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'tel: 03-1234-5678');\nINSERT INTO texts VALUES (2, '50%_off');\n",
+  "queries": [
+    {
+      "name": "後方参照で置き換え",
+      "sql": "SELECT REGEXP_REPLACE(s, '(\\d+)-(\\d+)-(\\d+)', '\\3-\\2-\\1') AS r FROM texts WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "r",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "tel: 5678-1234-03"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "最初の1つだけ置き換え",
+      "sql": "SELECT REGEXP_REPLACE(s, '\\d', '#') AS r FROM texts WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "r",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "tel: #3-1234-5678"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "大文字と小文字を区別せず置き換え",
+      "sql": "SELECT REGEXP_REPLACE(s, 'TEL', 'phone', 'i') AS r FROM texts WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "r",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "phone: 03-1234-5678"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LIKE で % を探す",
+      "sql": "SELECT id FROM texts WHERE s LIKE '%\\%%' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ESCAPE で別のエスケープ文字",
+      "sql": "SELECT id FROM texts WHERE s LIKE '%!_%' ESCAPE '!' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

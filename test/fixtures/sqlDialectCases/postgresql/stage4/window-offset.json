@@ -1,0 +1,606 @@
+{
+  "case": "stage4/window-offset.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE prices (id INTEGER PRIMARY KEY, item VARCHAR(5), day INTEGER, price INTEGER);\nINSERT INTO prices VALUES (1, 'x', 1, 100);\nINSERT INTO prices VALUES (2, 'x', 2, 120);\nINSERT INTO prices VALUES (3, 'x', 3, NULL);\nINSERT INTO prices VALUES (4, 'x', 4, 90);\nINSERT INTO prices VALUES (5, 'y', 1, 50);\nINSERT INTO prices VALUES (6, 'y', 2, 55);\n",
+  "queries": [
+    {
+      "name": "LAG",
+      "sql": "SELECT id, LAG(price) OVER (PARTITION BY item ORDER BY day) AS prev FROM prices ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "prev",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "50"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LEAD",
+      "sql": "SELECT id, LEAD(price) OVER (PARTITION BY item ORDER BY day) AS next_price FROM prices ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "next_price",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "55"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "前の行との差",
+      "sql": "SELECT id, price - LAG(price) OVER (PARTITION BY item ORDER BY day) AS diff FROM prices ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "diff",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LAG の数と既定値",
+      "sql": "SELECT id, LAG(price, 2, 0) OVER (PARTITION BY item ORDER BY day) AS prev2 FROM prices ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "prev2",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "FIRST_VALUE",
+      "sql": "SELECT id, FIRST_VALUE(price) OVER (PARTITION BY item ORDER BY day) AS first_price FROM prices ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "first_price",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "50"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "50"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LAST_VALUE（既定の範囲）",
+      "sql": "SELECT id, LAST_VALUE(price) OVER (PARTITION BY item ORDER BY day) AS last_price FROM prices ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "last_price",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "50"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "55"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LAST_VALUE（全体の範囲）",
+      "sql": "SELECT id, LAST_VALUE(price) OVER (PARTITION BY item ORDER BY day ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS last_price FROM prices ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "last_price",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "55"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "55"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NTH_VALUE",
+      "sql": "SELECT id, NTH_VALUE(price, 2) OVER (PARTITION BY item ORDER BY day ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS second_price FROM prices ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "second_price",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "55"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "55"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

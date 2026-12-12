@@ -1,0 +1,124 @@
+{
+  "case": "dialect/oracle/empty-string-null.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE t (id INTEGER PRIMARY KEY, s VARCHAR(10));\nINSERT INTO t VALUES (1, '');\nINSERT INTO t VALUES (2, NULL);\nINSERT INTO t VALUES (3, 'a');\n",
+  "queries": [
+    {
+      "name": "空文字は IS NULL",
+      "sql": "SELECT id FROM t WHERE s IS NULL ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "空文字との比較",
+      "sql": "SELECT COUNT(*) AS c FROM t WHERE s = '';",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "空文字を連結",
+      "sql": "SELECT id, s || 'x' AS c FROM t ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "c",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "x"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "ax"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "空文字を数える",
+      "sql": "SELECT COUNT(s) AS c, COUNT(*) AS a FROM t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "int8"
+          },
+          {
+            "name": "a",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

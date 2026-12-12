@@ -1,0 +1,267 @@
+{
+  "case": "stage1/string-concat.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE people (id INTEGER PRIMARY KEY, first_name VARCHAR(20), last_name VARCHAR(20), age INTEGER);\nINSERT INTO people VALUES (1, 'Taro', 'Sato', 25);\nINSERT INTO people VALUES (2, 'Hanako', NULL, 31);\nINSERT INTO people VALUES (3, '', 'Ito', NULL);\n",
+  "queries": [
+    {
+      "name": "|| で連結",
+      "sql": "SELECT id, first_name || ' ' || last_name AS full_name FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "full_name",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro Sato"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": " Ito"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CONCAT で連結",
+      "sql": "SELECT id, CONCAT(first_name, ' ', last_name) AS full_name FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "full_name",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro Sato"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako "
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": " Ito"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CONCAT を入れ子にして連結",
+      "sql": "SELECT id, CONCAT(CONCAT(first_name, '-'), last_name) AS full_name FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "full_name",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro-Sato"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako-"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "-Ito"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "2つの引数の CONCAT",
+      "sql": "SELECT id, CONCAT(first_name, last_name) AS full_name FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "full_name",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "TaroSato"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "Ito"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "数との連結",
+      "sql": "SELECT id, first_name || age AS x FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "x",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro25"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列の定数どうし",
+      "sql": "SELECT 'ab' || 'cd' AS x;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "x",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "abcd"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

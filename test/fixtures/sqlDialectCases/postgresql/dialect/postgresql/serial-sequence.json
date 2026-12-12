@@ -1,0 +1,156 @@
+{
+  "case": "dialect/postgresql/serial-sequence.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE tickets (id SERIAL PRIMARY KEY, title VARCHAR(20));\nINSERT INTO tickets (title) VALUES ('first');\nCREATE SEQUENCE seq_no START WITH 100 INCREMENT BY 10;\n",
+  "queries": [
+    {
+      "name": "SERIAL で番号が振られる",
+      "sql": "INSERT INTO tickets (title) VALUES ('second');\nSELECT id, title FROM tickets ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "title",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "first"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "second"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "tickets",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "title",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "first"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "second"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "nextval",
+      "sql": "SELECT nextval('seq_no') AS a;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "100"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "nextval を続けて",
+      "sql": "SELECT nextval('seq_no') AS a;\nSELECT nextval('seq_no') AS b;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "b",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "110"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "currval",
+      "sql": "SELECT nextval('seq_no') AS a;\nSELECT currval('seq_no') AS b;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "b",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "100"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "nextval の前の currval",
+      "sql": "SELECT currval('seq_no') AS b;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "55000",
+        "message": "currval of sequence \"seq_no\" is not yet defined in this session"
+      }
+    }
+  ]
+}
