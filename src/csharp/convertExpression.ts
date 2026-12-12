@@ -238,7 +238,7 @@ export class ExpressionConverter {
         return {
           kind: 'conditionalAccess',
           target: this.convertOperand(requiredField(node, 'condition')),
-          access: this.convertExpression(requiredField(node, 'consequence')),
+          access: this.convertExpression(namedChildren(node)[1]),
           ...position,
         };
       }
