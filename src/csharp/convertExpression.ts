@@ -465,7 +465,8 @@ export class ExpressionConverter {
     if (node.type === 'parenthesized_expression' || target.kind !== 'conditionalAccess') return extend(target);
     let inner = target;
     while (inner.access.kind === 'conditionalAccess') inner = inner.access;
-    inner.access = extend(inner.access);
+    const { row, column } = inner.access;
+    inner.access = { ...extend(inner.access), row, column };
     return target;
   }
 
