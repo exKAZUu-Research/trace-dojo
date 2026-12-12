@@ -2,7 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
 import { Converter } from './convert';
 
@@ -12,15 +12,39 @@ const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_
 export function parseCSharp(source: string, isLibrary = false): CompilationUnit {
   return parseSource(
     parser,
-    source,
+    maskWithCalls(source),
     MISSING_TOKEN_NAMES,
-    (root) => new Converter(isLibrary).convertCompilationUnit(root),
+    (root) => new Converter(isLibrary, source).convertCompilationUnit(root),
     {
       locateErrors: roslynSyntaxErrors,
       isBenignError: (node) =>
         node.isMissing && node.type === '!' && node.parent?.parent?.type === 'expression_statement',
     }
   );
+}
+
+// C# 14 permits calls named with in collections. The grammar reads them as C# 15 collection arguments.
+// Keep offsets unchanged so the converter reads the original identifier from the source.
+function maskWithCalls(source: string): string {
+  if (!source.includes('with') || !source.includes('[')) return source;
+  const tree = parseTree(parser, source);
+  try {
+    const parts: string[] = [];
+    let start = 0;
+    for (const token of tree.rootNode.descendantsOfType('with')) {
+      const parent = token.parent;
+      if (
+        parent?.type !== 'with_element' &&
+        !(parent?.type === 'identifier' && parent.parent?.type === 'invocation_expression')
+      )
+        continue;
+      parts.push(source.slice(start, token.startIndex), '_ith');
+      start = token.endIndex;
+    }
+    return start === 0 ? source : parts.join('') + source.slice(start);
+  } finally {
+    tree.delete();
+  }
 }
 
 const MISSING_TOKEN_NAMES = { identifier: '識別子' };

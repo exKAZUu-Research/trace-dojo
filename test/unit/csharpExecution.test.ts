@@ -223,3 +223,10 @@ test.each(['break', 'continue'])('a label on %s cannot silently change the loop 
   }`;
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
 });
+
+test('a C# 14 collection can combine a call named with and an operator', () => {
+  const program = `int with(int n) => n + 1;
+int[] values = [5, with(2) + 1];
+Console.WriteLine(string.Join(",", values));`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '5,4\n' });
+});

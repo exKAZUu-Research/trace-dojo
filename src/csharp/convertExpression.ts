@@ -62,7 +62,10 @@ const UNSUPPORTED_TYPES: Record<string, string> = {
 
 export class ExpressionConverter {
   /** @param isLibrary Whether the source is this grader's own library declarations, which use more syntax. */
-  constructor(protected readonly isLibrary: boolean) {}
+  constructor(
+    protected readonly isLibrary: boolean,
+    private readonly source: string
+  ) {}
 
   /** Converts the body of a block, provided by the statement converter. */
   protected convertBlockNode(_node: Node): Block {
@@ -171,7 +174,12 @@ export class ExpressionConverter {
         return { kind: 'interpolated', parts: this.convertInterpolated(node), ...position };
       }
       case 'identifier': {
-        return { kind: 'name', name: node.text, typeArgs: undefined, ...position };
+        return {
+          kind: 'name',
+          name: this.source.slice(node.startIndex, node.endIndex),
+          typeArgs: undefined,
+          ...position,
+        };
       }
       case 'generic_name': {
         const [name, typeArgs] = this.genericParts(node);
@@ -638,20 +646,6 @@ export class ExpressionConverter {
   private convertCollectionElement(node: Node): CollectionElement {
     const [element] = namedChildren(node);
     if (!element) unsupported(node, 'プリプロセッサ ディレクティブ（`#if` など）');
-    // In C# 14, with(...) in a collection is a call to a method named with.
-    if (element.type === 'with_element') {
-      const position = positionOf(element);
-      return {
-        spread: false,
-        value: {
-          kind: 'invocation',
-          target: { kind: 'name', name: 'with', typeArgs: undefined, ...position },
-          args: this.convertArguments(requiredField(element, 'arguments')),
-          ...position,
-        },
-        ...positionOf(node),
-      };
-    }
     const [value] = namedChildren(element);
     return { spread: element.type === 'spread_element', value: this.convertExpression(value), ...positionOf(node) };
   }
