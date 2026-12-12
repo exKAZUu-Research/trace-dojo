@@ -42,13 +42,16 @@ export function parseRuby(source: string, trace?: TraceOptions): Program {
         if (errors.length === 0) return errors;
         const error = root.descendantsOfType('ERROR')[0];
         if (!error || error.startIndex !== diagnosticIndex(errors[0])) return errors;
-        const wordArray =
-          /^%[WI]/.test(error.text) || ['string_array', 'symbol_array'].includes(error.parent?.type ?? '');
-        if (!wordArray) return errors;
+        const container = error.parent;
+        const array = container && ['string_array', 'symbol_array'].includes(container.type) ? container : error;
         const start = source.lastIndexOf('\n', error.startIndex - 1) + 1;
         const text = source.slice(start, error.endIndex + 4);
         const escape = /\\(?:c|C-|M-)\\?[\r\n]/.exec(text);
         if (!escape || start + escape.index >= error.endIndex) return errors;
+        const opener = array
+          .descendantsOfType(['%w(', '%i('])
+          .findLast((token) => token.startIndex < start + escape.index);
+        if (!opener || !/^%[WI]/.test(opener.text)) return errors;
         const row = error.startPosition.row + text.slice(0, escape.index).split('\n').length - 1;
         return [{ row, message: '単語配列の制御文字の改行エスケープは、この採点環境では使えません。' }];
       },
