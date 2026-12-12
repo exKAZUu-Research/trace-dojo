@@ -117,7 +117,6 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
     // `catch (...)` writes its parameter as `...`, which is no variadic parameter.
     const feature = isCatchParameters && node.type === 'variadic_parameter' ? undefined : UNSUPPORTED_NODES[node.type];
     if (feature) unsupported(node.row, feature);
-    if (MICROSOFT_PREFIXES.some((prefix) => node.type.startsWith(prefix))) unsupported(node.row, 'Microsoft の拡張');
     if (node.type === 'preproc_include') return checkInclude(node);
     if (node.type === 'preproc_call') return checkDirective(node);
     checkLocalSyntax(node);
@@ -133,6 +132,7 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
 }
 
 function checkLocalSyntax(node: Syntax): void {
+  if (MICROSOFT_PREFIXES.some((prefix) => node.type.startsWith(prefix))) unsupported(node.row, 'Microsoft の拡張');
   switch (node.type) {
     case 'storage_class_specifier':
     case 'type_qualifier': {
