@@ -10,6 +10,7 @@ export type StorageClass = 'typedef' | 'extern' | 'static' | 'auto' | 'register'
 export interface Qualifiers {
   isConst: boolean;
   isVolatile: boolean;
+  restrictRow?: number;
 }
 
 export interface Specifiers extends Span {

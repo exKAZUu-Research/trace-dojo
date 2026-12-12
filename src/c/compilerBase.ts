@@ -7,6 +7,7 @@ import type {
   Declarator,
   Expression,
   FieldDeclaration,
+  Qualifiers,
   Specifiers,
   StaticAssert,
   TypeName,
@@ -257,8 +258,17 @@ export abstract class CompilerBase {
 
   /** The type that specifiers name, declaring the structs, unions, and enums they define. */
   protected baseType(specifiers: Specifiers): CType {
-    const type = this.typeSpecifier(specifiers.type);
-    return withQualifiers(type, specifiers.qualifiers.isConst, specifiers.qualifiers.isVolatile);
+    return this.qualify(this.typeSpecifier(specifiers.type), specifiers.qualifiers);
+  }
+
+  private qualify(type: CType, { isConst, isVolatile, restrictRow }: Qualifiers): CType {
+    if (restrictRow !== undefined) {
+      let element = type;
+      while (element.kind === 'array') element = element.of;
+      if (element.kind !== 'pointer' || element.to.kind === 'function')
+        this.error(restrictRow, 'restrict はオブジェクトへのポインタにだけ指定できます。');
+    }
+    return withQualifiers(type, isConst, isVolatile);
   }
 
   private typeSpecifier(specifier: TypeSpecifier): CType {
@@ -491,11 +501,7 @@ export abstract class CompilerBase {
           return { type, ...(current.name === undefined ? {} : { name: current.name }), row: current.row };
         }
         case 'pointer': {
-          type = withQualifiers(
-            { kind: 'pointer', to: type },
-            current.qualifiers.isConst,
-            current.qualifiers.isVolatile
-          );
+          type = this.qualify({ kind: 'pointer', to: type }, current.qualifiers);
           break;
         }
         case 'array': {

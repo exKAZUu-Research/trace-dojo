@@ -17,6 +17,7 @@ import {
   type Initializer,
   NO_QUALIFIERS,
   type Parameter,
+  type Qualifiers,
   type Specifiers,
   type Statement,
   type StaticAssert,
@@ -409,10 +410,7 @@ export class Converter {
   }
 
   /** Records a type qualifier, returning the alignment of `_Alignas`, which is no qualifier in C but parses as one. */
-  private qualifier(
-    node: Node,
-    qualifiers: { isConst: boolean; isVolatile: boolean }
-  ): NonNullable<Specifiers['alignas']>[number] | undefined {
+  private qualifier(node: Node, qualifiers: Qualifiers): NonNullable<Specifiers['alignas']>[number] | undefined {
     this.checkUnsupported(node);
     const word = node.text;
     const row = node.startPosition.row;
@@ -426,14 +424,11 @@ export class Converter {
     }
     if (word === 'const') qualifiers.isConst = true;
     else if (word === 'volatile') qualifiers.isVolatile = true;
-    // restrict, _Noreturn, and the nullability qualifiers only promise things the compiler may use to optimize.
+    else if (word === 'restrict' || word === '__restrict' || word === '__restrict__') qualifiers.restrictRow ??= row;
     else if (
       [
         '_Noreturn',
         'noreturn',
-        'restrict',
-        '__restrict',
-        '__restrict__',
         '_Nonnull',
         '_Nullable',
         '_Null_unspecified',
