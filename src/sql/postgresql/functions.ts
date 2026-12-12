@@ -141,23 +141,35 @@ export const postgresqlFunctions: SqlFunctions = {
   BOOL_AND: booleanAggregate(true),
   BOOL_OR: booleanAggregate(false),
   EVERY: booleanAggregate(true),
-  STRING_AGG: aggregate(2, 2, () => {
-    const parts: string[] = [];
-    return {
-      add: ([value, delimiter]) => {
-        if (parts.length > 0) parts.push(outputText(delimiter ?? ''));
-        parts.push(outputText(value ?? ''));
-      },
-      result: () => (parts.length === 0 ? null : parts.join('')),
-    };
-  }),
-  ARRAY_AGG: aggregate(1, 1, () => {
-    const items: string[] = [];
-    return {
-      add: ([value]) => items.push(arrayItem(value ?? null)),
-      result: () => (items.length === 0 ? null : `{${items.join(',')}}`),
-    };
-  }),
+  // A null delimiter joins with nothing, and a null value is left out.
+  STRING_AGG: aggregate(
+    2,
+    2,
+    () => {
+      const parts: string[] = [];
+      return {
+        add: ([value, delimiter]) => {
+          if (value === null) return;
+          if (parts.length > 0 && delimiter !== null) parts.push(outputText(delimiter));
+          parts.push(outputText(value));
+        },
+        result: () => (parts.length === 0 ? null : parts.join('')),
+      };
+    },
+    true
+  ),
+  ARRAY_AGG: aggregate(
+    1,
+    1,
+    () => {
+      const items: string[] = [];
+      return {
+        add: ([value]) => items.push(arrayItem(value)),
+        result: () => (items.length === 0 ? null : `{${items.join(',')}}`),
+      };
+    },
+    true
+  ),
 };
 
 function thunks(values: readonly (SqlValue | undefined)[]): (() => SqlValue)[] {
@@ -323,7 +335,8 @@ function lazy(
 function aggregate(
   minArguments: number,
   maxArguments: number,
-  start: (context: FunctionContext) => Accumulator
+  start: (context: FunctionContext) => Accumulator,
+  keepsNulls?: boolean
 ): AggregateFunction {
-  return { kind: 'aggregate', minArguments, maxArguments, start };
+  return { kind: 'aggregate', minArguments, maxArguments, start, keepsNulls };
 }
