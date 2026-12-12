@@ -162,10 +162,9 @@ export function parseInterval(text: string): Interval | undefined {
   if (tokens.length === 0 || tokens[0] === '') return undefined;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
-    const time = /^([+-]?)(\d+):(\d{2})(?::(\d{2}(?:\.\d+)?))?$/.exec(token);
-    if (time) {
-      const sign = time[1] === '-' ? -1 : 1;
-      interval.seconds += sign * (Number(time[2]) * 3600 + Number(time[3]) * 60 + Number(time[4] ?? 0));
+    const time = clockSeconds(token);
+    if (time !== undefined) {
+      interval.seconds += time;
       continue;
     }
     const amount = Number(token);
@@ -179,6 +178,13 @@ export function parseInterval(text: string): Interval | undefined {
     interval.seconds += amount * unit.seconds;
   }
   return interval;
+}
+
+/** The signed seconds of an interval's `[-]hh:mm[:ss]` token. */
+function clockSeconds(token: string): number | undefined {
+  const time = /^([+-]?)(\d+):(\d{2})(?::(\d{2}(?:\.\d+)?))?$/.exec(token);
+  if (!time) return undefined;
+  return (time[1] === '-' ? -1 : 1) * (Number(time[2]) * 3600 + Number(time[3]) * 60 + Number(time[4] ?? 0));
 }
 
 /** `1 day` and `2 days`, where PostgreSQL writes `-1 days` in the plural. */
@@ -426,139 +432,33 @@ function age(to: DateTime, from: DateTime): Interval {
   return { months, days, seconds };
 }
 
-/** The `TO_CHAR` patterns of numbers, which PostgreSQL reads in any case, unlike the patterns of names. */
-const ANY_CASE_PATTERNS: ReadonlySet<string> = new Set([
-  'HH24',
-  'HH12',
-  'HH',
-  'MI',
-  'SSSSS',
-  'SSSS',
-  'SS',
-  'Y,YYY',
-  'YYYY',
-  'YYY',
-  'YY',
-  'Y',
-  'MM',
-  'DDD',
-  'DD',
-  'D',
-  'Q',
-  'IW',
-]);
-
 /** Formats a date or timestamp by a `TO_CHAR` pattern. */
-// code-gauge-allow functionCognitiveComplexity -- One case per template pattern of TO_CHAR.
 function formatDate(value: DateTime, format: string): string {
-  let result = '';
-  let index = 0;
-  let fill = false;
-  const tokens: [string, (padded: boolean) => string][] = [
-    ['HH24', () => pad(Math.floor(value.seconds / 3600))],
-    ['HH12', () => pad(((Math.floor(value.seconds / 3600) + 11) % 12) + 1)],
-    ['HH', () => pad(((Math.floor(value.seconds / 3600) + 11) % 12) + 1)],
-    ['MI', () => pad(Math.floor(value.seconds / 60) % 60)],
-    ['SSSSS', () => String(Math.floor(value.seconds))],
-    ['SSSS', () => String(Math.floor(value.seconds))],
-    ['SS', () => pad(Math.floor(value.seconds) % 60)],
-    ['AM', () => (value.seconds < 43_200 ? 'AM' : 'PM')],
-    ['PM', () => (value.seconds < 43_200 ? 'AM' : 'PM')],
-    ['am', () => (value.seconds < 43_200 ? 'am' : 'pm')],
-    ['pm', () => (value.seconds < 43_200 ? 'am' : 'pm')],
-    ['Y,YYY', () => `${Math.floor(value.year / 1000)},${pad(value.year % 1000, 3)}`],
-    ['YYYY', () => pad(value.year, 4)],
-    ['YYY', () => pad(value.year % 1000, 3)],
-    ['YY', () => pad(value.year % 100)],
-    ['Y', () => String(value.year % 10)],
-    ['MONTH', (padded) => name(MONTH_NAMES[value.month - 1], padded, 9).toUpperCase()],
-    ['Month', (padded) => name(MONTH_NAMES[value.month - 1], padded, 9)],
-    ['month', (padded) => name(MONTH_NAMES[value.month - 1], padded, 9).toLowerCase()],
-    ['MON', () => MONTH_NAMES[value.month - 1].slice(0, 3).toUpperCase()],
-    ['Mon', () => MONTH_NAMES[value.month - 1].slice(0, 3)],
-    ['mon', () => MONTH_NAMES[value.month - 1].slice(0, 3).toLowerCase()],
-    ['MM', () => pad(value.month)],
-    ['DAY', (padded) => name(DAY_NAMES[dayOfWeek(value)], padded, 9).toUpperCase()],
-    ['Day', (padded) => name(DAY_NAMES[dayOfWeek(value)], padded, 9)],
-    ['day', (padded) => name(DAY_NAMES[dayOfWeek(value)], padded, 9).toLowerCase()],
-    ['DY', () => DAY_NAMES[dayOfWeek(value)].slice(0, 3).toUpperCase()],
-    ['Dy', () => DAY_NAMES[dayOfWeek(value)].slice(0, 3)],
-    ['dy', () => DAY_NAMES[dayOfWeek(value)].slice(0, 3).toLowerCase()],
-    ['DDD', () => pad(dayOfYear(value), 3)],
-    ['DD', () => pad(value.day)],
-    ['D', () => String(dayOfWeek(value) + 1)],
-    ['Q', () => String(Math.floor((value.month - 1) / 3) + 1)],
-    ['IW', () => pad(isoWeek(value).week)],
-  ];
-  while (index < format.length) {
-    if (format.slice(index, index + 2).toUpperCase() === 'FM') {
-      fill = true;
-      index += 2;
-      continue;
-    }
-    if (format[index] === '"') {
-      const end = format.indexOf('"', index + 1);
-      const stop = end === -1 ? format.length : end;
-      result += format.slice(index + 1, stop);
-      index = stop + 1;
-      continue;
-    }
-    const token = tokens.find(([pattern]) =>
-      ANY_CASE_PATTERNS.has(pattern)
-        ? format.slice(index, index + pattern.length).toUpperCase() === pattern
-        : format.startsWith(pattern, index)
-    );
-    if (token) {
-      const text = token[1](!fill);
-      result += fill ? text.replace(/^0+(?=\d)/, '') : text;
-      index += token[0].length;
-      fill = false;
-      continue;
-    }
-    if (/[A-Za-z]/.test(format[index])) throw unsupported(`TO_CHAR の書式「${format}」`);
-    result += format[index];
-    index++;
-  }
-  return result;
-}
-
-function name(text: string, padded: boolean, width: number): string {
-  return padded ? text.padEnd(width) : text;
+  return formatParts('TO_CHAR', format)
+    .map((part) => {
+      if (typeof part === 'string') return part;
+      const text = part.pattern.format(value, !part.fill);
+      return part.fill ? text.replace(/^0+(?=\d)/, '') : text;
+    })
+    .join('');
 }
 
 /** Reads text by a `TO_DATE` pattern of numeric fields and separators. */
-function parseByFormat(text: string, format: string): DateTime {
+function parseByFormat(text: string, format: string, functionName: string): DateTime {
   const fields: Record<string, number> = { YYYY: 1, MM: 1, DD: 1 };
   let position = 0;
-  let index = 0;
-  const fieldPatterns: [string, number][] = [
-    ['YYYY', 4],
-    ['MM', 2],
-    ['DD', 2],
-    ['HH24', 2],
-    ['MI', 2],
-    ['SS', 2],
-  ];
-  while (index < format.length) {
-    const field = fieldPatterns.find(([pattern]) => format.startsWith(pattern, index));
-    if (field) {
-      const digits = /^\s*\d+/.exec(text.slice(position))?.[0] ?? '';
-      const taken = digits.trim().slice(0, field[1]);
-      if (taken === '') throw new SqlRuntimeError(`「${text}」は書式「${format}」に合いません。`);
-      fields[field[0]] = Number(taken);
-      position += digits.length - (digits.trim().length - taken.length);
-      index += field[0].length;
+  for (const part of formatParts(functionName, format)) {
+    if (typeof part === 'string') {
+      position += part.length;
       continue;
     }
-    if (format[index] === '"') {
-      const literal = /^"[^"]*"?/.exec(format.slice(index))?.[0] ?? '"';
-      position += literal.replaceAll('"', '').length;
-      index += literal.length;
-      continue;
-    }
-    if (/[A-Za-z]/.test(format[index])) throw unsupported(`書式「${format}」`);
-    position++;
-    index++;
+    const { pattern, width } = part.pattern;
+    if (width === undefined) throw unsupported(`${functionName} の書式「${format}」`);
+    const digits = /^\s*\d+/.exec(text.slice(position))?.[0] ?? '';
+    const taken = digits.trim().slice(0, width);
+    if (taken === '') throw new SqlRuntimeError(`「${text}」は書式「${format}」に合いません。`);
+    fields[pattern] = Number(taken);
+    position += digits.length - (digits.trim().length - taken.length);
   }
   const value: DateTime = {
     year: fields.YYYY,
@@ -570,6 +470,110 @@ function parseByFormat(text: string, format: string): DateTime {
     throw new SqlRuntimeError(`「${text}」は日付として正しくありません。`);
   }
   return value;
+}
+
+interface FormatPattern {
+  readonly pattern: string;
+  /** Whether PostgreSQL reads the pattern in any case, as it does the patterns of numbers but not those of names. */
+  readonly anyCase?: true;
+  readonly format?: (value: DateTime, padded: boolean) => string;
+  /** The digits `TO_DATE` and `TO_TIMESTAMP` read for the pattern. */
+  readonly width?: number;
+}
+
+type FormatPart =
+  | string
+  | { readonly pattern: Required<Pick<FormatPattern, 'format'>> & FormatPattern; readonly fill: boolean };
+
+/**
+ * The literal runs and patterns of a template, whose `FM` prefix marks the pattern after it; a pattern without `format`
+ * or an unknown letter is refused.
+ */
+function formatParts(functionName: string, format: string): FormatPart[] {
+  const parts: FormatPart[] = [];
+  let index = 0;
+  let fill = false;
+  while (index < format.length) {
+    if (format.slice(index, index + 2).toUpperCase() === 'FM') {
+      fill = true;
+      index += 2;
+      continue;
+    }
+    if (format[index] === '"') {
+      const end = format.indexOf('"', index + 1);
+      const stop = end === -1 ? format.length : end;
+      parts.push(format.slice(index + 1, stop));
+      index = stop + 1;
+      continue;
+    }
+    const pattern = patternAt(format, index);
+    if (pattern?.format) {
+      parts.push({ pattern: { ...pattern, format: pattern.format }, fill });
+      index += pattern.pattern.length;
+      fill = false;
+    } else if (pattern || /[A-Za-z]/.test(format[index])) {
+      throw unsupported(`${functionName} の書式「${format}」`);
+    } else {
+      parts.push(format[index]);
+      index++;
+    }
+  }
+  return parts;
+}
+
+function patternAt(format: string, index: number): FormatPattern | undefined {
+  return FORMAT_PATTERNS.find(({ pattern, anyCase }) => {
+    const written = format.slice(index, index + pattern.length);
+    return anyCase ? written.toUpperCase() === pattern : written === pattern;
+  });
+}
+
+const hour12 = (value: DateTime): string => pad(((Math.floor(value.seconds / 3600) + 11) % 12) + 1);
+const meridiem = (value: DateTime): string => (value.seconds < 43_200 ? 'AM' : 'PM');
+const monthName = (value: DateTime): string => MONTH_NAMES[value.month - 1];
+const dayName = (value: DateTime): string => DAY_NAMES[dayOfWeek(value)];
+
+/**
+ * The template patterns, longest first. A pattern without `format` is refused and stays listed so that a shorter
+ * pattern never reads part of it, as `SS` would read `SSSS`.
+ */
+const FORMAT_PATTERNS: readonly FormatPattern[] = [
+  { pattern: 'HH24', anyCase: true, format: (value) => pad(Math.floor(value.seconds / 3600)), width: 2 },
+  { pattern: 'HH12', anyCase: true, format: hour12 },
+  { pattern: 'HH', anyCase: true, format: hour12 },
+  { pattern: 'MI', anyCase: true, format: (value) => pad(Math.floor(value.seconds / 60) % 60), width: 2 },
+  { pattern: 'SSSSS', anyCase: true },
+  { pattern: 'SSSS', anyCase: true },
+  { pattern: 'SS', anyCase: true, format: (value) => pad(Math.floor(value.seconds) % 60), width: 2 },
+  { pattern: 'AM', format: meridiem },
+  { pattern: 'PM', format: meridiem },
+  { pattern: 'am', format: (value) => meridiem(value).toLowerCase() },
+  { pattern: 'pm', format: (value) => meridiem(value).toLowerCase() },
+  { pattern: 'Y,YYY', anyCase: true },
+  { pattern: 'YYYY', anyCase: true, format: (value) => pad(value.year, 4), width: 4 },
+  { pattern: 'YYY', anyCase: true },
+  { pattern: 'YY', anyCase: true, format: (value) => pad(value.year % 100) },
+  { pattern: 'Y', anyCase: true },
+  { pattern: 'MONTH', format: (value, padded) => name(monthName(value), padded, 9).toUpperCase() },
+  { pattern: 'Month', format: (value, padded) => name(monthName(value), padded, 9) },
+  { pattern: 'month', format: (value, padded) => name(monthName(value), padded, 9).toLowerCase() },
+  { pattern: 'MON', format: (value) => monthName(value).slice(0, 3).toUpperCase() },
+  { pattern: 'Mon', format: (value) => monthName(value).slice(0, 3) },
+  { pattern: 'mon', format: (value) => monthName(value).slice(0, 3).toLowerCase() },
+  { pattern: 'MM', anyCase: true, format: (value) => pad(value.month), width: 2 },
+  { pattern: 'DAY', format: (value, padded) => name(dayName(value), padded, 9).toUpperCase() },
+  { pattern: 'Day', format: (value, padded) => name(dayName(value), padded, 9) },
+  { pattern: 'day', format: (value, padded) => name(dayName(value), padded, 9).toLowerCase() },
+  { pattern: 'DY', format: (value) => dayName(value).slice(0, 3).toUpperCase() },
+  { pattern: 'Dy', format: (value) => dayName(value).slice(0, 3) },
+  { pattern: 'dy', format: (value) => dayName(value).slice(0, 3).toLowerCase() },
+  { pattern: 'DDD', anyCase: true },
+  { pattern: 'DD', anyCase: true, format: (value) => pad(value.day), width: 2 },
+  { pattern: 'D', anyCase: true },
+];
+
+function name(text: string, padded: boolean, width: number): string {
+  return padded ? text.padEnd(width) : text;
 }
 
 function refuseInterval(kind: SqlType['kind'] | undefined, name: string): void {
@@ -646,13 +650,14 @@ export const postgresqlDateFunctions: SqlFunctions = {
   TO_DATE: strict(
     2,
     2,
-    ([text, format]) => dateText(parseByFormat(postgresqlText(text), postgresqlText(format))),
+    ([text, format]) => dateText(parseByFormat(postgresqlText(text), postgresqlText(format), 'TO_DATE')),
     'date'
   ),
   TO_TIMESTAMP: strict(
     2,
     2,
-    ([text, format]) => timestampText({ ...parseByFormat(postgresqlText(text), postgresqlText(format)), utc: true }),
+    ([text, format]) =>
+      timestampText({ ...parseByFormat(postgresqlText(text), postgresqlText(format), 'TO_TIMESTAMP'), utc: true }),
     'timestamp'
   ),
   MAKE_DATE: strict(
