@@ -248,7 +248,7 @@ function unicodeEscapes(pattern: string): string {
 
 /** A replacement where PostgreSQL's `\1` and `\&` become JavaScript's `$1` and `$&`. */
 function jsReplacement(replacement: string): string {
-  return replacement.replaceAll(/\$|\\(\d|&|\\)/g, (match, escaped: string | undefined) => {
+  return replacement.replaceAll(/\$|\\([1-9]|&|\\)/g, (match, escaped: string | undefined) => {
     if (match === '$') return '$$';
     if (escaped === '\\') return '\\';
     return escaped === '&' ? '$&' : `$${escaped}`;
