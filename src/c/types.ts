@@ -353,15 +353,13 @@ function compareTypes(a: CType, b: CType, mode: ComparisonMode, ignoreQualifiers
 
 function compareFunctions(a: FunctionType, b: FunctionType, mode: ComparisonMode): boolean {
   if (!compareTypes(a.ret, b.ret, mode)) return false;
-  const left = a.params;
   const right = b.params;
-  if (!left || !right) {
-    if (mode === 'typedef') return left === right;
-    const prototype = left ? a : b;
-    return !prototype.variadic && (prototype.params ?? []).every(unchangedByDefaultPromotion);
+  if (!a.params || !right) {
+    if (mode === 'typedef') return a.params === right;
+    return !a.variadic && !b.variadic && (a.params ?? right ?? []).every(unchangedByDefaultPromotion);
   }
-  if (a.variadic !== b.variadic || left.length !== right.length) return false;
-  return left.every((param, index) => compareTypes(unqualified(param), unqualified(right[index]), mode));
+  if (a.variadic !== b.variadic || a.params.length !== right.length) return false;
+  return a.params.every((param, index) => compareTypes(unqualified(param), unqualified(right[index]), mode));
 }
 
 function unchangedByDefaultPromotion(param: CType): boolean {
