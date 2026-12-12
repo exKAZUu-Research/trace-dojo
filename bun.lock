@@ -39,11 +39,11 @@
         "@willbooster/tree-sitter-javascript": "32.1.3",
         "@willbooster/tree-sitter-kotlin": "26.1.2",
         "@willbooster/tree-sitter-php": "26.0.1",
-        "@willbooster/tree-sitter-python": "28.0.4",
-        "@willbooster/tree-sitter-ruby": "28.0.0",
+        "@willbooster/tree-sitter-python": "29.0.0",
+        "@willbooster/tree-sitter-ruby": "29.0.0",
         "@willbooster/tree-sitter-rust": "28.1.2",
         "@willbooster/tree-sitter-typescript": "46.0.0",
-        "@willbooster/tree-sitter-zig": "22.0.1",
+        "@willbooster/tree-sitter-zig": "23.0.0",
         "@willbooster/wb": "24.3.5",
         "@willbooster/web-tree-sitter": "33.4.0",
         "at-decorators": "7.1.6",
@@ -743,15 +743,15 @@
 
     "@willbooster/tree-sitter-php": ["@willbooster/tree-sitter-php@26.0.1", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^23.1.0 || ^26.3.0 || ^27.0.0 || ^28.0.0 || ^33.3.1" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-jupckUFzCEs3h8AlMpkBS37XXzcNV/s8RGHm14kdUUQ8x16n/X/oK0nPuN8pwIr3+LLd48iymS85H87Y46U8hw=="],
 
-    "@willbooster/tree-sitter-python": ["@willbooster/tree-sitter-python@28.0.4", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^23.1.0 || ^26.3.0 || ^27.0.0 || ^28.0.0 || ^33.3.1" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-hpgCdZEtt11JjFLnYpr4BlVOr13qjsw0y7Mz6JkvcxnTBZnH2QXOnomiyWcSumYJcD/kbALPSFR1JWytvayvsg=="],
+    "@willbooster/tree-sitter-python": ["@willbooster/tree-sitter-python@29.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^33.4.0" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-y7QBgYh8wBxDqxW96WWH4v4mSqiwAcfOIOBPLJl+74jjUspkIyMziAqwvvBkHKyJSU+5zY0yY6taIWZSAKDC7w=="],
 
-    "@willbooster/tree-sitter-ruby": ["@willbooster/tree-sitter-ruby@28.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^26.2.1 || ^27.0.0 || ^28.0.0 || ^33.3.1" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-YQSN8tqqLioApydUGT0QPTpMLYkgATt7SiO+fiU7qT9LWxdp1gVVC6pwoBDlEK5Ysm6e/83P5Li7QmQaDw0XUw=="],
+    "@willbooster/tree-sitter-ruby": ["@willbooster/tree-sitter-ruby@29.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^33.4.0" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-lpuWqs7+aESR5c6CWQz1DX7odbTFD1mOu2rg8OLWS9yR2X37kp3wYHhO05j0IJ6QPx/Lkb9nM+4ub0ISWh/i0w=="],
 
     "@willbooster/tree-sitter-rust": ["@willbooster/tree-sitter-rust@28.1.2", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^23.1.0 || >=26.3.0 <34" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-4egIXv+uJr5baFMPPNIMh8xYMONqr0EWatAUMyvkkDEC0oDyJgi2MRgarHsOPIjQ4ZuzlUXcznzYPHdJfvlwIg=="],
 
     "@willbooster/tree-sitter-typescript": ["@willbooster/tree-sitter-typescript@46.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": ">=26.3.0 <34" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-rJKMRkPk5hkjbi1EiTiV/cISWAnt7rWc5Hj0pyBKfmk+F17uV1TPqQkceBp3Lm5EWp724vl+7DG1CDQdfwlIow=="],
 
-    "@willbooster/tree-sitter-zig": ["@willbooster/tree-sitter-zig@22.0.1", "", { "peerDependencies": { "@willbooster/web-tree-sitter": ">=26.3.0 <34" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-wkA/hx3p6AnDEdWS33BeZYr8UxumhMpmw7P1TgGQF6FdbpO79B1K/rdoJ6oOvdoQHrF6W9R3IcWDgPfW3g0nTw=="],
+    "@willbooster/tree-sitter-zig": ["@willbooster/tree-sitter-zig@23.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^33.4.0" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-iCNaAFuv7r7cnoSecLagPmAuYbUipNBZbjKWqbmkR4jC3UTPD4JGngqQ9cr8ZwArxp/NToSE7+DhSmHPnExNOw=="],
 
     "@willbooster/wb": ["@willbooster/wb@24.3.5", "", { "dependencies": { "@textlint-rule/textlint-rule-no-invalid-control-character": "3.0.0", "@textlint/kernel": "16.1.3", "@textlint/module-interop": "16.1.3", "@textlint/textlint-plugin-markdown": "15.8.0", "chalk": "6.0.1", "code-gauge": "13.1.0", "dotenv": "18.0.10", "dotenv-expand": "13.0.0", "fast-glob": "3.3.3", "fastest-levenshtein": "1.0.16", "globby": "16.2.4", "jsonc-parser": "3.3.1", "semver": "7.8.6", "smol-toml": "1.9.1", "textlint-filter-rule-node-types": "1.1.0", "textlint-rule-ja-space-between-half-and-full-width": "3.1.0", "textlint-rule-no-zero-width-spaces": "1.0.2", "yaml": "2.9.1", "yargs": "18.2.0", "zod": "4.6.7" }, "bin": { "wb": "bin/index.js" } }, "sha512-OEnARMAqJcpPkjC4PSfSV97gV6l/5PZdi8fc1PP9op2bajHm40E+NhkJTM2Tnr3kR768zo7wY75On2aOhtQUtg=="],
 
