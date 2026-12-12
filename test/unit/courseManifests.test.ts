@@ -6,15 +6,19 @@ import type * as ProblemData from '../../src/problems/problemData';
 const problems = {
   'first-step': {
     title: 'Step',
-    program: 'class Main { public static void main(String[] args) { new Turtle().前に進む(); } }',
+    program:
+      'class Main { public static void main(String[] args) { Turtle t = new Turtle(2 + 1, 0); if (true && false) t.forward(); } }',
+    generation: {
+      fillInBlank: [{ selector: 'arithmeticOperator' }],
+      bugFix: [{ selector: 'logicalOperator' }],
+    },
   },
-};
-const { regular, fillInBlank } = mainItemsFor(problems);
+} as const;
+const { regular, fillInBlank, bugFix } = mainItemsFor(problems);
 const lines = defineLecture({
   id: 'lines',
   title: 'Lines',
   problems,
-  selectors: ['call'],
   main: [regular('first-step'), fillInBlank('first-step')],
   challenge: { bugFix: ['first-step'] },
   practice: { regular: ['first-step'], fillInBlank: ['first-step'] },
@@ -99,15 +103,81 @@ test('registration rejects ambiguous course, lecture, source and main identities
 test('a key must resolve in its own lecture and regular practice must be traceable', async () => {
   for (const invalid of [{ main: [regular('first-step')] }, { challenge: { bugFix: ['first-step'] } }]) {
     await expect(
-      loadCourse({ ...course, lectures: [lines, { id: 'more', problems: {}, main: [], selectors: [], ...invalid }] })
+      loadCourse({ ...course, lectures: [lines, { id: 'more', problems: {}, main: [], ...invalid }] })
     ).rejects.toThrow('first-step');
   }
   await expect(
     loadCourse({
       ...course,
-      lectures: [{ ...lines, problems: { 'first-step': { title: 'Incomplete', program: 'int x = @[1]@;' } } }],
+      lectures: [
+        {
+          ...lines,
+          problems: { 'first-step': { ...problems['first-step'], title: 'Incomplete', program: 'int x = @[1]@;' } },
+        },
+      ],
     })
   ).rejects.toThrow('first-step');
+});
+
+test('main and optional exercises use the same source policy for each format', async () => {
+  const catalog = await loadCourse({
+    ...course,
+    lectures: [{ ...lines, main: [fillInBlank('first-step'), bugFix('first-step')] }],
+  });
+  const { instantiateGeneratedChallenge, instantiateMainExercise } =
+    await import('../../src/problems/generation/instantiate');
+  const lecture = catalog.getLecture('fixture', 'lines')!;
+  for (const id of lecture.main) {
+    const entry = catalog.getMainEntry('fixture', 'lines', id)!;
+    const { language, program, format, selectors } = entry;
+    if (format === 'regular') throw new Error('Expected a generated assignment');
+    const seed = 'same-source';
+    const main = await instantiateMainExercise({
+      kind: 'main',
+      language,
+      programTemplate: program,
+      format,
+      selectors,
+      seed,
+    });
+    const mode = format === 'fillInBlank' ? 'practice' : 'challenge';
+    const [sourceId] = lecture[mode][format];
+    const extra = await instantiateGeneratedChallenge(sourceId, seed, format);
+    const expected = format === 'fillInBlank' ? program.replace('+', '【1】') : program.replace('&&', '||');
+    expect(main?.displayProgram).toBe(expected);
+    expect(extra?.displayProgram).toBe(expected);
+  }
+});
+
+test.each(['main', 'practice', 'challenge'] as const)('%s rejects an incomplete generation policy', async (mode) => {
+  const selected = {
+    ...lines,
+    main: mode === 'main' ? [bugFix('first-step')] : [],
+    practice: mode === 'practice' ? { bugFix: ['first-step'] } : {},
+    challenge: mode === 'challenge' ? { bugFix: ['first-step'] } : {},
+  };
+  for (const generation of [undefined, { fillInBlank: [{ selector: 'call' }] }, { bugFix: [] }] as const) {
+    const problem = { ...problems['first-step'], generation };
+    const lecture = { ...selected, problems: { 'first-step': problem } };
+    // @ts-expect-error -- A malformed catalog can supply an empty rule list at runtime.
+    await expect(loadCourse({ ...course, lectures: [lecture] })).rejects.toThrow(/fixture.*lines.*first-step.*bugFix/);
+  }
+});
+
+test('a Java source cannot silently drop an unsupported context', async () => {
+  const problem = {
+    ...problems['first-step'],
+    generation: {
+      ...problems['first-step'].generation,
+      bugFix: [{ selector: 'variableDeclaration', context: 'reassignedVariable' }],
+    },
+  } as const;
+  await expect(
+    loadCourse({
+      ...course,
+      lectures: [{ ...lines, problems: { 'first-step': problem } }],
+    })
+  ).rejects.toThrow(/reassignedVariable/);
 });
 
 async function loadCourse(...courses: CourseManifest[]): Promise<typeof ProblemData> {

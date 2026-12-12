@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   inheritance1: {
@@ -396,6 +397,7 @@ class Child extends Parent {
   ),
 
   challengeII5ProtectedCounter: {
+    generation: generation.modifiers,
     title: '継承した状態を子クラスから変える',
     program: `public class Main {
   public static void main(String[] args) {
@@ -428,6 +430,7 @@ class Boost extends Base {
 }`,
   },
   challengeII5ReverseOrder: {
+    generation: generation.modifiers,
     title: '移動と回転の順をオーバーライドする',
     program: `public class Main {
   public static void main(String[] args) {
@@ -457,6 +460,7 @@ class Reverse extends Base {
 }`,
   },
   challengeII5SuperSuffix: {
+    generation: generation.modifiers,
     title: '親の動作の後で一歩戻る',
     program: `public class Main {
   public static void main(String[] args) {
@@ -486,6 +490,7 @@ class Returner extends Base {
 }`,
   },
   challengeII5ConstructorTransform: {
+    generation: generation.modifiers,
     title: '親へ渡す値を子で変える',
     program: `public class Main {
   public static void main(String[] args) {
@@ -519,6 +524,7 @@ class Shifted extends Base {
 }`,
   },
   challengeII5TemplateDispatch: {
+    generation: generation.modifiers,
     title: '親の組み合わせ動作から子を呼ぶ',
     program: `public class Main {
   public static void main(String[] args) {
@@ -553,6 +559,7 @@ class Alternating extends Base {
 }`,
   },
   challengeII5ReboundBase: {
+    generation: generation.modifiers,
     title: '同じ親型の名前で異なる子を呼ぶ',
     program: `public class Main {
   public static void main(String[] args) {
@@ -590,6 +597,7 @@ class Right extends Base {
 }`,
   },
   challengeII5ArrayDispatch: {
+    generation: generation.modifiers,
     title: '配列から選んだ子の動作',
     program: `public class Main {
   public static void main(String[] args) {
@@ -627,6 +635,7 @@ class Retreat extends Base {
 }`,
   },
   challengeII5MixedHelpers: {
+    generation: generation.modifiers,
     title: '継承する補助動作と上書きする補助動作',
     program: `public class Main {
   public static void main(String[] args) {
@@ -661,6 +670,7 @@ class Changed extends Base {
 }`,
   },
   challengeII5SuperChain: {
+    generation: generation.modifiers,
     title: '三段階のsuper呼び出し',
     program: `public class Main {
   public static void main(String[] args) {
@@ -695,6 +705,7 @@ class Last extends Middle {
 }`,
   },
   challengeII5StateOverride: {
+    generation: generation.modifiers,
     title: '状態によって親の動作を選ぶ',
     program: `public class Main {
   public static void main(String[] args) {

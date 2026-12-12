@@ -7,10 +7,6 @@ const MAX_SOURCE_LENGTH = 20_000;
 const MAX_CANDIDATES = 2000;
 const MAX_TOTAL_REPLACEMENTS = 4096;
 const MAX_GENERATION_MILLISECONDS = 3000;
-interface Choice {
-  source: string;
-  kind: 'logical' | 'syntax';
-}
 
 /**
  * Sample distinct source ranges uniformly, then sample valid replacements within the selected range.
@@ -39,7 +35,7 @@ export function generateExercise<T>(
   }
   if (candidates.length === 0 || exceedsLimits(candidates) || performance.now() > deadline) return;
   const random = new Random(input.seed);
-  const generation = { input, adapter, source, target: baseline.target, deadline };
+  const generation = { adapter, source, target: baseline.target, deadline };
   for (const candidate of random.shuffle(candidates)) {
     const edit =
       input.format === 'fillInBlank' ? blankEdit(generation, candidate) : bugEdit(generation, candidate, random);
@@ -64,14 +60,13 @@ function exceedsLimits(candidates: Candidate[]): boolean {
 }
 
 interface Generation<T> {
-  input: GenerationInput;
   adapter: GenerationAdapter<T>;
   /** The canonical correct program. */
   source: string;
   target: T;
   deadline: number;
 }
-type Edit = Pick<GeneratedExercise<unknown>, 'displayProgram' | 'answer' | 'bugKind'>;
+type Edit = Pick<GeneratedExercise<unknown>, 'displayProgram' | 'answer'>;
 
 /** The blank of `candidate`, or undefined when deleting its text already reaches the target, so any answer would pass. */
 function blankEdit<T>(generation: Generation<T>, candidate: Candidate): Edit | 'timeout' | undefined {
@@ -83,27 +78,20 @@ function blankEdit<T>(generation: Generation<T>, candidate: Candidate): Edit | '
 }
 
 function bugEdit<T>(generation: Generation<T>, candidate: Candidate, random: Random): Edit | 'timeout' | undefined {
-  const choices = validMutations(generation, candidate);
-  if (!choices) return 'timeout';
-  if (choices.length === 0) return;
-  const selected = random.pick(choices);
-  return { displayProgram: selected.source, bugKind: selected.kind };
-}
-
-function validMutations<T>(generation: Generation<T>, candidate: Candidate): Choice[] | undefined {
-  const { input, adapter, source, target } = generation;
-  const choices: Choice[] = [];
+  const { adapter, source, target } = generation;
+  const choices: string[] = [];
   for (const replacement of candidate.replacements) {
     const mutated = replace(source, candidate, replacement);
     if (mutated === source || mutated.length > MAX_SOURCE_LENGTH) continue;
     const result = evaluateWithin(generation, mutated);
-    if (!result) return;
-    if (result.kind === 'compileError' && input.bugKind !== 'logical')
-      choices.push({ source: mutated, kind: 'syntax' });
-    if (result.kind === 'success' && input.bugKind !== 'syntax' && !adapter.equals(target, result.target))
-      choices.push({ source: mutated, kind: 'logical' });
+    if (!result) return 'timeout';
+    const accepted =
+      result.kind === 'success'
+        ? !adapter.equals(target, result.target)
+        : adapter.acceptsRepairFailure(result, source.slice(candidate.start, candidate.end), replacement);
+    if (accepted) choices.push(mutated);
   }
-  return choices;
+  if (choices.length > 0) return { displayProgram: random.pick(choices) };
 }
 
 /** Evaluates `source`, or returns undefined when generation ran out of time so that no range is judged by machine load. */

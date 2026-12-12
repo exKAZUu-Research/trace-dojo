@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   twoDimensionalArray1: {
@@ -410,6 +411,7 @@ public class Main {
   ),
 
   challengeII8SelectedRowSum: {
+    generation: generation.exceptions,
     title: '選んだ行の合計',
     program: `public class Main {
     public static void main(String[] args) {
@@ -426,6 +428,7 @@ public class Main {
 }`,
   },
   challengeII8ColumnSum: {
+    generation: generation.exceptions,
     title: '列をたどる合計',
     program: `public class Main {
     public static void main(String[] args) {
@@ -442,6 +445,7 @@ public class Main {
 }`,
   },
   challengeII8DiagonalComparison: {
+    generation: generation.exceptions,
     title: '対角の値を比べる',
     program: `public class Main {
     public static void main(String[] args) {
@@ -462,6 +466,7 @@ public class Main {
 }`,
   },
   challengeII8RaggedRows: {
+    generation: generation.exceptions,
     title: '長さの違う行',
     program: `public class Main {
     public static void main(String[] args) {
@@ -480,6 +485,7 @@ public class Main {
 }`,
   },
   challengeII8MatrixDependency: {
+    generation: generation.exceptions,
     title: '書き換えたセルを使う',
     program: `public class Main {
     public static void main(String[] args) {
@@ -497,6 +503,7 @@ public class Main {
 }`,
   },
   challengeII8AliasedRow: {
+    generation: generation.exceptions,
     title: '行を指す別名',
     program: `public class Main {
     public static void main(String[] args) {
@@ -514,6 +521,7 @@ public class Main {
 }`,
   },
   challengeII8LayerSelection: {
+    generation: generation.exceptions,
     title: '三次元配列の層を選ぶ',
     program: `public class Main {
     public static void main(String[] args) {
@@ -531,6 +539,7 @@ public class Main {
 }`,
   },
   challengeII8CrossLayerSum: {
+    generation: generation.exceptions,
     title: '層をまたいで足す',
     program: `public class Main {
     public static void main(String[] args) {
@@ -548,6 +557,7 @@ public class Main {
 }`,
   },
   challengeII8ReplaceNestedRow: {
+    generation: generation.exceptions,
     title: '層の中の行を交換',
     program: `public class Main {
     public static void main(String[] args) {
@@ -565,6 +575,7 @@ public class Main {
 }`,
   },
   challengeII8RaggedVolume: {
+    generation: generation.exceptions,
     title: '三次元の長さをたどる',
     program: `public class Main {
     public static void main(String[] args) {

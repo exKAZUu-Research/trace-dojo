@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   elseIf1: {
@@ -257,6 +258,7 @@ public class Main {
   ),
 
   challengeI5OverlappingRanges: {
+    generation: generation.selection,
     title: '重なる条件',
     program: `public class Main {
     public static void main(String[] args) {
@@ -275,6 +277,7 @@ public class Main {
 }`,
   },
   challengeI5DescendingCategories: {
+    generation: generation.selection,
     title: '減りながら分岐',
     program: `public class Main {
     public static void main(String[] args) {
@@ -294,6 +297,7 @@ public class Main {
 }`,
   },
   challengeI5ComputedSelector: {
+    generation: generation.selection,
     title: '計算した番号で選ぶ',
     program: `public class Main {
     public static void main(String[] args) {
@@ -314,6 +318,7 @@ public class Main {
 }`,
   },
   challengeI5GroupedState: {
+    generation: generation.selection,
     title: 'まとめられた番号',
     program: `public class Main {
     public static void main(String[] args) {
@@ -337,6 +342,7 @@ public class Main {
 }`,
   },
   challengeI5DefaultTransition: {
+    generation: generation.selection,
     title: '既定から次の状態へ',
     program: `public class Main {
     public static void main(String[] args) {
@@ -358,6 +364,7 @@ public class Main {
 }`,
   },
   challengeI5CaseSequence: {
+    generation: generation.selection,
     title: '一つのケースの二命令',
     program: `public class Main {
     public static void main(String[] args) {
@@ -379,6 +386,7 @@ public class Main {
 }`,
   },
   challengeI5SwitchThenCondition: {
+    generation: generation.selection,
     title: '選んだ後に判定',
     program: `public class Main {
     public static void main(String[] args) {
@@ -402,6 +410,7 @@ public class Main {
 }`,
   },
   challengeI5AssignmentPriority: {
+    generation: generation.selection,
     title: '先に成立する条件',
     program: `public class Main {
     public static void main(String[] args) {
@@ -424,6 +433,7 @@ public class Main {
 }`,
   },
   challengeI5NestedSelection: {
+    generation: generation.selection,
     title: 'ケースの中の判定',
     program: `public class Main {
     public static void main(String[] args) {
@@ -447,6 +457,7 @@ public class Main {
 }`,
   },
   challengeI5StateCycle: {
+    generation: generation.selection,
     title: '巡る状態',
     program: `public class Main {
     public static void main(String[] args) {

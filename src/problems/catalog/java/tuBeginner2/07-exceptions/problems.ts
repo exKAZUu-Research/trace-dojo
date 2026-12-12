@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   exception1: {
@@ -389,6 +390,7 @@ class Stop extends Exception { }
   ),
 
   challengeII7ValidateBeforeMove: {
+    generation: generation.exceptions,
     title: '進む前の例外',
     program: `public class Main {
     public static void main(String[] args) {
@@ -415,6 +417,7 @@ class Stop extends Exception { }
 }`,
   },
   challengeII7PartialProgress: {
+    generation: generation.exceptions,
     title: '途中まで進んだ後の例外',
     program: `public class Main {
     public static void main(String[] args) {
@@ -441,6 +444,7 @@ class Stop extends Exception { }
 }`,
   },
   challengeII7SkippedTrySuffix: {
+    generation: generation.exceptions,
     title: '実行されないtryの続き',
     program: `public class Main {
     public static void main(String[] args) {
@@ -468,6 +472,7 @@ class Stop extends Exception { }
 }`,
   },
   challengeII7LocalRecovery: {
+    generation: generation.exceptions,
     title: 'メソッド内で回復する',
     program: `public class Main {
     public static void main(String[] args) {
@@ -493,6 +498,7 @@ class Stop extends Exception { }
 }`,
   },
   challengeII7RethrowHeading: {
+    generation: generation.exceptions,
     title: '向きを変えて投げ直す',
     program: `public class Main {
     public static void main(String[] args) {
@@ -523,6 +529,7 @@ class Stop extends Exception { }
 }`,
   },
   challengeII7SecondRequestRejected: {
+    generation: generation.exceptions,
     title: '二度目の依頼で例外',
     program: `public class Main {
     public static void main(String[] args) {
@@ -550,6 +557,7 @@ class Stop extends Exception { }
 class EmptyRequest extends RuntimeException {}`,
   },
   challengeII7BudgetException: {
+    generation: generation.exceptions,
     title: '残りがなくなった例外',
     program: `public class Main {
     public static void main(String[] args) {
@@ -577,6 +585,7 @@ class EmptyRequest extends RuntimeException {}`,
 class NoBudget extends RuntimeException {}`,
   },
   challengeII7CatchEachIteration: {
+    generation: generation.exceptions,
     title: '各回の例外を受け止める',
     program: `public class Main {
     public static void main(String[] args) {
@@ -601,6 +610,7 @@ class NoBudget extends RuntimeException {}`,
 class SkippedVisit extends RuntimeException {}`,
   },
   challengeII7CatchWholeLoop: {
+    generation: generation.exceptions,
     title: 'ループ全体から抜ける例外',
     program: `public class Main {
     public static void main(String[] args) {
@@ -627,6 +637,7 @@ class SkippedVisit extends RuntimeException {}`,
 class RouteFinished extends RuntimeException {}`,
   },
   challengeII7TranslatedException: {
+    generation: generation.exceptions,
     title: '例外を別の種類に変える',
     program: `public class Main {
     public static void main(String[] args) {

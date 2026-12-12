@@ -160,7 +160,7 @@ test('configured formats open a Java practice blank and offer only the configure
     seed: 'configured',
     language: 'java',
     format: 'fillInBlank',
-    selectors: ['call'],
+    selectors: [{ selector: 'call' }],
   });
   transport.start.mockResolvedValue({
     ...snapshot,

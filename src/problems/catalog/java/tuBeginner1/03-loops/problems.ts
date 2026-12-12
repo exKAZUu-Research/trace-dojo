@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   while1: {
@@ -222,6 +223,7 @@ public class Main {
   ),
 
   challengeI3CountdownRetreat: {
+    generation: generation.loops,
     title: '数えながら戻る',
     program: `public class Main {
     public static void main(String[] args) {
@@ -238,6 +240,7 @@ public class Main {
 }`,
   },
   challengeI3StrideCounter: {
+    generation: generation.loops,
     title: '二つずつ数える',
     program: `public class Main {
     public static void main(String[] args) {
@@ -251,6 +254,7 @@ public class Main {
 }`,
   },
   challengeI3ConsumedBudget: {
+    generation: generation.loops,
     title: '二つずつ使う残り',
     program: `public class Main {
     public static void main(String[] args) {
@@ -266,6 +270,7 @@ public class Main {
 }`,
   },
   challengeI3AccumulatedOrigin: {
+    generation: generation.loops,
     title: '計算してから出発',
     program: `public class Main {
     public static void main(String[] args) {
@@ -282,6 +287,7 @@ public class Main {
 }`,
   },
   challengeI3MultiplicativeStop: {
+    generation: generation.loops,
     title: '倍になるカウンター',
     program: `public class Main {
     public static void main(String[] args) {
@@ -297,6 +303,7 @@ public class Main {
 }`,
   },
   challengeI3ChainedLoops: {
+    generation: generation.loops,
     title: '続けて使うカウンター',
     program: `public class Main {
     public static void main(String[] args) {
@@ -315,6 +322,7 @@ public class Main {
 }`,
   },
   challengeI3ShrinkingLimit: {
+    generation: generation.loops,
     title: '近づく二つの値',
     program: `public class Main {
     public static void main(String[] args) {
@@ -332,6 +340,7 @@ public class Main {
 }`,
   },
   challengeI3PreupdatedBudget: {
+    generation: generation.loops,
     title: '先に減らして進む',
     program: `public class Main {
     public static void main(String[] args) {
@@ -348,6 +357,7 @@ public class Main {
 }`,
   },
   challengeI3RemainderOrigin: {
+    generation: generation.loops,
     title: '合計の余りから出発',
     program: `public class Main {
     public static void main(String[] args) {
@@ -365,6 +375,7 @@ public class Main {
 }`,
   },
   challengeI3ZeroPassSection: {
+    generation: generation.loops,
     title: '実行されない区間',
     program: `public class Main {
     public static void main(String[] args) {

@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   multiObject1: {
@@ -312,6 +313,7 @@ public class Main {
   ),
 
   challengeII1SharedHeading: {
+    generation: generation.arrays,
     title: '同じ亀を指す二つの名前',
     program: `public class Main {
   public static void main(String[] args) {
@@ -331,6 +333,7 @@ public class Main {
 }`,
   },
   challengeII1SwapHandles: {
+    generation: generation.arrays,
     title: '名前を交換した後の進路',
     program: `public class Main {
   public static void main(String[] args) {
@@ -351,6 +354,7 @@ public class Main {
 }`,
   },
   challengeII1RowAlias: {
+    generation: generation.arrays,
     title: '配列の中の亀と別名',
     program: `public class Main {
   public static void main(String[] args) {
@@ -370,6 +374,7 @@ public class Main {
 }`,
   },
   challengeII1ReplaceSlot: {
+    generation: generation.arrays,
     title: '入れ替えた要素と残った別名',
     program: `public class Main {
   public static void main(String[] args) {
@@ -389,6 +394,7 @@ public class Main {
 }`,
   },
   challengeII1DetachAlias: {
+    generation: generation.arrays,
     title: '別名の付け替え',
     program: `public class Main {
   public static void main(String[] args) {
@@ -408,6 +414,7 @@ public class Main {
 }`,
   },
   challengeII1BlockedLane: {
+    generation: generation.arrays,
     title: '隣の亀が動くと通れる',
     program: `public class Main {
   public static void main(String[] args) {
@@ -431,6 +438,7 @@ public class Main {
 }`,
   },
   challengeII1RepeatedEntry: {
+    generation: generation.arrays,
     title: '同じ亀が二つの要素にある',
     program: `public class Main {
   public static void main(String[] args) {
@@ -450,6 +458,7 @@ public class Main {
 }`,
   },
   challengeII1PassReference: {
+    generation: generation.arrays,
     title: 'メソッドへ渡した亀',
     program: `public class Main {
   public static void main(String[] args) {
@@ -471,6 +480,7 @@ public class Main {
 }`,
   },
   challengeII1KeepOriginal: {
+    generation: generation.arrays,
     title: '元の参照を残して新しい亀へ',
     program: `public class Main {
   public static void main(String[] args) {
@@ -490,6 +500,7 @@ public class Main {
 }`,
   },
   challengeII1ParameterRebind: {
+    generation: generation.arrays,
     title: '引数の付け替えは呼び出し元へ戻らない',
     program: `public class Main {
   public static void main(String[] args) {

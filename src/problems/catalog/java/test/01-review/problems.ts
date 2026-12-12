@@ -1,7 +1,9 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   test1: {
+    generation: generation.exceptions,
     title: 'ステップ実行のテスト用問題(1)',
     program: `public class Main {
   public static void main(String[] args) {
@@ -13,6 +15,7 @@ export const problems = {
 }`,
   },
   test2: {
+    generation: generation.exceptions,
     title: 'ステップ実行のテスト用問題(2)',
     program: `public class Main {
   public static void main(String[] args) {
@@ -26,6 +29,7 @@ export const problems = {
 }`,
   },
   test3: {
+    generation: generation.exceptions,
     title: 'ステップ実行のテスト用問題(3)',
     program: `public class Main {
   public static void main(String[] args) {
@@ -44,6 +48,7 @@ export const problems = {
 }`,
   },
   test4: {
+    generation: generation.exceptions,
     title: 'ステップ実行のテスト用問題(4)',
     program: `public class Main {
   public static void main(String[] args) {
@@ -64,6 +69,7 @@ export const problems = {
 }`,
   },
   test5: {
+    generation: generation.exceptions,
     title: 'チェックポイント取得のテスト用問題',
     program: `public class Straight {
   public static void main(String[] args) {
@@ -79,6 +85,7 @@ export const problems = {
 }`,
   },
   test9: {
+    generation: generation.exceptions,
     title: 'ステップ実行のテスト用問題(9)',
     program: `public class Main {
   public static void main(String[] args) {
@@ -125,6 +132,7 @@ class MyTurtle2 {
 }`,
   },
   oop1: {
+    generation: generation.exceptions,
     title: 'オブジェクト指向プログラミング(1)',
     program: `public class Main {
   public static void main(String[] args) {
@@ -138,6 +146,7 @@ class MyTurtle2 {
 }`,
   },
   oop2: {
+    generation: generation.exceptions,
     title: 'オブジェクト指向プログラミング(2)',
     program: `public class Main {
   public static void main(String[] args) {
