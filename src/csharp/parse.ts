@@ -345,7 +345,9 @@ function parenthesizedErrors(root: Node): Edit[] {
       continue;
     const semicolon = next.lastChild;
     if (semicolon?.type !== ';') continue;
-    edits.push({ index: error.startIndex, text: '(' }, { index: semicolon.startIndex, text: ')' });
+    // A parenthesized name alone can still be read as a cast. The null-forgiving operator preserves the operand.
+    const closing = next.type === 'empty_statement' ? ')!' : ')';
+    edits.push({ index: error.startIndex, text: '(' }, { index: semicolon.startIndex, text: closing });
   }
   return edits;
 }
