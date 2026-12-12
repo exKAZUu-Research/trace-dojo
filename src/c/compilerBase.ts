@@ -257,24 +257,30 @@ export abstract class CompilerBase {
   // Types -------------------------------------------------------------------------------------------------------------
 
   /** The type that specifiers name, declaring the structs, unions, and enums they define. */
-  protected baseType(specifiers: Specifiers): CType {
-    return this.qualify(this.typeSpecifier(specifiers.type), specifiers.qualifiers);
+  protected baseType(specifiers: Specifiers, directParameter = false): CType {
+    return this.qualify(this.typeSpecifier(specifiers.type), specifiers.qualifiers, directParameter);
   }
 
-  private qualify(type: CType, { isConst, isVolatile, restrictRow, nullability }: Qualifiers): CType {
+  private qualify(
+    type: CType,
+    { isConst, isVolatile, restrictRow, nullability }: Qualifiers,
+    directParameter = false
+  ): CType {
     if (restrictRow !== undefined) {
       let element = type;
       while (element.kind === 'array') element = element.of;
       if (element.kind !== 'pointer' || element.to.kind === 'function')
         this.error(restrictRow, 'restrict はオブジェクトへのポインタにだけ指定できます。');
     }
+    type = withQualifiers(type, isConst, isVolatile);
+    if (directParameter && type.kind === 'array') type = { kind: 'pointer', to: type.of };
     for (const { word, row } of nullability ?? []) {
       if (type.kind !== 'pointer') this.error(row, `${word} はポインタにだけ指定できます。`);
       if (type.nullability && type.nullability !== word)
         this.error(row, `${type.nullability} と ${word} は同時に指定できません。`);
       type = { ...type, nullability: word };
     }
-    return withQualifiers(type, isConst, isVolatile);
+    return type;
   }
 
   private typeSpecifier(specifier: TypeSpecifier): CType {
@@ -617,14 +623,16 @@ export abstract class CompilerBase {
     this.inParameter = true;
     let declared: ReturnType<CompilerBase['declaredType']>;
     try {
-      declared = this.withScope(() => this.declaredType(this.baseType(param.specifiers), param.declarator));
+      const { specifiers, declarator } = param;
+      declared = this.withScope(() =>
+        this.declaredType(this.baseType(specifiers, declarator.kind === 'name'), declarator)
+      );
     } finally {
       this.inParameter = previous;
     }
     const { type, name } = declared;
-    if (type.kind === 'array')
-      return { type: withQualifiers({ kind: 'pointer', to: type.of }, false, false), ...(name ? { name } : {}) };
-    if (type.kind === 'function') return { type: { kind: 'pointer', to: type }, ...(name ? { name } : {}) };
+    if (type.kind === 'array' || type.kind === 'function')
+      return { type: { kind: 'pointer', to: type.kind === 'array' ? type.of : type }, ...(name ? { name } : {}) };
     return { type, ...(name ? { name } : {}) };
   }
 
