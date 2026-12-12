@@ -223,9 +223,9 @@ export class ExpressionConverter {
         return this.memberAccess(target, requiredField(node, 'name'), position);
       }
       case 'member_access_expression': {
-        const targetNode = requiredField(node, 'expression');
-        const target = this.convertOperand(targetNode);
-        return this.memberAccess(target, requiredField(node, 'name'), position);
+        return this.extendAccess(requiredField(node, 'expression'), (target) =>
+          this.memberAccess(target, requiredField(node, 'name'), position)
+        );
       }
       case 'member_binding_expression': {
         return this.memberAccess({ kind: 'conditionalReceiver', ...position }, requiredField(node, 'name'), position);
@@ -235,20 +235,20 @@ export class ExpressionConverter {
         return { kind: 'elementAccess', target: { kind: 'conditionalReceiver', ...position }, args, ...position };
       }
       case 'conditional_access_expression': {
-        return {
+        return this.extendAccess(requiredField(node, 'condition'), (target) => ({
           kind: 'conditionalAccess',
-          target: this.convertOperand(requiredField(node, 'condition')),
+          target,
           access: this.convertExpression(namedChildren(node)[1]),
           ...position,
-        };
+        }));
       }
       case 'invocation_expression': {
-        return {
+        return this.extendAccess(requiredField(node, 'function'), (target) => ({
           kind: 'invocation',
-          target: this.convertOperand(requiredField(node, 'function')),
+          target,
           args: this.convertArguments(requiredField(node, 'arguments')),
           ...position,
-        };
+        }));
       }
       case 'element_access_expression': {
         const subscript = requiredField(node, 'subscript');
@@ -264,12 +264,12 @@ export class ExpressionConverter {
               message: "CS0178: 無効な次元指定子です: ',' または ']' を指定してください",
             }))
           );
-        return {
+        return this.extendAccess(target, (target) => ({
           kind: 'elementAccess',
-          target: this.convertOperand(requiredField(node, 'expression')),
+          target,
           args: namedChildren(subscript).map((arg) => this.convertArgument(arg)),
           ...position,
-        };
+        }));
       }
       default: {
         return undefined;
@@ -349,7 +349,8 @@ export class ExpressionConverter {
         const [operand] = namedChildren(node);
         if (node.lastChild?.isMissing) return this.convertExpression(operand);
         const operator = childrenOf(node).at(-1)?.type;
-        if (operator === '!') return { kind: 'nullForgiving', operand: this.convertExpression(operand), ...position };
+        if (operator === '!')
+          return this.extendAccess(operand, (value) => ({ kind: 'nullForgiving', operand: value, ...position }));
         return {
           kind: 'increment',
           operator: operator === '++' ? '++' : '--',
@@ -442,9 +443,13 @@ export class ExpressionConverter {
     }
   }
 
-  /** Converts the operand of a member access or a call, where a predefined type names its type. */
-  private convertOperand(node: Node): Expression {
-    return this.convertExpression(node);
+  private extendAccess(node: Node, extend: (target: Expression) => Expression): Expression {
+    const target = this.convertExpression(node);
+    if (node.type === 'parenthesized_expression' || target.kind !== 'conditionalAccess') return extend(target);
+    let inner = target;
+    while (inner.access.kind === 'conditionalAccess') inner = inner.access;
+    inner.access = extend(inner.access);
+    return target;
   }
 
   private memberAccess(target: Expression, nameNode: Node, position: ReturnType<typeof positionOf>): Expression {
