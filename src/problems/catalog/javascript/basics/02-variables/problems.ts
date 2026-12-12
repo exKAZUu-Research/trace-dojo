@@ -35,8 +35,9 @@ const 亀 = new Turtle(x, y);`,
     title: '変数の値を更新しよう',
     program: `let x = 2;
 let y = 3;
-x = x + 2;
+x = x + y;
 y += 2;
+x -= 1;
 const 亀 = new Turtle(x, y);`,
   },
   remember: {
@@ -84,11 +85,10 @@ const 亀 = new Turtle(x, y);`,
     generation: { bugFix: copies },
     title: '変数を使おう',
     program: `let x = 4;
-let y = 1;
-let n = x;
-x = y;
-y = n;
-const 亀 = new Turtle(x, y);`,
+const y = 1;
+const saved = x;
+x = x - y;
+const 亀 = new Turtle(x, saved);`,
   },
   offset: {
     generation: { bugFix: arithmetic },
@@ -157,12 +157,12 @@ const y = 4 - 1 * 2;
 const 亀 = new Turtle(x, y);`,
   },
   double: {
-    generation: { fillInBlank: updates, bugFix: updates },
+    generation: { fillInBlank: updates, bugFix: arithmetic },
     title: '変数の値を更新しよう',
     program: `let x = 2;
 let y = 3;
 x = x * 2;
-y *= 2;
+y += y;
 const 亀 = new Turtle(x, y);`,
   },
   savedValue: {
@@ -176,7 +176,7 @@ const y = n - before;
 const 亀 = new Turtle(x, y);`,
   },
   linkedUpdates: {
-    generation: { fillInBlank: updates, bugFix: updates },
+    generation: { fillInBlank: updates, bugFix: arithmetic },
     title: '変数の値を追おう（2）',
     program: `let x = 2;
 let y = 4;
@@ -187,7 +187,7 @@ x -= n;
 const 亀 = new Turtle(x, y);`,
   },
   pairedPositions: {
-    generation: { fillInBlank: updates, bugFix: updates },
+    generation: { fillInBlank: updates, bugFix: arithmetic },
     title: '変数と亀の位置を追おう（1）',
     program: `let x = 1;
 let y = 2;
@@ -202,7 +202,7 @@ const 亀2 = new Turtle(x, y);
 亀2.前に進む();`,
   },
   groupedUpdates: {
-    generation: { fillInBlank: arithmetic, bugFix: updates },
+    generation: { fillInBlank: arithmetic, bugFix: arithmetic },
     title: '計算の順番と変数の値を追おう',
     program: `const a = 2;
 const b = 3;

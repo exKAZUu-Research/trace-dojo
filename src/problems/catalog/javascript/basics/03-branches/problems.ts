@@ -9,8 +9,7 @@ export const problems = {
     title: 'if文を使おう',
     program: `const 亀 = new Turtle();
 const steps = 3;
-const ready = steps > 0;
-if (ready) {
+if (steps > 0) {
   亀.前に進む();
 }`,
   },
@@ -25,12 +24,22 @@ if (n === 2) {
 }
 亀.前に進む();`,
   },
+  storeCondition: {
+    title: '真偽値を使おう',
+    program: `const 亀 = new Turtle(2, 2);
+const steps = 2;
+const ready = steps >= 2;
+if (ready) {
+  亀.右を向く();
+}
+亀.前に進む();`,
+  },
   combineConditions: {
     title: '複数の条件を組み合わせよう',
     program: `const 亀 = new Turtle(2, 2);
-const steps = 2;
+const steps = 1;
 const blocked = false;
-const shortcut = true;
+const shortcut = false;
 if (steps !== 0 && !blocked) {
   亀.前に進む();
 }
@@ -49,20 +58,6 @@ if (n <= 2) {
   亀.左を向く();
 } else {
   亀.前に進む();
-}
-亀.前に進む();`,
-  },
-  shortCircuit: {
-    title: '条件式の評価順序',
-    program: `const 亀 = new Turtle(2, 2);
-const steps = 2;
-const ready = steps >= 2;
-let checked = false;
-if (ready || (checked = true)) {
-  亀.前に進む();
-}
-if (checked) {
-  亀.右を向く();
 }
 亀.前に進む();`,
   },

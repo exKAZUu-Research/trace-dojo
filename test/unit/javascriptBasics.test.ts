@@ -51,22 +51,22 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
   }
 });
 
-test('short circuiting skips a visible update that would change the turtle path', async () => {
+test('the third branch exercise stores a comparison that changes the turtle path', async () => {
   const lecture = getLecture(courseId, 'branches');
   assert.isDefined(lecture);
-  const entry = getMainEntry(courseId, 'branches', lecture.main[4]!);
+  const entry = getMainEntry(courseId, 'branches', lecture.main[2]!);
   assert.isDefined(entry);
-  const skipped = await instantiateTemplate(nodeRunner, entry.program, seed, entry.language);
-  const shorter = entry.program.replace('steps = 2', 'steps = 1');
-  const evaluated = await instantiateTemplate(nodeRunner, shorter, seed, entry.language);
-  expect(skipped.uncaughtException).toBeUndefined();
-  expect(evaluated.uncaughtException).toBeUndefined();
-  expect(skipped.finalVars.checked).toBe(false);
-  expect(evaluated.finalVars.checked).toBe(true);
+  const original = await instantiateTemplate(nodeRunner, entry.program, seed, entry.language);
+  const fewerSteps = entry.program.replace('steps = 2', 'steps = 1');
+  const changed = await instantiateTemplate(nodeRunner, fewerSteps, seed, entry.language);
+  expect(original.uncaughtException).toBeUndefined();
+  expect(changed.uncaughtException).toBeUndefined();
+  expect(original.finalVars.ready).toBe(true);
+  expect(changed.finalVars.ready).toBe(false);
   expect(
     isSameTurtleState(
-      { board: skipped.finalBoard, turtles: skipped.finalTurtles },
-      { board: evaluated.finalBoard, turtles: evaluated.finalTurtles }
+      { board: original.finalBoard, turtles: original.finalTurtles },
+      { board: changed.finalBoard, turtles: changed.finalTurtles }
     )
   ).toBe(false);
 });
