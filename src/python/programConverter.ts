@@ -3,6 +3,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
+import { augmentedTargetError } from './assignmentExpressions';
 import type {
   ClassDef,
   ExceptHandler,
@@ -363,7 +364,7 @@ export class ProgramConverter extends ExpressionConverter {
     const row = rowOf(node);
     const leftNode = field(node, 'left');
     if (!['identifier', 'attribute', 'subscript'].includes(leftNode.type)) {
-      fail(row, `${this.textOf(leftNode)} には複合代入（+= など）を使えません。`);
+      fail(row, augmentedTargetError(this.textOf(leftNode)));
     }
     const operator = field(node, 'operator').type.slice(0, -1);
     const value = this.expression(field(node, 'right'));

@@ -1,5 +1,29 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+export const STARRED_TARGET_ERROR = '* を付けた代入先は、( ) や [ ] で囲んだ並びの中にしか書けません。';
+
+export function augmentedTargetError(target: string): string {
+  return `${target} には複合代入（+= など）を使えません。`;
+}
+
+export function recoveredAssignmentError(node: Node): { node: Node; message: string } | undefined {
+  if (node.type === 'pattern_list') {
+    if (node.firstNamedChild?.type === 'list_splat_pattern' && node.lastChild?.isMissing && node.lastChild.type === ',')
+      return { node, message: STARRED_TARGET_ERROR };
+    return undefined;
+  }
+  const operator = node.lastChild;
+  if (!operator || !/^(?:\*\*|\/\/|<<|>>|[-+*/%@&|^])=$/.test(operator.type)) return undefined;
+  const statement = node.parent;
+  if (statement?.type === 'expression_statement' && node.previousSibling?.type === ',') {
+    const target = statement.text.slice(0, operator.startIndex - statement.startIndex).trimEnd();
+    return { node: statement, message: augmentedTargetError(target) };
+  }
+  const target = node.firstNamedChild;
+  if (!target || !['tuple', 'list', 'list_splat_pattern', 'call'].includes(target.type)) return undefined;
+  return { node: target, message: augmentedTargetError(target.text) };
+}
+
 /**
  * Why CPython refuses an assignment expression (`name := value`) where it stands, or undefined where it allows one:
  * never within an annotation, and without parentheses only in the positions CPython's grammar names.

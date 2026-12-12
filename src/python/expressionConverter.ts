@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { assignmentExpressionError } from './assignmentExpressions';
+import { assignmentExpressionError, STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type {
   Argument,
   BinaryOperator,
@@ -879,7 +879,7 @@ export abstract class ExpressionConverter {
       }
       case 'list_splat_pattern':
       case 'list_splat': {
-        return fail(row, '* を付けた代入先は、( ) や [ ] で囲んだ並びの中にしか書けません。');
+        return fail(row, STARRED_TARGET_ERROR);
       }
       case 'true':
       case 'false':

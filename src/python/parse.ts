@@ -1,9 +1,9 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, diagnosticIndex, type SourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
-import { unparenthesizedAssignmentError } from './assignmentExpressions';
+import { recoveredAssignmentError, unparenthesizedAssignmentError } from './assignmentExpressions';
 import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
 import { argumentContainerError, ArgumentOrder, namedChildren } from './convertNodes';
@@ -146,7 +146,14 @@ function parseSourceModule(
     },
     // Past the deepest nesting CPython's parser and compiler accept, which a long chain such as `a.b.c...` reaches,
     // converting would only take long before the host's stack ran out.
-    { maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000, tooDeepMessage: deepNestingError().message }
+    {
+      locateErrors: (root, errors) => {
+        const located = locateAssignmentErrors(root, errors);
+        return located === errors ? errors : earlierGrammarError(root, located);
+      },
+      maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000,
+      tooDeepMessage: deepNestingError().message,
+    }
   );
 }
 
@@ -238,14 +245,30 @@ function normalizeIdentifiers(source: string): string {
 
 function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
-    const errors = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
+    const errors = locateAssignmentErrors(root, collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true));
     const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
     if (converted) return converted;
-    const first = firstGrammarSyntaxError(root);
-    if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
-      return [{ row: first.node.startPosition.row, message: first.message }];
-    return errors;
+    return earlierGrammarError(root, errors);
   });
+}
+
+function earlierGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const first = firstGrammarSyntaxError(root);
+  if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
+    return [{ row: first.node.startPosition.row, message: first.message }];
+  return errors;
+}
+
+function locateAssignmentErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  if (errors.length === 0) return errors;
+  const index = diagnosticIndex(errors[0]);
+  for (const node of root.descendantsOfType(['ERROR', 'pattern_list'])) {
+    if (node.startIndex !== index && node.lastChild?.startIndex !== index) continue;
+    const recovered = recoveredAssignmentError(node);
+    if (recovered)
+      return [sourceDiagnostic(recovered.node.startPosition.row, recovered.node.startIndex, recovered.message)];
+  }
+  return errors;
 }
 
 function firstGrammarSyntaxError(root: Node): { node: Node; message: string } | undefined {
