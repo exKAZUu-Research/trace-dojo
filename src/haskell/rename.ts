@@ -14,7 +14,6 @@ import {
   tupleCon,
   tupleType,
   TYPE_KIND,
-  unboxedSumType,
   unboxedTupleType,
   UNIT_CON,
   UNIT_TYPE,
@@ -3674,8 +3673,6 @@ class Renamer {
         const tuple = /^\((,+)\)$/.exec(name.name);
         if (tuple) builtin = tupleType(tuple[1].length + 1);
         builtin ??= unboxedConstructor(name.name)?.type;
-        const sum = /^\(#(\|+)#\)$/.exec(name.name);
-        if (sum) builtin = unboxedSumType(sum[1].length + 1);
       }
     }
     if (builtin) return { k: 'con', entity: builtin, span: name.span };
@@ -4391,14 +4388,11 @@ function specialTypeName(name: string): [string, string] | undefined {
   return tuple ? ['GHC.Internal.Tuple', `Tuple${tuple[1].length + 1}`] : undefined;
 }
 
-/** The constructor of an unboxed tuple, `(#,#)`, or of an alternative of an unboxed sum, `(#_|#)`. */
 function unboxedConstructor(name: string): ConInfo | undefined {
   if (name === '(# #)') return unboxedTupleType(0).cons[0];
   if (name === '(#_#)') return unboxedTupleType(1).cons[0];
   const tuple = /^\(#(,+)#\)$/.exec(name);
   if (tuple) return unboxedTupleType(tuple[1].length + 1).cons[0];
-  const sum = /^\(#(\|*)_(\|*)#\)$/.exec(name);
-  if (sum) return unboxedSumType(sum[1].length + sum[2].length + 1).cons[sum[1].length];
   return undefined;
 }
 

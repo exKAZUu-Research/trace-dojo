@@ -2,7 +2,7 @@ import type { Node, Tree } from '@willbooster/web-tree-sitter';
 
 import type { CompileError } from '../interpreter/diagnostics';
 // code-gauge-allow-file fileNcss -- The syntax-tree conversion covers every node kind of the grammar in one pass.
-import { unboxedSumConName, unboxedTupleName } from './builtinTypes';
+import { unboxedTupleName } from './builtinTypes';
 import { compileError as syntaxError, unsupportedError } from './errors';
 import type { Extensions } from './extensions';
 import type { FeatureGates } from './features';
@@ -1721,6 +1721,13 @@ function convertQuantifiedType(features: ConvertContext, node: Node): TypeExpr {
 // code-gauge-allow functionNcss -- One case per type node kind of the grammar.
 function convertType(features: ConvertContext, node: Node): TypeExpr {
   const span = spanOf(node);
+  const tuple = unboxedTuple(features, node);
+  if (tuple) {
+    const { name, elems } = tuple;
+    let type: TypeExpr = { kind: 'tcon', name: { name, span }, span };
+    for (const elem of elems) type = { kind: 'tapp', fn: type, arg: convertType(features, elem), span };
+    return type;
+  }
   if (node.type === 'splice' || node.type === 'quasiquote') {
     const graft = grafted(features, node, 'type');
     if (graft) return graft.type;
@@ -1807,16 +1814,6 @@ function convertType(features: ConvertContext, node: Node): TypeExpr {
     case 'unit': {
       return { kind: 'tcon', name: { name: '()', span }, span };
     }
-    case 'unboxed_unit':
-    case 'unboxed_tuple':
-    case 'unboxed_sum':
-    case 'prefix_unboxed_tuple':
-    case 'prefix_unboxed_sum': {
-      const { name, elems } = unboxedParts(features, node, true);
-      let type: TypeExpr = { kind: 'tcon', name: { name, span }, span };
-      for (const elem of elems) type = { kind: 'tapp', fn: type, arg: convertType(features, elem), span };
-      return type;
-    }
     case 'star': {
       // Whether `*` is the kind Type (StarIsType) or GHC.TypeLits' multiplication, the renamer decides.
       return { kind: 'tcon', name: { name: '*', span }, star: true, span };
@@ -1897,6 +1894,13 @@ export function hasStarArgument(type: TypeExpr): boolean {
 export function convertExpr(features: ConvertContext, node: Node): Expr {
   rejectUnsupported(node);
   const span = spanOf(node);
+  const tuple = unboxedTuple(features, node);
+  if (tuple) {
+    const { name, elems } = tuple;
+    let expr: Expr = { kind: 'con', name: { name, span }, span };
+    for (const elem of elems) expr = { kind: 'app', fn: expr, arg: convertExpr(features, elem), span };
+    return expr;
+  }
   switch (node.type) {
     case 'variable':
     case 'constructor':
@@ -1996,15 +2000,6 @@ export function convertExpr(features: ConvertContext, node: Node): Expr {
     }
     case 'unit': {
       return { kind: 'con', name: { name: '()', span }, span };
-    }
-    case 'unboxed_unit':
-    case 'unboxed_tuple':
-    case 'unboxed_sum':
-    case 'prefix_unboxed_tuple': {
-      const { name, elems } = unboxedParts(features, node, false);
-      let expr: Expr = { kind: 'con', name: { name, span }, span };
-      for (const elem of elems) expr = { kind: 'app', fn: expr, arg: convertExpr(features, elem), span };
-      return expr;
     }
     case 'prefix_tuple': {
       return { kind: 'con', name: { name: node.text.replaceAll(/\s+/g, ''), span }, span };
@@ -2239,29 +2234,16 @@ function convertMultiWayIf(features: ConvertContext, node: Node, span: Span): Ex
   return multiWayIf(branches, span);
 }
 
-/**
- * The constructor (or, in a type, the type) an unboxed tuple or sum names, with its parts: `(# a, b #)` is `(#,#)`
- * applied to `a` and `b`; `(# | x #)` is the second alternative of two, `(#|_#)`, applied to `x`.
- */
-function unboxedParts(features: ConvertContext, node: Node, inType: boolean): { name: string; elems: Node[] } {
-  const span = spanOf(node);
-  const sum = node.type === 'unboxed_sum' || node.type === 'prefix_unboxed_sum';
-  if (!features.allows(sum ? 'unboxedSums' : 'unboxedTuples')) {
-    const extension = sum ? 'UnboxedSums' : 'UnboxedTuples';
-    throw syntaxError(span, `ボックス化されない${sum ? '和型' : 'タプル'}を使うには、${extension} の拡張が要ります。`);
-  }
-  const text = node.text.replaceAll(/\s+/g, '');
-  if (node.type === 'prefix_unboxed_tuple') return { name: text === '(##)' ? '(# #)' : text, elems: [] };
-  if (node.type === 'prefix_unboxed_sum') return { name: text, elems: [] };
-  const elems = fields(node, 'element');
-  if (node.type === 'unboxed_unit') return { name: unboxedTupleName(0), elems: [] };
-  if (node.type === 'unboxed_tuple') return { name: unboxedTupleName(elems.length), elems };
-  const bars = node.children.filter((child) => child?.type === '|').length;
-  if (inType) return { name: `(#${'|'.repeat(bars)}#)`, elems };
-  if (elems.length !== 1) throw syntaxError(span, 'ボックス化されない和型の値には、要素を 1 つ書いてください。');
-  const element = elems[0];
-  const before = node.children.filter((child) => child?.type === '|' && child.startIndex < element.startIndex).length;
-  return { name: unboxedSumConName(before, bars + 1), elems };
+const TUPLE_NODES = new Set(['tuple', 'parens', 'unit', 'prefix_tuple']);
+
+function unboxedTuple(features: ConvertContext, node: Node): { name: string; elems: Node[] } | undefined {
+  if (!TUPLE_NODES.has(node.type) || node.lastChild?.type !== '#)') return undefined;
+  if (!features.allows('unboxedTuples'))
+    throw syntaxError(spanOf(node), 'ボックス化されないタプルを使うには、UnboxedTuples の拡張が要ります。');
+  if (node.type === 'prefix_tuple')
+    return { name: unboxedTupleName(node.children.filter((child) => child.type === ',').length + 1), elems: [] };
+  const elems = namedChildren(node);
+  return { name: unboxedTupleName(elems.length), elems };
 }
 
 function requireTemplateHaskell(features: ConvertContext, span: Span, quotes = false): void {
@@ -2670,6 +2652,11 @@ function convertLiteral(features: ConvertContext, node: Node): SourceLiteral {
 export function convertPattern(features: ConvertContext, node: Node): Pat {
   rejectUnsupported(node);
   const span = spanOf(node);
+  const tuple = unboxedTuple(features, node);
+  if (tuple) {
+    const { name, elems } = tuple;
+    return { kind: 'pcon', con: { name, span }, args: elems.map((node) => convertPattern(features, node)), span };
+  }
   if (node.type === 'splice' || node.type === 'quasiquote') {
     const graft = grafted(features, node, 'pat');
     if (graft) return graft.pat;
@@ -2714,12 +2701,6 @@ export function convertPattern(features: ConvertContext, node: Node): Pat {
     }
     case 'unit': {
       return { kind: 'pcon', con: { name: '()', span }, args: [], span };
-    }
-    case 'unboxed_unit':
-    case 'unboxed_tuple':
-    case 'unboxed_sum': {
-      const { name, elems } = unboxedParts(features, node, false);
-      return { kind: 'pcon', con: { name, span }, args: elems.map((node) => convertPattern(features, node)), span };
     }
     case 'prefix_tuple': {
       return { kind: 'pcon', con: { name: node.text.replaceAll(/\s+/g, ''), span }, args: [], span };

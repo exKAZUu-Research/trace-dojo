@@ -84,7 +84,6 @@ export class TypePrinter {
     if (args.length !== entity.arity) return undefined;
     const parts = args.map((arg) => this.show(arg));
     if (entity.special === 'unboxedTuple') return parts.length === 0 ? '(# #)' : `(# ${parts.join(', ')} #)`;
-    if (entity.special === 'unboxedSum') return `(# ${parts.join(' | ')} #)`;
     if (entity.special === 'tuple') return `(${parts.join(', ')})`;
     return undefined;
   }
