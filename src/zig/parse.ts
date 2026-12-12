@@ -78,9 +78,16 @@ function zigSyntaxErrors(
   if (node.isError && node.endIndex >= source.trimEnd().length && opens > closes) {
     return [{ ...first, row: root.endPosition.row }];
   }
-  if (!token || token.endPosition.row >= node.startPosition.row) return [first];
-  if (semicolonRepairsError(source, token.endIndex, node.startIndex, budget)) {
-    return [{ row: token.endPosition.row, message: '「;」が足りません。' }];
+  const next = nextCodeSibling(node.nextSibling);
+  const beforeBreak = node.isError && next && node.endPosition.row < next.startPosition.row ? node : token;
+  const afterBreak = beforeBreak === node ? next : node;
+  if (
+    beforeBreak &&
+    afterBreak &&
+    beforeBreak.endPosition.row < afterBreak.startPosition.row &&
+    semicolonRepairsError(source, beforeBreak.endIndex, afterBreak.startIndex, budget)
+  ) {
+    return [{ row: beforeBreak.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
 }
