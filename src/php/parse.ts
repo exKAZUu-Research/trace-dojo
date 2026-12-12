@@ -392,8 +392,8 @@ function newKeywordError(root: Node, recovering: boolean): SourceDiagnostic | un
 
 function creationClassDiagnostic(root: Node, expression: Node): SourceDiagnostic | undefined {
   const name = expression.namedChildren.find((child) => child.type !== 'comment');
-  if (name?.type === 'ERROR' && name.firstNamedChild?.type === 'name')
-    return unexpectedNewName(name.firstNamedChild, startsNewArgument(expression));
+  if (name?.type === 'ERROR' && name.firstChild?.type === 'name')
+    return unexpectedNewName(name.firstChild, startsNewArgument(expression));
   if (name?.type !== 'name') return undefined;
   if (name.isMissing) {
     const keyword = expression.children.find((child) => child.type === 'new');
