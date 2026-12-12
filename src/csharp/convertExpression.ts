@@ -525,7 +525,7 @@ export class ExpressionConverter {
     }
     const nameNode = field(node, 'name');
     const valueNode = namedChildren(node).find((child) => !sameNode(child, nameNode)) as Node;
-    // The grammar puts an empty identifier where an argument is left out, as in `f(a, )`.
+    // In `(a,)` the missing _identifier_token is hidden, so the tuple reaches conversion with an empty identifier.
     if (valueNode.startIndex === valueNode.endIndex)
       throw new CompileError([
         { row: valueNode.startPosition.row, message: `CS1525: '${node.nextSibling?.text ?? ')'}' は無効です` },
