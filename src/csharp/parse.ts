@@ -31,13 +31,11 @@ function maskWithCalls(source: string): string {
   try {
     const parts: string[] = [];
     let start = 0;
-    for (const token of tree.rootNode.descendantsOfType('with')) {
-      const parent = token.parent;
-      if (
-        parent?.type !== 'with_element' &&
-        !(parent?.type === 'identifier' && parent.parent?.type === 'invocation_expression')
-      )
-        continue;
+    const tokens = leavesOf(tree.rootNode).filter((token) => token.type !== 'comment' && !token.isMissing);
+    for (const [i, token] of tokens.entries()) {
+      if (token.type !== 'with' || tokens[i + 1]?.type !== '(') continue;
+      const before = tokens[i - 1]?.type;
+      if (before !== '[' && before !== ',') continue;
       parts.push(source.slice(start, token.startIndex), '_ith');
       start = token.endIndex;
     }
@@ -299,8 +297,14 @@ const OPERATORS = new Set([
 ]);
 
 function leavesOf(node: Node): Node[] {
-  if (node.childCount === 0) return [node];
-  return node.children.filter((child): child is Node => child !== null).flatMap(leavesOf);
+  const stack = [node];
+  const leaves: Node[] = [];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (current.childCount === 0) leaves.push(current);
+    else for (const child of current.children.toReversed()) stack.push(child);
+  }
+  return leaves;
 }
 
 function lastLeafOf(node: Node): Node {

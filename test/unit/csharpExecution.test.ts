@@ -225,13 +225,13 @@ test.each(['break', 'continue'])('a label on %s cannot silently change the loop 
 });
 
 test('a C# 14 collection preserves calls named with and their source text', () => {
-  const program = `int with(int n) => n + 1;
-int[] values = [5, with(2) + 1];
+  const program = `System.Func<int> with(int n) => () => n + 1;
+int[] values = [with(4)(), with(2)() + 1];
 Console.WriteLine(string.Join(",", values));
-try { ArgumentException.ThrowIfNullOrEmpty(with(2) == 3 ? "" : "ok"); }
+try { ArgumentException.ThrowIfNullOrEmpty(with(2)() == 3 ? "" : "ok"); }
 catch (ArgumentException ex) { Console.WriteLine(ex.ParamName); }`;
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
-    stdout: '5,4\nwith(2) == 3 ? "" : "ok"\n',
+    stdout: '5,4\nwith(2)() == 3 ? "" : "ok"\n',
   });
 });
