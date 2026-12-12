@@ -869,7 +869,8 @@ export class StatementChecker {
     const { result: rightType, yields: rightYields } = this.c.functions.collectImplicitYields(() =>
       this.c.expressions.check(right)
     );
-    if (hasToken(node, 'await')) checkAwaitPlace(this.c, node, true);
+    const awaitToken = node.children.find((child) => child.type === 'await');
+    if (awaitToken) checkAwaitPlace(this.c, awaitToken, isForAwait(node));
     const elementType = this.loopElementType(node, rightType);
     if (!isOf) this.forInObjectTypes.set(node.id, rightType);
     const body = node.childForFieldName('body') as TreeNode;
