@@ -88,10 +88,11 @@ export function resolveCourses(courses: readonly CourseManifest[]): Catalog {
         });
       return { regular: candidates('regular'), fillInBlank: candidates('fillInBlank'), bugFix: candidates('bugFix') };
     };
+    const ordinal = `第${index + 1}回`;
     return {
       index,
       id: lecture.id,
-      title: lecture.title ?? `第${index + 1}回`,
+      title: lecture.title ? `${ordinal} ${lecture.title}` : ordinal,
       main,
       practice: select('practice', practiceIds),
       challenge: select('challenge', challengeIds),
