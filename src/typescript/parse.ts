@@ -151,14 +151,12 @@ function decodedName(node: Node): string {
 
 /** The syntax errors tsc's parser reports where the tree-sitter grammar accepts the program. */
 function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceDiagnostic[]): SourceDiagnostic[] {
-  const errors = withUnterminatedStrings(root, source, parseErrors);
+  const errors = withUnterminatedStrings(root, source, parseErrors).map((error) =>
+    error.message === '「unique symbol」が足りません。' ? { row: error.row, message: "'symbol' が必要です。" } : error
+  );
   const visit = (node: Node): void => {
     const message =
-      (node.type === 'jsdoc_unknown_type' ? '型が必要です。' : undefined) ??
-      // tsc reads `unique` only before `symbol`, which the grammar's `unique_type` lacks.
-      (node.type === 'unique_type' ? "'symbol' が必要です。" : undefined) ??
       inferPlacementError(node) ??
-      htmlCommentError(node) ??
       numericEscapeError(node, source) ??
       characterEscapeError(node) ??
       methodModifierError(node) ??
@@ -174,32 +172,39 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
     for (const child of node.children) if (child) visit(child);
   };
   visit(root);
-  return withNamedSyntaxErrors(root, errors).toSorted((left, right) => left.row - right.row);
+  return withNamedSyntaxErrors(root, source, errors).toSorted((left, right) => left.row - right.row);
 }
 
-/**
- * Replaces the syntax error the parser gives where tsc names the mistake: `let a: string?`, which the parser cannot
- * read past the `?`, with the `?` written after a type and the union it suggests in its place; and an `await` in a
- * function that is not async, which the parser leaves out of the tree, with where `await` is allowed.
- */
-function withNamedSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+function withNamedSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   const named = root.descendantsOfType('ERROR').flatMap((node): SourceDiagnostic[] => {
-    if (!node) return [];
-    if (node.text === 'await') {
-      const message = unparsedAwaitMessage(node);
-      return message ? [{ row: node.startPosition.row, message }] : [];
-    }
-    const type = node.text === '?' ? postfixMarkedType(node) : undefined;
-    if (!type) return [];
-    return [
-      {
-        row: type.startPosition.row,
-        message: `'?' が型の末尾にある書き方は、TypeScript では使えません。'${type.text} | undefined' と書くつもりでしたか？`,
-      },
-    ];
+    const message = namedSyntaxError(node, source);
+    return message ? [{ row: node.startPosition.row, message }] : [];
   });
   const rows = new Set(named.map((error) => error.row));
   return [...errors.filter((error) => !rows.has(error.row) || error.message !== '書き方に誤りがあります。'), ...named];
+}
+
+function namedSyntaxError(node: Node, source: string): string | undefined {
+  if (node.text === 'await') return unparsedAwaitMessage(node);
+  if (source.startsWith('<!--', node.startIndex)) return '型が必要です。';
+  if (
+    source.startsWith('-->', node.startIndex) ||
+    (node.text === '>' && source.slice(node.startIndex - 2, node.endIndex) === '-->')
+  )
+    return '式が必要です。';
+  const last = node.lastChild;
+  if (last?.previousSibling?.type === ':') {
+    if (last.type === '*') return 'JSDoc の型は、ドキュメントコメントの中でしか使えません。';
+    if (last.type === '?') return '型が必要です。';
+    if (last.type === 'unique') return "'symbol' が必要です。";
+  }
+  const mark = node.text;
+  if (mark !== '?' && mark !== '!') return undefined;
+  const prefix = node.parent?.type === 'type_annotation' || node.parent?.type === 'type_alias_declaration';
+  const type = prefix ? node.nextNamedSibling : postfixMarkedType(node);
+  if (!type) return undefined;
+  const suffix = mark === '!' ? '' : prefix ? ' | null | undefined' : ' | undefined';
+  return `'${mark}' が型の${prefix ? '先頭' : '末尾'}にある書き方は、TypeScript では使えません。'${type.text}${suffix}' と書くつもりでしたか？`;
 }
 
 /**
@@ -448,12 +453,6 @@ function superTypeArgumentError(node: Node): SourceDiagnostic | undefined {
   return argumentsNode
     ? { row: argumentsNode.startPosition.row, message: 'super の呼び出しに型引数は指定できません。' }
     : undefined;
-}
-
-/** tsc reads `<!--` as the start of a type assertion and `-->` as an operator, since HTML-like comments are not TypeScript. */
-function htmlCommentError(node: Node): string | undefined {
-  if (node.type !== 'html_comment') return undefined;
-  return node.text.startsWith('<!--') ? '型が必要です。' : '式が必要です。';
 }
 
 /** An unparenthesized unary, `await`, or type assertion expression as the base of `**`, which tsc's parser rejects. */
