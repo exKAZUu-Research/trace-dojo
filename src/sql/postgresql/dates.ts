@@ -98,7 +98,9 @@ function monthIndex(name: string): number | undefined {
   return index === -1 ? undefined : index;
 }
 
+/** Whether the fields make a date, refusing a year before 100, which JavaScript's `Date` reads as 19xx. */
 function isValidDate(year: number, month: number, day: number): boolean {
+  if (year < 100) throw unsupported('紀元 100 年より前の日付');
   return month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
 }
 
