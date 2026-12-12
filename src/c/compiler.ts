@@ -233,8 +233,9 @@ export class Compiler extends StatementCompiler {
   private declareTypedef(name: string, type: CType, row: number): void {
     const existing = this.scope.ordinary.get(name);
     if (existing) {
-      if (existing.kind === 'typedef' && compatible(existing.type, type)) return;
-      this.error(row, `「${name}」が2回宣言されています。`);
+      if (existing.kind !== 'typedef' || !compatible(existing.type, type))
+        this.error(row, `「${name}」が2回宣言されています。`);
+      type = composite(type, existing.type);
     }
     this.scope.ordinary.set(name, { kind: 'typedef', type });
   }
