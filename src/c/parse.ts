@@ -73,6 +73,7 @@ function parseUnit(text: string, headers: HeaderDeclarations[], typedefNames: re
         },
         {
           locateErrors: (root, errors) => {
+            if (current.includes('typedef')) normalizeTypedefs(current, root, budget);
             if (errors.length === 0) return errors;
             const scopes = resolveValueTypes(current, root, headers, budget);
             return cSyntaxDiagnostics(parser, current, root, errors, { headerTypes: typedefNames, typeScopes: scopes });
@@ -84,6 +85,27 @@ function parseUnit(text: string, headers: HeaderDeclarations[], typedefNames: re
       current = error.source;
     }
   }
+}
+
+// C permits typedef among the declaration specifiers. The grammar recognizes it only before the type.
+function normalizeTypedefs(text: string, root: Node, budget: ExecutionBudget): void {
+  let start = 0;
+  const parts: string[] = [];
+  for (const name of root.descendantsOfType(['identifier', 'type_identifier'])) {
+    if (name.text !== 'typedef') continue;
+    const wrapper = name.parent;
+    const declaration = wrapper?.parent;
+    if (!declaration || (declaration.type !== 'declaration' && !declaration.isError)) continue;
+    const type = declaration.childForFieldName('type') ?? declaration.firstNamedChild;
+    if (!type || type.startIndex < start || type.startIndex >= name.startIndex) continue;
+    const prefix = text.slice(type.endIndex, name.startIndex);
+    if (type.endIndex > name.startIndex ? type.type !== 'sized_type_specifier' : prefix.trim()) continue;
+    parts.push(text.slice(start, type.startIndex), 'typedef ', text.slice(type.startIndex, name.startIndex));
+    start = name.endIndex;
+  }
+  if (start === 0) return;
+  budget.spend(text.length);
+  throw new ReparseRequired(parts.join('') + text.slice(start));
 }
 
 function resolveValueTypes(
