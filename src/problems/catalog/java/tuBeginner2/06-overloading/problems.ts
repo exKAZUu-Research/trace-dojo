@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   package1: {
@@ -439,6 +440,7 @@ class Child extends Parent {
   ),
 
   challengeII6StoredDefault: {
+    generation: generation.modifiers,
     title: '引数なしの呼び出しが保存値を使う',
     program: `public class Main {
   public static void main(String[] args) {
@@ -470,6 +472,7 @@ class Dial {
 }`,
   },
   challengeII6BooleanAndNumber: {
+    generation: generation.modifiers,
     title: '論理値と整数で異なる設定',
     program: `public class Main {
   public static void main(String[] args) {
@@ -509,6 +512,7 @@ class Dial {
 }`,
   },
   challengeII6OneAndTwoFields: {
+    generation: generation.modifiers,
     title: '引数の数によって更新するフィールドが違う',
     program: `public class Main {
   public static void main(String[] args) {
@@ -548,6 +552,7 @@ class Dial {
 }`,
   },
   challengeII6ObjectOrDefault: {
+    generation: generation.modifiers,
     title: '引数の亀と保存された亀を使い分ける',
     program: `public class Main {
   public static void main(String[] args) {
@@ -576,6 +581,7 @@ class Dial {
 }`,
   },
   challengeII6TextAndCount: {
+    generation: generation.modifiers,
     title: '文字列と整数のオーバーロード',
     program: `public class Main {
   public static void main(String[] args) {
@@ -611,6 +617,7 @@ class Dial {
 }`,
   },
   challengeII6InheritedSignature: {
+    generation: generation.modifiers,
     title: '親の引数ありと子の引数なし',
     program: `public class Main {
   public static void main(String[] args) {
@@ -643,6 +650,7 @@ class Child extends Parent {
 }`,
   },
   challengeII6DelegatedOverride: {
+    generation: generation.modifiers,
     title: '引数なしの親メソッドから子へ到達する',
     program: `public class Main {
   public static void main(String[] args) {
@@ -676,6 +684,7 @@ class Child extends Parent {
 }`,
   },
   challengeII6ChosenSuperSignature: {
+    generation: generation.modifiers,
     title: 'superで引数のある親の動作を選ぶ',
     program: `public class Main {
   public static void main(String[] args) {
@@ -710,6 +719,7 @@ class Child extends Parent {
 }`,
   },
   challengeII6ArrayOrScalar: {
+    generation: generation.modifiers,
     title: '配列と一つの数を受け取る',
     program: `public class Main {
   public static void main(String[] args) {
@@ -746,6 +756,7 @@ class Dial {
 }`,
   },
   challengeII6ArgumentOrder: {
+    generation: generation.modifiers,
     title: '同じ個数でも引数の型の順で選ぶ',
     program: `public class Main {
   public static void main(String[] args) {

@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each chapter lists its own source keys in teaching order and chooses its challenge bank independently.
 import { defineLecture, mainItemsFor } from '../../../../courses/manifest';
 import { problems } from './problems';
 
@@ -8,7 +9,6 @@ export const variables = defineLecture({
   id: 'variables',
   title: '変数と演算',
   problems,
-  selectors: ['variableReference', 'arithmeticOperator', 'assignmentOperator'],
   main: [
     regular('copy'),
     regular('sum'),

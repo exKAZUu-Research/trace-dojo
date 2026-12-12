@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   makeClass1: {
@@ -337,6 +338,7 @@ class Box {
   ),
 
   challengeII2ConsumeMoves: {
+    generation: generation.objects,
     title: '残り回数を使うたびに減らす',
     program: `public class Main {
   public static void main(String[] args) {
@@ -365,6 +367,7 @@ class Budget {
 }`,
   },
   challengeII2OrientedStart: {
+    generation: generation.objects,
     title: 'コンストラクタが決める向き',
     program: `public class Main {
   public static void main(String[] args) {
@@ -390,6 +393,7 @@ class Compass {
 }`,
   },
   challengeII2IndependentCounters: {
+    generation: generation.objects,
     title: 'それぞれが持つ呼び出し回数',
     program: `public class Main {
   public static void main(String[] args) {
@@ -419,6 +423,7 @@ class Counter {
 }`,
   },
   challengeII2FieldParameter: {
+    generation: generation.objects,
     title: '引数とフィールドに同じ名前',
     program: `public class Main {
   public static void main(String[] args) {
@@ -448,6 +453,7 @@ class Memory {
 }`,
   },
   challengeII2StoredPartner: {
+    generation: generation.objects,
     title: '渡された亀をフィールドに保存',
     program: `public class Main {
   public static void main(String[] args) {
@@ -474,6 +480,7 @@ class Partner {
 }`,
   },
   challengeII2DelayedRequest: {
+    generation: generation.objects,
     title: '前の要求を次の呼び出しで使う',
     program: `public class Main {
   public static void main(String[] args) {
@@ -504,6 +511,7 @@ class Delayed {
 }`,
   },
   challengeII2PairedFields: {
+    generation: generation.objects,
     title: '進む回数と曲がる条件',
     program: `public class Main {
   public static void main(String[] args) {
@@ -535,6 +543,7 @@ class Signal {
 }`,
   },
   challengeII2DerivedAllowance: {
+    generation: generation.objects,
     title: '二つの引数から残り回数を計算',
     program: `public class Main {
   public static void main(String[] args) {
@@ -563,6 +572,7 @@ class Allowance {
 }`,
   },
   challengeII2ReplaceField: {
+    generation: generation.objects,
     title: '途中で亀のフィールドを交換',
     program: `public class Main {
   public static void main(String[] args) {
@@ -589,6 +599,7 @@ class Holder {
 }`,
   },
   challengeII2ComposedAction: {
+    generation: generation.objects,
     title: '二つのメソッドが同じ数を使う',
     program: `public class Main {
   public static void main(String[] args) {

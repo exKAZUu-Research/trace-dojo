@@ -1,4 +1,4 @@
-import type { ChallengeFormat, Selector } from '../generation/types';
+import type { ChallengeFormat, GenerationRules } from '../generation/types';
 
 export type CourseLanguage = 'java' | 'javascript';
 export const languageNames = { java: 'Java', javascript: 'JavaScript' } as const;
@@ -9,6 +9,7 @@ export type ConfiguredLectureIds = Record<string, readonly (string | undefined)[
 export interface Problem {
   title: string;
   program: string;
+  generation?: Partial<Record<ChallengeFormat, GenerationRules>>;
 }
 
 interface MainOptions {
@@ -27,7 +28,6 @@ export interface LectureManifest<Key extends string = string> {
   id?: string;
   title?: string;
   problems: Record<Key, Problem>;
-  selectors: readonly Selector[];
   main: readonly MainItem<NoInfer<Key>>[];
   practice?: Selection<NoInfer<Key>>;
   challenge?: Selection<NoInfer<Key>>;

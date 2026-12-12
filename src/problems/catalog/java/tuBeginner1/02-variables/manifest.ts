@@ -1,6 +1,5 @@
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
-import * as selectors from '../../selectors';
 import { problems } from './problems';
 
 const publishedRegular = publishedRegularFor(problems);
@@ -49,5 +48,4 @@ export const variables = defineLecture({
     ],
   },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
-  selectors: selectors.variables,
 });

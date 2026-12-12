@@ -4,6 +4,7 @@ import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import {
   challengeIds,
   getCourseLanguage,
+  getMainEntry,
   mainSourceIds,
   practiceIds,
   sourcesById,
@@ -18,8 +19,42 @@ import { type ProblemJob, runProblemJob } from '../helpers/problemJobs';
 const JOBS_PER_MESSAGE = 100;
 
 describe.each(browserEngines)('%s', (engine) => {
+  test('JavaScript declaration repair grades the initial exception and corrected code in browser workers', async () => {
+    const entry = getMainEntry('javascriptBasics', 'variables', 'javascriptBasics-decrease-bugFix');
+    if (!entry?.seed || entry.format !== 'bugFix') throw new Error('Missing seeded repair');
+    const session = await openBrowserInterpreterPage(
+      'test/helpers/browserProblemPage.ts',
+      'generateMainProblem',
+      engine
+    );
+    try {
+      const request: MainGenerationInput = {
+        kind: 'main',
+        language: entry.language,
+        programTemplate: entry.program,
+        selectors: entry.selectors,
+        format: entry.format,
+        seed: entry.seed,
+      };
+      const verdicts = await session.page.evaluate(async (input) => {
+        const exercise = await globalThis.generateMainProblem(input);
+        if (!exercise) throw new Error('Missing declaration repair');
+        return [
+          await globalThis.gradeAnswer(exercise, exercise.displayProgram, input.language),
+          await globalThis.gradeAnswer(exercise, input.programTemplate, input.language),
+        ];
+      }, request);
+      expect(verdicts).toEqual([
+        { status: 'incorrect', detail: 'The program threw an exception.' },
+        { status: 'correct' },
+      ]);
+    } finally {
+      await session.close();
+    }
+  }, 60_000);
+
   test.each(['Java', 'JavaScript'] as const)(
-    'ordinary %s entries use their template, seed and lecture selectors in the generation worker',
+    'ordinary %s entries use their template, seed and source rules in the generation worker',
     async (name) => {
       const language = name === 'Java' ? 'java' : 'javascript';
       const programTemplate =
@@ -46,7 +81,7 @@ describe.each(browserEngines)('%s', (engine) => {
             language,
             programTemplate,
             seed: `fixture-${format}`,
-            selectors: ['call'],
+            selectors: [{ selector: 'call' }],
             format,
           };
           const exercise = await generate(request);

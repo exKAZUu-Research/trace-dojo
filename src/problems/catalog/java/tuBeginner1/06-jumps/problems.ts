@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   break1: {
@@ -223,6 +224,7 @@ public class Main {
   ),
 
   challengeI6ThresholdBreak: {
+    generation: generation.jumps,
     title: '合計が届いたら終了',
     program: `public class Main {
     public static void main(String[] args) {
@@ -241,6 +243,7 @@ public class Main {
 }`,
   },
   challengeI6BreakBeforeAction: {
+    generation: generation.jumps,
     title: '進む前に終了',
     program: `public class Main {
     public static void main(String[] args) {
@@ -258,6 +261,7 @@ public class Main {
 }`,
   },
   challengeI6BreakAfterAction: {
+    generation: generation.jumps,
     title: '進んだ後に終了',
     program: `public class Main {
     public static void main(String[] args) {
@@ -275,6 +279,7 @@ public class Main {
 }`,
   },
   challengeI6InnerBreak: {
+    generation: generation.jumps,
     title: '内側だけを抜ける',
     program: `public class Main {
     public static void main(String[] args) {
@@ -292,6 +297,7 @@ public class Main {
 }`,
   },
   challengeI6SkippedSum: {
+    generation: generation.jumps,
     title: '加えない回',
     program: `public class Main {
     public static void main(String[] args) {
@@ -310,6 +316,7 @@ public class Main {
 }`,
   },
   challengeI6ProgressBeforeContinue: {
+    generation: generation.jumps,
     title: '先に減らして次へ',
     program: `public class Main {
     public static void main(String[] args) {
@@ -328,6 +335,7 @@ public class Main {
 }`,
   },
   challengeI6SkipThenStop: {
+    generation: generation.jumps,
     title: '飛ばしてから止める',
     program: `public class Main {
     public static void main(String[] args) {
@@ -347,6 +355,7 @@ public class Main {
 }`,
   },
   challengeI6GuardedExit: {
+    generation: generation.jumps,
     title: '壁で向きを変えて終了',
     program: `public class Main {
     public static void main(String[] args) {
@@ -365,6 +374,7 @@ public class Main {
 }`,
   },
   challengeI6InnerContinue: {
+    generation: generation.jumps,
     title: '内側の一回を飛ばす',
     program: `public class Main {
     public static void main(String[] args) {
@@ -382,6 +392,7 @@ public class Main {
 }`,
   },
   challengeI6SwitchAndLoopExit: {
+    generation: generation.jumps,
     title: '二つのbreak',
     program: `public class Main {
     public static void main(String[] args) {

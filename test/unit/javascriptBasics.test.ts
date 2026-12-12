@@ -41,9 +41,67 @@ test.each(['movement', 'variables'])('%s teaches each skill before asking for ed
       format,
     });
     assert.isDefined(exercise, id);
-    await checkEdit(exercise, model, format, lectureId);
+    if (entry.sourceId === 'javascriptBasics-remember')
+      expect(exercise.displayProgram).toBe(model.replace('let y', '【1】 y'));
+    const repairDeclaration = entry.sourceId === 'javascriptBasics-decrease';
+    if (repairDeclaration) expect(exercise.displayProgram.replace('const ', 'let ')).toBe(model);
+    await checkEdit(exercise, model, format, lectureId, repairDeclaration);
   }
 });
+
+test('a compound assignment can turn a let declaration into a repair', async () => {
+  const programTemplate = 'let x = 4; x -= 1; const 亀 = new Turtle(x, 1);';
+  const exercise = await instantiateMainExercise({
+    kind: 'main',
+    language: 'javascript',
+    programTemplate,
+    format: 'bugFix',
+    selectors: [{ selector: 'declarationKeyword', context: 'reassignedVariable' }],
+    seed,
+  });
+  expect(exercise?.displayProgram).toBe('const x = 4; x -= 1; const 亀 = new Turtle(x, 1);');
+});
+
+test.each([
+  'let x = 1; function move(x) { x = 2; } move(3);',
+  'let point = { x: 1 }; point.x = 2;',
+  'let x = 1, y = 2; x = 3;',
+])('a declaration blank requires a single reassigned binding in %s', async (source) => {
+  const programTemplate = `${source}\nconst 亀 = new Turtle();`;
+  expect(await nodeRunner.executeProgram('javascript', programTemplate)).toMatchObject({
+    kind: 'executed',
+    finalTurtles: [{ x: 0, y: 0 }],
+  });
+  expect(
+    await instantiateMainExercise({
+      kind: 'main',
+      language: 'javascript',
+      programTemplate,
+      format: 'fillInBlank',
+      selectors: [{ selector: 'declarationKeyword', context: 'reassignedVariable' }],
+      seed,
+    })
+  ).toBeUndefined();
+});
+
+test.each([
+  'const x = 18 - 13; const 亀 = new Turtle(x, 1);',
+  'const x = 18 - 13; if (x !== 5) { const y = 1; y = 2; } const 亀 = new Turtle();',
+])(
+  'arithmetic repairs reject runtime errors including unrelated constant assignments in %s',
+  async (programTemplate) => {
+    expect(
+      await instantiateMainExercise({
+        kind: 'main',
+        language: 'javascript',
+        programTemplate,
+        format: 'bugFix',
+        selectors: [{ selector: 'arithmeticOperator' }],
+        seed,
+      })
+    ).toBeUndefined();
+  }
+);
 
 test.each(['movement', 'variables'])('%s offers playable extra challenges in every format', async (lectureId) => {
   const lecture = getLecture(courseId, lectureId);
@@ -63,7 +121,7 @@ test.each(['movement', 'variables'])('%s offers playable extra challenges in eve
       programs.add(program);
       const model = await checkTrace(program, placeholderSeed(seed), lectureId);
       if (format === 'regular') continue;
-      const exercise = await instantiateGeneratedChallenge(id, seed, format, courseId, lecture.index);
+      const exercise = await instantiateGeneratedChallenge(id, seed, format);
       assert.isDefined(exercise, id);
       await checkEdit(exercise, model, format, lectureId);
     }
@@ -96,7 +154,8 @@ async function checkEdit(
   exercise: ChallengeTarget & { displayProgram: string },
   model: string,
   format: ChallengeFormat,
-  lectureId: string
+  lectureId: string,
+  repairDeclaration = false
 ): Promise<void> {
   const { displayProgram } = exercise;
   const grade = (program: string): ReturnType<typeof gradeFillInBlankCode> =>
@@ -112,7 +171,9 @@ async function checkEdit(
     expect(await grade(displayProgram.replace('【1】', ''))).toMatchObject({ status: 'incorrect' });
   } else {
     const starter = await nodeRunner.traceProgram('javascript', displayProgram, displayProgram);
-    expect(starter.uncaughtException, displayProgram).toBeUndefined();
+    expect(starter.uncaughtException, displayProgram).toBe(
+      repairDeclaration ? 'TypeError: Assignment to constant variable.' : undefined
+    );
     expect(await grade(displayProgram), displayProgram).toMatchObject({ status: 'incorrect' });
   }
 }

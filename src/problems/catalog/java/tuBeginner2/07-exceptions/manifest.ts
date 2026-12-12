@@ -1,7 +1,6 @@
 // code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
-import * as selectors from '../../selectors';
 import { problems } from './problems';
 
 const publishedRegular = publishedRegularFor(problems);
@@ -46,5 +45,4 @@ export const exceptions = defineLecture({
     ],
   },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
-  selectors: selectors.exceptions,
 });

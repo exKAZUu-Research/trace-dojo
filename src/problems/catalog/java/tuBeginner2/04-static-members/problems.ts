@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   staticMethod1: {
@@ -320,6 +321,7 @@ class Settings {
   ),
 
   challengeII4ConstructionTotal: {
+    generation: generation.modifiers,
     title: '作った後で共有の個数を読む',
     program: `public class Main {
   public static void main(String[] args) {
@@ -350,6 +352,7 @@ class Shared {
 }`,
   },
   challengeII4CommonBudget: {
+    generation: generation.modifiers,
     title: '二つのインスタンスで残りを分ける',
     program: `public class Main {
   public static void main(String[] args) {
@@ -380,6 +383,7 @@ class Shared {
 }`,
   },
   challengeII4DefaultSnapshot: {
+    generation: generation.modifiers,
     title: '共有の初期値をコピーした時点',
     program: `public class Main {
   public static void main(String[] args) {
@@ -412,6 +416,7 @@ class Shared {
 }`,
   },
   challengeII4ResetShared: {
+    generation: generation.modifiers,
     title: '共有カウンタをリセットする',
     program: `public class Main {
   public static void main(String[] args) {
@@ -445,6 +450,7 @@ class Shared {
 }`,
   },
   challengeII4PairUtility: {
+    generation: generation.modifiers,
     title: '二つの亀を静的メソッドへ渡す',
     program: `public class Main {
   public static void main(String[] args) {
@@ -466,6 +472,7 @@ class Utility {
 }`,
   },
   challengeII4SharedMode: {
+    generation: generation.modifiers,
     title: '一方が変えたモードをもう一方で使う',
     program: `public class Main {
   public static void main(String[] args) {
@@ -501,6 +508,7 @@ class Shared {
 }`,
   },
   challengeII4LocalAndGlobal: {
+    generation: generation.modifiers,
     title: '個別の回数と全体の回数',
     program: `public class Main {
   public static void main(String[] args) {
@@ -532,6 +540,7 @@ class Shared {
 }`,
   },
   challengeII4OffsetReturn: {
+    generation: generation.modifiers,
     title: '共有の差分を使った静的計算',
     program: `public class Main {
   public static void main(String[] args) {
@@ -557,6 +566,7 @@ class Offset {
 }`,
   },
   challengeII4IssuedNumber: {
+    generation: generation.modifiers,
     title: '生成順の番号をインスタンスへ保存',
     program: `public class Main {
   public static void main(String[] args) {
@@ -589,6 +599,7 @@ class Shared {
 }`,
   },
   challengeII4ReadTiming: {
+    generation: generation.modifiers,
     title: '静的な値を保存してから更新',
     program: `public class Main {
   public static void main(String[] args) {

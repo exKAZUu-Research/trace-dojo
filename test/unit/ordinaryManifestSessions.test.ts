@@ -379,7 +379,7 @@ async function generate(
       language: 'java',
       format,
       seed,
-      selectors: ['call'],
+      selectors: [{ selector: 'call' }],
     })
   );
 }

@@ -56,13 +56,7 @@ test.each(['fillInBlank', 'bugFix'] as const)(
   'every independent source generates playable %s exercises',
   async (format) => {
     for (const base of challengeBases) {
-      const result = await instantiateGeneratedChallenge(
-        base.id,
-        'catalog-coverage',
-        format,
-        base.courseId,
-        base.lectureIndex
-      );
+      const result = await instantiateGeneratedChallenge(base.id, 'catalog-coverage', format);
       expect(result, base.id).toBeDefined();
       if (!result) continue;
       expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram), base.id).toEqual({

@@ -1,4 +1,4 @@
-import { getGenerationTemplate, selectorsFor } from '../courses/generationPolicies';
+import { getGenerationTemplate } from '../courses/generationPolicies';
 import { instantiateNumbers } from '../instantiateTemplate';
 import type { TurtleExercise } from './generateTurtleExercise';
 import { type GeneratedProblemSnapshot, snapshotOf } from './snapshot';
@@ -7,16 +7,10 @@ import type { ChallengeFormat, MainGenerationInput } from './types';
 export async function instantiateGeneratedChallenge(
   problemId: string,
   seed: string,
-  format: ChallengeFormat,
-  courseId: string,
-  lectureIndex: number
+  format: ChallengeFormat
 ): Promise<TurtleExercise | undefined> {
-  const template = getGenerationTemplate(problemId);
-  if (!template) throw new Error(`Unknown source problem: ${problemId}`);
-  return await generateTemplate(
-    { ...template, seed, format, selectors: selectorsFor(courseId, lectureIndex) },
-    placeholderSeed(seed)
-  );
+  const template = getGenerationTemplate(problemId, format);
+  return await generateTemplate({ ...template, seed, format }, placeholderSeed(seed));
 }
 
 export async function instantiateMainExercise(

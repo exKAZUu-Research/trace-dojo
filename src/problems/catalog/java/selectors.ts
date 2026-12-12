@@ -1,20 +1,39 @@
-import type { Selector } from '../../generation/types';
+import type { ChallengeFormat, GenerationRules, Selector } from '../../generation/types';
 
-export const basics: Selector[] = ['call', 'construction', 'literal', 'variableReference'];
-export const variables: Selector[] = [
+function bothFormats(first: Selector, ...rest: Selector[]): Record<ChallengeFormat, GenerationRules> {
+  const rules: GenerationRules = [{ selector: first }, ...rest.map((selector) => ({ selector }))];
+  return { fillInBlank: rules, bugFix: rules };
+}
+
+const basics = ['call', 'construction', 'literal', 'variableReference'] as const;
+const variables = [
   ...basics,
   'variableDeclaration',
   'assignment',
   'arithmeticOperator',
   'assignmentOperator',
   'updateOperator',
-];
-export const loops: Selector[] = [...variables, 'for', 'while', 'comparisonOperator'];
-export const branches: Selector[] = [...loops, 'if'];
-export const selection: Selector[] = [...branches, 'switch'];
-export const jumps: Selector[] = [...selection, 'break', 'continue', 'logicalOperator'];
-export const methods: Selector[] = [...jumps, 'return'];
-export const arrays: Selector[] = [...methods, 'array'];
-export const objects: Selector[] = [...arrays, 'member'];
-export const modifiers: Selector[] = [...objects, 'modifier'];
-export const exceptions: Selector[] = [...modifiers, 'throw'];
+] as const;
+const loops = [...variables, 'for', 'while', 'comparisonOperator'] as const;
+const branches = [...loops, 'if'] as const;
+const selection = [...branches, 'switch'] as const;
+const jumps = [...selection, 'break', 'continue', 'logicalOperator'] as const;
+const methods = [...jumps, 'return'] as const;
+const arrays = [...methods, 'array'] as const;
+const objects = [...arrays, 'member'] as const;
+const modifiers = [...objects, 'modifier'] as const;
+const exceptions = [...modifiers, 'throw'] as const;
+
+export const generation = {
+  basics: bothFormats(...basics),
+  variables: bothFormats(...variables),
+  loops: bothFormats(...loops),
+  branches: bothFormats(...branches),
+  selection: bothFormats(...selection),
+  jumps: bothFormats(...jumps),
+  methods: bothFormats(...methods),
+  arrays: bothFormats(...arrays),
+  objects: bothFormats(...objects),
+  modifiers: bothFormats(...modifiers),
+  exceptions: bothFormats(...exceptions),
+};

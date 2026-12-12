@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   encapsulation: {
@@ -350,6 +351,7 @@ class Box {
   ),
 
   challengeII3RejectRequest: {
+    generation: generation.modifiers,
     title: '範囲外の設定を受け付けない',
     program: `public class Main {
   public static void main(String[] args) {
@@ -386,6 +388,7 @@ class Vault {
 }`,
   },
   challengeII3SpendRequest: {
+    generation: generation.modifiers,
     title: 'まとめて使える残り回数',
     program: `public class Main {
   public static void main(String[] args) {
@@ -415,6 +418,7 @@ class Vault {
 }`,
   },
   challengeII3ToggleMode: {
+    generation: generation.modifiers,
     title: '公開メソッドで方向モードを切り替える',
     program: `public class Main {
   public static void main(String[] args) {
@@ -450,6 +454,7 @@ class Vault {
 }`,
   },
   challengeII3ResetCounter: {
+    generation: generation.modifiers,
     title: '位置を戻さずカウンタだけ戻す',
     program: `public class Main {
   public static void main(String[] args) {
@@ -482,6 +487,7 @@ class Vault {
 }`,
   },
   challengeII3SavedGetter: {
+    generation: generation.modifiers,
     title: '取得した数と現在の数',
     program: `public class Main {
   public static void main(String[] args) {
@@ -522,6 +528,7 @@ class Vault {
 }`,
   },
   challengeII3TransferCredit: {
+    generation: generation.modifiers,
     title: '取り出した値を別の操作へ渡す',
     program: `public class Main {
   public static void main(String[] args) {
@@ -559,6 +566,7 @@ class Vault {
 }`,
   },
   challengeII3PairedUpdate: {
+    generation: generation.modifiers,
     title: '二つの状態を一緒に更新',
     program: `public class Main {
   public static void main(String[] args) {
@@ -594,6 +602,7 @@ class Vault {
 }`,
   },
   challengeII3ThresholdPulse: {
+    generation: generation.modifiers,
     title: '二回の要求で一度だけ進む',
     program: `public class Main {
   public static void main(String[] args) {
@@ -624,6 +633,7 @@ class Vault {
 }`,
   },
   challengeII3BoundedChanges: {
+    generation: generation.modifiers,
     title: '上限と下限のある増減',
     program: `public class Main {
   public static void main(String[] args) {
@@ -665,6 +675,7 @@ class Vault {
 }`,
   },
   challengeII3ConsumeOldValue: {
+    generation: generation.modifiers,
     title: '古い値を返してから更新する',
     program: `public class Main {
   public static void main(String[] args) {

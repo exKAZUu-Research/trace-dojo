@@ -8,7 +8,7 @@ export type TurtleExercise = GeneratedExercise<ChallengeTarget> & ChallengeTarge
 export function generateTurtleExercise(
   input: GenerationInput,
   interpreter: Interpreter,
-  syntax: Pick<GenerationAdapter<ChallengeTarget>, 'canonicalize' | 'collect'>
+  syntax: Pick<GenerationAdapter<ChallengeTarget>, 'canonicalize' | 'collect' | 'acceptsRepairFailure'>
 ): TurtleExercise | undefined {
   const result = generateExercise(input, {
     ...syntax,
@@ -28,6 +28,6 @@ function evaluate(interpreter: Interpreter, source: string): Evaluation<Challeng
   const result = interpreter.execute(source);
   if (result.kind === 'compileError') return { kind: 'compileError' };
   if (result.kind === 'limitExceeded') return { kind: result.limit === 'time' ? 'timeout' : 'invalid' };
-  if (result.uncaughtException) return { kind: 'invalid' };
+  if (result.uncaughtException !== undefined) return { kind: 'invalid', uncaughtException: result.uncaughtException };
   return { kind: 'success', target: { finalBoard: result.finalBoard, finalTurtles: result.finalTurtles } };
 }
