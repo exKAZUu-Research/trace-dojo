@@ -378,6 +378,8 @@ export class Converter extends ExpressionConverter {
     const tokens = childrenOf(header);
     const directive = [...children, ...tokens].find((child) => child.type.startsWith('preproc_'));
     if (directive) unsupported(directive, 'プリプロセッサ ディレクティブ（`#if` など）');
+    if (!field(node, 'body') && !hasToken(node, ';'))
+      throw new CompileError([{ row: header.endPosition.row, message: 'CS1514: { が必要です' }]);
     const [name, colon, type, ...path] = tokens;
     if (hasToken(node, ':') || (colon && (colon.type !== ':' || !type || type.type === ':')))
       throw new CompileError([{ row: header.endPosition.row, message: 'CS1031: 型が必要です' }]);
