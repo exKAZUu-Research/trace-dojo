@@ -371,6 +371,8 @@ export class Converter extends ExpressionConverter {
   private convertBaseList(node: Node, declaration: TypeDeclaration): void {
     const bases = namedChildren(node);
     if (declaration.typeKind === 'enum') {
+      if (bases.length !== 1)
+        throw new CompileError([{ row: (bases[1] ?? node).startPosition.row, message: 'CS1514: { が必要です' }]);
       declaration.enumUnderlyingType = this.convertType(bases[0]);
       return;
     }
