@@ -14,8 +14,8 @@ export const branches = defineLecture({
   problems,
   main: [
     regular('firstIf'),
-    regular('choosePath'),
     regular('storeCondition'),
+    regular('choosePath'),
     regular('combineConditions'),
     regular('orderedChoices'),
     fillInBlank('moveIf'),

@@ -51,24 +51,20 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
   }
 });
 
-test('the third branch exercise stores a comparison that changes the turtle path', async () => {
+test('the second branch exercise stores a comparison that controls movement', async () => {
   const lecture = getLecture(courseId, 'branches');
   assert.isDefined(lecture);
-  const entry = getMainEntry(courseId, 'branches', lecture.main[2]!);
+  const entry = getMainEntry(courseId, 'branches', lecture.main[1]!);
   assert.isDefined(entry);
   const original = await instantiateTemplate(nodeRunner, entry.program, seed, entry.language);
-  const fewerSteps = entry.program.replace('steps = 2', 'steps = 1');
+  const fewerSteps = entry.program.replace('steps = 3', 'steps = 0');
   const changed = await instantiateTemplate(nodeRunner, fewerSteps, seed, entry.language);
   expect(original.uncaughtException).toBeUndefined();
   expect(changed.uncaughtException).toBeUndefined();
-  expect(original.finalVars.ready).toBe(true);
-  expect(changed.finalVars.ready).toBe(false);
-  expect(
-    isSameTurtleState(
-      { board: original.finalBoard, turtles: original.finalTurtles },
-      { board: changed.finalBoard, turtles: changed.finalTurtles }
-    )
-  ).toBe(false);
+  expect(original.finalVars.move).toBe(true);
+  expect(changed.finalVars.move).toBe(false);
+  expect(original.finalTurtles).toMatchObject([{ x: 0, y: 1 }]);
+  expect(changed.finalTurtles).toMatchObject([{ x: 0, y: 0 }]);
 });
 
 test('a compound assignment can turn a let declaration into a repair', async () => {

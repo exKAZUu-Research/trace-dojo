@@ -6,31 +6,34 @@ const logicChallenge = { fillInBlank: logic, bugFix: logic };
 
 export const problems = {
   firstIf: {
-    title: 'if文を使おう',
+    title: '真偽値とif文を使おう',
+    program: `const 亀 = new Turtle();
+const move = true;
+const turn = false;
+if (move) {
+  亀.前に進む();
+}
+if (turn) {
+  亀.右を向く();
+}`,
+  },
+  storeCondition: {
+    title: '値を比較しよう',
     program: `const 亀 = new Turtle();
 const steps = 3;
-if (steps > 0) {
+const move = steps > 0;
+if (move) {
   亀.前に進む();
 }`,
   },
   choosePath: {
     title: '条件によって処理を変えよう',
     program: `const 亀 = new Turtle(2, 2);
-const n = 1;
-if (n === 2) {
+const steps = 1;
+if (steps === 2) {
   亀.右を向く();
 } else {
   亀.左を向く();
-}
-亀.前に進む();`,
-  },
-  storeCondition: {
-    title: '真偽値を使おう',
-    program: `const 亀 = new Turtle(2, 2);
-const steps = 2;
-const ready = steps >= 2;
-if (ready) {
-  亀.右を向く();
 }
 亀.前に進む();`,
   },
@@ -51,10 +54,10 @@ if (steps < 2 || shortcut) {
   orderedChoices: {
     title: '複数の処理から選ぼう',
     program: `const 亀 = new Turtle(3, 3);
-const n = 2;
+const n = 4;
 if (n <= 2) {
   亀.右を向く();
-} else if (n <= 4) {
+} else if (n >= 4) {
   亀.左を向く();
 } else {
   亀.前に進む();
