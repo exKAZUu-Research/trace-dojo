@@ -1,4 +1,4 @@
-import type { Span } from './ast';
+import type { FunctionDeclaration, Span } from './ast';
 import type { Frame } from './runtime';
 import type { SemaApi } from './semaBase';
 import type { Type } from './types';
@@ -16,17 +16,22 @@ export interface LocalInfo {
 /** A function compiled for one set of argument types (a generic function has one instance per set). */
 export class FunctionInstance {
   identity?: object;
+  declarationAlignment?: number;
+  inlineMode?: FunctionDeclaration['inlineMode'];
   slotCount = 0;
   readonly locals: LocalInfo[] = [];
   /** The slots that receive the arguments, in order. */
   paramSlots: number[] = [];
   /** Runs the body in a frame whose parameters are bound, returning the function's value. */
   body: ((frame: Frame) => Value) | undefined;
+  stagedBody?: (frame: Frame) => Value;
   /** Whether `// atomic` marks the function, so that its calls count as part of the caller's step. */
   isAtomic = false;
   /** Whether the function records steps, which only a traced program's functions do. */
   recordsSteps = false;
   internal = false;
+  /** Whether the compiler runs the function, so its arguments are known in its body and its calls run then too. */
+  atCompileTime = false;
   state: 'pending' | 'compiling' | 'compiled' = 'pending';
   /** Whether the function's name marks it as one that creates an object, as Java's constructors do. */
   readonly createsObject: boolean;

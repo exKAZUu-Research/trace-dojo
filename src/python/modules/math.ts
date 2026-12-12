@@ -1,3 +1,4 @@
+import { fma as fusedMultiplyAdd } from '../../interpreter/binaryFloat';
 import { moduleBuiltin } from '../define';
 import { vectorNorm } from '../floatArithmetic';
 import { floatPower } from '../floatPower';
@@ -11,7 +12,7 @@ import { currentRuntime } from '../runtimeContext';
 import { gcd } from '../typeNumbers';
 import { newTuple, pyError, typeError, typeName, valueError } from '../types';
 import { type Kwargs, PyInstance, type PyValue } from '../values';
-import { fma, fusedMultiplyAdd } from './mathFma';
+import { fma } from './mathFma';
 import { fsum as fsumWith } from './mathFsum';
 import { type GammaResult, lgamma, tgamma } from './mathGamma';
 import { sumprod } from './mathSumprod';

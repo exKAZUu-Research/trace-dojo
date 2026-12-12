@@ -120,6 +120,24 @@ test.each([
   expect(run(`<?php\n${statement}`)).toMatchObject({ kind: 'compileError', diagnostics: [{ row, message }] });
 });
 
+test.each(['string', 'int'])(
+  'reports a property in an enum backed by %s instead of parsing it again forever',
+  (type) => {
+    expect(run(`<?php\nenum Suit: ${type} {\n    public $label;\n}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 2, message: 'Enum Suit cannot include properties' }],
+    });
+  }
+);
+
+test.each([
+  String.raw`ob_start(); echo str_repeat('a', 999990); throw new RuntimeException('late failure');`,
+  String.raw`ob_start(fn ($b) => strtoupper($b)); for ($i = 0; $i < 11; $i++) echo str_repeat('x', 99999);`,
+  String.raw`ob_start(); echo str_repeat('a', 999990); ob_start(null, 4); throw new RuntimeException('late failure');`,
+])('ends with a result when an error message no longer fits in a full output buffer: %s', (statements) => {
+  expect(run(`<?php ${statements}`)).toMatchObject({ kind: 'limitExceeded', limit: 'output' });
+});
+
 test.each([
   ['$x = new {;', 'token "{"', 'class'],
   ['var_dump(new {);', 'token "{"', ':'],
@@ -250,8 +268,6 @@ test('counts decoded PHP output against the shared limit', () => {
 });
 
 test.each([
-  ['an enum', '<?php\nenum Suit { case Hearts; }', '列挙型（enum）'],
-  ['a generator', '<?php\nfunction g() { yield 1; }', 'ジェネレータ（yield）'],
   ['include', "<?php\ninclude 'a.php';", 'include・require'],
   ['a superglobal', '<?php\necho $_GET["x"];', '$_GET'],
 ])('rejects %s with a message in Japanese', (_name, program, what) => {
@@ -264,11 +280,11 @@ test.each([
 });
 
 test('stops at a runtime feature the grader rejects, keeping the output before it', () => {
-  const execution = run('<?php\necho "start\\n";\n$f = fopen("a.txt", "r");\necho "never";');
+  const execution = run('<?php\necho "start\\n";\n$f = stat("a.txt");\necho "never";');
   expect(execution).toMatchObject({
     kind: 'executed',
     stdout: 'start\n',
-    uncaughtException: 'ファイルの読み書き（fopen）は、この採点環境では使えません。',
+    uncaughtException: 'ファイルの読み書き（stat）は、この採点環境では使えません。',
   });
 });
 
@@ -277,14 +293,13 @@ test.each([
   ['_FILES', 'isset(${$name});', 'スーパーグローバル変数'],
   ['_SERVER', '$$name = 1;', 'スーパーグローバル変数'],
   ['_GET', 'unset($$name);', 'スーパーグローバル変数'],
-  ['argv', 'echo ${$name};', 'コマンドライン引数'],
-  ['argc', 'echo $GLOBALS[$name];', 'コマンドライン引数'],
+  ['_COOKIE', 'echo $GLOBALS[$name];', 'スーパーグローバル変数'],
   ['_GET', '$value = 1; $$name =& $value;', 'スーパーグローバル変数'],
-  ['argv', '$values = [1]; [&$$name] = $values;', 'コマンドライン引数'],
+  ['_ENV', '$values = [1]; [&$$name] = $values;', 'スーパーグローバル変数'],
   ['_POST', '$values = [1]; foreach ($values as &$$name) {}', 'スーパーグローバル変数'],
   ['_GET', 'extract([$name => 1]);', 'スーパーグローバル変数'],
-  ['argc', 'global $$name;', 'コマンドライン引数'],
-  ['argv', 'compact([[$name]]);', 'コマンドライン引数'],
+  ['_SESSION', 'global $$name;', 'スーパーグローバル変数'],
+  ['_REQUEST', 'compact([[$name]]);', 'スーパーグローバル変数'],
 ])('rejects indirect access to $%s through %s', (name, action, label) => {
   expect(run(`<?php $name = '${name}'; echo 'before'; ${action} echo 'after';`)).toMatchObject({
     kind: 'executed',
@@ -905,6 +920,14 @@ ${action}`);
   expect(execution).toMatchObject({ kind: 'executed', stdout });
 });
 
+test('rejects Override on a class constant in PHP 8.5', () => {
+  const source = '<?php class Base { const X = 1; } class Child extends Base { #[Override] const X = 2; }';
+  expect(run(source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'Attribute "Override" cannot target class constant (allowed targets: method, property)' }],
+  });
+});
+
 test.each(['<?php echo "hello"; declare(strict_types=1);', '<?php function f() {} declare(strict_types=1);'])(
   'rejects a late strict_types declaration before execution: %s',
   (source) => {
@@ -942,17 +965,10 @@ test.each([
 });
 
 test.each([
-  '<?php file_put_contents("a.txt","x",FILE_APPEND|LOCK_EX);',
   '<?php mb_strlen("abc","sjis");',
-  '<?php echo defined("PHP_OS") ? "y" : "n";',
-  '<?php echo defined("SEEK_SET") ? "y" : "n";',
-  '<?php echo constant("PHP_OS");',
-  '<?php echo defined("DateTimeInterface::ATOM") ? "y" : "n";',
-  '<?php var_dump(method_exists("DateTime", "format"));',
-  '<?php echo constant("DateTime::ATOM");',
-  '<?php var_dump(is_subclass_of("DateTime", "DateTimeInterface"));',
-  '<?php var_dump(interface_exists("DateTimeInterface"));',
-  '<?php var_dump(class_exists("Attribute"));',
+  '<?php echo defined("PHP_BINARY") ? "y" : "n";',
+  '<?php echo constant("PHP_BINARY");',
+  '<?php var_dump(class_exists("ReflectionAttribute"));',
 ])('unsupported arguments produce the unsupported-feature message: %s', (source) => {
   expect(run(source)).toMatchObject({
     kind: 'executed',
@@ -3434,8 +3450,8 @@ test.each(['static', '?static'])('rejects %s parameter types independently of re
 });
 
 test.each([
-  ['fopen', 'fopen("file.txt", "r")'],
-  ['file_get_contents', 'file_get_contents("file.txt")'],
+  ['stat', 'stat("file.txt")'],
+  ['tempnam', 'tempnam("/", "x")'],
 ])('reports unsupported %s from a replacement throwable stringifier', (name, expression) => {
   const program = `<?php
     class First extends Exception { function __toString(): string { throw new Second(); } }
@@ -5370,11 +5386,6 @@ test('reports accurate rows for first-statement syntax errors', () => {
 });
 
 test('rejects unsupported functions without spurious undefined-variable warnings on out-parameters', () => {
-  expect(run('<?php fscanf(STDIN, "%d", $n); echo $n;')).toMatchObject({
-    kind: 'executed',
-    stdout: '',
-    uncaughtException: '標準入力の読み込み（fscanf）は、この採点環境では使えません。',
-  });
   expect(run('<?php exec("ls", $out, $rc);')).toMatchObject({
     kind: 'executed',
     stdout: '',
@@ -6096,21 +6107,21 @@ test('a returned local becomes a GC root before the other locals are freed', () 
 test('rejecting an unsupported feature ends the run without PHP shutdown replacing the message', () => {
   expect(
     run(
-      '<?php\nclass D { function __destruct() { $this->undefinedMethod(); } }\n$d = new D;\necho "start\\n";\n$x = serialize([1]);\n'
+      '<?php\nclass D { function __destruct() { $this->undefinedMethod(); } }\n$d = new D;\necho "start\\n";\n$x = getenv("HOME");\n'
     )
   ).toMatchObject({
     kind: 'executed',
     stdout: 'start\n',
-    uncaughtException: '直列化（serialize）は、この採点環境では使えません。',
+    uncaughtException: '環境変数（getenv）は、この採点環境では使えません。',
   });
   expect(
     run(
-      '<?php class D { function __destruct() { echo "dtor;"; throw new Exception("late"); } } $d = new D; set_exception_handler(function ($e) { echo "handler;"; serialize(1); }); throw new Exception("first");'
+      '<?php class D { function __destruct() { echo "dtor;"; throw new Exception("late"); } } $d = new D; set_exception_handler(function ($e) { echo "handler;"; getenv("HOME"); }); throw new Exception("first");'
     )
   ).toMatchObject({
     kind: 'executed',
     stdout: 'handler;',
-    uncaughtException: '直列化（serialize）は、この採点環境では使えません。',
+    uncaughtException: '環境変数（getenv）は、この採点環境では使えません。',
   });
 });
 
@@ -6369,4 +6380,211 @@ foreach (['a', 'b', 'c'] as $f) {
       )
     ).toMatchObject({ kind: 'executed', stdout: expected });
   }
+});
+
+test('reads standard input through streams and readline as PHP buffers them', () => {
+  const program = String.raw`<?php
+    $n = (int) trim(fgets(STDIN));
+    $sum = array_sum(explode(' ', trim(fgets(STDIN))));
+    fscanf(STDIN, "%d %s", $age, $name);
+    echo $n, ';', $sum, ';', $age, ';', $name, ';', $argc, ';', $argv[0], "\n";
+    while (($line = fgets(STDIN)) !== false) echo '[', rtrim($line), ']';
+    var_dump(feof(STDIN), readline('> '));`;
+  expect(executeProgram('php', program, { stdin: '3\n1 2 3\n20 bob\nx\ny' })).toMatchObject({
+    kind: 'executed',
+    stdout: '3;6;20;bob;1;/main.php\n[x][y]bool(true)\nbool(false)\n',
+  });
+  expect(
+    executeProgram('php', '<?php $a = readline("Name: "); echo strtoupper($a), "|", fgets(STDIN);', {
+      stdin: 'ann\nrest\n',
+    })
+  ).toMatchObject({ kind: 'executed', stdout: 'ANN|rest\n' });
+});
+
+test('reads and writes files of the run by bytes and reports failures as PHP does', () => {
+  const program = String.raw`<?php
+    $fp = fopen('data/in.csv', 'r');
+    while (($row = fgetcsv($fp, null, ',', '"', '\\')) !== false) echo implode('|', $row), ';';
+    fclose($fp);
+    var_dump($fp);
+    $out = fopen('out.txt', 'w+');
+    fwrite($out, "日本\n");
+    fseek($out, 0, SEEK_END);
+    fwrite($out, "語");
+    rewind($out);
+    var_dump(fread($out, 3), ftell($out));
+    file_put_contents('out.txt', ['!', 1], FILE_APPEND);
+    var_dump(file('out.txt', FILE_IGNORE_NEW_LINES), fopen('none.txt', 'r'), unlink('data/in.csv'));
+    fwrite(STDERR, "err\n");`;
+  expect(executeProgram('php', program, { files: { 'data/in.csv': 'a,"b\nc"\n1,2\n' } })).toMatchObject({
+    kind: 'executed',
+    stdout: `a|b\nc;1|2;resource(5) of type (Unknown)
+string(3) "日"
+int(3)
+
+Warning: fopen(none.txt): Failed to open stream: No such file or directory in /main.php on line 13
+array(2) {
+  [0]=>
+  string(6) "日本"
+  [1]=>
+  string(5) "語!1"
+}
+bool(false)
+bool(true)
+`,
+    stderr: 'err\n',
+    finalFiles: { 'out.txt': '日本\n語!1' },
+  });
+});
+
+test('SPL file writes accept a null length in strict mode', () => {
+  const program = `<?php declare(strict_types=1);
+    $file = new SplTempFileObject(-1);
+    var_dump($file->fwrite('abc', null));
+    $file->rewind();
+    var_dump($file->fread(3));`;
+  expect(run(program)).toMatchObject({ kind: 'executed', stdout: 'int(3)\nstring(3) "abc"\n' });
+});
+
+test('explicit SPL line reads advance past a cached current line', () => {
+  const program = `<?php
+    foreach (['fgets', 'getCurrentLine'] as $method) {
+      $f = new SplTempFileObject(-1);
+      $f->fwrite("a\\nb\\nc\\n");
+      $f->rewind();
+      echo trim($f->current()), ':', trim($f->$method()), ':', trim($f->current()), ':', $f->ftell(), ';';
+    }
+    $empty = new SplTempFileObject(-1);
+    var_dump($empty->fgets(), $empty->key(), $empty->current());`;
+  expect(run(program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'a:b:b:4;a:b:b:4;string(0) ""\nint(1)\nstring(0) ""\n',
+  });
+});
+
+test('iterates files with SplFileObject as its flags make PHP read lines', () => {
+  const program = String.raw`<?php
+    $f = new SplFileObject('data.csv');
+    foreach ($f as $k => $line) echo $k, json_encode($line), ' ';
+    $f->setFlags(SplFileObject::READ_CSV | SplFileObject::SKIP_EMPTY | SplFileObject::READ_AHEAD | SplFileObject::DROP_NEW_LINE);
+    foreach ($f as $k => $row) echo $k, json_encode($row), ' ';
+    $f->setFlags(SplFileObject::SKIP_EMPTY);
+    foreach ($f as $k => $line) echo $k, json_encode($line), ' ';
+    $f->seek(3);
+    echo $f->key(), json_encode($f->current()), "\n";
+    $out = new SplTempFileObject();
+    $out->fputcsv(['a b', 'c'], ',', '"', '');
+    $out->rewind();
+    foreach ($out as $k => $line) echo $k, json_encode($line);
+    try { new SplFileObject('none.txt'); } catch (RuntimeException $e) { echo "\n", $e->getMessage(); }`;
+  expect(executeProgram('php', program, { files: { 'data.csv': 'id,name\n1,Al\n\n2,"B b"\n' } })).toMatchObject({
+    kind: 'executed',
+    stdout: String.raw`0"id,name\n" 1"1,Al\n" 2"\n" 3"2,\"B b\"\n" 4false 0["id","name"] 1["1","Al"] 3["2","B b"] 0"id,name\n" 1"1,Al\n" 2"\n" 3"2,\"B b\"\n" 4false 3"2,\"B b\"\n"
+0"\"a b\",c\n"
+SplFileObject::__construct(none.txt): Failed to open stream: No such file or directory`,
+  });
+});
+
+test('tracks the current value of a delegated generator', () => {
+  const program = String.raw`<?php
+    class T { function __construct(public $n) {} function __destruct() { echo "~$this->n;"; } }
+    function inner() { yield new T(1); yield new T(2); }
+    function outer($source) { try { yield from $source; } finally { echo "outer;"; } }
+    $source = inner(); $generator = outer($source);
+    $generator->current(); $source->next(); echo "advanced;";
+    unset($generator); echo "closed;"; unset($source); echo "end;";`;
+  expect(executeProgram('php', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '~1;advanced;outer;closed;~2;end;',
+  });
+  const sequential = String.raw`<?php
+    class T { function __destruct() { echo 'destroy;'; } }
+    function first() { yield new T(); }
+    function second() { yield 9; yield 10; }
+    function outer() { yield from first(); echo 'middle;'; yield from second(); echo 'done;'; }
+    $g = outer(); $g->current(); $g->next(); echo 'next;'; $g->next(); echo 'last;'; $g->next();`;
+  expect(executeProgram('php', sequential)).toMatchObject({
+    kind: 'executed',
+    stdout: 'middle;next;last;destroy;done;',
+  });
+});
+
+test('redacts named sensitive variadic arguments in stack traces', () => {
+  const program = String.raw`<?php
+    function inspect(#[SensitiveParameter] ...$args) {
+      $trace = debug_backtrace()[0]['args'];
+      var_dump($trace['token'] instanceof SensitiveParameterValue, $trace['other'] instanceof SensitiveParameterValue);
+    }
+    inspect(...['other' => 'private'], token: 'secret');`;
+  expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: 'bool(true)\nbool(true)\n' });
+  const fatal = executeProgram(
+    'php',
+    "<?php function f(#[SensitiveParameter] ...$args) { trigger_error('fatal', E_USER_ERROR); } f(token: 'secret');"
+  );
+  expect(fatal).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('token: Object(SensitiveParameterValue)'),
+  });
+  if (fatal.kind === 'executed') expect(fatal.uncaughtException).not.toContain('secret');
+});
+
+test('preserves a file when a byte edit cannot be represented as UTF-8', () => {
+  const program = `<?php file_put_contents('t', 'éclair'); $f = fopen('t', 'r+'); ftruncate($f, 1);`;
+  expect(executeProgram('php', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.any(String),
+    finalFiles: { t: 'éclair' },
+  });
+  const overwrite = `<?php file_put_contents('t', substr('éclair', 0, 1));`;
+  expect(executeProgram('php', overwrite, { files: { t: 'éclair' } })).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.any(String),
+    finalFiles: { t: 'éclair' },
+  });
+  expect(executeProgram('php', overwrite)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.any(String),
+    finalFiles: {},
+  });
+  const invalidPath = `<?php try { file_put_contents('', chr(195)); } catch (ValueError $e) { echo 'caught;'; }
+    var_dump(@file_put_contents('missing/t', chr(195)));`;
+  expect(executeProgram('php', invalidPath)).toMatchObject({ kind: 'executed', stdout: 'caught;bool(false)\n' });
+});
+
+test('discards void expressions in for lists without reading bare variables', () => {
+  const program = String.raw`<?php
+    #[NoDiscard] function f() { echo 'f;'; return 1; }
+    set_error_handler(function () { throw new ErrorException('warning'); });
+    (void) ($unknown);
+    (void) sqrt(-1);
+    for ((void) sqrt(-1); false;) {}
+    for ((void) f(), $i = 0; $i < 1; ++$i, (void) f()) echo 'body;';
+    for ($i = 0; (void) f(), $i < 1; ++$i) echo 'body2;';
+    for ((void) $missing, $i = 0; $i < 1; ++$i, (void) $missing) echo 'body3;';`;
+  expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: 'f;body;f;f;body2;f;body3;' });
+});
+
+test('reads DatePeriod boundaries and its current date during iteration', () => {
+  const program = String.raw`<?php
+    $p = new DatePeriod(new DateTimeImmutable('2024-01-01'), new DateInterval('P1D'), new DateTimeImmutable('2024-01-03'));
+    echo $p->start->format('j'), ';', $p->end->format('j'), ';', $p->interval->d, ';';
+    var_dump($p->current);
+    foreach ($p as $date) echo $p->current->format('j'), ';';
+    echo $p->current->format('j');`;
+  expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: '1;3;1;NULL\n1;2;3' });
+});
+
+test('reads and updates relative DateInterval fields', () => {
+  const program = String.raw`<?php
+    $i = DateInterval::createFromDateString('3 days');
+    echo $i->d, ';';
+    $i->d = 5;
+    $i->invert = 1;
+    echo (new DateTimeImmutable('2024-01-10'))->add($i)->format('Y-m-d'), ';';
+    var_dump(property_exists($i, 'd'), isset($i->d), get_object_vars($i));`;
+  expect(executeProgram('php', program)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '3;2024-01-05;bool(true)\nbool(true)\narray(2) {\n  ["from_string"]=>\n  bool(true)\n  ["date_string"]=>\n  string(6) "3 days"\n}\n',
+  });
 });

@@ -1,8 +1,5 @@
 import { Random } from '../../app/utils/random';
-import { challengeBases } from '../catalog/java/definitions';
-import { ordinaryPrograms } from '../catalog/java/regular';
-import { selectorsFor } from '../courses/generationPolicies';
-import { sourcesById } from '../courses/mainEntries';
+import { getGenerationTemplate, selectorsFor } from '../courses/generationPolicies';
 import { generateJavaExercise } from './languages/java/generate';
 import { type GeneratedProblemSnapshot, snapshotOf } from './snapshot';
 import type { ChallengeFormat, MainGenerationInput, Selector } from './types';
@@ -14,12 +11,9 @@ export function instantiateGeneratedChallenge(
   courseId: string,
   lectureIndex: number
 ): ReturnType<typeof generateJavaExercise> {
-  const template =
-    sourcesById.get(problemId)?.program ??
-    ordinaryPrograms[problemId] ??
-    challengeBases.find((base) => base.id === problemId)?.java;
+  const template = getGenerationTemplate(problemId);
   if (!template) throw new Error(`Unknown source problem: ${problemId}`);
-  return generateJavaTemplate(template, seed, format, selectorsFor(courseId, lectureIndex));
+  return generateJavaTemplate(template, seed, format, selectorsFor(courseId, lectureIndex), placeholderSeed(seed));
 }
 
 export function instantiateMainExercise(input: MainGenerationInput): GeneratedProblemSnapshot | undefined {
@@ -32,11 +26,17 @@ function generateJavaTemplate(
   template: string,
   seed: string,
   format: ChallengeFormat,
-  selectors: readonly Selector[]
+  selectors: readonly Selector[],
+  numberSeed = seed
 ): ReturnType<typeof generateJavaExercise> {
-  const random = new Random(seed);
+  const random = new Random(numberSeed);
   const source = template.replaceAll(/<(\d+)-(\d+)>/g, (_, min: string, max: string) =>
     random.getInteger(Number(min), Number(max)).toString()
   );
   return generateJavaExercise({ source, seed, format, selectors });
+}
+
+/** The seed of a source's `<min-max>` placeholders, kept apart from the seed that samples its ranges. */
+export function placeholderSeed(seed: string): string {
+  return `${seed}:numbers`;
 }

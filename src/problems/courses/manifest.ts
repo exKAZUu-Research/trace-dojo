@@ -2,24 +2,66 @@ import type { ChallengeFormat, Selector } from '../generation/types';
 
 export type ExerciseFormat = 'regular' | ChallengeFormat;
 export type ExerciseMode = 'practice' | 'challenge';
+export type ConfiguredLectureIds = Record<string, readonly (string | undefined)[]>;
 
-export interface LectureManifest<SourceId extends string = string> {
-  id: string;
+export interface Problem {
   title: string;
-  sources: Record<SourceId, { title: string; program: string }>;
-  selectors: Selector[];
-  main: {
-    sourceId: SourceId;
-    format: ExerciseFormat;
-    id?: string;
-    seed?: string;
-  }[];
-  banks?: Partial<Record<ExerciseMode, Partial<Record<ExerciseFormat, SourceId[]>>>>;
+  program: string;
 }
 
-export interface CourseManifest {
-  id: string;
+interface MainOptions {
+  id?: string;
+  seed?: string;
+}
+
+export interface MainItem<Key extends string> extends MainOptions {
+  key: Key;
+  format: ExerciseFormat;
+}
+
+type Selection<Key extends string> = Partial<Record<ExerciseFormat, readonly Key[]>>;
+
+export interface LectureManifest<Key extends string = string> {
+  id?: string;
+  title?: string;
+  problems: Record<Key, Problem>;
+  selectors: readonly Selector[];
+  main: readonly MainItem<NoInfer<Key>>[];
+  practice?: Selection<NoInfer<Key>>;
+  challenge?: Selection<NoInfer<Key>>;
+}
+
+export interface CourseManifest<Id extends string = string> {
+  id: Id;
   title: string;
   language: 'java' | 'javascript';
-  lectures: LectureManifest[];
+  problemIdPrefix: string;
+  mainDefaults: { title: 'original' | 'withFormat'; seed: 'session' | 'exerciseId' };
+  linkAvailability: 'always' | 'afterFirstVisit';
+  challengeAccess: 'savedProgramOrSnapshot' | 'currentList';
+  regularChallengeResume: 'availableProgram' | 'currentList';
+  lectures: readonly LectureManifest[];
+}
+
+type MainHelper<Key extends string> = (key: Key, options?: MainOptions) => MainItem<Key>;
+
+export function mainItemsFor<Key extends string>(
+  _problems: Record<Key, Problem>
+): Record<ExerciseFormat, MainHelper<Key>> {
+  const item =
+    (format: ExerciseFormat) =>
+    (key: Key, options?: MainOptions): MainItem<Key> => ({
+      key,
+      format,
+      ...options,
+    });
+  return { regular: item('regular'), fillInBlank: item('fillInBlank'), bugFix: item('bugFix') };
+}
+
+export function defineLecture<Key extends string>(lecture: LectureManifest<Key>): LectureManifest<Key> {
+  return lecture;
+}
+
+export function defineCourse<Id extends string>(course: CourseManifest<Id>): CourseManifest<Id> {
+  return course;
 }

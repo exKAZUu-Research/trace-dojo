@@ -243,5 +243,5 @@ class FormatStringParser {
 }
 
 function formatError(span: Span, message: string): never {
-  throw new CompileError([{ row: span.row, message }]);
+  throw new CompileError([{ row: span.errorRow ?? span.row, message }]);
 }

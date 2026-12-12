@@ -1,6 +1,6 @@
+import { exactDecimal } from '../interpreter/floatFormat';
 import {
   type Decimal,
-  exactDecimal,
   exponentText,
   fixedText,
   intToFloat,

@@ -1,19 +1,27 @@
+import type { IndexRes } from './annotations';
 import type { Expr, Span } from './ast';
 import { madeString, stringCapacity } from './capacity';
 import type { Compiler, Eval, PlaceEval } from './compiler';
-import { LocalPlace } from './compilerCommon';
+import { derefAll, evaluateValues, LocalPlace } from './compilerCommon';
+import { dropsBorrowedTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
+import { fieldTypes } from './interpreter';
+import { derefOnce } from './methods';
 import { type Frame, RustPanic } from './runtime';
 import { runtimeType } from './runtimeTypes';
-import { shallow } from './types';
+import { type AdtDef, type DerefKind, hasParams, resolve, shallow, type Type } from './types';
+import { readUnionField, setUnionField } from './unionBytes';
 import { decodeUtf8 } from './utf8';
 import {
   AccessorPlace,
   CellPlace,
   ElementPlace,
+  isPlace,
   type MapValue,
+  PastEndPlace,
   type Place,
   type RangeValue,
+  type RawPtr,
   sliceBase,
   sliceGet,
   sliceLength,
@@ -24,29 +32,32 @@ import {
 } from './values';
 
 type ExprOf<K extends Expr['kind']> = Extract<Expr, { kind: K }>;
-type Derefs = ('ref' | 'mutRef' | 'own')[];
+type Derefs = DerefKind[];
 
-/** The place a place expression denotes, which assignments and `&mut` borrows write through. */
-export function compilePlace(c: Compiler, expr: Expr): PlaceEval {
-  const place = directPlace(c, expr);
+/**
+ * The place `expr` is. A place only read (`mutable` false, as a shared borrow made into a raw pointer is) goes through
+ * the program's `Deref` and `Index` rather than `DerefMut` and `IndexMut`, which a type may not have.
+ */
+export function compilePlace(c: Compiler, expr: Expr, mutable = true): PlaceEval {
+  const place = directPlace(c, expr, mutable);
   if (place) return place;
   const value = c.value(expr);
   return (frame) => new CellPlace(value(frame));
 }
 
-function directPlace(c: Compiler, expr: Expr): PlaceEval | undefined {
+function directPlace(c: Compiler, expr: Expr, mutable: boolean): PlaceEval | undefined {
   switch (expr.kind) {
     case 'path': {
       return pathPlace(c, expr);
     }
     case 'field': {
-      return fieldPlace(c, expr);
+      return fieldPlace(c, expr, mutable);
     }
     case 'index': {
-      return indexPlace(c, expr);
+      return indexPlace(c, expr, mutable);
     }
     case 'unary': {
-      return expr.op === '*' ? derefPlace(c, expr) : undefined;
+      return expr.op === '*' ? derefPlace(c, expr, mutable) : undefined;
     }
     default: {
       return undefined;
@@ -67,15 +78,41 @@ function pathPlace(c: Compiler, expr: ExprOf<'path'>): PlaceEval | undefined {
     if (local.mode === 'refMut') return (frame) => frame.captures[index].get() as Place;
     return (frame) => frame.captures[index];
   }
+  if (res?.kind === 'const' && res.def.ast.isStatic) {
+    const def = res.def;
+    return (frame) => c.support.staticPlace(def, frame);
+  }
   return undefined;
 }
 
-function fieldPlace(c: Compiler, expr: ExprOf<'field'>): PlaceEval | undefined {
+function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): PlaceEval | undefined {
   const field = c.annotations.fields.get(expr);
   if (!field) return undefined;
-  const base = placeThrough(c, expr.operand, field.derefs);
+  const base = placeThrough(c, expr.operand, field.derefs, mutable);
   const { index } = field;
   if (field.range) return rangeFieldPlace(base, rangeEndpoint(expr.name));
+  const fields = field.union && compileUnionFields(field.union.def, field.union.args);
+  if (fields) {
+    return (frame) => {
+      const union = fields(frame);
+      const access = { runtime: frame.runtime, span: expr.span };
+      const place = base(frame);
+      const owner = place.get() as StructValue;
+      return new AccessorPlace(
+        () => {
+          const value = readUnionField(owner, union, index, access);
+          if (mutable && typeof value === 'object') {
+            place.checkWrite?.();
+            setUnionField(owner, union, index, value, access);
+          }
+          return value;
+        },
+        (value) => setUnionField(owner, union, index, value, access),
+        undefined,
+        place.checkWrite
+      );
+    };
+  }
   return (frame) => {
     const place = base(frame);
     const value = place.get();
@@ -86,12 +123,15 @@ function fieldPlace(c: Compiler, expr: ExprOf<'field'>): PlaceEval | undefined {
 
 function rangeFieldPlace(base: PlaceEval, endpoint: 'start' | 'end'): PlaceEval {
   return (frame) => {
-    const range = base(frame).get() as RangeValue;
+    const place = base(frame);
+    const range = place.get() as RangeValue;
     return new AccessorPlace(
       () => range[endpoint],
       (value) => {
         range[endpoint] = value;
-      }
+      },
+      undefined,
+      place.checkWrite
     );
   };
 }
@@ -101,8 +141,23 @@ function rangeEndpoint(name: string): 'start' | 'end' {
   throw new Error(`Unknown range endpoint ${name}`);
 }
 
-function derefPlace(c: Compiler, expr: ExprOf<'unary'>): PlaceEval {
-  const operandType = normalize(shallow(expr.operand.ty!));
+function derefPlace(c: Compiler, expr: ExprOf<'unary'>, mutable: boolean): PlaceEval {
+  const operandType = withoutPin(expr.operand.ty!);
+  if (operandType.kind === 'adt' && (operandType.def.builtin === 'ConstPtr' || operandType.def.builtin === 'MutPtr')) {
+    const operand = c.value(expr.operand);
+    return (frame) => pointee(derefAll(operand(frame)) as RawPtr, expr.span);
+  }
+  if (derefOnce(c.program, operandType)?.kind === 'user') {
+    if (!mutable) {
+      const read = c.read(expr);
+      return (frame) => asPlace(read(frame));
+    }
+    // A smart pointer a call gives (`*c.borrow()`) goes when the statement ends, or with the variable a `let` extends
+    // it to.
+    const base = dropsBorrowedTemporary(c, expr.operand, compilePlace(c, expr.operand)) as PlaceEval;
+    const call = userDerefCall(c, operandType, true, expr.span);
+    return (frame) => call(frame, base(frame)) as Place;
+  }
   if (operandType.kind === 'ref' && operandType.mutable) {
     const operand = c.read(expr.operand);
     return (frame) => operand(frame) as Place;
@@ -111,23 +166,28 @@ function derefPlace(c: Compiler, expr: ExprOf<'unary'>): PlaceEval {
     const operand = c.read(expr.operand);
     return (frame) => readOnlyPlace(operand(frame));
   }
-  // A Box is its value.
-  return compilePlace(c, expr.operand);
+  // A Box is its value; one a call gives (`*boxed()`) goes when the statement ends, with what is not moved out of it.
+  return dropsBorrowedTemporary(c, expr.operand, compilePlace(c, expr.operand, mutable)) as PlaceEval;
 }
 
-function indexPlace(c: Compiler, expr: ExprOf<'index'>): PlaceEval {
+function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): PlaceEval {
   const res = c.annotations.indexes.get(expr);
   if (!res) throw new Error('Unresolved index');
-  const base = placeThrough(c, expr.operand, res.derefs);
+  if (res.container === 'user' && !mutable) {
+    const read = compileIndex(c, expr);
+    return (frame) => asPlace(read(frame));
+  }
+  const base = placeThrough(c, expr.operand, res.derefs, mutable);
+  if (res.container === 'user') return userIndexCall(c, expr, res, base) as PlaceEval;
   const index = c.value(expr.index);
   const span = res.overloaded || res.range ? expr.bracketSpan : expr.span;
   if (res.container === 'map') {
-    const read = mapEntryAt(c, expr, index, span);
+    const read = mapEntryAt(expr, (frame) => base(frame).get(), index, span);
     return (frame) => new ElementPlace(read(frame), 1);
   }
   if (res.range) {
     if (res.container === 'str') return strRangePlace(c, base, index, span);
-    const read = compileIndex(c, expr);
+    const read = sliceRangeIndex(base, index, span);
     return (frame) => new CellPlace(read(frame));
   }
   return (frame) => {
@@ -136,11 +196,16 @@ function indexPlace(c: Compiler, expr: ExprOf<'index'>): PlaceEval {
     return frame.runtime.withRoots([container], () => {
       const position = index(frame) as bigint;
       const length = sliceLength(container);
-      if (position >= length) throw new RustPanic(indexPanic(res.container, length, position), span);
-      const { base: array, start } = sliceBase(container);
-      return new ElementPlace(array, start + Number(position), temporaryOwner(place));
+      if (position >= length)
+        throw new RustPanic(indexPanic(res.container, length, position), frame.trackedCaller ?? span);
+      return sliceElementPlace(container, Number(position), place);
     });
   };
+}
+
+function sliceElementPlace(container: Value, position: number, place: Place): ElementPlace {
+  const { base, start } = sliceBase(container);
+  return new ElementPlace(base, start + position, temporaryOwner(place));
 }
 
 function strRangePlace(c: Compiler, base: PlaceEval, index: Eval, span: Span): PlaceEval {
@@ -148,7 +213,7 @@ function strRangePlace(c: Compiler, base: PlaceEval, index: Eval, span: Span): P
     const owner = base(frame);
     const text = textOf(owner);
     const range = index(frame) as RangeValue | undefined;
-    const part = c.support.strSlice(text, range, span);
+    const part = c.support.strSlice(text, range, frame.trackedCaller ?? span);
     const offset = Number(range?.sliceStart() ?? 0n);
     const start = offset === 0 ? 0 : decodeUtf8(new TextEncoder().encode(text).subarray(0, offset)).length;
     const end = start + part.length;
@@ -163,24 +228,81 @@ function strRangePlace(c: Compiler, base: PlaceEval, index: Eval, span: Span): P
   };
 }
 
+/** A type, or for a `Pin<P>` the pointer `P`, which the `Pin` is at run time. */
+export function withoutPin(type: Type): Type {
+  const t = normalize(shallow(type));
+  return t.kind === 'adt' && t.def.builtin === 'Pin' ? normalize(shallow(t.args[0])) : t;
+}
+
 function temporaryOwner(place: Place): CellPlace | ElementPlace | undefined {
   return place instanceof CellPlace || place instanceof ElementPlace ? place : undefined;
 }
 
 /** The place an operand reaches through derefs: through `&mut` references and owners (`Box`, `Vec`, `String`). */
-export function placeThrough(c: Compiler, operand: Expr, derefs: Derefs): PlaceEval {
-  if (derefs.some((step) => step === 'ref')) {
-    // Through a shared reference only reads happen, so a place over the value serves.
-    const read = valueThrough(c, operand, derefs);
+export function placeThrough(c: Compiler, operand: Expr, derefs: Derefs, mutable = true): PlaceEval {
+  if (derefs.includes('ref') || (!mutable && derefs.includes('user'))) {
+    // Through a shared reference, or a `Deref` only read, only reads happen, so a place over the value serves.
+    const read = valueThrough(c, operand, derefs, true);
     return (frame) => readOnlyPlace(read(frame));
   }
-  const base = compilePlace(c, operand);
-  if (!derefs.includes('mutRef')) return base;
+  const base = dropsBorrowedTemporary(c, operand, compilePlace(c, operand, mutable)) as PlaceEval;
+  if (!derefs.includes('mutRef') && !derefs.includes('user')) return base;
+  const calls = userDerefs(c, operand, derefs, true);
   return (frame) => {
     let place = base(frame);
-    for (const step of derefs) if (step === 'mutRef') place = place.get() as Place;
+    for (const [index, step] of derefs.entries()) {
+      if (step === 'mutRef') place = place.get() as Place;
+      else if (step === 'user') place = calls[index]!(frame, place) as Place;
+    }
     return place;
   };
+}
+
+/** For each `user` step of derefs, the call of the program's `deref` (or `deref_mut`) on the value it derefs. */
+function userDerefs(
+  c: Compiler,
+  operand: Expr,
+  derefs: Derefs,
+  mutable: boolean
+): (((frame: Frame, value: Value) => Value) | undefined)[] {
+  let type = operand.ty!;
+  return derefs.map((step) => {
+    const self = type;
+    type = derefOnce(c.program, type)?.type ?? type;
+    return step === 'user' ? userDerefCall(c, self, mutable, operand.span) : undefined;
+  });
+}
+
+export function userDerefCall(
+  c: Compiler,
+  self: Type,
+  mutable: boolean,
+  span: Span
+): (frame: Frame, value: Value) => Value {
+  const fn = c.program.traitDef(mutable ? 'DerefMut' : 'Deref').methods.get(mutable ? 'deref_mut' : 'deref')!;
+  const declared = normalize(shallow(self));
+  const type = runtimeType(declared);
+  if (declared.kind !== 'param')
+    return (frame, value) => c.support.callFn(fn, [type(frame)], [value], undefined, span, frame);
+  // A type parameter derefs as the type it stands for in the running frame does: a `Box` is its value, a reference
+  // what it points to, and the rest call their `Deref` impl.
+  return (frame, value) => {
+    const t = normalize(shallow(type(frame)));
+    const kind = derefOnce(c.program, t)?.kind;
+    if (kind === 'user') return c.support.callFn(fn, [t], [value], undefined, span, frame);
+    if (!mutable || kind === 'own') return value;
+    return kind === 'mutRef' ? ((value as Place).get() as Place) : readOnlyPlace((value as Place).get());
+  };
+}
+
+/** A place over what `read` gives, for code that only reads it. */
+export function readPlace(read: Eval): PlaceEval {
+  return (frame) => readOnlyPlace(read(frame));
+}
+
+/** What a `deref` or `index` call gives: a place for `&mut`, and for `&` the value, read only through its place. */
+function asPlace(value: Value): Place {
+  return isPlace(value) ? value : readOnlyPlace(value);
 }
 
 function readOnlyPlace(value: Value): Place {
@@ -191,12 +313,17 @@ function readOnlyPlace(value: Value): Place {
 }
 
 /** An operand's value after derefs, reading through `&mut` references. */
-export function valueThrough(c: Compiler, operand: Expr, derefs: Derefs): Eval {
-  const read = c.read(operand);
-  if (!derefs.includes('mutRef')) return read;
+export function valueThrough(c: Compiler, operand: Expr, derefs: Derefs, temporary = false): Eval {
+  // An operand no variable holds (`make().0`, `vec![..][0]`, `[x].len()`) is a temporary, which goes later.
+  const read = temporary ? dropsBorrowedTemporary(c, operand, c.read(operand)) : c.read(operand);
+  if (!derefs.includes('mutRef') && !derefs.includes('user')) return read;
+  const calls = userDerefs(c, operand, derefs, false);
   return (frame) => {
     let value = read(frame);
-    for (const step of derefs) if (step === 'mutRef') value = (value as Place).get();
+    for (const [index, step] of derefs.entries()) {
+      if (step === 'mutRef') value = (value as Place).get();
+      else if (step === 'user') value = calls[index]!(frame, derefAll(value));
+    }
     return value;
   };
 }
@@ -204,12 +331,16 @@ export function valueThrough(c: Compiler, operand: Expr, derefs: Derefs): Eval {
 export function compileField(c: Compiler, expr: ExprOf<'field'>): Eval {
   const field = c.annotations.fields.get(expr);
   if (!field) throw new Error('Unresolved field');
-  const base = valueThrough(c, expr.operand, field.derefs);
+  const base = valueThrough(c, expr.operand, field.derefs, true);
   const { index } = field;
   if (field.range) {
     const endpoint = rangeEndpoint(expr.name);
     return (frame) => (base(frame) as RangeValue)[endpoint];
   }
+  const fields = field.union && compileUnionFields(field.union.def, field.union.args);
+  if (fields)
+    return (frame) =>
+      readUnionField(base(frame) as StructValue, fields(frame), index, { runtime: frame.runtime, span: expr.span });
   return (frame) => {
     const owner = base(frame);
     if (Array.isArray(owner)) return owner[index];
@@ -217,35 +348,70 @@ export function compileField(c: Compiler, expr: ExprOf<'field'>): Eval {
   };
 }
 
+function compileUnionFields(def: AdtDef, args: Type[]): (frame: Frame) => Type[] {
+  const types = fieldTypes(def, args, 0).map((type) => resolve(type, true));
+  if (!types.some(hasParams)) return () => types;
+  const concrete = types.map(runtimeType);
+  return (frame) => concrete.map((type) => type(frame));
+}
+
 export function compileIndex(c: Compiler, expr: ExprOf<'index'>): Eval {
   const res = c.annotations.indexes.get(expr);
   if (!res) throw new Error('Unresolved index');
-  const base = valueThrough(c, expr.operand, res.derefs);
+  if (res.container === 'user' && res.call?.fn.name === 'index_mut') {
+    const place = indexPlace(c, expr, true);
+    return (frame) => place(frame).get();
+  }
+  const base = valueThrough(c, expr.operand, res.derefs, true);
+  if (res.container === 'user') return userIndexCall(c, expr, res, base);
   const index = c.value(expr.index);
   // A range goes through the `Index` impls, which report their panics at the `[`, as `Vec`'s indexes do.
   const span = res.overloaded || res.range ? expr.bracketSpan : expr.span;
   if (res.container === 'map') {
-    const read = mapEntryAt(c, expr, index, span);
+    const read = mapEntryAt(expr, base, index, span);
     return (frame) => read(frame)[1];
   }
   if (res.range) {
     if (res.container === 'str') return strRangeIndex(c, base, index, span);
-    return sliceRangeIndex(placeThrough(c, expr.operand, res.derefs), index, span);
+    // A read derefs through the program's `Deref`, not `DerefMut`, which the type may not implement.
+    const owner = res.derefs.includes('user') ? readPlace(base) : placeThrough(c, expr.operand, res.derefs, false);
+    return sliceRangeIndex(owner, index, span);
   }
   return (frame) => {
     const container = base(frame);
     return frame.runtime.withRoots([container], () => {
       const position = index(frame) as bigint;
       const length = sliceLength(container);
-      if (position >= length) throw new RustPanic(indexPanic(res.container, length, position), span);
+      if (position >= length)
+        throw new RustPanic(indexPanic(res.container, length, position), frame.trackedCaller ?? span);
       return sliceGet(container, Number(position));
     });
   };
 }
 
-function mapEntryAt(c: Compiler, expr: ExprOf<'index'>, index: Eval, span: Span): (frame: Frame) => [Value, Value] {
-  const res = c.annotations.indexes.get(expr)!;
-  const base = valueThrough(c, expr.operand, res.derefs);
+/**
+ * `x[i]` by the program's `Index` impl, `*x.index(i)`, or, where it is written to, `*x.index_mut(i)`, whose `&mut`
+ * result is the place.
+ */
+function userIndexCall(c: Compiler, expr: ExprOf<'index'>, res: IndexRes, base: Eval): Eval {
+  const { fn, typeArgs: checked } = res.call!;
+  const typeArgs = checked.map(runtimeType);
+  const index = c.value(expr.index);
+  const callRow = expr.span.row;
+  return (frame) => {
+    const values = evaluateValues(frame, [base, index]);
+    return c.support.callFn(
+      fn,
+      typeArgs.map((arg) => arg(frame)),
+      values,
+      callRow,
+      expr.bracketSpan,
+      frame
+    );
+  };
+}
+
+function mapEntryAt(expr: ExprOf<'index'>, base: Eval, index: Eval, span: Span): (frame: Frame) => [Value, Value] {
   const keyType = runtimeType(expr.index.ty!);
   return (frame) => {
     const map = base(frame) as MapValue;
@@ -253,7 +419,7 @@ function mapEntryAt(c: Compiler, expr: ExprOf<'index'>, index: Eval, span: Span)
       const key = index(frame);
       return frame.runtime.withRoots([key], () => {
         const entry = map.entries.get(map.entries.key(keyType(frame), key));
-        if (!entry) throw new RustPanic('no entry found for key', span);
+        if (!entry) throw new RustPanic('no entry found for key', frame.trackedCaller ?? span);
         return entry;
       });
     });
@@ -265,7 +431,7 @@ function strRangeIndex(c: Compiler, base: Eval, index: Eval, span: Span): Eval {
     const container = base(frame);
     return frame.runtime.withRoots([container], () => {
       const range = index(frame) as RangeValue | undefined;
-      return c.support.strSlice(textOf(container), range, span);
+      return c.support.strSlice(textOf(container), range, frame.trackedCaller ?? span);
     });
   };
 }
@@ -276,7 +442,7 @@ function sliceRangeIndex(base: PlaceEval, index: Eval, span: Span): Eval {
     const container = place.get();
     return frame.runtime.withRoots([container], () => {
       const range = index(frame) as RangeValue | undefined;
-      return sliceRange(container, range, span, temporaryOwner(place));
+      return sliceRange(container, range, frame.trackedCaller ?? span, temporaryOwner(place));
     });
   };
 }
@@ -307,4 +473,16 @@ export function sliceRange(container: Value, range: RangeValue | undefined, span
 function indexPanic(container: string | undefined, length: number, index: bigint): string {
   if (container === 'vecDeque') return 'out of bounds access';
   return `index out of bounds: the len is ${length} but the index is ${index}`;
+}
+
+/** The place a raw pointer points to; following a null pointer panics, as debug builds check. */
+export function pointee(pointer: RawPtr, span: Span): Place {
+  const { place } = pointer;
+  if (!place) throw new RustPanic('null pointer dereference occurred', span);
+  // A pointer one past an array's end may be formed, but not read or written through.
+  const outside = place instanceof ElementPlace && (place.index < 0 || place.index >= place.array.length);
+  if (outside || place instanceof PastEndPlace) {
+    throw new RustPanic('ポインタが配列の外を指しました（未定義の動作です）。', span);
+  }
+  return place;
 }

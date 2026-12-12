@@ -3,7 +3,7 @@ import type { Block, Condition, Expr, MacroCall, Pattern } from './ast';
 import { normalize } from './infer';
 import { shallow } from './types';
 
-type PatternSource = (pattern: Pattern, source: Expr) => boolean;
+type PatternSource = (patterns: Pattern[], source: Expr) => boolean;
 
 export function walkBlock(block: Block, visit: (expr: Expr) => void, patternSource?: PatternSource): void {
   for (const stmt of block.stmts) {
@@ -32,11 +32,14 @@ export function forEachResult(expr: Expr, visit: (expr: Expr) => void): void {
 
 // code-gauge-allow functionCognitiveComplexity -- The traversal keeps the active labels and evaluation order together.
 function forEachLoopResult(loop: Extract<Expr, { kind: 'loop' }>, visit: (expr: Expr) => void): void {
-  const labels = [loop.label];
+  const labels = [{ label: loop.label, isBlock: loop.isBlock === true }];
   const walk = (expr: Expr): void => {
     if (expr.kind === 'closure') return;
     if (expr.kind === 'break' && expr.value) {
-      const target = expr.label === undefined ? labels.length - 1 : labels.lastIndexOf(expr.label);
+      const target =
+        expr.label === undefined
+          ? labels.findLastIndex((entry) => !entry.isBlock)
+          : labels.findLastIndex((entry) => entry.label === expr.label);
       if (target === 0) forEachResult(expr.value, visit);
     }
     if (expr.kind !== 'for' && expr.kind !== 'while' && expr.kind !== 'loop') {
@@ -45,7 +48,7 @@ function forEachLoopResult(loop: Extract<Expr, { kind: 'loop' }>, visit: (expr: 
     }
     if (expr.kind === 'for') walk(expr.iterable);
     if (expr.kind === 'while') walk(expr.cond.kind === 'expr' ? expr.cond.expr : expr.cond.value);
-    labels.push(expr.label);
+    labels.push({ label: expr.label, isBlock: expr.kind === 'loop' && expr.isBlock === true });
     walkBlock(expr.body, walk);
     labels.pop();
   };
@@ -142,9 +145,17 @@ function forEachDirectInControlFlow(expr: Expr, visit: (expr: Expr) => void, pat
       return;
     }
     case 'match': {
-      if (expr.arms.length === 1) visitPatternSource(expr.arms[0].pattern, expr.scrutinee, visit, patternSource);
-      else visit(expr.scrutinee);
-      for (const arm of expr.arms) visit(arm.body);
+      if (
+        !patternSource?.(
+          expr.arms.map((arm) => arm.pattern),
+          expr.scrutinee
+        )
+      )
+        visit(expr.scrutinee);
+      for (const arm of expr.arms) {
+        for (const cond of arm.guard ?? []) visitCondition(cond, visit, patternSource);
+        visit(arm.body);
+      }
       return;
     }
     case 'loop': {
@@ -223,7 +234,7 @@ function visitPatternSource(
   visit: (expr: Expr) => void,
   capture?: PatternSource
 ): void {
-  if (!capture?.(pattern, source)) visit(source);
+  if (!capture?.([pattern], source)) visit(source);
 }
 
 /** The variables a pattern binds, in order, each once (or-patterns bind the same variables in each alternative). */
@@ -239,9 +250,10 @@ export interface PatternBindingPart {
   local: LocalVar;
   path: string;
   throughRef: boolean;
+  /** Whether the pattern writes `ref mut`, which binds a mutable reference whatever the default binding mode is. */
+  refMut: boolean;
 }
 
-/** The variables a pattern binds, in order, each with the part it binds. */
 // code-gauge-allow functionCognitiveComplexity -- Follows rustc's binding modes case by case.
 // code-gauge-allow functionNcss -- Follows rustc's binding modes case by case.
 export function patternBindingParts(pattern: Pattern, annotations: Annotations): PatternBindingPart[] {
@@ -253,8 +265,17 @@ export function patternBindingParts(pattern: Pattern, annotations: Annotations):
     switch (p.kind) {
       case 'binding': {
         const local = annotations.bindings.get(p);
-        if (local) parts.push({ local, path, throughRef });
+        if (local) {
+          parts.push({ local, path, throughRef: throughRef || p.byRef !== undefined, refMut: p.byRef === 'refMut' });
+        }
         if (p.sub) visit(p.sub, path, throughRef);
+        return;
+      }
+      case 'slice': {
+        const length = patternArrayLength(p);
+        for (const [index, elem] of p.elems.entries()) {
+          visit(elem, `${path}.${sliceElementProjection(p, index, length)}`, under);
+        }
         return;
       }
       case 'tuple':
@@ -281,4 +302,44 @@ export function patternBindingParts(pattern: Pattern, annotations: Annotations):
   };
   visit(pattern, '', false);
   return parts;
+}
+
+export function patternArrayLength(pattern: Extract<Pattern, { kind: 'slice' }>): number | undefined {
+  let t = pattern.ty && normalize(shallow(pattern.ty));
+  while (t?.kind === 'ref') t = normalize(shallow(t.target));
+  return t?.kind === 'array' ? t.len : undefined;
+}
+
+/** A fixed array rest is one half-open index interval so tracking it uses constant storage. */
+export function sliceElementProjection(
+  pattern: Extract<Pattern, { kind: 'slice' }>,
+  index: number,
+  length: number | undefined
+): string {
+  const rest = pattern.restIndex;
+  if (rest === undefined || index < rest || length === undefined) return String(index);
+  if (index > rest) return String(length - (pattern.elems.length - index));
+  return `${rest}:${length - (pattern.elems.length - rest - 1)}`;
+}
+
+export function emptyArrayProjection(path: string): boolean {
+  const start = path.lastIndexOf('.') + 1;
+  const split = path.indexOf(':', start);
+  return split !== -1 && path.slice(start, split) === path.slice(split + 1);
+}
+
+export function rangeProjectionOverlaps(range: string, path: string): boolean {
+  const last = range.lastIndexOf('.');
+  const separator = range.indexOf(':', last + 1);
+  if (separator === -1 || !path.startsWith(range.slice(0, last + 1))) return false;
+  const start = Number(range.slice(last + 1, separator));
+  const end = Number(range.slice(separator + 1));
+  const [first, after] = path
+    .slice(last + 1)
+    .split('.', 1)[0]
+    .split(':', 2);
+  if (!first) return false;
+  const otherStart = Number(first);
+  const otherEnd = after === undefined ? otherStart + 1 : Number(after);
+  return Math.max(start, otherStart) < Math.min(end, otherEnd);
 }

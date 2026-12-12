@@ -9,7 +9,6 @@ import { type ProblemSession, type ProblemSubmission, users } from '../../db/sch
 import type { db as databaseClient } from '../../src/infrastructures/database';
 import type { BackendRouter } from '../../src/infrastructures/trpcBackend/routers';
 import type { CourseManifest } from '../../src/problems/courses/manifest';
-import type * as Registry from '../../src/problems/courses/registeredCourses';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { generatedProblemSchema, type GeneratedProblemSnapshot } from '../../src/problems/generation/snapshot';
 import type { ChallengeFormat } from '../../src/problems/generation/types';
@@ -34,7 +33,7 @@ const sourceId = manifestSessionCourse.id + '-corner';
 const manifestModule = '../../src/problems/courses/registeredCourses';
 const pageSchema = z.object({
   props: z.object({
-    programTemplate: z.string(),
+    mainEntry: z.object({ program: z.string() }),
     lastSubmittedCode: z.string().nullish(),
     initialProblemSession: z.object({
       id: z.number(),
@@ -100,7 +99,7 @@ test('concurrent opens share a session; retries and other learners keep independ
   expect(generatedProblemSchema.parse(JSON.parse(resumed.initialProblemSession.generatedProblem!))).toEqual(snapshot);
   expect(history(repair)?.completedAt).toBeNull();
   expect(history(repair)).toMatchObject({ submissions: [{ code: snapshot.displayProgram, isCorrect: false }] });
-  await report(resumed, 'bugFix', regular.programTemplate, true);
+  await report(resumed, 'bugFix', regular.mainEntry.program, true);
   const completed = history(repair);
   expect(completed?.completedAt).toBeInstanceOf(Date);
   expect(completed?.submissions.map(({ isCorrect }) => isCorrect)).toEqual([false, true]);
@@ -124,19 +123,19 @@ test('a repair still grades against its admitted target after a course source ed
   const [lecture] = manifestSessionCourse.lectures;
   register({
     ...manifestSessionCourse,
-    lectures: [{ ...lecture, sources: { ...lecture.sources, corner: lecture.sources.straight } }],
+    lectures: [{ ...lecture, problems: { ...lecture.problems, corner: lecture.problems.straight } }],
   });
   await connect();
   const resumed = await open('bugFix');
   expect(resumed.initialProblemSession.id).toBe(page.initialProblemSession.id);
-  expect(resumed.programTemplate).toBe(lecture.sources.straight.program);
+  expect(resumed.mainEntry.program).toBe(lecture.problems.straight.program);
   const snapshot = generatedProblemSchema.parse(JSON.parse(resumed.initialProblemSession.generatedProblem!));
   expect(snapshot).toEqual(saved);
-  const wrong = await gradeFillInBlankCode(nodeRunner, snapshot, resumed.programTemplate);
-  const correct = await gradeFillInBlankCode(nodeRunner, snapshot, page.programTemplate);
+  const wrong = await gradeFillInBlankCode(nodeRunner, snapshot, resumed.mainEntry.program);
+  const correct = await gradeFillInBlankCode(nodeRunner, snapshot, page.mainEntry.program);
   expect(wrong.status).toBe('incorrect');
   expect(correct.status).toBe('correct');
-  await report(resumed, 'bugFix', page.programTemplate, correct.status === 'correct');
+  await report(resumed, 'bugFix', page.mainEntry.program, correct.status === 'correct');
   expect(history(resumed)?.completedAt).toBeInstanceOf(Date);
 });
 
@@ -153,7 +152,7 @@ test('two distinct admission payloads race to a single persisted winner', async 
   expect([first, second]).toContainEqual(left);
   const reopened = await open('fillInBlank');
   expect(JSON.parse(reopened.initialProblemSession.generatedProblem!)).toEqual(left);
-  await report(page, 'fillInBlank', page.programTemplate, true);
+  await report(page, 'fillInBlank', page.mainEntry.program, true);
   expect(history(page)?.submissions).toMatchObject([{ problemType: 'fillInBlank', isCorrect: true }]);
 });
 
@@ -165,18 +164,18 @@ test.each(['fillInBlank', 'bugFix'] as const)(
     const id = page.initialProblemSession.id;
     const before = history(page);
     await expect(traceCompletion(page)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    await expect(report(page, format, page.programTemplate, true)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(report(page, format, page.mainEntry.program, true)).rejects.toMatchObject({ code: 'CONFLICT' });
     const snapshot = await generate(page, format);
     await expect(admit(page, format, { ...snapshot, finalBoard: 'invalid' })).rejects.toMatchObject({
       code: 'BAD_REQUEST',
     });
-    await expect(report(page, format, page.programTemplate, true)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(report(page, format, page.mainEntry.program, true)).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(history(page)).toEqual(before);
     await admit(page, format, snapshot);
     const admitted = history(page);
     await expect(traceCompletion(page)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    await expect(report(page, alternate, page.programTemplate, true)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    await expect(report(page, format, page.programTemplate, true, sourceId + '-' + alternate)).rejects.toMatchObject({
+    await expect(report(page, alternate, page.mainEntry.program, true)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(report(page, format, page.mainEntry.program, true, sourceId + '-' + alternate)).rejects.toMatchObject({
       code: 'BAD_REQUEST',
     });
     for (const problemType of ['step', 'executionResult', alternate]) {
@@ -186,14 +185,14 @@ test.each(['fillInBlank', 'bugFix'] as const)(
     }
     auth.userId = 'second';
     await expect(admit(page, format, snapshot)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-    await expect(report(page, format, page.programTemplate, true)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    await expect(report(page, format, page.mainEntry.program, true)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     expect(history(page)).toEqual(admitted);
     auth.userId = 'learner';
     await caller.updateProblemSession({ id, incrementalElapsedMilliseconds: 8 });
     expect(history(page)).toMatchObject({ problemType: format, elapsedMilliseconds: 8 });
     db.$client.prepare("UPDATE ProblemSession SET generatedProblem = '{}' WHERE id = ?").run(id);
     const corrupted = history(page);
-    await expect(report(page, format, page.programTemplate, true)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(report(page, format, page.mainEntry.program, true)).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(history(page)).toEqual(corrupted);
   }
 );
@@ -201,7 +200,9 @@ test.each(['fillInBlank', 'bugFix'] as const)(
 test('code reports cannot complete regular entries, and legitimate trace mode changes still work', async () => {
   const page = await open('regular');
   const before = history(page);
-  await expect(report(page, 'fillInBlank', page.programTemplate, true)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(report(page, 'fillInBlank', page.mainEntry.program, true)).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
   for (const problemType of ['fillInBlank', 'bugFix']) {
     await expect(caller.updateProblemSession({ id: page.initialProblemSession.id, problemType })).rejects.toMatchObject(
       { code: 'BAD_REQUEST' }
@@ -222,7 +223,7 @@ test('admission and grading cannot change a session from a previous learning per
   const before = history(page);
   vi.setSystemTime(new Date('2026-07-03T00:00:00+09:00'));
   await expect(admit(page, 'bugFix', snapshot)).rejects.toMatchObject({ code: 'NOT_FOUND' });
-  await expect(report(page, 'bugFix', page.programTemplate, true)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(report(page, 'bugFix', page.mainEntry.program, true)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   await expect(
     caller.updateProblemSession({ id: page.initialProblemSession.id, incrementalElapsedMilliseconds: 4 })
   ).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -236,6 +237,26 @@ test('the default lecture allocates no practice or challenge sessions', async ()
       await expectEmptyBank(learningMode, problemFormat);
     }
   }
+  expect(await db.query.exerciseSessions.findMany()).toHaveLength(0);
+});
+
+test('an offer cannot move from practice to challenge even when both use the same source and format', async () => {
+  db.$client.close();
+  vi.resetModules();
+  const bank = { fillInBlank: ['corner'] };
+  register({
+    ...manifestSessionCourse,
+    lectures: manifestSessionCourse.lectures.map((lecture) => ({ ...lecture, practice: bank, challenge: bank })),
+  });
+  await connect();
+  const input = { ...location, problemFormat: 'fillInBlank', generatesInBrowser: true } as const;
+  const offer = await caller.startExercise({ ...input, learningMode: 'practice' });
+  if (!('status' in offer) || offer.status !== 'generate') throw new Error('Expected a practice offer');
+  const { generateConfirmation } = await import('../../src/problems/generation/confirm');
+  const confirmation = generateConfirmation(offer);
+  await expect(caller.startExercise({ ...input, learningMode: 'challenge', confirmation })).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
   expect(await db.query.exerciseSessions.findMany()).toHaveLength(0);
 });
 
@@ -256,18 +277,19 @@ test('each configured optional format selects its own bank and records the repor
     ...manifestSessionCourse,
     lectures: manifestSessionCourse.lectures.map((lecture) => ({
       ...lecture,
-      banks: { practice: { fillInBlank: [practice.candidate] }, challenge: { bugFix: [challenge.candidate] } },
+      practice: { fillInBlank: [practice.candidate] },
+      challenge: { bugFix: [challenge.candidate] },
     })),
   });
   await connect();
   const { finishGeneration } = await import('../helpers/finishGeneration');
-  const { getProblemProgram } = await import('../../src/problems/problemData');
+  const { sourcesById } = await import('../../src/problems/courses/mainEntries');
   for (const { learningMode, problemFormat, candidate } of [practice, challenge]) {
-    const input = { ...location, learningMode, problemFormat };
+    const input = { ...location, learningMode, problemFormat, generatesInBrowser: true as const };
     const display = z.object({ sessionId: z.number(), problemId: z.string(), displayProgram: z.string() });
     const result = display.parse(await finishGeneration(caller.startExercise, input));
     expect(result.problemId).toBe(`${location.courseId}-${candidate}`);
-    const code = getProblemProgram(result.problemId)!;
+    const code = sourcesById.get(result.problemId)!.program;
     expect(result.displayProgram).not.toBe(code);
     await caller.submitExercise({ ...input, sessionId: result.sessionId, code, status: 'correct' });
     expect(await caller.startExercise(input)).toMatchObject({ sessionId: result.sessionId, completed: true });
@@ -290,15 +312,12 @@ async function expectEmptyBank(
   const request =
     problemFormat === 'regular'
       ? { ...locationAndMode, problemFormat, tracesInBrowser: true as const }
-      : { ...locationAndMode, problemFormat };
+      : { ...locationAndMode, problemFormat, generatesInBrowser: true as const };
   await expect(caller.startExercise(request)).resolves.toEqual({ status: 'noProblems' });
 }
 
 function register(course: CourseManifest): void {
-  vi.doMock(manifestModule, async (original) => ({
-    ...(await original<typeof Registry>()),
-    courseManifests: [course],
-  }));
+  vi.doMock(manifestModule, () => ({ bindCourses: () => [course] }));
 }
 
 async function connect(): Promise<void> {
@@ -331,7 +350,7 @@ async function generate(
   return generatedProblemSchema.parse(
     instantiateMainExercise({
       kind: 'main',
-      programTemplate: page.programTemplate,
+      programTemplate: page.mainEntry.program,
       language: 'java',
       format,
       seed,

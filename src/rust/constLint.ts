@@ -3,14 +3,17 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations, LocalVar, PathRes } from './annotations';
 import type { Block, Condition, Expr, MacroCall, MatchArm, Pattern, Stmt } from './ast';
-import { forEachDirect, patternBindings, walkBlock } from './astWalk';
+import { forEachDirect, patternBindings, rangeProjectionOverlaps, walkBlock } from './astWalk';
 import { constInteger } from './constExpressions';
 import { type PropagationMode, propagationModes } from './constPropagation';
+import { isIrrefutable, lowerPattern } from './exhaustiveness';
+import { placeType } from './exhaustivePlaces';
 import { FLOAT_LIMITS } from './floatLimits';
 import { normalize } from './infer';
 import { compileError } from './items';
 import { castValue, floatArith, wrap } from './ops';
 import {
+  type AdtDef,
   type ConstDef,
   integerConst,
   intMax,
@@ -34,7 +37,7 @@ interface Aggregate {
 
 export function checkConstOperations(expr: Expr, annotations: Annotations): void {
   if (expr.kind === 'closure') return;
-  if (!isConstOperation(expr, annotations)) {
+  if (annotations.operators.has(expr) || !isConstOperation(expr, annotations)) {
     compileError(expr.span, 'この操作は定数の初期値に使えません。');
   }
   forEachDirect(expr, (child) => checkConstOperations(child, annotations));
@@ -88,12 +91,13 @@ export class ConstLint {
 
   constructor(
     private readonly annotations: Annotations,
+    private readonly budget?: ExecutionBudget,
     private readonly evaluating = new Set<ConstDef>(),
     private readonly patternEvaluation = false
   ) {}
 
   static valueOf(expr: Expr, annotations: Annotations, locals: Iterable<[LocalVar, Known]>): Known | undefined {
-    const evaluator = new ConstLint(annotations, new Set(), true);
+    const evaluator = new ConstLint(annotations, undefined, new Set(), true);
     for (const [local, value] of locals) evaluator.known.set(local, value);
     return evaluator.expr(expr);
   }
@@ -103,7 +107,7 @@ export class ConstLint {
     value: Known | undefined,
     annotations: Annotations
   ): ReadonlyMap<LocalVar, Known> {
-    const evaluator = new ConstLint(annotations, new Set(), true);
+    const evaluator = new ConstLint(annotations, undefined, new Set(), true);
     evaluator.bind(pattern, value);
     return evaluator.known;
   }
@@ -128,7 +132,7 @@ export class ConstLint {
       forEachDirect(expr, (child) => this.closureBodies(child));
       return;
     }
-    const lint = new ConstLint(this.annotations);
+    const lint = new ConstLint(this.annotations, this.budget);
     lint.modes = this.modes;
     lint.checkExpr(expr.body);
   }
@@ -171,7 +175,6 @@ export class ConstLint {
     }
   }
 
-  /** Records the constants that a pattern binds. */
   // code-gauge-allow functionCognitiveComplexity -- Binding mode determines whether the analyzed value is propagated.
   private bind(pattern: Pattern, value: Known | undefined): void {
     if (pattern.kind === 'binding') {
@@ -207,7 +210,6 @@ export class ConstLint {
     return diverged;
   }
 
-  /** Checks an expression's operations, returning its value when it is a constant. */
   private expr(expr: Expr): Known | undefined {
     // What follows an operand that never finishes (a later argument, the other side of an operator) is unreachable.
     return this.diverged ? undefined : this.reachable(expr);
@@ -220,12 +222,9 @@ export class ConstLint {
         return intTypeOf(expr.ty) ? expr.value : undefined;
       }
       case 'bool':
-      case 'char': {
-        return expr.value;
-      }
+      case 'char':
       case 'float': {
-        const type = expr.ty && normalize(shallow(resolve(expr.ty, true)));
-        return type?.kind === 'float' && type.name === 'f32' ? expr.f32 : expr.value;
+        return scalarLiteral(expr);
       }
       case 'path': {
         return this.path(expr);
@@ -250,8 +249,8 @@ export class ConstLint {
         const item = this.annotations.unevaluatedRepeatOperands.has(expr.value) ? undefined : this.expr(expr.value);
         this.expr(expr.count);
         const type = checkedType(expr.ty);
-        return this.patternEvaluation && type?.kind === 'array'
-          ? { fields: new Map(), repeat: { length: type.len, item } }
+        return type?.kind === 'array' && type.len >= 0
+          ? { ctor: 'tuple', fields: new Map(), repeat: { length: type.len, item } }
           : undefined;
       }
       case 'call':
@@ -280,7 +279,7 @@ export class ConstLint {
       case 'match': {
         const scrutinee = this.expr(expr.scrutinee);
         if (this.patternEvaluation) return this.constantMatch(scrutinee, expr.arms);
-        this.match(scrutinee, expr.arms);
+        this.match(scrutinee, expr.arms, expr.scrutinee);
         return undefined;
       }
       case 'struct': {
@@ -349,8 +348,8 @@ export class ConstLint {
     const res = this.annotations.paths.get(expr);
     if (res?.kind === 'local') return this.known.get(res.local);
     if (res?.kind === 'const') return this.constant(res.def);
-    if (res?.kind === 'builtinConst') return integerConst(res.name) ?? floatLimit(res.name);
-    if (res?.kind === 'ctor' && (this.patternEvaluation || res.def.kind === 'enum')) return this.construct(res, []);
+    if (res?.kind === 'builtinConst') return scalarBuiltinConst(res.name);
+    if (res?.kind === 'ctor' && res.def.variants[res.variant].shape === 'unit') return this.construct(res, []);
     return undefined;
   }
 
@@ -369,7 +368,9 @@ export class ConstLint {
       );
     }
     this.evaluating.add(def);
-    const result = new ConstLint(this.annotations, this.evaluating, this.patternEvaluation).expr(ast.value);
+    const result = new ConstLint(this.annotations, this.budget, this.evaluating, this.patternEvaluation).expr(
+      ast.value
+    );
     this.evaluating.delete(def);
     return result;
   }
@@ -378,7 +379,6 @@ export class ConstLint {
     res: Extract<PathRes, { kind: 'ctor' }>,
     fields: Iterable<readonly [string, Known | undefined]>
   ): Aggregate {
-    if (!this.patternEvaluation && res.def.kind === 'enum') return aggregate([], `v${res.variant}`);
     const map = new Map(fields);
     const variant = res.def.variants[res.variant];
     return aggregate(
@@ -419,23 +419,16 @@ export class ConstLint {
     const elems = expr.elems.map((elem, index) => [String(index), this.expr(elem)] as const);
     // rustc does not follow a tuple that holds an array, whose value is no immediate.
     const holdsArray = expr.kind === 'tuple' && expr.elems.some((elem) => isArrayType(elem.ty));
-    return holdsArray && !this.patternEvaluation
-      ? undefined
-      : aggregate(elems, expr.kind === 'tuple' ? 'tuple' : undefined);
+    return holdsArray && !this.patternEvaluation ? undefined : aggregate(elems, 'tuple');
   }
 
   private struct(expr: Extract<Expr, { kind: 'struct' }>): Known | undefined {
     const fields = expr.fields.map(({ name, value }) => [name, this.expr(value)] as const);
     const res = this.annotations.paths.get(expr);
-    if (!expr.base) {
-      if (this.patternEvaluation && res?.kind === 'ctor') return this.construct(res, fields);
-      return aggregate(fields);
-    }
-    const base = this.expr(expr.base);
-    if (this.patternEvaluation && res?.kind === 'ctor' && typeof base === 'object') {
-      return this.construct(res, [...base.fields, ...fields]);
-    }
-    return undefined;
+    const base = expr.base && this.expr(expr.base);
+    if (res?.kind !== 'ctor') return expr.base ? undefined : aggregate(fields);
+    const combined = typeof base === 'object' ? [...base.fields, ...fields] : fields;
+    return this.construct(res, combined);
   }
 
   /** An element of an array at an index, whose bound rustc checks from the array's type. */
@@ -444,13 +437,14 @@ export class ConstLint {
     const index = this.expr(expr.index);
     const type = checkedType(expr.operand.ty);
     const array = type?.kind === 'ref' ? checkedType(type.target) : type;
-    if (array?.kind === 'array' && typeof index === 'bigint' && index >= BigInt(array.len)) {
+    if (array?.kind === 'array' && array.len >= 0 && typeof index === 'bigint' && index >= BigInt(array.len)) {
       compileError(
         expr.span,
         `この添字（${index}）は、長さ ${array.len} の配列の範囲外なので、実行すると必ず panic します。`
       );
     }
     this.endBlock();
+    if (!this.patternEvaluation && typeof operand === 'object' && operand.repeat) return undefined;
     return typeof index === 'bigint' ? knownField(operand, String(index)) : undefined;
   }
 
@@ -485,7 +479,8 @@ export class ConstLint {
       expr.kind === 'call' && expr.callee.kind === 'path' ? this.annotations.paths.get(expr.callee) : undefined;
     if (expr.kind === 'call' && res?.kind === 'ctor') {
       const fields = expr.args.map((arg, index) => [String(index), this.expr(arg)] as const);
-      return this.patternEvaluation || res.def.kind === 'enum' ? this.construct(res, fields) : aggregate(fields);
+      if (!this.patternEvaluation && res.def.kind === 'enum') return aggregate([], `v${res.variant}`);
+      return this.construct(res, fields);
     }
     const message = expr.kind === 'macro' ? assertionMessage(expr.macro) : [];
     // An assertion formats its message only where it fails, so what the message does decides nothing after it: a
@@ -528,6 +523,15 @@ export class ConstLint {
     return this.bindMatched(cond.pattern, this.expr(cond.value));
   }
 
+  private guardHolds(conds: Condition[]): boolean | undefined {
+    for (const cond of conds) {
+      const holds = this.condition(cond);
+      if (typeof holds !== 'boolean') return undefined;
+      if (!holds) return false;
+    }
+    return true;
+  }
+
   private bindMatched(pattern: Pattern, value: Known | undefined): boolean | undefined {
     const matches = this.matchesPattern(pattern, value);
     this.bind(pattern, matches === true ? value : undefined);
@@ -549,29 +553,107 @@ export class ConstLint {
       if (matches === undefined) break;
       if (!matches) continue;
       this.bind(arm.pattern, scrutinee);
+      const guard = this.guardHolds(arm.guard ?? []);
+      if (guard === undefined) break;
+      if (!guard) continue;
       return this.expr(arm.body);
     }
     this.known.clear();
     return undefined;
   }
 
-  /** Checks the arms a known scrutinee may reach: those before and at the first arm whose pattern surely matches. */
-  private match(scrutinee: Known | undefined, arms: MatchArm[]): void {
+  /**
+   * Checks the arms a known scrutinee may reach: those before and at the first arm whose pattern surely matches, leaving
+   * out an arm whose guard is false with what is known.
+   */
+  private match(scrutinee: Known | undefined, arms: MatchArm[], source: Expr): void {
     // A scrutinee that never finishes reaches no arm.
     if (this.diverged) return;
     this.endBlock();
+    const scrutineeIsPlace = this.isPlace(source);
     let allDiverge = true;
+    let afterGuard = false;
     for (const arm of arms) {
       const matches = this.matchesPattern(arm.pattern, scrutinee);
       if (matches === false) continue;
-      this.bind(arm.pattern, matches === true ? scrutinee : undefined);
-      allDiverge = this.branch(() => this.expr(arm.body)) && allDiverge;
-      if (matches === true) break;
+      const value = matches === true ? scrutinee : undefined;
+      const guard = this.guardResult(arm, afterGuard);
+      if (guard === false) continue;
+      if (guard !== 'diverges') {
+        allDiverge = this.matchArm(arm, value, afterGuard, scrutineeIsPlace) && allDiverge;
+        afterGuard ||= arm.guard !== undefined;
+      }
+      if (guard !== undefined && (matches ?? this.irrefutable(arm.pattern, source))) break;
     }
     this.diverged = allDiverge && arms.length > 0;
   }
 
-  /** An assignment to a variable gives it a value, which its propagation mode may keep. */
+  /**
+   * Whether an arm's guard holds or diverges on the matching path. The guard sees the arm's variables through
+   * references, whose values rustc does not know.
+   */
+  private guardResult(arm: MatchArm, afterGuard: boolean): boolean | 'diverges' | undefined {
+    if (!arm.guard) return true;
+    const saved = afterGuard ? new Map(this.known) : undefined;
+    if (saved) this.known.clear();
+    this.bind(arm.pattern, undefined);
+    const result = this.checkGuardConditions(arm.guard);
+    if (saved) this.restoreKnown(saved);
+    return result;
+  }
+
+  private checkGuardConditions(conditions: Condition[]): boolean | 'diverges' | undefined {
+    let earlierMayFail = false;
+    for (const cond of conditions) {
+      const value = this.condition(cond);
+      this.endBlock();
+      if (this.diverged) {
+        this.diverged = false;
+        return earlierMayFail ? false : 'diverges';
+      }
+      if (value === false) return false;
+      earlierMayFail ||= value !== true && (cond.kind !== 'let' || !this.irrefutable(cond.pattern, cond.value));
+    }
+    return earlierMayFail ? undefined : true;
+  }
+
+  private irrefutable(pattern: Pattern, source: Expr): boolean {
+    if (!pattern.ty || !this.budget) return false;
+    const type = placeType(resolve(pattern.ty, true), source, this.annotations);
+    return isIrrefutable(lowerPattern(pattern, this.annotations, this.budget), type, this.budget);
+  }
+
+  /**
+   * Checks one arm a match may reach, telling whether it diverges. Its body knows the arm's variables only when the
+   * scrutinee is a value, not a place a guard borrows. An arm after a guard is reached both from the match and from the
+   * failed guard, where rustc forgets what it knew of the variables; it knows them again after the match, except those
+   * the arm assigns.
+   */
+  private matchArm(arm: MatchArm, value: Known | undefined, afterGuard: boolean, scrutineeIsPlace: boolean): boolean {
+    const saved = afterGuard ? new Map(this.known) : undefined;
+    if (saved) this.known.clear();
+    this.bind(arm.pattern, afterGuard || (arm.guard && scrutineeIsPlace) ? undefined : value);
+    const diverges = this.branch(() => this.expr(arm.body));
+    if (saved) this.restoreKnown(saved);
+    return diverges;
+  }
+
+  /** Whether an expression is a place (a variable or a static, a field, an index or a dereference), not a value. */
+  private isPlace(expr: Expr): boolean {
+    if (expr.kind === 'path') {
+      const res = this.annotations.paths.get(expr);
+      return res?.kind !== 'const' || res.def.ast.isStatic === true;
+    }
+    return expr.kind === 'field' || expr.kind === 'index' || (expr.kind === 'unary' && expr.op === '*');
+  }
+
+  /** Takes back what was known before an arm, forgetting the variables the arm gave a value. */
+  private restoreKnown(saved: Map<LocalVar, Known>): void {
+    const assigned = new Set(this.known.keys());
+    this.known.clear();
+    for (const [local, value] of saved) if (!assigned.has(local)) this.known.set(local, value);
+  }
+
   private assign(target: Expr, value: Known | undefined): void {
     const res = target.kind === 'path' ? this.annotations.paths.get(target) : undefined;
     if (res?.kind === 'local') this.setKnown(res.local, value);
@@ -656,7 +738,6 @@ export class ConstLint {
     }
   }
 
-  /** `&&` and `||` evaluate their right operand only when the left one does not decide the result. */
   private logical(expr: Extract<Expr, { kind: 'binary' }>, left: Known | undefined): Known | undefined {
     const decided = expr.op === '||';
     if (left === decided) return decided;
@@ -771,11 +852,23 @@ const RUNTIME_DROP_TYPES = new Set([
   'BTreeSet',
 ]);
 
-export function constantNeedsDrop(def: ConstDef, annotations: Annotations, budget: ExecutionBudget): boolean {
-  const moved = new Set<string>();
-  if (!needsConstDrop(def.type, undefined, moved, '', 0, budget)) return false;
+interface ConstDropContext {
+  arrayMoves: string[];
+  moved: ReadonlySet<string>;
+  budget: ExecutionBudget;
+  dropImpls: ReadonlySet<AdtDef>;
+}
+
+export function constantNeedsDrop(
+  def: ConstDef,
+  annotations: Annotations,
+  budget: ExecutionBudget,
+  dropImpls: ReadonlySet<AdtDef>
+): boolean {
+  const context = { moved: new Set<string>(), arrayMoves: [], budget, dropImpls };
+  if (!needsConstDrop(def.type, undefined, context, '', 0)) return false;
   const value = def.ast.value && ConstLint.valueOf(def.ast.value, annotations, []);
-  return needsConstDrop(def.type, value, moved, '', 0, budget);
+  return needsConstDrop(def.type, value, context, '', 0);
 }
 
 export function checkConstDrop(
@@ -783,9 +876,12 @@ export function checkConstDrop(
   value: Known | undefined,
   moved: ReadonlySet<string>,
   span: Expr['span'],
-  budget: ExecutionBudget
+  budget: ExecutionBudget,
+  dropImpls: ReadonlySet<AdtDef>
 ): void {
-  if (type && needsConstDrop(type, value, moved, '', 0, budget)) {
+  budget.spend(moved.size);
+  const arrayMoves = [...moved].filter((path) => path.includes(':'));
+  if (type && needsConstDrop(type, value, { moved, arrayMoves, budget, dropImpls }, '', 0)) {
     compileError(span, 'この値の破棄は定数の初期化中にはできません。');
   }
 }
@@ -794,16 +890,17 @@ export function checkConstDrop(
 function needsConstDrop(
   type: Type,
   value: Known | undefined,
-  moved: ReadonlySet<string>,
+  context: ConstDropContext,
   path: string,
-  depth: number,
-  budget: ExecutionBudget
+  depth: number
 ): boolean {
-  budget.spend();
-  if (depth >= 64 || moved.has(path)) return false;
+  context.budget.spend();
+  if (depth >= 64 || context.moved.has(path)) return false;
+  context.budget.spend(context.arrayMoves.length);
+  if (context.arrayMoves.some((moved) => rangeProjectionOverlaps(moved, path))) return false;
   const t = normalize(shallow(type));
   const fieldNeedsDrop = (name: string, field: Type): boolean =>
-    needsConstDrop(field, knownField(value, name), moved, `${path}.${name}`, depth + 1, budget);
+    needsConstDrop(field, knownField(value, name), context, `${path}.${name}`, depth + 1);
   if (t.kind === 'tuple') return t.elems.some((elem, index) => fieldNeedsDrop(String(index), elem));
   if (t.kind === 'array') {
     if (t.len === 0) return false;
@@ -812,7 +909,7 @@ function needsConstDrop(
     return value.fields.size < t.len && fieldNeedsDrop('[]', t.elem);
   }
   if (t.kind !== 'adt') return false;
-  if (t.def.builtin && RUNTIME_DROP_TYPES.has(t.def.builtin)) return true;
+  if ((t.def.builtin && RUNTIME_DROP_TYPES.has(t.def.builtin)) || context.dropImpls.has(t.def)) return true;
   const tag = typeof value === 'object' ? value.ctor : undefined;
   const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
   return t.def.variants.some(
@@ -828,12 +925,16 @@ function ordinal(value: Known | undefined): number | bigint | undefined {
   return typeof value === 'boolean' ? Number(value) : undefined;
 }
 
+function scalarLiteral(expr: Extract<Expr, { kind: 'bool' | 'char' | 'float' | 'int' }>): Known {
+  const type = expr.kind === 'float' ? checkedType(expr.ty) : undefined;
+  return expr.kind === 'float' && type?.kind === 'float' && type.name === 'f32' ? expr.f32 : expr.value;
+}
+
 function intTypeOf(type: Type | undefined): IntName | undefined {
   const checked = checkedType(type);
   return checked?.kind === 'int' ? checked.name : undefined;
 }
 
-/** The arguments of an assertion's message. */
 function assertionMessage(macro: MacroCall): Expr[] {
   return (macro.kind === 'assert' || macro.kind === 'assertEq' ? macro.format?.args : undefined) ?? [];
 }
@@ -850,17 +951,16 @@ function bits(name: IntName): number {
   return name === 'isize' || name === 'usize' ? 64 : Number(name.slice(1));
 }
 
-/** The value of an integer type's associated constant (`i32::MAX`), which rustc's lints know. */
-function floatLimit(name: string): number | undefined {
+export function scalarBuiltinConst(name: string): bigint | number | string | undefined {
+  if (name === 'char::MAX') return '\u{10FFFF}';
   const [ty, key] = name.split('::');
-  return ty === 'f32' || ty === 'f64' ? FLOAT_LIMITS[key]?.[ty] : undefined;
+  return ty === 'f32' || ty === 'f64' ? FLOAT_LIMITS[key]?.[ty] : integerConst(name);
 }
 
 function aggregate(fields: Iterable<readonly [string, Known | undefined]>, ctor?: string): Aggregate {
   return { fields: new Map(fields), ctor };
 }
 
-/** Whether a pattern matches a constant: surely, surely not, or unknown. */
 // code-gauge-allow functionNcss -- Each Rust pattern has distinct rules for deciding whether it can match.
 // code-gauge-allow functionCognitiveComplexity -- Each Rust pattern has distinct rules for deciding whether it can match.
 function patternMatches(
@@ -873,7 +973,11 @@ function patternMatches(
   if (constructor?.kind === 'ctor') {
     if (typeof value !== 'object' || !value.ctor) return undefined;
     if (value.ctor !== `v${constructor.variant}`) return false;
-  } else if (constructor?.kind === 'const') return knownEqual(value, constant?.(constructor.def));
+  } else if (constructor?.kind === 'const') {
+    return knownEqual(value, annotations.constPatterns.get(pattern) ?? constant?.(constructor.def));
+  } else if (constructor?.kind === 'builtinConst') {
+    return knownEqual(value, annotations.constPatterns.get(pattern));
+  }
   switch (pattern.kind) {
     case 'path':
     case 'wild': {
@@ -885,7 +989,7 @@ function patternMatches(
     case 'lit': {
       const literal = pattern.expr;
       if (value === undefined || !('value' in literal) || typeof literal.value === 'object') return undefined;
-      return literal.value === value;
+      return (literal.kind === 'float' ? scalarLiteral(literal) : literal.value) === value;
     }
     case 'tuple':
     case 'tupleStruct': {
@@ -906,6 +1010,12 @@ function patternMatches(
     case 'ref': {
       return patternMatches(pattern.pattern, value, annotations, constant);
     }
+    case 'rest': {
+      return true;
+    }
+    case 'range': {
+      return rangeMatches(pattern, value, annotations, constant);
+    }
     case 'or': {
       const results = pattern.alternatives.map((alternative) =>
         patternMatches(alternative, value, annotations, constant)
@@ -919,6 +1029,39 @@ function patternMatches(
   }
 }
 
+function rangeMatches(
+  pattern: Extract<Pattern, { kind: 'range' }>,
+  value: Known | undefined,
+  annotations: Annotations,
+  constant: ((def: ConstDef) => Known | undefined) | undefined
+): boolean | undefined {
+  const target = ordinal(value);
+  if (target === undefined) return undefined;
+  const start = pattern.start && rangeOrdinal(pattern.start, annotations, constant);
+  const stop = pattern.end && rangeOrdinal(pattern.end, annotations, constant);
+  if (start !== undefined && !(target >= start)) return false;
+  if (stop !== undefined && !(pattern.inclusive ? target <= stop : target < stop)) return false;
+  return (!pattern.start || start !== undefined) && (!pattern.end || stop !== undefined) ? true : undefined;
+}
+
+function rangeOrdinal(
+  bound: Pattern,
+  annotations: Annotations,
+  constant: ((def: ConstDef) => Known | undefined) | undefined
+): number | bigint | undefined {
+  if (bound.kind === 'lit') {
+    const expr = bound.expr;
+    return expr.kind === 'int' || expr.kind === 'char' || expr.kind === 'float'
+      ? ordinal(scalarLiteral(expr))
+      : undefined;
+  }
+  const value = annotations.constPatterns.get(bound);
+  if (value !== undefined) return ordinal(value);
+  const res = annotations.paths.get(bound);
+  if (res?.kind === 'const') return ordinal(constant?.(res.def));
+  return res?.kind === 'builtinConst' ? ordinal(scalarBuiltinConst(res.name)) : undefined;
+}
+
 function allKnownMatches(results: (boolean | undefined)[]): boolean | undefined {
   if (results.includes(false)) return false;
   return results.every((result) => result === true) ? true : undefined;
@@ -927,15 +1070,35 @@ function allKnownMatches(results: (boolean | undefined)[]): boolean | undefined 
 function knownEqual(left: Known | undefined, right: Known | undefined): boolean | undefined {
   if (left === undefined || right === undefined) return undefined;
   if (typeof left !== 'object' || typeof right !== 'object') return left === right;
-  if (left.repeat || right.repeat) {
-    if (!left.repeat || !right.repeat) return undefined;
-    if (left.repeat.length !== right.repeat.length) return false;
-    const names = new Set([...left.fields.keys(), ...right.fields.keys()]);
-    return allKnownMatches([
-      knownEqual(left.repeat.item, right.repeat.item),
-      ...[...names].map((name) => knownEqual(knownField(left, name), knownField(right, name))),
-    ]);
+  if (left.repeat) return repeatedArrayEqual(left, right, left.repeat);
+  if (right.repeat) return repeatedArrayEqual(right, left, right.repeat);
+  if (left.ctor !== undefined && right.ctor !== undefined && left.ctor !== right.ctor) return false;
+  let equal = left.ctor === right.ctor && left.fields.size === right.fields.size;
+  for (const [name, value] of left.fields) {
+    const fieldEqual = knownEqual(value, right.fields.get(name));
+    if (fieldEqual === false) return false;
+    equal &&= fieldEqual === true;
   }
-  if (left.ctor !== right.ctor || left.fields.size !== right.fields.size) return false;
-  return allKnownMatches([...left.fields].map(([name, value]) => knownEqual(value, right.fields.get(name))));
+  return equal ? true : undefined;
+}
+
+function repeatedArrayEqual(
+  left: Aggregate,
+  right: Aggregate,
+  repeat: NonNullable<Aggregate['repeat']>
+): boolean | undefined {
+  if (!right.repeat && right.ctor !== 'tuple') return undefined;
+  if (repeat.length !== (right.repeat?.length ?? right.fields.size)) return false;
+  const overrides = right.repeat ? new Set(left.fields.keys()) : undefined;
+  if (overrides) for (const field of right.fields.keys()) overrides.add(field);
+  const defaultEqual =
+    right.repeat && overrides && overrides.size < repeat.length ? knownEqual(repeat.item, right.repeat.item) : true;
+  if (defaultEqual === false) return false;
+  let equal = defaultEqual === true;
+  for (const name of overrides ?? right.fields.keys()) {
+    const fieldEqual = knownEqual(knownField(left, name), knownField(right, name));
+    if (fieldEqual === false) return false;
+    equal &&= fieldEqual === true;
+  }
+  return equal ? true : undefined;
 }

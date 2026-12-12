@@ -32,7 +32,6 @@ export class Utf8Reader {
     return this.encoded.get(text, () => encoder.encode(text));
   }
 
-  /** The UTF-8 length of a string, kept for long strings. */
   length(text: string): number {
     return text.length < KEPT_FROM_LENGTH ? utf8Length(text) : this.of(text).length;
   }

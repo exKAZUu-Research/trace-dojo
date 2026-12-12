@@ -168,6 +168,7 @@ function functionsOf(kind: ArrayKind): string {
     `infix fun ${g('R')}${r}.zip(other: Iterable<R>): List<Pair<${e}, R>> = zipArrayWithIterable(size, other) { index, item -> get(index) to item }`,
     `inline fun ${g('R, V')}${r}.zip(other: Iterable<R>, transform: (a: ${e}, b: R) -> V): List<V> = zipArrayWithIterable(size, other) { index, item -> transform(get(index), item) }`,
     `fun ${g()}${r}.joinToString(separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((${e}) -> CharSequence)? = null): String = asList().joinToString(separator, prefix, postfix, limit, truncated, transform)`,
+    `fun ${g('A : Appendable')}${r}.joinTo(buffer: A, separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((${e}) -> CharSequence)? = null): A = asList().joinTo(buffer, separator, prefix, postfix, limit, truncated, transform)`,
     `fun ${g()}${r}.random(): ${e} = random(kotlin.random.Random)`,
     `fun ${g()}${r}.random(random: kotlin.random.Random): ${e} {
         if (isEmpty()) throw NoSuchElementException("Array is empty.")
@@ -214,6 +215,10 @@ function functionsOf(kind: ArrayKind): string {
     `fun ${g()}${r}.sliceArray(indices: IntRange): ${r.replace('out ', '')} = if (indices.isEmpty()) copyOfRange(0, 0) else copyOfRange(indices.first, indices.last + 1)`,
     ...[1, 2, 3, 4, 5].map((n) => `operator fun ${g()}${r}.component${n}(): ${e} = get(${n - 1})`),
   ];
+  if (!e.startsWith('U'))
+    lines.push(
+      `fun ${g()}${r}.asSequence(): Sequence<${e}> = if (isEmpty()) emptySequence() else Sequence { iterator() }`
+    );
   if (!kind.typeParameters) lines.push(`fun ${r}.toTypedArray(): Array<${e}> = asList().toTypedArray()`);
   if (kind.typeParameters) {
     lines.push(
@@ -362,11 +367,15 @@ ${KINDS.filter(({ element }) => element !== 'T' && !element.startsWith('U'))
   )
   .join('\n')}
 
+`;
+
+export const ARRAY_FACTORIES_SOURCE = `package kotlin
+
 external fun <reified T> arrayOf(vararg elements: T): Array<T>
-external fun <T> arrayOfNulls(size: Int): Array<T?>
+external fun <reified T> arrayOfNulls(size: Int): Array<T?>
 
 @Suppress("UNCHECKED_CAST")
-inline fun <T> Array(size: Int, init: (Int) -> T): Array<T> {
+inline fun <reified T> Array(size: Int, init: (Int) -> T): Array<T> {
     val array = arrayOfNulls<T>(size)
     for (index in 0 until size) array[index] = init(index)
     return array as Array<T>
@@ -380,7 +389,7 @@ ${KINDS.filter(({ typeParameters }) => typeParameters.length === 0)
 }`
   )
   .join('\n')}
-external fun <T> emptyArray(): Array<T>
+external fun <reified T> emptyArray(): Array<T>
 external fun intArrayOf(vararg elements: Int): IntArray
 external fun longArrayOf(vararg elements: Long): LongArray
 external fun doubleArrayOf(vararg elements: Double): DoubleArray

@@ -88,6 +88,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
   const [code, setCode] = useState(props.restored.code);
   const [saveFailed, setSaveFailed] = useState(props.restored.failed);
   const completedRef = useRef(Boolean(props.isCompleted));
+  const lastSubmittedCode = useRef(props.lastSubmittedCode);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [alert, setAlert] = useImmer<
     { title: string; message: string; isCompleted: boolean; diagnostics?: JavaDiagnostic[] } | undefined
@@ -165,6 +166,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
           break;
         }
         case 'incorrect': {
+          if (props.draftContext.mode === 'ordinary') lastSubmittedCode.current = code;
           const diagnostics = result.detail.startsWith('Compile error')
             ? readJavaDiagnostics(result.diagnostics, code.split('\n').length)
             : undefined;
@@ -215,7 +217,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
               invalidate();
               setCode(value);
               if (!completedRef.current)
-                setSaveFailed(!saveJavaDraft(props.draftContext, props.baseline, value, props.lastSubmittedCode));
+                setSaveFailed(!saveJavaDraft(props.draftContext, props.baseline, value, lastSubmittedCode.current));
             }}
             onInvalidate={invalidate}
             diagnostics={feedback?.isStale ? undefined : feedback?.diagnostics}
@@ -319,7 +321,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
                   if (isLocked) return;
                   invalidate();
                   setSaveFailed(
-                    !saveJavaDraft(props.draftContext, props.baseline, props.baseline, props.lastSubmittedCode)
+                    !saveJavaDraft(props.draftContext, props.baseline, props.baseline, lastSubmittedCode.current)
                   );
                   editor.current?.replace(props.baseline);
                   setIsResetOpen(false);

@@ -4,6 +4,152 @@ import { traceProgram } from '../../src/interpreter/program';
 import { misplacedAtomicMessage } from '../../src/interpreter/traceAnnotations';
 import type { TraceItem } from '../../src/problems/trace';
 
+test('traces writes that end a Kotlin branch whose grouped value is discarded', () => {
+  const branches = [
+    'if (ready()) {\n        n++\n    } else {\n        n--\n    }',
+    'when {\n        ready() -> n++\n        else -> n--\n    }',
+    'try {\n        n++\n    } finally {\n        println(ready())\n    }',
+  ];
+  for (const branch of branches) {
+    for (const modifier of ['', 'suspend ']) {
+      const source = `${modifier}fun ready() = true
+${modifier}fun main() {
+    var n = 0
+    (${branch})
+    println(n)
+}`;
+      const write = source.split('\n').findIndex((line) => line.includes('n++')) + 1;
+      const result = traceProgram('kotlin', source, source);
+      expect(result.traceItems.find(({ vars }) => vars.n === 1)?.line).toBe(write);
+    }
+  }
+});
+
+test('traces Kotlin expressions and object loop bindings alike when their calls suspend', () => {
+  const source = `data class Box(val text: String)
+fun show(value: String) = value.uppercase()
+fun main() {
+    for (box in listOf(Box("a"), Box("b"))) {
+        println(show(box.text))
+    }
+    for ((box, value) in listOf(Box("c") to 1)) {
+        println(show(box.text) + value.toString())
+    }
+}`;
+  const paused = source.replaceAll(/^fun /gm, 'suspend fun ');
+  const ordinary = traceProgram('kotlin', source, source);
+  const suspended = traceProgram('kotlin', paused, paused);
+  expect(suspended.stdout).toBe('A\nB\nC1\n');
+  expect(suspended.traceItems.map(({ line }) => line)).toEqual(ordinary.traceItems.map(({ line }) => line));
+});
+
+test('records Kotlin safe assignments that skip a suspending operation', () => {
+  const source = `class Child { init { println("child") } }
+class Box(var n: Int) { var child: Child? = null }
+fun next(): Int { println("next"); return 3 }
+fun missing(): Box? = null
+fun main() {
+    val box: Box? = null
+    box?.n = next()
+    box?.n += next()
+    missing()?.n = 1
+    missing()?.child = Child()
+    val present: Box? = Box(1)
+    present?.n += next()
+    println(present?.n)
+}`;
+  const ordinary = traceProgram('kotlin', source, source);
+  const suspendedSource = source.replaceAll(/^fun /gm, 'suspend fun ');
+  const suspended = traceProgram('kotlin', suspendedSource, suspendedSource);
+  expect(suspended.stdout).toBe('next\n4\n');
+  expect(suspended.traceItems.map(({ line, callLines }) => [line, callLines])).toEqual(
+    ordinary.traceItems.map(({ line, callLines }) => [line, callLines])
+  );
+});
+
+test('records one Kotlin safe-call completion across suspension', () => {
+  const sources = [
+    `fun word() = "there"
+fun main() {
+    val text: StringBuilder? = StringBuilder()
+    text?.append(word())
+    println(text)
+}`,
+    `fun value(): Int { println("argument"); return 1 }
+fun main() {
+    val seen: MutableList<Int>? = mutableListOf()
+    seen?.add(value())
+    println(seen)
+}`,
+  ];
+  for (const source of [...sources, sources[1].replace('mutableListOf()', 'null')]) {
+    const program = source.replaceAll(/^fun /gm, 'suspend fun ');
+    const ordinary = traceProgram('kotlin', source, source);
+    const suspended = traceProgram('kotlin', program, program);
+    expect(suspended.stdout).toBe(ordinary.stdout);
+    expect(suspended.traceItems.map(({ line, callLines }) => [line, callLines])).toEqual(
+      ordinary.traceItems.map(({ line, callLines }) => [line, callLines])
+    );
+  }
+});
+
+test('traces Kotlin branch values at their enclosing write across suspension', () => {
+  for (const branch of [
+    'if (ready()) {\n        1\n    } else {\n        2\n    }',
+    'when (ready()) {\n        true -> 1\n        false -> 2\n    }',
+    'try {\n        ready(); 1\n    } finally {\n        println("cleanup")\n    }',
+  ]) {
+    const source = `fun ready() = true
+fun main() {
+    val value = ${branch}
+    println(value)
+}`;
+    const program = source.replaceAll(/^fun /gm, 'suspend fun ');
+    const ordinary = traceProgram('kotlin', source, source);
+    const suspended = traceProgram('kotlin', program, program);
+    expect(suspended.stdout).toBe(ordinary.stdout);
+    expect(suspended.traceItems.map(({ line, vars }) => [line, vars.value])).toEqual(
+      ordinary.traceItems.map(({ line, vars }) => [line, vars.value])
+    );
+  }
+});
+
+test('traces named Kotlin when subjects without a synthetic write step', () => {
+  const source = `fun next() = 1
+fun read(value: Int) = value
+fun main() {
+    when (val value = next()) {
+        1 -> println(read(value))
+        else -> println(0)
+    }
+}`;
+  const ordinary = traceProgram('kotlin', source, source);
+  const snapshot = ordinary.traceItems.map(({ line, vars }) => [line, vars.value]);
+  for (const suspend of [/^fun /gm, /^fun (?=read|main)/gm]) {
+    const program = source.replace(suspend, 'suspend fun ');
+    const trace = traceProgram('kotlin', program, program);
+    expect(trace.stdout).toBe('1\n');
+    expect(trace.traceItems.map(({ line, vars }) => [line, vars.value])).toEqual(snapshot);
+    expect(trace.traceItems.some(({ vars }) => vars.value === 1)).toBe(true);
+  }
+});
+
+test('keeps Kotlin trace line numbers in the primary source when calling a JVM implementation', () => {
+  const source = 'fun main() {\n    println(platform())\n}';
+  const actual = `
+
+
+actual fun platform(): Int {
+    val value = 3
+    return value
+}`;
+  const result = traceProgram('kotlin', source, source, {
+    kotlinSources: { common: ['expect fun platform(): Int'], jvm: [actual] },
+  });
+  expect(result.stdout).toBe('3\n');
+  expect(result.traceItems.map(({ line }) => line)).toEqual([0, 2]);
+});
+
 /** The programs of the two languages place their statements on different lines, so their steps compare without them. */
 const withoutLines = (items: TraceItem[]): unknown[] =>
   items.map(({ line, callLines, ...item }) => ({ ...item, callDepth: callLines.length }));
@@ -29,6 +175,34 @@ class Counter {
     counter.count = 2
 }
 class Counter(var count: Int)`,
+  },
+  {
+    name: 'sorted maps and sets',
+    java: `import java.util.*;
+public class Main {
+  public static void main(String[] args) {
+    TreeMap<Integer, String> m = new TreeMap<>();
+    m.put(2, "b");
+    m.put(1, "a");
+    TreeSet<Integer> s = new TreeSet<>();
+    s.add(3);
+    s.add(1);
+    Set<Integer> keys = m.keySet();
+    Collection<String> values = m.values();
+    Set<Map.Entry<Integer, String>> entries = m.entrySet();
+  }
+}`,
+    kotlin: `fun main() {
+    val m = sortedMapOf<Int, String>()
+    m[2] = "b"
+    m[1] = "a"
+    val s = sortedSetOf<Int>()
+    s.add(3)
+    s.add(1)
+    val keys = m.keys
+    val values = m.values
+    val entries = m.entries
+}`,
   },
   {
     name: 'atomic constructors',
@@ -470,5 +644,209 @@ test('cyclic reference arrays remain inspectable and do not interrupt execution'
     kind: 'array',
     // oxlint-disable-next-line unicorn/no-null -- The trace format represents absent references with null.
     entries: { 0: { kind: 'array', entries: { 0: { kind: 'value', value: null } } } },
+  });
+});
+
+test('shows writes on their source lines after suspending calls return', () => {
+  const program = `suspend fun readValue(): Int { println("read"); return 2 }
+suspend fun main() {
+    var value = readValue()
+    value = value + readValue()
+    println(value)
+}`;
+  const traces = traceProgram('kotlin', program, program).traceItems;
+  expect(traces.filter(({ line }) => line === 3 || line === 4).map(({ line, vars }) => [line, vars.value])).toEqual([
+    [3, 2],
+    [4, 4],
+  ]);
+});
+
+test('traces Kotlin sequence yields as their elements reach the consumer', () => {
+  const program = `fun main() {
+    val values = sequence {
+        val local = 10
+        yieldAll(listOf(local, local + 1))
+        yield(local + 2)
+    }.iterator()
+    println(values.next())
+    println(values.next())
+    println(values.next())
+    println(values.hasNext())
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('10\n11\n12\nfalse\n');
+  expect(trace.traceItems.map(({ line, vars }) => [line, vars.local])).toEqual([
+    [0, undefined],
+    [2, undefined],
+    [3, 10],
+    [4, 10],
+    [8, undefined],
+    [5, 10],
+    [10, undefined],
+  ]);
+});
+
+test('traces a Kotlin yield within a write, return, or condition before the statement completes', () => {
+  for (const statement of [
+    'val yielded = yield(1)',
+    'pending = yield(1)',
+    'return@sequence yield(1)',
+    'if (yield(1) == Unit) println("resumed")',
+  ]) {
+    const program = `fun main() {
+    val values = sequence {
+        var pending = Unit
+        ${statement}
+    }
+    println(values.first())
+}`;
+    const trace = traceProgram('kotlin', program, program);
+    expect(trace.stdout).toBe('1\n');
+    expect(trace.traceItems.map(({ line }) => line)).toEqual([0, 2, 3, 4]);
+  }
+});
+
+test('omits unchanged expression completion steps after Kotlin yields', () => {
+  const program = `fun main() {
+    val values = sequence {
+        val item: Int? = null
+        item?.let { yield(it) } ?: yieldAll(listOf(0, 1))
+        yield(2) == Unit
+        false || (yield(3) == Unit)
+    }
+    println(values.toList())
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('[0, 1, 2, 3]\n');
+  expect(trace.traceItems.map(({ line }) => line)).toEqual([0, 2, 3, 4, 5, 6]);
+});
+
+test('keeps Kotlin atomic consumer steps outside the resumed sequence producer', () => {
+  const program = `fun transform(value: Int): Int { // atomic
+    return value * 2
+}
+fun main() {
+    val items = sequence {
+        yield(1) == Unit
+    }
+    println(items.map(::transform).toList())
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('[2]\n');
+  expect(trace.traceItems.map(({ line }) => line)).toEqual([0, 5, 6, 8]);
+
+  const binding = program.replace('yield(1) == Unit', 'val done = yield(1) == Unit');
+  const bindingTrace = traceProgram('kotlin', binding, binding);
+  expect(bindingTrace.traceItems.map(({ line, vars }) => [line, vars.done])).toEqual([
+    [0, undefined],
+    [5, undefined],
+    [6, undefined],
+    [6, true],
+    [8, undefined],
+  ]);
+});
+
+test('attributes atomic consumer movement to the consuming Kotlin statement', () => {
+  const program = `val turtle = Turtle(2, 2)
+fun transform(value: Int): Int { // atomic
+    turtle.forward()
+    return value * 2
+}
+fun main() {
+    val items = sequence {
+        yield(1) == Unit
+    }
+    println(items.map(::transform).toList())
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('[2]\n');
+  expect(trace.traceItems.map(({ line, turtles }) => [line, turtles[0]?.y])).toEqual([
+    [0, undefined],
+    [1, 2],
+    [7, 2],
+    [8, 2],
+    [10, 3],
+  ]);
+
+  const moved = program.replace('yield(1) == Unit', 'yield(1) == turtle.forward()');
+  const movedTrace = traceProgram('kotlin', moved, moved);
+  expect(movedTrace.traceItems.filter(({ line }) => line === 8).map(({ turtles }) => turtles[0]?.y)).toEqual([2, 4]);
+});
+
+test('attributes atomic consumer movement after a Kotlin suspend helper yields', () => {
+  const program = `val turtle = Turtle(2, 2)
+fun transform(value: Int): Int { // atomic
+    turtle.forward()
+    return value * 2
+}
+suspend fun SequenceScope<Int>.emitAgain() {
+    yield(2)
+}
+fun main() {
+    val items = sequence {
+        yield(1).also { emitAgain() }
+    }
+    println(items.map(::transform).toList())
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('[2, 4]\n');
+  expect(trace.traceItems.map(({ line, turtles }) => [line, turtles[0]?.y])).toEqual([
+    [0, undefined],
+    [1, 2],
+    [10, 2],
+    [11, 2],
+    [7, 3],
+    [13, 4],
+  ]);
+
+  const withStore = program.replace(
+    'yield(1).also { emitAgain() }',
+    'var count = 0\n        emitAgain() == count++.let { Unit }'
+  );
+  const stored = traceProgram('kotlin', withStore, withStore);
+  expect(stored.traceItems.find(({ vars }) => vars.count === 1)?.line).toBe(12);
+
+  const helper = 'suspend fun SequenceScope<Int>.emitAgain() {\n    yield(2)\n}\n';
+  const primary = program.replace(helper, '');
+  const acrossFiles = traceProgram('kotlin', primary, primary, { kotlinSources: { common: [], jvm: [helper] } });
+  expect(acrossFiles.stdout).toBe(trace.stdout);
+  expect(acrossFiles.traceItems.map(({ line, turtles }) => [line, turtles[0]?.y])).toEqual([
+    [0, undefined],
+    [1, 2],
+    [7, 2],
+    [8, 2],
+    [8, 3],
+    [10, 4],
+  ]);
+});
+
+test('shows the active elements of an overlapping sequence window in logical order', () => {
+  const source = `fun inspect(window: List<Int>): Int {
+    val first = window[0]
+    return first
+}
+fun main() {
+    val values = (1..4).asSequence().windowed(3, partialWindows = true) { inspect(it) }
+    println(values.toList())
+}`;
+  const [windows, snapshots] = [source, source.replace('true) {', 'true).map {')].map((program) =>
+    traceProgram('kotlin', program, program).traceItems.flatMap(({ referenceVars }) => referenceVars.window ?? [])
+  );
+  expect(snapshots).toHaveLength(4);
+  expect(windows).toEqual(snapshots);
+});
+
+test('shows a custom-ordered descending view in its iteration order', () => {
+  const program = `fun main() {
+    val all = sortedSetOf(compareBy<Int> { -it }, 1, 3, 2)
+    val descending = all.descendingSet()
+    descending.add(4)
+    println(descending)
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('[1, 2, 3, 4]\n');
+  expect(trace.traceItems.at(-1)?.referenceVars.descending).toEqual({
+    kind: 'array',
+    entries: Object.fromEntries([1, 2, 3, 4].map((value, index) => [index, { kind: 'value', value }])),
   });
 });

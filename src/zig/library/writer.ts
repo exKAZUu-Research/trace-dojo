@@ -38,6 +38,7 @@ export interface WriterState extends Record<string, unknown> {
   buffer: Slice;
   end: number;
   capacity: number;
+  filePosition?: number;
   growth?: NativeHandle;
   flushAfterFormat?: boolean;
 }
@@ -183,7 +184,13 @@ export function writerPointer(state: WriterState): Pointer {
 export function writerValue(state: WriterState): ZStruct {
   const cached = headers.get(state);
   if (cached) return cached;
-  const header = new ZStruct([state.buffer, BigInt(state.end), state.fd, state.capacity, state.growth]);
+  const header = new ZStruct([
+    state.buffer,
+    BigInt(state.end),
+    state.fd,
+    state.capacity,
+    state.growth ?? state.filePosition,
+  ]);
   bindWriterState(state, header);
   return header;
 }
@@ -199,11 +206,12 @@ export function writerState(value: Value, pointer?: Pointer): WriterState {
   return state;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- The shared-state accessors need the same backing storage and header validation.
 function bindWriterState(state: WriterState, header: ZStruct): void {
   registerNativeReferences(state, () => [{ value: header, type: WRITER }]);
   headers.set(state, header);
   states.set(header, state);
-  for (const [index, name] of ['buffer', 'end', 'fd', 'capacity', 'growth'].entries()) {
+  for (const [index, name] of ['buffer', 'end', 'fd', 'capacity'].entries()) {
     Object.defineProperty(state, name, {
       enumerable: true,
       configurable: true,
@@ -218,6 +226,18 @@ function bindWriterState(state: WriterState, header: ZStruct): void {
       },
     });
   }
+  // Allocating and positional file writers are disjoint modes of the five-slot physical writer view.
+  Object.defineProperties(state, {
+    growth: {
+      get: () => (header.slots[4] instanceof NativeHandle ? header.slots[4] : undefined),
+    },
+    filePosition: {
+      get: () => (typeof header.slots[4] === 'number' ? header.slots[4] : undefined),
+      set: (position: number) => {
+        header.slots[4] = position;
+      },
+    },
+  });
 }
 
 export function bufferedSlice(state: WriterState): Slice {
@@ -298,13 +318,20 @@ export function writeTo(frame: Frame, state: WriterState, bytes: WriteBytes): Va
       copyWriteBytes(frame, state, bytes, available, true);
       return ErrorValue.of('WriteFailed');
     }
-    checkOutputSize(end);
+    if (frame.runtime.isOutputDescriptor(state.fd)) checkOutputSize(end);
     frame.runtime.spend(state.end + length);
-    frame.runtime.writeOutput(state.fd, [...bufferedBytes(frame, state), ...materializeBytes(frame, bytes)]);
+    const written = writeFileBytes(frame, state, state.fd, [
+      ...bufferedBytes(frame, state),
+      ...materializeBytes(frame, bytes),
+    ]);
+    if (!written) return ErrorValue.of('WriteFailed');
     state.end = 0;
     return undefined;
   }
-  if (!Number.isFinite(state.capacity)) frame.runtime.reserveStorage(length);
+  if (!Number.isFinite(state.capacity)) {
+    frame.runtime.reserveStorage(length);
+    state.buffer.target.slots.length = Math.max(state.buffer.target.slots.length, state.buffer.start + end);
+  }
   copyWriteBytes(frame, state, bytes, length);
   if (!Number.isFinite(state.capacity))
     state.buffer = new Slice(state.buffer.target, state.buffer.start, Math.max(state.buffer.length, end));
@@ -348,17 +375,29 @@ function materializeBytes(frame: Frame, bytes: WriteBytes): readonly number[] {
   return Array.from({ length }, (_, index) => bytes.get(index));
 }
 
-export function flushWriter(frame: Frame, state: WriterState): void {
+/** Writes what a writer buffered to its file, giving `error.WriteFailed` when the file does not accept writes. */
+export function flushWriter(frame: Frame, state: WriterState): Value {
+  const end = writerEnd(state);
+  if (end === 0n) return undefined;
   if (isDiscardingWriter(state)) {
     frame.runtime.spend();
-    addDiscarded(state, writerEnd(state));
+    addDiscarded(state, end);
     state.end = 0;
-    return;
+    return undefined;
   }
-  if (state.fd === undefined) return;
-  checkOutputSize(state.end);
-  frame.runtime.writeOutput(state.fd, bufferedBytes(frame, state));
+  if (state.fd === undefined) return undefined;
+  if (frame.runtime.isOutputDescriptor(state.fd)) checkOutputSize(Number(end));
+  if (!writeFileBytes(frame, state, state.fd, bufferedBytes(frame, state))) return ErrorValue.of('WriteFailed');
   state.end = 0;
+  return undefined;
+}
+
+function writeFileBytes(frame: Frame, state: WriterState, fd: number, bytes: readonly number[]): boolean {
+  const position = state.filePosition;
+  const written = frame.runtime.writeOutput(fd, bytes, position);
+  if (written === undefined) return false;
+  if (position !== undefined) state.filePosition = position + written;
+  return true;
 }
 
 export function writerEndAfter(state: WriterState, length: bigint): number {

@@ -1,3 +1,4 @@
+import { fma } from '../interpreter/binaryFloat';
 // code-gauge-allow-file fileNcss -- Range bounds and iteration share representation and state; splitting registration by size would scatter that concern.
 import {
   combinedStringEncoding,
@@ -17,7 +18,7 @@ import {
 } from './conversions';
 import { def, sdef } from './define';
 import { argumentError, rangeError, typeError } from './errors';
-import { floatStepCount, fusedMultiplyAdd } from './floatMath';
+import { floatStepCount } from './floatMath';
 import { structuralHashValue } from './hashes';
 import { callBlock, callMethod, type Gen, invoke, makeRange, nativeProc, truthyValue } from './interp';
 import { rangeHelpers, STOP, sum, toArray } from './libEnumerable';
@@ -580,7 +581,7 @@ function* stepNumericRange(self: RRange, start: number, by: number, block: RProc
   if (Number.isNaN(count)) return self;
   for (let index = 0; index < count; index++) {
     rt().spend();
-    let value = index === 0 ? start : fusedMultiplyAdd(index, by, start);
+    let value = index === 0 ? start : fma(index, by, start);
     if (end !== NIL) {
       if (exclusive && !(index === 0 && !Number.isFinite(by)) && (by > 0 ? value >= boundary : value <= boundary))
         break;

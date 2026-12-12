@@ -2,9 +2,18 @@ import type { Annotations } from './annotations';
 import type { Expr } from './ast';
 import type { Eval } from './compiler';
 import { normalize } from './infer';
-import { type Frame, UNASSIGNED } from './runtime';
+import { copyRepresentation, needsCopy } from './ops';
+import { ControlSignal, dropEach, type Frame, isProgramPanic, UNASSIGNED } from './runtime';
+import { runtimeType } from './runtimeTypes';
 import { type AdtDef, shallow, type Type } from './types';
 import { EnumValue, isPlace, type Place, StructValue, type Value } from './values';
+
+export function copyForType(type: Type): ((value: Value, frame: Frame) => Value) | undefined {
+  const t = normalize(shallow(type));
+  if (t.kind !== 'param' && !(t.kind === 'adt' && t.def.projection) && !needsCopy(t)) return undefined;
+  const concrete = runtimeType(t);
+  return (value, frame) => copyRepresentation(value, concrete(frame));
+}
 
 export function evaluateValues(frame: Frame, reads: Eval[]): Value[] {
   return withEvaluatedValues(frame, reads, (values) => values);
@@ -14,22 +23,60 @@ export function withEvaluatedValues<T>(frame: Frame, reads: Eval[], use: (values
   const values: Value[] = [];
   const borrows: Value[] = [];
   return frame.runtime.withRoots([values, borrows], () => {
-    for (const read of reads) {
-      const value = read(frame);
-      values.push(value);
-      if (frame.runtime.borrowCandidate(value, read.valueType, frame.typeArgs)) {
-        for (const root of frame.runtime.borrowRoots([value])) borrows.push(root);
+    try {
+      for (const [index, read] of reads.entries()) {
+        const value = read(frame);
+        values.push(value);
+        if (frame.runtime.borrowCandidate(value, read.valueType, frame.typeArgs)) {
+          borrows[index] = frame.runtime.borrowRoots([value]);
+        }
       }
+    } catch (error) {
+      dropEvaluated(
+        frame,
+        error,
+        { values, borrows },
+        values.map((_, index) => ({ index, read: reads[index] }))
+      );
+      throw error;
     }
     return use(values);
   });
 }
 
+/**
+ * Drops, last first, the operands of a tuple, an array, a struct or a call evaluated before a `?`, `return`, `break` or
+ * panic left it: they belonged to what was being built.
+ */
+export function dropEvaluated(
+  frame: Frame,
+  error: unknown,
+  roots: { values: Value[]; borrows?: Value[] },
+  evaluated: { index: number; read: Eval }[]
+): void {
+  const { dropper } = frame.runtime;
+  if (!dropper || !(error instanceof ControlSignal || isProgramPanic(error))) return;
+  frame.runtime.noteLeaving(error);
+  const outgoing = error instanceof ControlSignal ? error.value : undefined;
+  frame.runtime.withOutgoingRoot(outgoing, () =>
+    dropEach(
+      evaluated.toReversed(),
+      ({ index, read }) => {
+        const value = roots.values[index];
+        roots.values[index] = undefined;
+        if (roots.borrows) roots.borrows[index] = undefined;
+        if (read.valueType && !read.borrowed) dropper.drop(value, runtimeType(read.valueType)(frame));
+      },
+      frame
+    )
+  );
+}
+
 export class LocalPlace implements Place {
   readonly isPlace = true;
   constructor(
-    private readonly frame: Frame,
-    private readonly slot: number
+    readonly frame: Frame,
+    readonly slot: number
   ) {}
 
   get(): Value {
@@ -77,7 +124,7 @@ export function isRefType(type: Type): boolean {
 export function isPlaceExpr(expr: Expr, annotations: Annotations): boolean {
   if (expr.kind === 'path') {
     const res = annotations.paths.get(expr);
-    return res?.kind === 'local' || res?.kind === 'capture';
+    return res?.kind === 'local' || res?.kind === 'capture' || (res?.kind === 'const' && !!res.def.ast.isStatic);
   }
   if (expr.kind === 'field') return true;
   if (expr.kind === 'index') return !annotations.indexes.get(expr)?.range;

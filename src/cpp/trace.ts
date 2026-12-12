@@ -1,8 +1,14 @@
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { LIMITS } from '../interpreter/limits';
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import {
+  recordTrace,
+  TRACE_NODE_COST,
+  traceBudget,
+  traceItemBaseCost,
+  type TraceVariables,
+} from '../interpreter/traceRecorder';
 import type { DisplayNode, TraceItem, TraceItemVariable } from '../problems/trace';
 import { byteArray } from './bytes';
 import type { CompiledProgram } from './compiler';
@@ -14,27 +20,20 @@ import { type Frame, Runtime } from './runtime';
 import { type ClassInfo, isCharType, type Type } from './types';
 import { ArrayStore, type Box, CObject, isIndeterminate, Ptr, type Store, UNINIT, type Value } from './values';
 
-// code-gauge-allow duplicateLines -- Each language wires its own runtime into the shared TraceRecorder alike.
 export function traceCppProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const compiled = compileCpp(program, { trace });
   const runtime = new Runtime(input);
   const snapshotter = new Snapshotter(compiled);
-  const recorder = new TraceRecorder(runtime, {
+  return recordTrace(runtime, {
     isAtomic: (frame) => frame.fn?.isAtomic === true,
     recordItem: (item) => snapshotter.recordItem(item),
     scalarVarsOf: (frame) => snapshotter.variablesOf(frame, true, false).vars,
     variablesOf: (frame) => snapshotter.variablesOf(frame, true, true),
+    run: (keepFinalVars) =>
+      runProgram(runtime, compiled, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with an uncaught exception to show how one stops the program.
-  const run = runProgram(runtime, compiled, (frame) => {
-    finalVars = snapshotter.variablesOf(frame, false, false).vars;
-  });
-  return { traceItems: recorder.traceItems, finalVars, ...run };
 }
 
-const NODE_COST = 32;
 const NOT_SCALAR = Symbol('notScalar');
 type Scalar = TraceItemVariable[string];
 // oxlint-disable-next-line unicorn/no-null -- The trace format shows nullptr as null.
@@ -42,19 +41,19 @@ const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 
 /** Reads the program's variables as learners see them, leaving out values the program never wrote. */
 class Snapshotter {
-  private remaining = LIMITS.maxTraceSize;
+  private readonly take = traceBudget(LIMITS.maxTraceSize);
 
   constructor(private readonly program: CompiledProgram) {}
 
   recordItem(item: TraceItem): TraceItem {
-    this.take(item.board.length + NODE_COST * (item.callLines.length + item.turtles.length * 4 + 1));
+    this.take(traceItemBaseCost(item));
     return item;
   }
 
   /** The variables a frame shows: its locals in scope, then the members of `this` and the static variables. */
   // code-gauge-allow functionCognitiveComplexity -- The three scopes share the shadowing rules and snapshot budget.
   variablesOf(frame: Frame, withContext: boolean, withReferences: boolean): TraceVariables {
-    this.take(NODE_COST * 2);
+    this.take(TRACE_NODE_COST * 2);
     const variables: TraceVariables = { vars: {}, referenceVars: {} };
     const hidesArgs = frame.fn === this.program.main && this.program.mainTakesArguments;
     const locals = activeLocals(frame, hidesArgs);
@@ -86,7 +85,7 @@ class Snapshotter {
       const scalar = this.scalarOf(self.values[field.index], field.type);
       if (scalar === NOT_SCALAR || scalar === undefined) continue;
       const name = `this->${field.name}`;
-      this.take(NODE_COST + name.length);
+      this.take(TRACE_NODE_COST + name.length);
       variables.vars[name] = scalar;
     }
     if (!withReferences) return;
@@ -102,7 +101,7 @@ class Snapshotter {
     withReferences: boolean
   ): void {
     if (isIndeterminate(value) || value === undefined) return;
-    this.take(NODE_COST + name.length);
+    this.take(TRACE_NODE_COST + name.length);
     const scalar = this.scalarOf(value, type);
     if (scalar === undefined) return;
     if (scalar !== NOT_SCALAR) variables.vars[name] = scalar;
@@ -117,7 +116,7 @@ class Snapshotter {
   // code-gauge-allow functionCognitiveComplexity -- Dispatches by type and value with one cycle guard.
   // code-gauge-allow functionNcss -- Dispatch and cycle detection belong to the same traversal.
   private nodeOf(value: Value, type: Type, seen: Set<unknown>, receiverClass?: ClassInfo): DisplayNode | undefined {
-    this.take(NODE_COST);
+    this.take(TRACE_NODE_COST);
     if (isIndeterminate(value) || value === undefined) return undefined;
     if (type.kind === 'reference')
       return value instanceof Ptr ? this.nodeOf(readLocation(value), type.to, seen) : undefined;
@@ -153,7 +152,7 @@ class Snapshotter {
     if (value.cls.isTurtle) {
       const turtle = value.turtle;
       if (!turtle?.isAlive) return undefined;
-      this.take(NODE_COST * 2);
+      this.take(TRACE_NODE_COST * 2);
       return {
         kind: 'object',
         entries: { x: { kind: 'value', value: turtle.x }, y: { kind: 'value', value: turtle.y } },
@@ -161,7 +160,7 @@ class Snapshotter {
     }
     const entries: Record<string, DisplayNode> = {};
     if (value.message !== undefined) {
-      this.take(NODE_COST + value.message.length);
+      this.take(TRACE_NODE_COST + value.message.length);
       entries.message = { kind: 'value', value: new TextDecoder().decode(byteArray(value.message)) };
     }
     for (const field of cls.fields) {
@@ -238,7 +237,7 @@ class Snapshotter {
   }
 
   private scalarArray(items: readonly Value[], type: Type): Scalar {
-    this.take(NODE_COST * items.length);
+    this.take(TRACE_NODE_COST * items.length);
     return items.map((item) => {
       const scalar = this.scalarOf(item, type);
       // oxlint-disable-next-line unicorn/no-null -- The trace format shows values never written as null.
@@ -260,11 +259,6 @@ class Snapshotter {
     } catch (error) {
       if (!(error instanceof CppRuntimeError)) throw error;
     }
-  }
-
-  private take(cost: number): void {
-    this.remaining -= cost;
-    if (this.remaining < 0) throw new ExecutionLimitError('trace');
   }
 }
 

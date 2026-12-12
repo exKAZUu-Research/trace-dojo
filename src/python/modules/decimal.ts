@@ -1,7 +1,8 @@
+import { exactBinary } from '../../interpreter/floatFormat';
 import { newComplex } from '../complexNumbers';
 import { builtin } from '../define';
 import { registerModule } from '../modules';
-import { exactBinary, parseFloatText } from '../numbers';
+import { parseFloatText } from '../numbers';
 import { callValue } from '../objects';
 import {
   nativeFunction,

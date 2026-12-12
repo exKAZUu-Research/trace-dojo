@@ -1,9 +1,10 @@
+import { exactBinary } from '../../interpreter/floatFormat';
 import { sharedPythonClasses } from '../annotations';
 import type { BinaryOperator } from '../ast';
 import { pyRepr } from '../conversions';
 import { hashInt } from '../hashing';
 import { registerModule } from '../modules';
-import { divmodFloat, exactBinary, floorDivInt, intToString, modInt, parseIntText } from '../numbers';
+import { divmodFloat, floorDivInt, intToString, modInt, parseIntText } from '../numbers';
 import { callValue, getAttribute, getAttributeOrUndefined } from '../objects';
 import { binaryOp } from '../operators';
 import { currentRuntime } from '../runtimeContext';

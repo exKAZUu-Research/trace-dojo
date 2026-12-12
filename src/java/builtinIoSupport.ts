@@ -3,7 +3,9 @@ import {
   FileSystemError,
   type FileSystemErrorCode,
   type OpenMode,
+  ReadAheadBuffer,
   type TextReader,
+  type VirtualFileSystem,
 } from '../interpreter/programIo';
 import type { Collections } from './builtinCollections';
 import { standardChannelOf } from './builtins';
@@ -129,32 +131,28 @@ export class TextSource implements ReadSource {
  * it.
  */
 export class ReadAheadSource implements ReadSource {
-  private readonly text: TextReader;
+  private readonly buffer: ReadAheadBuffer;
   private isClosed = false;
-  private buffered = '';
 
   readonly isConsole: boolean;
 
   constructor(
     frame: Frame,
     private readonly inner: ReadSource,
-    private readonly chunkSize = BUFFER_SIZE
+    chunkSize = BUFFER_SIZE
   ) {
     this.isConsole = inner.isConsole === true;
-    this.text = frame.runtime.io.partReader(
-      () => this.buffered,
-      () => this.readMore(frame)
-    );
+    this.buffer = new ReadAheadBuffer(frame.runtime.io, () => this.readMore(frame), chunkSize, this.isConsole);
   }
 
   reader(frame: Frame): TextReader {
     if (this.isClosed) throwBuiltin(frame, 'IOException', 'Stream closed');
-    return this.text;
+    return this.buffer.reader;
   }
 
   isReady(frame: Frame): boolean {
-    const { position } = this.reader(frame);
-    return position < this.buffered.length || this.inner.isReady(frame);
+    this.reader(frame);
+    return this.buffer.hasUnreadText || this.inner.isReady(frame);
   }
 
   close(frame: Frame): void {
@@ -165,24 +163,9 @@ export class ReadAheadSource implements ReadSource {
 
   /** Reads the next part of the source into the buffer, keeping what remains unread, telling whether any came. */
   readMore(frame: Frame): boolean {
-    const source = this.inner.reader(frame);
-    if (source.isAtEnd) return false;
-    const { text, position } = source;
-    // A read takes what fits in the buffer, and from a console no more than the line entered.
-    let end = Math.min(position + this.chunkSize, text.length);
-    if (this.isConsole) {
-      const terminator = /\r\n|[\n\r]/g;
-      terminator.lastIndex = position;
-      if (terminator.test(text)) end = Math.min(end, terminator.lastIndex);
-    }
-    source.position = end;
-    const part = text.slice(position, end);
-    // Read text no reader will read again is dropped, keeping the buffer within one string.
-    const kept = this.buffered.slice(this.text.position);
-    frame.runtime.allocateString(frame, kept.length + part.length, part.length);
-    this.buffered = `${kept}${part}`;
-    this.text.position = 0;
-    return true;
+    return this.buffer.readMore(this.inner.reader(frame), (length, added) =>
+      frame.runtime.allocateString(frame, length, added)
+    );
   }
 }
 
@@ -426,14 +409,32 @@ export function openModeOf(frame: Frame, options: readonly string[]): OpenMode {
   return { create, truncate: has('TRUNCATE_EXISTING'), append };
 }
 
+/** The empty path names nothing for java.io.File and the working directory for java.nio.file.Path. */
+export function javaFileKind(files: VirtualFileSystem, path: string): 'file' | 'directory' | 'stream' | undefined {
+  if (!path) return undefined;
+  try {
+    return files.resolveStreamPath(path) ? 'stream' : files.kindOf(path);
+  } catch (error) {
+    if (!(error instanceof FileSystemError)) throw error;
+    return undefined;
+  }
+}
+
+export function javaFileLength(files: VirtualFileSystem, path: string): bigint {
+  const file = path === '' ? undefined : files.stat(path);
+  if (!file) return 0n;
+  return file.kind === 'directory' ? 4096n : BigInt(file.byteLength);
+}
+
 /** The number of bytes that a text takes in UTF-8, in which files hold it. */
 export function utf8Length(text: string): number {
   let length = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0) as number;
-    length += code < 0x80 ? 1 : code < 0x8_00 ? 2 : code < 0x1_00_00 ? 3 : 4;
-  }
+  for (const char of text) length += utf8CodePointWidth(char.codePointAt(0) as number);
   return length;
+}
+
+export function utf8CodePointWidth(code: number): number {
+  return code < 0x80 ? 1 : code < 0x8_00 ? 2 : code < 0x1_00_00 ? 3 : 4;
 }
 
 /**

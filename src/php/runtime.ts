@@ -12,6 +12,7 @@ import type { CompileNotice } from './converter';
 import { arrayHasHolders, collectGarbage, releaseDropped, type ReleaseMode } from './garbage';
 import { GC_THRESHOLD_DEFAULT, GcRoots } from './gcRoots';
 import { ObjectHeap } from './objectHeap';
+import type { OutputBuffer } from './outputControl';
 import { setArraySharingCheck } from './places';
 import { MersenneTwister } from './random';
 import {
@@ -41,6 +42,13 @@ export class PhpThrow {
     // The exception holds itself while it unwinds the statements it leaves, until a catch takes it.
     if (current) current.thrown = object;
   }
+}
+
+/** Passes output through the output buffers, which the output control functions implement. */
+let bufferOutput: (runtime: Runtime, bytes: string) => void = () => {};
+
+export function setOutputBuffering(write: typeof bufferOutput): void {
+  bufferOutput = write;
 }
 
 /** Captures the calls running when a fatal error happens, which the call machinery provides. */
@@ -106,10 +114,10 @@ export class Frame {
   /** The local a `return $var;` moved out, which PHP buffers as a possible root before freeing the other locals. */
   returnedLocal?: Ref;
 
-  // code-gauge-allow functionParameterCount -- A frame takes the parts of a call that stay fixed while it runs.
+  // code-gauge-allow functionParameterCount -- A frame takes the parts of a call.
   constructor(
     readonly fn: Callable | undefined,
-    readonly callRow: number | undefined,
+    public callRow: number | undefined,
     readonly isAtomic: boolean,
     readonly thisObj?: PhpObject,
     /** The class whose code runs, which decides visibility and `self`. */
@@ -187,9 +195,33 @@ export class Runtime {
   get diagnosticRow(): number {
     return this.constantAstRow ?? this.instructionRow;
   }
-  /** How many `@` operators are active. */
-  silence = 0;
-  errorReporting = 30_719n;
+  private reportingGeneration = 0;
+  private activeSilence = 0;
+  private reporting = 30_719n;
+
+  get silence(): number {
+    return this.activeSilence;
+  }
+
+  get errorReporting(): bigint {
+    return this.reporting;
+  }
+
+  set errorReporting(value: bigint) {
+    this.reporting = value;
+    this.reportingGeneration++;
+    this.activeSilence = 0;
+  }
+
+  beginSilence(): () => void {
+    const generation = this.reportingGeneration;
+    const saved = this.activeSilence > 0 ? this.reporting & 4437n : this.reporting;
+    this.activeSilence++;
+    return () => {
+      if (this.reportingGeneration === generation) this.activeSilence--;
+      else if ((saved & ~4437n) !== 0n && (this.reporting & ~4437n) === 0n) this.reporting = saved;
+    };
+  }
   nativeStringConversionPending = false;
   errorHandlers: { handler: Value; mask: bigint }[] = [];
   exceptionHandler: Value | undefined = null;
@@ -284,6 +316,10 @@ export class Runtime {
 
   /** The array elements and object properties allocated so far, which only grows: a run pays for what it dropped too. */
   private slots = 0;
+
+  get allocatedSlots(): number {
+    return this.slots;
+  }
 
   /** Charges for `count` new array elements or object properties, added to a structure that then holds `size`. */
   allocate(count: number, size = count): void {
@@ -507,10 +543,52 @@ export class Runtime {
     );
   }
 
-  /** Writes bytes to standard output, decoding complete UTF-8 sequences as they arrive. */
-  echo(bytes: string): void {
+  /** The significant digits of floats converted to strings, which the `precision` setting changes. */
+  precision = 14;
+  /** The significant digits of floats `var_dump` and `serialize` write, which `serialize_precision` changes. */
+  serializePrecision = -1;
+  /** Where PHP prints errors, which the `display_errors` setting changes. */
+  displayErrors: 'stdout' | 'stderr' | 'off' = 'stdout';
+  /** The values `ini_set` gave settings, by name. */
+  readonly iniSettings = new Map<string, string>();
+
+  /** Prints an error message that starts with a newline, as the `display_errors` setting asks. */
+  displayError(text: string): void {
+    if (this.displayErrors === 'stdout') this.echo(text);
+    else if (this.displayErrors === 'stderr') this.echoError(text.slice(1));
+  }
+
+  /** The autoloaders `spl_autoload_register` registered, in the order PHP calls them. */
+  readonly autoloaders: Value[] = [];
+  readonly autoloadPositions = new Set<{ index: number }>();
+
+  /** The functions `register_tick_function` registered, which `declare(ticks=N)` calls. */
+  readonly tickFunctions: { callback: Value; args: Value[]; calling?: boolean }[] = [];
+  /** The ticks counted since the tick functions last ran. */
+  tickCount = 0;
+
+  /** The functions `register_shutdown_function` registered, which run after the program ends. */
+  readonly shutdownFunctions: { callback: Value; args: Value[] }[] = [];
+
+  /** The output buffers `ob_start` opened, innermost last. */
+  readonly outputBuffers: OutputBuffer[] = [];
+  stdoutPosition = 0;
+  stderrPosition = 0;
+  /** The output buffer whose handler is running. */
+  runningOutputBuffer: OutputBuffer | undefined;
+
+  /** Writes bytes to standard output, through the open output buffers unless `buffered` is false. */
+  echo(bytes: string, buffered = true): void {
     if (bytes.length === 0) return;
     this.spend(Math.ceil(bytes.length / 64));
+    if (buffered && this.outputBuffers.length > 0) bufferOutput(this, bytes);
+    else this.writeStdout(bytes);
+  }
+
+  /** Writes bytes to standard output past the output buffers, decoding complete UTF-8 sequences as they arrive. */
+  writeStdout(bytes: string): void {
+    if (bytes.length === 0) return;
+    if (!this.io.stdout.isClosed) this.stdoutPosition += bytes.length;
     const text = this.pendingOutput + bytes;
     const cut = completePrefix(text);
     this.pendingOutput = text.slice(cut);
@@ -537,6 +615,7 @@ export class Runtime {
 
   /** Writes to standard error, which the grader accepts without showing. */
   echoError(bytes: string): void {
+    if (!this.io.stderr.isClosed) this.stderrPosition += bytes.length;
     this.io.stderr.write(dec(bytes));
   }
 

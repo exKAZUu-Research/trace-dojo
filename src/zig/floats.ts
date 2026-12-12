@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- Keeps IEEE arithmetic, conversions, and rounding with their shared representation.
+import { exactParts } from '../interpreter/floatFormat';
 import { spendIntegerOperation, spendIntegerShift, spendIntegerWidth } from './integerWork';
 import { spendMemory } from './memoryAccounting';
 
@@ -120,13 +121,8 @@ export function bigFloatOf(value: number): BigFloat {
   const sign = value < 0 || Object.is(value, -0);
   if (!Number.isFinite(value)) return new BigFloat(sign, 'inf', 0n, 0);
   if (value === 0) return BigFloat.zero(sign);
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, Math.abs(value));
-  const bits = view.getBigUint64(0);
-  const biased = Number(bits >> 52n);
-  const fraction = bits & ((1n << 52n) - 1n);
-  if (biased === 0) return new BigFloat(sign, 'finite', fraction, -1074);
-  return new BigFloat(sign, 'finite', fraction | (1n << 52n), biased - 1075);
+  const { mantissa, exponent } = exactParts(value);
+  return new BigFloat(sign, 'finite', mantissa, exponent);
 }
 
 /** Rounds a BigFloat to a width that JavaScript numbers hold exactly. */

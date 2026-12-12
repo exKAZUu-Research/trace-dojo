@@ -1,6 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Module } from './ast';
 import { describeException } from './describe';
@@ -19,21 +17,11 @@ import { NamespaceMap, PyError, type PyValue } from './values';
 
 import './library';
 
-// code-gauge-allow duplicateLines -- Each language's runner wraps its own parser and runtime.
 export function executePythonProgram(source: string, input?: ProgramInput): ProgramExecution {
-  let module: Module;
-  try {
-    module = parsePython(source);
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    throw error;
-  }
-  try {
-    return { kind: 'executed', ...runModule(new Runtime(input), module) };
-  } catch (error) {
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => parsePython(source),
+    (module) => runModule(new Runtime(input), module)
+  );
 }
 
 /**
@@ -41,7 +29,6 @@ export function executePythonProgram(source: string, input?: ProgramInput): Prog
  *
  * @param onEnd Called when the module ends, while its frame still holds its variables.
  */
-// code-gauge-allow duplicateLines -- Each language's runner wraps its own runtime and collects the same output contract.
 export function runModule(runtime: Runtime, module: Module, onEnd?: (frame: Frame) => void): ProgramRun {
   return withRuntime(runtime, () => {
     const globals = mainGlobals(runtime, module);
@@ -65,12 +52,7 @@ export function runModule(runtime: Runtime, module: Module, onEnd?: (frame: Fram
       }
       onEnd?.(frame);
       runtime.collectGarbage();
-      return {
-        finalBoard: runtime.world.boardText(),
-        finalTurtles: runtime.world.turtleTraces(),
-        uncaughtException,
-        ...runtime.io.output(),
-      };
+      return programRunOf(runtime, uncaughtException);
     } finally {
       runtime.popFrame();
     }

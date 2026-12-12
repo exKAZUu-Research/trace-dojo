@@ -1,5 +1,5 @@
 import { ExecutionBudget, ExecutionLimitError, LIMITS } from '../interpreter/limits';
-import { intType, type StructType, type Type, type UnionType } from './types';
+import { intType, pointerAllowsZero, type StructType, type Type, type UnionType } from './types';
 
 export const SLICE_LENGTH_BIT_OFFSET = 64;
 
@@ -30,7 +30,10 @@ function calculateFieldOffsets(type: StructType, query: LayoutQuery): number[] {
   if (type.layout === 'auto')
     ordered.sort((a, b) => {
       query.spend();
-      return query.layout(b.field.type).align - query.layout(a.field.type).align;
+      return (
+        (b.field.alignment ?? query.layout(b.field.type).align) -
+        (a.field.alignment ?? query.layout(a.field.type).align)
+      );
     });
   let offset = 0;
   for (const { field, index } of ordered) {
@@ -39,7 +42,7 @@ function calculateFieldOffsets(type: StructType, query: LayoutQuery): number[] {
       offsets[index] = offset;
       offset += query.bits(field.type);
     } else {
-      offset = alignTo(offset, query.layout(field.type).align);
+      offset = alignTo(offset, field.alignment ?? query.layout(field.type).align);
       offsets[index] = offset * 8;
       offset += query.layout(field.type).size;
     }
@@ -217,7 +220,8 @@ function computeLayout(type: Type, query: LayoutQuery): Layout {
         .filter((field) => field.comptimeValue === undefined)
         .map((field) => {
           query.spend();
-          return query.layout(field.type);
+          const layout = query.layout(field.type);
+          return field.alignment === undefined ? layout : { size: layout.size, align: field.alignment };
         });
       if (type.layout === 'packed') {
         let bits = 0;
@@ -265,7 +269,7 @@ function unionLayout(type: UnionType, query: LayoutQuery): Layout {
 }
 
 export function optionalNicheBits(child: Type): number | undefined {
-  return child.kind === 'pointer' ? 64 : child.kind === 'error_set' ? 16 : undefined;
+  return child.kind === 'pointer' && !pointerAllowsZero(child) ? 64 : child.kind === 'error_set' ? 16 : undefined;
 }
 
 const valueDependentWrites = new WeakMap<Type, boolean>();
@@ -311,7 +315,7 @@ function unionPayload(type: UnionType, query: LayoutQuery): Layout {
     query.spend();
     const child = query.layout(field.type);
     size = Math.max(size, child.size);
-    align = Math.max(align, child.align);
+    align = Math.max(align, field.alignment ?? child.align);
   }
   return { size, align };
 }

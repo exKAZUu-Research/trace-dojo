@@ -1,12 +1,14 @@
-import type { Core } from './compilerBase';
-import { runtimeClassOf } from './dispatch';
+import { matchesArrayType } from './arrayTypes';
+import { convertRepr, type Core, type Eval, reprOf } from './compilerBase';
+import { callFunction, runtimeClassOf } from './dispatch';
+import { jvmFunctionArity } from './jvmSignatures';
 import type { Frame } from './runtime';
 import type { ClassSymbol } from './symbols';
-import { type KType, resolved } from './types';
+import { functionInterfaceForArity } from './typeRelations';
+import { type ClassType, type FunctionType, type KType, nullable, resolved } from './types';
 import { KObject, type Value } from './values';
 
 /** A test of whether a value is an instance of a type, as `is` checks it with type arguments erased. */
-// code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
 export function instanceTest(core: Core, type: KType): (value: Value) => boolean {
   const actual = resolved(type);
   const acceptsNull = actual.nullable;
@@ -16,27 +18,55 @@ export function instanceTest(core: Core, type: KType): (value: Value) => boolean
     }
     case 'function': {
       const arity = actual.params.length + (actual.receiver ? 1 : 0);
-      return (value) =>
-        value === undefined ? acceptsNull : value instanceof KObject && value.function?.arity === arity;
+      const iface = actual.isSuspend ? undefined : core.functionInterfaces[arity];
+      return (value) => (value === undefined ? acceptsNull : hasFunctionArity(value, actual, iface));
     }
     case 'class': {
-      const target = actual.cls;
-      if (target === core.any) return (value) => value !== undefined || acceptsNull;
-      if (target === core.function)
-        return (value) =>
-          value === undefined ? acceptsNull : value instanceof KObject && value.function !== undefined;
-      const checksMutability = isMutableCollectionType(target);
-      return (value) => {
-        if (value === undefined) return acceptsNull;
-        if (checksMutability && value instanceof KObject && value.readOnlyCollection) return false;
-        return runtimeClassOf(value).isSubclassOf(target);
-      };
+      const test = nonNullClassTest(core, actual);
+      return (value) => (value === undefined ? acceptsNull : test(value));
     }
     default: {
       // A type parameter's type is erased; only its bound can be checked, which the checker allows for reified ones.
       return (value) => value !== undefined || acceptsNull;
     }
   }
+}
+
+function nonNullClassTest(core: Core, type: ClassType): (value: Value) => boolean {
+  const target = type.cls;
+  if (target === core.any) return () => true;
+  if (target === core.array) return (value) => matchesArrayType(core, type, value);
+  if (target === core.function)
+    return (value) =>
+      value instanceof KObject &&
+      (value.function !== undefined || value.suspendFunction !== undefined || value.cls.isSubclassOf(target));
+  const arity = core.functionInterfaces.indexOf(target);
+  if (arity !== -1) return (value) => matchesJvmArity(value, arity);
+  const checksMutability = isMutableCollectionType(target);
+  return (value) => {
+    if (checksMutability && value instanceof KObject && value.readOnlyCollection) return false;
+    return runtimeClassOf(value).isSubclassOf(target);
+  };
+}
+
+export function hasFunctionArity(value: Value, type: FunctionType, iface: ClassSymbol | undefined): boolean {
+  const arity = type.params.length + Number(type.receiver !== undefined);
+  return (
+    value instanceof KObject &&
+    ((type.isSuspend ? value.suspendFunction : value.function)?.arity === arity ||
+      (iface !== undefined && value.cls.isSubclassOf(iface)))
+  );
+}
+
+export function hasJvmFunctionArity(value: Value, type: FunctionType): boolean {
+  return matchesJvmArity(value, jvmFunctionArity(type));
+}
+
+function matchesJvmArity(value: Value, arity: number): boolean {
+  if (!(value instanceof KObject)) return false;
+  if (value.function?.arity === arity || value.suspendFunction?.arity === arity - 1) return true;
+  const iface = functionInterfaceForArity(arity);
+  return iface !== undefined && value.cls.isSubclassOf(iface);
 }
 
 function isMutableCollectionType(cls: ClassSymbol): boolean {
@@ -99,4 +129,14 @@ export function checkedRead(core: Core, read: (frame: Frame) => Value, narrowed:
     if (!test(value)) throwCastFailure(frame, value, narrowed);
     return value;
   };
+}
+
+export function convertErasedResult(core: Core, read: Eval, target: KType): Eval {
+  const repr = reprOf(core, target);
+  const numberMethod = core.number.members.get(`to${repr}`)?.[0];
+  if (numberMethod?.kind === 'function') {
+    const readNumber = checkedRead(core, read, nullable(core.number.type));
+    return (frame) => callFunction(numberMethod, frame, readNumber(frame), [], undefined);
+  }
+  return convertRepr(checkedRead(core, read, nullable(target)), 'ref', repr);
 }

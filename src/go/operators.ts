@@ -1,4 +1,4 @@
-import { fma } from './fma';
+import { fma } from '../interpreter/binaryFloat';
 import { divideByZeroPanic, runtimeErrorPanic } from './runtimeErrors';
 import {
   type BasicKind,

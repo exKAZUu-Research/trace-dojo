@@ -1,7 +1,10 @@
+import { boundAssocType } from './assocTypes';
 import { isPseudo, normalize, type Unifier } from './infer';
 import type { Module, Program } from './items';
+import { projectionBounds } from './methods';
 import { builtinImplements } from './traitBuiltins';
 import {
+  adt,
   allSupertraits,
   type ClosureType,
   F32,
@@ -11,6 +14,9 @@ import {
   type ImplDef,
   INT_NAMES,
   intType,
+  isUnsafeFn,
+  MAX_TRAIT_DEPTH,
+  sameTraitInputs,
   sameType,
   shallow,
   type Subst,
@@ -27,10 +33,34 @@ export { iteratorCapability } from './traitIterators';
 
 export type Answer = 'yes' | 'no' | 'unknown';
 
-/** Decides which types implement which traits: from impls, derives, bounds, and the standard library's rules. */
+/** The operator traits std implements for numbers only with the same type on both sides (not shifts). */
+const SAME_TYPE_OPERATORS = new Set([
+  'Add',
+  'Sub',
+  'Mul',
+  'Div',
+  'Rem',
+  'BitAnd',
+  'BitOr',
+  'BitXor',
+  'AddAssign',
+  'SubAssign',
+  'MulAssign',
+  'DivAssign',
+  'RemAssign',
+  'BitAndAssign',
+  'BitOrAssign',
+  'BitXorAssign',
+]);
+
 export class TraitSolver {
   private readonly implGoals: { trait: TraitDef; type: Type; args: Type[] }[] = [];
   private readonly sizedGoals: Type[] = [];
+  private opaqueAutoDepth = 0;
+  waitingForOpaque = false;
+
+  /** The `where` bounds on types other than parameters that the body being checked may assume. */
+  assumptions: readonly { type: Type; bound: TraitRef }[] = [];
 
   constructor(
     readonly program: Program,
@@ -39,21 +69,16 @@ export class TraitSolver {
 
   /** Whether `type` implements the trait, binding variables of closure signatures as a side effect. */
   // code-gauge-allow functionCognitiveComplexity -- One rule per trait or conversion of the standard library.
-  // code-gauge-allow functionNcss -- Routes Rust trait obligations by receiver type.
   implements(type: Type, ref: TraitRef): Answer {
     const t = normalize(shallow(type));
+    const assumed = this.assumptionAnswer(t, ref);
+    if (assumed !== undefined) return assumed;
+    if (ref.assoc && t.kind !== 'param' && t.kind !== 'opaque' && t.kind !== 'dyn')
+      return this.implementsWithAssoc(t, ref);
     const { trait } = ref;
     if (t.kind === 'never') return 'yes';
     if (t.kind === 'var') return this.varImplements(t, ref);
-    // Type parameters are `Sized` unless they opt out with `?Sized`.
-    if (t.kind === 'param') {
-      if (trait.builtin === 'Sized') return 'yes';
-      const answer = this.boundAnswer(t.param.bounds, ref, t);
-      if (answer !== 'no') return answer;
-      const implementation = this.implAnswer(trait, t, ref.args);
-      if (implementation !== 'no') return implementation;
-      return trait.builtin && PARAMETER_BLANKET_TRAITS.has(trait.builtin) ? this.builtinOnly(t, ref) : 'no';
-    }
+    if (t.kind === 'param') return this.paramImplements(t, ref);
     if (t.kind === 'adt' && isPseudo(t.def)) return this.pseudoImplements(t, ref);
     if (t.kind === 'opaque' || t.kind === 'dyn') {
       const bounds =
@@ -61,13 +86,79 @@ export class TraitSolver {
           ? t.opaque.bounds
           : [t.trait, ...(t.autoTraits ?? []).map((trait): TraitRef => ({ trait, args: [] }))];
       const answer = this.boundAnswer(bounds, ref, t);
-      return answer === 'no' ? this.builtinOnly(t, ref) : answer;
+      if (answer !== 'no') return answer;
+      if (t.kind === 'dyn') return this.builtinOnly(t, ref);
     }
     if (ref.fnSig) return this.closureImplements(t, ref);
+    const implementation = this.implAnswer(trait, t, ref.args, ref.item);
+    if (implementation !== 'no') return implementation;
+    return trait.builtin ? builtinImplements(this, t, ref) : 'no';
+  }
+
+  opaqueAutoTrait(t: Type & { kind: 'opaque' }, all: (types: Type[]) => Answer): Answer {
+    if (this.opaqueAutoDepth >= MAX_TRAIT_DEPTH) return 'unknown';
+    const hidden = t.opaque.hidden;
+    if (!hidden) {
+      this.waitingForOpaque = true;
+      return 'unknown';
+    }
+    this.opaqueAutoDepth++;
+    try {
+      return all([hidden]);
+    } finally {
+      this.opaqueAutoDepth--;
+    }
+  }
+
+  private paramImplements(t: Type & { kind: 'param' }, ref: TraitRef): Answer {
+    const { trait } = ref;
+    if ((trait.builtin === 'Sized' && !t.param.maybeUnsized) || (trait.builtin === 'Static' && t.param.outlivesStatic))
+      return 'yes';
+    const answer = this.boundAnswer(t.param.bounds, ref, t);
+    if (answer !== 'no') return answer;
     const implementation = this.implAnswer(trait, t, ref.args);
     if (implementation !== 'no') return implementation;
-    if (trait.builtin) return builtinImplements(this, t, ref);
-    return 'no';
+    if (asRefStandsFor(t, trait.builtin)) return 'yes';
+    return trait.builtin && PARAMETER_BLANKET_TRAITS.has(trait.builtin) ? this.builtinOnly(t, ref) : 'no';
+  }
+
+  private assumptionAnswer(type: Type, ref: TraitRef): Answer | undefined {
+    if (this.assumptions.length === 0) return undefined;
+    const bounds = this.assumptions.filter((assumption) => sameType(assumption.type, type)).map(({ bound }) => bound);
+    const candidates = allSupertraits(bounds, type);
+    const matches = candidates.filter((bound) => sameTraitInputs(bound, ref));
+    if (matches.length === 0) return undefined;
+    const assoc = new Map<string, Type>();
+    for (const name of ref.assoc?.keys() ?? []) {
+      const actual = boundAssocType(candidates, type, ref, name);
+      if (actual) assoc.set(name, actual);
+    }
+    return this.boundAnswer(
+      matches.map((bound) => ({ ...bound, assoc })),
+      ref,
+      type
+    );
+  }
+
+  /** Whether a type implements a trait whose associated types the bound sets, which must then be those types. */
+  private implementsWithAssoc(t: Type, ref: TraitRef): Answer {
+    const { assoc, ...rest } = ref;
+    const answer = this.implements(t, rest);
+    if (answer === 'no' || !assoc) return answer;
+    let result: Answer = answer;
+    for (const [name, expected] of assoc) {
+      // The associated type may be a supertrait's (`Sub<Out = u8>` where `trait Sub: Super` and `Super` has `Out`).
+      const owner = allSupertraits([rest], t).find((candidate) => candidate.trait.assocTypes.has(name));
+      const declared = owner?.trait.assocTypes.get(name)?.projection;
+      if (!owner || !declared) continue;
+      const actual = normalize(adt(declared, [t, ...owner.args]));
+      if (actual.kind === 'adt' && actual.def === declared) {
+        result = 'unknown';
+        continue;
+      }
+      if (!this.unifier.unify(actual, expected)) return 'no';
+    }
+    return result;
   }
 
   private builtinOnly(t: Type, ref: TraitRef): Answer {
@@ -75,7 +166,7 @@ export class TraitSolver {
   }
 
   sizedTail(owner: Type, tail: Type, all: (types: Type[]) => Answer): Answer {
-    if (this.sizedGoals.length >= 64 || this.sizedGoals.some((type) => sameType(type, owner))) return 'no';
+    if (this.sizedGoals.length >= MAX_TRAIT_DEPTH || this.sizedGoals.some((type) => sameType(type, owner))) return 'no';
     this.sizedGoals.push(owner);
     try {
       return all([tail]);
@@ -85,6 +176,8 @@ export class TraitSolver {
   }
 
   private pseudoImplements(type: Type & { kind: 'adt' }, ref: TraitRef): Answer {
+    if (type.def.projection) return this.projectionImplements(type, ref);
+    if (type.def.builtin === 'IntoItem') return this.openItemImplements(type, ref);
     if (type.def.builtin === 'TryFromError') {
       if (ref.trait.builtin === 'Sized') return 'yes';
       return hasVars(type) ? 'unknown' : 'no';
@@ -96,6 +189,29 @@ export class TraitSolver {
     return this.implements(iterator, ref);
   }
 
+  /**
+   * An associated type of a type parameter that no bound sets has the bounds its trait declares for it (and is
+   * `Sized` unless declared `?Sized`); of a type not known yet, nothing is known.
+   */
+  private projectionImplements(type: Type & { kind: 'adt' }, ref: TraitRef): Answer {
+    const bounds = projectionBounds(type);
+    if (!bounds) return 'unknown';
+    if (ref.trait.builtin === 'Sized') {
+      const projection = type.def.projection;
+      if (!projection || !projection.trait.assocTypes.get(projection.name)?.maybeUnsized) return 'yes';
+      return this.boundAnswer(bounds, ref, type);
+    }
+    const answer = this.boundAnswer(bounds, ref, type);
+    return answer === 'no' ? this.builtinOnly(type, ref) : answer;
+  }
+
+  /** The item an iterator parameter's bound leaves open, like an unbounded associated type, is only `Sized`. */
+  private openItemImplements(type: Type & { kind: 'adt' }, ref: TraitRef): Answer {
+    const iterator = normalize(shallow(type.args[0]));
+    if (iterator.kind !== 'param' && iterator.kind !== 'opaque') return 'unknown';
+    return ref.trait.builtin === 'Sized' ? 'yes' : this.builtinOnly(type, ref);
+  }
+
   private varImplements(t: Type & { kind: 'var' }, ref: TraitRef): Answer {
     // An untyped number indexing a slice is a `usize`, the only integer type slices take.
     if (t.v.literal === 'int' && ref.trait.builtin === 'SliceIndex')
@@ -103,15 +219,27 @@ export class TraitSolver {
     if (!t.v.literal) return 'unknown';
     if (ref.trait.builtin === 'ExtendInto' || ref.trait.builtin === 'MapExtendInto')
       return builtinImplements(this, t, ref);
-    const rhs = ref.args[0];
-    if (rhs && (ref.trait.builtin === 'PartialEq' || ref.trait.builtin === 'PartialOrd')) {
-      return this.literalCompares(t, t.v.literal, ref, normalize(shallow(rhs)));
-    }
+    const byRhs = this.literalWithRhs(t, t.v.literal, ref);
+    if (byRhs) return byRhs;
     // rustc takes a number's type from the one impl that fits it, among the impls for numbers of its kind.
     const only = this.onlyNumericImpl(t.v.literal, ref);
     if (only) return this.unifier.tryUnify(t, only) ? 'yes' : 'no';
     if (ref.trait.builtin) return this.literalImplements(t.v.literal, ref);
     return 'unknown';
+  }
+
+  /** What the type on the right of a comparison or an arithmetic trait settles of an untyped number on the left. */
+  private literalWithRhs(t: Type & { kind: 'var' }, literal: 'int' | 'float', ref: TraitRef): Answer | undefined {
+    const rhs = ref.args[0] && normalize(shallow(ref.args[0]));
+    if (!rhs) return undefined;
+    if (ref.trait.builtin === 'PartialEq' || ref.trait.builtin === 'PartialOrd') {
+      return this.literalCompares(t, literal, ref, rhs);
+    }
+    // With a number of its kind on the right of an arithmetic trait (`Add::add(2, x)`, `Add::add(2, &x)`), it is of
+    // that number's type, as std implements these traits only for two numbers of one type.
+    const number = rhs.kind === 'ref' && !rhs.mutable ? normalize(shallow(rhs.target)) : rhs;
+    if (number.kind !== literal || !SAME_TYPE_OPERATORS.has(ref.trait.builtin ?? '')) return undefined;
+    return this.unifier.tryUnify(t, number) ? 'yes' : 'no';
   }
 
   /** Whether an untyped number compares with a value of another type, which settles the number's type. */
@@ -125,7 +253,6 @@ export class TraitSolver {
     return this.unifier.tryUnify(t, fitting[0]) ? 'yes' : 'no';
   }
 
-  /** The one number type of a literal's kind that implements a trait, if exactly one does. */
   private onlyNumericImpl(literal: 'int' | 'float', ref: TraitRef): Type | undefined {
     if (ref.trait.builtin === 'Into' || ref.trait.builtin === 'TryInto') {
       const target = normalize(shallow(ref.args[0]));
@@ -170,6 +297,7 @@ export class TraitSolver {
         'Send',
         'Sync',
         'Sized',
+        'Unpin',
       ].includes(name)
     ) {
       return 'yes';
@@ -196,7 +324,7 @@ export class TraitSolver {
     const inferArgs = ref.args.some(hasVars);
     let match: TraitRef | undefined;
     for (const bound of allSupertraits(bounds, self)) {
-      const matches = this.matchBound(bound, ref);
+      const matches = this.matchBound(bound, ref, self);
       if (matches && !inferArgs) return 'yes';
       this.unifier.rollback(snapshot);
       if (!matches) continue;
@@ -204,18 +332,22 @@ export class TraitSolver {
       match = bound;
     }
     if (!match) return 'no';
-    this.matchBound(match, ref);
+    this.matchBound(match, ref, self);
     return 'yes';
   }
 
-  private matchBound(bound: TraitRef, ref: TraitRef): boolean {
+  private matchBound(bound: TraitRef, ref: TraitRef, self?: Type): boolean {
     if (ref.fnSig && bound.fnSig && closureKindAtLeast(bound.trait.name, ref.trait.name)) {
       return this.unifier.unify({ kind: 'fn', ...bound.fnSig }, { kind: 'fn', ...ref.fnSig });
     }
     return (
       bound.trait === ref.trait &&
       bound.args.every((arg, i) => ref.args[i] === undefined || this.unifier.unify(arg, ref.args[i])) &&
-      this.itemsMatch(bound, ref)
+      this.itemsMatch(bound, ref) &&
+      [...(ref.assoc ?? [])].every(([name, type]) => {
+        const set = bound.assoc?.get(name) ?? (self && projectionOfBound(bound, name, self));
+        return set !== undefined && this.unifier.unify(set, type);
+      })
     );
   }
 
@@ -239,7 +371,7 @@ export class TraitSolver {
       return ok ? kind : 'no';
     }
     if (t.kind === 'fn') {
-      if (t.params.length !== sig.params.length) return 'no';
+      if (isUnsafeFn(t) || t.params.length !== sig.params.length) return 'no';
       const ok =
         this.unifier.tryUnify({ kind: 'tuple', elems: t.params }, { kind: 'tuple', elems: sig.params }) &&
         this.unifier.tryUnify(t.ret, sig.ret);
@@ -254,24 +386,33 @@ export class TraitSolver {
     return 'no';
   }
 
-  private implAnswer(trait: TraitDef, type: Type, args: Type[]): Answer {
-    if (this.implGoals.length >= 64 || this.implGoals.some((goal) => matchesImplGoal(goal, trait, type, args))) {
+  private implAnswer(trait: TraitDef, type: Type, args: Type[], item?: Type): Answer {
+    if (
+      this.implGoals.length >= MAX_TRAIT_DEPTH ||
+      this.implGoals.some((goal) => matchesImplGoal(goal, trait, type, args))
+    ) {
       return 'no';
     }
     this.implGoals.push({ trait, type, args });
     try {
-      return this.findImplAnswer(trait, type, args);
+      return this.findImplAnswer(trait, type, args, item);
     } finally {
       this.implGoals.pop();
     }
   }
 
-  private findImplAnswer(trait: TraitDef, type: Type, args: Type[]): Answer {
+  private findImplAnswer(trait: TraitDef, type: Type, args: Type[], item?: Type): Answer {
     let answer: Answer = 'no';
     for (const impl of this.program.impls) {
       if (impl.trait?.trait !== trait) continue;
       const snapshot = this.unifier.snapshot();
       const matched = this.matchImplAnswer(impl, type, args);
+      // The `Item` a bound names is the impl's.
+      const implItem = matched && item && impl.assocTypes.get('Item');
+      if (implItem && !this.unifier.unify(substitute(implItem, matched.subst), item)) {
+        this.unifier.rollback(snapshot);
+        continue;
+      }
       if (matched?.answer === 'yes') return 'yes';
       if (matched?.answer === 'unknown') answer = 'unknown';
       this.unifier.rollback(snapshot);
@@ -319,7 +460,7 @@ export class TraitSolver {
     for (const param of impl.params) {
       const type = subst.get(param) as Type;
       const bounds = param.bounds.map((ref) => substituteTraitRef(ref, subst));
-      if (!(impl.module as Module).isStd) bounds.push(sized);
+      if (!(impl.module as Module).isStd && !param.maybeUnsized) bounds.push(sized);
       for (const bound of bounds) {
         const result = this.implements(type, bound);
         if (result === 'no') return 'no';
@@ -327,6 +468,16 @@ export class TraitSolver {
       }
     }
     return answer;
+  }
+
+  withAssumptions<T>(predicates: TraitSolver['assumptions'] | undefined, action: () => T): T {
+    const outer = this.assumptions;
+    this.assumptions = predicates ?? [];
+    try {
+      return action();
+    } finally {
+      this.assumptions = outer;
+    }
   }
 
   isCopy(type: Type): boolean {
@@ -369,4 +520,26 @@ function closureKindAnswer(closure: ClosureType, need: string): Answer {
 export function closureKindAtLeast(have: string, need: string): boolean {
   const order = ['Fn', 'FnMut', 'FnOnce'];
   return order.includes(have) && order.indexOf(have) <= order.indexOf(need);
+}
+
+/** `<Self as Trait>::Name` of a bound that sets no type for it, which a requirement naming the type then gets. */
+function projectionOfBound(bound: TraitRef, name: string, self: Type): Type | undefined {
+  const assoc = bound.trait.assocTypes.get(name);
+  return assoc && adt(assoc.projection, [self, ...bound.args]);
+}
+
+/**
+ * Whether a parameter bounded by `AsRef<Path>` or `AsRef<str>` (`AsRef<[u8]>` or `AsRef<str>`) meets `AsPath`
+ * (`AsBytes`), which std's file functions declare in place of those `AsRef` bounds.
+ */
+function asRefStandsFor(t: Type & { kind: 'param' }, pseudo: string | undefined): boolean {
+  if (pseudo !== 'AsPath' && pseudo !== 'AsBytes') return false;
+  return allSupertraits(t.param.bounds, t).some(({ trait, args }) => {
+    if (trait.builtin !== 'AsRef' || !args[0]) return false;
+    const target = normalize(shallow(args[0]));
+    if (target.kind === 'str') return true;
+    if (pseudo === 'AsPath') return target.kind === 'adt' && target.def.builtin === 'Path';
+    const elem = target.kind === 'slice' ? normalize(shallow(target.elem)) : undefined;
+    return elem?.kind === 'int' && elem.name === 'u8';
+  });
 }

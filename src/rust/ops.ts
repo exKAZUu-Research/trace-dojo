@@ -1,12 +1,17 @@
 import type { Span } from './ast';
 // code-gauge-allow-file fileNcss -- Keeps type-directed arithmetic, comparison, and copying with their shared runtime hooks.
+import type { CollectionEntries } from './collectionEntries';
 import { floatNumber } from './floatBits';
 import { bigintToF32 } from './floatFormat';
 import { normalize } from './infer';
-import { RustPanic } from './runtime';
+import { isProgramPanic, RustPanic } from './runtime';
 import { type AdtDef, intMax, intMin, type IntName, shallow, type Type } from './types';
 import {
+  BorrowGuard,
+  CellBox,
+  type ChannelEnd,
   DONE,
+  type DurationValue,
   EnumValue,
   FnValue,
   isPlace,
@@ -14,25 +19,34 @@ import {
   MapValue,
   NaNValue,
   RangeValue,
+  RawPtr,
   SetValue,
+  SharedBox,
   sliceItems,
+  SliceView,
   StructValue,
   textOf,
   type Value,
+  WeakRef,
 } from './values';
 
-/** Hooks into the program's own impls, which the type-directed operations call for user types, and into its run. */
 export interface UserImpls {
   /** Counts the elements a clone makes against the run's limit. */
   allocate(count: number): void;
   spend(count: number): void;
   copyScalarStorage(source: object, copy: object): void;
+  dropPartialClone(
+    items: Value[],
+    typeAt: (index: number) => Type | 'iterator',
+    reverse: boolean,
+    error: unknown
+  ): void;
   withRoots<T>(values: Value[], use: () => T): T;
+  isEq(type: Type): boolean;
   eq?(method: 'eq' | 'ne', type: Type, a: Value, b: Value, rhs: Type): boolean | undefined;
   order?(method: OrderMethod, type: Type, a: Value, b: Value, rhs: Type): boolean | undefined;
   cmp?(type: Type, a: Value, b: Value, partial: boolean, rhs?: Type): { order: number | undefined } | undefined;
   clone?(type: Type, value: Value): { value: Value } | undefined;
-  /** Substitutes a generic type's parameters with its arguments in a field's type. */
   fieldTypes(def: AdtDef, args: Type[], variant: number): Type[];
 }
 
@@ -58,9 +72,6 @@ export function spendCollectionWork(count: number): void {
 function fieldTypes(def: AdtDef, args: Type[], variant: number): Type[] {
   return hooks?.fieldTypes(def, args, variant) ?? def.variants[variant].fields.map((field) => field.type);
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Integers
 
 const OP_NAMES: Record<string, string> = {
   '+': 'add',
@@ -137,40 +148,24 @@ export function bitsOf(name: IntName): number {
   return Number(name.slice(1));
 }
 
-/** Wraps an integer to a type's width, as `as` and the wrapping methods do. */
 export function wrap(name: IntName, value: bigint): bigint {
   const bits = bitsOf(name);
   return name.startsWith('i') ? BigInt.asIntN(bits, value) : BigInt.asUintN(bits, value);
 }
 
+const floatOperators = new Map<string, (a: number, b: number) => number>([
+  ['+', (a, b) => a + b],
+  ['-', (a, b) => a - b],
+  ['*', (a, b) => a * b],
+  ['/', (a, b) => a / b],
+  ['%', (a, b) => a % b],
+]);
+
 export function floatArith(op: string, a: number, b: number, f32: boolean): number {
-  let result: number;
-  switch (op) {
-    case '+': {
-      result = a + b;
-      break;
-    }
-    case '-': {
-      result = a - b;
-      break;
-    }
-    case '*': {
-      result = a * b;
-      break;
-    }
-    case '/': {
-      result = a / b;
-      break;
-    }
-    case '%': {
-      result = a % b;
-      break;
-    }
-    default: {
-      throw new Error(`Unknown operator ${op}`);
-    }
-  }
-  return f32 ? Math.fround(result) : result;
+  const operation = floatOperators.get(op);
+  if (!operation) throw new Error(`Unknown operator ${op}`);
+  const value = operation(a, b);
+  return f32 ? Math.fround(value) : value;
 }
 
 /** `value as target`, with Rust's saturating float-to-int conversion and wrapping int conversions. */
@@ -210,9 +205,6 @@ function saturatingFloatToInt(value: number, name: IntName): bigint {
   const truncated = BigInt(Math.trunc(value));
   return truncated < min ? min : truncated > max ? max : truncated;
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Equality, ordering, hashing, cloning
 
 /** Strips references from a type, as comparisons of references compare what they refer to. */
 function derefType(type: Type): Type {
@@ -276,14 +268,9 @@ export function valuesUnequal(type: Type, a: Value, b: Value, rhs: Type = type):
   if (t.kind === 'adt' || right.kind === 'adt') {
     const user = hooks?.eq?.('ne', t, leftValue, rightValue, right);
     if (user !== undefined) return user;
-    if (t.kind === 'adt' && t.def.builtin === 'Box' && right.kind === 'adt' && right.def.builtin === 'Box') {
-      return valuesUnequal(t.args[0], leftValue, rightValue, right.args[0]);
-    }
   }
+  if (t.kind === 'adt') return adtUnequal(t, leftValue, rightValue, right);
   if (t.kind === 'array' || t.kind === 'slice') return compareSequence(t.elem, leftValue, rightValue, right, 'ne');
-  if (t.kind === 'adt' && (t.def.builtin === 'Vec' || t.def.builtin === 'VecDeque')) {
-    return compareSequence(t.args[0], leftValue, rightValue, right, 'ne');
-  }
   if (t.kind === 'tuple' && right.kind === 'tuple') {
     return t.elems.some((elem, index) =>
       valuesUnequal(elem, (leftValue as Value[])[index], (rightValue as Value[])[index], right.elems[index])
@@ -292,13 +279,39 @@ export function valuesUnequal(type: Type, a: Value, b: Value, rhs: Type = type):
   return !valuesEqual(t, leftValue, rightValue, right);
 }
 
-// code-gauge-allow functionCognitiveComplexity -- One case per kind of type.
+function adtUnequal(t: Type & { kind: 'adt' }, x: Value, y: Value, rhs: Type): boolean {
+  switch (t.def.builtin) {
+    case 'Rc':
+    case 'Arc': {
+      return compareShared(t.args[0], x, y, true);
+    }
+    case 'Box': {
+      if (rhs.kind === 'adt' && rhs.def.builtin === 'Box') return valuesUnequal(t.args[0], x, y, rhs.args[0]);
+      break;
+    }
+    case 'Vec':
+    case 'VecDeque': {
+      return compareSequence(t.args[0], x, y, rhs, 'ne');
+    }
+  }
+  return !valuesEqual(t, x, y, rhs);
+}
+
+function compareShared(type: Type, left: Value, right: Value, unequal: boolean): boolean {
+  if (left === right && hooks?.isEq(type)) return !unequal;
+  return (unequal ? valuesUnequal : valuesEqual)(type, pointee(left), pointee(right));
+}
+
 // code-gauge-allow functionNcss -- One case per kind of type.
 function adtEqual(t: Type & { kind: 'adt' }, x: Value, y: Value, rhs: Type): boolean {
   const { def } = t;
   switch (def.builtin) {
     case 'String': {
       return textOf(x) === textOf(y);
+    }
+    case 'ConstPtr':
+    case 'MutPtr': {
+      return (x as RawPtr).pointsWhere(y as RawPtr);
     }
     case 'ParseIntError':
     case 'ParseFloatError':
@@ -310,6 +323,19 @@ function adtEqual(t: Type & { kind: 'adt' }, x: Value, y: Value, rhs: Type): boo
     case 'Vec':
     case 'VecDeque': {
       return compareSequence(t.args[0], x, y, rhs);
+    }
+    case 'RefCell': {
+      return withCellPair(x, y, [1482, 15, 34], (left, right) => valuesEqual(t.args[0], left, right));
+    }
+    case 'Rc':
+    case 'Arc': {
+      return compareShared(t.args[0], x, y, false);
+    }
+    case 'Cell': {
+      return valuesEqual(t.args[0], pointee(x), pointee(y));
+    }
+    case 'Duration': {
+      return (x as DurationValue).nanos === (y as DurationValue).nanos;
     }
     case 'Box':
     case 'Reverse': {
@@ -337,25 +363,31 @@ function adtEqual(t: Type & { kind: 'adt' }, x: Value, y: Value, rhs: Type): boo
     case 'RangeTo':
     case 'RangeToInclusive':
     case 'RangeFull': {
-      const xr = x as RangeValue;
-      const yr = y as RangeValue;
-      const bound = (a: Value | undefined, b: Value | undefined): boolean =>
-        a === undefined || b === undefined ? a === b : valuesEqual(t.args[0], a, b);
-      return bound(xr.start, yr.start) && bound(xr.end, yr.end) && xr.exhausted === yr.exhausted;
+      return rangesEqual(t.args[0], x as RangeValue, y as RangeValue);
     }
     default: {
-      if (x instanceof StructValue && y instanceof StructValue) {
-        const types = fieldTypes(def, t.args, 0);
-        return types.every((type, index) => valuesEqual(type, x.fields[index], y.fields[index]));
-      }
-      if (x instanceof EnumValue && y instanceof EnumValue) {
-        if (x.variant !== y.variant) return false;
-        const types = fieldTypes(def, t.args, x.variant);
-        return types.every((type, index) => valuesEqual(type, x.fields[index], y.fields[index]));
-      }
-      return x === y;
+      return fieldsEqual(t, x, y);
     }
   }
+}
+
+function rangesEqual(elem: Type, x: RangeValue, y: RangeValue): boolean {
+  const bound = (a: Value | undefined, b: Value | undefined): boolean =>
+    a === undefined || b === undefined ? a === b : valuesEqual(elem, a, b);
+  return bound(x.start, y.start) && bound(x.end, y.end) && x.exhausted === y.exhausted;
+}
+
+function fieldsEqual(t: Type & { kind: 'adt' }, x: Value, y: Value): boolean {
+  if (x instanceof StructValue && y instanceof StructValue) {
+    const types = fieldTypes(t.def, t.args, 0);
+    return types.every((type, index) => valuesEqual(type, x.fields[index], y.fields[index]));
+  }
+  if (x instanceof EnumValue && y instanceof EnumValue) {
+    if (x.variant !== y.variant) return false;
+    const types = fieldTypes(t.def, t.args, x.variant);
+    return types.every((type, index) => valuesEqual(type, x.fields[index], y.fields[index]));
+  }
+  return x === y;
 }
 
 function compareSequence(elem: Type, left: Value, right: Value, rhs: Type, method: 'eq' | 'ne' = 'eq'): boolean {
@@ -404,6 +436,13 @@ const orderTests: Record<OrderMethod, (order: number) => boolean> = {
   ge: (order) => order >= 0,
 };
 
+const CELL_ORDER_BORROWS: Record<OrderMethod, [number, number, number]> = {
+  lt: [1504, 15, 33],
+  le: [1512, 15, 34],
+  gt: [1520, 15, 33],
+  ge: [1528, 15, 34],
+};
+
 export function testPartialOrder(method: OrderMethod, type: Type, a: Value, b: Value, rhs = type): boolean {
   const t = derefType(type);
   const right = derefType(rhs);
@@ -411,13 +450,46 @@ export function testPartialOrder(method: OrderMethod, type: Type, a: Value, b: V
     const user = hooks?.order?.(method, t, deref(a), deref(b), right);
     if (user !== undefined) return user;
   }
-  if (t.kind === 'adt' && t.def.builtin === 'Reverse' && right.kind === 'adt' && right.def.builtin === 'Reverse') {
-    const x = deref(a) as StructValue;
-    const y = deref(b) as StructValue;
-    return testPartialOrder(method, right.args[0], y.fields[0], x.fields[0], t.args[0]);
+  if (t.kind === 'adt' && right.kind === 'adt' && t.def === right.def) {
+    const forwarded = wrapperOrder(method, t, right, a, b);
+    if (forwarded !== undefined) return forwarded;
   }
   const order = comparePartialValues(t, a, b, rhs);
   return order !== undefined && orderTests[method](order);
+}
+
+function wrapperOrder(
+  method: OrderMethod,
+  left: Type & { kind: 'adt' },
+  right: Type & { kind: 'adt' },
+  a: Value,
+  b: Value
+): boolean | undefined {
+  const inner = left.args[0];
+  const test = (x: Value, y: Value): boolean => testPartialOrder(method, inner, x, y, right.args[0]);
+  switch (left.def.builtin) {
+    case 'Box': {
+      return test(a, b);
+    }
+    case 'Rc':
+    case 'Arc': {
+      return test(pointee(a), pointee(b));
+    }
+    case 'Cell': {
+      return test(copyRepresentation(pointee(a), inner), copyRepresentation(pointee(b), inner));
+    }
+    case 'RefCell': {
+      return withCellPair(a, b, CELL_ORDER_BORROWS[method], test);
+    }
+    case 'Reverse': {
+      const x = deref(a) as StructValue;
+      const y = deref(b) as StructValue;
+      return testPartialOrder(method, right.args[0], y.fields[0], x.fields[0], inner);
+    }
+    default: {
+      return undefined;
+    }
+  }
 }
 
 function partialFloatOrder(a: number, b: number): number | undefined {
@@ -477,8 +549,6 @@ export function comparePartialValues(type: Type, a: Value, b: Value, rhs = type)
   return compareValues(type, a, b, true, rhs);
 }
 
-// code-gauge-allow functionCognitiveComplexity -- One case per kind of type.
-// code-gauge-allow functionNcss -- One case per kind of type.
 function compareAdt(t: Type & { kind: 'adt' }, x: Value, y: Value, partial: boolean): number | undefined {
   const { def } = t;
   switch (def.builtin) {
@@ -491,6 +561,21 @@ function compareAdt(t: Type & { kind: 'adt' }, x: Value, y: Value, partial: bool
     }
     case 'Box': {
       return compareValues(t.args[0], x, y, partial);
+    }
+    case 'RefCell': {
+      return withCellPair(x, y, partial ? [1496, 14, 43] : [1539, 14, 35], (left, right) =>
+        compareValues(t.args[0], left, right, partial)
+      );
+    }
+    case 'Rc':
+    case 'Arc':
+    case 'Cell': {
+      return compareValues(t.args[0], pointee(x), pointee(y), partial);
+    }
+    case 'Duration': {
+      const a = (x as DurationValue).nanos;
+      const b = (y as DurationValue).nanos;
+      return a < b ? -1 : a > b ? 1 : 0;
     }
     case 'Reverse': {
       return compareValues(t.args[0], (y as StructValue).fields[0], (x as StructValue).fields[0], partial);
@@ -505,30 +590,28 @@ function compareAdt(t: Type & { kind: 'adt' }, x: Value, y: Value, partial: bool
       return Math.sign((x as EnumValue).variant - (y as EnumValue).variant);
     }
     default: {
-      if (x instanceof StructValue && y instanceof StructValue) {
-        const types = fieldTypes(def, t.args, 0);
-        for (const [index, type] of types.entries()) {
-          const order = compareValues(type, x.fields[index], y.fields[index], partial);
-          if (order !== 0) return order;
-        }
-        return 0;
-      }
-      if (x instanceof EnumValue && y instanceof EnumValue) {
-        if (x.variant !== y.variant) {
-          const dx = def.variants[x.variant].discriminant;
-          const dy = def.variants[y.variant].discriminant;
-          return dx < dy ? -1 : 1;
-        }
-        const types = fieldTypes(def, t.args, x.variant);
-        for (const [index, type] of types.entries()) {
-          const order = compareValues(type, x.fields[index], y.fields[index], partial);
-          if (order !== 0) return order;
-        }
-        return 0;
-      }
-      return 0;
+      return compareFields(t, x, y, partial);
     }
   }
+}
+
+/** The order of two values of a struct or an enum, as `#[derive(PartialOrd)]` compares them: variant, then fields. */
+function compareFields(t: Type & { kind: 'adt' }, x: Value, y: Value, partial: boolean): number | undefined {
+  const { def } = t;
+  if (x instanceof EnumValue && y instanceof EnumValue && x.variant !== y.variant) {
+    return def.variants[x.variant].discriminant < def.variants[y.variant].discriminant ? -1 : 1;
+  }
+  if (x instanceof RawPtr && y instanceof RawPtr) return x.compareTo(y);
+  const bothStructs = x instanceof StructValue && y instanceof StructValue;
+  const bothEnums = x instanceof EnumValue && y instanceof EnumValue;
+  if (!bothStructs && !bothEnums) return 0;
+  const [xs, ys] = [x as StructValue | EnumValue, y as StructValue | EnumValue];
+  const types = fieldTypes(def, t.args, xs instanceof EnumValue ? xs.variant : 0);
+  for (const [index, type] of types.entries()) {
+    const order = compareValues(type, xs.fields[index], ys.fields[index], partial);
+    if (order !== 0) return order;
+  }
+  return 0;
 }
 
 function compareOrderedEntries(
@@ -568,8 +651,7 @@ export function compareStrings(a: string, b: string): number {
   return a.codePointAt(index)! < b.codePointAt(index)! ? -1 : 1;
 }
 
-/** A text that equal values of a type share and unequal ones do not, which keys maps and sets. */
-// code-gauge-allow functionNcss -- One case per kind of type.
+/** Equal keys must select the same bucket, including keys looked up by a borrowed value. */
 export function hashKey(type: Type, value: Value): string {
   const t = derefType(type);
   const x = deref(value);
@@ -590,34 +672,39 @@ export function hashKey(type: Type, value: Value): string {
     }
     case 'array':
     case 'slice': {
-      return `[${sliceItems(x)
-        .map((item) => hashKey(t.elem, item))
-        .join(',')}]`;
+      return sequenceKey(t.elem, x);
     }
     case 'adt': {
-      const { def } = t;
-      if (def.builtin === 'String') return encodeStringKey(textOf(x));
-      if (def.builtin === 'Vec' || def.builtin === 'VecDeque') {
-        // A key looked up by a slice (`Borrow<[T]>`) hashes as the `Vec` it equals.
-        return `[${sliceItems(x)
-          .map((item) => hashKey(t.args[0], item))
-          .join(',')}]`;
-      }
-      if (def.builtin === 'Box') return hashKey(t.args[0], x);
-      if (x instanceof StructValue) {
-        const types = fieldTypes(def, t.args, 0);
-        return `{${types.map((type, index) => hashKey(type, x.fields[index])).join(',')}}`;
-      }
-      if (x instanceof EnumValue) {
-        const types = fieldTypes(def, t.args, x.variant);
-        return `${x.variant}{${types.map((type, index) => hashKey(type, x.fields[index])).join(',')}}`;
-      }
-      return String(x);
+      return adtKey(t, x);
     }
     default: {
       return String(x);
     }
   }
+}
+
+function sequenceKey(type: Type, value: Value): string {
+  return `[${sliceItems(value)
+    .map((item) => hashKey(type, item))
+    .join(',')}]`;
+}
+
+function adtKey(t: Extract<Type, { kind: 'adt' }>, x: Value): string {
+  const { def } = t;
+  if (def.builtin === 'String') return encodeStringKey(textOf(x));
+  if (def.builtin === 'Vec' || def.builtin === 'VecDeque') return sequenceKey(t.args[0], x);
+  if (def.builtin === 'Duration') return String((x as DurationValue).nanos);
+  if (def.builtin === 'Rc' || def.builtin === 'Arc') return hashKey(t.args[0], pointee(x));
+  if (def.builtin === 'Box') return hashKey(t.args[0], x);
+  if (x instanceof StructValue) {
+    const types = fieldTypes(def, t.args, 0);
+    return `{${types.map((type, index) => hashKey(type, x.fields[index])).join(',')}}`;
+  }
+  if (x instanceof EnumValue) {
+    const types = fieldTypes(def, t.args, x.variant);
+    return `${x.variant}{${types.map((type, index) => hashKey(type, x.fields[index])).join(',')}}`;
+  }
+  return String(x);
 }
 
 function encodeStringKey(value: string): string {
@@ -643,11 +730,10 @@ export function withCloneResults<T>(build: () => T): T {
 }
 
 /** A deep copy of a value as `Clone::clone` makes it, calling the program's own `clone` for its types. */
-export function cloneValue(type: Type, value: Value): Value {
-  return cloneResults || !hooks ? clonePart(type, value) : withCloneResults(() => clonePart(type, value));
+export function cloneValue(type: Type, value: Value, span?: Span): Value {
+  return cloneResults || !hooks ? clonePart(type, value, span) : withCloneResults(() => clonePart(type, value, span));
 }
 
-/** The program's own `clone` of a value, whose body builds values of its own. */
 function userClone(type: Type, value: Value): { value: Value } | undefined {
   const building = cloneResults;
   cloneResults = undefined;
@@ -660,8 +746,7 @@ function userClone(type: Type, value: Value): { value: Value } | undefined {
   }
 }
 
-// code-gauge-allow functionNcss -- One case per kind of value.
-function clonePart(type: Type, value: Value): Value {
+function clonePart(type: Type, value: Value, span?: Span): Value {
   const t = normalize(shallow(type));
   if (t.kind === 'ref') return value;
   if (t.kind === 'adt') {
@@ -670,8 +755,7 @@ function clonePart(type: Type, value: Value): Value {
   }
   switch (t.kind) {
     case 'tuple': {
-      hooks?.allocate(t.elems.length);
-      return t.elems.map((elem, index) => clonePart(elem, (value as Value[])[index]));
+      return cloneElements(value as Value[], (index) => t.elems[index], true);
     }
     case 'closure': {
       const fn = value as FnValue;
@@ -680,60 +764,10 @@ function clonePart(type: Type, value: Value): Value {
     case 'array':
     case 'slice': {
       const items = sliceItems(value);
-      return cloneItems(items, (item) => clonePart(t.elem, item));
+      return cloneElements(items, () => t.elem, false);
     }
     case 'adt': {
-      const { def } = t;
-      switch (def.builtin) {
-        case 'String': {
-          return textOf(value);
-        }
-        case 'Vec':
-        case 'VecDeque':
-        case 'BinaryHeap': {
-          return cloneItems(value as Value[], (item) => clonePart(t.args[0], item));
-        }
-        case 'Box': {
-          return clonePart(t.args[0], value);
-        }
-        case 'HashMap':
-        case 'BTreeMap':
-        case 'HashSet':
-        case 'BTreeSet': {
-          return cloneCollection(t.args, value as MapValue | SetValue);
-        }
-        case 'Range':
-        case 'RangeInclusive':
-        case 'RangeFrom':
-        case 'RangeTo':
-        case 'RangeToInclusive': {
-          const range = value as RangeValue;
-          return copyRange(range, (item) => clonePart(t.args[0], item));
-        }
-        case 'Iter': {
-          return cloneIterator(value as IterValue);
-        }
-        default: {
-          if (value instanceof StructValue) {
-            const types = fieldTypes(def, t.args, 0);
-            hooks?.allocate(types.length);
-            return new StructValue(
-              def,
-              types.map((type, index) => clonePart(type, value.fields[index]))
-            );
-          }
-          if (value instanceof EnumValue) {
-            const types = fieldTypes(def, t.args, value.variant);
-            hooks?.allocate(types.length);
-            return new EnumValue(
-              def,
-              value.variant,
-              types.map((type, index) => clonePart(type, value.fields[index]))
-            );
-          }
-          return value;
-        }
-      }
+      return cloneAdt(t, value, span);
     }
     default: {
       return value;
@@ -741,16 +775,155 @@ function clonePart(type: Type, value: Value): Value {
   }
 }
 
+// code-gauge-allow functionNcss -- One case per kind of owning type.
+function cloneAdt(t: Type & { kind: 'adt' }, value: Value, span?: Span): Value {
+  const { def } = t;
+  switch (def.builtin) {
+    case 'String': {
+      return textOf(value);
+    }
+    case 'Vec':
+    case 'VecDeque':
+    case 'BinaryHeap': {
+      return cloneElements(value as Value[], () => t.args[0], false);
+    }
+    case 'Box': {
+      return clonePart(t.args[0], value);
+    }
+    case 'RefCell': {
+      return withCellRead(value, span ?? '1452:27', (inner) => new CellBox(clonePart(t.args[0], inner)));
+    }
+    case 'Rc':
+    case 'Arc':
+    case 'Weak':
+    case 'Cell': {
+      return cloneShared(t, derefAll(value));
+    }
+    case 'Sender': {
+      const channel = derefAll(value) as ChannelEnd;
+      channel.senders++;
+      return channel;
+    }
+    case 'HashMap':
+    case 'BTreeMap':
+    case 'HashSet':
+    case 'BTreeSet': {
+      return cloneCollection(t.args, value as MapValue | SetValue);
+    }
+    case 'Range':
+    case 'RangeInclusive':
+    case 'RangeFrom':
+    case 'RangeTo':
+    case 'RangeToInclusive': {
+      return copyRange(value as RangeValue, (item) => clonePart(t.args[0], item));
+    }
+    case 'Iter': {
+      return cloneIterator(value as IterValue);
+    }
+    default: {
+      return cloneFields(t, value);
+    }
+  }
+}
+
+/** A clone of an `Rc` or an `Arc` (one more count), of a `Weak` (one more weak count), or of a cell's value. */
+function cloneShared(t: Type & { kind: 'adt' }, target: Value): Value {
+  if (t.def.builtin === 'Rc' || t.def.builtin === 'Arc') {
+    const box = target as SharedBox;
+    box.strong++;
+    return box;
+  }
+  if (t.def.builtin === 'Weak') {
+    const { box } = target as WeakRef;
+    if (box) box.weak++;
+    return new WeakRef(box);
+  }
+  return new CellBox(copyRepresentation((target as CellBox).value, t.args[0]));
+}
+
+function withCellPair<T>(
+  x: Value,
+  y: Value,
+  [line, leftColumn, rightColumn]: [number, number, number],
+  read: (left: Value, right: Value) => T
+): T {
+  return withCellRead(x, `${line}:${leftColumn}`, (left) =>
+    withCellRead(y, `${line}:${rightColumn}`, (right) => read(left, right))
+  );
+}
+
+function withCellRead<T>(value: Value, location: Span | string, read: (inner: Value) => T): T {
+  const cell = derefAll(value) as CellBox;
+  if (cell.borrows < 0) {
+    const library = typeof location === 'string';
+    throw new RustPanic(
+      'RefCell already mutably borrowed',
+      library ? { row: 0, col: 1 } : location,
+      library ? `core/src/cell.rs:${location}` : undefined
+    );
+  }
+  cell.borrows++;
+  try {
+    return read(cell.value);
+  } finally {
+    cell.borrows--;
+  }
+}
+
+function cloneFields(t: Type & { kind: 'adt' }, value: Value): Value {
+  const { def } = t;
+  if (!(value instanceof StructValue || value instanceof EnumValue)) return value;
+  if (def.isUnion) return copyRepresentation(value, t);
+  const variant = value instanceof EnumValue ? value.variant : 0;
+  const types = fieldTypes(def, t.args, variant);
+  const fields = cloneElements(value.fields, (index) => types[index], true);
+  return value instanceof EnumValue ? new EnumValue(def, variant, fields) : new StructValue(def, fields);
+}
+
+function cloneElements(items: Value[], typeAt: (index: number) => Type, reverse: boolean): Value[] {
+  hooks?.allocate(items.length);
+  return withPartialClone(typeAt, reverse, (copy) => {
+    for (const [index, item] of items.entries()) copy.push(clonePart(typeAt(index), item));
+    hooks?.copyScalarStorage(items, copy);
+    return copy;
+  });
+}
+
+export function withPartialClone<T>(
+  typeAt: (index: number) => Type | 'iterator',
+  reverse: boolean,
+  build: (initialized: Value[]) => T
+): T {
+  const initialized: Value[] = [];
+  const run = (): T => {
+    try {
+      return build(initialized);
+    } catch (error) {
+      if (isProgramPanic(error)) hooks?.dropPartialClone(initialized, typeAt, reverse, error);
+      throw error;
+    }
+  };
+  return hooks ? hooks.withRoots([initialized], run) : run();
+}
+
 /** A clone of an iterator, which goes on from where the iterator is, on its own. */
 export function cloneIterator(iter: IterValue): IterValue {
   if (!iter.fork) return iter;
   const copy = iter.fork();
   const type = iter.peekedType;
-  if (type && iter.peeked) {
-    copy.peekedType = type;
-    copy.peeked = iter.peeked.map((next) => (next === DONE ? DONE : cloneValue(type, next)));
-  }
-  return copy;
+  const peeked = iter.peeked;
+  if (!type || !peeked) return copy;
+  return withPartialClone(
+    () => 'iterator',
+    false,
+    (initialized) => {
+      initialized.push(copy);
+      copy.peekedType = type;
+      copy.peeked = [];
+      for (const item of peeked) copy.peeked.push(item === DONE ? DONE : cloneValue(type, item));
+      return copy;
+    }
+  );
 }
 
 /** Whether copying a value of a `Copy` type must duplicate it, as aggregates the program can mutate in place must. */
@@ -762,23 +935,51 @@ export function needsCopy(type: Type): boolean {
   if (t.kind === 'closure') return t.closure.captures?.some((capture) => capture.mode === 'value') ?? false;
   if (t.kind === 'adt')
     return (
-      !t.def.builtin || ['Bound', 'Option', 'RangeTo', 'RangeToInclusive', 'Result', 'Reverse'].includes(t.def.builtin)
+      !t.def.builtin || t.def.kind === 'enum' || ['RangeTo', 'RangeToInclusive', 'Reverse'].includes(t.def.builtin)
     );
   return false;
 }
 
-/** A copy of a value of a `Copy` type, which shares nothing mutable with the original. */
-export function copyValue(value: Value): Value {
-  if (Array.isArray(value)) return value.length === 0 ? value : cloneItems(value, copyValue);
-  if (value instanceof FnValue) return value.duplicate?.(copyValue) ?? value;
-  if (value instanceof RangeValue) return copyRange(value, copyValue);
-  if (value instanceof StructValue) return new StructValue(value.def, cloneItems(value.fields, copyValue));
-  if (value instanceof EnumValue) {
-    return value.fields.length === 0
-      ? value
-      : new EnumValue(value.def, value.variant, cloneItems(value.fields, copyValue));
+/** Duplicates inline fields while preserving the referents of pointers and references. */
+export function copyRepresentation(value: Value, type: Type): Value {
+  if (value === undefined) return value;
+  const t = normalize(shallow(type));
+  if (t.kind === 'array') return copyArrayRepresentation(value, t.elem);
+  if (t.kind === 'tuple' && t.elems.length === 0) return value;
+  if (t.kind === 'tuple')
+    return cloneItems(value as Value[], (item, index) => copyRepresentation(item, t.elems[index]));
+  if (t.kind === 'closure' && value instanceof FnValue) return value.duplicate?.(copyRepresentation) ?? value;
+  return t.kind === 'adt' ? copyAdtRepresentation(value, t) : value;
+}
+
+function copyArrayRepresentation(value: Value, elem: Type): Value {
+  if (!(value instanceof SliceView)) return cloneItems(value as Value[], (item) => copyRepresentation(item, elem));
+  hooks?.allocate(value.length);
+  const copy = Array.from({ length: value.length }, (_, index) =>
+    copyRepresentation(value.base[value.start + index], elem)
+  );
+  hooks?.copyScalarStorage(value.base, copy);
+  return copy;
+}
+
+function copyAdtRepresentation(value: Value, t: Type & { kind: 'adt' }): Value {
+  if (value instanceof RangeValue && t.def.builtin?.startsWith('Range')) {
+    return copyRange(value, (item) => copyRepresentation(item, t.args[0]));
   }
-  return value;
+  if ((t.def.builtin === 'Cell' || t.def.builtin === 'RefCell') && value instanceof CellBox) {
+    const cell = new CellBox(copyRepresentation(value.value, t.args[0]));
+    cell.borrows = value.borrows;
+    return cell;
+  }
+  if (!(value instanceof StructValue || value instanceof EnumValue) || value.def !== t.def) return value;
+  if (value instanceof EnumValue && value.fields.length === 0) return value;
+  const types = fieldTypes(t.def, t.args, value instanceof EnumValue ? value.variant : 0);
+  const fields = cloneItems(value.fields, (item, index) =>
+    types[index] ? copyRepresentation(item, types[index]) : item
+  );
+  return value instanceof EnumValue
+    ? new EnumValue(t.def, value.variant, fields)
+    : new StructValue(t.def, fields, value.unionStorage);
 }
 
 function copyRange(range: RangeValue, copy: (item: Value) => Value): RangeValue {
@@ -789,25 +990,50 @@ function copyRange(range: RangeValue, copy: (item: Value) => Value): RangeValue 
   return hooks ? hooks.withRoots([start], finish) : finish();
 }
 
-function cloneItems(items: Value[], clone: (value: Value) => Value): Value[] {
+function cloneItems(items: Value[], clone: (value: Value, index: number) => Value): Value[] {
   hooks?.allocate(items.length);
   const copy = items.map(clone);
   hooks?.copyScalarStorage(items, copy);
   return copy;
 }
 
-/** A clone of a map or a set, with its table's size, of keys (and values) of the types `args`. */
 function cloneCollection(args: Type[], source: MapValue | SetValue): MapValue | SetValue {
+  hooks?.allocate(source.entries.size);
   if (source instanceof MapValue) {
-    hooks?.allocate(source.entries.size * 2);
     const copy = new MapValue(source.sorted);
-    copy.entries.copyFrom(source.entries, ([key, item]) => [clonePart(args[0], key), clonePart(args[1], item)]);
+    cloneEntries(source.entries, copy.entries, { kind: 'tuple', elems: args });
     hooks?.copyScalarStorage(source, copy);
     return copy;
   }
-  hooks?.allocate(source.entries.size);
   const copy = new SetValue(source.sorted);
-  copy.entries.copyFrom(source.entries, (item) => clonePart(args[0], item));
+  cloneEntries(source.entries, copy.entries, args[0]);
   hooks?.copyScalarStorage(source, copy);
   return copy;
+}
+
+function cloneEntries<T extends Value>(source: CollectionEntries<T>, target: CollectionEntries<T>, type: Type): void {
+  withPartialClone(
+    () => type,
+    false,
+    (initialized) => {
+      target.copyFrom(source, (entry) => {
+        const clone = clonePart(type, entry) as T;
+        initialized.push(clone);
+        return clone;
+      });
+    }
+  );
+}
+
+function pointee(value: Value): Value {
+  const target = derefAll(value);
+  if (target instanceof SharedBox || target instanceof CellBox) return target.value;
+  if (target instanceof BorrowGuard) return target.cell.value;
+  return target;
+}
+
+function derefAll(value: Value): Value {
+  let current = value;
+  while (isPlace(current)) current = current.get();
+  return current;
 }

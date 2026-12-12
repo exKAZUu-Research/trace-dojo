@@ -87,6 +87,18 @@ export function storeSliceValues(slice: Slice, values: readonly Value[]): void {
   for (const [index, value] of copied.entries()) storeSliceValue(slice, index, value);
 }
 
+export function traceMemoryWrites(frame: Frame | undefined, span: Span, ...destinations: (Pointer | Slice)[]): void {
+  const trace = frame?.runtime.comptimeTrace;
+  if (!frame || !trace) return;
+  trace.group(frame, span, span.row, () => {
+    for (const destination of destinations) {
+      const pointer = destination instanceof Slice ? new Pointer(destination.target, destination.start) : destination;
+      trace.store(frame, pointer, undefined, span, span.row);
+    }
+    return;
+  });
+}
+
 /** Part of a slice, sharing its elements. */
 export function subSlice(slice: Slice, start: number | bigint, length: number | bigint): Slice {
   return new Slice(slice.target, slice.start + Number(start), length);

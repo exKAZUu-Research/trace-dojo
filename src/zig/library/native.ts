@@ -33,7 +33,7 @@ import {
   type Value,
   type ZStruct,
 } from '../values';
-import { PUBLIC_STD_MEMBERS } from './publicMembers';
+import { PUBLIC_STD_FIELDS, PUBLIC_STD_MEMBERS } from './publicMembers';
 
 /** A declaration's type and value, which a native namespace resolves on first use. */
 export interface Member {
@@ -70,13 +70,13 @@ export function nativeStruct(
 
 export function unavailableDeclarations(name: string): Record<string, () => Member> {
   return Object.fromEntries(
-    (publicMembers(name) ?? []).map((member) => [member, unavailableMember(`${name}.${member}`)])
+    (publicStdDeclarations(name) ?? []).map((member) => [member, unavailableMember(`${name}.${member}`)])
   );
 }
 
 /** Adds declarations to a native struct, which may refer to the struct itself. */
 export function addMembers(type: { namespace: Namespace }, members: Record<string, () => Member>): void {
-  const allowed = publicMembers(type.namespace.name);
+  const allowed = publicStdDeclarations(type.namespace.name);
   for (const [key, resolve] of Object.entries(members)) {
     if (allowed && !allowed.includes(key)) continue;
     let resolved: Member | undefined;
@@ -92,9 +92,39 @@ export function addMembers(type: { namespace: Namespace }, members: Record<strin
   }
 }
 
-function publicMembers(name: string): readonly string[] | undefined {
-  const base = name.split('(')[0];
+/**
+ * Whether Zig's library type has the name, as a public declaration or a field, which this grader then reports as one
+ * it does not run when it does not provide it.
+ */
+export function isPublicStdMember(namespace: string, member: string): boolean {
+  return isPublicStdDeclaration(namespace, member) || isPublicStdField(namespace, member);
+}
+
+export function isPublicStdDeclaration(namespace: string, declaration: string): boolean {
+  return publicStdDeclarations(namespace)?.includes(declaration) === true;
+}
+
+export function isPublicStdField(namespace: string, field: string): boolean {
+  return publicFields(namespace).includes(field);
+}
+
+/** The first field of Zig's library type that the grader's type of the same name leaves out. */
+export function leftOutStdField(namespace: string, fields: readonly { name: string }[]): string | undefined {
+  return publicFields(namespace).find((name) => !fields.some((field) => field.name === name));
+}
+
+export function publicStdDeclarations(name: string): readonly string[] | undefined {
+  const base = baseName(name);
   return Object.hasOwn(PUBLIC_STD_MEMBERS, base) ? PUBLIC_STD_MEMBERS[base] : undefined;
+}
+
+function publicFields(name: string): readonly string[] {
+  const base = baseName(name);
+  return Object.hasOwn(PUBLIC_STD_FIELDS, base) ? PUBLIC_STD_FIELDS[base] : [];
+}
+
+function baseName(name: string): string {
+  return name.split('(')[0];
 }
 
 /** A namespace member that is a type. */
@@ -145,7 +175,7 @@ export function expectArgs(sema: SemaApi, call: NativeCall, count: number, name:
 
 /** Compiles arguments with their expected types, coercing each. */
 export function compileArgs(sema: SemaApi, args: readonly Expression[], types: readonly Type[]): TExpr[] {
-  return args.map((arg, index) => sema.coerce(sema.compile(arg, types[index]), types[index], arg));
+  return args.map((arg, index) => sema.compileValueOperand(arg, types[index]));
 }
 
 export function structReceiver(
@@ -171,6 +201,7 @@ export function receiverAddress(
   const pointer = receiver.type === type ? sema.addressOf(receiver) : receiver;
   if (pointer.type.kind !== 'pointer' || pointer.type.size !== 'one' || pointer.type.child !== type)
     return sema.error(call.span, `${typeName(type)} の値に対して呼び出してください。`);
+  sema.refuseComptimeVarReference(pointer, pointer.span);
   if (mutable && pointer.type.isConst) return sema.error(call.span, `定数の ${typeName(type)} は変更できません。`);
   return pointer;
 }

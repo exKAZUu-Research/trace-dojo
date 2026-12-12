@@ -108,6 +108,59 @@ fun <T> lazy(initializer: () -> T): Lazy<T> = SynchronizedLazyImpl(initializer)
 
 operator fun <T> Lazy<T>.getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): T = value
 
+val kotlin.reflect.KProperty0<*>.isInitialized: Boolean
+    get() = error("isInitialized requires a property literal")
+
+operator fun <V> kotlin.reflect.KProperty0<V>.getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): V = get()
+
+operator fun <V> kotlin.reflect.KMutableProperty0<V>.setValue(
+    thisRef: Any?,
+    property: kotlin.reflect.KProperty<*>,
+    value: V
+) {
+    set(value)
+}
+
+operator fun <T, V> kotlin.reflect.KProperty1<T, V>.getValue(thisRef: T, property: kotlin.reflect.KProperty<*>): V =
+    get(thisRef)
+
+operator fun <T, V> kotlin.reflect.KMutableProperty1<T, V>.setValue(
+    thisRef: T,
+    property: kotlin.reflect.KProperty<*>,
+    value: V
+) {
+    set(thisRef, value)
+}
+
+// The bits of integers, as Java's Integer and Long count and move them.
+external fun Int.countOneBits(): Int
+
+external fun Int.countLeadingZeroBits(): Int
+
+external fun Int.countTrailingZeroBits(): Int
+
+fun Int.takeHighestOneBit(): Int = if (this == 0) 0 else Int.MIN_VALUE ushr countLeadingZeroBits()
+
+fun Int.takeLowestOneBit(): Int = this and -this
+
+fun Int.rotateLeft(bitCount: Int): Int = (this shl bitCount) or (this ushr -bitCount)
+
+fun Int.rotateRight(bitCount: Int): Int = (this ushr bitCount) or (this shl -bitCount)
+
+external fun Long.countOneBits(): Int
+
+external fun Long.countLeadingZeroBits(): Int
+
+external fun Long.countTrailingZeroBits(): Int
+
+fun Long.takeHighestOneBit(): Long = if (this == 0L) 0L else Long.MIN_VALUE ushr countLeadingZeroBits()
+
+fun Long.takeLowestOneBit(): Long = this and -this
+
+fun Long.rotateLeft(bitCount: Int): Long = (this shl bitCount) or (this ushr -bitCount)
+
+fun Long.rotateRight(bitCount: Int): Long = (this ushr bitCount) or (this shl -bitCount)
+
 fun Int.mod(other: Int): Int {
     val r = this % other
     return if (r != 0 && (r xor other) < 0) r + other else r

@@ -7,7 +7,6 @@ import { getLearningPeriodFilter } from '@/learningPeriod';
 import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
 import { MAX_JAVA_PROGRAM_LENGTH } from '@/problems/fillInBlank/javaProgram';
 import { generatedProblemSchema } from '@/problems/generation/snapshot';
-import { isFillInBlankProblem } from '@/problems/problemData';
 
 import { problemSessions, problemSubmissions } from '../../../../db/schema';
 import { db } from '../../database';
@@ -49,7 +48,7 @@ export const backendRouter = router({
         const type = data.problemType ?? session.problemType;
         const index = data.traceItemIndex ?? session.traceItemIndex;
         if (type === 'step' && index === 0) throw new TRPCError({ code: 'BAD_REQUEST' });
-        if (entry && (!validMode(entry.format, type) || (type !== 'step' && index !== 0)))
+        if (!validMode(entry.format, type) || (type !== 'step' && index !== 0))
           throw new TRPCError({ code: 'BAD_REQUEST' });
         return tx
           .update(problemSessions)
@@ -74,7 +73,7 @@ export const backendRouter = router({
     .mutation(({ ctx, input }) =>
       db.transaction((tx) => {
         const session = ownedOrdinarySession(tx, input.sessionId, ctx.session.superTokensUserId, new Date());
-        checkGeneratedIdentity(session, sessionEntry(session)?.format, input);
+        checkGeneratedIdentity(session, sessionEntry(session).format, input);
         if (session.generatedProblem !== null) return storedSnapshot(session);
         tx.update(problemSessions)
           .set({ generatedProblem: JSON.stringify(input.snapshot) })
@@ -102,10 +101,9 @@ export const backendRouter = router({
         const session = ownedOrdinarySession(tx, input.sessionId, ctx.session.superTokensUserId, receivedAt);
         const entry = sessionEntry(session);
         if (
-          entry &&
-          (entry.format !== 'regular' ||
-            input.problemType !== session.problemType ||
-            input.traceItemIndex !== session.traceItemIndex)
+          entry.format !== 'regular' ||
+          input.problemType !== session.problemType ||
+          input.traceItemIndex !== session.traceItemIndex
         )
           throw new TRPCError({ code: 'BAD_REQUEST' });
 
@@ -135,7 +133,7 @@ export const backendRouter = router({
   createFillInBlankSubmission: procedure
     .use(authorize)
     .input(
-      generatedIdentity.partial().extend({
+      generatedIdentity.extend({
         sessionId: z.number().int().positive(),
         code: z.string().min(1).max(MAX_JAVA_PROGRAM_LENGTH),
         elapsedMilliseconds: z.number().nonnegative(),
@@ -147,13 +145,9 @@ export const backendRouter = router({
       db.transaction((tx) => {
         const session = ownedOrdinarySession(tx, input.sessionId, ctx.session.superTokensUserId, receivedAt);
         const entry = sessionEntry(session);
-        if (entry) {
-          checkGeneratedIdentity(session, entry.format, input);
-          storedSnapshot(session);
-          if (session.completedAt) throw new TRPCError({ code: 'CONFLICT' });
-        } else if (!isFillInBlankProblem(session.problemId)) {
-          throw new TRPCError({ code: 'BAD_REQUEST' });
-        }
+        checkGeneratedIdentity(session, entry.format, input);
+        storedSnapshot(session);
+        if (session.completedAt) throw new TRPCError({ code: 'CONFLICT' });
         tx.insert(problemSubmissions)
           .values({
             sessionId: session.id,

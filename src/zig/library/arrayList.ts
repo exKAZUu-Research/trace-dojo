@@ -77,7 +77,7 @@ export function arrayListType(child: Type): StructType {
     `array_list.Aligned(${typeName(child)},null)`,
     {},
     [
-      { name: 'items', type: sliceOf(child, false), hasDefault: false },
+      { name: 'items', type: sliceOf(child, false), hasDefault: false, traceSliceElementsOnly: true },
       { name: 'capacity', type: USIZE, hasDefault: false },
       {
         name: 'pointer_stability',
@@ -558,9 +558,17 @@ function defineMembers(type: StructType, child: Type): void {
   if (child === U8) {
     members.print = fnMember('ArrayList.print', (sema, call) => {
       const [allocatorArg, format, args] = expectArgs(sema, call, 3, 'print');
-      const [allocator] = compileArgs(sema, [allocatorArg], [ALLOCATOR]);
+      const allocator = sema.compileValueOperand(allocatorArg, ALLOCATOR);
+      if (allocator.type.kind === 'noreturn')
+        return sema.completeWithTerminalOperand(call.span, call.receiver ? [call.receiver] : [], allocator);
       const list = receiverOf(sema, call.receiver, type, call.span, true);
       const print = compilePrint(sema, format, args, call.span);
+      if (typeof print !== 'function')
+        return sema.completeWithTerminalOperand(
+          call.span,
+          call.receiver ? [call.receiver, allocator] : [allocator],
+          print
+        );
       return nativeStructCall(
         allocating(VOID),
         [allocator],

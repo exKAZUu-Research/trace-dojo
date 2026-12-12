@@ -59,6 +59,8 @@ export interface GenerationAdapter<T> {
   collect: (source: string, selectors: readonly Selector[]) => Candidate[];
   evaluate: (source: string) => Evaluation<T>;
   equals: (left: T, right: T) => boolean;
+  /** Whether some edit of a source could change this final state, so that grading against it tests the learner. */
+  isJudgeable: (target: T) => boolean;
 }
 
 export interface MainGenerationInput {

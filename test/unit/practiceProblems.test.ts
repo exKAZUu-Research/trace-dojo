@@ -6,7 +6,7 @@ import { courseIdToLectureIds, getProblemProgram } from '../../src/problems/prob
 import { instantiateProblem as instantiatePracticeProblem } from '../helpers/nodeProblems';
 
 for (const [courseId, lectureIds] of Object.entries(courseIdToLectureIds)) {
-  test.each(lectureIds)(
+  test.each(lectureIds.filter((id) => id !== undefined))(
     `${courseId} / %s offers nine distinct, deterministic, independently executable practice choices`,
     async (lectureId) => {
       const ids = getPracticeProblemIds(courseId, lectureId);
@@ -50,7 +50,7 @@ for (const [courseId, lectureIds] of Object.entries(courseIdToLectureIds)) {
 test('all authored templates remain reachable through configured lecture pools', () => {
   const reachable = new Set(
     Object.entries(courseIdToLectureIds).flatMap(([courseId, lectures]) =>
-      lectures.flatMap((lectureId) => getPracticeProblemIds(courseId, lectureId))
+      lectures.flatMap((lectureId) => (lectureId ? getPracticeProblemIds(courseId, lectureId) : []))
     )
   );
   for (const definition of practiceDefinitions) expect(reachable.has(definition.id), definition.id).toBe(true);

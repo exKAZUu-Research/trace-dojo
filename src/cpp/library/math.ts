@@ -1,5 +1,5 @@
-import { fma } from '../../c/library/binaryFloat';
 import { BINARY, UNARY } from '../../c/library/mathFunctions';
+import { fma } from '../../interpreter/binaryFloat';
 import { convertNumeric, type NumericValue } from '../arithmetic';
 import { overflowError } from '../errors';
 import { copyFloatSign, type FloatingValue, FloatNaN, floatSignBit, fusedNaN, NEGATIVE_NAN } from '../floatSign';

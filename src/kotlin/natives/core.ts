@@ -1,6 +1,8 @@
+import { countOneBits32, countTrailingZeroBits32 } from '../../interpreter/integerBits';
 import { TURTLE_METHOD_NAMES, type TurtleState } from '../../interpreter/turtleWorld';
 import { runtimeClassOf } from '../dispatch';
-import { defaultToString, formatPrimitive, hashOf, identityHash, stringHash, stringOf } from '../format';
+import { enumEntryNamed, enumValuesArray } from '../enumValues';
+import { defaultToString, formatPrimitive, hashOf, identityHash, stringHash, stringOf, valueEquals } from '../format';
 import {
   arithmeticOperation,
   type ArithmeticOperator,
@@ -17,11 +19,11 @@ import {
   UNSIGNED_NUMBER_KINDS,
   widen,
 } from '../operators';
-import { EXCEPTIONS } from '../prelude/runtimeTypes';
 import type { Frame } from '../runtime';
 import type { StringBuilderStorage } from '../stringBuilderStorage';
-import type { PropertySymbol } from '../symbols';
+import type { ClassType } from '../types';
 import { Boxed, KObject, type PrimitiveKind, UNIT, type Value } from '../values';
+import './throwables';
 import { defineNative, defineNativeProperty, libraryClass, newItems, throwError } from './registry';
 
 /** Converts a number of one kind to another, as `toInt()`, `toLong()`, and their kin do. */
@@ -192,8 +194,37 @@ function definePrimitives(): void {
   defineNativeProperty('kotlin.Char.code', (_frame, receiver) => receiver as number);
   defineCharOperators();
   for (const kind of ['Int', 'Long', 'UInt', 'ULong'] as const) defineBits(kind);
+  defineBitCounts();
   defineRanges();
   defineBooleans();
+}
+
+function defineBitCounts(): void {
+  defineNative('kotlin.Int.countLeadingZeroBits()', (_frame, receiver) => Math.clz32(receiver as number));
+  defineNative('kotlin.Long.countLeadingZeroBits()', (_frame, receiver) => {
+    const bits = receiver as bigint;
+    const high = Number(bits >> 32n);
+    return high === 0 ? 32 + Math.clz32(Number(BigInt.asUintN(32, bits))) : Math.clz32(high);
+  });
+  defineNative('kotlin.Int.countOneBits()', (frame, receiver) => {
+    frame.runtime.spend();
+    return countOneBits32(receiver as number);
+  });
+  defineNative('kotlin.Long.countOneBits()', (frame, receiver) => {
+    frame.runtime.spend(2);
+    const bits = receiver as bigint;
+    return countOneBits32(Number(BigInt.asUintN(32, bits))) + countOneBits32(Number(bits >> 32n));
+  });
+  defineNative('kotlin.Int.countTrailingZeroBits()', (frame, receiver) => {
+    frame.runtime.spend();
+    return countTrailingZeroBits32(receiver as number);
+  });
+  defineNative('kotlin.Long.countTrailingZeroBits()', (frame, receiver) => {
+    frame.runtime.spend(2);
+    const bits = receiver as bigint;
+    const low = Number(BigInt.asUintN(32, bits));
+    return low === 0 ? 32 + countTrailingZeroBits32(Number(bits >> 32n)) : countTrailingZeroBits32(low);
+  });
 }
 
 function defineCharOperators(): void {
@@ -278,8 +309,8 @@ function defineBooleans(): void {
 // code-gauge-allow functionNcss -- registers the natives of one class together, in the order the prelude declares them.
 function defineAnyAndString(): void {
   defineNative('kotlin.Any.<init>()', () => UNIT);
-  defineNative('kotlin.Any.equals(Any?)', (_frame, receiver, [other]) => receiver === other);
-  defineNative('kotlin.Any.hashCode()', (_frame, receiver) => identityHash(receiver));
+  defineNative('kotlin.Any.equals(Any?)', (frame, receiver, [other]) => anyEquals(frame, receiver, other));
+  defineNative('kotlin.Any.hashCode()', (_frame, receiver) => anyHash(receiver));
   defineNative('kotlin.Any.toString()', (frame, receiver) => {
     const text = defaultToString(receiver);
     frame.runtime.allocateString(frame, text.length);
@@ -324,6 +355,27 @@ function defineAnyAndString(): void {
     return UNIT;
   });
   defineNative('kotlin.Array.iterator()', (frame, receiver) => arrayIterator(frame, receiver as KObject));
+}
+
+function anyEquals(frame: Frame, receiver: Value, other: Value): boolean {
+  if (receiver === other) return true;
+  if (!(receiver instanceof KObject) || !(other instanceof KObject)) return false;
+  const left = receiver.callableReference;
+  const right = other.callableReference;
+  if (!left || !right || left.declaration !== right.declaration || left.owner !== right.owner) return false;
+  if (left.adaptation !== right.adaptation) return false;
+  if (!left.binding || !right.binding) return left.binding === right.binding;
+  return valueEquals(frame, left.binding.receiver, right.binding.receiver);
+}
+
+function anyHash(value: Value): number {
+  const reference = value instanceof KObject ? value.callableReference : undefined;
+  if (!reference) return identityHash(value);
+  const { declaration, owner, adaptation } = reference;
+  return toInt32(
+    stringHash(`${owner?.kotlinName ?? declaration.packageName}.${declaration.name}`) +
+      (adaptation ? stringHash(adaptation) : 0)
+  );
 }
 
 /** `String.compareTo`, which compares UTF-16 code units, as Java's does. */
@@ -412,53 +464,6 @@ export function arrayIterator(_frame: Frame, source: KObject, kind?: PrimitiveKi
   return iterator;
 }
 
-function defineThrowables(): void {
-  const names = [['kotlin', 'Throwable'], ...EXCEPTIONS.map(([packageName, name]) => [packageName, name])];
-  for (const [packageName, name] of names) {
-    const key = `${packageName}.${name}.<init>`;
-    defineNative(`${key}()`, (_frame, instance) => setThrowable(instance, undefined, undefined));
-    defineNative(`${key}(String?)`, (_frame, instance, [message]) => setThrowable(instance, message, undefined));
-    defineNative(`${key}(String?, Throwable?)`, (_frame, instance, [message, cause]) =>
-      setThrowable(instance, message, cause)
-    );
-    defineNative(`${key}(Throwable?)`, (frame, instance, [cause]) =>
-      setThrowable(instance, cause === undefined ? undefined : stringOf(frame, cause), cause)
-    );
-  }
-  defineNativeProperty('kotlin.Throwable.message', (_frame, receiver) => throwableState(receiver).message);
-  defineNativeProperty('kotlin.Throwable.cause', (_frame, receiver) => throwableState(receiver).cause);
-  defineNative('kotlin.Throwable.toString()', (frame, receiver) => describeThrowable(frame, receiver));
-  defineNative('kotlin.Throwable.printStackTrace()', (frame, receiver) => {
-    frame.runtime.io.stderr.write(`${describeThrowable(frame, receiver)}\n`);
-    return UNIT;
-  });
-}
-
-function setThrowable(instance: Value, message: Value, cause: Value): Value {
-  (instance as KObject).native = { message, cause };
-  return UNIT;
-}
-
-function throwableState(value: Value): { message: Value; cause: Value } {
-  return ((value as KObject).native ?? { message: undefined, cause: undefined }) as { message: Value; cause: Value };
-}
-
-/** `Throwable.toString()`: the class's binary name and the message, which may come from an overriding property. */
-export function describeThrowable(frame: Frame, value: Value): string {
-  const name = runtimeClassOf(value).qualifiedName;
-  const messageProperty = libraryClass('kotlin.Throwable').members.get('message')?.[0];
-  const message =
-    messageProperty?.kind === 'property' ? readProperty(frame, messageProperty, value) : throwableState(value).message;
-  const text = message === undefined ? name : `${name}: ${stringOf(frame, message)}`;
-  frame.runtime.allocateString(frame, text.length);
-  return text;
-}
-
-function readProperty(frame: Frame, property: PropertySymbol, receiver: Value): Value {
-  const target = runtimeClassOf(receiver).dispatch(property);
-  return (target.get as NonNullable<typeof target.get>)(frame, receiver);
-}
-
 function defineOutput(): void {
   defineNative('kotlin.io.println(Any?)', (frame, _receiver, [message]) => {
     frame.runtime.io.stdout.write(`${stringOf(frame, message)}\n`);
@@ -474,6 +479,11 @@ function defineOutput(): void {
   });
   defineNative('java.lang.writeStream(Boolean, String)', (frame, _receiver, [isError, text]) => {
     (isError ? frame.runtime.io.stderr : frame.runtime.io.stdout).write(text as string);
+    return UNIT;
+  });
+  defineNative('java.lang.writeStreamByte(Boolean, Int)', (frame, _receiver, [isError, byte]) => {
+    const stream = isError ? frame.runtime.io.stderr : frame.runtime.io.stdout;
+    stream.writeBytes(Uint8Array.of(byte as number));
     return UNIT;
   });
   defineNative('java.lang.runtimeClassName(Any)', (_frame, _receiver, [value]) => runtimeClassOf(value).qualifiedName);
@@ -545,10 +555,16 @@ function defineTurtle(): void {
   });
 }
 
+defineNative('kotlin.enumValues()', (frame, _receiver, [types]) =>
+  enumValuesArray(frame, (types as unknown as ClassType[])[0].cls, libraryClass('kotlin.Array'))
+);
+defineNative('kotlin.enumValueOf(String)', (frame, _receiver, [name, types]) =>
+  enumEntryNamed(frame, (types as unknown as ClassType[])[0].cls, name)
+);
+
 definePrimitives();
 defineOperatorMembers();
 defineAnyAndString();
-defineThrowables();
 defineOutput();
 defineTurtle();
 

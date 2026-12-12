@@ -12,6 +12,10 @@ package kotlin.collections
 
 data class IndexedValue<out T>(val index: Int, val value: T)
 
+fun <T> Iterable<T>.asSequence(): Sequence<T> = Sequence { this.iterator() }
+
+fun <K, V> Map<out K, V>.asSequence(): Sequence<Map.Entry<K, V>> = entries.asSequence()
+
 internal fun <T> Iterable<T>.collectionSizeOrDefault(default: Int): Int = if (this is Collection<*>) this.size else default
 
 internal fun <T> List<T>.optimizeReadOnlyList(): List<T> = when (size) {
@@ -105,6 +109,20 @@ inline fun <T> Iterable<T>.filterIndexed(predicate: (index: Int, T) -> Boolean):
     val destination = ArrayList<T>()
     var index = 0
     for (element in this) if (predicate(index++, element)) destination.add(element)
+    return destination
+}
+
+inline fun <reified R> Iterable<*>.filterIsInstance(): List<R> = filterIsInstanceTo(ArrayList<R>())
+
+inline fun <reified R, C : MutableCollection<in R>> Iterable<*>.filterIsInstanceTo(destination: C): C {
+    for (element in this) if (element is R) destination.add(element)
+    return destination
+}
+
+inline fun <reified R> Array<*>.filterIsInstance(): List<R> = filterIsInstanceTo(ArrayList<R>())
+
+inline fun <reified R, C : MutableCollection<in R>> Array<*>.filterIsInstanceTo(destination: C): C {
+    for (element in this) if (element is R) destination.add(element)
     return destination
 }
 
@@ -1164,8 +1182,10 @@ fun <K, V> Iterable<Pair<K, V>>.toMap(): Map<K, V> {
     }
 }
 
-fun <T> Iterable<T>.joinToString(separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): String {
-    val buffer = StringBuilder()
+fun <T> Iterable<T>.joinToString(separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): String =
+    joinTo(StringBuilder(), separator, prefix, postfix, limit, truncated, transform).toString()
+
+fun <T, A : Appendable> Iterable<T>.joinTo(buffer: A, separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): A {
     buffer.append(prefix)
     var count = 0
     for (element in this) {
@@ -1173,16 +1193,21 @@ fun <T> Iterable<T>.joinToString(separator: CharSequence = ", ", prefix: CharSeq
         if (limit < 0 || count <= limit) {
             when {
                 transform != null -> buffer.append(transform(element))
-                element == null -> buffer.append("null")
                 element is CharSequence -> buffer.append(element)
                 element is Char -> buffer.append(element)
-                else -> buffer.append(element.toString())
+                else -> buffer.append(element?.toString())
             }
         } else break
     }
     if (limit >= 0 && count > limit) buffer.append(truncated)
     buffer.append(postfix)
-    return buffer.toString()
+    return buffer
+}
+
+operator fun <T> Iterable<T>.plus(elements: Sequence<T>): List<T> {
+    val result = this.toMutableList()
+    result.addAll(elements)
+    return result
 }
 
 operator fun <T> Collection<T>.plus(element: T): List<T> {
@@ -1203,6 +1228,8 @@ operator fun <T> Collection<T>.plus(elements: Iterable<T>): List<T> {
     result.addAll(elements)
     return result
 }
+
+operator fun <T> Collection<T>.plus(elements: Sequence<T>): List<T> = plus(elements.asIterable())
 
 operator fun <T> Collection<T>.plus(elements: Array<out T>): List<T> {
     val result = ArrayList<T>(this)
@@ -1225,6 +1252,8 @@ operator fun <T> Iterable<T>.minus(elements: Iterable<T>): List<T> {
     return this.filterNot { it in other }
 }
 
+operator fun <T> Iterable<T>.minus(elements: Sequence<T>): List<T> = minus(elements.asIterable())
+
 operator fun <T> Iterable<T>.minus(elements: Array<out T>): List<T> = minus(elements.asList())
 
 fun <T> Collection<T>.plusElement(element: T): List<T> = plus(element)
@@ -1240,6 +1269,8 @@ operator fun <T> Set<T>.plus(elements: Iterable<T>): Set<T> {
     result.addAll(elements)
     return result
 }
+
+operator fun <T> Set<T>.plus(elements: Sequence<T>): Set<T> = plus(elements.asIterable())
 
 operator fun <T> Set<T>.plus(elements: Array<out T>): Set<T> = plus(elements.asList())
 
@@ -1262,6 +1293,12 @@ operator fun <T> Set<T>.minus(elements: Iterable<T>): Set<T> {
     }
     val result = LinkedHashSet<T>(this)
     result.removeAll(other)
+    return result
+}
+
+operator fun <T> Set<T>.minus(elements: Sequence<T>): Set<T> {
+    val result = LinkedHashSet<T>(this)
+    result.removeAll(elements)
     return result
 }
 
@@ -1293,6 +1330,8 @@ fun <T> MutableCollection<in T>.addAll(elements: Iterable<T>): Boolean {
     return result
 }
 
+fun <T> MutableCollection<in T>.addAll(elements: Sequence<T>): Boolean = addAll(elements.asIterable())
+
 fun <T> MutableCollection<in T>.addAll(elements: Array<out T>): Boolean {
     return addAll(elements.asList())
 }
@@ -1300,10 +1339,14 @@ fun <T> MutableCollection<in T>.addAll(elements: Array<out T>): Boolean {
 fun <T> MutableCollection<in T>.removeAll(elements: Iterable<T>): Boolean =
     removeAll(elements.asCollectionForMembership())
 
+fun <T> MutableCollection<in T>.removeAll(elements: Sequence<T>): Boolean = removeAll(elements.asIterable())
+
 fun <T> MutableCollection<in T>.removeAll(elements: Array<out T>): Boolean = removeAll(elements.asList())
 
 fun <T> MutableCollection<in T>.retainAll(elements: Iterable<T>): Boolean =
     retainAll(elements.asCollectionForMembership())
+
+fun <T> MutableCollection<in T>.retainAll(elements: Sequence<T>): Boolean = retainAll(elements.asIterable())
 
 fun <T> MutableCollection<in T>.retainAll(elements: Array<out T>): Boolean = retainAll(elements.asList())
 
@@ -1318,6 +1361,8 @@ operator fun <T> MutableCollection<in T>.plusAssign(elements: Iterable<T>) {
     this.addAll(elements)
 }
 
+operator fun <T> MutableCollection<in T>.plusAssign(elements: Sequence<T>) = plusAssign(elements.asIterable())
+
 operator fun <T> MutableCollection<in T>.plusAssign(elements: Array<out T>) {
     addAll(elements.asList())
 }
@@ -1329,6 +1374,8 @@ operator fun <T> MutableCollection<in T>.minusAssign(element: T) {
 operator fun <T> MutableCollection<in T>.minusAssign(elements: Iterable<T>) {
     removeAll(elements)
 }
+
+operator fun <T> MutableCollection<in T>.minusAssign(elements: Sequence<T>) = minusAssign(elements.asIterable())
 
 operator fun <T> MutableCollection<in T>.minusAssign(elements: Array<out T>) {
     removeAll(elements)
@@ -1361,6 +1408,7 @@ private fun <T> MutableList<T>.compactRandomAccess(predicate: (T) -> Boolean, re
     return true
 }
 
+@PositionalArgumentsOnly
 fun <T> MutableCollection<T>.removeIf(predicate: (T) -> Boolean): Boolean =
     NativeLists.removeIfArrayList(this, predicate) ?: filterInPlace(predicate, true)
 
@@ -1416,7 +1464,7 @@ inline fun <K, V> buildMap(capacity: Int, @CallsExactlyOnce builderAction: Mutab
     return map.build()
 }
 
-fun <T> Iterable<T>.toTypedArray(): Array<T> = NativeLists.toArray(this)
+inline fun <reified T> Iterable<T>.toTypedArray(): Array<T> = NativeLists.toArray(this)
 
 fun Collection<Int>.toIntArray(): IntArray {
     val result = IntArray(size)
@@ -1460,7 +1508,7 @@ fun <T> List<T>.binarySearch(fromIndex: Int = 0, toIndex: Int = size, comparison
 object NativeLists {
     external fun <T> of(elements: Collection<T>): MutableList<T>
     external fun <T> builder(capacity: Int): ListBuilder<T>
-    external fun <T> toArray(elements: Iterable<T>): Array<T>
+    external fun <reified T> toArray(elements: Iterable<T>): Array<T>
     external fun <T> removeIfArrayList(list: MutableCollection<T>, predicate: (T) -> Boolean): Boolean?
 }
 
@@ -1503,14 +1551,55 @@ inline fun <K, V> MutableMap<K, V>.getOrPut(key: K, defaultValue: () -> V): V {
 
 fun <K, V> Map<K, V>.getValue(key: K): V {
     val value = get(key)
-    if (value == null && !containsKey(key)) throw NoSuchElementException("Key $key is missing in the map.")
+    if (value == null && !containsKey(key)) {
+        if (this is MapWithDefault<K, V>) return defaultOf(key)
+        throw NoSuchElementException("Key $key is missing in the map.")
+    }
     return value as V
 }
+
+@Suppress("UNCHECKED_CAST")
+operator fun <V, V1 : V> Map<in String, V>.getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): V1 =
+    getValue(property.name) as V1
+
+operator fun <V> MutableMap<in String, in V>.setValue(
+    thisRef: Any?,
+    property: kotlin.reflect.KProperty<*>,
+    value: V
+) {
+    put(property.name, value)
+}
+
+/** The map that \`withDefault\` gives, whose \`getValue\` gives the default for a missing key; its other reads are the map's. */
+private interface MapWithDefault<K, out V> : Map<K, V> {
+    fun defaultOf(key: K): V
+}
+
+private class MapWithDefaultImpl<K, out V>(val map: Map<K, V>, val default: (K) -> V) : MapWithDefault<K, V>, Map<K, V> by map {
+    override fun defaultOf(key: K): V = default(key)
+    override fun equals(other: Any?): Boolean = map.equals(other)
+    override fun hashCode(): Int = map.hashCode()
+    override fun toString(): String = map.toString()
+}
+
+private class MutableMapWithDefaultImpl<K, V>(val map: MutableMap<K, V>, val default: (K) -> V) : MapWithDefault<K, V>, MutableMap<K, V> by map {
+    override fun defaultOf(key: K): V = default(key)
+    override fun equals(other: Any?): Boolean = map.equals(other)
+    override fun hashCode(): Int = map.hashCode()
+    override fun toString(): String = map.toString()
+}
+
+fun <K, V> Map<K, V>.withDefault(defaultValue: (key: K) -> V): Map<K, V> =
+    if (this is MapWithDefaultImpl<K, V>) map.withDefault(defaultValue) else MapWithDefaultImpl(this, defaultValue)
+
+fun <K, V> MutableMap<K, V>.withDefault(defaultValue: (key: K) -> V): MutableMap<K, V> =
+    if (this is MutableMapWithDefaultImpl<K, V>) map.withDefault(defaultValue) else MutableMapWithDefaultImpl(this, defaultValue)
 
 inline fun <K, V> Map<out K, V>.forEach(action: (Map.Entry<K, V>) -> Unit) {
     for (element in this) action(element)
 }
 
+@PositionalArgumentsOnly
 external fun <K, V> Map<out K, V>.forEach(action: (K, V) -> Unit)
 
 inline fun <K, V, R> Map<out K, V>.map(transform: (Map.Entry<K, V>) -> R): List<R> {
@@ -1674,6 +1763,8 @@ operator fun <K, V> Map<out K, V>.plus(pairs: Iterable<Pair<K, V>>): Map<K, V> {
     return result
 }
 
+operator fun <K, V> Map<out K, V>.plus(pairs: Sequence<Pair<K, V>>): Map<K, V> = plus(pairs.asIterable())
+
 operator fun <K, V> Map<out K, V>.plus(pairs: Array<out Pair<K, V>>): Map<K, V> = plus(pairs.asList())
 
 operator fun <K, V> Map<out K, V>.plus(map: Map<out K, V>): Map<K, V> {
@@ -1694,6 +1785,8 @@ operator fun <K, V> Map<out K, V>.minus(keys: Iterable<K>): Map<K, V> {
     return result.optimizeReadOnlyMap()
 }
 
+operator fun <K, V> Map<out K, V>.minus(keys: Sequence<K>): Map<K, V> = minus(keys.asIterable())
+
 operator fun <K, V> Map<out K, V>.minus(keys: Array<out K>): Map<K, V> = minus(keys.asList())
 
 private fun <K, V> Map<K, V>.optimizeReadOnlyMap(): Map<K, V> = when (size) {
@@ -1709,6 +1802,8 @@ operator fun <K, V> MutableMap<in K, in V>.plusAssign(pair: Pair<K, V>) {
 operator fun <K, V> MutableMap<in K, in V>.plusAssign(pairs: Iterable<Pair<K, V>>) {
     putAll(pairs)
 }
+
+operator fun <K, V> MutableMap<in K, in V>.plusAssign(pairs: Sequence<Pair<K, V>>) = plusAssign(pairs.asIterable())
 
 operator fun <K, V> MutableMap<in K, in V>.plusAssign(pairs: Array<out Pair<K, V>>) {
     putAll(pairs)
@@ -1726,9 +1821,13 @@ operator fun <K, V> MutableMap<K, V>.minusAssign(keys: Iterable<K>) {
     this.keys.removeAll(keys)
 }
 
+operator fun <K, V> MutableMap<K, V>.minusAssign(keys: Sequence<K>) = minusAssign(keys.asIterable())
+
 operator fun <K, V> MutableMap<K, V>.minusAssign(keys: Array<out K>) {
     this.keys.removeAll(keys)
 }
+
+fun <K, V> MutableMap<in K, in V>.putAll(pairs: Sequence<Pair<K, V>>) = putAll(pairs.asIterable())
 
 fun <K, V> MutableMap<in K, in V>.putAll(pairs: Array<out Pair<K, V>>) {
     for (pair in pairs) put(pair.first, pair.second)

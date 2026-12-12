@@ -1,4 +1,4 @@
-/** dart:convert as the interpreter declares it: JSON, UTF-8, Base64, and line splitting. The source must not contain `${`. */
+/** dart:convert as the interpreter declares it: JSON, UTF-8, ASCII, Latin-1, Base64, and line splitting. The source must not contain `${`. */
 export const CONVERT_SOURCE = String.raw`
 abstract mixin class Codec<S, T> {
   const Codec();
@@ -6,16 +6,408 @@ abstract mixin class Codec<S, T> {
   Converter<T, S> get decoder;
   T encode(S input) => encoder.convert(input);
   S decode(T encoded) => decoder.convert(encoded);
+  Codec<S, R> fuse<R>(Codec<T, R> other) {
+    return _FusedCodec<S, T, R>(this, other);
+  }
+  Codec<T, S> get inverted => _InvertedCodec<T, S>(this);
 }
 
-abstract mixin class Converter<S, T> {
+class _FusedCodec<S, M, T> extends Codec<S, T> {
+  final Codec<S, M> _first;
+  final Codec<M, T> _second;
+  Converter<S, T> get encoder => _first.encoder.fuse<T>(_second.encoder);
+  Converter<T, S> get decoder => _second.decoder.fuse<S>(_first.decoder);
+  _FusedCodec(this._first, this._second);
+}
+
+class _InvertedCodec<T, S> extends Codec<T, S> {
+  final Codec<S, T> _codec;
+  _InvertedCodec(Codec<S, T> codec) : _codec = codec;
+  Converter<T, S> get encoder => _codec.decoder;
+  Converter<S, T> get decoder => _codec.encoder;
+  Codec<S, T> get inverted => _codec;
+}
+
+abstract mixin class Converter<S, T> implements StreamTransformer<S, T> {
   const Converter();
   T convert(S input);
+  Converter<S, TT> fuse<TT>(Converter<T, TT> other) {
+    return _FusedConverter<S, T, TT>(this, other);
+  }
+  Stream<T> bind(Stream<S> stream) => Stream<T>.eventTransformed(
+    stream,
+    (EventSink<T> sink) {
+      if (_hasChunkedConversion()) _unavailable("ユーザー定義の startChunkedConversion を使うストリーム変換");
+      throw UnsupportedError("This converter does not support chunked conversions: $this");
+    },
+  );
+  external bool _hasChunkedConversion();
+  Converter<RS, RT> cast<RS, RT>() => _CastConverter<S, T, RS, RT>(this);
+}
+
+// The SDK's dart:_internal CastConverter, which the VM names so.
+class _CastConverter<SS, ST, TS, TT> extends Converter<TS, TT> {
+  final Converter<SS, ST> _source;
+  _CastConverter(this._source);
+  TT convert(TS input) => _source.convert(input as SS) as TT;
+  Stream<TT> bind(Stream<TS> stream) => _source.bind(stream.cast<SS>()).cast<TT>();
+  Converter<RS, RT> cast<RS, RT>() => _CastConverter<SS, ST, RS, RT>(_source);
+}
+
+class _FusedConverter<S, M, T> extends Converter<S, T> {
+  final Converter<S, M> _first;
+  final Converter<M, T> _second;
+  _FusedConverter(this._first, this._second);
+  T convert(S input) => _second.convert(_first.convert(input));
+  // The SDK chains the two converters' chunked conversions, which their binds stand for.
+  Stream<T> bind(Stream<S> stream) => _second.bind(_first.bind(stream));
 }
 
 abstract class Encoding extends Codec<String, List<int>> {
   const Encoding();
+  Converter<String, List<int>> get encoder;
+  Converter<List<int>, String> get decoder;
+  Future<String> decodeStream(Stream<List<int>> byteStream) {
+    return decoder
+        .bind(byteStream)
+        .fold(StringBuffer(), (StringBuffer buffer, String string) => buffer..write(string))
+        .then((StringBuffer buffer) => buffer.toString());
+  }
   String get name;
+  static const Map<String, Encoding> _nameToEncoding = <String, Encoding>{
+    "iso_8859-1:1987": latin1,
+    "iso-ir-100": latin1,
+    "iso_8859-1": latin1,
+    "iso-8859-1": latin1,
+    "latin1": latin1,
+    "l1": latin1,
+    "ibm819": latin1,
+    "cp819": latin1,
+    "csisolatin1": latin1,
+    "iso-ir-6": ascii,
+    "ansi_x3.4-1968": ascii,
+    "ansi_x3.4-1986": ascii,
+    "iso_646.irv:1991": ascii,
+    "iso646-us": ascii,
+    "us-ascii": ascii,
+    "us": ascii,
+    "ibm367": ascii,
+    "cp367": ascii,
+    "csascii": ascii,
+    "ascii": ascii,
+    "csutf8": utf8,
+    "utf-8": utf8,
+  };
+  static Encoding? getByName(String? name) {
+    if (name == null) return null;
+    return _nameToEncoding[name.toLowerCase()];
+  }
+}
+
+const AsciiCodec ascii = AsciiCodec();
+const int _asciiMask = 0x7F;
+
+final class AsciiCodec extends Encoding {
+  final bool _allowInvalid;
+  const AsciiCodec({bool allowInvalid = false}) : _allowInvalid = allowInvalid;
+  String get name => "us-ascii";
+  _Uint8List encode(String source) => encoder.convert(source);
+  String decode(List<int> bytes, {bool? allowInvalid}) {
+    if (allowInvalid ?? _allowInvalid) {
+      return const AsciiDecoder(allowInvalid: true).convert(bytes);
+    } else {
+      return const AsciiDecoder(allowInvalid: false).convert(bytes);
+    }
+  }
+  AsciiEncoder get encoder => const AsciiEncoder();
+  AsciiDecoder get decoder =>
+      _allowInvalid ? const AsciiDecoder(allowInvalid: true) : const AsciiDecoder(allowInvalid: false);
+}
+
+class _UnicodeSubsetEncoder extends Converter<String, List<int>> {
+  final int _subsetMask;
+  const _UnicodeSubsetEncoder(this._subsetMask);
+  _Uint8List convert(String string, [int start = 0, int? end]) {
+    end = RangeError.checkValidRange(start, end, string.length);
+    return _encodeUnicodeSubset(string, start, end, _subsetMask, false) as _Uint8List;
+  }
+  Stream<List<int>> bind(Stream<String> stream) =>
+      Stream<List<int>>.eventTransformed(stream, (EventSink<List<int>> sink) => _UnicodeSubsetEncoderSink(_subsetMask, sink));
+}
+
+external List<int> _encodeUnicodeSubset(String source, int start, int end, int mask, bool stream);
+
+final class AsciiEncoder extends _UnicodeSubsetEncoder {
+  const AsciiEncoder() : super(_asciiMask);
+}
+
+// From the SDK's lib/convert/ascii.dart (3.13.7), class _UnicodeSubsetEncoderSink. Modifications: it is the event
+// sink of an encoder's stream transformation, so it implements EventSink<String> and adds to an EventSink<List<int>>.
+class _UnicodeSubsetEncoderSink implements EventSink<String> {
+  final EventSink<List<int>> _sink;
+  final int _subsetMask;
+
+  _UnicodeSubsetEncoderSink(this._subsetMask, this._sink);
+
+  void close() {
+    _sink.close();
+  }
+
+  void add(String source) {
+    addSlice(source, 0, source.length, false);
+  }
+
+  void addSlice(String source, int start, int end, bool isLast) {
+    RangeError.checkValidRange(start, end, source.length);
+    _sink.add(_encodeUnicodeSubset(source, start, end, _subsetMask, true));
+    if (isLast) {
+      close();
+    }
+  }
+
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _sink.addError(error, stackTrace);
+  }
+}
+
+abstract class _UnicodeSubsetDecoder extends Converter<List<int>, String> {
+  final bool _allowInvalid;
+  final int _subsetMask;
+  const _UnicodeSubsetDecoder(this._allowInvalid, this._subsetMask);
+  String convert(List<int> bytes, [int start = 0, int? end]) {
+    end = RangeError.checkValidRange(start, end, bytes.length);
+    final decoded = _tryDecodeUnicodeSubset(bytes, start, end, _subsetMask,
+        _allowInvalid ? null : (value, _) => throw FormatException("Invalid value in input: $value"));
+    if (decoded != null) return decoded;
+    for (var i = start; i < end; i++) {
+      var byte = bytes[i];
+      if ((byte & ~_subsetMask) != 0) {
+        if (!_allowInvalid) {
+          throw FormatException("Invalid value in input: $byte");
+        }
+        return _convertInvalid(bytes, start, end);
+      }
+    }
+    return String.fromCharCodes(bytes, start, end);
+  }
+  String _convertInvalid(List<int> bytes, int start, int end) {
+    var buffer = StringBuffer();
+    for (var i = start; i < end; i++) {
+      var value = bytes[i];
+      if ((value & ~_subsetMask) != 0) value = 0xFFFD;
+      buffer.writeCharCode(value);
+    }
+    return buffer.toString();
+  }
+}
+
+external String? _tryDecodeUnicodeSubset(List<int> bytes, int start, int? end, int mask,
+    void Function(int value, int index)? onInvalid);
+external bool _tryDecodeUnicodeSubsetChunks(List<int> bytes, int start, int end, int mask, void Function(String) emit);
+
+final class AsciiDecoder extends _UnicodeSubsetDecoder {
+  const AsciiDecoder({bool allowInvalid = false}) : super(allowInvalid, _asciiMask);
+  Stream<String> bind(Stream<List<int>> stream) => Stream<String>.eventTransformed(
+        stream,
+        (EventSink<String> sink) => _allowInvalid
+            ? _ErrorHandlingAsciiDecoderSink(_Utf8ConversionSink(sink, false))
+            : _SimpleAsciiDecoderSink(sink),
+      );
+}
+
+// From the SDK's lib/convert/ascii.dart (3.13.7), classes _ErrorHandlingAsciiDecoderSink and
+// _SimpleAsciiDecoderSink. Modifications: they are the event sinks of a decoder's stream transformation, so they
+// implement EventSink<List<int>> instead of extending ByteConversionSink, and add to an EventSink<String> (or the
+// UTF-8 sink) instead of a StringConversionSink.
+class _ErrorHandlingAsciiDecoderSink implements EventSink<List<int>> {
+  final _Utf8ConversionSink _utf8Sink;
+  _ErrorHandlingAsciiDecoderSink(this._utf8Sink);
+
+  void close() {
+    _utf8Sink.close();
+  }
+
+  void add(List<int> source) {
+    addSlice(source, 0, source.length, false);
+  }
+
+  void addSlice(List<int> source, int start, int end, bool isLast) {
+    RangeError.checkValidRange(start, end, source.length);
+    if (_tryDecodeUnicodeSubsetChunks(source, start, end, _asciiMask, _utf8Sink._chunkedSink.add)) {
+      if (isLast) close();
+      return;
+    }
+    for (var i = start; i < end; i++) {
+      if ((source[i] & ~_asciiMask) != 0) {
+        if (i > start) _utf8Sink.addSlice(source, start, i, false);
+        // Add UTF-8 encoding of U+FFFD.
+        _utf8Sink.add(const <int>[0xEF, 0xBF, 0xBD]);
+        start = i + 1;
+      }
+    }
+    if (start < end) {
+      _utf8Sink.addSlice(source, start, end, isLast);
+    } else if (isLast) {
+      close();
+    }
+  }
+
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _utf8Sink.addError(error, stackTrace);
+  }
+}
+
+class _SimpleAsciiDecoderSink implements EventSink<List<int>> {
+  final EventSink<String> _sink;
+  _SimpleAsciiDecoderSink(this._sink);
+
+  void close() {
+    _sink.close();
+  }
+
+  void add(List<int> source) {
+    final decoded = _tryDecodeUnicodeSubset(source, 0, null, _asciiMask,
+        (_, _) => throw FormatException("Source contains non-ASCII bytes."));
+    if (decoded != null) {
+      _sink.add(decoded);
+      return;
+    }
+    for (var i = 0; i < source.length; i++) {
+      if ((source[i] & ~_asciiMask) != 0) {
+        throw FormatException("Source contains non-ASCII bytes.");
+      }
+    }
+    _sink.add(String.fromCharCodes(source));
+  }
+
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _sink.addError(error, stackTrace);
+  }
+}
+
+const Latin1Codec latin1 = Latin1Codec();
+const int _latin1Mask = 0xFF;
+
+final class Latin1Codec extends Encoding {
+  final bool _allowInvalid;
+  const Latin1Codec({bool allowInvalid = false}) : _allowInvalid = allowInvalid;
+  String get name => "iso-8859-1";
+  _Uint8List encode(String source) => encoder.convert(source);
+  String decode(List<int> bytes, {bool? allowInvalid}) {
+    if (allowInvalid ?? _allowInvalid) {
+      return const Latin1Decoder(allowInvalid: true).convert(bytes);
+    } else {
+      return const Latin1Decoder(allowInvalid: false).convert(bytes);
+    }
+  }
+  Latin1Encoder get encoder => const Latin1Encoder();
+  Latin1Decoder get decoder =>
+      _allowInvalid ? const Latin1Decoder(allowInvalid: true) : const Latin1Decoder(allowInvalid: false);
+}
+
+final class Latin1Encoder extends _UnicodeSubsetEncoder {
+  const Latin1Encoder() : super(_latin1Mask);
+}
+
+final class Latin1Decoder extends _UnicodeSubsetDecoder {
+  const Latin1Decoder({bool allowInvalid = false}) : super(allowInvalid, _latin1Mask);
+  Stream<String> bind(Stream<List<int>> stream) => Stream<String>.eventTransformed(
+        stream,
+        (EventSink<String> sink) => _allowInvalid ? _Latin1AllowInvalidDecoderSink(sink) : _Latin1DecoderSink(sink),
+      );
+}
+
+// From the SDK's lib/convert/latin1.dart (3.13.7), classes _Latin1DecoderSink and _Latin1AllowInvalidDecoderSink.
+// Modifications: they are the event sinks of a decoder's stream transformation, so they implement
+// EventSink<List<int>> and add to an EventSink<String>; every list is checked, as the VM's do for a list that is not
+// a Uint8List.
+class _Latin1DecoderSink implements EventSink<List<int>> {
+  EventSink<String>? _sink;
+  _Latin1DecoderSink(this._sink);
+
+  void close() {
+    _sink!.close();
+    _sink = null;
+  }
+
+  void add(List<int> source) {
+    addSlice(source, 0, source.length, false);
+  }
+
+  void _addSliceToSink(List<int> source, int start, int end, bool isLast) {
+    _sink!.add(String.fromCharCodes(source, start, end));
+    if (isLast) close();
+  }
+
+  void addSlice(List<int> source, int start, int end, bool isLast) {
+    RangeError.checkValidRange(start, end, source.length);
+    if (start == end) return;
+    final decoded = _tryDecodeUnicodeSubset(source, start, end, _latin1Mask,
+        (_, index) => throw FormatException("Source contains non-Latin-1 characters.", source, index));
+    if (decoded != null) {
+      _sink!.add(decoded);
+      if (isLast) close();
+      return;
+    }
+    _checkValidLatin1(source, start, end);
+    _addSliceToSink(source, start, end, isLast);
+  }
+
+  static void _checkValidLatin1(List<int> source, int start, int end) {
+    var mask = 0;
+    for (var i = start; i < end; i++) {
+      mask |= source[i];
+    }
+    if (mask >= 0 && mask <= _latin1Mask) {
+      return;
+    }
+    _reportInvalidLatin1(source, start, end); // Always throws.
+  }
+
+  static void _reportInvalidLatin1(List<int> source, int start, int end) {
+    // Find the index of the first non-Latin-1 character code.
+    for (var i = start; i < end; i++) {
+      var char = source[i];
+      if (char < 0 || char > _latin1Mask) {
+        throw FormatException(
+          "Source contains non-Latin-1 characters.",
+          source,
+          i,
+        );
+      }
+    }
+  }
+
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _sink!.addError(error, stackTrace);
+  }
+}
+
+class _Latin1AllowInvalidDecoderSink extends _Latin1DecoderSink {
+  _Latin1AllowInvalidDecoderSink(EventSink<String> super.sink);
+
+  void addSlice(List<int> source, int start, int end, bool isLast) {
+    RangeError.checkValidRange(start, end, source.length);
+    if (_tryDecodeUnicodeSubsetChunks(source, start, end, _latin1Mask, _sink!.add)) {
+      if (isLast) close();
+      return;
+    }
+    for (var i = start; i < end; i++) {
+      var char = source[i];
+      if (char > _latin1Mask || char < 0) {
+        if (i > start) _addSliceToSink(source, start, i, false);
+        // Add UTF-8 encoding of U+FFFD.
+        _addSliceToSink(const [0xFFFD], 0, 1, false);
+        start = i + 1;
+      }
+    }
+    if (start < end) {
+      _addSliceToSink(source, start, end, isLast);
+    }
+    if (isLast) {
+      close();
+    }
+  }
 }
 
 class JsonUnsupportedObjectError extends Error {
@@ -68,22 +460,395 @@ final class JsonEncoder extends Converter<Object?, String> {
   const JsonEncoder([Object? Function(dynamic object)? toEncodable]) : indent = null, _toEncodable = toEncodable;
   const JsonEncoder.withIndent(this.indent, [Object? Function(dynamic object)? toEncodable]) : _toEncodable = toEncodable;
   String convert(Object? object) => _jsonEncode(object, _toEncodable, indent);
+  Stream<String> bind(Stream<Object?> stream) =>
+      Stream<String>.eventTransformed(stream, (EventSink<String> sink) => _JsonEncoderSink(sink, _toEncodable, indent));
+  // As the SDK's, a fuse with a UTF-8 encoder is a JsonUtf8Encoder, which writes bytes in buffers of its own size.
+  Converter<Object?, T> fuse<T>(Converter<String, T> other) {
+    if (other is Utf8Encoder) return JsonUtf8Encoder(indent, _toEncodable) as Converter<Object?, T>;
+    return super.fuse<T>(other);
+  }
+}
+
+final class JsonUtf8Encoder extends Converter<Object?, List<int>> {
+  static const int _defaultBufferSize = 256;
+  final String? _indent;
+  final Object? Function(dynamic)? _toEncodable;
+  final int _bufferSize;
+  JsonUtf8Encoder([String? indent, dynamic toEncodable(dynamic object)?, int? bufferSize])
+    : _indent = indent,
+      _toEncodable = toEncodable,
+      _bufferSize = bufferSize ?? _defaultBufferSize;
+  List<int> convert(Object? object) => _jsonEncodeUtf8(object, _toEncodable, _indent, _bufferSize);
+  Stream<List<int>> bind(Stream<Object?> stream) => Stream<List<int>>.eventTransformed(
+    stream,
+    (EventSink<List<int>> sink) => _JsonUtf8EncoderSink(sink, this),
+  );
+}
+
+class _JsonUtf8EncoderSink implements EventSink<Object?> {
+  final EventSink<List<int>> _sink;
+  final JsonUtf8Encoder _encoder;
+  bool _isDone = false;
+  _JsonUtf8EncoderSink(this._sink, this._encoder);
+  void add(Object? object) {
+    if (_isDone) {
+      throw StateError("Only one call to add allowed");
+    }
+    _isDone = true;
+    _jsonEncodeUtf8Chunks(object, _encoder._toEncodable, _encoder._indent, _encoder._bufferSize, _sink.add);
+    // The one value ends the output, as the SDK's sink closes it after its add.
+    _sink.close();
+  }
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _sink.addError(error, stackTrace);
+  }
+  void close() {
+    if (!_isDone) {
+      _isDone = true;
+      _sink.close();
+    }
+  }
+}
+
+external List<int> _jsonEncodeUtf8(
+  Object? object, Object? Function(dynamic)? toEncodable, String? indent, int bufferSize,
+);
+external void _jsonEncodeUtf8Chunks(
+  Object? object, Object? Function(dynamic)? toEncodable, String? indent, int bufferSize, void Function(List<int>) emit,
+);
+
+// From the SDK's lib/convert/json.dart (3.13.7). The stream's sink receives each stringifier write,
+// with escape buffering from the SDK's StringConversionSink adapter kept by the native string scanner.
+class _JsonEncoderSink implements EventSink<Object?> {
+  final String? _indent;
+  final Object? Function(dynamic)? _toEncodable;
+  final EventSink<String> _sink;
+  bool _isDone = false;
+
+  _JsonEncoderSink(this._sink, this._toEncodable, this._indent);
+
+  void add(Object? o) {
+    if (_isDone) {
+      throw StateError("Only one call to add allowed");
+    }
+    _isDone = true;
+    _JsonStringStringifier.printOn(o, _sink.add, _toEncodable, _indent);
+    _sink.close();
+  }
+
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _sink.addError(error, stackTrace);
+  }
+
+  void close() {
+    /* do nothing */
+  }
+}
+
+external void _writeJsonStringContent(String text, void Function(String) write);
+
+dynamic _defaultToEncodable(dynamic object) => object.toJson();
+
+abstract class _JsonStringifier {
+  final List _seen = [];
+
+  final dynamic Function(dynamic) _toEncodable;
+
+  _JsonStringifier(dynamic Function(dynamic o)? toEncodable)
+    : _toEncodable = toEncodable ?? _defaultToEncodable;
+
+  String? get _partialResult;
+
+  void writeString(String characters);
+
+  void writeNumber(num number);
+
+  void writeStringContent(String s) => _writeJsonStringContent(s, writeString);
+
+  void _checkCycle(Object? object) {
+    for (var i = 0; i < _seen.length; i++) {
+      if (identical(object, _seen[i])) {
+        throw JsonCyclicError(object);
+      }
+    }
+    _seen.add(object);
+  }
+
+  void _removeSeen(Object? object) {
+    assert(_seen.isNotEmpty);
+    assert(identical(_seen.last, object));
+    _seen.removeLast();
+  }
+
+  void writeObject(Object? object) {
+    if (writeJsonValue(object)) return;
+    _checkCycle(object);
+    try {
+      var customJson = _toEncodable(object);
+      if (!writeJsonValue(customJson)) {
+        throw JsonUnsupportedObjectError(object, partialResult: _partialResult);
+      }
+      _removeSeen(object);
+    } catch (e) {
+      throw JsonUnsupportedObjectError(
+        object,
+        cause: e,
+        partialResult: _partialResult,
+      );
+    }
+  }
+
+  bool writeJsonValue(Object? object) {
+    if (object is num) {
+      if (!object.isFinite) return false;
+      writeNumber(object);
+      return true;
+    } else if (identical(object, true)) {
+      writeString('true');
+      return true;
+    } else if (identical(object, false)) {
+      writeString('false');
+      return true;
+    } else if (object == null) {
+      writeString('null');
+      return true;
+    } else if (object is String) {
+      writeString('"');
+      writeStringContent(object);
+      writeString('"');
+      return true;
+    } else if (object is List) {
+      _checkCycle(object);
+      writeList(object);
+      _removeSeen(object);
+      return true;
+    } else if (object is Map) {
+      _checkCycle(object);
+      var success = writeMap(object);
+      _removeSeen(object);
+      return success;
+    } else {
+      return false;
+    }
+  }
+
+  void writeList(List<Object?> list) {
+    writeString('[');
+    if (list.isNotEmpty) {
+      writeObject(list[0]);
+      for (var i = 1; i < list.length; i++) {
+        writeString(',');
+        writeObject(list[i]);
+      }
+    }
+    writeString(']');
+  }
+
+  bool writeMap(Map<Object?, Object?> map) {
+    if (map.isEmpty) {
+      writeString("{}");
+      return true;
+    }
+    var keyValueList = List<Object?>.filled(map.length * 2, null);
+    var i = 0;
+    var allStringKeys = true;
+    map.forEach((key, value) {
+      if (key is! String) {
+        allStringKeys = false;
+      }
+      keyValueList[i++] = key;
+      keyValueList[i++] = value;
+    });
+    if (!allStringKeys) return false;
+    writeString('{');
+    var separator = '"';
+    for (var i = 0; i < keyValueList.length; i += 2) {
+      writeString(separator);
+      separator = ',"';
+      writeStringContent(keyValueList[i] as String);
+      writeString('":');
+      writeObject(keyValueList[i + 1]);
+    }
+    writeString('}');
+    return true;
+  }
+}
+
+mixin _JsonPrettyPrintMixin implements _JsonStringifier {
+  int _indentLevel = 0;
+
+  void writeIndentation(int indentLevel);
+
+  void writeList(List<Object?> list) {
+    if (list.isEmpty) {
+      writeString('[]');
+    } else {
+      writeString('[\n');
+      _indentLevel++;
+      writeIndentation(_indentLevel);
+      writeObject(list[0]);
+      for (var i = 1; i < list.length; i++) {
+        writeString(',\n');
+        writeIndentation(_indentLevel);
+        writeObject(list[i]);
+      }
+      writeString('\n');
+      _indentLevel--;
+      writeIndentation(_indentLevel);
+      writeString(']');
+    }
+  }
+
+  bool writeMap(Map<Object?, Object?> map) {
+    if (map.isEmpty) {
+      writeString("{}");
+      return true;
+    }
+    var keyValueList = List<Object?>.filled(map.length * 2, null);
+    var i = 0;
+    var allStringKeys = true;
+    map.forEach((key, value) {
+      if (key is! String) {
+        allStringKeys = false;
+      }
+      keyValueList[i++] = key;
+      keyValueList[i++] = value;
+    });
+    if (!allStringKeys) return false;
+    writeString('{\n');
+    _indentLevel++;
+    var separator = "";
+    for (var i = 0; i < keyValueList.length; i += 2) {
+      writeString(separator);
+      separator = ",\n";
+      writeIndentation(_indentLevel);
+      writeString('"');
+      writeStringContent(keyValueList[i] as String);
+      writeString('": ');
+      writeObject(keyValueList[i + 1]);
+    }
+    writeString('\n');
+    _indentLevel--;
+    writeIndentation(_indentLevel);
+    writeString('}');
+    return true;
+  }
+}
+
+class _JsonStringStringifier extends _JsonStringifier {
+  final void Function(String) _emit;
+
+  _JsonStringStringifier(
+    this._emit,
+    dynamic Function(dynamic object)? _toEncodable,
+  ) : super(_toEncodable);
+
+  static void printOn(
+    Object? object,
+    void Function(String) output,
+    dynamic Function(dynamic o)? toEncodable,
+    String? indent,
+  ) {
+    _JsonStringifier stringifier;
+    if (indent == null) {
+      stringifier = _JsonStringStringifier(output, toEncodable);
+    } else {
+      stringifier = _JsonStringStringifierPretty(output, toEncodable, indent);
+    }
+    stringifier.writeObject(object);
+  }
+
+  String? get _partialResult => null;
+
+  void writeNumber(num number) {
+    _emit(number.toString());
+  }
+
+  void writeString(String string) {
+    _emit(string);
+  }
+}
+
+class _JsonStringStringifierPretty extends _JsonStringStringifier
+    with _JsonPrettyPrintMixin {
+  final String _indent;
+
+  _JsonStringStringifierPretty(super.emit, super.toEncodable, this._indent);
+
+  void writeIndentation(int count) {
+    for (var i = 0; i < count; i++) writeString(_indent);
+  }
 }
 
 final class JsonDecoder extends Converter<String, Object?> {
   final Object? Function(Object? key, Object? value)? _reviver;
   const JsonDecoder([Object? Function(Object? key, Object? value)? reviver]) : _reviver = reviver;
   dynamic convert(String input) => _jsonDecode(input, _reviver);
+  Stream<Object?> bind(Stream<String> stream) {
+    // The SDK runs the reviver as elements complete, before this decoder builds the final value.
+    if (_reviver != null) _unavailable("reviver を指定した json.decoder のストリーム");
+    return Stream<Object?>.eventTransformed(stream, _JsonStringDecoderSink.new);
+  }
+}
+
+/**
+ * In place of the SDK's _JsonStringDecoderSink, whose chunked parser (the VM's convert_patch.dart) reads each chunk
+ * as it comes. Each chunk is checked for errors before the decoder waits for another chunk. The complete value is
+ * built at the end of the stream. Recovering from a malformed chunk is unavailable because the SDK continues from
+ * its parser state and can emit another error or an earlier value.
+ */
+class _JsonStringDecoderSink implements EventSink<String> {
+  final EventSink<Object?> _sink;
+  final StringBuffer _text = StringBuffer();
+  String _lastChunk = "";
+
+  _JsonStringDecoderSink(this._sink);
+
+  void add(String chunk) {
+    _text.write(chunk);
+    if (chunk.isNotEmpty) _checkChunk(chunk);
+    _lastChunk = chunk;
+  }
+
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _sink.addError(error, stackTrace);
+  }
+
+  void close() {
+    final text = _text.toString();
+    Object? value;
+    try {
+      value = _jsonDecode(text, null);
+    } on FormatException catch (error) {
+      throw FormatException(error.message, _lastChunk, _lastChunk.length);
+    }
+    _sink.add(value);
+    _sink.close();
+  }
+
+  external void _checkChunk(String chunk);
 }
 
 const Utf8Codec utf8 = Utf8Codec();
+
+/** The Unicode Replacement character U+FFFD, which a decoder writes for malformed input it allows. */
+const int unicodeReplacementCharacterRune = 0xFFFD;
+
+/** The Unicode Byte Order Marker character U+FEFF. */
+const int unicodeBomCharacterRune = 0xFEFF;
 
 final class Utf8Codec extends Encoding {
   final bool _allowMalformed;
   const Utf8Codec({bool allowMalformed = false}) : _allowMalformed = allowMalformed;
   String get name => "utf-8";
   _Uint8List encode(String input) => _utf8Encode(input);
-  String decode(List<int> codeUnits, {bool? allowMalformed}) => _utf8Decode(codeUnits, allowMalformed ?? _allowMalformed);
+  String decode(List<int> codeUnits, {bool? allowMalformed}) {
+    // Switch between const objects to avoid allocation.
+    Utf8Decoder decoder = allowMalformed ?? _allowMalformed
+        ? const Utf8Decoder(allowMalformed: true)
+        : const Utf8Decoder(allowMalformed: false);
+    return decoder.convert(codeUnits);
+  }
   Utf8Encoder get encoder => const Utf8Encoder();
   Utf8Decoder get decoder => _allowMalformed ? const Utf8Decoder(allowMalformed: true) : const Utf8Decoder();
 }
@@ -91,16 +856,205 @@ final class Utf8Codec extends Encoding {
 final class Utf8Encoder extends Converter<String, List<int>> {
   const Utf8Encoder();
   _Uint8List convert(String string, [int start = 0, int? end]) => _utf8Encode(string, start, end);
+  Stream<List<int>> bind(Stream<String> stream) =>
+      Stream<List<int>>.eventTransformed(stream, (EventSink<List<int>> sink) => _Utf8EncoderSink(sink));
+}
+
+/**
+ * Encodes a stream of strings as the SDK's _Utf8EncoderSink (lib/convert/utf.dart) does: each chunk in buffers of
+ * 1024 bytes, a chunk that ends inside a surrogate pair keeping its lead surrogate for the next chunk, an empty chunk
+ * adding nothing, and a lead surrogate left at the end written as U+FFFD. The encoding is native.
+ */
+class _Utf8EncoderSink implements EventSink<String> {
+  final EventSink<List<int>> _sink;
+  int _carry = 0;
+  _Utf8EncoderSink(this._sink);
+
+  void add(String str) {
+    if (str.isEmpty) return;
+    final chunks = _utf8EncodeChunks(str, _carry);
+    _carry = chunks[0] as int;
+    for (var i = 1; i < chunks.length; i++) _sink.add(chunks[i] as List<int>);
+  }
+  external static List<Object> _utf8EncodeChunks(String str, int carry);
+
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _sink.addError(error, stackTrace);
+  }
+
+  void close() {
+    if (_carry != 0) {
+      _carry = 0;
+      _sink.add(const <int>[0xEF, 0xBF, 0xBD]);
+    }
+    _sink.close();
+  }
 }
 
 final class Utf8Decoder extends Converter<List<int>, String> {
   final bool _allowMalformed;
   const Utf8Decoder({bool allowMalformed = false}) : _allowMalformed = allowMalformed;
-  String convert(List<int> codeUnits, [int start = 0, int? end]) => _utf8Decode(codeUnits, _allowMalformed, start, end);
+  String convert(List<int> codeUnits, [int start = 0, int? end]) =>
+      _Utf8Decoder(_allowMalformed).convertSingle(codeUnits, start, end);
+  Stream<String> bind(Stream<List<int>> stream) =>
+      Stream<String>.eventTransformed(stream, (EventSink<String> sink) => _Utf8ConversionSink(sink, _allowMalformed));
+}
+
+// From the SDK's lib/convert/string_conversion.dart (3.13.7), class _Utf8ConversionSink. Modifications: it is the
+// event sink a decoder's stream transformation adds to, so it implements EventSink<List<int>> instead of extending
+// ByteConversionSink and adds what it decodes to an EventSink<String> instead of a StringConversionSink's addSlice.
+class _Utf8ConversionSink implements EventSink<List<int>> {
+  final _Utf8Decoder _decoder;
+  final EventSink<String> _chunkedSink;
+  final StringBuffer _buffer;
+  _Utf8ConversionSink(EventSink<String> sink, bool allowMalformed)
+    : this._(sink, StringBuffer(), allowMalformed);
+
+  _Utf8ConversionSink._(
+    this._chunkedSink,
+    StringBuffer stringBuffer,
+    bool allowMalformed,
+  ) : _decoder = _Utf8Decoder(allowMalformed),
+      _buffer = stringBuffer;
+
+  void close() {
+    _decoder.flush(_buffer);
+    if (_buffer.isNotEmpty) {
+      var accumulated = _buffer.toString();
+      _buffer.clear();
+      _chunkedSink.add(accumulated);
+    }
+    _chunkedSink.close();
+  }
+
+  void add(List<int> chunk) {
+    addSlice(chunk, 0, chunk.length, false);
+  }
+
+  void addSlice(List<int> chunk, int startIndex, int endIndex, bool isLast) {
+    _buffer.write(_decoder.convertChunked(chunk, startIndex, endIndex));
+    if (_buffer.isNotEmpty) {
+      var accumulated = _buffer.toString();
+      _chunkedSink.add(accumulated);
+      _buffer.clear();
+      return;
+    }
+    if (isLast) close();
+  }
+
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _chunkedSink.addError(error, stackTrace);
+  }
+}
+
+// From the SDK's lib/convert/utf.dart (3.13.7), class _Utf8Decoder, with the VM's patch of it
+// (lib/_internal/vm/lib/convert_patch.dart). Modifications: convertSingle and convertChunked run natively
+// (nativeConvert.ts), which also hold the state machine's tables, so typeTable, transitionTable, the state
+// characters, decodeGeneral, _makeUint8List and the patch's scanning are left out; the patch's constructor is used.
+class _Utf8Decoder {
+  /// Decode malformed UTF-8 as replacement characters (instead of throwing)?
+  final bool allowMalformed;
+
+  /// Decoder DFA state.
+  int _state;
+
+  /// Partially decoded character. Meaning depends on state. Not used when in
+  /// the initial/accept state. When in an error state, contains the index into
+  /// the input of the error.
+  int _charOrIndex = 0;
+
+  /// How many bytes of the BOM have been read so far. Set to -1 when the BOM
+  /// has been skipped (or was not present).
+  int _bomIndex = 0;
+
+  // States (offsets into transition table).
+  static const int IA = 0x00; // Initial / Accept
+  static const int BB = 0x10; // Before BOM
+  static const int AB = 0x20; // After BOM
+  static const int X1 = 0x30; // Expecting one extension byte
+  static const int X2 = 0x3A; // Expecting two extension bytes
+  static const int X3 = 0x44; // Expecting three extension bytes
+  static const int TO = 0x4E; // Possibly overlong 3-byte
+  static const int TS = 0x58; // Possibly surrogate
+  static const int QO = 0x62; // Possibly overlong 4-byte
+  static const int QR = 0x6C; // Possibly out-of-range 4-byte
+  static const int B1 = 0x76; // One byte into BOM
+  static const int B2 = 0x80; // Two bytes into BOM
+  static const int E1 = 0x41; // Error: Missing extension byte
+  static const int E2 = 0x43; // Error: Unexpected extension byte
+  static const int E3 = 0x45; // Error: Invalid byte
+  static const int E4 = 0x47; // Error: Overlong encoding
+  static const int E5 = 0x49; // Error: Out of range
+  static const int E6 = 0x4B; // Error: Surrogate
+  static const int E7 = 0x4D; // Error: Unfinished
+
+  // Aliases for states.
+  static const int initial = IA;
+  static const int accept = IA;
+  static const int beforeBom = BB;
+  static const int afterBom = AB;
+  static const int errorMissingExtension = E1;
+  static const int errorUnexpectedExtension = E2;
+  static const int errorInvalid = E3;
+  static const int errorOverlong = E4;
+  static const int errorOutOfRange = E5;
+  static const int errorSurrogate = E6;
+  static const int errorUnfinished = E7;
+
+  static bool isErrorState(int state) => (state & 1) != 0;
+
+  static String errorDescription(int state) {
+    switch (state) {
+      case errorMissingExtension:
+        return "Missing extension byte";
+      case errorUnexpectedExtension:
+        return "Unexpected extension byte";
+      case errorInvalid:
+        return "Invalid UTF-8 byte";
+      case errorOverlong:
+        return "Overlong encoding";
+      case errorOutOfRange:
+        return "Out of unicode range";
+      case errorSurrogate:
+        return "Encoded surrogate";
+      case errorUnfinished:
+        return "Unfinished UTF-8 octet sequence";
+      default:
+        return "";
+    }
+  }
+
+  // The VM decoder handles BOM explicitly instead of via the state machine.
+  _Utf8Decoder(this.allowMalformed) : _state = initial;
+
+  external String convertSingle(List<int> codeUnits, int start, int? maybeEnd);
+
+  external String convertChunked(List<int> codeUnits, int start, int? maybeEnd);
+
+  /// Whether the decoder expects the continuation of unfinished multi-byte
+  /// UTF8-encoding.
+  bool get expectsContinuation => _state > afterBom;
+
+  /// Flushes this decoder as if closed.
+  ///
+  /// This method throws if the input was partial and the decoder was
+  /// constructed with allowMalformed set to false.
+  void flush(StringSink sink) {
+    final int state = _state;
+    _state = initial;
+    if (state <= afterBom) {
+      return;
+    }
+    // Unfinished sequence.
+    if (allowMalformed) {
+      sink.writeCharCode(unicodeReplacementCharacterRune);
+    } else {
+      throw FormatException(errorDescription(errorUnfinished), null, null);
+    }
+  }
 }
 
 external _Uint8List _utf8Encode(String input, [int start = 0, int? end]);
-external String _utf8Decode(List<int> codeUnits, bool allowMalformed, [int start = 0, int? end]);
 
 const Base64Codec base64 = Base64Codec();
 const Base64Codec base64Url = Base64Codec.urlSafe();
@@ -109,36 +1063,276 @@ String base64Encode(List<int> bytes) => base64.encode(bytes);
 String base64UrlEncode(List<int> bytes) => base64Url.encode(bytes);
 _Uint8List base64Decode(String source) => base64.decode(source);
 
+// From the SDK's lib/convert/base64.dart (3.13.7): Base64Codec, Base64Encoder, _Base64EncoderSink,
+// _AsciiBase64EncoderSink, Base64Decoder, _Base64Decoder and _Base64DecoderSink, with their comments removed.
+// Modifications: conversions, the stream chunk scans, and normalize run natively (nativeBase64.ts). The stream sinks
+// implement EventSink, and _Uint8List stands for Uint8List.
+const int _paddingChar = 0x3d; // '='.
+
 final class Base64Codec extends Codec<List<int>, String> {
-  final Base64Encoder encoder;
-  const Base64Codec() : encoder = const Base64Encoder();
-  const Base64Codec.urlSafe() : encoder = const Base64Encoder.urlSafe();
+  final Base64Encoder _encoder;
+  const Base64Codec() : _encoder = const Base64Encoder();
+  const Base64Codec.urlSafe() : _encoder = const Base64Encoder.urlSafe();
+
+  Base64Encoder get encoder => _encoder;
+
   Base64Decoder get decoder => const Base64Decoder();
+
   _Uint8List decode(String encoded) => decoder.convert(encoded);
+
   String normalize(String source, [int start = 0, int? end]) => _base64Normalize(source, start, end);
 }
 
+
 final class Base64Encoder extends Converter<List<int>, String> {
   final bool _urlSafe;
+
   const Base64Encoder() : _urlSafe = false;
   const Base64Encoder.urlSafe() : _urlSafe = true;
+
   String convert(List<int> input) => _base64Encode(input, _urlSafe);
+
+  Stream<String> bind(Stream<List<int>> stream) =>
+      Stream<String>.eventTransformed(stream, (EventSink<String> sink) => _AsciiBase64EncoderSink(sink, _urlSafe));
+}
+
+external (int, String?) _base64EncodeChunk(List<int> bytes, int start, int end, bool isLast, bool urlSafe, int state);
+
+abstract class _Base64EncoderSink implements EventSink<List<int>> {
+  void add(List<int> source) {
+    _add(source, 0, source.length, false);
+  }
+
+  void close() {
+    _add(const [], 0, 0, true);
+  }
+
+  void addSlice(List<int> source, int start, int end, bool isLast) {
+    RangeError.checkValidRange(start, end, source.length);
+    _add(source, start, end, isLast);
+  }
+
+  void _add(List<int> source, int start, int end, bool isLast);
+}
+
+class _AsciiBase64EncoderSink extends _Base64EncoderSink {
+  final EventSink<String> _sink;
+  final bool _urlSafe;
+  int _state = 0;
+
+  _AsciiBase64EncoderSink(this._sink, this._urlSafe);
+
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _sink.addError(error, stackTrace);
+  }
+
+  void _add(List<int> source, int start, int end, bool isLast) {
+    final (next, encoded) = _base64EncodeChunk(source, start, end, isLast, _urlSafe, _state);
+    _state = next;
+    if (encoded != null) _sink.add(encoded);
+    if (isLast) {
+      _sink.close();
+    }
+  }
 }
 
 final class Base64Decoder extends Converter<String, List<int>> {
   const Base64Decoder();
+
   _Uint8List convert(String input, [int start = 0, int? end]) => _base64Decode(input, start, end);
+
+  Stream<List<int>> bind(Stream<String> stream) =>
+      Stream<List<int>>.eventTransformed(stream, (EventSink<List<int>> sink) => _Base64DecoderSink(sink));
+}
+
+class _Base64Decoder {
+  static const int _countMask = 3;
+
+  static const int _char_percent = 0x25; // '%'.
+  static const int _char_3 = 0x33; // '3'.
+  static const int _char_d = 0x64; // 'd'.
+
+  int _state = 0;
+
+  static int _stateCount(int state) {
+    assert(state >= 0);
+    return state & _countMask;
+  }
+
+  static int _encodePaddingState(int expectedPadding) {
+    assert(expectedPadding >= 0);
+    assert(expectedPadding <= 5);
+    return -expectedPadding - 1; // ~expectedPadding adapted to dart2js.
+  }
+
+  static bool _hasSeenPadding(int state) => state < 0;
+
+  _Uint8List? decode(String input, int start, int end) {
+    assert(0 <= start);
+    assert(start <= end);
+    assert(end <= input.length);
+    if (_hasSeenPadding(_state)) {
+      _state = _checkPadding(input, start, end, _state);
+      return null;
+    }
+    if (start == end) return _Uint8List(0);
+    var buffer = _allocateBuffer(input, start, end, _state);
+    _state = decodeChunk(input, start, end, buffer, _state);
+    return buffer;
+  }
+
+  void close(String? input, int? end) {
+    if (_state < _encodePaddingState(0)) {
+      throw FormatException("Missing padding character", input, end);
+    }
+    if (_state > 0) {
+      throw FormatException(
+        "Invalid length, must be multiple of four",
+        input,
+        end,
+      );
+    }
+    _state = _encodePaddingState(0);
+  }
+
+  external static int decodeChunk(String input, int start, int end, _Uint8List output, int state);
+
+  static final _Uint8List _emptyBuffer = _Uint8List(0);
+
+  static _Uint8List _allocateBuffer(
+    String input,
+    int start,
+    int end,
+    int state,
+  ) {
+    assert(state >= 0);
+    var paddingStart = _trimPaddingChars(input, start, end);
+    var length = _stateCount(state) + (paddingStart - start);
+    var bufferLength = (length >> 2) * 3;
+    var remainderLength = length & 3;
+    if (remainderLength != 0 && paddingStart < end) {
+      bufferLength += remainderLength - 1;
+    }
+    if (bufferLength > 0) return _Uint8List(bufferLength);
+    return _emptyBuffer;
+  }
+
+  static int _trimPaddingChars(String input, int start, int end) {
+    var padding = 0;
+    var index = end;
+    var newEnd = end;
+    while (index > start && padding < 2) {
+      index--;
+      var char = input.codeUnitAt(index);
+      if (char == _paddingChar) {
+        padding++;
+        newEnd = index;
+        continue;
+      }
+      if ((char | 0x20) == _char_d) {
+        if (index == start) break;
+        index--;
+        char = input.codeUnitAt(index);
+      }
+      if (char == _char_3) {
+        if (index == start) break;
+        index--;
+        char = input.codeUnitAt(index);
+      }
+      if (char == _char_percent) {
+        padding++;
+        newEnd = index;
+        continue;
+      }
+      break;
+    }
+    return newEnd;
+  }
+
+  external static int _checkPadding(String input, int start, int end, int state);
+}
+
+class _Base64DecoderSink implements EventSink<String> {
+  final EventSink<List<int>> _sink;
+  final _Base64Decoder _decoder = _Base64Decoder();
+
+  _Base64DecoderSink(this._sink);
+
+  void add(String string) {
+    if (string.isEmpty) return;
+    var buffer = _decoder.decode(string, 0, string.length);
+    if (buffer != null) _sink.add(buffer);
+  }
+
+  void close() {
+    _decoder.close(null, null);
+    _sink.close();
+  }
+
+  void addSlice(String string, int start, int end, bool isLast) {
+    RangeError.checkValidRange(start, end, string.length);
+    if (start == end) return;
+    var buffer = _decoder.decode(string, start, end);
+    if (buffer != null) _sink.add(buffer);
+    if (isLast) {
+      _decoder.close(string, end);
+      _sink.close();
+    }
+  }
+
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _sink.addError(error, stackTrace);
+  }
 }
 
 external String _base64Encode(List<int> bytes, bool urlSafe);
 external _Uint8List _base64Decode(String source, int start, int? end);
 external String _base64Normalize(String source, int start, int? end);
 
-final class LineSplitter {
+final class LineSplitter extends StreamTransformerBase<String, String> {
   const LineSplitter();
   static Iterable<String> split(String lines, [int start = 0, int? end]) =>
       _LineSplitIterable(lines, start, RangeError.checkValidRange(start, end, lines.length));
   List<String> convert(String data) => split(data).toList();
+  Stream<String> bind(Stream<String> stream) =>
+      Stream<String>.eventTransformed(stream, (EventSink<String> sink) => _LineSplitterSink(sink));
+}
+
+/**
+ * Splits the chunks of a string stream into lines, holding the pieces of a line that chunks end in the middle of until
+ * a line break ends it, as the SDK's sink keeps them in a buffer: each chunk is scanned once.
+ */
+class _LineSplitterSink implements EventSink<String> {
+  final EventSink<String> _sink;
+  final List<String> _pieces = <String>[];
+  /** Whether the last chunk ended with a carriage return, whose CRLF the next chunk may end. */
+  bool _skipLineFeed = false;
+  _LineSplitterSink(this._sink);
+  void add(String chunk) {
+    // An empty chunk leaves the state as it is, as the SDK's sink skips it.
+    if (chunk.isEmpty) return;
+    final start = _skipLineFeed && chunk.codeUnitAt(0) == 10 ? 1 : 0;
+    var end = chunk.length;
+    while (end > start && chunk.codeUnitAt(end - 1) != 10 && chunk.codeUnitAt(end - 1) != 13) end--;
+    if (end == start) {
+      if (start < chunk.length) _pieces.add(chunk.substring(start));
+      _skipLineFeed = false;
+      return;
+    }
+    _pieces.add(chunk.substring(start, end));
+    final text = _pieces.join();
+    _pieces.clear();
+    for (var line in LineSplitter.split(text)) _sink.add(line);
+    if (end < chunk.length) _pieces.add(chunk.substring(end));
+    _skipLineFeed = end == chunk.length && chunk.codeUnitAt(end - 1) == 13;
+  }
+  void addError(Object error, [StackTrace? stackTrace]) {
+    _sink.addError(error, stackTrace);
+  }
+  void close() {
+    for (var line in LineSplitter.split(_pieces.join())) _sink.add(line);
+    _sink.close();
+  }
 }
 
 class _LineSplitIterable extends Iterable<String> {
@@ -178,4 +1372,5 @@ class _LineSplitIterator implements Iterator<String> {
       ? _source.substring(_lineStart, _lineEnd)
       : (throw StateError("No element")));
 }
+
 `;

@@ -3,7 +3,8 @@ import { TRPCError } from '@trpc/server';
 import { getLearningPeriodFilter } from '@/learningPeriod';
 import { generatedProblemSchema, type GeneratedProblemSnapshot } from '@/problems/generation/snapshot';
 import type { ChallengeFormat } from '@/problems/generation/types';
-import { getMainEntry, isManifestCourse, problemIdToProgram } from '@/problems/problemData';
+import { getMainEntry } from '@/problems/problemData';
+import { isTraceProblemType } from '@/types';
 
 import type { ProblemSession } from '../../../../db/schema';
 import type { db } from '../../database';
@@ -17,27 +18,23 @@ export function ownedOrdinarySession(tx: Transaction, id: number, userId: string
   return session;
 }
 
-export function sessionEntry(session: ProblemSession): ReturnType<typeof getMainEntry> {
+export function sessionEntry(session: ProblemSession): NonNullable<ReturnType<typeof getMainEntry>> {
   const { courseId, lectureId, problemId, problemType } = session;
   const entry = getMainEntry(courseId, lectureId, problemId);
-  if (entry) {
-    if (!validMode(entry.format, problemType)) throw new TRPCError({ code: 'BAD_REQUEST' });
-  } else if (isManifestCourse(courseId) || !Object.hasOwn(problemIdToProgram, problemId) || problemType === 'bugFix') {
-    throw new TRPCError({ code: 'BAD_REQUEST' });
-  }
+  if (!entry || !validMode(entry.format, problemType)) throw new TRPCError({ code: 'BAD_REQUEST' });
   return entry;
 }
 
 export function validMode(format: 'regular' | ChallengeFormat, problemType: string): boolean {
-  return format === 'regular' ? problemType === 'executionResult' || problemType === 'step' : problemType === format;
+  return format === 'regular' ? isTraceProblemType(problemType) : problemType === format;
 }
 
 export function checkGeneratedIdentity(
   session: ProblemSession,
-  format: 'regular' | ChallengeFormat | undefined,
-  input: { problemId?: string; problemFormat?: ChallengeFormat }
+  format: 'regular' | ChallengeFormat,
+  input: { problemId: string; problemFormat: ChallengeFormat }
 ): void {
-  if (!format || format === 'regular' || input.problemId !== session.problemId || input.problemFormat !== format) {
+  if (format === 'regular' || input.problemId !== session.problemId || input.problemFormat !== format) {
     throw new TRPCError({ code: 'BAD_REQUEST' });
   }
 }

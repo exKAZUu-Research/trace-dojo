@@ -1,8 +1,14 @@
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { LIMITS } from '../interpreter/limits';
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import {
+  recordTrace,
+  TRACE_NODE_COST,
+  traceBudget,
+  traceItemBaseCost,
+  type TraceVariables,
+} from '../interpreter/traceRecorder';
 import type { DisplayNode, TraceItem, TraceItemVariable, TraceScalar } from '../problems/trace';
 import type { ClassInfo, FieldMember } from './classes';
 import type { CompiledProgram } from './compiler';
@@ -24,30 +30,24 @@ import {
   type Value,
 } from './values';
 
-// code-gauge-allow duplicateLines -- Dart wires its runtime into the shared recorder.
 export function traceDartProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const compiled = compileProgram(parseDart(program), { atomicRows: new Set(trace.atomicAnnotations.keys()) });
   const runtime = newRuntime(input);
   const snapshotter = new Snapshotter(runtime, compiled);
-  const recorder = new TraceRecorder(runtime, {
+  const recording = recordTrace(runtime, {
     isAtomic: (frame) => frame.info.isAtomic,
     hidesCallRow: (frame) => frame.info.isLibrary,
     recordItem: (item) => snapshotter.recordItem(item),
     variablesOf: (frame) => snapshotter.variablesOf(frame, true, true),
     scalarVarsOf: (frame) => snapshotter.variablesOf(frame, true).vars,
+    run: (keepFinalVars) =>
+      runProgram(runtime, compiled, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with an uncaught exception to show how one stops the program.
-  const run = runProgram(runtime, compiled, (frame) => {
-    finalVars = snapshotter.variablesOf(frame, false).vars;
-  });
-  snapshotter.chargeScalars(finalVars);
-  return { traceItems: recorder.traceItems, finalVars, ...run };
+  snapshotter.chargeScalars(recording.finalVars);
+  return recording;
 }
 
 const MAX_SNAPSHOT_NODES = 4096;
-const TRACE_NODE_COST = 32;
 
 interface ListSnapshots {
   scalar: WeakMap<TraceList, Scalar[]>;
@@ -74,7 +74,7 @@ interface SnapshotRoot {
 class Snapshotter {
   private readonly lists: ListSnapshots = { scalar: new WeakMap(), display: new WeakMap() };
   private readonly chargedSnapshots = new WeakSet<object>();
-  private remainingTraceSize = LIMITS.maxDartTraceSize;
+  private readonly charge = traceBudget(LIMITS.maxDartTraceSize);
 
   constructor(
     private readonly runtime: Runtime,
@@ -82,7 +82,7 @@ class Snapshotter {
   ) {}
 
   recordItem(item: TraceItem): TraceItem {
-    this.charge(item.board.length + TRACE_NODE_COST * (item.callLines.length + item.turtles.length * 4 + 1));
+    this.charge(traceItemBaseCost(item));
     this.chargeScalars(item.vars);
     for (const [name, node] of Object.entries(item.referenceVars)) {
       this.charge(name.length);
@@ -128,11 +128,6 @@ class Snapshotter {
     this.chargedSnapshots.add(snapshot);
     this.charge(TRACE_NODE_COST);
     return true;
-  }
-
-  private charge(cost: number): void {
-    this.remainingTraceSize -= cost;
-    if (this.remainingTraceSize < 0) throw new ExecutionLimitError('trace');
   }
 
   variablesOf(frame: Frame, withContext: boolean, includeReferences = false): TraceVariables {

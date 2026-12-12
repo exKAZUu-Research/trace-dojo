@@ -1,4 +1,7 @@
-// code-gauge-allow-file fileNcss -- Keeps decimal and hexadecimal literal normalization beside their shared precision bounds.
+import { roundBinary, scaleToFloat } from '../interpreter/binaryFloat';
+import { holdsForOrder } from '../interpreter/comparison';
+import { exactParts } from '../interpreter/floatFormat';
+
 /**
  * Go's constants have arbitrary precision: integers are exact, and floating-point constants are exact fractions here,
  * which Go's compiler approximates with at least 256 bits of mantissa.
@@ -256,7 +259,7 @@ export function binaryConstant(operator: string, a: Constant, b: Constant, integ
   }
   if (a.kind === 'string' && b.kind === 'string') {
     if (operator === '+') return { kind: 'string', value: a.value + b.value };
-    return { kind: 'bool', value: compareOperator(operator, a.value < b.value ? -1 : a.value > b.value ? 1 : 0) };
+    return { kind: 'bool', value: holdsForOrder(operator, a.value < b.value ? -1 : a.value > b.value ? 1 : 0) };
   }
   const kind = commonKind(a, b);
   const left = widen(a, kind);
@@ -295,7 +298,7 @@ export function binaryConstant(operator: string, a: Constant, b: Constant, integ
         return intConstant(x & ~y);
       }
       default: {
-        return { kind: 'bool', value: compareOperator(operator, x < y ? -1 : x > y ? 1 : 0) };
+        return { kind: 'bool', value: holdsForOrder(operator, x < y ? -1 : x > y ? 1 : 0) };
       }
     }
   }
@@ -316,7 +319,7 @@ export function binaryConstant(operator: string, a: Constant, b: Constant, integ
         return floatConstant(div(x, y));
       }
       default: {
-        return { kind: 'bool', value: compareOperator(operator, compareRational(x, y)) };
+        return { kind: 'bool', value: holdsForOrder(operator, compareRational(x, y)) };
       }
     }
   }
@@ -354,30 +357,6 @@ export function binaryConstant(operator: string, a: Constant, b: Constant, integ
 
 function floatConstant(value: Rational): Constant {
   return { kind: 'float', value };
-}
-
-function compareOperator(operator: string, comparison: number): boolean {
-  switch (operator) {
-    case '==': {
-      return comparison === 0;
-    }
-    case '!=': {
-      return comparison !== 0;
-    }
-    case '<': {
-      return comparison < 0;
-    }
-    case '<=': {
-      return comparison <= 0;
-    }
-    case '>': {
-      return comparison > 0;
-    }
-    case '>=': {
-      return comparison >= 0;
-    }
-  }
-  throw new Error(`Invalid comparison ${operator}`);
 }
 
 export function shiftConstant(operator: '<<' | '>>', value: bigint, count: bigint): Constant {
@@ -442,73 +421,15 @@ function rationalInteger(value: Rational): bigint | undefined {
 
 /** Rounds an exact fraction to the nearest double, or float32 when `single`, halves to even. */
 export function rationalToFloat({ num, den, exp }: Rational, single = false): number {
-  if (num === 0n) return 0;
-  if (exp !== undefined) return num < 0n ? -scaleToFloat(-num, exp, single) : scaleToFloat(num, exp, single);
-  const negative = num < 0n;
-  const magnitude = negative ? -num : num;
-  // Scales the quotient to at least 66 significant bits, then rounds once with a sticky bit.
-  const shift = den.toString(2).length - magnitude.toString(2).length + 66;
-  const numerator = shift > 0 ? magnitude << BigInt(shift) : magnitude;
-  const denominator = shift < 0 ? den << BigInt(-shift) : den;
-  let quotient = numerator / denominator;
-  if (numerator % denominator !== 0n) quotient |= 1n;
-  const result = scaleToFloat(quotient, -shift, single);
-  return negative ? -result : result;
-}
-
-const MAX_FLOAT32 = 3.4028234663852886e38;
-
-/**
- * Computes `mantissa * 2 ** exponent` rounded once to the nearest double, or float32 when `single`, halves to even,
- * handling subnormals.
- */
-// code-gauge-allow functionCognitiveComplexity -- Keeps decimal and hexadecimal literal normalization beside their shared precision bounds.
-export function scaleToFloat(mantissa: bigint, exponent: number, single = false): number {
-  if (mantissa === 0n) return 0;
-  const bits = mantissa.toString(2).length;
-  if (bits + exponent > 1025) return Infinity;
-  if (bits + exponent < -1075) return 0;
-  if (single) {
-    const result = scaleToFloat(roundToBits(mantissa, exponent, 24, -149), Math.max(bits + exponent - 24, -149));
-    return result > MAX_FLOAT32 ? Infinity : result;
-  }
-  const lowestBit = Math.max(bits + exponent - 53, -1074);
-  const drop = lowestBit - exponent;
-  let value = mantissa;
-  if (drop > 0) {
-    const bigDrop = BigInt(drop);
-    const half = 1n << (bigDrop - 1n);
-    const remainder = value & ((1n << bigDrop) - 1n);
-    value >>= bigDrop;
-    if (remainder > half || (remainder === half && (value & 1n) === 1n)) value += 1n;
-    if (lowestBit > 971) return value === 0n ? 0 : Infinity;
-    return Number(value) * 2 ** lowestBit;
-  }
-  return Number(value) * 2 ** exponent;
-}
-
-/** The integer `mantissa * 2 ** exponent` scaled to keep `precision` bits above `minimumBit`, rounded half to even. */
-function roundToBits(mantissa: bigint, exponent: number, precision: number, minimumBit: number): bigint {
-  const lowestBit = Math.max(mantissa.toString(2).length + exponent - precision, minimumBit);
-  const drop = lowestBit - exponent;
-  if (drop <= 0) return mantissa << BigInt(-drop);
-  const bigDrop = BigInt(drop);
-  const half = 1n << (bigDrop - 1n);
-  const remainder = mantissa & ((1n << bigDrop) - 1n);
-  const value = mantissa >> bigDrop;
-  return remainder > half || (remainder === half && (value & 1n) === 1n) ? value + 1n : value;
+  if (exp !== undefined) return scaleToFloat(num, exp, single);
+  const result = roundBinary(num < 0n ? -num : num, den, 0, single);
+  return num < 0n ? -result : result;
 }
 
 /** The exact fraction a finite double holds. */
 export function floatToRational(value: number): Rational {
   if (value === 0) return ZERO;
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, Math.abs(value));
-  const bits = view.getBigUint64(0);
-  const biased = Number(bits >> 52n);
-  let mantissa = bits & ((1n << 52n) - 1n);
-  if (biased !== 0) mantissa |= 1n << 52n;
-  const exponent = biased === 0 ? -1074 : biased - 1075;
+  const { mantissa, exponent } = exactParts(value);
   const signed = value < 0 ? -mantissa : mantissa;
   return exponent >= 0 ? rational(signed << BigInt(exponent)) : rational(signed, 1n << BigInt(-exponent));
 }

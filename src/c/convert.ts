@@ -1,9 +1,9 @@
 // code-gauge-allow-file fileNcss -- C syntax conversion shares scoped names and tree-sitter recovery.
-import type { Node, Parser } from '@willbooster/web-tree-sitter';
+import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
 import type { ExecutionBudget } from '../interpreter/limits';
-import { parseSource } from '../interpreter/treeSitter';
+import { type LanguageParser, parseSource } from '../interpreter/treeSitter';
 import {
   type BinaryOperator,
   type Compound,
@@ -120,7 +120,7 @@ export class Converter {
 
   constructor(
     builtinTypedefs: readonly string[],
-    private readonly parser: Parser,
+    private readonly parser: LanguageParser,
     private readonly fromHeader?: string,
     private readonly recovery?: ExecutionBudget
   ) {

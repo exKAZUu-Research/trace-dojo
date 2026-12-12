@@ -9,14 +9,15 @@ import { MAX_ACTIVE_DURATION_MS_AFTER_LAST_EVENT, MIN_INTERVAL_MS_OF_ACTIVE_EVEN
 import { useAuthContextSelector } from '@/contexts/AuthContext';
 import { backendTrpcReact } from '@/infrastructures/trpcBackend/client';
 import { Button, HStack, Tooltip, VStack } from '@/infrastructures/useClient/chakra';
+import type { MainEntry } from '@/problems/courses/resolveCourses';
 import type { FillInBlankVerdict } from '@/problems/fillInBlank/grade';
 import { gradeInBrowser } from '@/problems/fillInBlank/gradeInBrowser';
 import { generateMainInBrowser } from '@/problems/generation/generateInBrowser';
 import { generatedProblemSchema, type GeneratedProblemSnapshot } from '@/problems/generation/snapshot';
 import type { ChallengeTarget } from '@/problems/generation/types';
-import type { CourseId, getMainEntry, ProblemId } from '@/problems/problemData';
+import type { CourseId, ProblemId } from '@/problems/problemData';
 import { useInstantiatedProblem } from '@/problems/useInstantiatedProblem';
-import type { OrdinaryJavaProblemData } from '@/types';
+import { isTraceProblemType } from '@/types';
 import { isProblemSessionExpired } from '@/utils/problemSessionError';
 
 import type { ProblemSession } from '../../../../../../../../../db/schema';
@@ -29,21 +30,16 @@ import { ReloadNotice } from './ReloadNotice';
 interface Props {
   initialProblemSession: ProblemSession;
   userId: string;
-  javaProblem?: OrdinaryJavaProblemData;
   lastSubmittedCode?: string;
-  mainEntry?: ReturnType<typeof getMainEntry>;
-  programTemplate?: string;
+  mainEntry: MainEntry;
 }
 
 interface GeneratedProps extends Props {
-  entry: NonNullable<Props['mainEntry']>;
   format: 'fillInBlank' | 'bugFix';
 }
 
 interface PreparedProps extends Props {
-  readyProblem?: GeneratedProblemSnapshot | OrdinaryJavaProblemData;
-  editorFormat?: 'bugFix' | 'fillInBlank';
-  generatedIdentity?: { problemId: string; problemFormat: 'fillInBlank' | 'bugFix' };
+  readyProblem?: GeneratedProblemSnapshot;
 }
 
 export const ProblemPageOnClient: React.FC<Props> = (props) => {
@@ -57,37 +53,22 @@ export const ProblemPageOnClient: React.FC<Props> = (props) => {
   ]);
   const entry = props.mainEntry;
   if (!matchesRoute(props, params)) notFound();
-  if (entry && entry.format !== 'regular') {
-    const identity = { problemId: entry.id, problemFormat: entry.format };
+  if (entry.format !== 'regular') {
     const stored = props.initialProblemSession.generatedProblem;
-    if (!stored) return <GeneratedSession key={key} {...props} entry={entry} format={entry.format} />;
+    if (!stored) return <GeneratedSession key={key} {...props} format={entry.format} />;
     let snapshot: GeneratedProblemSnapshot;
     try {
       snapshot = generatedProblemSchema.parse(JSON.parse(stored));
     } catch {
       return <ProblemPreparation failed />;
     }
-    return (
-      <ProblemSessionPage
-        key={key}
-        {...props}
-        readyProblem={snapshot}
-        editorFormat={entry.format}
-        generatedIdentity={identity}
-      />
-    );
+    return <ProblemSessionPage key={key} {...props} readyProblem={snapshot} />;
   }
-  return (
-    <ProblemSessionPage
-      key={key}
-      {...props}
-      readyProblem={props.javaProblem}
-      editorFormat={props.javaProblem?.problemFormat}
-    />
-  );
+  return <ProblemSessionPage key={key} {...props} />;
 };
 
-const GeneratedSession: React.FC<GeneratedProps> = ({ entry, format, ...props }) => {
+const GeneratedSession: React.FC<GeneratedProps> = ({ format, ...props }) => {
+  const entry = props.mainEntry;
   const { mutateAsync: admit } = backendTrpcReact.admitGeneratedProblem.useMutation();
   const { problemVariablesSeed: seed, id: sessionId } = props.initialProblemSession;
   const [result, setResult] = useImmer<{ snapshot?: GeneratedProblemSnapshot } | undefined>(undefined);
@@ -117,14 +98,7 @@ const GeneratedSession: React.FC<GeneratedProps> = ({ entry, format, ...props })
     };
   }, [admit, entry, format, seed, sessionId, setResult]);
   if (!result?.snapshot) return <ProblemPreparation failed={Boolean(result)} />;
-  return (
-    <ProblemSessionPage
-      {...props}
-      readyProblem={result.snapshot}
-      editorFormat={format}
-      generatedIdentity={{ problemId: entry.id, problemFormat: format }}
-    />
-  );
+  return <ProblemSessionPage {...props} readyProblem={result.snapshot} />;
 };
 
 // code-gauge-allow functionCognitiveComplexity -- Session updates and grading share the active session guard and elapsed-time tracker.
@@ -134,10 +108,10 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
 
   const params = useParams<{ courseId: CourseId; lectureId: string; problemId: ProblemId }>();
   const instantiation = useInstantiatedProblem(
-    props.readyProblem || props.programTemplate === undefined
+    props.readyProblem
       ? undefined
       : {
-          programTemplate: props.programTemplate,
+          programTemplate: props.mainEntry.program,
           seed: props.initialProblemSession.problemVariablesSeed,
         }
   );
@@ -146,18 +120,7 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
   const [problemSession, setProblemSession] = useImmer(props.initialProblemSession);
 
   const lastActionTimeRef = useRef(0);
-  const isCurrentSession = useRef(false);
-  useLayoutEffect(() => {
-    isCurrentSession.current = true;
-    return () => {
-      isCurrentSession.current = false;
-    };
-  }, []);
-
-  const [isSessionExpired, setIsSessionExpired] = useState(false);
-  const onSessionError = (error: unknown): void => {
-    if (isCurrentSession.current && isProblemSessionExpired(error)) setIsSessionExpired(true);
-  };
+  const { isSessionExpired, onSessionError, isCurrentSession } = useSessionExpiry();
   useMonitorUserActivity(props, lastActionTimeRef, onSessionError, isSessionExpired, problem !== undefined);
 
   const updateProblemSessionMutation = backendTrpcReact.updateProblemSession.useMutation({ onError: onSessionError });
@@ -182,7 +145,11 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
   const createFillInBlankSubmissionMutation = backendTrpcReact.createFillInBlankSubmission.useMutation({
     onError: onSessionError,
   });
-  const gradeCode = async (problem: ChallengeTarget, code: string): Promise<FillInBlankVerdict> => {
+  const gradeCode = async (
+    problem: ChallengeTarget,
+    problemFormat: GeneratedProps['format'],
+    code: string
+  ): Promise<FillInBlankVerdict> => {
     const newProblemSession = await updateProblemSessionMutation.mutateAsync({
       id: problemSession.id,
       incrementalElapsedMilliseconds: getIncrementalElapsedMilliseconds(lastActionTimeRef),
@@ -194,7 +161,8 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
         sessionId: problemSession.id,
         code,
         elapsedMilliseconds: newProblemSession.elapsedMilliseconds,
-        ...props.generatedIdentity,
+        problemId: props.mainEntry.id,
+        problemFormat,
         isCorrect: status === 'correct',
       });
     });
@@ -216,8 +184,6 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
     [problemSession.id, setProblemSession, updateProblemSessionMutation]
   );
 
-  if (instantiation.status === 'absent' && !props.readyProblem) notFound();
-
   if (isSessionExpired) {
     return (
       <ReloadNotice
@@ -227,7 +193,7 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
     );
   }
 
-  const isCodeEditor = problemSession.problemType === 'fillInBlank' || problemSession.problemType === 'bugFix';
+  const { format } = props.mainEntry;
 
   return (
     <VStack align="stretch" spacing={4}>
@@ -236,7 +202,7 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
         lectureId={params.lectureId}
         problemId={params.problemId}
         actions={
-          !isCodeEditor && problem && 'traceItems' in problem ? (
+          problem && 'traceItems' in problem ? (
             <StepModeActions
               isAdmin={isAdmin}
               problemSession={problemSession}
@@ -249,13 +215,13 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
 
       {!problem ? (
         <ProblemPreparation failed={instantiation.status === 'failed'} />
-      ) : isCodeEditor ? (
+      ) : format !== 'regular' ? (
         <FillInBlankBody
           key={`${problemSession.id}:${problem.displayProgram}`}
           draftContext={{
             userId: props.userId,
             mode: 'ordinary',
-            problemFormat: props.editorFormat,
+            problemFormat: format,
             courseId: params.courseId,
             lectureId: params.lectureId,
             problemId: params.problemId,
@@ -263,9 +229,9 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
             seed: props.initialProblemSession.problemVariablesSeed,
           }}
           lastSubmittedCode={props.lastSubmittedCode}
-          gradeCode={(code) => gradeCode(problem, code)}
+          gradeCode={(code) => gradeCode(problem, format, code)}
           problem={{
-            problemFormat: props.editorFormat,
+            problemFormat: format,
             displayProgram: problem.displayProgram,
             finalBoard: problem.finalBoard,
             finalTurtles: problem.finalTurtles,
@@ -316,6 +282,25 @@ const StepModeActions: React.FC<{
   );
 };
 
+function useSessionExpiry(): {
+  isSessionExpired: boolean;
+  onSessionError: (error: unknown) => void;
+  isCurrentSession: React.RefObject<boolean>;
+} {
+  const isCurrentSession = useRef(false);
+  useLayoutEffect(() => {
+    isCurrentSession.current = true;
+    return () => {
+      isCurrentSession.current = false;
+    };
+  }, []);
+  const [isSessionExpired, setIsSessionExpired] = useState(false);
+  const onSessionError = (error: unknown): void => {
+    if (isCurrentSession.current && isProblemSessionExpired(error)) setIsSessionExpired(true);
+  };
+  return { isSessionExpired, onSessionError, isCurrentSession };
+}
+
 function useMonitorUserActivity(
   props: Props,
   lastActionTimeRef: React.RefObject<number>,
@@ -355,22 +340,12 @@ const matchesRoute = (
   { courseId, lectureId, problemId }: { courseId: string; lectureId: string; problemId: string }
 ): boolean => {
   const { problemType } = props.initialProblemSession;
-  if (props.mainEntry) {
-    const entry = props.mainEntry;
-    return (
-      entry.courseId === courseId &&
-      entry.lectureId === lectureId &&
-      entry.id === problemId &&
-      props.initialProblemSession.problemId === problemId &&
-      (entry.format === 'regular'
-        ? problemType === 'executionResult' || problemType === 'step'
-        : entry.format === problemType)
-    );
-  }
-  if (!props.javaProblem) return problemType !== 'bugFix';
+  const entry = props.mainEntry;
   return (
-    props.javaProblem.problemId === problemId &&
+    entry.courseId === courseId &&
+    entry.lectureId === lectureId &&
+    entry.id === problemId &&
     props.initialProblemSession.problemId === problemId &&
-    problemType === props.javaProblem.problemFormat
+    (entry.format === 'regular' ? isTraceProblemType(problemType) : entry.format === problemType)
   );
 };

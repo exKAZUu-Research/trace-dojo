@@ -1,5 +1,6 @@
+import { propertyAnnotationSite, synchronizedRestriction } from './annotationSites';
 // code-gauge-allow-file fileNcss -- the compiler of one area of Kotlin, whose parts call each other closely.
-import type { Expression, ParameterDecl, PropertyDecl } from './ast';
+import type { Expression, ParameterDecl, PropertyDecl, SecondaryConstructorDecl, Statement } from './ast';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
 import {
   type Compiled,
@@ -15,13 +16,68 @@ import {
 } from './compilerBase';
 import { type FileContext } from './compilerCore';
 import { type ClassEntry, DeclarationCompiler, type FunctionEntry, type PropertyEntry } from './declarationCompiler';
-import { propertyRepr, returnRepr } from './dispatch';
-import { Frame, type FunctionInfo, MISSING } from './runtime';
+import { instanceOf, propertyRepr, returnRepr } from './dispatch';
+import { setReifiedAccess } from './reified';
+import { approximateAnonymousResult } from './resultInference';
+import { Frame, type FunctionInfo, localEnvOf, MISSING, UNASSIGNED } from './runtime';
+import { exposedSignatureType } from './signatureVisibility';
 import type { ClassSymbol, FunctionSymbol, ParameterSymbol, PropertySymbol } from './symbols';
 import { VariableSymbol } from './symbols';
+import { TailCallSignal, tailCallsOf } from './tailCalls';
 import { anyType, isSameType, isSubtype, substitutionOf } from './typeRelations';
 import { type ClassType, isNonNullClass, type KType, resolved } from './types';
+import { uninitializedCheck } from './uninitialized';
 import { KObject, UNIT, type Value } from './values';
+
+/** A class declared in a function body: the context of what it captures, and where its declaration stores that. */
+export interface LocalClass {
+  context: FunctionContext;
+  declaringInfo: FunctionInfo;
+  envVariable: VariableSymbol;
+  optIns: ReadonlySet<ClassSymbol>;
+}
+
+/**
+ * The frame of what a class declared in a function body captured for an instance, made when the instance is first
+ * initialized from what the declaration made, as the code creating the instance sees it.
+ */
+function localFrameOf(caller: Frame, instance: KObject, cls: ClassSymbol, local: LocalClass): Frame {
+  const existing = instance.localFrames?.get(cls) as Frame | undefined;
+  if (existing) return existing;
+  const { envVariable } = local;
+  const { captured, declaring } = localEnvOf(caller, envVariable, local.declaringInfo, envVariable.slot);
+  const frame = new Frame(caller.runtime, local.context.info, captured, instance, undefined);
+  frame.enclosing = declaring;
+  instance.localFrames ??= new Map();
+  instance.localFrames.set(cls, frame);
+  return frame;
+}
+
+/**
+ * Runs a `tailrec` function's body again in its frame with the arguments of each tail call it makes of itself. The
+ * slots after the arguments up to `hiddenEnd` hold what a call passes besides them, as a member extension's instance,
+ * which a call of the function itself passes again, so they keep their values while the body's locals start over.
+ */
+export function restartingOnTailCalls(run: Eval, hiddenEnd: number): Eval {
+  return (frame) => {
+    for (;;) {
+      try {
+        return run(frame);
+      } catch (error) {
+        restartTailCall(frame, error, hiddenEnd);
+      }
+    }
+  };
+}
+
+export function restartTailCall(frame: Frame, error: unknown, hiddenEnd: number): void {
+  if (!(error instanceof TailCallSignal) || error.frame !== frame) throw error;
+  const hidden = frame.locals.slice(error.args.length, hiddenEnd);
+  frame.locals.fill(UNASSIGNED);
+  for (const [index, value] of error.args.entries()) frame.locals[index] = value;
+  for (const [index, value] of hidden.entries()) frame.locals[error.args.length + index] = value;
+  frame.runtime.spend();
+}
 
 /** Compiles the bodies of functions, the accessors and initializers of properties, and the initializers of classes and objects. */
 export abstract class BodyCompiler extends DeclarationCompiler {
@@ -30,31 +86,122 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   protected compileBodies(): void {
     for (const entry of this.propertyEntries) this.ensurePropertyCompiled(entry);
     // The defaults need the types of the fields, which inferred properties have only now.
-    const done = new Set<ClassSymbol>();
-    const setDefaults = (cls: ClassSymbol): void => {
-      const entry = this.entryOfClass.get(cls);
-      if (!entry || done.has(cls)) return;
-      done.add(cls);
-      if (cls.superclass) setDefaults(cls.superclass.cls);
-      this.layOutFields(entry);
-      const defaults: Value[] = [...(cls.superclass?.cls.fieldDefaults ?? [])];
-      defaults.length = cls.fieldCount;
-      for (const property of cls.ownFields) defaults[property.slot as number] = this.defaultValueOf(property.type);
-      cls.fieldDefaults = defaults;
-    };
-    for (const entry of this.classEntries) setDefaults(entry.symbol);
+    for (const entry of this.classEntries) this.setFieldDefaults(entry.symbol);
     for (const entry of this.functionEntries) this.ensureFunctionCompiled(entry);
     this.validateOverrideTypes();
     this.validateJvmSignatures();
+    this.checkSignatureVisibility();
     for (const entry of this.classEntries) {
+      if (this.classesCompiledInScope.has(entry)) continue;
       this.file = entry.file;
       this.compileClassInitializer(entry);
     }
   }
 
+  private checkSignatureVisibility(): void {
+    for (const { file, symbol } of [...this.functionEntries, ...this.propertyEntries, ...this.classEntries]) {
+      if (file.isLibrary) continue;
+      this.file = file;
+      const signatures =
+        symbol.kind === 'function' || symbol.kind === 'property'
+          ? [symbol]
+          : [symbol, ...symbol.constructors, ...symbol.ownFields];
+      for (const declaration of signatures) {
+        const exposed = exposedSignatureType(declaration, this.classifierVisibility);
+        if (exposed)
+          this.error(
+            declaration.row,
+            `${declaration.name} の宣言には、公開範囲が狭い型 ${exposed.name} を使えません。`
+          );
+      }
+    }
+  }
+
+  private readonly laidOutClasses = new Set<ClassSymbol>();
+
+  /** Lays out a class's fields after its superclass's, with the JVM's default value of each field's type. */
+  private setFieldDefaults(cls: ClassSymbol): void {
+    const entry = this.entryOfClass.get(cls);
+    if (!entry || this.laidOutClasses.has(cls)) return;
+    this.laidOutClasses.add(cls);
+    if (cls.superclass) this.setFieldDefaults(cls.superclass.cls);
+    this.layOutFields(entry);
+    const defaults: Value[] = [...(cls.superclass?.cls.fieldDefaults ?? [])];
+    defaults.length = cls.fieldCount;
+    for (const property of cls.ownFields) defaults[property.slot as number] = this.defaultValueOf(property.type);
+    cls.fieldDefaults = defaults;
+  }
+
+  /** The classes compiled where a function body or an object expression declares them, which the phases skip. */
+  private readonly classesCompiledInScope = new Set<ClassEntry>();
+
+  /** What a class declared in a function body captures, which its members read when they run. */
+  protected readonly localClasses = new Map<ClassSymbol, LocalClass>();
+
+  /**
+   * Compiles the classes a function body or an object expression declares, there, with the bodies of their members,
+   * whose contexts capture what they read through their class's capture context.
+   */
+  protected compileClassesInScope(entries: ClassEntry[]): void {
+    const savedFlow = this.flow;
+    const savedFile = this.file;
+    const savedBase = this.localFlowBase;
+    this.localFlowBase = savedFlow.copy();
+    try {
+      for (const entry of entries) this.classesCompiledInScope.add(entry);
+      for (const entry of this.propertyEntries)
+        if (entry.cls && entries.includes(entry.cls)) this.ensurePropertyCompiled(entry);
+      for (const entry of entries) this.setFieldDefaults(entry.symbol);
+      for (const entry of this.functionEntries)
+        if (entry.cls && entries.includes(entry.cls)) this.ensureFunctionCompiled(entry);
+      this.validateOverrideTypes();
+      for (const entry of entries) {
+        this.file = entry.file;
+        this.compileClassInitializer(entry);
+      }
+    } finally {
+      this.flow = savedFlow;
+      this.file = savedFile;
+      this.localFlowBase = savedBase;
+    }
+  }
+
+  /** The flow around a local class's declaration, whose assigned variables its members may read. */
+  private localFlowBase: Flow | undefined;
+
+  /** The capture context of a class declared in a function body, the parent of its members' contexts. */
+  protected captureParentOf(cls: ClassSymbol | undefined): FunctionContext | undefined {
+    return cls ? this.localClasses.get(cls)?.context : undefined;
+  }
+
+  /**
+   * What a member of a class declared in a function body runs with: what its context captured, built from the frame
+   * of what the class captured, which an instance gets when it is created, and that frame, which leads to the frame
+   * that declared the class.
+   */
+  protected localCapture(
+    cls: ClassSymbol | undefined,
+    context: FunctionContext
+  ): ((caller: Frame, receiver: Value) => { captured: unknown[]; enclosing: Frame | undefined }) | undefined {
+    const local = cls && this.localClasses.get(cls);
+    if (!local) return undefined;
+    const build = this.captureBuilder(local.context, context);
+    return (caller, receiver) => {
+      const frame = localFrameOf(caller, receiver as KObject, cls, local);
+      return { captured: build(frame), enclosing: frame };
+    };
+  }
+
+  /** The local functions whose bodies are being compiled to infer their result types. */
+  protected readonly inferringLocalFunctions = new Set<FunctionSymbol>();
+
   protected ensureReturnType(func: FunctionSymbol, row: number): KType {
     if (func.returnType) return func.returnType;
-    const entry = this.entryOfFunction.get(func);
+    const declaration = this.implementationMemberOf(func);
+    const entry = this.entryOfFunction.get(declaration);
+    // A local function infers its result type from its body, which then cannot call it.
+    if (this.inferringLocalFunctions.has(declaration))
+      this.error(row, `関数 ${func.name} は自分を呼んでいるので、戻り値の型を書いてください。`);
     if (!entry) return this.core.unit.type;
     if (entry.state === 'compiling')
       this.error(row, `関数 ${func.name} は自分を呼んでいるので、戻り値の型を書いてください。`);
@@ -64,7 +211,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   protected ensurePropertyType(property: PropertySymbol, row: number): KType {
     if (property.type) return property.type;
-    const entry = this.entryOfProperty.get(property);
+    const entry = this.entryOfProperty.get(this.implementationMemberOf(property));
     if (!entry) return anyType(true);
     if (entry.state === 'compiling')
       this.error(row, `プロパティ ${property.name} は自分を使っているので、型を書いてください。`);
@@ -72,10 +219,19 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     return property.type ?? anyType(true);
   }
 
-  /** Starts the flow of code compiled on its own, where only the constructor parameters initializers see are assigned. */
+  /**
+   * Starts the flow of code compiled on its own, where only the constructor parameters initializers see, and the
+   * variables assigned where a local class is declared, are assigned.
+   */
   protected startFlow(): void {
-    this.flow = new Flow();
+    this.startOwnFlow();
     for (const variable of this.initializerVariables) this.flow.assigned.add(variable);
+  }
+
+  /** Starts a flow where only the variables assigned where a local class is declared are assigned. */
+  private startOwnFlow(): void {
+    this.flow = new Flow();
+    for (const variable of this.localFlowBase?.assigned ?? []) this.flow.assigned.add(variable);
   }
 
   /**
@@ -90,8 +246,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     this.file = file;
     this.startFlow();
     this.uninitializedProperties = undefined;
+    const local = entry.cls && this.localClasses.get(entry.cls.symbol);
+    const deferUseSiteChecks = this.useSiteChecksDeferred && local?.context.isProbe === true;
+    const optIns = [...this.classOptIns(entry.cls?.symbol), ...entry.symbol.optIns, ...(local?.optIns ?? [])];
     try {
-      return compile();
+      return this.withUseSiteChecksDeferred(deferUseSiteChecks, () => this.withOptInScope(optIns, compile));
     } catch (error) {
       entry.state = 'pending';
       throw error;
@@ -103,31 +262,52 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   }
 
   // code-gauge-allow functionNcss -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
+  // code-gauge-allow duplicateLines -- the copies compile the same Kotlin construct in different contexts, whose differences sit between the shared lines.
+  // code-gauge-allow functionCognitiveComplexity -- Default arguments, body evaluation, and file initialization share the prepared function frame.
   private ensureFunctionCompiled(entry: FunctionEntry): void {
     if (entry.state !== 'pending') return;
     entry.state = 'compiling';
     this.withSavedState(entry, () => {
       const { decl, symbol } = entry;
-      const context = new FunctionContext(undefined, false, symbol.name, entry.file.isLibrary, undefined);
-      Object.defineProperty(context, 'returnTarget', { value: context });
-      context.info.isAtomic = symbol.isAtomic;
-      const scope = new Scope(entry.scope, context);
-      const thisType = this.addReceivers(scope, context, entry.cls, symbol.extensionReceiver, symbol.name);
-      // An object's members show its properties as `Name.x`, as Java's static members do, rather than as `this.x`.
-      context.info.showsThis =
-        thisType !== undefined && entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;
+      const { context, scope, dispatch } = this.functionScope(entry);
       const variables = symbol.params.map((param, index) =>
         this.newParameter(
           scope,
           context,
           param.name,
-          param.isVararg ? this.varargType(param.type) : param.type,
-          decl.params[index].row
+          this.parameterValueType(param),
+          decl.params[index].row,
+          param.inlineMode
         )
       );
+      if (dispatch) {
+        dispatch.slot = context.allocate('\0dispatchReceiver', dispatch.type, false);
+        symbol.dispatchReceiverIndex = dispatch.slot;
+      }
+      const reified = symbol.typeParameters.filter((param) => param.isReified);
+      if (reified.length > 0 && decl.body) {
+        // A call passes the reified type arguments after the arguments, in the frame's next slot.
+        const slot = context.allocate('\0typeArguments', this.core.any.type, false);
+        for (const [index, param] of reified.entries()) setReifiedAccess(param, { info: context.info, slot, index });
+        symbol.passesTypeArguments = true;
+      }
+      if (symbol.isSuspendVersion) {
+        for (const [index, variable] of variables.entries())
+          variable.suspendInvocable = resolved(symbol.params[index].type).kind === 'function';
+      }
+      const hiddenEnd = context.info.slotCount;
       const defaults = this.compileParameterDefaults(decl.params, symbol.params, variables, scope, context);
       symbol.defaultsInfo = context.info;
       if (!decl.body) {
+        entry.state = 'done';
+        return;
+      }
+      if (symbol.isSuspend) {
+        context.isSuspend = true;
+        this.compileSuspendFunction(entry, scope, context, defaults, hiddenEnd);
+        if (!entry.cls && !symbol.isInline)
+          symbol.invokeSuspend = initializeFileBefore(entry.file, symbol.invokeSuspend);
+        this.validateOperatorResult(decl, symbol);
         entry.state = 'done';
         return;
       }
@@ -156,18 +336,142 @@ export abstract class BodyCompiler extends DeclarationCompiler {
           return UNIT;
         };
       }
-      this.finishFunction(symbol, context, defaults, body);
+      this.validateOperatorResult(decl, symbol);
+      this.finishFunction(symbol, context, defaults, body, hiddenEnd);
+      if (!entry.cls && !symbol.isInline) symbol.invoke = initializeFileBefore(entry.file, symbol.invoke);
       entry.state = 'done';
     });
   }
 
-  /** The type a `vararg` parameter has inside its function: an array of its elements. */
-  protected abstract varargType(elementType: KType): KType;
+  private functionScope(entry: FunctionEntry): {
+    context: FunctionContext;
+    scope: Scope;
+    dispatch: ReceiverSymbol | undefined;
+  } {
+    const { decl, symbol } = entry;
+    const context = new FunctionContext(
+      this.captureParentOf(entry.cls?.symbol),
+      false,
+      symbol.name,
+      entry.file.isLibrary,
+      undefined
+    );
+    Object.defineProperty(context, 'returnTarget', { value: context });
+    context.label = symbol.name;
+    if (symbol.isInline) context.inlineDeclaration = { symbol, visibility: symbol.visibility };
+    context.info.isAtomic = symbol.isAtomic;
+    // An extension declared in a class sees the class's instance, which calls pass, around its extension receiver.
+    const dispatch =
+      entry.cls && symbol.extensionReceiver && !(entry.cls.symbol.isObject && entry.cls.file.isLibrary)
+        ? new ReceiverSymbol(this.thisTypeOf(entry.cls.symbol), context, entry.cls.symbol, entry.cls.symbol.name)
+        : undefined;
+    let base = this.withOuterReceivers(entry.scope, entry.cls?.symbol, context, dispatch);
+    if (dispatch) {
+      base = new Scope(base, context);
+      base.receiver = dispatch;
+    }
+    const scope = new Scope(base, context);
+    const thisType = this.addReceivers(scope, context, entry.cls, symbol.extensionReceiver, symbol.name);
+    if (symbol.isTailrec && decl.body)
+      context.tailrec = {
+        symbol,
+        calls: tailCallsOf(decl.body, symbol.name, isNonNullClass(symbol.returnType, this.core.unit)),
+        receiver: scope.receiver,
+        dispatch,
+      };
+    // An object's members show its properties as `Name.x`, as Java's static members do, rather than as `this.x`.
+    context.info.showsThis =
+      thisType !== undefined && entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;
+    return { context, scope, dispatch };
+  }
 
-  private inferredResultType(compiled: Compiled): KType {
+  /** The compiler of the standard library, whose declarations a program's compiler has no entries for. */
+  private libraryCompiler: BodyCompiler | undefined;
+
+  setLibraryCompiler(compiler: BodyCompiler): void {
+    this.libraryCompiler = compiler;
+    for (const name of compiler.propertyNames) this.propertyNames.add(name);
+  }
+
+  protected suspendVersionOf(symbol: FunctionSymbol, row: number): FunctionSymbol {
+    const implementation = this.implementationMemberOf(symbol);
+    if (implementation.suspendVersion) return implementation.suspendVersion;
+    const entry = this.entryOfFunction.get(implementation);
+    if (!entry && this.libraryCompiler) return this.libraryCompiler.suspendVersionOf(implementation, row);
+    if (!entry?.decl.body)
+      return this.unavailable(
+        row,
+        `suspend 関数を呼ぶラムダを、関数の中で宣言したインライン関数 ${symbol.name} に渡すこと`
+      );
+    // The version shares the declaration and the symbol's types, with its own implementation.
+    const version = Object.assign(
+      Object.create(Object.getPrototypeOf(implementation) as object) as FunctionSymbol,
+      implementation
+    );
+    version.isSuspend = true;
+    version.isSuspendVersion = true;
+    version.invoke = undefined;
+    version.invokeSuspend = undefined;
+    version.suspendVersion = undefined;
+    implementation.suspendVersion = version;
+    this.ensureFunctionCompiled({ ...entry, symbol: version, state: 'pending' });
+    return version;
+  }
+
+  /** Compiles a suspend function's body as a coroutine's steps, which its `invokeSuspend` runs. */
+  protected abstract compileSuspendFunction(
+    entry: FunctionEntry,
+    scope: Scope,
+    context: FunctionContext,
+    defaults: (Eval | undefined)[],
+    hiddenEnd: number
+  ): void;
+
+  private approximatedDeclarationType(type: KType, { visibility, row }: FunctionSymbol | PropertySymbol): KType {
+    if (visibility === 'private') return type;
+    return approximateAnonymousResult(type, this.core.any.type, () =>
+      this.error(row, '親の型が複数ある匿名オブジェクトは、宣言の型を明示してください。')
+    );
+  }
+
+  protected inferredResultType(compiled: Compiled): KType {
     const type = resolved(compiled.type);
     if (compiled.integerLiteral) return this.primitiveType(this.primitiveOf(type) ?? 'Int');
     return type;
+  }
+
+  protected functionResultType(symbol: FunctionSymbol, inferred: KType): KType {
+    if (symbol.returnType) return symbol.returnType;
+    symbol.returnType = symbol.localEnv ? inferred : this.approximatedDeclarationType(inferred, symbol);
+    this.checkResultVariance(symbol);
+    return symbol.returnType;
+  }
+
+  /**
+   * The scope that sees the instances of the classes around an inner class as implicit receivers, nearest first, as
+   * `this@Outer` names them, after the inner class's own instance.
+   */
+  protected withOuterReceivers(
+    base: Scope,
+    cls: ClassSymbol | undefined,
+    context: FunctionContext,
+    owner?: ReceiverSymbol
+  ): Scope {
+    const outers: { cls: ClassSymbol; path: ClassSymbol[] }[] = [];
+    let path: ClassSymbol[] = [];
+    for (let current = cls; current?.isInner && current.outer; current = current.outer) {
+      path = [...path, current];
+      outers.push({ cls: current.outer, path });
+    }
+    let scope = base;
+    for (const outer of outers.toReversed()) {
+      scope = new Scope(scope, context);
+      scope.receiver = new ReceiverSymbol(this.thisTypeOf(outer.cls), context, outer.cls, outer.cls.name, {
+        classes: outer.path,
+        owner,
+      });
+    }
+    return scope;
   }
 
   /** Adds the implicit receivers of a member or extension: the class's instance, and an extension's receiver. */
@@ -182,9 +486,6 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     if (cls) {
       thisType = this.thisTypeOf(cls.symbol);
       if (!extension) scope.receiver = new ReceiverSymbol(thisType, context, cls.symbol, cls.symbol.name);
-      // An extension declared in an object, as `Int.minutes` in `Duration.Companion`, needs no instance of it.
-      else if (!cls.symbol.isObject || !cls.file.isLibrary)
-        this.unavailable(cls.symbol.row, 'クラスの中での拡張関数・拡張プロパティの宣言');
     }
     if (extension) {
       scope.receiver = new ReceiverSymbol(extension, context, undefined, label);
@@ -197,7 +498,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     symbol: FunctionSymbol,
     context: FunctionContext,
     defaults: (Eval | undefined)[],
-    body: Eval
+    body: Eval,
+    hiddenEnd: number
   ): void {
     const { info } = context;
     const fillsDefaults = defaults.some((evaluate) => evaluate !== undefined);
@@ -210,66 +512,131 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         }
       : body;
     const none: unknown[] = [];
-    symbol.invoke = (caller, receiver, args, callRow) =>
-      caller.runtime.call(info, caller, none, receiver, args, callRow, run);
+    const runs = context.tailrec ? restartingOnTailCalls(run, hiddenEnd) : run;
+    const local = this.localCapture(symbol.owner, context);
+    symbol.invoke = local
+      ? (caller, receiver, args, callRow) => {
+          const { captured, enclosing } = local(caller, instanceOf(symbol, receiver, args));
+          return caller.runtime.call(info, caller, captured, receiver, args, callRow, runs, enclosing);
+        }
+      : (caller, receiver, args, callRow) => caller.runtime.call(info, caller, none, receiver, args, callRow, runs);
   }
 
-  private compileExpressionBody(
+  protected compileExpressionBody(
     symbol: FunctionSymbol,
     expression: Expression,
     scope: Scope,
     context: FunctionContext
   ): Eval {
     // A declared result type also checks the returns inside the body, as `= if (c) return x else 0` has.
-    const declared = symbol.returnType !== undefined;
     if (symbol.returnType) {
       context.returnType = symbol.returnType;
       context.returnRepr = returnRepr(symbol);
     }
     const compiled = this.compileExpression(scope, context, expression, symbol.returnType);
-    symbol.returnType ??= this.inferredResultType(compiled);
-    // The returns of an inferred body must fit the type its value gives, as a declared one checks them as they compile.
-    const returnType = symbol.returnType;
-    const misfit = context.returnedTypes.find((type) => !isSubtype(type, returnType));
-    if (misfit) this.error(expression.row, typeMismatchMessage(returnType, misfit));
-    if (!declared) this.rejectDirectReturn(context, expression.row);
-    for (const settle of context.inferredReturns) settle(returnRepr(symbol));
-    context.returnType = symbol.returnType;
+    const returnType = this.finishExpressionBody(symbol, context, this.inferredResultType(compiled), expression.row);
     return convertRepr(
-      this.expectType(compiled, symbol.returnType, expression.row),
-      reprOf(this.core, symbol.returnType),
+      this.expectType(compiled, returnType, expression.row),
+      reprOf(this.core, returnType),
       returnRepr(symbol)
     );
   }
 
-  private ensurePropertyCompiled(entry: PropertyEntry): void {
+  protected finishExpressionBody(
+    symbol: FunctionSymbol,
+    context: FunctionContext,
+    inferred: KType,
+    row: number
+  ): KType {
+    const declared = symbol.returnType !== undefined;
+    const returnType = this.functionResultType(symbol, inferred);
+    // The returns of an inferred body must fit the type its value gives, as a declared one checks them as they compile.
+    const misfit = context.returnedTypes.find((type) => !isSubtype(type, returnType));
+    if (misfit) this.error(row, typeMismatchMessage(returnType, misfit));
+    if (!declared) this.rejectDirectReturn(context, row);
+    for (const settle of context.inferredReturns) settle(returnRepr(symbol));
+    context.returnType = returnType;
+    return returnType;
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- The property initializer and delegated or custom accessors share declaration state.
+  protected ensurePropertyCompiled(entry: PropertyEntry): void {
     if (entry.state !== 'pending') return;
     entry.state = 'compiling';
     this.withSavedState(entry, () => {
       const { decl, symbol } = entry;
       // Initializers run in the class's initializer, whose scope sees the primary constructor's parameters.
-      if (decl.initializer && !symbol.type) {
-        const context = this.initializerContext(entry);
-        const scope = this.initializerScope(entry, context);
-        const compiled = this.inPropertyInitializer(entry, context, () =>
-          this.compileExpression(scope, context, decl.initializer as Expression)
-        );
-        const type = resolved(compiled.type);
-        symbol.type = compiled.integerLiteral ? this.primitiveType(this.primitiveOf(type) ?? 'Int') : type;
-      }
+      if (decl.initializer && (!symbol.type || (symbol.isConst && !entry.file.isLibrary)))
+        this.preparePropertyInitializer(entry, decl.initializer);
       if (decl.delegate) this.compileMemberDelegate(entry);
-      else if (!symbol.type && decl.getter?.body) {
-        symbol.type = this.compileAccessorType(entry);
-      }
-      if (decl.getter?.body) this.withSavedState(entry, () => this.compileGetter(entry));
-      if (decl.setter?.body) this.withSavedState(entry, () => this.compileSetter(entry));
+      if (decl.getter?.body)
+        this.withSavedState(entry, () => this.withAccessorOptIns(entry, 'get', () => this.compileGetter(entry)));
+      this.notePropertyForCallResolution(symbol);
+      if (decl.setter?.body)
+        this.withSavedState(entry, () => this.withAccessorOptIns(entry, 'set', () => this.compileSetter(entry)));
+      if (!decl.type) this.checkPropertyVariance(symbol);
       this.validatePropertyStorage(entry);
+      if (!entry.cls && !symbol.isConst) {
+        symbol.get = initializeFileBefore(entry.file, symbol.get);
+        symbol.set = initializeFileBefore(entry.file, symbol.set);
+      }
       entry.state = 'done';
     });
   }
 
+  private withAccessorOptIns<T>(entry: PropertyEntry, kind: 'get' | 'set', compile: () => T): T {
+    const annotations = this.accessorAnnotations(entry.decl, kind);
+    return this.withOptIns(this.optInsOf(entry.scope, annotations), compile);
+  }
+
+  private preparePropertyInitializer(entry: PropertyEntry, initializer: Expression): void {
+    const { symbol } = entry;
+    const context = this.initializerContext(entry);
+    const scope = this.initializerScope(entry, context);
+    const compiled = this.compileInitializerBeforeLayout(entry, context, () =>
+      this.compileExpression(scope, context, initializer, symbol.type)
+    );
+    entry.initializer = compiled;
+    if (!symbol.type) {
+      const type = this.approximatedDeclarationType(resolved(compiled.type), symbol);
+      symbol.type = compiled.integerLiteral ? this.primitiveType(this.primitiveOf(type) ?? 'Int') : type;
+    }
+    if (symbol.isConst && !entry.file.isLibrary) {
+      const dependencies = new Set<PropertySymbol>();
+      if (!this.isConstantExpression(scope, initializer, compiled, dependencies))
+        this.error(initializer.row, 'const val の初期値には、定数を書いてください。');
+      entry.constantDependencies = dependencies;
+    }
+  }
+
   private initializerContexts = new Map<ClassEntry | FileContext, FunctionContext>();
   private activeFileInitializers = new Map<FunctionContext, PropertyEntry>();
+
+  private compileInitializerBeforeLayout(
+    entry: PropertyEntry,
+    context: FunctionContext,
+    compile: () => Compiled
+  ): Compiled {
+    if (!entry.cls) return this.inPropertyInitializer(entry, context, compile);
+    const saved = this.uninitializedProperties;
+    const reads: NonNullable<PropertyEntry['initializerFlow']>['reads'] = [];
+    const writes: NonNullable<PropertyEntry['initializerFlow']>['writes'] = [];
+    this.uninitializedProperties = {
+      context,
+      properties: new Set(),
+      deferred: {
+        read: (access, assigned) => reads.push({ ...access, assigned }),
+        write: (access) => writes.push(access),
+      },
+    };
+    try {
+      const compiled = compile();
+      entry.initializerFlow = { reads, writes, flow: this.flow.copy() };
+      return compiled;
+    } finally {
+      this.uninitializedProperties = saved;
+    }
+  }
 
   protected inPropertyInitializer<T>(entry: PropertyEntry, context: FunctionContext, compile: () => T): T {
     if (entry.cls) return compile();
@@ -285,10 +652,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   protected checkGlobalInitialized(context: FunctionContext, property: PropertySymbol, row: number): void {
     const initializer = this.activeFileInitializers.get(context.directExecutionContext());
-    const entry = this.entryOfProperty.get(property);
+    const entry = this.entryOfProperty.get(this.implementationMemberOf(property));
     if (!initializer || !entry || initializer.file !== entry.file) return;
     const { decl } = entry;
-    if (decl.modifiers.keywords.has('const') || (!decl.delegate && !decl.initializer)) return;
+    if (entry.symbol.isConst && (entry.cls || !initializer.symbol.isConst)) return;
+    if (!decl.delegate && !decl.initializer) return;
     if (initializer.declarationIndex <= entry.declarationIndex)
       this.error(row, `プロパティ ${property.name} には、まだ値が入っていません。`);
   }
@@ -299,7 +667,13 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     let context = this.initializerContexts.get(key);
     if (!context) {
       const name = entry.cls ? entry.cls.symbol.name : '<init>';
-      context = new FunctionContext(undefined, false, name, entry.file.isLibrary, undefined);
+      context = new FunctionContext(
+        this.captureParentOf(entry.cls?.symbol),
+        false,
+        name,
+        entry.file.isLibrary,
+        undefined
+      );
       context.forbidsReturn = true;
       context.info.showsThis = entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;
       this.initializerContexts.set(key, context);
@@ -316,7 +690,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   ): Scope {
     let scope = this.initializerScopes.get(context);
     if (scope) return scope;
-    scope = new Scope(entry.cls ? entry.cls.scope : entry.scope, context);
+    scope = new Scope(
+      entry.cls ? this.withOuterReceivers(entry.cls.scope, entry.cls.symbol, context) : entry.scope,
+      context
+    );
     if (entry.cls) {
       scope.receiver = new ReceiverSymbol(
         this.thisTypeOf(entry.cls.symbol),
@@ -325,15 +702,16 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         entry.cls.symbol.name
       );
       const ctor = entry.cls.constructorSymbol;
-      // The header's names do not reach the instance it builds, as in Kotlin.
-      const headerScope = new Scope(entry.cls.scope, context);
+      // The header's names do not reach the instance it builds, as in Kotlin, but an inner class's do reach the
+      // instances of the classes around it.
+      const headerScope = new Scope(this.withOuterReceivers(entry.cls.scope, entry.cls.symbol, context), context);
       for (const [index, param] of (ctor?.params ?? []).entries()) {
         const declaration = entry.cls.decl.primaryConstructor?.params[index];
         const variable = this.newParameter(
           headerScope,
           context,
           param.name,
-          param.type,
+          this.parameterValueType(param),
           declaration?.row ?? entry.cls.decl.row
         );
         if (!declaration?.binding) scope.variables.set(param.name, variable);
@@ -351,16 +729,27 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   private validatePropertyStorage(entry: PropertyEntry): void {
     const { decl, symbol } = entry;
-    if (entry.cls?.symbol.isValue && !entry.file.isLibrary && this.hasBackingField(decl, symbol))
+    const hasBackingField = this.hasBackingField(decl, symbol);
+    this.validatePropertyAnnotationSite(entry, hasBackingField);
+    if (entry.cls?.symbol.isValue && !entry.file.isLibrary && hasBackingField)
       this.error(decl.row, 'value class には、値を保持するプロパティを追加できません。');
-    if (!this.hasBackingField(decl, symbol)) {
+    if (!hasBackingField) {
       if (decl.initializer && !decl.modifiers.keywords.has('external'))
         this.error(decl.row, `バッキングフィールドを持たないプロパティ ${decl.name} には初期値を書けません。`);
       return;
     }
     if (entry.cls) return;
-    if (!decl.initializer) this.error(decl.row, `プロパティ ${decl.name} には初期値を書いてください。`);
+    if (!decl.initializer && !symbol.isLateinit)
+      this.error(decl.row, `プロパティ ${decl.name} には初期値を書いてください。`);
     this.bindGlobal(entry);
+  }
+
+  private validatePropertyAnnotationSite(entry: PropertyEntry, hasBackingField: boolean): void {
+    const { decl, scope } = entry;
+    if (entry.file.isLibrary || decl.modifiers.annotations.length === 0) return;
+    const site = propertyAnnotationSite(decl, hasBackingField);
+    site.synchronizedRestriction = synchronizedRestriction(decl.modifiers, entry.cls?.symbol.isInterface);
+    this.validateAnnotations(scope.parent ?? scope, decl.modifiers, site, entry.annotationKeys);
   }
 
   private bindGlobal(entry: PropertyEntry): void {
@@ -368,43 +757,33 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const slot = this.globalDefaults.length;
     this.globalDefaults.push(this.defaultValueOf(symbol.type));
     symbol.slot = slot;
-    symbol.get ??= (frame) => frame.runtime.globals[slot];
+    if (symbol.isConst) symbol.constantSlot = slot;
+    const { name } = symbol;
+    symbol.get ??= symbol.isLateinit
+      ? (frame) => uninitializedCheck(frame, frame.runtime.globals[slot], name)
+      : (frame) =>
+          symbol.isConst ? (symbol.constantInitializer ?? frame.runtime.globals[slot]) : frame.runtime.globals[slot];
     symbol.set ??= (frame, _receiver, value) => {
       frame.runtime.globals[slot] = value;
     };
   }
 
-  /** The type of a property whose getter gives it, as `val isEmpty get() = size == 0` does. */
-  private compileAccessorType(entry: PropertyEntry): KType {
-    const body = entry.decl.getter?.body;
-    if (body?.kind !== 'expression') this.error(entry.decl.row, `プロパティ ${entry.decl.name} の型を書いてください。`);
-    const { context, scope } = this.accessorContext(entry, 'get', true);
-    const compiled = this.compileExpression(scope, context, body.expression);
-    this.rejectDirectReturn(context, body.expression.row);
-    return this.inferredResultType(compiled);
-  }
-
   /** A `return` written directly in an expression body needs a declared result type, as kotlinc requires. */
-  private rejectDirectReturn(context: FunctionContext, row: number): void {
+  protected rejectDirectReturn(context: FunctionContext, row: number): void {
     if (context.hasDirectReturn) this.error(row, '= の後の式で return を使うときは、戻り値の型を書いてください。');
   }
 
-  private accessorContext(
-    entry: PropertyEntry,
-    kind: 'get' | 'set',
-    isProbe = false
-  ): { context: FunctionContext; scope: Scope } {
+  private accessorContext(entry: PropertyEntry, kind: 'get' | 'set'): { context: FunctionContext; scope: Scope } {
     const context = new FunctionContext(
-      undefined,
+      this.captureParentOf(entry.cls?.symbol),
       false,
       `${kind}-${entry.symbol.name}`,
       entry.file.isLibrary,
-      undefined,
-      isProbe
+      undefined
     );
     Object.defineProperty(context, 'returnTarget', { value: context });
     context.info.showsThis = entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;
-    const scope = new Scope(entry.scope, context);
+    const scope = new Scope(this.withOuterReceivers(entry.scope, entry.cls?.symbol, context), context);
     this.addReceivers(scope, context, entry.cls, entry.symbol.extensionReceiver);
     if (this.canHaveBackingField(entry.decl, entry.symbol)) {
       const field = new VariableSymbol(
@@ -428,20 +807,15 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const body = decl.getter?.body;
     if (!body) return;
     const { context, scope } = this.accessorContext(entry, 'get');
-    const type = symbol.type as KType;
-    context.returnType = type;
-    context.returnRepr = propertyRepr(symbol);
+    context.returnType = symbol.type;
+    if (symbol.type) context.returnRepr = propertyRepr(symbol);
     let run: Eval;
     if (body.kind === 'expression') {
-      const compiled = this.compileExpression(scope, context, body.expression, type);
-      run = convertRepr(
-        this.expectType(compiled, type, body.expression.row),
-        reprOf(this.core, type),
-        propertyRepr(symbol)
-      );
+      run = this.compileGetterExpression(scope, context, symbol, body.expression);
     } else {
+      if (!symbol.type) this.error(decl.row, `プロパティ ${decl.name} の型を書いてください。`);
       const compiled = this.compileStatementsValue(scope, context, body.block.statements, undefined, true, false);
-      if (!this.flow.isDead && !isNonNullClass(type, this.core.unit))
+      if (!this.flow.isDead && !isNonNullClass(symbol.type, this.core.unit))
         this.error(body.block.endRow, `get の最後に return を書いてください。`);
       const evaluate = compiled.eval;
       run = (frame) => {
@@ -451,7 +825,32 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     }
     const { info } = context;
     const none: unknown[] = [];
-    symbol.get = (frame, receiver) => frame.runtime.call(info, frame, none, receiver, [], undefined, run);
+    const local = this.localCapture(entry.cls?.symbol, context);
+    symbol.get = local
+      ? (frame, receiver) => {
+          const { captured, enclosing } = local(frame, receiver);
+          return frame.runtime.call(info, frame, captured, receiver, [], undefined, run, enclosing);
+        }
+      : (frame, receiver) => frame.runtime.call(info, frame, none, receiver, [], undefined, run);
+  }
+
+  private compileGetterExpression(
+    scope: Scope,
+    context: FunctionContext,
+    symbol: PropertySymbol,
+    expression: Expression
+  ): Eval {
+    const compiled = this.compileExpression(scope, context, expression, symbol.type);
+    if (!symbol.type) {
+      this.rejectDirectReturn(context, expression.row);
+      symbol.type = this.approximatedDeclarationType(this.inferredResultType(compiled), symbol);
+      for (const settle of context.inferredReturns) settle(propertyRepr(symbol));
+    }
+    return convertRepr(
+      this.expectType(compiled, symbol.type, expression.row),
+      reprOf(this.core, symbol.type),
+      propertyRepr(symbol)
+    );
   }
 
   private compileSetter(entry: PropertyEntry): void {
@@ -465,18 +864,33 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     context.returnType = this.core.unit.type;
     const value = this.newParameter(scope, context, setter.parameterName ?? 'value', type, setter.row);
     this.flow.assigned.add(value);
-    const compiled =
-      setter.body.kind === 'expression'
-        ? this.compileForEffect(scope, context, setter.body.expression)
-        : this.compileStatementsValue(scope, context, setter.body.block.statements, undefined, true, false);
-    const evaluate = compiled.eval;
+    const body = setter.body;
+    const evaluate =
+      body.kind === 'expression'
+        ? this.expectType(
+            this.compileExpression(scope, context, body.expression, this.unitType),
+            this.unitType,
+            body.expression.row
+          )
+        : this.compileStatementsValue(scope, context, body.block.statements, undefined, true, false).eval;
     const { info } = context;
     const none: unknown[] = [];
+    const local = this.localCapture(entry.cls?.symbol, context);
     symbol.set = (frame, receiver, newValue) => {
-      frame.runtime.call(info, frame, none, receiver, [newValue], undefined, (inner) => {
-        evaluate(inner);
-        return UNIT;
-      });
+      const { captured, enclosing } = local?.(frame, receiver) ?? { captured: none, enclosing: undefined };
+      frame.runtime.call(
+        info,
+        frame,
+        captured,
+        receiver,
+        [newValue],
+        undefined,
+        (inner) => {
+          evaluate(inner);
+          return UNIT;
+        },
+        enclosing
+      );
     };
   }
 
@@ -486,11 +900,24 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const { symbol, decl } = entry;
     const context = this.initializerContext(entry);
     const scope = this.initializerScope(entry, context);
-    const delegate = this.inPropertyInitializer(entry, context, () =>
-      this.compileDelegateExpression(scope, context, decl.delegate as Expression, symbol.type, decl.isVar)
-    );
+    const { row } = decl;
+    const instance: ArgumentSyntax = { row, name: undefined, value: { kind: 'this', row, label: undefined } };
+    const noInstance: ArgumentSyntax = { row, name: undefined, value: { kind: 'null', row } };
+    const property = this.propertyReference(scope, decl.name, row);
+    const delegate = this.compileInitializerBeforeLayout(entry, context, () => {
+      const source = this.compileDelegateExpression(
+        scope,
+        context,
+        decl.delegate as Expression,
+        symbol.type,
+        decl.isVar
+      );
+      return this.providedDelegate(scope, context, source, [entry.cls ? instance : noInstance, property], row);
+    });
     entry.initializer = delegate;
     const holderScope = new Scope(scope, context);
+    if (symbol.extensionReceiver)
+      holderScope.receiver = new ReceiverSymbol(symbol.extensionReceiver, context, undefined);
     const holder = new VariableSymbol('\0delegate', delegate.type, false, 0, -1, decl.row);
     holder.owner = context;
     const held = new Handoff<{ delegate: Value; value: Value }>();
@@ -498,25 +925,44 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     holderScope.variables.set(holder.name, holder);
     this.flow.assigned.add(holder);
     const holderCompiled = this.compileName(holderScope, context, holder.name, decl.row);
-    const thisArgument: ArgumentSyntax = entry.cls
-      ? { row: decl.row, name: undefined, value: { kind: 'this', row: decl.row, label: undefined } }
-      : { row: decl.row, name: undefined, value: { kind: 'null', row: decl.row } };
+    const thisArgument = entry.cls || symbol.extensionReceiver ? instance : noInstance;
     const getter = this.compileDelegateCall(
       holderScope,
       context,
       holderCompiled,
       'getValue',
-      [thisArgument, this.propertyReference(holderScope, decl.name, decl.row)],
-      decl.row
+      [thisArgument, property],
+      decl.row,
+      symbol.type
     );
-    if (!symbol.type) symbol.type = getter.type;
+    if (!symbol.type) symbol.type = this.approximatedDeclarationType(resolved(getter.type), symbol);
     else if (!isSubtype(getter.type, symbol.type)) this.error(decl.row, typeMismatchMessage(symbol.type, getter.type));
-    const getEval = convertRepr(getter.eval, getter.repr, propertyRepr(symbol));
+    const getEval = this.convertTo(getter, symbol.type, row);
     // A top-level property's delegate lives in the globals, which the file's initializers fill when the run starts.
     const globalSlot = entry.cls ? undefined : this.globalDefaults.length;
     if (globalSlot !== undefined) {
       entry.delegateGlobal = globalSlot;
       this.globalDefaults.push(undefined);
+    }
+    let setEval: Eval | undefined;
+    if (decl.isVar) {
+      const valueVariable = new VariableSymbol('\0value', symbol.type, false, 0, -1, decl.row);
+      valueVariable.owner = context;
+      valueVariable.delegateRead = () => held.get().value;
+      holderScope.variables.set(valueVariable.name, valueVariable);
+      this.flow.assigned.add(valueVariable);
+      setEval = this.compileDelegateCall(
+        holderScope,
+        context,
+        holderCompiled,
+        'setValue',
+        [
+          thisArgument,
+          property,
+          { row: decl.row, name: undefined, value: { kind: 'name', row: decl.row, name: '\0value' } },
+        ],
+        decl.row
+      ).eval;
     }
     const readDelegate = (frame: Frame, receiver: Value): Value =>
       globalSlot === undefined
@@ -524,53 +970,56 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         : frame.runtime.globals[globalSlot];
     const { info } = context;
     const none: unknown[] = [];
-    const runHeld = (frame: Frame, receiver: Value, run: Eval, value?: Value): Value =>
-      frame.runtime.call(info, frame, none, receiver, [], undefined, (inner) =>
-        held.run(inner, { delegate: readDelegate(frame, receiver), value }, () => run(inner))
+    const local = this.localCapture(entry.cls?.symbol, context);
+    const runHeld = (frame: Frame, receiver: Value, run: Eval, value?: Value): Value => {
+      const { captured, enclosing } = local?.(frame, receiver) ?? { captured: none, enclosing: undefined };
+      return frame.runtime.call(
+        info,
+        frame,
+        captured,
+        receiver,
+        [],
+        undefined,
+        (inner) => held.run(inner, { delegate: readDelegate(frame, receiver), value }, () => run(inner)),
+        enclosing
       );
+    };
     symbol.get = (frame, receiver) => runHeld(frame, receiver, getEval);
-    if (decl.isVar) {
-      const valueVariable = new VariableSymbol('\0value', symbol.type, false, 0, -1, decl.row);
-      valueVariable.owner = context;
-      valueVariable.delegateRead = () => held.get().value;
-      holderScope.variables.set(valueVariable.name, valueVariable);
-      this.flow.assigned.add(valueVariable);
-      const setter = this.compileDelegateCall(
-        holderScope,
-        context,
-        holderCompiled,
-        'setValue',
-        [
-          thisArgument,
-          this.propertyReference(holderScope, decl.name, decl.row),
-          { row: decl.row, name: undefined, value: { kind: 'name', row: decl.row, name: '\0value' } },
-        ],
-        decl.row
-      );
-      const setEval = setter.eval;
+    const setter = setEval;
+    if (setter) {
       symbol.set = (frame, receiver, value) => {
-        runHeld(frame, receiver, setEval, value);
+        runHeld(frame, receiver, setter, value);
       };
     }
   }
 
   // Classes' initializers.
 
-  // code-gauge-allow functionNcss -- the parts of a class's initializer, from the defaults to the constructor, which follow one another.
   private compileClassInitializer(entry: ClassEntry): void {
+    this.withOptIns(this.classOptIns(entry.symbol), () => this.compileClassInitializerOpted(entry));
+  }
+
+  // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
+  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
+  private compileClassInitializerOpted(entry: ClassEntry): void {
     const { symbol } = entry;
     if (symbol.isInterface || symbol.isNative) return;
     const owner = { cls: entry, scope: entry.scope, file: entry.file };
     const context = this.initializerContext(owner);
     const scope = this.initializerScope(owner, context);
-    this.flow = new Flow();
-    for (const variable of this.initializerVariables) this.flow.assigned.add(variable);
+    this.startFlow();
     const headerScope = this.constructorHeaderScopes.get(scope) ?? scope;
-    const { defaults, superCall, fieldSteps } = this.compileConstructorHeader(entry, scope, headerScope, context);
+    // Without a primary constructor, each `constructor(...)` calls the superclass's own constructor.
+    const delegatesToSecondaries = !entry.decl.primaryConstructor && entry.secondaryConstructors.length > 0;
+    const { defaults, superCall, fieldSteps } = this.withOptIns(entry.constructorSymbol?.optIns ?? [], () =>
+      this.compileConstructorHeader(entry, scope, headerScope, context, delegatesToSecondaries)
+    );
     const steps = [...fieldSteps, ...this.compileMemberSteps(entry, scope, context)];
-    this.checkValsInitialized(entry);
+    const initializedFlow = this.flow.copy();
+    if (!delegatesToSecondaries) this.checkValsInitialized(entry);
     if (symbol.kind === 'enum') this.compileEnumArguments(entry);
-    const info = { ...context.info, isAtomic: entry.constructorSymbol?.isAtomic ?? false };
+    const { info } = context;
+    info.isAtomic = entry.constructorSymbol?.isAtomic ?? false;
     const run = (frame: Frame): Value => {
       for (const [index, evaluate] of defaults.entries()) {
         if (evaluate && frame.locals[index] === MISSING) frame.locals[index] = evaluate(frame);
@@ -580,19 +1029,246 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       return UNIT;
     };
     const none: unknown[] = [];
+    const local = this.localCapture(symbol, context);
     const initialize = (caller: Frame, instance: Value, args: Value[], callRow: number | undefined): void => {
-      caller.runtime.call(info, caller, none, instance, args, callRow, run);
+      const { captured, enclosing } = local?.(caller, instance) ?? { captured: none, enclosing: undefined };
+      caller.runtime.call(info, caller, captured, instance, args, callRow, run, enclosing);
     };
     symbol.initialize = (frame, instance) => initialize(frame, instance, [], undefined);
     if (symbol.isObject) this.objectInitializers.set(symbol, initialize);
-    else if (entry.constructorSymbol) this.bindConstructor(symbol, entry.constructorSymbol, initialize);
+    else if (entry.constructorSymbol && !delegatesToSecondaries)
+      this.bindConstructor(symbol, entry.constructorSymbol, initialize);
+    this.compileSecondaryConstructors(
+      entry,
+      delegatesToSecondaries ? { initialize: symbol.initialize, flow: initializedFlow } : undefined
+    );
   }
+
+  /**
+   * Compiles each `constructor(...)`: its parameters' defaults, the constructor it delegates to, and its body. Without
+   * a primary constructor, a delegation to the superclass then runs the class's property initializers and `init`
+   * blocks, as `classSteps` does, before the body: in their own frame, whose slots their code was given.
+   */
+  // code-gauge-allow functionCognitiveComplexity -- Constructor delegation and body evaluation share frame setup and initialization state.
+  // code-gauge-allow functionNcss -- Constructor delegation and body evaluation share frame setup and initialization state.
+  private compileSecondaryConstructors(
+    entry: ClassEntry,
+    classSteps: { initialize: (frame: Frame, instance: Value) => void; flow: Flow } | undefined
+  ): void {
+    const targets = new Map<FunctionSymbol, FunctionSymbol>();
+    for (const { decl, symbol: ctor } of entry.secondaryConstructors) {
+      this.file = entry.file;
+      const context = new FunctionContext(
+        this.captureParentOf(entry.symbol),
+        false,
+        entry.symbol.name,
+        entry.file.isLibrary,
+        undefined
+      );
+      Object.defineProperty(context, 'returnTarget', { value: context });
+      context.returnType = this.core.unit.type;
+      context.returnRepr = 'ref';
+      context.info.isAtomic = ctor.isAtomic;
+      context.info.showsThis = !entry.file.isLibrary;
+      this.secondaryConstructorContexts.set(context, entry);
+      const base = this.withOuterReceivers(entry.scope, entry.symbol, context);
+      const headerScope = new Scope(base, context);
+      this.startOwnFlow();
+      const variables = ctor.params.map((param, index) => {
+        const variable = this.newParameter(
+          headerScope,
+          context,
+          param.name,
+          this.parameterValueType(param),
+          decl.params[index].row
+        );
+        this.flow.assigned.add(variable);
+        return variable;
+      });
+      const thisType = this.thisTypeOf(entry.symbol);
+      this.headerInstance = thisType;
+      let delegate: ((frame: Frame, instance: Value) => void) | undefined;
+      let defaults: (Eval | undefined)[];
+      try {
+        defaults = this.withOptIns(ctor.optIns, () =>
+          this.compileParameterDefaults(decl.params, ctor.params, variables, headerScope, context)
+        );
+        delegate = this.withOptIns(ctor.optIns, () =>
+          this.compileConstructorDelegation(entry, ctor, decl, headerScope, context, targets)
+        );
+      } finally {
+        this.headerInstance = undefined;
+      }
+      if (classSteps && decl.delegation?.kind !== 'this') {
+        for (const assigned of classSteps.flow.assigned) this.flow.assigned.add(assigned);
+        for (const assigned of classSteps.flow.maybeAssigned) this.flow.maybeAssigned.add(assigned);
+      }
+      // The constructor `this(...)` calls has initialized every property, which the body may not assign again.
+      if (decl.delegation?.kind === 'this')
+        for (const property of entry.symbol.ownFields) {
+          this.flow.assigned.add(property);
+          this.flow.maybeAssigned.add(property);
+        }
+      const bodyScope = new Scope(headerScope, context);
+      bodyScope.receiver = new ReceiverSymbol(thisType, context, entry.symbol, entry.symbol.name);
+      const initializeClass = decl.delegation?.kind === 'this' ? undefined : classSteps?.initialize;
+      const body = this.withOptIns(ctor.optIns, () =>
+        this.compileSecondaryBody(entry, bodyScope, context, decl.body?.statements ?? [], initializeClass !== undefined)
+      );
+      const fillsDefaults = defaults.some((evaluate) => evaluate !== undefined);
+      const run = (frame: Frame): Value => {
+        if (fillsDefaults)
+          for (const [index, evaluate] of defaults.entries()) {
+            if (evaluate && frame.locals[index] === MISSING) frame.locals[index] = evaluate(frame);
+          }
+        delegate?.(frame, frame.thisValue);
+        initializeClass?.(frame, frame.thisValue);
+        body(frame);
+        return UNIT;
+      };
+      const none: unknown[] = [];
+      const local = this.localCapture(entry.symbol, context);
+      this.bindConstructor(entry.symbol, ctor, (caller, instance, args, callRow) => {
+        const { captured, enclosing } = local?.(caller, instance) ?? { captured: none, enclosing: undefined };
+        caller.runtime.call(context.info, caller, captured, instance, args, callRow, run, enclosing);
+      });
+    }
+    this.rejectDelegationCycles(targets);
+  }
+
+  private compileSecondaryBody(
+    entry: ClassEntry,
+    scope: Scope,
+    context: FunctionContext,
+    statements: Statement[],
+    initializes: boolean
+  ): Eval {
+    const saved = this.uninitializedProperties;
+    const returns: Flow[] | undefined = initializes ? [] : undefined;
+    if (returns) {
+      context.constructorReturns = returns;
+      this.uninitializedProperties = { context, properties: new Set() };
+    }
+    try {
+      const body = this.compileStatementsValue(scope, context, statements, undefined, true, false).eval;
+      if (returns) this.checkValsInitialized(entry, Flow.merge([this.flow, ...returns]).assigned);
+      return body;
+    } finally {
+      this.uninitializedProperties = saved;
+      context.constructorReturns = undefined;
+    }
+  }
+
+  /** The constructor a `constructor(...)` delegates to: another of its class's with `this(...)`, or the superclass's. */
+  private compileConstructorDelegation(
+    entry: ClassEntry,
+    ctor: FunctionSymbol,
+    decl: SecondaryConstructorDecl,
+    scope: Scope,
+    context: FunctionContext,
+    targets: Map<FunctionSymbol, FunctionSymbol>
+  ): ((frame: Frame, instance: Value) => void) | undefined {
+    const { symbol } = entry;
+    const delegation = decl.delegation;
+    const args = delegation?.args ?? [];
+    const row = delegation?.row ?? decl.row;
+    const callRow = this.recordsSteps && !entry.file.isLibrary && delegation ? row : undefined;
+    if (delegation?.kind === 'this') {
+      const substitution = substitutionOf(symbol.selfType);
+      const candidates: Candidate[] = symbol.constructors.map((target) => ({
+        symbol: target,
+        kind: 'constructor',
+        substitution,
+        receiverType: undefined,
+      }));
+      const call = this.resolveCall(
+        scope,
+        context,
+        [candidates],
+        args,
+        false,
+        [],
+        undefined,
+        undefined,
+        row,
+        symbol.name
+      );
+      targets.set(ctor, call.symbol);
+      return this.superInitializer(call, callRow);
+    }
+    if (symbol.kind === 'enum') return this.enumSuperInitializer();
+    const superclass = symbol.superclass;
+    if (!superclass || superclass.cls === this.core.any) {
+      if (args.length > 0) this.error(row, 'Any のコンストラクタには引数を渡せません。');
+      return undefined;
+    }
+    const levels = this.superclassConstructorLevels(scope, superclass);
+    if (levels.length === 0) this.error(row, `${superclass.cls.name} のコンストラクタを呼べません。`);
+    const call = this.resolveCall(
+      scope,
+      context,
+      levels,
+      args,
+      false,
+      [],
+      undefined,
+      undefined,
+      row,
+      superclass.cls.name
+    );
+    return this.superInitializer(call, callRow);
+  }
+
+  private superclassConstructorLevels(scope: Scope, superclass: ClassType): Candidate[][] {
+    const { cls, commonContract } = superclass;
+    const constructors = commonContract?.constructors ?? cls.constructors;
+    const substitution = substitutionOf(superclass);
+    const candidates = constructors.map<Candidate>((symbol) => ({
+      symbol,
+      kind: 'constructor',
+      substitution,
+      receiverType: undefined,
+      commonContract,
+    }));
+    const { visible, inaccessible } = this.partitionCandidates(candidates, ({ symbol }) =>
+      this.isVisible(scope, symbol, undefined)
+    );
+    return [visible, inaccessible].filter((level) => level.length > 0);
+  }
+
+  /** Kotlin's Enum constructor run with the name and ordinal createEnumEntries gave the constant. */
+  private enumSuperInitializer(): (frame: Frame, instance: Value) => void {
+    const enumCtor = this.core.enum.constructors[0];
+    return (frame, instance) => {
+      const native = (instance as KObject).native as { name: string; ordinal: number };
+      (enumCtor.initialize as NonNullable<FunctionSymbol['initialize']>)(
+        frame,
+        instance,
+        [native.name, native.ordinal],
+        undefined
+      );
+    };
+  }
+
+  private rejectDelegationCycles(targets: Map<FunctionSymbol, FunctionSymbol>): void {
+    for (const start of targets.keys()) {
+      const seen = new Set<FunctionSymbol>();
+      for (let current: FunctionSymbol | undefined = start; current; current = targets.get(current)) {
+        if (seen.has(current)) this.error(start.row, 'コンストラクタの委譲が循環しています。');
+        seen.add(current);
+      }
+    }
+  }
+
+  /** The contexts of `constructor(...)` bodies, by their classes, where a `val` without an initializer may get its value. */
+  private readonly secondaryConstructorContexts = new Map<FunctionContext, ClassEntry>();
 
   private compileConstructorHeader(
     entry: ClassEntry,
     scope: Scope,
     headerScope: Scope,
-    context: FunctionContext
+    context: FunctionContext,
+    delegatesToSecondaries: boolean
   ): {
     defaults: (Eval | undefined)[];
     superCall: ((frame: Frame) => void) | undefined;
@@ -602,7 +1278,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     try {
       return {
         defaults: this.compileConstructorDefaults(entry, headerScope, context),
-        superCall: this.compileSuperConstructorCall(entry, headerScope, context),
+        superCall: delegatesToSecondaries ? undefined : this.compileSuperConstructorCall(entry, headerScope, context),
         fieldSteps: this.compileFieldSteps(entry, headerScope, context),
       };
     } finally {
@@ -613,13 +1289,19 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   private compileConstructorDefaults(entry: ClassEntry, scope: Scope, context: FunctionContext): (Eval | undefined)[] {
     const params = entry.constructorSymbol?.params ?? [];
     const variables = params.map(({ name }) => scope.variables.get(name) as VariableSymbol);
-    return this.compileParameterDefaults(
-      entry.decl.primaryConstructor?.params ?? [],
-      params,
-      variables,
-      scope,
-      context
-    );
+    const saved = context.isAnnotationValue;
+    context.isAnnotationValue = entry.symbol.isAnnotation;
+    try {
+      return this.compileParameterDefaults(
+        entry.decl.primaryConstructor?.params ?? [],
+        params,
+        variables,
+        scope,
+        context
+      );
+    } finally {
+      context.isAnnotationValue = saved;
+    }
   }
 
   /**
@@ -627,7 +1309,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
    * shows, such as a smart cast or a `Nothing` result, holds only merged with the path that skips it. The body starts
    * with every parameter assigned.
    */
-  private compileParameterDefaults(
+  protected compileParameterDefaults(
     declarations: ParameterDecl[],
     params: ParameterSymbol[],
     variables: VariableSymbol[],
@@ -638,8 +1320,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     return params.map((param, index) => {
       const value = declarations[index]?.defaultValue;
       const skipped = this.flow.copy();
+      const expected = this.parameterValueType(param);
+      if (value && context.isAnnotationValue && !this.file.isLibrary)
+        this.checkAnnotationValue(scope, value, expected, value.row);
       const evaluate =
-        value && this.expectType(this.compileExpression(scope, context, value, param.type), param.type, value.row);
+        value && this.expectType(this.compileExpression(scope, context, value, expected), expected, value.row);
       this.flow = Flow.merge([skipped, this.flow]);
       if (evaluate) param.defaultValue = evaluate;
       this.flow.assigned.add(variables[index]);
@@ -647,11 +1332,13 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     });
   }
 
+  protected abstract checkAnnotationValue(scope: Scope, value: Expression, type: KType, row: number): void;
+
   /** Stores the delegates of `by` and the properties of the primary constructor's parameters into their fields. */
   private compileFieldSteps(entry: ClassEntry, scope: Scope, context: FunctionContext): ((frame: Frame) => void)[] {
     const steps: ((frame: Frame) => void)[] = [];
     for (const field of entry.delegateFields) {
-      const compiled = this.compileExpression(scope, context, field.spec.delegate, field.type);
+      const compiled = this.compileExpression(scope, context, field.spec.delegate, field.expressionType);
       const evaluate = this.expectType(compiled, field.type, field.spec.row);
       const { slot } = field;
       steps.push((frame) => {
@@ -682,6 +1369,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
           : []
       )
     );
+    const saved = this.uninitializedProperties;
     this.uninitializedProperties = { context, properties: uninitialized };
     const steps: ((frame: Frame) => void)[] = [];
     for (const member of decl.members) {
@@ -697,7 +1385,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         });
       }
     }
-    this.uninitializedProperties = undefined;
+    this.uninitializedProperties = saved;
     return steps;
   }
 
@@ -710,14 +1398,9 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     context: FunctionContext
   ): ((frame: Frame) => void) | undefined {
     const propertyEntry = this.entryOfProperty.get(property) as PropertyEntry;
+    this.applyInitializerFlow(propertyEntry, context);
     if (member.delegate) {
-      const delegate = this.compileDelegateExpression(
-        scope,
-        context,
-        member.delegate,
-        member.type ? property.type : undefined,
-        member.isVar
-      );
+      const delegate = propertyEntry.initializer as Compiled;
       const slot = propertyEntry.delegateSlot as number;
       const evaluate = delegate.eval;
       const store = (frame: Frame): void => {
@@ -725,11 +1408,14 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       };
       return this.withStep(member.row, store, delegate.isCreation === true);
     }
-    if (!member.initializer || property.slot === undefined) return undefined;
-    const compiled = this.compileExpression(scope, context, member.initializer, property.type);
+    const { initializer } = member;
+    if (!initializer || property.slot === undefined) return undefined;
+    const compiled =
+      propertyEntry.initializer ??
+      this.withOptIns(property.optIns, () => this.compileExpression(scope, context, initializer, property.type));
     const type = property.type as KType;
     const evaluate = convertRepr(
-      this.expectType(compiled, type, member.initializer.row),
+      this.expectType(compiled, type, initializer.row),
       reprOf(this.core, type),
       propertyRepr(property)
     );
@@ -738,10 +1424,32 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       (frame.thisValue as KObject).fields[slot] = evaluate(frame);
     };
     if (compiled.constant !== undefined) property.constantInitializer = compiled.constant;
-    // An object's property initialized with a constant records no step, as a Java static field's does: the trace
-    // shows the constant from the start.
-    const isQuiet = entry.symbol.isObject && compiled.constant !== undefined;
+    const isQuiet = entry.symbol.isObject && (property.isConst || compiled.constant !== undefined);
     return isQuiet ? store : this.withStep(member.row, store, compiled.isCreation === true);
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- One pass reconciles assignment and narrowing from initializer flow.
+  private applyInitializerFlow(entry: PropertyEntry, context: FunctionContext): void {
+    const effects = entry.initializerFlow;
+    if (!effects) return;
+    const pending = this.uninitializedProperties?.properties;
+    for (const { property, row, assigned } of effects.reads) {
+      if (property.isConst && !entry.symbol.isConst) continue;
+      if (
+        pending?.has(property) ||
+        (!assigned && this.mayInitializeVal(context, property) && !this.flow.assigned.has(property))
+      )
+        this.error(row, `プロパティ ${property.name} には、まだ値が入っていません。`);
+    }
+    for (const { property, row } of effects.writes) {
+      if (this.flow.maybeAssigned.has(property))
+        this.error(row, `val で宣言した ${property.name} には、再び代入できません。`);
+    }
+    for (const property of effects.flow.assigned)
+      if (!(property instanceof VariableSymbol)) this.flow.assigned.add(property);
+    for (const property of effects.flow.maybeAssigned)
+      if (!(property instanceof VariableSymbol)) this.flow.maybeAssigned.add(property);
+    if (effects.flow.isDead) this.flow.isDead = true;
   }
 
   /** Makes a class's constructor create an instance and run the initializer on it, after its companion's. */
@@ -753,10 +1461,12 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     ctor.initialize = initialize;
     const fieldCount = (): number => symbol.fieldCount;
     const isAbstract = symbol.isAbstract;
-    ctor.invoke = (caller, _receiver, args, callRow) => {
+    ctor.invoke = (caller, receiver, args, callRow) => {
       if (isAbstract) return caller.runtime.throwError(caller, 'java.lang.InstantiationError', symbol.qualifiedName);
       this.ensureClassInitialized(caller, symbol);
       const instance = new KObject(symbol, fieldCount());
+      // An inner class's constructor takes the instance of the class around it as its receiver.
+      if (symbol.isInner) instance.fields[symbol.outerSlot as number] = receiver;
       caller.runtime.allocate(caller, instance.fields.length + 1);
       initialize(caller, instance, args, callRow);
       return instance;
@@ -769,23 +1479,27 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   >();
 
   /** Rejects a `val` property that neither an initializer nor an `init` block gives a value. */
-  private checkValsInitialized(entry: ClassEntry): void {
+  private checkValsInitialized(entry: ClassEntry, assigned = this.flow.assigned): void {
     for (const member of entry.decl.members) {
       // A property with accessors needs a value only when they use its backing field, which then has a slot.
       if (member.kind !== 'property' || member.initializer || member.delegate) continue;
       const property = this.findOwnProperty(entry.symbol, member.name);
-      if (property.isAbstract || property.slot === undefined) continue;
-      if (!this.flow.assigned.has(property)) {
+      if (property.isAbstract || property.isLateinit || property.slot === undefined) continue;
+      if (!assigned.has(property)) {
         this.error(member.row, `プロパティ ${member.name} には初期値を書くか、init で値を入れてください。`);
       }
     }
   }
 
   protected mayInitializeVal(context: FunctionContext, symbol: PropertySymbol): boolean {
-    if (!symbol.owner || symbol.slot === undefined) return false;
+    if (!symbol.owner) return false;
     const entry = this.entryOfProperty.get(symbol);
-    if (!entry || entry.decl.initializer || entry.decl.delegate) return false;
-    return this.initializerContexts.get(this.entryOfClass.get(symbol.owner) as ClassEntry) === context;
+    // A lateinit property is read whenever the code says, which throws at run time when nothing assigned it yet.
+    if (!entry || entry.decl.initializer || entry.decl.delegate || symbol.isLateinit) return false;
+    if (symbol.slot === undefined && !this.hasBackingField(entry.decl, symbol)) return false;
+    const owner = this.entryOfClass.get(symbol.owner) as ClassEntry;
+    if (this.secondaryConstructorContexts.get(context) === owner && !owner.decl.primaryConstructor) return true;
+    return this.initializerContexts.get(owner) === context;
   }
 
   private compileSuperConstructorCall(
@@ -794,18 +1508,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     context: FunctionContext
   ): ((frame: Frame) => void) | undefined {
     const { symbol, decl } = entry;
+    // createEnumEntries runs the enum's constructor, with the entry's arguments, before an entry's body initializes.
+    if (symbol.kind === 'enumEntry') return undefined;
     if (symbol.kind === 'enum') {
-      const enumCtor = this.core.enum.constructors[0];
-      return (frame) => {
-        const instance = frame.thisValue as KObject;
-        const native = instance.native as { name: string; ordinal: number };
-        (enumCtor.initialize as NonNullable<FunctionSymbol['initialize']>)(
-          frame,
-          instance,
-          [native.name, native.ordinal],
-          undefined
-        );
-      };
+      const initializeEnum = this.enumSuperInitializer();
+      return (frame) => initializeEnum(frame, frame.thisValue);
     }
     const superclass = symbol.superclass;
     if (!superclass || superclass.cls === this.core.any) return undefined;
@@ -816,22 +1523,13 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         this.resolveType(entry.scope, candidate.type).kind === 'class' &&
         (this.resolveType(entry.scope, candidate.type) as ClassType).cls === superclass.cls
     );
-    const args: ArgumentSyntax[] =
-      spec?.kind === 'constructorCall'
-        ? spec.args.map((argument) => ({ row: argument.row, name: argument.name, value: argument.value }))
-        : [];
-    const candidates: Candidate[] = superclass.cls.constructors.map((ctor) => ({
-      symbol: ctor,
-      kind: 'constructor',
-      substitution: substitutionOf(superclass),
-      receiverType: undefined,
-    }));
-    if (candidates.length === 0) this.error(decl.row, `${superclass.cls.name} のコンストラクタを呼べません。`);
-    const savedRecords = this.recordsSteps;
+    const args = spec?.kind === 'constructorCall' ? spec.args : [];
+    const levels = this.superclassConstructorLevels(scope, superclass);
+    if (levels.length === 0) this.error(decl.row, `${superclass.cls.name} のコンストラクタを呼べません。`);
     const call = this.resolveCall(
       scope,
       context,
-      [candidates],
+      levels,
       args,
       false,
       [],
@@ -840,7 +1538,6 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       spec?.row ?? decl.row,
       superclass.cls.name
     );
-    this.recordsSteps = savedRecords;
     // A superclass constructor called without arguments, as in `: MyTurtle()`, is part of the step of the
     // constructor that calls it, as Java's implicit `super()` is.
     const isExplicit = spec?.kind === 'constructorCall' && spec.args.length > 0;
@@ -902,22 +1599,24 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   private createEnumEntries(
     frame: Frame,
     cls: ClassSymbol,
-    ctor: FunctionSymbol,
-    evaluators: { info: FunctionInfo; evaluate: ((frame: Frame) => Value[])[] },
+    evaluators: { info: FunctionInfo; entries: { ctor: FunctionSymbol; evaluate: (frame: Frame) => Value[] }[] },
     createList: (entries: KObject[]) => KObject
   ): void {
     const state: { values: KObject[]; entries?: KObject } = { values: [] };
     frame.runtime.enumEntries.set(cls, state);
-    const initialize = ctor.initialize as NonNullable<FunctionSymbol['initialize']>;
     // The arguments' temporaries live in slots of their own context, apart from the locals of the function running.
     const argumentFrame = new Frame(frame.runtime, evaluators.info, [], undefined, undefined);
     const roots = [state.values, argumentFrame.locals as Value[], argumentFrame.temporaries];
     frame.runtime.withNativeRoots(roots, () => {
       for (const [ordinal, enumEntry] of cls.enumEntries.entries()) {
-        const instance = new KObject(cls);
+        const entryClass = cls.enumEntryClasses.get(enumEntry.name);
+        const instance = new KObject(entryClass ?? cls);
         instance.native = { name: enumEntry.name, ordinal };
         state.values.push(instance);
-        initialize(frame, instance, evaluators.evaluate[ordinal](argumentFrame), undefined);
+        const { ctor, evaluate } = evaluators.entries[ordinal];
+        const initialize = ctor.initialize as NonNullable<FunctionSymbol['initialize']>;
+        initialize(frame, instance, evaluate(argumentFrame), undefined);
+        entryClass?.initialize?.(frame, instance);
       }
     });
     state.entries = createList(state.values);
@@ -925,7 +1624,6 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   /** Compiles the arguments each enum constant passes to its class's constructor, as `RED(0xFF0000)` does. */
   private compileEnumArguments(entry: ClassEntry): void {
-    const ctor = entry.constructorSymbol as FunctionSymbol;
     const context = new FunctionContext(
       undefined,
       false,
@@ -934,41 +1632,44 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       undefined
     );
     const scope = new Scope(entry.scope, context);
-    const candidates: Candidate[] = [
-      { symbol: ctor, kind: 'constructor', substitution: new Map(), receiverType: undefined },
-    ];
-    const savedRecords = this.recordsSteps;
-    this.recordsSteps = false;
+    // A constant calls whichever of its class's constructors its arguments fit, as `MID("abc")` calls `constructor(s)`.
+    const candidates: Candidate[] = entry.symbol.constructors.map((symbol) => ({
+      symbol,
+      kind: 'constructor',
+      substitution: new Map(),
+      receiverType: undefined,
+    }));
+    const savedRecords = this.recordsProgramSteps;
+    this.recordsProgramSteps = false;
     try {
       const evaluators = entry.decl.enumEntries.map((enumEntry) => {
-        const args: ArgumentSyntax[] = enumEntry.args.map((argument) => ({
-          row: argument.row,
-          name: argument.name,
-          value: argument.value,
-        }));
-        return this.resolveCall(
+        const { symbol, evaluateArgs } = this.resolveCall(
           scope,
           context,
           [candidates],
-          args,
+          enumEntry.args,
           false,
           [],
           undefined,
           undefined,
           enumEntry.row,
           enumEntry.name
-        ).evaluateArgs;
+        );
+        return { ctor: symbol, evaluate: evaluateArgs };
       });
       const createList = this.enumEntriesValue();
+      entry.symbol.readEnumEntries = (frame) => {
+        this.ensureClassInitialized(frame, entry.symbol);
+        return frame.runtime.enumEntries.get(entry.symbol);
+      };
       entry.symbol.initializeEnumEntries = (frame) =>
-        this.createEnumEntries(frame, entry.symbol, ctor, { info: context.info, evaluate: evaluators }, createList);
+        this.createEnumEntries(frame, entry.symbol, { info: context.info, entries: evaluators }, createList);
     } finally {
-      this.recordsSteps = savedRecords;
+      this.recordsProgramSteps = savedRecords;
     }
   }
 
   protected compileEnumEntries(cls: ClassSymbol): Compiled {
-    const instance = this.objectInstance(cls);
     return {
       type: {
         kind: 'class',
@@ -977,10 +1678,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         nullable: false,
       },
       repr: 'ref',
-      eval: (frame) => {
-        instance(frame);
-        return frame.runtime.enumEntries.get(cls)?.entries;
-      },
+      eval: (frame) => cls.readEnumEntries?.(frame)?.entries,
     };
   }
 
@@ -988,4 +1686,21 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   protected abstract enumEntriesClass(): ClassSymbol;
 
   protected abstract enumEntriesValue(): (entries: KObject[]) => KObject;
+}
+
+export function initializeFileBefore<Args extends unknown[], Result>(
+  file: FileContext,
+  invoke: ((frame: Frame, ...args: Args) => Result) | undefined
+): ((frame: Frame, ...args: Args) => Result) | undefined {
+  const initialization = file.deferredInitialization;
+  if (!invoke || !initialization) return invoke;
+  const { facade, initializers } = initialization;
+  return (frame, ...args) => {
+    if (initializers.length > 0) {
+      frame.runtime.initializeClass(frame, facade, () => {
+        for (const initialize of initializers) initialize(frame);
+      });
+    }
+    return invoke(frame, ...args);
+  };
 }

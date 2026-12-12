@@ -1,81 +1,117 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
-import type { CourseManifest } from '../../src/problems/courses/manifest';
-import type * as Registry from '../../src/problems/courses/registeredCourses';
+import { type CourseManifest, defineCourse, defineLecture, mainItemsFor } from '../../src/problems/courses/manifest';
 import type * as ProblemData from '../../src/problems/problemData';
 
-const course: CourseManifest = {
+const problems = {
+  'first-step': {
+    title: 'Step',
+    program: 'class Main { public static void main(String[] args) { new Turtle().前に進む(); } }',
+  },
+};
+const { regular, fillInBlank } = mainItemsFor(problems);
+const lines = defineLecture({
+  id: 'lines',
+  title: 'Lines',
+  problems,
+  selectors: ['call'],
+  main: [regular('first-step'), fillInBlank('first-step')],
+  challenge: { bugFix: ['first-step'] },
+  practice: { regular: ['first-step'], fillInBlank: ['first-step'] },
+});
+const course = defineCourse({
   id: 'fixture',
   language: 'java',
   title: 'Drawing',
-  lectures: [
-    {
-      id: 'lines',
-      title: 'Lines',
-      sources: {
-        step: {
-          title: 'Step',
-          program: 'class Main { public static void main(String[] args) { new Turtle().前に進む(); } }',
-        },
-      },
-      selectors: ['call'],
-      main: [
-        { sourceId: 'step', format: 'regular' },
-        { sourceId: 'step', format: 'fillInBlank' },
-      ],
-      banks: { challenge: { bugFix: ['step'] }, practice: { regular: ['step'], fillInBlank: ['step'] } },
-    },
-  ],
-};
+  problemIdPrefix: 'drawing-',
+  mainDefaults: { title: 'withFormat', seed: 'exerciseId' },
+  linkAvailability: 'always',
+  challengeAccess: 'currentList',
+  regularChallengeResume: 'currentList',
+  lectures: [lines],
+});
 
 afterEach(() => {
   vi.doUnmock('../../src/problems/courses/registeredCourses');
   vi.resetModules();
 });
 
-test('published entry links keep their source and seed across reordering and an explicit repeat', async () => {
+test('published links retain their source and seed after reordering and adding a fixed-seed repeat', async () => {
   const catalog = await loadCourse(course);
   const [original] = catalog.courseIdToLectureIndexToProblemIds.fixture;
   const entries = original.map((id) => catalog.getMainEntry('fixture', 'lines', id));
-  const lecture = course.lectures[0];
+  expect(entries[0]).toMatchObject({ sourceId: 'drawing-first-step', seed: 'drawing-first-step-regular' });
   const changed = await loadCourse({
     ...course,
     lectures: [
       {
-        ...lecture,
-        main: [{ ...lecture.main[1], seed: 'chosen' }, lecture.main[0], { ...lecture.main[1], id: 'extra' }],
+        ...lines,
+        main: [lines.main[1], lines.main[0], fillInBlank('first-step', { id: 'extra-review', seed: 'chosen' })],
       },
     ],
   });
   const [ids] = changed.courseIdToLectureIndexToProblemIds.fixture;
-  expect(ids).toEqual([original[1], original[0], 'fixture-extra']);
+  expect(ids).toEqual([original[1], original[0], 'extra-review']);
   expect(changed.getMainEntry('fixture', 'lines', ids[1])).toEqual(entries[0]);
-  expect(changed.getMainEntry('fixture', 'lines', ids[0])).toEqual({ ...entries[1], seed: 'chosen' });
-  expect(changed.getMainEntry('fixture', 'lines', ids[2])).toMatchObject({ sourceId: 'fixture-step', seed: ids[2] });
+  expect(changed.getMainEntry('fixture', 'lines', ids[0])).toEqual(entries[1]);
+  expect(changed.getMainEntry('fixture', 'lines', ids[2])).toMatchObject({
+    sourceId: 'drawing-first-step',
+    seed: 'chosen',
+  });
   expect(changed.getMainEntry('test', 'lines', ids[0])).toBeUndefined();
-  expect(changed.getProblemProgram(ids[0])).toBe(lecture.sources.step.program);
+  expect(changed.getProblemProgram(ids[0])).toBe(problems['first-step'].program);
   const { availableFormats } =
     await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/exerciseFormats');
   expect(availableFormats('fixture', 'lines', 'challenge')).toEqual(['bugFix']);
   expect(availableFormats('fixture', 'lines', 'practice')).toEqual(['regular', 'fillInBlank']);
 });
 
-test('rejects duplicate entry identities before they become ambiguous links', async () => {
-  const lecture = course.lectures[0];
+test('only a regular item can publish its own source ID', async () => {
+  const id = 'drawing-first-step';
+  const catalog = await loadCourse({ ...course, lectures: [{ ...lines, main: [regular('first-step', { id })] }] });
+  expect(catalog.getMainEntry('fixture', 'lines', id)?.program).toBe(problems['first-step'].program);
   await expect(
-    loadCourse({ ...course, lectures: [{ ...lecture, main: [...lecture.main, lecture.main[0]] }] })
-  ).rejects.toThrow('fixture-step-regular');
+    loadCourse({ ...course, lectures: [{ ...lines, main: [fillInBlank('first-step', { id })] }] })
+  ).rejects.toThrow(id);
 });
 
-test('a manifest cannot replace an existing university course', async () => {
-  await expect(loadCourse({ ...course, id: 'tuBeginner1' })).rejects.toThrow('Duplicate course ID: tuBeginner1');
+test('registration rejects ambiguous course, lecture, source and main identities', async () => {
+  const other = { ...lines, problems: { another: problems['first-step'] }, main: [], practice: {}, challenge: {} };
+  await expect(loadCourse(course, { ...course, lectures: [] })).rejects.toThrow('fixture');
+  await expect(loadCourse({ ...course, lectures: [lines, other] })).rejects.toThrow('lines');
+  await expect(loadCourse({ ...course, lectures: [lines, { ...lines, id: 'more' }] })).rejects.toThrow(
+    'drawing-first-step'
+  );
+  await expect(
+    loadCourse({ ...course, lectures: [{ ...lines, main: [...lines.main, lines.main[0]] }] })
+  ).rejects.toThrow('drawing-first-step-regular');
+  await expect(
+    loadCourse({
+      ...course,
+      lectures: [
+        { ...lines, main: [regular('first-step', { id: 'drawing-another' })] },
+        { ...other, id: 'more' },
+      ],
+    })
+  ).rejects.toThrow('drawing-another');
 });
 
-async function loadCourse(manifest: CourseManifest): Promise<typeof ProblemData> {
+test('a key must resolve in its own lecture and regular practice must be traceable', async () => {
+  for (const invalid of [{ main: [regular('first-step')] }, { challenge: { bugFix: ['first-step'] } }]) {
+    await expect(
+      loadCourse({ ...course, lectures: [lines, { id: 'more', problems: {}, main: [], selectors: [], ...invalid }] })
+    ).rejects.toThrow('first-step');
+  }
+  await expect(
+    loadCourse({
+      ...course,
+      lectures: [{ ...lines, problems: { 'first-step': { title: 'Incomplete', program: 'int x = @[1]@;' } } }],
+    })
+  ).rejects.toThrow('first-step');
+});
+
+async function loadCourse(...courses: CourseManifest[]): Promise<typeof ProblemData> {
   vi.resetModules();
-  vi.doMock('../../src/problems/courses/registeredCourses', async (original) => ({
-    ...(await original<typeof Registry>()),
-    courseManifests: [manifest],
-  }));
+  vi.doMock('../../src/problems/courses/registeredCourses', () => ({ bindCourses: () => courses }));
   return await import('../../src/problems/problemData');
 }

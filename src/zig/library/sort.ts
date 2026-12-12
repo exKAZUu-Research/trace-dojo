@@ -13,6 +13,7 @@ import {
   ORDER_EQ,
   ORDER_GT,
   ORDER_LT,
+  traceMemoryWrites,
   tupleOf,
 } from './common';
 import { callbackFunction, checkCallback, type Member, nativeCall, nativeFunction, nativeStruct } from './native';
@@ -63,6 +64,7 @@ export function sorter(name: string, algorithm: SortAlgorithm): () => Member {
           frame,
           cost
         );
+      if (cost !== 0 && slice.length > 1) traceMemoryWrites(frame, call.span, slice);
       return;
     });
   });

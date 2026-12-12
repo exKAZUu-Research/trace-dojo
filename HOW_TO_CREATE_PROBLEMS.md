@@ -1,18 +1,31 @@
-## Correct programs
+## Course and lecture manifests
 
-Define ordinary Java source templates in `src/problems/catalog/java/regular.ts`. Register each name and its lecture membership in `src/problems/courses/definitions.ts`.
+Each course under `src/problems/catalog/java/` has a `manifest.ts` that imports lectures in teaching order. Keep the configured lecture ID at its original array index. The slot also determines deadlines, generation selectors and visit history. A missing ID leaves the slot visible in the course with no handout link. Course and lecture together identify a route because courses can share lecture IDs.
 
-A `<1-4>` placeholder selects an integer from 1 through 3 using the problem seed; the upper bound is exclusive. The Java interpreter under `src/java/` executes the instantiated source to produce its trace. Source programs do not need a trailing `.trim()` call.
+Each numbered lecture directory has two files.
 
-The challenge bank for the two Java beginner courses lives in `src/problems/catalog/java/tuBeginner1/` and `tuBeginner2/`. Each lecture file defines correct programs with an ID, title, course, lecture index, and Java source. All three challenge formats draw exclusively from the corresponding lecture's bank.
+- In `problems.ts`, give each problem a local key, title and program. Preserve the exact program text, including whitespace. A `<1-4>` placeholder selects an integer from 1 through 3 using the problem seed.
+- In `manifest.ts`, use `defineLecture` to select problems by local key. Declare `main` in display order and choose ordered `practice` and `challenge` lists independently for each format. Omitted lists are empty. Set `selectors` to the concepts taught so far.
+
+The resolver prefixes each key with the course's `problemIdPrefix` to produce a globally unique source ID. The main item helpers from `mainItemsFor(problems)` accept a key and optional `{ id, seed }`. An explicit ID is the full public exercise ID. Otherwise the resolver appends a hyphen and the format to the source ID. Only a regular item may reuse its own source ID. Preserve public IDs because existing URLs, sessions and grades depend on them.
+
+The Java courses use `publishedRegularFor(problems)` to publish each ordinary assignment under its key and show its original title. A new assignment attempt gets its own seed. Reopening an unfinished attempt keeps its seed and trace position. An explicit item seed is fixed across attempts.
+
+To publish a generated Java assignment, use `fillInBlank(key)` or `bugFix(key)` from `mainItemsFor(problems)` in the lecture's `main` list. The browser worker uses the source, the session seed and the lecture selectors to prepare the exercise. The first accepted result saves the program and judging target in `ProblemSession.generatedProblem`. Reopening the assignment restores that snapshot even after the source changes. The editor restores a matching local draft or the last submitted code. Submissions count toward ordinary progress in `ProblemSubmission`.
+
+## Practice and challenges
+
+The universities share the same dedicated challenge list across all three formats within each lecture. The checking course uses its main sources for challenges. Practice has a separate list of ordinary tracing problems.
+
+For an open Java challenge, keeping the original program in `problems.ts` lets a learner use it after withdrawal from the challenge lists. Practice-only sources and templates with blanks cannot supply a regular challenge. Starting again in a university course selects only current regular challenges. The checking course also resumes older regular challenges with available programs. Practice always requires membership in the lecture's current practice list.
 
 ## Generated exercises
 
-Configure candidate selectors per course and lecture in `src/problems/courses/generationPolicies.ts`. The candidate contracts are documented beside `rules` in `src/problems/generation/languages/java/rules.ts`; selection and resource-limit contracts are documented in `src/problems/generation/generate.ts` and `candidates.ts`.
+The candidate contracts are documented beside `rules` in `src/problems/generation/languages/java/rules.ts`. Selection and resource limits are documented in `src/problems/generation/generate.ts` and `candidates.ts`.
 
-Do not write blank markers, starter programs, or per-problem replacement edits in the catalog. The generator derives one blank or one source-range mutation from a correct program, validates it with the interpreter, and derives the expected final turtle state. Programs that fail compilation, exceed execution limits, or terminate with an uncaught exception cannot serve as generated repair exercises. They can still serve as ordinary tracing problems when that behavior is intentional.
+Do not write blank markers, starter programs, or per-problem replacement edits in the catalog. The generator derives one blank or one source-range mutation from a correct program, validates it with the interpreter, and derives the expected final turtle state. Programs without a turtle at the end cannot serve as generated exercises, because grading compares only the final board and turtles. Neither can programs that fail compilation, exceed execution limits, or terminate with an uncaught exception. Of the latter, only programs that intentionally end with an uncaught exception can still serve as ordinary tracing problems; compilation failures and execution-limit failures cannot be traced.
 
-The browser worker generates a new challenge from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. Historical fixed-definition sessions without a snapshot remain in the database but are not resumed as generated exercises. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
+The browser worker generates a new practice or challenge exercise from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated practice and challenge sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. When learners return to an unfinished blank or bug repair challenge that predates snapshots, they start a new exercise. Their earlier submissions and completion records remain in the database. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
 
 ## Trace annotations
 
@@ -39,15 +52,3 @@ The interpreter records traces using these rules:
 Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
 
 Open the applicable lecture and check both tracing and challenge displays. Verify the drawing, visible variables, stopping points, and whether the generated edit matches the lecture's learning objectives. Generation establishes executable behavior, not educational difficulty.
-
-### Restoring unfinished legacy challenge sessions
-
-After applying the snapshot schema migration and before reopening challenges to learners, run the offline command below once per confirmed deployment interval. Use an existing SQLite file and a separate clean checkout of the **deployed** legacy commit with its locked dependencies installed. The checkout must provide the legacy fixed Java challenge and seeded ordinary problem APIs. Use deployment records to establish which version served each session. Leave ambiguous intervals out, including overlapping rollouts. Commit dates alone cannot establish the version that served a request.
-
-```sh
-bun wb dotenv -- bun scripts/legacyExercises/restore.ts \
-  --database "$sqlite_path" --checkout "$legacy_checkout" --revision "$full_commit_sha" \
-  --from "$inclusive_iso_timestamp" --until "$exclusive_iso_timestamp"
-```
-
-Supply timestamps with a timezone. The default opens the database read-only. Inspect the reported session IDs and outcomes, then add `--apply` to persist recoverable snapshots. The command rechecks each row before updating it. An interrupted apply can be repeated. Exit status 2 indicates unresolved or concurrently changed rows; a worker or database error stops the run. Successful restoration keeps the session ID, submissions and drafts associated with it. Normal learning-period, session ordering and end-of-session rules still determine which challenge the button resumes.

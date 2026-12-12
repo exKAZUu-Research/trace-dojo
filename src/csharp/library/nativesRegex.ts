@@ -1,11 +1,11 @@
 // code-gauge-allow-file fileNcss -- The nativesRegex module keeps one stage of the C# interpreter together.
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
+import { type CompiledRegExp, compileRegExp, execRegExp } from '../../interpreter/regexEngine';
 import { MeteredText } from '../meteredText';
 import { defineNatives, defineNativesKeepingStrings, type NativeCall, type NativeMethod } from '../natives';
 import type { NativeState } from '../runtime';
 import { CsObject, type CsString, freshString, plainString, stringText, type Value } from '../values';
 import { type EnumerableState, LibraryEnumerator } from './iteration';
-import { type CompiledRegExp, compileRegExp, execRegExp } from './regexEngine';
 import {
   copyToArray,
   evaluatorOf,
