@@ -1190,7 +1190,7 @@ export class FunctionChecker {
     const ownName = node.type === 'function_signature' ? node.childForFieldName('name') : undefined;
     const symbol = ownName ? this.c.scopeOf(node).lookupValue(ownName.text) : undefined;
     if (symbol) this.checkAmbientOverloadConsistency(symbol);
-    if (isAmbient(node)) return;
+    if (isAmbient(node) || hasToken(node, 'abstract')) return;
     const { later, next } = followingDeclarations(node);
     // An optional method needs no implementation, unless a later declaration of the method follows.
     if (hasToken(node, '?') && !later.some((sibling) => this.declaresSameMethod(node, sibling))) return;

@@ -214,12 +214,7 @@ export class ClassDeclarationChecker {
         break;
       }
       case 'method_signature': {
-        if (!hasToken(member, 'abstract')) {
-          this.c.functions.checkOverloadImplementation(member);
-          break;
-        }
-        this.c.signatures.signatureOf(member);
-        this.c.functions.checkSignatureAnnotations(member);
+        this.c.functions.checkOverloadImplementation(member);
         break;
       }
       case 'method_definition': {
