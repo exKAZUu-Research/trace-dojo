@@ -1,0 +1,634 @@
+{
+  "case": "stage4/transaction.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner VARCHAR(10), balance INTEGER);\nINSERT INTO accounts VALUES (1, 'Aoki', 1000);\nINSERT INTO accounts VALUES (2, 'Baba', 500);\n",
+  "queries": [
+    {
+      "name": "始めて ROLLBACK",
+      "sql": "BEGIN;\nUPDATE accounts SET balance = balance - 300 WHERE id = 1;\nUPDATE accounts SET balance = balance + 300 WHERE id = 2;\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "始めて COMMIT",
+      "sql": "BEGIN;\nUPDATE accounts SET balance = balance - 300 WHERE id = 1;\nUPDATE accounts SET balance = balance + 300 WHERE id = 2;\nCOMMIT;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "700"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "800"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "BEGIN TRANSACTION",
+      "sql": "BEGIN TRANSACTION;\nUPDATE accounts SET balance = 0 WHERE id = 1;\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "START TRANSACTION",
+      "sql": "START TRANSACTION;\nUPDATE accounts SET balance = 0 WHERE id = 1;\nROLLBACK;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_ERROR",
+        "message": "near \"START\": syntax error"
+      },
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "BEGIN だけ",
+      "sql": "BEGIN;\nUPDATE accounts SET balance = 0 WHERE id = 1;\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "始めずに ROLLBACK",
+      "sql": "UPDATE accounts SET balance = 0 WHERE id = 1;\nROLLBACK;",
+      "ordered": false,
+      "error": {
+        "statement": 2,
+        "code": "SQLITE_ERROR",
+        "message": "cannot rollback - no transaction is active"
+      },
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "始めずに COMMIT",
+      "sql": "UPDATE accounts SET balance = 0 WHERE id = 1;\nCOMMIT;",
+      "ordered": false,
+      "error": {
+        "statement": 2,
+        "code": "SQLITE_ERROR",
+        "message": "cannot commit - no transaction is active"
+      },
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "トランザクションの中で検索",
+      "sql": "BEGIN;\nDELETE FROM accounts WHERE id = 2;\nSELECT COUNT(*) AS c FROM accounts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ROLLBACK した後に検索",
+      "sql": "BEGIN;\nDELETE FROM accounts;\nROLLBACK;\nSELECT COUNT(*) AS c FROM accounts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "表を作ってから ROLLBACK",
+      "sql": "BEGIN;\nCREATE TABLE temp_log (id INTEGER);\nINSERT INTO accounts VALUES (3, 'Chiba', 0);\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "COMMIT の後の ROLLBACK",
+      "sql": "BEGIN;\nUPDATE accounts SET balance = 1 WHERE id = 1;\nCOMMIT;\nBEGIN;\nUPDATE accounts SET balance = 2 WHERE id = 2;\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "accounts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "owner",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "balance",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

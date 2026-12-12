@@ -1,12 +1,13 @@
 import { type SqlDialect, standardDialect } from './dialect';
 import { createSqlInterpreter, type SqlInterpreter } from './execute';
+import { sqliteDialect } from './sqlite/dialect';
 
 /**
  * The dialects that a problem may name, one per database. Until a database's dialect replaces its entry, the entry
  * reads that database's grammar with the standard's semantics.
  */
 const sqlDialects = {
-  sqlite: () => standardDialect('sqlite'),
+  sqlite: sqliteDialect,
   postgresql: () => standardDialect('postgresql'),
   mysql: () => standardDialect('mysql'),
   oracle: () => standardDialect('oracle'),

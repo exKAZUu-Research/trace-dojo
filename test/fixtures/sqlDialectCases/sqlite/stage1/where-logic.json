@@ -1,0 +1,418 @@
+{
+  "case": "stage1/where-logic.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, name VARCHAR(20), age INTEGER, city VARCHAR(20));\nINSERT INTO members VALUES (1, 'Sato', 25, 'Tokyo');\nINSERT INTO members VALUES (2, 'Suzuki', 31, 'Osaka');\nINSERT INTO members VALUES (3, 'Takahashi', NULL, 'Tokyo');\nINSERT INTO members VALUES (4, 'Tanaka', 45, 'Osaka');\nINSERT INTO members VALUES (5, 'Ito', 40, NULL);\nINSERT INTO members VALUES (6, 'Watanabe', NULL, NULL);\n",
+  "queries": [
+    {
+      "name": "AND",
+      "sql": "SELECT id FROM members WHERE city = 'Tokyo' AND age > 20 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "OR",
+      "sql": "SELECT id FROM members WHERE city = 'Osaka' OR age > 35 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "AND は OR より先",
+      "sql": "SELECT id FROM members WHERE city = 'Tokyo' OR city = 'Osaka' AND age > 40 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "括弧で順番を変える",
+      "sql": "SELECT id FROM members WHERE (city = 'Tokyo' OR city = 'Osaka') AND age > 40 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NOT",
+      "sql": "SELECT id FROM members WHERE NOT city = 'Tokyo' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NOT と NULL",
+      "sql": "SELECT id FROM members WHERE NOT (age > 30) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL を含む AND の否定",
+      "sql": "SELECT id FROM members WHERE NOT (age > 30 AND city = 'Osaka') ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL を含む OR の否定",
+      "sql": "SELECT id FROM members WHERE NOT (age > 30 OR city = 'Tokyo') ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "常に偽の条件",
+      "sql": "SELECT id FROM members WHERE 1 = 0;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "常に真の条件",
+      "sql": "SELECT id FROM members WHERE 1 = 1 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TRUE と FALSE",
+      "sql": "SELECT id FROM members WHERE TRUE AND NOT FALSE ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "AND と OR の結果を列に",
+      "sql": "SELECT id, (age > 30 AND city = 'Osaka') AS a, (age > 30 OR city = 'Tokyo') AS o FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "a",
+            "type": ""
+          },
+          {
+            "name": "o",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            null,
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            null,
+            null
+          ]
+        ]
+      }
+    }
+  ]
+}

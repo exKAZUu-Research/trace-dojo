@@ -1,0 +1,281 @@
+{
+  "case": "dialect/sqlite/rowid.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE notes (body VARCHAR(10));\nINSERT INTO notes VALUES ('a');\nINSERT INTO notes VALUES ('b');\nCREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10));\nINSERT INTO items VALUES (5, 'pen');\n",
+  "queries": [
+    {
+      "name": "rowid",
+      "sql": "SELECT rowid, body FROM notes ORDER BY rowid;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "rowid",
+            "type": "INTEGER"
+          },
+          {
+            "name": "body",
+            "type": "VARCHAR(10)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "a"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "b"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "INTEGER PRIMARY KEY は rowid",
+      "sql": "SELECT rowid, id, name FROM items;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(10)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "INTEGER PRIMARY KEY を省くと番号が振られる",
+      "sql": "INSERT INTO items (name) VALUES ('note');\nSELECT id, name FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(10)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "note"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "5"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "6"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "notes",
+          "columns": [
+            {
+              "name": "body",
+              "type": "VARCHAR(10)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "value": "b"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "INTEGER PRIMARY KEY に NULL",
+      "sql": "INSERT INTO items VALUES (NULL, 'cup');\nSELECT id, name FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(10)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "cup"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "5"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "6"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "notes",
+          "columns": [
+            {
+              "name": "body",
+              "type": "VARCHAR(10)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "value": "b"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

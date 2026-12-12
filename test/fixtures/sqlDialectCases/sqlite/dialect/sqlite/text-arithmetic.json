@@ -1,0 +1,278 @@
+{
+  "case": "dialect/sqlite/text-arithmetic.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE records (id INTEGER PRIMARY KEY, held DATE, code VARCHAR(20), qty INTEGER);\nINSERT INTO records VALUES (1, '2024-03-01', '12abc', 5);\nINSERT INTO records VALUES (2, NULL, 'abc', NULL);\n",
+  "queries": [
+    {
+      "name": "文字列の定数で計算",
+      "sql": "SELECT '2024-03-01' + 1 AS a, 'abc' + 1 AS b, '3.5x' * 2 AS c, ' 7' + 0 AS d, '1e3' + 0 AS e, '' + 1 AS f;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": ""
+          },
+          {
+            "name": "b",
+            "type": ""
+          },
+          {
+            "name": "c",
+            "type": ""
+          },
+          {
+            "name": "d",
+            "type": ""
+          },
+          {
+            "name": "e",
+            "type": ""
+          },
+          {
+            "name": "f",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2025"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "float",
+              "value": "7"
+            },
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "float",
+              "value": "1000"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列の列で計算",
+      "sql": "SELECT id, code + 1 AS plus, code * 2 AS times, -code AS neg FROM records ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "plus",
+            "type": ""
+          },
+          {
+            "name": "times",
+            "type": ""
+          },
+          {
+            "name": "neg",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "13"
+            },
+            {
+              "type": "integer",
+              "value": "24"
+            },
+            {
+              "type": "integer",
+              "value": "-12"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付と文字列を COALESCE で混ぜて足す",
+      "sql": "SELECT id, COALESCE(held, CONCAT('2024', '-01-01')) + 1 AS y FROM records ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "y",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "2025"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "2025"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付と文字列を CASE で混ぜて足す",
+      "sql": "SELECT id, CASE WHEN qty > 1 THEN held ELSE code END + 1 AS y FROM records ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "y",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "2025"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列の列を条件に",
+      "sql": "SELECT id FROM records WHERE code ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "比較の結果で計算",
+      "sql": "SELECT id, (1 = 1) + 1 AS t, (qty > 1) * 10 AS u FROM records ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "t",
+            "type": ""
+          },
+          {
+            "name": "u",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ]
+        ]
+      }
+    }
+  ]
+}

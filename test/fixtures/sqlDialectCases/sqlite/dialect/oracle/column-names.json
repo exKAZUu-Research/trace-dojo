@@ -1,0 +1,287 @@
+{
+  "case": "dialect/oracle/column-names.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE t (id INTEGER PRIMARY KEY, s VARCHAR(10), held DATE, price INTEGER);\nINSERT INTO t VALUES (1, 'a', '2024-01-15', 3);\nINSERT INTO t VALUES (2, 'b', '2024-02-01', 5);\n",
+  "queries": [
+    {
+      "name": "定数と式の列の名前",
+      "sql": "SELECT 'a b', 'abc', 1e3, 0.5, s || 'y z' FROM t WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "'a b'",
+            "type": ""
+          },
+          {
+            "name": "'abc'",
+            "type": ""
+          },
+          {
+            "name": "1e3",
+            "type": ""
+          },
+          {
+            "name": "0.5",
+            "type": ""
+          },
+          {
+            "name": "s || 'y z'",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a b"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            },
+            {
+              "type": "float",
+              "value": "1000"
+            },
+            {
+              "type": "float",
+              "value": "0.5"
+            },
+            {
+              "type": "text",
+              "value": "ay z"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付と文字列の比較",
+      "sql": "SELECT id FROM t WHERE held = '2024-01-15' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付と形の違う文字列の比較",
+      "sql": "SELECT id FROM t WHERE held < '2024/02/01' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "数を文字列に連結",
+      "sql": "SELECT 0.5 || '' AS a, -0.25 || 'x' AS b, 1.50 || 'x' AS c, 1 / 4 || '' AS d FROM t WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": ""
+          },
+          {
+            "name": "b",
+            "type": ""
+          },
+          {
+            "name": "c",
+            "type": ""
+          },
+          {
+            "name": "d",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "0.5"
+            },
+            {
+              "type": "text",
+              "value": "-0.25x"
+            },
+            {
+              "type": "text",
+              "value": "1.5x"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付を文字列に連結",
+      "sql": "SELECT held || '' AS a, LENGTH(held) AS b FROM t WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": ""
+          },
+          {
+            "name": "b",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "2024-01-15"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "HAVING の別名と同じ名前の列",
+      "sql": "SELECT s, SUM(price) AS price FROM t GROUP BY s HAVING price > 100;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "VARCHAR(10)"
+          },
+          {
+            "name": "price",
+            "type": ""
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "GROUP BY に別名",
+      "sql": "SELECT s AS k, COUNT(*) AS n FROM t GROUP BY k ORDER BY k;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "k",
+            "type": "VARCHAR(10)"
+          },
+          {
+            "name": "n",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "b"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "3つの引数の CONCAT",
+      "sql": "SELECT CONCAT(s, NULL, 'z') AS c FROM t ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "az"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "bz"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "割り算を掛け戻す",
+      "sql": "SELECT 1 / 3 * 3 AS x FROM t WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "x",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

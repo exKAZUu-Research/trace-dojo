@@ -1,0 +1,175 @@
+{
+  "case": "dialect/mysql/quoting.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO items VALUES (1, 'pen');\n",
+  "queries": [
+    {
+      "name": "バッククォートの識別子",
+      "sql": "SELECT `id`, `name` FROM `items`;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "予約語の列名をバッククォートで",
+      "sql": "CREATE TABLE t (`order` INTEGER, `select` VARCHAR(5));\nINSERT INTO t VALUES (1, 'a');\nSELECT `order`, `select` FROM t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "order",
+            "type": "INTEGER"
+          },
+          {
+            "name": "select",
+            "type": "VARCHAR(5)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "a"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "order",
+              "type": "INTEGER"
+            },
+            {
+              "name": "select",
+              "type": "VARCHAR(5)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "二重引用符の文字列",
+      "sql": "SELECT \"hello\" AS s;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "hello"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "バックスラッシュのエスケープ",
+      "sql": "SELECT 'tab\\there' AS a, 'back\\\\slash' AS b, LENGTH('a\\\\b') AS n;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": ""
+          },
+          {
+            "name": "b",
+            "type": ""
+          },
+          {
+            "name": "n",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "tab\\there"
+            },
+            {
+              "type": "text",
+              "value": "back\\\\slash"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

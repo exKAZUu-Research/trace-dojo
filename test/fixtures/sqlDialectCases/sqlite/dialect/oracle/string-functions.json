@@ -1,0 +1,28 @@
+{
+  "case": "dialect/oracle/string-functions.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'banana split');\n",
+  "queries": [
+    {
+      "name": "CONCAT は2つの引数",
+      "sql": "SELECT CONCAT(s, '!') AS c FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "banana split!"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

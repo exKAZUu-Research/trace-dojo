@@ -1,0 +1,932 @@
+{
+  "case": "stage1/string-functions.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'Hello World');\nINSERT INTO texts VALUES (2, '  padded  ');\nINSERT INTO texts VALUES (3, '');\nINSERT INTO texts VALUES (4, NULL);\nINSERT INTO texts VALUES (5, 'あいうえお');\nINSERT INTO texts VALUES (6, 'aXbXc');\n",
+  "queries": [
+    {
+      "name": "UPPER と LOWER",
+      "sql": "SELECT id, UPPER(s) AS u, LOWER(s) AS l FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "u",
+            "type": ""
+          },
+          {
+            "name": "l",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "HELLO WORLD"
+            },
+            {
+              "type": "text",
+              "value": "hello world"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "  PADDED  "
+            },
+            {
+              "type": "text",
+              "value": "  padded  "
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": ""
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null,
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "あいうえお"
+            },
+            {
+              "type": "text",
+              "value": "あいうえお"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "AXBXC"
+            },
+            {
+              "type": "text",
+              "value": "axbxc"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LENGTH",
+      "sql": "SELECT id, LENGTH(s) AS n FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "n",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "11"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SUBSTR（開始と長さ）",
+      "sql": "SELECT id, SUBSTR(s, 2, 3) AS x FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "x",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "ell"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": " pa"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "いうえ"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "XbX"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SUBSTR（開始だけ）",
+      "sql": "SELECT id, SUBSTR(s, 3) AS x FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "x",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "llo World"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "padded  "
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "うえお"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "bXc"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SUBSTR（開始が0）",
+      "sql": "SELECT id, SUBSTR(s, 0, 3) AS x FROM texts WHERE id IN (1, 5) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "x",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "He"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "あい"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SUBSTR（開始が負）",
+      "sql": "SELECT id, SUBSTR(s, -3, 2) AS x FROM texts WHERE id IN (1, 5) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "x",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "rl"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "うえ"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SUBSTRING（カンマ）",
+      "sql": "SELECT id, SUBSTRING(s, 2, 3) AS x FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "x",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "ell"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": " pa"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "いうえ"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "XbX"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TRIM",
+      "sql": "SELECT id, TRIM(s) AS t, LENGTH(TRIM(s)) AS n FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "t",
+            "type": ""
+          },
+          {
+            "name": "n",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Hello World"
+            },
+            {
+              "type": "integer",
+              "value": "11"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "padded"
+            },
+            {
+              "type": "integer",
+              "value": "6"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": ""
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null,
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "あいうえお"
+            },
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "aXbXc"
+            },
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LTRIM と RTRIM",
+      "sql": "SELECT id, LTRIM(s) AS l, RTRIM(s) AS r FROM texts WHERE id = 2;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "l",
+            "type": ""
+          },
+          {
+            "name": "r",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "padded  "
+            },
+            {
+              "type": "text",
+              "value": "  padded"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TRIM で指定した文字を除く",
+      "sql": "SELECT TRIM(BOTH 'x' FROM 'xxabcxx') AS b, TRIM(LEADING 'x' FROM 'xxabcxx') AS l, TRIM(TRAILING 'x' FROM 'xxabcxx') AS t;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_ERROR",
+        "message": "near \"'x'\": syntax error"
+      }
+    },
+    {
+      "name": "REPLACE",
+      "sql": "SELECT id, REPLACE(s, 'X', '-') AS x FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "x",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Hello World"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "  padded  "
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "あいうえお"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "a-b-c"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "REPLACE で消す",
+      "sql": "SELECT id, REPLACE(s, 'X', '') AS x FROM texts WHERE id = 6;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "x",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "INSTR",
+      "sql": "SELECT id, INSTR(s, 'X') AS p FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "p",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "関数の入れ子",
+      "sql": "SELECT id, UPPER(SUBSTR(TRIM(s), 1, 1)) AS first_char FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "first_char",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "H"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "P"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "text",
+              "value": "あ"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "空文字の関数",
+      "sql": "SELECT LENGTH('') AS n, UPPER('') AS u, TRIM('   ') AS t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "n",
+            "type": ""
+          },
+          {
+            "name": "u",
+            "type": ""
+          },
+          {
+            "name": "t",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "text",
+              "value": ""
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}
