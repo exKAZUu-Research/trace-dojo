@@ -801,8 +801,10 @@ export class FunctionChecker {
 
   private checkAsyncReturn(node: TreeNode, type: Type): boolean {
     if (type === errorType || this.c.isLibraryType(type, 'Promise')) return true;
+    const annotation = node.childForFieldName('return_type');
+    const writtenType = annotation?.type === 'type_annotation' ? named(annotation)[0] : annotation;
     this.c.error(
-      node.childForFieldName('return_type') ?? node,
+      writtenType ?? node,
       'async 関数やメソッドの戻り値の型は、グローバルな Promise<T> 型でなければいけません。'
     );
     return false;
