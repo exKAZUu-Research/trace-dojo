@@ -497,6 +497,7 @@ export class Converter {
 
   private sizedTypeSpecifier(node: Node): TypeSpecifier {
     const row = node.startPosition.row;
+    if (node.childCount === 0) return { kind: 'builtin', words: [primitiveWord(node)], row };
     const words = node.children.filter((child): child is Node => !!child && !child.isNamed).map((child) => child.type);
     const inner = node.childForFieldName('type');
     if (inner) {

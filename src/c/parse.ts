@@ -87,7 +87,7 @@ function parseUnit(text: string, headers: HeaderDeclarations[], typedefNames: re
   }
 }
 
-// C permits typedef among the declaration specifiers. The grammar recognizes it only before the type.
+// Before a nonleading typedef the grammar can mistake an existing type alias for a macro specifier.
 function normalizeTypedefs(text: string, root: Node, budget: ExecutionBudget): void {
   let start = 0;
   const parts: string[] = [];
@@ -107,15 +107,10 @@ function typeBeforeTypedef(name: Node): Node | undefined {
   let specifier = name;
   while (specifier.parent?.startIndex === name.startIndex) specifier = specifier.parent;
   const declaration = specifier.parent;
-  if (declaration?.type === 'sized_type_specifier') return declaration;
-  if (!declaration || !['declaration', 'type_definition', 'ERROR'].includes(declaration.type)) return undefined;
+  if (declaration?.type !== 'declaration' && declaration?.type !== 'type_definition') return undefined;
   let before = specifier.previousSibling;
   while (before?.type === 'type_qualifier' || before?.type === 'comment') before = before.previousSibling;
-  if (!before) return undefined;
-  if (before.id === declaration.childForFieldName('type')?.id) return before;
-  if (before.id === declaration.firstNamedChild?.id && (declaration.isError || before.type === 'macro_specifier'))
-    return before;
-  return undefined;
+  return before?.type === 'type_identifier' || before?.type === 'macro_specifier' ? before : undefined;
 }
 
 function resolveValueTypes(
