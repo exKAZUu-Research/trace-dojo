@@ -104,10 +104,10 @@ function normalizeTypedefs(text: string, root: Node, budget: ExecutionBudget): v
 }
 
 function typeBeforeTypedef(name: Node): Node | undefined {
-  if (name.parent?.type === 'sized_type_specifier') return name.parent;
   let specifier = name;
   while (specifier.parent?.startIndex === name.startIndex) specifier = specifier.parent;
   const declaration = specifier.parent;
+  if (declaration?.type === 'sized_type_specifier') return declaration;
   if (!declaration || !['declaration', 'type_definition', 'ERROR'].includes(declaration.type)) return undefined;
   let before = specifier.previousSibling;
   while (before?.type === 'type_qualifier' || before?.type === 'comment') before = before.previousSibling;

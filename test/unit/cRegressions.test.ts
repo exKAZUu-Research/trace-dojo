@@ -1512,6 +1512,12 @@ test('typedef specifiers retain every type word across storage-class specifiers'
     stdout: '8 4294967296',
     uncaughtException: undefined,
   });
+  expect(
+    executeProgram(
+      'c',
+      '#include <stdio.h>\nint typedef unsigned long U;int main(void){U const typedef T;T x=0;printf("%zu %d",sizeof(T),x-1>x);}'
+    )
+  ).toMatchObject({ kind: 'executed', stdout: '8 1' });
   expect(executeProgram('c', 'int typedef\nfloat T;int main(void){return 0;}')).toMatchObject({
     kind: 'compileError',
     diagnostics: [expect.objectContaining({ row: 1 })],
