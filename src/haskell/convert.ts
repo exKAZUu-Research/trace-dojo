@@ -853,11 +853,16 @@ function arrowMultiplicity(features: ConvertContext, fn: Node): Multiplicity | u
   if (!node) return { kind: 'one' };
   let inner = namedChildren(node)[0];
   while (inner?.type === 'parens' && !isUnboxedTuple(inner)) inner = required(inner, 'type');
-  const text = inner?.text.trim() ?? '';
-  if (text === '1' || text === 'One') return { kind: 'one' };
-  if (text === 'Many') return { kind: 'many' };
-  if (inner?.type === 'variable') return { kind: 'var', name: text, span: spanOf(inner) };
-  throw syntaxError(spanOf(node), `多重度 ${text} は書けません（%1・%Many・型変数のどれかを書いてください）。`);
+  if (inner.text === '1') return { kind: 'one' };
+  const type = convertType(features, inner);
+  if (type.kind === 'tvar') return { kind: 'var', name: type.name, span: type.span };
+  if (type.kind === 'tcon' || type.kind === 'tpromoted') {
+    if (type.name.qualifier && !['GHC.Exts', 'GHC.Types'].includes(type.name.qualifier))
+      throw unsupportedError(type.span, 'この修飾名による多重度の指定');
+    if (type.name.name === 'One') return { kind: 'one' };
+    if (type.name.name === 'Many') return { kind: 'many' };
+  }
+  throw syntaxError(spanOf(node), `多重度 ${inner.text} は書けません（%1・%Many・型変数のどれかを書いてください）。`);
 }
 
 function convertRoleAnnotation(features: ConvertContext, node: Node): Decl {
