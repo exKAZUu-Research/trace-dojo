@@ -44,6 +44,10 @@ export function field(node: Node, name: string): Node {
   return child;
 }
 
+export function isForAwait(node: Node): boolean {
+  return node.children.find((child) => child.type === 'await' || child.type === '(')?.type === 'await';
+}
+
 export function hasChild(node: Node, type: string): boolean {
   return node.children.some((child) => child.type === type);
 }

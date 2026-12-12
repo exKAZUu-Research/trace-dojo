@@ -2,6 +2,7 @@
 import type { Node as TreeNode } from '@willbooster/web-tree-sitter';
 import { assert } from 'es-toolkit';
 
+import { isForAwait } from '../../javascript/convertNodes';
 import { isAmbient, isCheckedAmbientDeclaration } from '../namespaceInstantiation';
 import { checkAmbientInitializer } from './ambientDeclarations';
 import { checkAmbientExportAssignment } from './ambientExportAssignment';
@@ -890,7 +891,7 @@ export class StatementChecker {
   }
 
   private iteratedLoopType(loop: TreeNode, right: TreeNode, rightType: Type, reportErrors: boolean): Type {
-    const element = hasToken(loop, 'await')
+    const element = isForAwait(loop)
       ? this.c.patterns.asyncIteratedType(reportErrors ? right : undefined, rightType, 'loop')
       : this.c.patterns.iteratedType(reportErrors ? right : undefined, rightType, 'loop');
     return this.c.literals.inlineBindingType(element, right);
