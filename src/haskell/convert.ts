@@ -1049,9 +1049,12 @@ function familyInstanceHead(features: ConvertContext, node: Node): { family: QNa
 function declarationHead(features: ConvertContext, node: Node): { name: QName; nameNode: Node; operands: Node[] } {
   let head = field(node, 'head');
   const argumentsReversed: Node[] = [];
-  while (head?.type === 'apply') {
-    argumentsReversed.push(required(head, 'argument'));
-    head = required(head, 'constructor');
+  while (head?.type === 'apply' || head?.type === 'parens') {
+    if (head.type === 'parens') head = required(head, 'type');
+    else {
+      argumentsReversed.push(required(head, 'argument'));
+      head = required(head, 'constructor');
+    }
   }
   if (head && (head.type === 'infix_chain' || head.type === 'infix')) {
     requireTypeOperators(features, head);
