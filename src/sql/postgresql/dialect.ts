@@ -35,6 +35,7 @@ export function postgresqlDialect(): SqlDialect {
           ? { next: 'sequence', numbers: () => false }
           : undefined,
       groupByPosition: true,
+      sortsDistinctAggregates: true,
       exactQuotient: (dividend, divisor) => divideNumeric(dividend, divisor, [scaleOf(dividend), scaleOf(divisor)]),
       missingInsertValues: 'default',
       // A unique constraint that is not deferrable is checked as each row changes.
