@@ -1,6 +1,8 @@
 import type { Expression, Identifier, Query, QueryBody, Span, TableSource } from '../ast';
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
+import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, unexpected } from '../convert/tokens';
+import { SqlDecimal, type SqlValue } from '../values';
 
 const SERIES_NAME = 'generate_series';
 
@@ -21,6 +23,9 @@ export function generateSeriesSource(node: SyntaxNode, c: SyntaxConverter): Tabl
     Expression | undefined,
   ];
   if ([start, stop, step].some((argument) => isDateTimeLike(argument))) throw unexpected(node);
+  if (step.kind === 'literal' && isZero(step.value)) {
+    throw new SqlSyntaxError('generate_series の刻みに 0 は使えません。', span);
+  }
   const value = build.column();
   const next = build.binary('+', value, step);
   // The sign of the step, which decides the direction, is read as whether one step moves `start` up or down.
@@ -49,6 +54,10 @@ export function generateSeriesSource(node: SyntaxNode, c: SyntaxConverter): Tabl
     columns: [columnName(node, c) ?? build.identifier(SERIES_NAME)],
     ...span,
   };
+}
+
+function isZero(value: SqlValue): boolean {
+  return value === 0n || (value instanceof SqlDecimal && value.isZero());
 }
 
 function isDateTimeLike(expression: Expression): boolean {
