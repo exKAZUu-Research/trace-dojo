@@ -572,22 +572,18 @@ export abstract class CompilerBase {
       return { kind: 'function', ret, variadic: false };
     }
     const params = declarator.params;
-    if (
-      params.length === 1 &&
-      params[0].declarator.kind === 'name' &&
-      params[0].declarator.name === undefined &&
-      params[0].specifiers.type.kind === 'builtin' &&
-      params[0].specifiers.type.words.join(' ') === 'void' &&
-      !params[0].specifiers.qualifiers.isConst
-    ) {
-      return { kind: 'function', ret, params: [], variadic: declarator.variadic };
-    }
     // In a prototype, earlier parameters are in scope for later ones' array lengths, which are only `[*]` there.
     this.prototypeDepth++;
     try {
       const types = this.withScope(() =>
-        params.map((param) => {
+        params.flatMap((param): CType[] => {
           const { type, name } = this.parameterType(param);
+          if (type.kind === 'void') {
+            const plainVoid =
+              !type.isConst && !type.isVolatile && !param.specifiers.storage && !param.specifiers.alignas;
+            if (plainVoid && params.length === 1 && !declarator.variadic && name === undefined) return [];
+            this.error(param.row, '引数の型に void は使えません。');
+          }
           if (name !== undefined) {
             const local: LocalInfo = {
               name,
@@ -600,7 +596,7 @@ export abstract class CompilerBase {
             };
             this.scope.ordinary.set(name, { kind: 'local', local, type });
           }
-          return type;
+          return [type];
         })
       );
       return { kind: 'function', ret, params: types, variadic: declarator.variadic };
@@ -627,7 +623,6 @@ export abstract class CompilerBase {
       this.inParameter = previous;
     }
     const { type, name } = declared;
-    if (type.kind === 'void') this.error(param.row, '引数の型に void は使えません。');
     if (type.kind === 'array')
       return { type: withQualifiers({ kind: 'pointer', to: type.of }, false, false), ...(name ? { name } : {}) };
     if (type.kind === 'function') return { type: { kind: 'pointer', to: type }, ...(name ? { name } : {}) };
