@@ -275,6 +275,8 @@ export class ClassDeclarationChecker {
   }
 
   private checkFieldInitializer(member: TreeNode): void {
+    if (hasToken(member, '!') && !constructorFieldType(member))
+      this.c.error(member.childForFieldName('name') ?? member, "この宣言では、確実な代入を示す '!' は使えません。");
     const value = member.childForFieldName('value');
     if (!value) return;
     if (isAmbient(member) || hasToken(member, 'declare'))
@@ -567,16 +569,8 @@ export class ClassDeclarationChecker {
 
   /** The name of a field the constructor must assign: one without initializer whose type lacks `undefined`. */
   private uninitializedFieldName(member: TreeNode): TreeNode | undefined {
-    if (member.type !== 'field_definition' || hasToken(member, 'static')) return undefined;
-    if (
-      member.childForFieldName('value') ||
-      hasToken(member, '!') ||
-      hasToken(member, '?') ||
-      hasToken(member, 'declare') ||
-      hasToken(member, 'abstract')
-    )
-      return undefined;
-    const typeNode = member.childForFieldName('type');
+    if (hasToken(member, '!')) return undefined;
+    const typeNode = constructorFieldType(member);
     const nameNode = member.childForFieldName('name');
     if (!typeNode || !nameNode) return undefined;
     const type = this.c.typeNodes.annotationType(typeNode) ?? anyType;
@@ -622,3 +616,9 @@ function memberNameNode(property: Property): TreeNode | undefined {
 
 /** How narrowly each visibility exposes a member, which a derived class may not narrow further. */
 const visibilityRank = { public: 0, protected: 1, private: 2 } as const;
+
+function constructorFieldType(member: TreeNode): TreeNode | undefined {
+  if (member.type !== 'field_definition' || member.childForFieldName('value') || isAmbient(member)) return undefined;
+  if (['static', '?', 'declare', 'abstract'].some((token) => hasToken(member, token))) return undefined;
+  return member.childForFieldName('type') ?? undefined;
+}

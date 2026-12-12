@@ -51,7 +51,7 @@ function checkModifierSequence(c: Checker, member: TreeNode, name: TreeNode): vo
     const misplaced = laterModifiers[token.type]?.find((kind) => seen.has(kind));
     if (misplaced) c.error(token, `'${token.text}' 修飾子は '${seen.get(misplaced)}' 修飾子より前に書いてください。`);
     seen.set(token.type, token.text);
-    if (!allowsModifier(member, token.type)) c.error(token, `'${token.text}' 修飾子はここでは使用できません。`);
+    if (!allowsModifier(member, name, token.type)) c.error(token, `'${token.text}' 修飾子はここでは使用できません。`);
   }
   if (seen.has('abstract') && member.type === 'method_definition')
     c.error(name, `メソッド '${name.text}' は abstract に指定されているため、実装を含めることができません。`);
@@ -67,7 +67,10 @@ function checkModifierConflicts(c: Checker, name: TreeNode, modifiers: Set<strin
   }
 }
 
-function allowsModifier(member: TreeNode, modifier: string): boolean {
+const invalidPrivateModifiers = new Set(['accessibility_modifier', 'abstract', 'declare', 'override_modifier']);
+
+function allowsModifier(member: TreeNode, name: TreeNode, modifier: string): boolean {
+  if (name.type === 'private_property_identifier' && invalidPrivateModifiers.has(modifier)) return false;
   if (isConstructorDeclaration(member))
     return modifier === 'accessibility_modifier' || modifier === 'override_modifier' || modifier === 'static';
   if (member.type === 'field_definition') return modifier !== 'async';
