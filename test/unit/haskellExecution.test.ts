@@ -195,6 +195,18 @@ main = print (double 3)`;
   expect(executeProgram('haskell', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2 }] });
 });
 
+test('a grouped type-level number is not the linear arrow shorthand', () => {
+  const source = `{-# LANGUAGE LinearTypes, DataKinds #-}
+f :: Int %1 -> Int
+f x = x
+main = print (f 42)`;
+  expect(executeProgram('haskell', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  expect(executeProgram('haskell', source.replace('%1', '%(1)'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1 }],
+  });
+});
+
 test('promoted arrow multiplicities distinguish qualified imports from local constructors', () => {
   const program = `{-# LANGUAGE GADTs, LinearTypes, NoDataKinds #-}
 import qualified GHC.Exts as Exts

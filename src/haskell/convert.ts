@@ -852,9 +852,10 @@ function arrowMultiplicity(features: ConvertContext, fn: Node): Multiplicity | u
   if (!features.allows('linearTypes'))
     throw syntaxError(spanOf(fn), '線形型の矢印を使うには、LinearTypes の拡張が要ります。');
   if (!node) return { kind: 'one' };
-  let inner = namedChildren(node)[0];
+  const operand = namedChildren(node)[0];
+  if (operand.text === '1') return { kind: 'one' };
+  let inner = operand;
   while (inner?.type === 'parens' && !isUnboxedTuple(inner)) inner = required(inner, 'type');
-  if (inner.text === '1') return { kind: 'one' };
   const promoted = inner.type === 'promoted' && namedChildren(inner)[0];
   if (promoted && (promoted.type === 'constructor' || promoted.type === 'qualified'))
     return { kind: 'named', name: qualifiedName(promoted).name, promoted: true };
@@ -862,7 +863,7 @@ function arrowMultiplicity(features: ConvertContext, fn: Node): Multiplicity | u
   if (type.kind === 'tvar') return { kind: 'var', name: type.name, span: type.span };
   if (type.kind === 'tcon' || type.kind === 'tpromoted')
     return { kind: 'named', name: type.name, promoted: type.kind === 'tpromoted' };
-  throw syntaxError(spanOf(node), `多重度 ${inner.text} は書けません（%1・%Many・型変数のどれかを書いてください）。`);
+  throw syntaxError(spanOf(node), `多重度 ${operand.text} は書けません（%1・%Many・型変数のどれかを書いてください）。`);
 }
 
 function convertRoleAnnotation(features: ConvertContext, node: Node): Decl {
