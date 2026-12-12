@@ -334,6 +334,59 @@ test('JavaScript completion filters to the cursor and replaces the full call nam
   expect(readRenderedJavaSource(editor)).toBe('const 亀 = new Turtle(2, 3);');
 });
 
+test.each(['Delete', 'Backspace'])(
+  'JavaScript repair reopens Turtle methods after %s and refilters while typing',
+  async (key) => {
+    const user = userEvent.setup();
+    const editor = await openJavaScriptEditor('bugFix');
+    const prefix = 'const 亀 = new Turtle();\n亀.';
+    await replaceJavaSource(editor, prefix + '左を向く();');
+    await user.keyboard(`{ArrowLeft>3}{Shift>}{ArrowLeft>4}{/Shift}{${key}}`);
+    expect(readRenderedJavaSource(editor)).toBe(prefix + '();');
+    await screen.findByRole('option', { name: /^前に進む/ });
+    expect(screen.getAllByRole('option')).toHaveLength(6);
+    await user.keyboard('m');
+    expect(readRenderedJavaSource(editor)).toBe(prefix + 'm();');
+    await screen.findByRole('option', { name: /^右を向く/ });
+    expect(screen.getAllByRole('option')).toHaveLength(6);
+    if (key === 'Backspace') {
+      await user.keyboard('{Shift>}{ArrowLeft}{/Shift}右');
+      await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    }
+    await user.click(screen.getByRole('option', { name: /^右を向く/ }));
+    expect(readRenderedJavaSource(editor)).toBe(prefix + '右を向く();');
+  }
+);
+
+test('JavaScript repair keeps matching Turtle methods when the typed text is inside their names', async () => {
+  const user = userEvent.setup();
+  const editor = await openJavaScriptEditor('bugFix');
+  await replaceJavaSource(editor, 'const 亀 = new Turtle();\n亀.向く();');
+  await user.keyboard('{ArrowLeft>3}{Control>} {/Control}');
+  await screen.findByRole('option', { name: /^右を向く/ });
+  expect(screen.getByRole('option', { name: /^左を向く/ })).toBeVisible();
+  expect(screen.getAllByRole('option')).toHaveLength(2);
+  expect(screen.getByRole('option', { selected: true })).toHaveTextContent(/^[左右]を向く/);
+});
+
+test('JavaScript repair waits for Japanese composition to finish before suggesting a method', async () => {
+  const user = userEvent.setup();
+  const editor = await openJavaScriptEditor('bugFix');
+  const prefix = 'const 亀 = new Turtle();\n亀.';
+  await replaceJavaSource(editor, prefix + '();');
+  await user.keyboard('{ArrowLeft>3}');
+  const view = EditorView.findFromDOM(editor);
+  if (!view) throw new Error('Mounted CodeMirror view is unavailable');
+  fireEvent.compositionStart(editor);
+  act(() => view.dispatch({ ...view.state.replaceSelection('前'), userEvent: 'input.type.compose' }));
+  expect(completionStatus(view.state)).toBe('pending');
+  await waitFor(() => expect(completionStatus(view.state)).not.toBe('pending'));
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  fireEvent.compositionEnd(editor, { data: '前' });
+  await user.click(await screen.findByRole('option', { name: /^前に進む/ }));
+  expect(readRenderedJavaSource(editor)).toBe(prefix + '前に進む();');
+});
+
 test('JavaScript repairs highlight a Japanese Turtle method like a standalone function call', async () => {
   const editor = await openJavaScriptEditor('bugFix');
   await replaceJavaSource(editor, 'const 亀 = new Turtle();\n亀.前に進む();\n描く();');
@@ -408,6 +461,7 @@ test('JavaScript completion excludes Java keywords and suppresses unrelated Turt
   if (!view) throw new Error('Mounted CodeMirror view is unavailable');
   for (const source of [
     'pub',
+    'const 亀 = new Turtle(); 亀.m',
     '// fo',
     'const s = "fo',
     'const 亀 = new Turtle(); { let 亀 = 0; 亀.前',

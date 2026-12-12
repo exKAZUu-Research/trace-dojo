@@ -1,15 +1,18 @@
 /* oxlint-disable unicorn/no-null -- CodeMirror uses null when a completion source has no suggestions. */
 import {
   type Completion,
-  type CompletionContext,
+  CompletionContext,
   type CompletionResult,
+  completionStatus,
   insertCompletionText,
   pickedCompletion,
   snippetCompletion,
+  startCompletion,
 } from '@codemirror/autocomplete';
 import { completionPath, javascriptLanguage } from '@codemirror/lang-javascript';
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 
 import { turtleMethodHints } from './turtleMethodHints';
 
@@ -59,9 +62,32 @@ const declarations = [
 ];
 
 export const javascriptEditor = {
-  extensions: [javascriptLanguage, javascriptLanguage.data.of({ autocomplete: javascriptCompletion })],
+  extensions: [
+    javascriptLanguage,
+    javascriptLanguage.data.of({ autocomplete: javascriptCompletion }),
+    EditorView.updateListener.of(({ transactions, view }) => {
+      if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view);
+    }),
+    EditorView.domEventHandlers({
+      compositionend: (_event, view) => resumeMethodCompletion(view),
+    }),
+  ],
   hasIncompletePlaceholders,
 };
+
+function resumeMethodCompletion(view: EditorView): void {
+  const { doc, selection } = view.state;
+  queueMicrotask(() => {
+    const { state } = view;
+    if (!view.hasFocus || !state.facet(EditorView.editable) || completionStatus(state)) return;
+    if (!selection.main.empty || doc !== state.doc || !selection.eq(state.selection)) return;
+    if (!canComplete(state, view)) return;
+    const pos = selection.main.head;
+    if (!hasArgumentList(syntaxTree(state).resolveInner(pos, -1))) return;
+    const path = completionPath(new CompletionContext(state, pos, true, view));
+    if (path?.path.length === 1 && isTurtleBinding(state, path.path[0], pos)) startCompletion(view);
+  });
+}
 
 function hasIncompletePlaceholders(source: string): boolean {
   if (!source.includes('【')) return false;
@@ -75,13 +101,16 @@ function hasIncompletePlaceholders(source: string): boolean {
 
 function javascriptCompletion(context: CompletionContext): CompletionResult | null {
   const { state, pos } = context;
-  if (state.readOnly || context.view?.compositionStarted || state.doc.length > 20_000) return null;
+  if (!canComplete(state, context.view)) return null;
   const path = completionPath(context);
   if (!path) return null;
   const tree = syntaxTree(state);
   const from = context.matchBefore(/[\p{ID_Continue}$]*/u)?.from ?? pos;
   if (path.path.length === 1) {
-    return isTurtleBinding(state, path.path[0], from) ? callOptions(methods, from) : null;
+    if (!isTurtleBinding(state, path.path[0], from)) return null;
+    const result = callOptions(methods, from);
+    if (!hasArgumentList(tree.resolveInner(pos, -1))) return result;
+    return repairOptions(result, from, state.sliceDoc(from, pos));
   }
   if (path.path.length > 0) return null;
   const keyword = /\bnew\s*$/.exec(state.sliceDoc(0, from));
@@ -90,6 +119,10 @@ function javascriptCompletion(context: CompletionContext): CompletionResult | nu
     return callOptions([{ label: 'Turtle', type: 'class', detail: '亀を作る' }], from);
   }
   return { from, options: nameOptions(state, from, pos).map((option) => replaceIdentifier(option)) };
+}
+
+function canComplete(state: EditorState, view: EditorView | undefined): boolean {
+  return !state.readOnly && !view?.compositionStarted && state.doc.length <= 20_000;
 }
 
 function nameOptions(state: EditorState, from: number, pos: number): Completion[] {
@@ -114,6 +147,30 @@ function callOptions(options: Completion[], from: number): CompletionResult {
     validFor: /^[\p{ID_Continue}$]*$/u,
     options: options.map((option) => replaceIdentifier(option, true)),
   };
+}
+
+function repairOptions(result: CompletionResult, from: number, text: string): CompletionResult {
+  return {
+    from,
+    options: result.options,
+    filter: result.options.some(({ label }) => matchesMethod(label, text)),
+    update: (current, start, end, context) => {
+      const prefix = context.state.sliceDoc(start, end);
+      return /^[\p{ID_Continue}$]*$/u.test(prefix) ? repairOptions(current, start, prefix) : null;
+    },
+  };
+}
+
+// CodeMirror filters Japanese labels by initial character, then substring, then ordered characters.
+// Leave scoring to CodeMirror whenever it can show a match.
+function matchesMethod(label: string, text: string): boolean {
+  if (text.length <= 1) return label.startsWith(text);
+  if (text.length === 2) return label.includes(text);
+  let matched = 0;
+  for (const character of label) {
+    if (text[matched] === character) matched++;
+  }
+  return matched === text.length;
 }
 
 function replaceIdentifier(option: Completion, call = false): Completion {
