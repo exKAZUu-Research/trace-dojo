@@ -318,15 +318,9 @@ function qualifiedName(root: Node, name: Node): string {
 }
 
 function recoveredMatchError(error: Node): SourceDiagnostic | undefined {
-  const next = error.nextNamedSibling;
-  if (
-    error.parent?.type === 'match_block' &&
-    next?.type === 'match_default_expression' &&
-    error.namedChildCount === 1 &&
-    error.firstNamedChild?.type === 'match_condition_list'
-  ) {
-    return { row: next.startPosition.row, message: 'syntax error, unexpected token "default", expecting "=>"' };
-  }
+  const unexpected = unexpectedMatchDefault(error);
+  if (unexpected)
+    return { row: unexpected.startPosition.row, message: 'syntax error, unexpected token "default", expecting "=>"' };
   const children = error.children.filter((child) => child.type !== 'comment');
   const open = children.findIndex((node) => node.type === '{');
   const startsBlock = error.parent?.type === 'match_block' && previousSignificantSibling(error)?.type === '{';
@@ -337,6 +331,17 @@ function recoveredMatchError(error: Node): SourceDiagnostic | undefined {
   const token = startsBlock ? children[0] : containsBlock ? children[open + 1] : undefined;
   if (token?.type === ',')
     return { row: token.startPosition.row, message: 'syntax error, unexpected token ",", expecting "}"' };
+  return undefined;
+}
+
+function unexpectedMatchDefault(error: Node): Node | undefined {
+  const next = nextSignificantSibling(error);
+  if (error.parent?.type === 'match_block' && next?.type === 'match_default_expression')
+    return error.namedChildCount === 1 && error.firstNamedChild?.type === 'match_condition_list' ? next : undefined;
+  if (error.parent?.type === 'match_conditional_expression' && next?.type === '=>')
+    return previousSignificantSibling(error)?.type === 'match_condition_list' && error.firstChild?.type === 'default'
+      ? error.firstChild
+      : undefined;
   return undefined;
 }
 
