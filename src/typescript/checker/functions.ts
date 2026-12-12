@@ -803,7 +803,7 @@ export class FunctionChecker {
     if (type === errorType || this.c.isLibraryType(type, 'Promise')) return true;
     this.c.error(
       node.childForFieldName('return_type') ?? node,
-      `async 関数やメソッドの戻り値の型は、グローバルな Promise<T> 型でなければいけません。'Promise<${this.c.print(awaitedType(this.c, type))}>' と書くつもりでしたか？`
+      'async 関数やメソッドの戻り値の型は、グローバルな Promise<T> 型でなければいけません。'
     );
     return false;
   }
