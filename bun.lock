@@ -28,7 +28,7 @@
         "@trpc/server": "11.32.2",
         "@willbooster/shared-lib": "12.0.2",
         "@willbooster/shared-lib-react": "6.3.0",
-        "@willbooster/tree-sitter-bash": "19.2.2",
+        "@willbooster/tree-sitter-bash": "20.0.0",
         "@willbooster/tree-sitter-c": "45.0.3",
         "@willbooster/tree-sitter-c-sharp": "23.0.1",
         "@willbooster/tree-sitter-cpp": "44.0.2",
@@ -721,7 +721,7 @@
 
     "@willbooster/shared-lib-react": ["@willbooster/shared-lib-react@6.3.0", "", { "peerDependencies": { "react": "~19.2.0", "react-dom": "~19.2.0" } }, "sha512-Y1n2KYTb1vLRY/cTX0KlWRtCJ9KVqCVOoXY7maPriU20eVvCbXV9cu2ROi6Ds4Om8ZS+l37EZQuEDIzxvsC0Nw=="],
 
-    "@willbooster/tree-sitter-bash": ["@willbooster/tree-sitter-bash@19.2.2", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^26.3.0 || ^27.0.0 || ^28.0.0 || ^32.0.0 || ^33.3.1" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-HxgznfwF/EIForGX0Ig2pMtLcTBLqBp+eEo3HGIKn+sx/DzNZ3BGPlhCUv3hX9mtehg88MCMUlNO8UioDns6Tw=="],
+    "@willbooster/tree-sitter-bash": ["@willbooster/tree-sitter-bash@20.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^33.4.0" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-rRPHE1hECqQqvb37vU7zNZ6Aa3GRs7I03Erc+8RxuCwz8gVSNKq4nt6D2eCST1t0/wmiugrGIQlBwekmmm/Lsg=="],
 
     "@willbooster/tree-sitter-c": ["@willbooster/tree-sitter-c@45.0.3", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^23.1.0" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-gUO1gnpILBd3urb2opoR+wZ/B2dF9L40MjKf9IYcYra/Z11u7BiaZvTcuX/XuxCaVVhP8Zk4Ij/1bQe0C2wgog=="],
 
