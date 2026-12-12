@@ -1047,8 +1047,11 @@ function declarationHead(features: ConvertContext, node: Node): { name: QName; n
   let head = field(node, 'head');
   const argumentsReversed: Node[] = [];
   while (head?.type === 'apply' || head?.type === 'parens') {
-    if (head.type === 'parens') head = required(head, 'type');
-    else {
+    if (head.type === 'parens') {
+      if (unboxedTuple(features, head))
+        throw syntaxError(spanOf(head), '宣言の先頭には、型クラスや型族の名前を書いてください。');
+      head = required(head, 'type');
+    } else {
       argumentsReversed.push(required(head, 'argument'));
       head = required(head, 'constructor');
     }
