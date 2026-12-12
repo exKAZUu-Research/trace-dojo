@@ -105,6 +105,11 @@ export interface SqlSemantics {
   /** Whether a whole number in `GROUP BY` names an item of the select list by its position. */
   groupByPosition: boolean;
   /**
+   * Whether an aggregate with `DISTINCT` and no `ORDER BY` takes its values in ascending order, nulls last, as PostgreSQL
+   * and MySQL sort them to drop duplicates; otherwise in the order its rows come, as SQLite does.
+   */
+  sortsDistinctAggregates?: boolean;
+  /**
    * What `ORDER BY` under `SELECT DISTINCT` may sort by: only what the select list outputs, as the standard says, or
    * any expression, as SQLite allows.
    */
