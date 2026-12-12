@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Type identity, compatibility and composite types share the recursive C type model.
 /** The integer types, by rank and then signedness; `long long` has the size of `long`, as on arm64 macOS. */
 export type IntName =
   | 'bool'
@@ -302,15 +303,24 @@ function unsignedOf(name: IntName): IntName {
   return map[name] ?? name;
 }
 
-/** Whether two types are compatible, as C requires of redeclarations and of the targets of assigned pointers. */
-// code-gauge-allow functionCognitiveComplexity -- C type compatibility recursively combines qualifiers, prototypes, and composite array rules.
-// code-gauge-allow functionNcss -- C type compatibility recursively combines qualifiers, prototypes, and composite array rules.
+type ComparisonMode = 'compatible' | 'typedef';
+
 export function compatible(a: CType, b: CType, ignoreQualifiers = false): boolean {
+  return compareTypes(a, b, 'compatible', ignoreQualifiers);
+}
+
+export function sameTypedef(a: CType, b: CType): boolean {
+  return !isVariablyModified(a) && !isVariablyModified(b) && compareTypes(a, b, 'typedef');
+}
+
+// code-gauge-allow functionCognitiveComplexity -- C type compatibility recursively combines qualifiers, prototypes, and composite array rules.
+function compareTypes(a: CType, b: CType, mode: ComparisonMode, ignoreQualifiers = false): boolean {
   const qualifiersDiffer =
     isConstQualified(a) !== isConstQualified(b) || qualifierOf(a, 'isVolatile') !== qualifierOf(b, 'isVolatile');
   if (!ignoreQualifiers && qualifiersDiffer && a.kind !== 'array' && b.kind !== 'array') return false;
   if (a.kind === 'int' && b.kind === 'int') {
     // An enum type is compatible with its underlying integer type.
+    if (mode === 'typedef' && a.enumInfo !== b.enumInfo) return false;
     if (a.enumInfo && b.enumInfo) return a.enumInfo === b.enumInfo;
     return a.name === b.name;
   }
@@ -323,37 +333,40 @@ export function compatible(a: CType, b: CType, ignoreQualifiers = false): boolea
       return a.name === (b as FloatType).name;
     }
     case 'pointer': {
-      return compatible(a.to, (b as PointerType).to);
+      return compareTypes(a.to, (b as PointerType).to, mode);
     }
     case 'array': {
       const other = b as ArrayType;
-      if (a.length !== undefined && other.length !== undefined && a.length !== other.length) return false;
-      return compatible(a.of, other.of, ignoreQualifiers);
+      if (a.length !== other.length && (mode === 'typedef' || (a.length !== undefined && other.length !== undefined)))
+        return false;
+      return compareTypes(a.of, other.of, mode, ignoreQualifiers);
     }
     case 'record': {
       return a.info === (b as RecordType).info;
     }
     case 'function': {
-      const other = b as FunctionType;
-      if (!compatible(a.ret, other.ret)) return false;
-      if (!a.params || !other.params) {
-        const prototype = a.params ? a : other;
-        return (
-          !prototype.variadic &&
-          (prototype.params ?? []).every((param) =>
-            param.kind === 'float'
-              ? param.name !== 'float'
-              : param.kind !== 'int' || compatible(param, promote(param), true)
-          )
-        );
-      }
-      if (a.variadic !== other.variadic || a.params.length !== other.params.length) return false;
-      return a.params.every((param, index) =>
-        compatible(unqualified(param), unqualified((other.params as CType[])[index]))
-      );
+      return compareFunctions(a, b as FunctionType, mode);
     }
   }
   return false;
+}
+
+function compareFunctions(a: FunctionType, b: FunctionType, mode: ComparisonMode): boolean {
+  if (!compareTypes(a.ret, b.ret, mode)) return false;
+  const left = a.params;
+  const right = b.params;
+  if (!left || !right) {
+    if (mode === 'typedef') return left === right;
+    const prototype = left ? a : b;
+    return !prototype.variadic && (prototype.params ?? []).every(unchangedByDefaultPromotion);
+  }
+  if (a.variadic !== b.variadic || left.length !== right.length) return false;
+  return left.every((param, index) => compareTypes(unqualified(param), unqualified(right[index]), mode));
+}
+
+function unchangedByDefaultPromotion(param: CType): boolean {
+  if (param.kind === 'float') return param.name !== 'float';
+  return param.kind !== 'int' || compatible(param, promote(param), true);
 }
 
 function qualifierOf(type: CType, key: 'isVolatile'): boolean {
