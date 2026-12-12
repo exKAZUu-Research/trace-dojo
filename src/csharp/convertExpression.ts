@@ -284,9 +284,11 @@ export class ExpressionConverter {
       case 'object_creation_expression': {
         const argsNode = field(node, 'arguments');
         const initializerNode = field(node, 'initializer');
+        const type = requiredField(node, 'type');
+        if (!argsNode && initializerNode && type.type === 'array_type') return this.convertArrayCreation(node);
         return {
           kind: 'new',
-          type: this.convertType(requiredField(node, 'type')),
+          type: this.convertType(type),
           args: argsNode ? this.convertArguments(argsNode) : undefined,
           initializer: initializerNode ? this.convertInitializer(initializerNode) : undefined,
           ...position,
