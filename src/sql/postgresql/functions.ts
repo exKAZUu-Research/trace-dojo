@@ -103,7 +103,15 @@ export const postgresqlFunctions: SqlFunctions = {
     const flagText = flags === undefined ? '' : postgresqlText(flags);
     const expression = regex(postgresqlText(pattern), flagText.replace('g', ''), flagText.includes('g'));
     const groups = (new RegExp(`${expression.source}|`, 'u').exec('')?.length ?? 1) - 1;
-    return postgresqlText(value).replace(expression, jsReplacement(postgresqlText(replacement), groups));
+    const template = postgresqlText(replacement);
+    // A callback, not a replacement string, so that JavaScript's `$` patterns never apply to PostgreSQL's template.
+    return postgresqlText(value).replace(expression, (match: string, ...rest: unknown[]) => {
+      const captures = rest.slice(0, groups);
+      return template.replaceAll(/\\([1-9&\\])/g, (_escape, escaped: string) => {
+        if (escaped === '\\') return '\\';
+        return escaped === '&' ? match : String(captures[Number(escaped) - 1] ?? '');
+      });
+    });
   }),
   REGEXP_SUBSTR: strict(2, 4, ([value, pattern, start, occurrence]) => {
     const text = codePoints(postgresqlText(value));
@@ -251,15 +259,6 @@ function unicodeEscapes(pattern: string): string {
   return pattern.replaceAll(/\\(.)/gsu, (escape, character: string) => {
     if (character === 'w' || character === 'W') return `[${character === 'W' ? '^' : ''}\\p{L}\\p{Nd}\\p{Nl}_]`;
     return /[\p{L}\p{N}^$\\.*+?()[\]{}|/]/u.test(character) ? escape : `\\u{${character.codePointAt(0)?.toString(16)}}`;
-  });
-}
-
-/** A replacement where PostgreSQL's `\1` and `\&` become JavaScript's `$1` and `$&`, and a missing group nothing. */
-function jsReplacement(replacement: string, groups: number): string {
-  return replacement.replaceAll(/\$|\\([1-9]|&|\\)/g, (match, escaped: string | undefined) => {
-    if (match === '$') return '$$';
-    if (escaped === '\\') return '\\';
-    return escaped === '&' ? '$&' : Number(escaped) <= groups ? `$${escaped}` : '';
   });
 }
 
