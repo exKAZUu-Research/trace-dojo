@@ -533,21 +533,33 @@ test('compiler feedback becomes historical on edit and undo never restores compi
   expect(infrastructure.save).toHaveBeenCalledTimes(1);
 });
 
-test('Japanese Turtle completion inserts literal source, supports undo, and never grades', async () => {
-  const user = userEvent.setup();
-  await renderBlankChallenge();
-  const editor = await screen.findByRole('textbox', { name: /Java/ });
-  const prefix = 'class Main { void draw() { Turtle 亀 = new Turtle(); 亀.前';
-  await replaceJavaSource(editor, prefix);
-  await user.keyboard('{Control>} {/Control}');
-  const option = await screen.findByRole('option', { name: /前に進む/ });
-  await user.click(option);
-  expect(readRenderedJavaSource(editor)).toContain('亀.前に進む(');
-  expect(readRenderedJavaSource(editor)).not.toMatch(/&|<span/);
-  await user.click(screen.getByRole('button', { name: '元に戻す' }));
-  expect(readRenderedJavaSource(editor)).toBe(prefix);
-  expect(grade).not.toHaveBeenCalled();
-});
+test.each([
+  { input: '亀.前|', option: /前に進む/, expected: '亀.前に進む()' },
+  { input: '亀.前|();', option: /前に進む/, expected: '亀.前に進む();' },
+  { input: '亀.|();', option: /前に進む/, expected: '亀.前に進む();' },
+  { input: '亀.前|に進む();', option: /前に進めるか/, expected: '亀.前に進めるか();' },
+  { input: 'new Tu|;', option: /^Turtle亀を作る$/, expected: 'new Turtle();' },
+  { input: 'new Tu|(2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
+  { input: 'new /* start */ Tu| (2, 3);', option: /^Turtle亀を作る$/, expected: 'new /* start */ Turtle (2, 3);' },
+])(
+  'Turtle call completion inserts exact source and undoes in one step for $input',
+  async ({ input, option, expected }) => {
+    const user = userEvent.setup();
+    await renderBlankChallenge();
+    const editor = await screen.findByRole('textbox', { name: /Java/ });
+    const prefix = 'class Main { void draw() { Turtle 亀 = new Turtle(); ';
+    const original = prefix + input.replace('|', '');
+    await replaceJavaSource(editor, original);
+    const after = input.length - input.indexOf('|') - 1;
+    if (after) await user.keyboard(`{ArrowLeft>${after}}`);
+    await user.keyboard('{Control>} {/Control}');
+    await user.click(await screen.findByRole('option', { name: option }));
+    expect(readRenderedJavaSource(editor)).toBe(prefix + expected);
+    await user.click(screen.getByRole('button', { name: '元に戻す' }));
+    expect(readRenderedJavaSource(editor)).toBe(original);
+    expect(grade).not.toHaveBeenCalled();
+  }
+);
 
 test('Turtle member completion follows a return keyword', async () => {
   const user = userEvent.setup();

@@ -3,9 +3,12 @@ import {
   type Completion,
   type CompletionContext,
   type CompletionResult,
+  insertCompletionText,
+  pickedCompletion,
   snippetCompletion,
 } from '@codemirror/autocomplete';
 import { ensureSyntaxTree } from '@codemirror/language';
+import type { EditorView } from '@codemirror/view';
 
 import { isJavaComposing } from './javaEditorDiagnostics';
 import { maskJavaNonCode } from './javaSource';
@@ -32,7 +35,7 @@ const methods: Completion[] = [
   type: 'method',
   detail: `${result} ${label}()`,
   info,
-  apply: `${label}()`,
+  apply: insertTurtleCall,
 }));
 const keywords: Completion[] = [
   'class',
@@ -62,7 +65,10 @@ const snippets = [
     detail: '条件を満たす間繰り返す',
     type: 'keyword',
   }),
-  snippetCompletion('Turtle ${turtle} = new Turtle();', { label: 'Turtle', detail: '亀を作る', type: 'class' }),
+];
+const turtleClass = { label: 'Turtle', detail: '亀を作る', type: 'class' };
+const turtleDeclarations = [
+  snippetCompletion('Turtle ${turtle} = new Turtle();', turtleClass),
   snippetCompletion('Turtle ${turtle} = new Turtle(${x}, ${y});', {
     label: 'Turtle(x, y)',
     detail: '位置を指定して亀を作る',
@@ -73,7 +79,8 @@ const snippets = [
 export function javaCompletion(context: CompletionContext): CompletionResult | null {
   const { state, pos } = context;
   if (state.readOnly || isJavaComposing(state) || state.doc.length > 20_000) return null;
-  if (!maskJavaNonCode(state.sliceDoc(0, pos) + 'x').endsWith('x')) return null;
+  const masked = maskJavaNonCode(state.sliceDoc(0, pos) + 'x');
+  if (!masked.endsWith('x')) return null;
   const tree = ensureSyntaxTree(state, pos, 20);
   const node = tree?.resolveInner(pos, -1);
   for (let current: SyntaxNode | null | undefined = node; current; current = current.parent) {
@@ -82,41 +89,61 @@ export function javaCompletion(context: CompletionContext): CompletionResult | n
   const word = context.matchBefore(identifier);
   const from = word?.from ?? pos;
   const before = state.sliceDoc(Math.max(0, from - 200), from);
-  const receiver = /([\p{L}_$][\p{L}\p{N}\p{M}_$]*)\.$/u.exec(before);
-  if (receiver) {
-    if (!node) return null;
-    if (/\.\s*$/.test(before.slice(0, receiver.index))) return null;
-    const variable = visibleVariables(context, node, from).find((entry) => entry.name === receiver[1]);
-    return variable?.turtle ? { from, options: methods } : null;
-  }
-  if (before.endsWith('.') || (!context.explicit && !word?.text)) return null;
+  if (before.endsWith('.')) return memberCompletion(context, node, from, before);
+  if (!context.explicit && !word?.text) return null;
+  const keyword = /\bnew\s+$/.exec(masked.slice(0, from));
+  const afterNew = keyword && tree?.resolveInner(keyword.index + 1).name === 'new';
   const variables = !node || node.name === 'Definition' ? [] : visibleVariables(context, node, from);
   const options: Completion[] = [
     ...variables.map(({ name }) => ({ label: name, type: 'variable' })),
     ...snippets,
+    ...(afterNew ? [{ ...turtleClass, apply: insertTurtleCall }] : turtleDeclarations),
     ...keywords,
   ];
-  if (word?.text) {
-    const seen = new Set(options.map(({ label }) => label));
-    const methodNames = declaredMethodNames(context, from);
-    const seenMethods = new Set([...snippets, ...keywords].map(({ label }) => label));
-    const source = maskJavaNonCode(state.doc.toString());
-    for (const match of source.matchAll(/[\p{L}_$][\p{L}\p{N}\p{M}_$]*/gu)) {
-      if (match.index <= from && match.index + match[0].length >= pos) continue;
-      const label = match[0];
-      if (methodNames.has(label)) {
-        if (!seenMethods.has(label)) {
-          seenMethods.add(label);
-          options.push({ label, type: 'method', detail: 'コード内のメソッド' });
-        }
-        continue;
-      }
-      if (seen.has(label)) continue;
-      seen.add(label);
-      options.push({ label, type: 'text', detail: 'コード内の単語' });
-    }
-  }
+  if (word?.text) options.push(...documentOptions(context, from, options));
   return { from, options };
+}
+
+function memberCompletion(
+  context: CompletionContext,
+  node: SyntaxNode | undefined,
+  from: number,
+  before: string
+): CompletionResult | null {
+  const receiver = /([\p{L}_$][\p{L}\p{N}\p{M}_$]*)\.$/u.exec(before);
+  if (!node || !receiver || /\.\s*$/.test(before.slice(0, receiver.index))) return null;
+  const variable = visibleVariables(context, node, from).find((entry) => entry.name === receiver[1]);
+  return variable?.turtle ? { from, options: methods } : null;
+}
+
+function insertTurtleCall(view: EditorView, completion: Completion, from: number, to: number): void {
+  const { state } = view;
+  const end = to + identifier.exec(state.sliceDoc(to))![0].length;
+  const hasArguments = /^\s*\(/.test(maskJavaNonCode(state.sliceDoc(end)));
+  const text = completion.label + (hasArguments ? '' : '()');
+  view.dispatch({ ...insertCompletionText(state, text, from, end), annotations: pickedCompletion.of(completion) });
+}
+
+function documentOptions(context: CompletionContext, from: number, existing: Completion[]): Completion[] {
+  const seen = new Set(existing.map(({ label }) => label));
+  const seenMethods = new Set(existing.filter(({ type }) => type !== 'variable').map(({ label }) => label));
+  const methodNames = declaredMethodNames(context, from);
+  const source = maskJavaNonCode(context.state.doc.toString());
+  const options: Completion[] = [];
+  for (const match of source.matchAll(/[\p{L}_$][\p{L}\p{N}\p{M}_$]*/gu)) {
+    if (match.index <= from && match.index + match[0].length >= context.pos) continue;
+    const label = match[0];
+    const method = methodNames.has(label);
+    const labels = method ? seenMethods : seen;
+    if (labels.has(label)) continue;
+    labels.add(label);
+    options.push(
+      method
+        ? { label, type: 'method', detail: 'コード内のメソッド' }
+        : { label, type: 'text', detail: 'コード内の単語' }
+    );
+  }
+  return options;
 }
 
 function declaredMethodNames(context: CompletionContext, from: number): Set<string> {
