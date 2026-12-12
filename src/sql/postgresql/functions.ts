@@ -232,7 +232,8 @@ function position(text: string, search: string): bigint {
 /** A regular expression of PostgreSQL's flavor, whose common forms JavaScript reads alike. */
 function regex(pattern: string, flags: string, global = false): RegExp {
   if (/[^ig]/.test(flags)) throw unsupported(`正規表現のフラグ「${flags}」`);
-  if (/\[\[:|\\(?![dDsSwWnrtfv])[A-Za-z]|\(\?[#:=!]/.test(pattern)) throw unsupported('この正規表現の書き方');
+  if (/\[\[:|\\(?![dDsSwWnrtfv])[A-Za-z]|\(\?[#:=!]|\[[^\]]*\\[wW]/.test(pattern))
+    throw unsupported('この正規表現の書き方');
   try {
     // `s`: PostgreSQL's `.` matches a newline unless newline-sensitive matching is asked for.
     return new RegExp(unicodeEscapes(pattern), `us${flags.includes('i') ? 'i' : ''}${global ? 'g' : ''}`);
@@ -243,12 +244,14 @@ function regex(pattern: string, flags: string, global = false): RegExp {
 
 /**
  * A pattern whose escaped punctuation, such as `\-`, the `u` flag accepts: that flag allows escaping only the characters
- * that have a meaning in a pattern, where PostgreSQL allows escaping any character that is not a letter or a digit.
+ * that have a meaning in a pattern, where PostgreSQL allows escaping any character that is not a letter or a digit; and
+ * whose `\w` and `\W` cover Unicode letters and digits as PostgreSQL's do, where JavaScript's cover ASCII only.
  */
 function unicodeEscapes(pattern: string): string {
-  return pattern.replaceAll(/\\(.)/gsu, (escape, character: string) =>
-    /[\p{L}\p{N}^$\\.*+?()[\]{}|/]/u.test(character) ? escape : `\\u{${character.codePointAt(0)?.toString(16)}}`
-  );
+  return pattern.replaceAll(/\\(.)/gsu, (escape, character: string) => {
+    if (character === 'w' || character === 'W') return `[${character === 'W' ? '^' : ''}\\p{L}\\p{Nd}\\p{Nl}_]`;
+    return /[\p{L}\p{N}^$\\.*+?()[\]{}|/]/u.test(character) ? escape : `\\u{${character.codePointAt(0)?.toString(16)}}`;
+  });
 }
 
 /** A replacement where PostgreSQL's `\1` and `\&` become JavaScript's `$1` and `$&`, and a missing group nothing. */
