@@ -3,7 +3,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
-import { recoveredAssignmentError, unparenthesizedAssignmentError } from './assignmentExpressions';
+import { STARRED_TARGET_ERROR, unparenthesizedAssignmentError } from './assignmentExpressions';
 import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
 import { argumentContainerError, ArgumentOrder, namedChildren } from './convertNodes';
@@ -147,10 +147,8 @@ function parseSourceModule(
     // Past the deepest nesting CPython's parser and compiler accept, which a long chain such as `a.b.c...` reaches,
     // converting would only take long before the host's stack ran out.
     {
-      locateErrors: (root, errors) => {
-        const located = locateAssignmentErrors(root, errors);
-        return located === errors ? errors : earlierGrammarError(root, located);
-      },
+      locateErrors: (root, errors) =>
+        errors.length === 0 ? errors : earlierGrammarError(root, locateStarredTargetError(root, errors)),
       maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000,
       tooDeepMessage: deepNestingError().message,
     }
@@ -245,7 +243,7 @@ function normalizeIdentifiers(source: string): string {
 
 function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
-    const errors = locateAssignmentErrors(root, collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true));
+    const errors = locateStarredTargetError(root, collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true));
     const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
     if (converted) return converted;
     return earlierGrammarError(root, errors);
@@ -259,14 +257,14 @@ function earlierGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiag
   return errors;
 }
 
-function locateAssignmentErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   if (errors.length === 0) return errors;
   const index = diagnosticIndex(errors[0]);
-  for (const node of root.descendantsOfType(['ERROR', 'pattern_list'])) {
-    if (node.startIndex !== index && node.lastChild?.startIndex !== index) continue;
-    const recovered = recoveredAssignmentError(node);
-    if (recovered)
-      return [sourceDiagnostic(recovered.node.startPosition.row, recovered.node.startIndex, recovered.message)];
+  for (const node of root.descendantsOfType('pattern_list')) {
+    const comma = node.lastChild;
+    if (node.startIndex !== index && comma?.startIndex !== index) continue;
+    if (node.firstNamedChild?.type === 'list_splat_pattern' && comma?.isMissing && comma.type === ',')
+      return [sourceDiagnostic(node.startPosition.row, node.startIndex, STARRED_TARGET_ERROR)];
   }
   return errors;
 }
