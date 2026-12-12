@@ -12,28 +12,34 @@ export function recoveredAssignmentError(node: Node): { node: Node; message: str
       return { node, message: STARRED_TARGET_ERROR };
     return undefined;
   }
-  const augmented = /^(?:\*\*|\/\/|<<|>>|[-+*/%@&|^])=$/;
-  const invalidTargets = new Set(['tuple', 'list', 'list_splat_pattern', 'call']);
-  if (augmented.test(node.firstChild?.type ?? '')) {
-    const previous = node.previousSibling;
-    if (
-      previous?.type === 'expression_statement' &&
-      previous.endPosition.row === node.startPosition.row &&
-      (previous.children.some((child) => child.type === ',') ||
-        invalidTargets.has(previous.firstNamedChild?.type ?? ''))
-    )
-      return { node: previous, message: augmentedTargetError(previous.text) };
+  const operator = node.children.find((child) => /^(?:\*\*|\/\/|<<|>>|[-+*/%@&|^])=$/.test(child.type));
+  if (!operator) return undefined;
+  const target = augmentedTarget(node, operator);
+  if (!target) return undefined;
+  const text = target.text.slice(0, operator.startIndex - target.startIndex).trimEnd();
+  return { node: target, message: augmentedTargetError(text) };
+}
+
+const INVALID_TARGETS = new Set(['tuple', 'list', 'list_splat_pattern', 'call']);
+
+function augmentedTarget(error: Node, operator: Node): Node | undefined {
+  const previous = error.previousSibling;
+  let container = error;
+  if (previous?.type === 'expression_statement' && previous.endPosition.row === operator.startPosition.row)
+    container = previous;
+  else {
+    while (container.parent && ['call', 'subscript', 'binary_operator', 'attribute'].includes(container.parent.type))
+      container = container.parent;
+    if (container.parent?.type === 'expression_statement') container = container.parent;
   }
-  const operator = node.lastChild;
-  if (!operator || !augmented.test(operator.type)) return undefined;
-  const statement = node.parent;
-  if (statement?.type === 'expression_statement' && node.previousSibling?.type === ',') {
-    const target = statement.text.slice(0, operator.startIndex - statement.startIndex).trimEnd();
-    return { node: statement, message: augmentedTargetError(target) };
-  }
-  const target = node.firstNamedChild;
-  if (!target || !invalidTargets.has(target.type)) return undefined;
-  return { node: target, message: augmentedTargetError(target.text) };
+  if (
+    container.type === 'expression_statement' &&
+    container.children.some((child) => child.type === ',' && child.startIndex < operator.startIndex)
+  )
+    return container;
+  let target = container;
+  while (target.endIndex > operator.startIndex && target.firstNamedChild) target = target.firstNamedChild;
+  return target.endIndex <= operator.startIndex && INVALID_TARGETS.has(target.type) ? target : undefined;
 }
 
 /**
