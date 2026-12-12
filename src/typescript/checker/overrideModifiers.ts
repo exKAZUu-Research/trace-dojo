@@ -12,14 +12,8 @@ export function checkClassMemberModifiers(c: Checker, member: TreeNode, isAbstra
   if (name) checkModifierSequence(c, member, name);
   if (hasToken(member, 'abstract') && !isAbstractClass)
     c.error(name ?? member, '抽象メンバーは抽象クラスの中でのみ宣言できます。');
-  if (hasToken(member, 'accessor')) {
-    const accessorToken = member.children.find((child) => child?.type === 'accessor') ?? name ?? member;
-    for (const incompatible of ['declare', 'readonly']) {
-      if (hasToken(member, incompatible))
-        c.error(accessorToken, `'accessor' 修飾子と '${incompatible}' 修飾子は同時に使用できません。`);
-    }
-    if (hasToken(member, '?')) c.error(name ?? member, "'accessor' プロパティはオプションとして宣言できません。");
-  }
+  if (hasToken(member, 'accessor') && hasToken(member, '?'))
+    c.error(name ?? member, "'accessor' プロパティはオプションとして宣言できません。");
   if (isConstructorDeclaration(member) && hasToken(member, 'static'))
     c.error(member, "'static' 修飾子はコンストラクタの宣言には付けられません。");
 }
@@ -42,7 +36,12 @@ const laterModifiers: Record<string, string[]> = {
   abstract: ['override_modifier', 'accessor'],
 };
 
-// code-gauge-allow functionCognitiveComplexity -- Modifier order and conflicts use the same set of preceding tokens.
+const incompatibleModifiers = {
+  abstract: ['static', 'async', 'declare', 'private'],
+  accessor: ['declare', 'readonly'],
+  override: ['declare'],
+};
+
 function checkModifierSequence(c: Checker, member: TreeNode, name: TreeNode): void {
   const seen = new Map<string, string>();
   for (const token of member.children) {
@@ -54,12 +53,17 @@ function checkModifierSequence(c: Checker, member: TreeNode, name: TreeNode): vo
     seen.set(token.type, token.text);
     if (!allowsModifier(member, token.type)) c.error(token, `'${token.text}' 修飾子はここでは使用できません。`);
   }
-  if (!seen.has('abstract')) return;
-  if (member.type === 'method_definition')
+  if (seen.has('abstract') && member.type === 'method_definition')
     c.error(name, `メソッド '${name.text}' は abstract に指定されているため、実装を含めることができません。`);
-  for (const modifier of ['static', 'async', 'declare', 'private']) {
-    if (seen.has(modifier) || seen.get('accessibility_modifier') === modifier)
-      c.error(name, `'${modifier}' 修飾子と 'abstract' 修飾子は同時に使用できません。`);
+  checkModifierConflicts(c, name, new Set(seen.values()));
+}
+
+function checkModifierConflicts(c: Checker, name: TreeNode, modifiers: Set<string>): void {
+  for (const [first, incompatible] of Object.entries(incompatibleModifiers)) {
+    if (!modifiers.has(first)) continue;
+    for (const second of incompatible) {
+      if (modifiers.has(second)) c.error(name, `'${first}' 修飾子と '${second}' 修飾子は同時に使用できません。`);
+    }
   }
 }
 
