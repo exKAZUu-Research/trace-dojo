@@ -121,6 +121,11 @@ function timestampText(value: DateTime): string {
   return `${dateText(value)} ${clockText(value.seconds)}${value.utc ? '+00' : ''}`;
 }
 
+/** Seconds rounded to the microseconds PostgreSQL stores, before any decision their printed text depends on. */
+function roundToMicroseconds(seconds: number): number {
+  return Math.round(seconds * 1_000_000) / 1_000_000;
+}
+
 /** `hh:mm:ss[.ffffff]` of non-negative seconds, rounded to the microseconds PostgreSQL stores. */
 function clockText(seconds: number): string {
   const microseconds = Math.round(seconds * 1_000_000);
@@ -193,7 +198,8 @@ function plural(count: number, unit: string, many: string): string {
 }
 
 /** An interval in PostgreSQL's default output style. */
-export function intervalText({ months, days, seconds }: Interval): string {
+export function intervalText({ months, days, seconds: rawSeconds }: Interval): string {
+  const seconds = roundToMicroseconds(rawSeconds);
   const parts: string[] = [];
   // A positive field right after a negative one shows its sign, as PostgreSQL writes `-1 days +01:00:00`.
   const signOf = (value: number): string => (value < 0 ? '-' : value > 0 && parts.at(-1)?.startsWith('-') ? '+' : '');
@@ -252,7 +258,7 @@ export const postgresqlDateArithmetic: DateArithmetic = (operator, left, right) 
     return timestampText(addInterval(readDateTime(right.value), readInterval(left.value), 1));
   }
   if (operator === '-' && left.kind === 'timestamp' && (right.kind === 'timestamp' || right.kind === 'date')) {
-    const seconds = secondsOf(readDateTime(left.value)) - secondsOf(readDateTime(right.value));
+    const seconds = roundToMicroseconds(secondsOf(readDateTime(left.value)) - secondsOf(readDateTime(right.value)));
     const days = Math.trunc(seconds / 86_400);
     return intervalText({ months: 0, days, seconds: seconds - days * 86_400 });
   }
