@@ -378,20 +378,18 @@ export class Converter extends ExpressionConverter {
     const tokens = childrenOf(header);
     const directive = [...children, ...tokens].find((child) => child.type.startsWith('preproc_'));
     if (directive) unsupported(directive, 'プリプロセッサ ディレクティブ（`#if` など）');
+    const [name, ...base] = tokens;
+    const trailing = node.children.filter((child) => child.type === ':');
+    const enumUnderlyingType = this.convertEnumUnderlyingType([...base, ...trailing]);
     if (!field(node, 'body') && !hasToken(node, ';'))
       throw new CompileError([{ row: header.endPosition.row, message: 'CS1514: { が必要です' }]);
-    const [name, colon, type, ...path] = tokens;
-    const unexpected =
-      tokens.find((token, index) => (index === 1 ? token.type !== ':' : token.type === ':')) ??
-      node.children.find((child) => child.type === ':');
-    if (unexpected || (colon && !type))
-      throw new CompileError([
-        { row: unexpected?.startPosition.row ?? header.endPosition.row, message: 'CS1031: 型が必要です' },
-      ]);
-    return { name, enumUnderlyingType: type ? this.convertEnumUnderlyingType(type, path) : undefined };
+    return { name, enumUnderlyingType };
   }
 
-  private convertEnumUnderlyingType(type: Node, path: Node[]): TypeNode {
+  private convertEnumUnderlyingType([colon, type, ...path]: Node[]): TypeNode | undefined {
+    if (!colon) return undefined;
+    if (colon.type !== ':' || !type)
+      throw new CompileError([{ row: colon.startPosition.row, message: 'CS1031: 型が必要です' }]);
     let enumUnderlyingType = this.convertType(type);
     for (let i = 0; i < path.length; i += 2) {
       const separator = path[i];
