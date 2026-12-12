@@ -71,6 +71,7 @@ function checkModifierConflicts(c: Checker, name: TreeNode, modifiers: Set<strin
 const invalidPrivateModifiers = new Set(['accessibility_modifier', 'abstract', 'declare', 'override_modifier']);
 
 function allowsModifier(member: TreeNode, name: TreeNode, modifier: string): boolean {
+  if (member.type === 'index_signature') return modifier === 'static' || modifier === 'readonly';
   if (name.type === 'private_property_identifier' && invalidPrivateModifiers.has(modifier)) return false;
   if (isConstructorDeclaration(member))
     return modifier === 'accessibility_modifier' || modifier === 'override_modifier' || modifier === 'static';
