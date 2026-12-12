@@ -322,7 +322,7 @@ function fieldOf(field: string, value: DateTime, isDate: boolean): number {
     }
     case 'second':
     case 'seconds': {
-      return value.seconds % 60;
+      return roundToMicroseconds(value.seconds % 60);
     }
     case 'quarter': {
       return Math.floor((value.month - 1) / 3) + 1;
@@ -352,7 +352,7 @@ function fieldOf(field: string, value: DateTime, isDate: boolean): number {
       return Math.ceil(value.year / 1000);
     }
     case 'epoch': {
-      return secondsOf(value);
+      return roundToMicroseconds(secondsOf(value));
     }
     default: {
       throw unsupported(`日付の要素「${field}」`);
