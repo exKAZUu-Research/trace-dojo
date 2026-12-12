@@ -772,7 +772,7 @@ function compileAggregate(
     run.budget.spend();
     if (filter && truthOf(filter(frame), run.semantics) !== true) return undefined;
     const values = star ? [] : args.map((arg) => arg(frame));
-    if (values.includes(null)) return undefined;
+    if (!definition.keepsNulls && values.includes(null)) return undefined;
     return { values, keys: orderBy?.map(({ evaluate }) => evaluate(frame)) ?? [] };
   };
   return (frames) => {
