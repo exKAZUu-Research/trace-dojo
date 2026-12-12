@@ -4,7 +4,7 @@ import { SqlRuntimeError, unsupported } from '../errors';
 import type { FunctionContext, ScalarFunction, SqlFunctions } from '../functions';
 import type { SqlType, TypedOperand } from '../types';
 import { SqlDecimal, type SqlValue } from '../values';
-import { postgresqlText } from './values';
+import { integerOf, postgresqlText } from './values';
 
 /**
  * Dates and timestamps are text in ISO form (`2024-01-31`, `2024-01-31 09:00:00`). An interval is text in PostgreSQL's
@@ -617,7 +617,7 @@ export const postgresqlDateFunctions: SqlFunctions = {
     3,
     3,
     ([year, month, day]) => {
-      const [y, m, d] = [Number(year), Number(month), Number(day)];
+      const [y, m, d] = [integerOf(year), integerOf(month), integerOf(day)];
       if (!isValidDate(y, m, d)) throw new SqlRuntimeError('日付として正しくありません。');
       return dateText({ year: y, month: m, day: d, seconds: 0 });
     },
