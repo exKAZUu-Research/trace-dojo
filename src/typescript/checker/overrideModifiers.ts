@@ -37,7 +37,7 @@ const laterModifiers: Record<string, string[]> = {
 };
 
 const incompatibleModifiers = {
-  abstract: ['static', 'async', 'declare', 'private'],
+  abstract: ['static', 'async', 'private'],
   accessor: ['declare', 'readonly'],
   override: ['declare'],
 };
