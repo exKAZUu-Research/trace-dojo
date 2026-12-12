@@ -234,7 +234,11 @@ export function convertSpliceCode(extensions: Extensions, grafts: ReadonlyMap<nu
   }
   let code = node.type === 'top_splice' ? (namedChildren(node)[0] ?? node) : node;
   if (code.type === 'splice') code = required(code, 'expression');
-  return convertExpr(features, code.type === 'parens' ? required(code, 'expression') : code);
+  return convertExpr(features, spliceBody(code));
+}
+
+function spliceBody(node: Node): Node {
+  return node.type === 'parens' && !isUnboxedTuple(node) ? required(node, 'expression') : node;
 }
 
 function contextOf(extensions: Extensions, grafts: ReadonlyMap<number, SpliceSyntax>): ConvertContext {
@@ -848,7 +852,7 @@ function arrowMultiplicity(features: ConvertContext, fn: Node): Multiplicity | u
     throw syntaxError(spanOf(fn), '線形型の矢印を使うには、LinearTypes の拡張が要ります。');
   if (!node) return { kind: 'one' };
   let inner = namedChildren(node)[0];
-  while (inner?.type === 'parens' && inner.lastChild?.type !== '#)') inner = required(inner, 'type');
+  while (inner?.type === 'parens' && !isUnboxedTuple(inner)) inner = required(inner, 'type');
   const text = inner?.text.trim() ?? '';
   if (text === '1' || text === 'One') return { kind: 'one' };
   if (text === 'Many') return { kind: 'many' };
@@ -928,6 +932,7 @@ function convertPatternSynonym(features: ConvertContext, node: Node): Decl {
 
 /** The name and parameters of a pattern synonym's head: `P x y`, `x :> y`, or `P {x, y}`. */
 function convertPatternSynonymHead(node: Node): { name: Name; params: Name[]; fields?: boolean; isInfix: boolean } {
+  rejectUnboxedTuple(node);
   switch (node.type) {
     case 'apply': {
       const inner = convertPatternSynonymHead(required(node, 'function'));
@@ -1052,7 +1057,7 @@ function declarationHead(features: ConvertContext, node: Node): { name: QName; n
   const argumentsReversed: Node[] = [];
   while (head?.type === 'apply' || head?.type === 'parens') {
     if (head.type === 'parens') {
-      if (unboxedTuple(features, head))
+      if (isUnboxedTuple(head))
         throw syntaxError(spanOf(head), '宣言の先頭には、型クラスや型族の名前を書いてください。');
       head = required(head, 'type');
     } else {
@@ -1197,6 +1202,7 @@ function convertNewtypeField(features: ConvertContext, node: Node): TypeExpr {
 }
 
 function derivingClasses(node: Node): QName[] {
+  rejectUnboxedTuple(node);
   switch (node.type) {
     case 'name':
     case 'qualified': {
@@ -1232,6 +1238,7 @@ function requireDataKinds(features: ConvertContext, span: Span): void {
 
 /** Converts what a tick promotes: a constructor, `'[]`, a list `'[a, b]`, or a tuple `'(a, b)`. */
 function convertPromoted(features: ConvertContext, inner: Node, span: Span): TypeExpr {
+  rejectUnboxedTuple(inner);
   switch (inner.type) {
     case 'empty_list': {
       return { kind: 'tpromoted', name: { name: '[]', span }, span };
@@ -1307,6 +1314,7 @@ function requireTypeAbstractions(features: ConvertContext, span: Span): void {
 
 /** A type variable binder: `a`, `(a :: k)`, or `{a}`, which a `forall` or a declaration's head binds. */
 function convertBinder(features: ConvertContext, node: Node): TyVarBinder {
+  rejectUnboxedTuple(node);
   switch (node.type) {
     case 'variable': {
       return { name: plainName(node) };
@@ -1675,6 +1683,7 @@ function convertContext(features: ConvertContext, node: Node): Constraint[] {
 
 function constraintsOf(features: ConvertContext, node: Node): Constraint[] {
   rejectUnsupported(node);
+  rejectUnboxedTuple(node);
   switch (node.type) {
     case 'tuple': {
       return namedChildren(node).flatMap((node) => constraintsOf(features, node));
@@ -1744,7 +1753,7 @@ function convertType(features: ConvertContext, node: Node): TypeExpr {
     if (!inner) throw syntaxError(span, '書き方に誤りがあります。');
     return {
       kind: 'tsplice',
-      expr: convertExpr(features, inner.type === 'parens' ? required(inner, 'expression') : inner),
+      expr: convertExpr(features, spliceBody(inner)),
       span,
     };
   }
@@ -1924,7 +1933,7 @@ export function convertExpr(features: ConvertContext, node: Node): Expr {
       if (!inner || node.type === 'quasiquote') throw syntaxError(span, '書き方に誤りがあります。');
       return {
         kind: 'thSplice',
-        expr: convertExpr(features, inner.type === 'parens' ? required(inner, 'expression') : inner),
+        expr: convertExpr(features, spliceBody(inner)),
         span,
       };
     }
@@ -2231,8 +2240,16 @@ function convertMultiWayIf(features: ConvertContext, node: Node, span: Span): Ex
 
 const TUPLE_NODES = new Set(['tuple', 'parens', 'unit', 'prefix_tuple']);
 
+function rejectUnboxedTuple(node: Node): void {
+  if (isUnboxedTuple(node)) throw syntaxError(spanOf(node), 'ここにはボックス化されないタプルを書けません。');
+}
+
+function isUnboxedTuple(node: Node): boolean {
+  return TUPLE_NODES.has(node.type) && node.lastChild?.type === '#)';
+}
+
 function unboxedTuple(features: ConvertContext, node: Node): { name: string; elems: Node[] } | undefined {
-  if (!TUPLE_NODES.has(node.type) || node.lastChild?.type !== '#)') return undefined;
+  if (!isUnboxedTuple(node)) return undefined;
   if (!features.allows('unboxedTuples'))
     throw syntaxError(spanOf(node), 'ボックス化されないタプルを使うには、UnboxedTuples の拡張が要ります。');
   if (node.type === 'prefix_tuple')
