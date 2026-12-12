@@ -10,7 +10,7 @@ import { tokenize } from './lexer';
 import { lookupHeader, TURTLE_HEADER } from './library/headers';
 import { preprocess } from './preprocessor';
 import { cSyntaxDiagnostics, CSyntaxError } from './syntaxDiagnostics';
-import { normalizeAliasTypedefs, type TypeScope } from './syntaxTokens';
+import type { TypeScope } from './syntaxTokens';
 
 const parser = await loadParser('@willbooster/tree-sitter-c/tree-sitter-c.wasm');
 
@@ -47,7 +47,7 @@ class ReparseRequired extends Error {
 // code-gauge-allow functionCognitiveComplexity -- Conversion and syntax recovery share the same source, scopes, and bounded reparse loop.
 function parseUnit(text: string, headers: HeaderDeclarations[], typedefNames: readonly string[]): TranslationUnit {
   const budget = new ExecutionBudget();
-  let current = normalizeAliasTypedefs(text, budget);
+  let current = text;
   for (;;) {
     budget.spend(current.length);
     try {

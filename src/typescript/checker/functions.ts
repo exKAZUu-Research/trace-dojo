@@ -1176,9 +1176,7 @@ export class FunctionChecker {
   functionDeclaration(node: TreeNode): void {
     const body = node.childForFieldName('body');
     if (body && isAmbient(node)) this.c.error(body, '実装は環境コンテキストでは宣言できません。');
-    const name = node.childForFieldName('name');
-    const symbol = name ? this.c.scopeOf(node).lookupValue(name.text) : undefined;
-    if (symbol) this.checkAmbientOverloadConsistency(symbol);
+    const symbol = this.checkFunctionOverloadGroup(node);
     const signature = this.c.signatures.signatureOf(node);
     this.checkFunctionLike(node, signature, undefined);
     if (symbol) this.checkOverloads(symbol, node, signature);
@@ -1187,9 +1185,7 @@ export class FunctionChecker {
   checkOverloadImplementation(node: TreeNode): void {
     if (this.c.isLibrary(node)) return;
     this.checkOverloadSignature(node);
-    const ownName = node.type === 'function_signature' ? node.childForFieldName('name') : undefined;
-    const symbol = ownName ? this.c.scopeOf(node).lookupValue(ownName.text) : undefined;
-    if (symbol) this.checkAmbientOverloadConsistency(symbol);
+    if (node.type === 'function_signature') this.checkFunctionOverloadGroup(node);
     if (isAmbient(node) || hasToken(node, 'abstract')) return;
     const { later, next } = followingDeclarations(node);
     // An optional method needs no implementation, unless a later declaration of the method follows.
@@ -1221,6 +1217,13 @@ export class FunctionChecker {
       const annotation = this.declaredReturnType(node);
       if (annotation) this.checkAsyncReturn(node, annotation);
     }
+  }
+
+  private checkFunctionOverloadGroup(node: TreeNode): Sym | undefined {
+    const name = node.childForFieldName('name');
+    const symbol = name ? this.c.scopeOf(node).lookupValue(name.text) : undefined;
+    if (symbol) this.checkAmbientOverloadConsistency(symbol);
+    return symbol;
   }
 
   private checkAmbientOverloadConsistency(symbol: Sym): void {

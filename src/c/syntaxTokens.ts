@@ -90,32 +90,6 @@ const DECLARATION_WORDS = new Set([
   '_Alignas',
 ]);
 
-// In `A typedef B[2];` the grammar can lose the entire declaration. Leave name resolution to the converter.
-export function normalizeAliasTypedefs(source: string, budget: ExecutionBudget): string {
-  if (!source.includes('typedef')) return source;
-  const tokens = sourceTokens(source, budget);
-  const parts: string[] = [];
-  let start = 0;
-  for (const [i, keyword] of tokens.entries()) {
-    if (keyword.token.text !== 'typedef') continue;
-    const alias = precedingAlias(tokens, i);
-    if (!alias) continue;
-    parts.push(source.slice(start, alias.start), 'typedef ', source.slice(alias.start, keyword.start));
-    start = keyword.end;
-  }
-  return start ? parts.join('') + source.slice(start) : source;
-}
-
-function precedingAlias(tokens: SourceToken[], index: number): SourceToken | undefined {
-  while (QUALIFIERS.has(tokens[index - 1]?.token.text)) index--;
-  index--;
-  const alias = tokens[index];
-  if (alias?.token.kind !== 'identifier' || C17_KEYWORDS.has(alias.token.text)) return undefined;
-  while (QUALIFIERS.has(tokens[index - 1]?.token.text)) index--;
-  while (tokens[index - 1]?.token.text === '__extension__') index--;
-  return index === 0 || [';', '{', '}'].includes(tokens[index - 1].token.text) ? alias : undefined;
-}
-
 export function sizeofTypeFollowers(
   tokens: SourceToken[],
   scopes: readonly TypeScope[],

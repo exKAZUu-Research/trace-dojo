@@ -879,6 +879,7 @@ class Renamer {
     }
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Constructor multiplicities and existential variables share the data declaration scope.
   private renameData(decl: Extract<Decl, { kind: 'data' }>): void {
     for (const con of decl.cons) {
       for (const multiplicity of con.namedMultiplicities ?? []) this.resolveMultiplicity(multiplicity);
@@ -2364,6 +2365,8 @@ class Renamer {
     return this.renameType(kind, vars);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Each type form resolves names in the current binder scope.
+  // code-gauge-allow functionNcss -- Keep the exhaustive type dispatch together.
   renameType(type: TypeExpr, vars: ReadonlySet<string>): RType {
     const { span } = type;
     switch (type.kind) {

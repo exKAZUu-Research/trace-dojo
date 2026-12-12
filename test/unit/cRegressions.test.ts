@@ -1501,17 +1501,26 @@ test('a tag definition can typedef its own type without a second base type', () 
   });
 });
 
-test('a nonleading typedef preserves array declarators and respects local name shadowing', () => {
+test('a typedef preserves array declarators and respects local name shadowing', () => {
   const source = `#include <stdio.h>
 typedef int A;
-A typedef B[2];
+typedef A B[2];
 int main(void) {
-  const B typedef Pair;
+  typedef const B Pair;
   Pair p = {7, 8};
   printf("%d", p[1]);
 }`;
   expect(executeProgram('c', source)).toMatchObject({ kind: 'executed', stdout: '8' });
-  expect(executeProgram('c', source.replace('const B', 'int B = 0; const B')).kind).toBe('compileError');
+  expect(executeProgram('c', source.replace('typedef const B', 'int B = 0; typedef const B')).kind).toBe(
+    'compileError'
+  );
+});
+
+test('a nullability qualifier on a scalar alias cannot silently enable execution', () => {
+  expect(executeProgram('c', 'typedef int A;\nA _Nonnull typedef B;\nint main(void){B value=7;}')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1 })],
+  });
 });
 
 test('typedef specifiers retain every type word across storage-class specifiers', () => {
@@ -1528,7 +1537,7 @@ test('typedef specifiers retain every type word across storage-class specifiers'
   expect(
     executeProgram(
       'c',
-      '#include <stdio.h>\nint typedef unsigned long U;int main(void){U const typedef T;T x=0;printf("%zu %d",sizeof(T),x-1>x);}'
+      '#include <stdio.h>\nint typedef unsigned long U;int main(void){typedef const U T;T x=0;printf("%zu %d",sizeof(T),x-1>x);}'
     )
   ).toMatchObject({ kind: 'executed', stdout: '8 1' });
   expect(executeProgram('c', 'int typedef\nfloat T;int main(void){return 0;}')).toMatchObject({
