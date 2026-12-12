@@ -100,9 +100,10 @@ export const postgresqlFunctions: SqlFunctions = {
   ),
   REGEXP_REPLACE: strict(3, 4, ([value, pattern, replacement, flags]) => {
     const flagText = flags === undefined ? '' : postgresqlText(flags);
+    const expression = regex(postgresqlText(pattern), flagText.replace('g', ''), flagText.includes('g'));
     return postgresqlText(value).replace(
-      regex(postgresqlText(pattern), flagText.replace('g', ''), flagText.includes('g')),
-      jsReplacement(postgresqlText(replacement))
+      expression,
+      jsReplacement(postgresqlText(replacement), groupCount(expression))
     );
   }),
   REGEXP_SUBSTR: strict(2, 4, ([value, pattern, start, occurrence]) => {
@@ -246,13 +247,21 @@ function unicodeEscapes(pattern: string): string {
   );
 }
 
-/** A replacement where PostgreSQL's `\1` and `\&` become JavaScript's `$1` and `$&`. */
-function jsReplacement(replacement: string): string {
+/**
+ * A replacement where PostgreSQL's `\1` and `\&` become JavaScript's `$1` and `$&`; a group the pattern does not have
+ * is empty, as in PostgreSQL, where JavaScript would keep `$n` as written.
+ */
+function jsReplacement(replacement: string, groups: number): string {
   return replacement.replaceAll(/\$|\\([1-9]|&|\\)/g, (match, escaped: string | undefined) => {
     if (match === '$') return '$$';
     if (escaped === '\\') return '\\';
-    return escaped === '&' ? '$&' : `$${escaped}`;
+    if (escaped === '&') return '$&';
+    return Number(escaped) <= groups ? `$${escaped}` : '';
   });
+}
+
+function groupCount(expression: RegExp): number {
+  return (new RegExp(`${expression.source}|`, expression.flags.replace('g', '')).exec('')?.length ?? 1) - 1;
 }
 
 /** A `SIMILAR TO` pattern as the regular expression that matches the whole text, as `similar_to_escape` gives it. */
